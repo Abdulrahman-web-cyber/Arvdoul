@@ -194,7 +194,12 @@ export async function executePostPublish({
 
   let effectiveType = current.postType;
   const mediaCount = current.mediaItems?.length || 0;
-  if ((effectiveType === 'image' || effectiveType === 'video') && mediaCount === 0 && effectiveText) {
+  const hasTypeDataVideo = Boolean(current.typeData?.video?.url || current.typeData?.video?.file);
+  if (
+    ((effectiveType === 'image' && mediaCount === 0) ||
+      (effectiveType === 'video' && mediaCount === 0 && !hasTypeDataVideo)) &&
+    effectiveText
+  ) {
     effectiveType = 'text';
   } else if (effectiveType === 'text' && !effectiveText && mediaCount > 0) {
     effectiveType = current.mediaItems.some(
@@ -210,7 +215,7 @@ export async function executePostPublish({
   if (effectiveType === 'image' && mediaCount === 0 && !effectiveText) {
     throw new Error('Please add an image or caption.');
   }
-  if (effectiveType === 'video' && mediaCount === 0 && !effectiveText) {
+  if (effectiveType === 'video' && mediaCount === 0 && !hasTypeDataVideo && !effectiveText) {
     throw new Error('Please add a video or caption.');
   }
   if (effectiveType === 'question' && !effectiveText) {

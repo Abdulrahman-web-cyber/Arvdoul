@@ -1,6 +1,6 @@
 // src/screens/CreatePost/CreateAudio.jsx
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import * as Icons from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '../../lib/utils';
@@ -9,7 +9,10 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
 import { MAX_FILE_SIZE_BYTES, SURFACE_GLASS_CLASS } from './createPostConstants.js';
-import { mediaUrlToFile } from './postMediaPipeline.js';
+import {
+  createMediaRecorderWithBestAudio,
+  createRecordedAudioBlobAndFile,
+} from '../../utils/audioRecorderUtils.js';
 
 const AUDIO_GENRES = [
   'Original',
@@ -26,7 +29,6 @@ const MAX_CAPTION_LENGTH = 2200;
 
 export default function CreateAudio() {
   const navigate = useNavigate();
-  const location = useLocation();
   const { state, dispatch } = useCreatePostState();
   const { saveDraft, isDark, autoSaveStatus, lastSavedAt } = useCreatePostServices();
 
@@ -167,43 +169,21 @@ export default function CreateAudio() {
     [trackTitle]
   );
 
-  // Hand-offs from AudioEditor (audioFile, audioBlob, or audioDataUrl)
-  const initialLoadedRef = useRef(false);
+  // Keep local controls in sync whenever EditPostLoader or draft restore updates state.typeData.audio
   useEffect(() => {
-    if (initialLoadedRef.current) return;
-    let cancelled = false;
-
-    if (location.state?.audioFile) {
-      initialLoadedRef.current = true;
-      handleFile(location.state.audioFile);
-    } else if (location.state?.audioBlob) {
-      initialLoadedRef.current = true;
-      const file = new File(
-        [location.state.audioBlob],
-        location.state.fileName || `audio-${Date.now()}.wav`,
-        { type: location.state.audioBlob.type || 'audio/wav' }
-      );
-      handleFile(file);
-    } else if (location.state?.audioDataUrl) {
-      initialLoadedRef.current = true;
-      mediaUrlToFile(
-        location.state.audioDataUrl,
-        location.state.fileName || `audio-${Date.now()}.wav`,
-        'audio/wav'
-      )
-        .then((file) => {
-          if (!cancelled) handleFile(file);
-        })
-        .catch((err) => {
-          console.warn('[CreateAudio] Failed converting exported audio URL:', err?.message);
-          if (!cancelled) toast.error('Could not load exported audio from Studio');
-        });
+    const nextSeed = state.typeData?.audio || {};
+    if (nextSeed.file && nextSeed.file !== audioFile) {
+      setAudioFile(nextSeed.file);
+      if (nextSeed.previewUrl) setPreviewUrl(nextSeed.previewUrl);
+      if (nextSeed.title && !trackTitle) setTrackTitle(nextSeed.title);
+    } else if (!nextSeed.file && nextSeed.url && nextSeed.url !== previewUrl) {
+      setPreviewUrl(nextSeed.previewUrl || nextSeed.url);
+      if (nextSeed.title && !trackTitle) setTrackTitle(nextSeed.title);
+      if (nextSeed.artist && !artistName) setArtistName(nextSeed.artist);
+      if (nextSeed.genre && selectedGenre === 'Original') setSelectedGenre(nextSeed.genre);
+      if (nextSeed.coverUrl && !coverUrl) setCoverUrl(nextSeed.coverUrl);
     }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [location.state, handleFile]);
+  }, [state.typeData?.audio, audioFile, previewUrl, trackTitle, artistName, selectedGenre, coverUrl]);
 
   const handleCover = useCallback((file) => {
     if (!file?.type?.startsWith('image/')) {
@@ -258,24 +238,27 @@ export default function CreateAudio() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       activeStreamRef.current = stream;
-      mediaRecorderRef.current = new MediaRecorder(stream);
+      const { recorder, format } = createMediaRecorderWithBestAudio(stream);
+      mediaRecorderRef.current = recorder;
       audioChunksRef.current = [];
 
-      mediaRecorderRef.current.ondataavailable = (e) => {
+      recorder.ondataavailable = (e) => {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
 
-      mediaRecorderRef.current.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        const recordedFile = new File([audioBlob], `Recording_${Date.now()}.webm`, {
-          type: 'audio/webm',
-        });
+      recorder.onstop = () => {
+        const { file: recordedFile } = createRecordedAudioBlobAndFile(
+          audioChunksRef.current,
+          recorder.mimeType,
+          format,
+          `Recording_${Date.now()}`
+        );
         handleFile(recordedFile);
         stream.getTracks().forEach((t) => t.stop());
         activeStreamRef.current = null;
       };
 
-      mediaRecorderRef.current.start();
+      recorder.start();
       setIsRecording(true);
       setRecordDuration(0);
       timerRef.current = setInterval(() => {
@@ -347,7 +330,7 @@ export default function CreateAudio() {
           <button
             type="button"
             onClick={() => navigate('/audio-editor')}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <Icons.Sliders className="w-3.5 h-3.5 text-arvdoul-purple" />
             <span>Open Studio</span>
@@ -357,7 +340,7 @@ export default function CreateAudio() {
             type="button"
             onClick={saveDraft}
             disabled={autoSaveStatus === 'saving'}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             {autoSaveStatus === 'saving' ? (
@@ -470,7 +453,7 @@ export default function CreateAudio() {
                   <button
                     type="button"
                     onClick={removeAudio}
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     aria-label="Remove audio"
                   >
                     <Icons.Trash2 className="w-4 h-4" />
@@ -515,7 +498,7 @@ export default function CreateAudio() {
                     },
                   })
                 }
-                className="min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 hover:opacity-95 transition-opacity focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 hover:opacity-95 transition-opacity focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 <Icons.Sliders className="w-3.5 h-3.5" />
@@ -561,7 +544,7 @@ export default function CreateAudio() {
                   onClick={() => setSelectedGenre(genre)}
                   aria-pressed={active}
                   className={cn(
-                    'min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     active
                       ? 'bg-arvdoul-purple text-white shadow-sm'
                       : isDark

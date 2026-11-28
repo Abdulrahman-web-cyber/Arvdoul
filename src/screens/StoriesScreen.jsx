@@ -634,8 +634,12 @@ export default function StoriesScreen() {
   const mentionSticker = (currentItem?.stickers || []).find((s) => s.type === 'mention' && s.data?.handle) || null;
   const locationSticker = (currentItem?.stickers || []).find((s) => s.type === 'location' && s.data?.name) || null;
   const gifSticker = (currentItem?.stickers || []).find((s) => s.type === 'gif' && s.data?.url) || null;
+  const linkSticker = (currentItem?.stickers || []).find((s) => s.type === 'link' && s.data?.url) || null;
   const activeLocationText = currentItem?.location || locationSticker?.data?.name || null;
-  const activeLinkUrl = currentItem?.linkUrl || currentItem?.ctaUrl || null;
+  const rawActiveLink = currentItem?.linkUrl || currentItem?.ctaUrl || linkSticker?.data?.url || null;
+  const activeLinkUrl = rawActiveLink && /^https?:\/\//i.test(String(rawActiveLink).trim())
+    ? String(rawActiveLink).trim()
+    : null;
 
   // Nearby preloading ONLY (next 1-2 slides' images; zero bulk prefetching)
   useEffect(() => {
@@ -2117,6 +2121,12 @@ export default function StoriesScreen() {
                         <AtSign className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{mentionSticker.data.handle}</span>
                       </button>
+                    )}
+                    {activeLocationText && (
+                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                        <MapPin className="w-3.5 h-3.5 text-rose-300" aria-hidden="true" />
+                        <span className="truncate max-w-[180px]">{activeLocationText}</span>
+                      </span>
                     )}
                     {activeLinkUrl && (
                       <a

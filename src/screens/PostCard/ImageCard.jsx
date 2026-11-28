@@ -722,163 +722,171 @@ const ImageCard = React.memo(({
 
   if (total === 0) return null;
 
-  // Single image layout
-  if (isSingle) {
-    const img = safeImages[0];
-    const hasError = errorRef.current[0];
-    const loadedFlag = loadedRef.current[0];
-    const stage = loadStageRef.current[0] || 0;
-    let currentUrl;
-    if (hasError) currentUrl = null;
-    else if (stage < 2 && networkQuality === 'slow-2g') currentUrl = img.lowResUrl || (img.url.includes('?') ? `${img.url}&w=200` : `${img.url}?w=200`);
-    else if (stage === 0) currentUrl = img.lowResUrl || (img.url.includes('?') ? `${img.url}&w=20` : `${img.url}?w=20`);
-    else if (stage === 1) currentUrl = img.lowResUrl || (img.url.includes('?') ? `${img.url}&w=400` : `${img.url}?w=400`);
-    else currentUrl = img.url;
+  // Keyboard activation for single-image opens viewer consistently with multi-image
+  const handleSingleKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openModal();
+    }
+  };
 
-    const handleKeyDown = (e) => {
-      if (e.key === 'Enter') handleLike(0);
-    };
-
-    return (
-      <div
-        ref={containerRef}
-        className="relative w-full"
-        onDoubleClick={() => handleLike(0)}
-        onTouchStart={() => startLongPress(0)}
-        onTouchEnd={cancelLongPress}
-        onMouseDown={() => startLongPress(0)}
-        onMouseUp={cancelLongPress}
-        onMouseLeave={cancelLongPress}
-      >
-        {!loadedFlag && !hasError && <div className="absolute inset-0 bg-black/10 animate-pulse rounded-xl" style={{ aspectRatio: '16/9' }} />}
-        {!hasError && currentUrl && (
-          <motion.img
-            src={currentUrl}
-            srcSet={srcSetGenerator ? srcSetGenerator(currentUrl, window.innerWidth) : undefined}
-            alt={img.alt || 'Post image'}
-            className="w-full h-auto max-h-[500px] object-cover cursor-pointer relative z-10 transition-opacity duration-500 will-change-transform"
-            style={{ opacity: loadedFlag ? 1 : 0 }}
-            onClick={openModal}
-            onKeyDown={handleKeyDown}
-            tabIndex={0}
-            role="button"
-            aria-label="Open image viewer"
-            loading="lazy"
-            onLoad={() => handleImageLoad(0, 2)}
-            onError={() => handleImageError(0)}
-            layoutId={`image-${postId}-0`}
-          />
-        )}
-        {hasError && (
-          <div className="w-full h-64 bg-black/20 rounded-2xl flex flex-col items-center justify-center gap-2">
-            <AlertCircle className="w-8 h-8 text-red-400" />
-            <span className="text-xs text-white/60">Failed to load</span>
-            <button onClick={() => handleImageError(0, true)} className="px-3 py-1 text-xs bg-white/20 rounded-full hover:bg-white/30">Retry</button>
-          </div>
-        )}
-        <div className="absolute top-2 left-2 bg-black/50 backdrop-blur-md rounded-full px-2 py-0.5 text-xs text-white flex items-center gap-1">
-          <Image className="w-3 h-3" /> Photo
-        </div>
-        <div className="absolute bottom-3 right-3 flex gap-2">
-          <button onClick={() => handleSave(img.url)} className="p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition" aria-label="Save"><Save className="w-4 h-4" /></button>
-          <button onClick={() => handleDownload(img.url)} className="p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition" aria-label="Download"><Download className="w-4 h-4" /></button>
-        </div>
-        {overlay && <div className="absolute bottom-16 left-0 right-0 z-10">{overlay}</div>}
-      </div>
-    );
-  }
-
-  // Multi‑image gallery with true virtualisation (only render visible ±1 slides)
   return (
     <>
-      <div
-        ref={containerRef}
-        className="relative w-full overflow-hidden rounded-xl"
-        onDoubleClick={() => handleLike(currentIndex)}
-        onTouchStart={() => startLongPress(currentIndex)}
-        onTouchEnd={cancelLongPress}
-        onMouseDown={() => startLongPress(currentIndex)}
-        onMouseUp={cancelLongPress}
-        onMouseLeave={cancelLongPress}
-      >
-        <div className="relative w-full overflow-hidden" style={{ contain: 'layout paint' }}>
-          <motion.div
-            className="flex will-change-transform"
-            style={{ width: containerWidth }}
-            drag="x"
-            dragConstraints={{ left: 0, right: 0 }}
-            dragElastic={dragElasticGallery}
-            onDragStart={() => { gestureState.current = 'swiping'; setIsDraggingGallery(true); }}
-            onDragEnd={(e, info) => {
-              gestureState.current = 'idle';
-              setIsDraggingGallery(false);
-              const offset = info.offset.x;
-              const velocity = info.velocity.x;
-              if (Math.abs(velocity) > 500 || Math.abs(offset) > 80) {
-                if (velocity > 0) goPrev();
-                else goNext();
-              }
-            }}
-            animate={{ x: `${translateXValue}%` }}
-            transition={isDraggingGallery ? { duration: 0 } : transitionSpring}
+      {isSingle ? (() => {
+        const img = safeImages[0];
+        const hasError = errorRef.current[0];
+        const loadedFlag = loadedRef.current[0];
+        const stage = loadStageRef.current[0] || 0;
+        let currentUrl;
+        if (hasError) currentUrl = null;
+        else if (stage < 2 && networkQuality === 'slow-2g') currentUrl = img.lowResUrl || (img.url.includes('?') ? `${img.url}&w=200` : `${img.url}?w=200`);
+        else if (stage === 0) currentUrl = img.lowResUrl || (img.url.includes('?') ? `${img.url}&w=200` : `${img.url}?w=200`);
+        else if (stage === 1) currentUrl = img.lowResUrl || (img.url.includes('?') ? `${img.url}&w=400` : `${img.url}?w=400`);
+        else currentUrl = img.url;
+
+        return (
+          <div
+            ref={containerRef}
+            className="relative w-full"
+            onDoubleClick={() => handleLike(0)}
+            onTouchStart={() => startLongPress(0)}
+            onTouchEnd={cancelLongPress}
+            onMouseDown={() => startLongPress(0)}
+            onMouseUp={cancelLongPress}
+            onMouseLeave={cancelLongPress}
           >
-            {safeImages.map((img, idx) => {
-              const visible = Math.abs(idx - currentIndex) <= 1;
-              return (
-                <div key={idx} className="flex-shrink-0" style={{ width: `${100 / total}%` }}>
-                  {visible ? (
-                    <ImageSlide
-                      image={img}
-                      index={idx}
-                      isCurrent={idx === currentIndex}
-                      loaded={loadedRef.current[idx]}
-                      error={errorRef.current[idx]}
-                      loadStage={loadStageRef.current[idx] || 0}
-                      networkQuality={networkQuality}
-                      onLoad={handleImageLoad}
-                      onError={handleImageError}
-                      onClick={openModal}
-                      layoutId={`image-${postId}-${idx}`}
-                      srcSetGenerator={srcSetGenerator}
-                    />
-                  ) : (
-                    <div style={{ aspectRatio: '16/9' }} />
-                  )}
-                </div>
-              );
-            })}
-          </motion.div>
+            {!loadedFlag && !hasError && <div className="absolute inset-0 bg-black/10 animate-pulse rounded-xl" style={{ aspectRatio: '16/9' }} />}
+            {!hasError && currentUrl && (
+              <motion.img
+                src={currentUrl}
+                srcSet={srcSetGenerator ? srcSetGenerator(currentUrl, window.innerWidth) : undefined}
+                alt={img.alt || 'Post image'}
+                className="w-full h-auto max-h-[500px] object-cover cursor-pointer relative z-10 transition-opacity duration-500 will-change-transform"
+                style={{ opacity: loadedFlag ? 1 : 0 }}
+                onClick={openModal}
+                onKeyDown={handleSingleKeyDown}
+                tabIndex={0}
+                role="button"
+                aria-label="Open image viewer"
+                loading="lazy"
+                onLoad={() => handleImageLoad(0, 2)}
+                onError={() => handleImageError(0)}
+                layoutId={`image-${postId}-0`}
+              />
+            )}
+            {hasError && (
+              <div className="w-full h-64 bg-black/20 rounded-2xl flex flex-col items-center justify-center gap-2">
+                <AlertCircle className="w-8 h-8 text-red-400" />
+                <span className="text-xs text-white/60">Failed to load</span>
+                <button type="button" onClick={() => handleImageError(0, true)} className="px-3 py-1 text-xs bg-white/20 rounded-full hover:bg-white/30">Retry</button>
+              </div>
+            )}
+            <div className="absolute top-2 left-2 z-20 bg-black/50 backdrop-blur-md rounded-full px-2 py-0.5 text-xs text-white flex items-center gap-1 pointer-events-none">
+              <Image className="w-3 h-3" /> Photo
+            </div>
+            <div className="absolute bottom-3 right-3 z-20 flex gap-2">
+              {!disableSave && (
+                <button type="button" onClick={(e) => { e.stopPropagation(); handleSave(img.url); }} className="min-w-[36px] min-h-[36px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition flex items-center justify-center" aria-label="Save"><Save className="w-4 h-4" /></button>
+              )}
+              {!disableDownload && (
+                <button type="button" onClick={(e) => { e.stopPropagation(); handleDownload(img.url); }} className="min-w-[36px] min-h-[36px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition flex items-center justify-center" aria-label="Download"><Download className="w-4 h-4" /></button>
+              )}
+            </div>
+            {overlay && <div className="absolute bottom-16 left-0 right-0 z-10">{overlay}</div>}
+          </div>
+        );
+      })() : (
+        <div
+          ref={containerRef}
+          className="relative w-full overflow-hidden rounded-xl"
+          onDoubleClick={() => handleLike(currentIndex)}
+          onTouchStart={() => startLongPress(currentIndex)}
+          onTouchEnd={cancelLongPress}
+          onMouseDown={() => startLongPress(currentIndex)}
+          onMouseUp={cancelLongPress}
+          onMouseLeave={cancelLongPress}
+        >
+          <div className="relative w-full overflow-hidden" style={{ contain: 'layout paint' }}>
+            <motion.div
+              className="flex will-change-transform"
+              style={{ width: containerWidth }}
+              drag="x"
+              dragConstraints={{ left: 0, right: 0 }}
+              dragElastic={dragElasticGallery}
+              onDragStart={() => { gestureState.current = 'swiping'; setIsDraggingGallery(true); }}
+              onDragEnd={(e, info) => {
+                gestureState.current = 'idle';
+                setIsDraggingGallery(false);
+                const offset = info.offset.x;
+                const velocity = info.velocity.x;
+                if (Math.abs(velocity) > 500 || Math.abs(offset) > 80) {
+                  if (velocity > 0) goPrev();
+                  else goNext();
+                }
+              }}
+              animate={{ x: `${translateXValue}%` }}
+              transition={isDraggingGallery ? { duration: 0 } : transitionSpring}
+            >
+              {safeImages.map((img, idx) => {
+                const visible = Math.abs(idx - currentIndex) <= 1;
+                return (
+                  <div key={idx} className="flex-shrink-0" style={{ width: `${100 / total}%` }}>
+                    {visible ? (
+                      <ImageSlide
+                        image={img}
+                        index={idx}
+                        isCurrent={idx === currentIndex}
+                        loaded={loadedRef.current[idx]}
+                        error={errorRef.current[idx]}
+                        loadStage={loadStageRef.current[idx] || 0}
+                        networkQuality={networkQuality}
+                        onLoad={handleImageLoad}
+                        onError={handleImageError}
+                        onClick={openModal}
+                        layoutId={`image-${postId}-${idx}`}
+                        srcSetGenerator={srcSetGenerator}
+                      />
+                    ) : (
+                      <div style={{ aspectRatio: '16/9' }} />
+                    )}
+                  </div>
+                );
+              })}
+            </motion.div>
+          </div>
+
+          {currentIndex > 0 && (
+            <button
+              type="button"
+              onClick={goPrev}
+              className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition"
+              aria-label="Previous image"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+          )}
+          {currentIndex < total - 1 && (
+            <button
+              type="button"
+              onClick={goNext}
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition"
+              aria-label="Next image"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          )}
+
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-2">
+            {safeImages.map((_, idx) => (
+              <Dot key={idx} active={idx === currentIndex} index={idx} onClick={setCurrentIndex} />
+            ))}
+          </div>
+          <GalleryIndicator current={currentIndex + 1} total={total} />
+          {overlay && <div className="absolute bottom-16 left-0 right-0 z-10">{overlay}</div>}
         </div>
+      )}
 
-        {currentIndex > 0 && (
-          <button
-            onClick={goPrev}
-            className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition"
-            aria-label="Previous image"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-        )}
-        {currentIndex < total - 1 && (
-          <button
-            onClick={goNext}
-            className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition"
-            aria-label="Next image"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
-        )}
-
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-2">
-          {safeImages.map((_, idx) => (
-            <Dot key={idx} active={idx === currentIndex} index={idx} onClick={setCurrentIndex} />
-          ))}
-        </div>
-        <GalleryIndicator current={currentIndex + 1} total={total} />
-        {overlay && <div className="absolute bottom-16 left-0 right-0 z-10">{overlay}</div>}
-      </div>
-
-      {/* ----- MODAL ----- */}
+      {/* ----- SHARED FULLSCREEN IMAGE MODAL (single & multi-image) ----- */}
       <AnimatePresence>
         {modalOpen && (
           <motion.div
@@ -927,24 +935,34 @@ const ImageCard = React.memo(({
                 onLoad={updateConstraints}
               />
 
-              <button onClick={closeModal} className="absolute top-4 right-4 p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 z-20" aria-label="Close viewer">
+              <button type="button" onClick={closeModal} className="absolute top-4 right-4 min-w-[44px] min-h-[44px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 z-20 flex items-center justify-center" aria-label="Close viewer">
                 <X className="w-5 h-5" />
               </button>
+              {total > 1 && currentIndex > 0 && (
+                <button type="button" onClick={goPrev} className="hidden sm:flex absolute left-4 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 z-20 items-center justify-center" aria-label="Previous image">
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+              )}
+              {total > 1 && currentIndex < total - 1 && (
+                <button type="button" onClick={goNext} className="hidden sm:flex absolute right-4 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 z-20 items-center justify-center" aria-label="Next image">
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              )}
               <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-3 z-20">
-                <button onClick={zoomOut} disabled={scale.get() <= 1} className="p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition disabled:opacity-30" aria-label="Zoom out">
+                <button type="button" onClick={zoomOut} disabled={scale.get() <= 1} className="min-w-[40px] min-h-[40px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition disabled:opacity-30 flex items-center justify-center" aria-label="Zoom out">
                   <ZoomOut className="w-5 h-5" />
                 </button>
-                <button onClick={resetZoom} className="px-3 py-1 rounded-full bg-black/50 backdrop-blur-md text-xs text-white">Reset</button>
-                <button onClick={zoomIn} disabled={scale.get() >= 3} className="p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition disabled:opacity-30" aria-label="Zoom in">
+                <button type="button" onClick={resetZoom} className="px-3 py-1 rounded-full bg-black/50 backdrop-blur-md text-xs text-white">Reset</button>
+                <button type="button" onClick={zoomIn} disabled={scale.get() >= 3} className="min-w-[40px] min-h-[40px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 transition disabled:opacity-30 flex items-center justify-center" aria-label="Zoom in">
                   <ZoomIn className="w-5 h-5" />
                 </button>
               </div>
               <div className="absolute bottom-4 right-4 flex gap-2 z-20">
-                {!disableReactions && <button onClick={() => handleLike(currentIndex)} className="p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70" aria-label="Like"><Heart className="w-5 h-5" /></button>}
-                {!disableSave && <button onClick={() => handleSave(safeImages[currentIndex]?.url)} className="p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70" aria-label="Save"><Save className="w-5 h-5" /></button>}
-                <button onClick={() => handleReport(safeImages[currentIndex]?.url)} className="p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70" aria-label="Report"><Flag className="w-5 h-5" /></button>
-                {!disableShare && <button onClick={() => handleShare(safeImages[currentIndex]?.url)} className="p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70" aria-label="Share"><Share2 className="w-5 h-5" /></button>}
-                {!disableDownload && <button onClick={() => handleDownload(safeImages[currentIndex]?.url)} className="p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70" aria-label="Download"><Download className="w-5 h-5" /></button>}
+                {!disableReactions && <button type="button" onClick={() => handleLike(currentIndex)} className="min-w-[40px] min-h-[40px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 flex items-center justify-center" aria-label="Like"><Heart className="w-5 h-5" /></button>}
+                {!disableSave && <button type="button" onClick={() => handleSave(safeImages[currentIndex]?.url)} className="min-w-[40px] min-h-[40px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 flex items-center justify-center" aria-label="Save"><Save className="w-5 h-5" /></button>}
+                <button type="button" onClick={() => handleReport(safeImages[currentIndex]?.url)} className="min-w-[40px] min-h-[40px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 flex items-center justify-center" aria-label="Report"><Flag className="w-5 h-5" /></button>
+                {!disableShare && <button type="button" onClick={() => handleShare(safeImages[currentIndex]?.url)} className="min-w-[40px] min-h-[40px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 flex items-center justify-center" aria-label="Share"><Share2 className="w-5 h-5" /></button>}
+                {!disableDownload && <button type="button" onClick={() => handleDownload(safeImages[currentIndex]?.url)} className="min-w-[40px] min-h-[40px] p-2 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/70 flex items-center justify-center" aria-label="Download"><Download className="w-5 h-5" /></button>}
               </div>
               <div className="absolute top-4 left-4 bg-black/50 backdrop-blur-md rounded-full px-3 py-1 text-white text-sm z-20">
                 {currentIndex + 1} / {total}

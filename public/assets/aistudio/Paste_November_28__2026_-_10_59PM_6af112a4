@@ -1,0 +1,2311 @@
+### MASTER IMPLEMENTATION INSTRUCTIONS — ARVDOUL CREATE POST & CREATORS STUDIO
+
+Project: Arvdoul Target: Production-grade Android-first Create Post experience Scope: Existing Create Post system, its launcher, all nine content formats, dedicated editors, publishing workflow, draft management, scheduling, offline processing, analytics and integrations. Design direction: Arvdoul Liquid Glass — dark and light themes. Repository: `Abdulrahman-web-cyber/Arvdoul`
+
+### 1\. Mission and implementation rules
+
+Your task is to audit, improve, integrate and bring Arvdoul's existing Create Post system to production quality.
+
+This is not a request to build a generic social-media composer, a demonstration, or a new independent publishing application.
+
+Arvdoul already has a substantial Create Post implementation. You must preserve its existing functionality, architecture, data contracts, services, publishing workflows, media handling, drafts and integrations.
+
+The objective is to upgrade the existing implementation, not replace it with a simplified alternative.
+
+Mandatory rules:
+
+* Read the existing implementation and dependencies before modifying anything.
+
+* Preserve working functionality unless a demonstrable defect requires changing it.
+
+* Do not create duplicate services, stores, hooks, components, collections or publishing pipelines.
+
+* Do not introduce mock data, fabricated analytics or fake financial balances.
+
+* Do not remove existing functionality simply because it complicates the redesign.
+
+* Do not create a second implementation of features that already exist elsewhere in Arvdoul.
+
+* Do not change unrelated screens, navigation, profile architecture or social systems.
+
+* Use the existing design tokens and theme infrastructure.
+
+* Preserve existing Firebase integrations and security boundaries.
+
+* Verify every change through tests, build checks and integration testing.
+
+Do not mark a feature complete merely because its UI renders.
+
+### 2\. First: establish the existing implementation
+
+Start by inspecting the latest `main` branch. Re-fetch every relevant file and record its current commit and blob SHA. Do not assume previous snapshots are still current.
+
+### Primary files
+
+The existing Create Post implementation is organized around:
+
+| File                                      | Responsibility                                                                   |
+| ----------------------------------------- | -------------------------------------------------------------------------------- |
+| src/screens/CreatePost.jsx                | Main orchestrator, provider, state management, launcher, workflow and publishing |
+| src/screens/CreatePost/CreateText.jsx     | Text editor                                                                      |
+| src/screens/CreatePost/CreateImage.jsx    | Image editor and upload workflow                                                 |
+| src/screens/CreatePost/CreateVideo.jsx    | Video editor and upload workflow                                                 |
+| src/screens/CreatePost/CreatePoll.jsx     | Poll creator                                                                     |
+| src/screens/CreatePost/CreateQuestion.jsx | Question creator                                                                 |
+| src/screens/CreatePost/CreateLink.jsx     | Link composer and preview                                                        |
+| src/screens/CreatePost/CreateAudio.jsx    | Audio creation and recording                                                     |
+| src/screens/CreatePost/CreateEvent.jsx    | Event creation and RSVP configuration                                            |
+| src/screens/CreatePost/imageEffects.js    | Image-processing functionality                                                   |
+
+Inspect the associated video editor, image editor, thumbnail designer, audio editor and other existing destinations before changing how users enter or leave them.
+
+### Required dependent systems
+
+Inspect their actual implementations and contracts:
+
+* `src/design-system/tokens.js`
+
+* `src/design-system/tokens.css`
+
+* `src/design-system/tokens.json`
+
+* `src/services/firestoreService.js`
+
+* `src/services/storageService.js`
+
+* `src/services/postService.js`
+
+* `src/services/feedService.js`
+
+* `src/services/videoService.js`
+
+* `src/services/storyService.js`
+
+* `src/services/notificationsService.js`
+
+* `src/services/userService.js`
+
+* `src/services/searchService.js`
+
+* `src/services/callableService.js`
+
+* `src/store/appStore.js`
+
+* Auth and theme contexts.
+
+* Profile read models and identity services.
+
+* Existing media-processing services.
+
+* Draft, offline and IndexedDB utilities.
+
+* Firebase Functions handling post publication, moderation, scheduled posts and media.
+
+* Firestore and Storage security rules.
+
+Discover additional dependencies through imports, function calls, route definitions and event contracts.
+
+Do not assume the listed files are the entire dependency graph.
+
+### Produce an internal audit before implementation
+
+Document:
+
+* Existing functionality.
+
+* Existing UI and hierarchy.
+
+* Existing state ownership.
+
+* Existing service ownership.
+
+* Existing Firestore contracts.
+
+* Existing Storage paths and upload behavior.
+
+* Existing navigation and editor routing.
+
+* Existing draft formats.
+
+* Existing offline queue structure.
+
+* Existing publishing and scheduling mechanisms.
+
+* Existing analytics sources.
+
+* Existing validation and moderation.
+
+* Broken integrations.
+
+* Duplicate implementations.
+
+* Missing functionality.
+
+* Security and performance risks.
+
+Classify every finding as:
+
+* Confirmed defect.
+
+* Integration gap.
+
+* UX/UI limitation.
+
+* Performance issue.
+
+* Security issue.
+
+* Missing capability.
+
+* Requires further verification.
+
+Do not silently turn assumptions into facts.
+
+### 3\. Existing Create Post functionality that MUST be preserved
+
+The current implementation already contains significantly more functionality than a conventional composer.
+
+### 3.1 Creator Studio launcher
+
+The existing launcher is the entry point into Create Post.
+
+It currently has:
+
+Header
+
+* Welcome to Arvdoul Creators Studio.
+
+* Subtitle: "Your canvas, your rules. Create without limits."
+
+Quick actions
+
+* Templates.
+
+* Schedule.
+
+* Post Analytics.
+
+Draft management
+
+* Continue Draft.
+
+* My Drafts.
+
+* Draft counts by post type.
+
+* Draft version history.
+
+* Resume existing drafts.
+
+* Restore versions.
+
+* Save templates.
+
+* Load templates.
+
+Scheduling
+
+* Scheduled posts.
+
+* Upcoming publication times.
+
+* Edit scheduled drafts.
+
+* Scheduling management.
+
+Offline processing
+
+* Offline Queue.
+
+* Pending upload visibility.
+
+* Retry queued posts.
+
+* Delete queued posts.
+
+* Connection-state handling.
+
+Creator analytics
+
+* Total Views.
+
+* Total Reach.
+
+* Engagement.
+
+* Coins Earned.
+
+* Audience Growth Rate.
+
+* Recent post performance.
+
+* Navigation to full creator analytics.
+
+* Individual post analytics navigation.
+
+These must remain functional.
+
+Do not replace the current functionality with decorative dashboard cards.
+
+### Design improvement
+
+Create a refined Android-first Creator Studio layout.
+
+Use a clear hierarchy:
+
+* Creator Studio identity and context.
+
+* Main content creation actions.
+
+* Draft and publishing workspace.
+
+* Creator analytics.
+
+* Supporting management tools.
+
+The creation formats must remain the primary focus.
+
+Templates, scheduled posts and analytics should be accessible without overpowering the actual content creation options.
+
+Use compact, meaningful modules rather than excessive large cards.
+
+### 4\. All nine existing post formats
+
+The current `POST_TYPES` configuration contains nine formats:
+
+| Type      | Existing ID | Existing description |
+| --------- | ----------- | -------------------- |
+| Text      | text        | Write your thoughts  |
+| Photo     | image       | Share moments        |
+| Video     | video       | Record & share       |
+| Vibe      | vibe        | Capture the moment   |
+| Poll      | poll        | Get opinions         |
+| Questions | question    | Ask anything         |
+| Links     | link        | Share resources      |
+| Audio     | audio       | Sound & voice        |
+| Events    | event       | Plan together        |
+
+All nine must be accounted for.
+
+Do not rename the underlying IDs without checking every dependent service, route, draft, analytics event, storage path and publication contract.
+
+Do not remove Vibe because it has an incomplete route.
+
+Important existing integration gap: `vibe` appears in `POST_TYPES` and is marked with `isStory: true`, but the main editor router currently has no `case "vibe"` corresponding to the other eight editors.
+
+Investigate its intended relationship with Arvdoul's existing Stories/Vibes system.
+
+Resolve the integration correctly:
+
+* If it should launch the existing Vibe/Story creation workflow, route into that canonical implementation.
+
+* If it needs a dedicated entry adapter, build an adapter around the existing story system.
+
+* Do not create a second Stories implementation.
+
+* Do not publish Vibes as ordinary posts unless the existing product contract explicitly requires that.
+
+* Preserve correct audience, expiry, viewer and media behavior.
+
+No broken selectable post type may remain.
+
+### 5\. Create Post visual architecture
+
+The Create Post experience must be designed as a dedicated Android screen.
+
+### Absolute layout constraints
+
+* Do not add the global top app bar.
+
+* Do not add the global bottom navigation bar.
+
+* Do not duplicate the main app's navigation.
+
+* Do not invent a second navigation architecture.
+
+* Do not place unrelated profile or feed content inside Creator Studio.
+
+The entire viewport belongs to the Create Post experience.
+
+Use the available screen area efficiently, respecting Android status-bar and system-navigation safe areas.
+
+The page should be vertically scrollable.
+
+Keep important creation actions accessible without obstructing keyboard input or content.
+
+### Do not force everything into one viewport
+
+The previous visual concepts incorrectly attempted to compress a large number of tools into one extremely dense screen.
+
+The correct design is a well-organized, scrollable Android experience.
+
+The initial launcher should expose the important functionality clearly.
+
+Detailed editor tools should appear when the user selects their relevant content format.
+
+Review and publishing options should remain a distinct stage.
+
+This preserves discoverability without overwhelming the user.
+
+### 6\. Mandatory Arvdoul design DNA
+
+The entire Create Post system must use Arvdoul's existing visual identity.
+
+Do not introduce a generic purple dashboard design.
+
+Do not create a new unrelated design language.
+
+Do not replace the established brand gradient.
+
+### 6.1 Canonical design tokens
+
+Use `src/design-system/tokens.js` as the source of truth.
+
+| Token                     | Value   |
+| ------------------------- | ------- |
+| Dark background           | #03071B |
+| Dark elevated background  | #080F2E |
+| Dark deep background      | #020412 |
+| Light background          | #F6F8FC |
+| Light elevated background | #FFFFFF |
+| Light deep background     | #EEF2F8 |
+| Brand violet              | #8B1EF3 |
+| Brand indigo              | #4431F7 |
+| Brand blue                | #055BFB |
+| Brand cyan                | #0088FF |
+| Glow pink                 | #C82BFF |
+| Success                   | #10B981 |
+| Warning                   | #F59E0B |
+| Error                     | #EF4444 |
+
+Brand gradient:
+
+`linear-gradient(135deg, #8B1EF3 0%, #4431F7 50%, #055BFB 100%)`
+
+Dark glass:
+
+`rgba(255, 255, 255, 0.06)`
+
+Light glass:
+
+`rgba(255, 255, 255, 0.8)`
+
+Dark glass border:
+
+`rgba(255, 255, 255, 0.08)`
+
+Light glass border:
+
+`rgba(0, 0, 0, 0.08)`
+
+Typography:
+
+* Inter for interface and body copy.
+
+* Clash Display for display headings and appropriate brand typography.
+
+Spacing must use the existing 4px-based scale.
+
+Radius values should follow the existing design tokens:
+
+* 8px.
+
+* 12px.
+
+* 16px.
+
+* 20px.
+
+* 24px.
+
+* 28px sheet radius.
+
+Motion:
+
+* Fast: 150ms.
+
+* Base: 240ms.
+
+* Slow: 300ms.
+
+* Enter: 400ms.
+
+* Exit: 200ms.
+
+Respect the global reduced-motion policy.
+
+Do not introduce arbitrary new font families, gradients, radius systems or color palettes.
+
+### 7\. Liquid Glass Morphism — mandatory visual standard
+
+Do not confuse liquid glass with ordinary translucent cards.
+
+The design must communicate depth, material, light transmission and controlled refraction.
+
+Use layered glass materials rather than applying the same blur and border to every element.
+
+### Glass treatment
+
+Implement reusable material treatments with:
+
+* Real backdrop blur.
+
+* Background saturation.
+
+* Subtle translucency.
+
+* Fine edge borders.
+
+* Reflected highlights.
+
+* Inset light reflections.
+
+* Controlled depth shadows.
+
+* Subtle refractive gradients.
+
+* Selective ambient violet-blue illumination.
+
+* Appropriate layering.
+
+* Clear separation between glass surfaces and the background.
+
+Use the design token blur values:
+
+* Standard glass: 24px.
+
+* Heavy glass: 40px.
+
+* Saturation: 180%.
+
+Do not overuse glow.
+
+Do not make every input shine.
+
+Do not put a card inside another card unnecessarily.
+
+Do not create nested glass surfaces without a functional hierarchy.
+
+### Dark theme
+
+The dark version should feel like a premium liquid-glass interface suspended over an obsidian canvas.
+
+Requirements:
+
+* Deep `#03071B` foundation.
+
+* Slightly elevated navy surfaces.
+
+* Translucent white glass reflections.
+
+* Fine cool-toned borders.
+
+* Violet-to-blue edge highlights.
+
+* Controlled pink and cyan accents.
+
+* Strong but restrained contrast.
+
+* Clearly legible fields and controls.
+
+* Depth through light and shadow rather than solid borders.
+
+### Light theme
+
+The light version must be equally intentional.
+
+Requirements:
+
+* `#F6F8FC` foundation.
+
+* Frosted white surfaces.
+
+* Visible translucent layering.
+
+* Subtle cool-blue and violet reflections.
+
+* Soft depth shadows.
+
+* Fine neutral borders.
+
+* High text contrast.
+
+* Clear interactive states.
+
+* Refraction visible without washing out content.
+
+Do not implement a dark design and simply invert the colors for light mode.
+
+Both themes must feel like the same Arvdoul product.
+
+### 8\. Initial Creator Studio screen
+
+Redesign the launcher around the following architecture.
+
+### 8.1 Creator identity and workspace heading
+
+Display the Arvdoul Creator Studio identity.
+
+Use the authenticated user's real profile information:
+
+* Profile picture.
+
+* Display name.
+
+* Username.
+
+* Creator or verification designation when available.
+
+* Relevant publishing identity.
+
+Do not use fabricated usernames, avatars, badges or earnings.
+
+The heading should establish that the user is entering the content creation workspace.
+
+Keep it elegant and compact.
+
+### 8.2 Main creation area
+
+The nine post formats must be visually discoverable.
+
+Recommended responsive arrangement:
+
+* Three columns where width allows.
+
+* Two columns on narrow devices.
+
+* Consistent icon scale.
+
+* Clear format title.
+
+* Short description.
+
+* Accessible touch targets.
+
+* Clear selected, pressed and disabled states.
+
+* Draft-count indicators when real drafts exist.
+
+Use the existing custom Arvdoul illustrated icons where appropriate.
+
+Do not replace the existing visual identity with generic emoji.
+
+Cards should feel like premium glass controls, not oversized empty tiles.
+
+Use distinct but consistent iconography for Text, Photo, Video, Vibe, Poll, Questions, Links, Audio and Events.
+
+Keep Vibe integrated with the proper Stories/Vibes creation pathway.
+
+### 8.3 Creator workspace utilities
+
+Preserve access to:
+
+* Templates.
+
+* Scheduling.
+
+* Post Analytics.
+
+* Continue Draft.
+
+* My Drafts.
+
+* Scheduled Posts.
+
+* Offline Queue.
+
+* Version History.
+
+* Recent posts.
+
+Use compact groups, expandable areas, sheets or dedicated existing panels where appropriate.
+
+Do not place every management feature in a large standalone card.
+
+Show counts only when they come from real data.
+
+Do not show empty status cards that waste screen space.
+
+### 8.4 Analytics
+
+The existing analytics panel includes:
+
+* Views.
+
+* Reach.
+
+* Engagement.
+
+* Coins Earned.
+
+* Audience Growth Rate.
+
+* Recent posts.
+
+Preserve these integrations.
+
+Do not create new analytics ownership.
+
+Do not show fabricated numbers.
+
+Use actual values returned by the existing analytics service.
+
+When unavailable, show a meaningful unavailable state rather than `0` or invented progress.
+
+Keep the analytics panel optional and collapsible.
+
+### 9\. Dedicated Text Editor
+
+Preserve `CreateText.jsx` and its TipTap-based architecture.
+
+Existing features include:
+
+* Rich-text editing.
+
+* Character limit of 5,000.
+
+* Bold.
+
+* Italic.
+
+* Underline.
+
+* Strikethrough.
+
+* Links.
+
+* Bullet lists.
+
+* Ordered lists.
+
+* Heading levels.
+
+* Blockquotes.
+
+* Undo and redo.
+
+* Preview.
+
+* Draft saving.
+
+* Save-status information.
+
+* Reading-time estimation.
+
+* Character and word counts.
+
+* Hashtag suggestions.
+
+* User mentions.
+
+* Text-to-speech functionality where supported.
+
+* Sanitized preview rendering.
+
+The redesign must maintain every existing formatting operation.
+
+Improve:
+
+* Editor visual hierarchy.
+
+* Floating or contextual formatting toolbar.
+
+* Mobile keyboard behavior.
+
+* Cursor preservation.
+
+* Selection handling.
+
+* Formatting toolbar scrolling.
+
+* Active-format indicators.
+
+* Focus states.
+
+* Character-count presentation.
+
+* Preview presentation.
+
+Do not rebuild the rich-text engine.
+
+Do not insert raw unsanitized HTML into previews.
+
+Ensure the same editor state is preserved when switching between edit and preview modes.
+
+### 10\. Dedicated Photo Editor
+
+Preserve `CreateImage.jsx` and its existing image-processing architecture.
+
+The current implementation includes:
+
+* Multi-image uploads.
+
+* Up to 10 images in the editor.
+
+* File validation.
+
+* Image processing.
+
+* Upload progress.
+
+* Upload cancellation.
+
+* Retry handling.
+
+* Offline upload queue support.
+
+* Media thumbnails.
+
+* Hero image preview.
+
+* Reordering.
+
+* Image deletion.
+
+* Image editing.
+
+* Fullscreen viewing.
+
+* Caption editing.
+
+* Draft autosave.
+
+The editor also uses an image editor integration and image-effects utilities.
+
+Inspect the actual implementation of `ImageEditor` and all editor destinations before changing its controls.
+
+Redesign it to prioritize:
+
+* Selected-media preview.
+
+* Image arrangement.
+
+* Add-media action.
+
+* Editing controls.
+
+* Caption composer.
+
+* Upload states.
+
+* Remaining media capacity.
+
+Improve the mobile filmstrip and media selection experience.
+
+Preserve drag-and-drop reordering where supported, with an accessible alternative for touch and assistive technology.
+
+Each media item must have clear states:
+
+* Preparing.
+
+* Compressing.
+
+* Uploading.
+
+* Verifying.
+
+* Completed.
+
+* Retrying.
+
+* Failed.
+
+* Cancelled.
+
+* Queued offline.
+
+Never indicate successful upload before the Storage operation has actually completed.
+
+### 11\. Dedicated Video Editor
+
+Preserve `CreateVideo.jsx` and its existing editing/navigation integrations.
+
+Existing functionality includes:
+
+* Video upload.
+
+* Video previews.
+
+* Video thumbnails.
+
+* Duration information.
+
+* Media selection.
+
+* Media removal.
+
+* Upload progress.
+
+* Retry and offline handling.
+
+* Caption editor.
+
+* Draft autosave.
+
+* Video editor navigation.
+
+* Thumbnail designer navigation.
+
+Preserve the existing routes and handoff contracts.
+
+The video editor must clearly organize:
+
+* Video preview.
+
+* Uploaded video list.
+
+* Thumbnail generation.
+
+* Video editing.
+
+* Custom thumbnail creation.
+
+* Caption and description.
+
+* Upload status.
+
+* Publishing readiness.
+
+### Critical media-constraint inconsistency
+
+The central orchestrator currently declares:
+
+* Maximum 10 images.
+
+* Maximum 1 video.
+
+* Maximum video duration: 600 seconds.
+
+* Maximum file size: 100MB.
+
+* Maximum total media count: 10.
+
+However, `CreateVideo.jsx` currently declares a maximum of 10 videos and a 500MB maximum file size.
+
+`CreateImage.jsx` also declares its own 20MB per-image limit.
+
+These conflicting limits must be investigated before implementation.
+
+Do not arbitrarily choose one value.
+
+Establish the canonical constraints from the product requirements, existing Firestore/Storage contracts, server validation and media-processing infrastructure.
+
+Then enforce the same rules consistently in:
+
+* UI.
+
+* Client validation.
+
+* Draft restoration.
+
+* Upload service.
+
+* Cloud Functions.
+
+* Storage security constraints.
+
+* Final publishing validation.
+
+Client-side limits alone are not security.
+
+### 12\. Dedicated Poll Creator
+
+Preserve `CreatePoll.jsx`.
+
+Existing functionality includes:
+
+* Poll question.
+
+* Up to five options.
+
+* Minimum of two valid options.
+
+* Maximum question length of 200 characters.
+
+* Option creation and removal.
+
+* Duplicate-option validation.
+
+* Multiple-choice configuration.
+
+* Optional expiration date.
+
+* Poll preview.
+
+* Autosave.
+
+* Draft support.
+
+* Readiness validation.
+
+Redesign the editor around a clear progression:
+
+* Question.
+
+* Options.
+
+* Poll behavior.
+
+* Expiration.
+
+* Live preview.
+
+Use attractive, editable option controls.
+
+Make the multiple-choice behavior clear.
+
+Show validation feedback without overwhelming the screen.
+
+Preserve the actual expiration and publishing contracts.
+
+### 13\. Dedicated Question Creator
+
+Preserve `CreateQuestion.jsx`.
+
+Existing functionality includes:
+
+* Rich-text question editing.
+
+* TipTap integration.
+
+* Hashtag suggestions.
+
+* User mentions.
+
+* Link formatting.
+
+* Sanitized preview.
+
+* Autosave.
+
+* Draft support.
+
+* Edit and preview modes.
+
+Improve the question editor so it feels like a focused community discussion composer.
+
+Make the difference between a Question post and a standard Text post clear.
+
+Do not merge their underlying post types or data contracts.
+
+Ensure mentions, hashtags and formatted content persist correctly.
+
+### 14\. Dedicated Link Composer
+
+Preserve `CreateLink.jsx`.
+
+Existing functionality includes:
+
+* URL input.
+
+* URL validation.
+
+* Metadata scraping through the existing callable service.
+
+* Link title.
+
+* Description.
+
+* Custom thumbnail URL.
+
+* Generated link preview.
+
+* Draft autosave.
+
+* Preview.
+
+* Link metadata handling.
+
+The interface must make link sharing feel intentional.
+
+Recommended order:
+
+* Link URL.
+
+* Preview loading and validation.
+
+* Retrieved website metadata.
+
+* Custom title.
+
+* Description.
+
+* Optional custom thumbnail.
+
+* Final link preview.
+
+Protect against unsafe URLs and malformed metadata.
+
+Do not render arbitrary scraped HTML.
+
+Verify that stale metadata is discarded when the source URL changes.
+
+### 15\. Dedicated Audio Creator
+
+Preserve `CreateAudio.jsx`.
+
+Existing functionality includes:
+
+* Audio upload.
+
+* Live audio recording.
+
+* Audio recording state.
+
+* Audio playback.
+
+* Track title.
+
+* Artist/creator name.
+
+* Cover image.
+
+* Audio genre/category.
+
+* Caption and notes.
+
+* Audio editor navigation.
+
+* Draft support.
+
+* Existing audio handoff from other screens.
+
+Improve the design with a premium audio creation experience.
+
+Use:
+
+* Audio waveform visualization where it can represent real audio data.
+
+* Track information.
+
+* Cover artwork preview.
+
+* Recording state.
+
+* Duration.
+
+* Playback controls.
+
+* Genre selection.
+
+* Caption editor.
+
+* Editing action.
+
+The recording experience must include permission, denied, unavailable, recording, paused/finished where supported, and error states.
+
+Do not fabricate waveform data or recording duration.
+
+Do not break existing audio-editor handoffs.
+
+### 16\. Dedicated Event Creator
+
+Preserve `CreateEvent.jsx`.
+
+Existing functionality includes:
+
+* Event name.
+
+* Date and time.
+
+* Timezone.
+
+* Location autocomplete.
+
+* Description.
+
+* Cover image upload.
+
+* Cover image compression.
+
+* Upload progress.
+
+* RSVP enablement.
+
+* Capacity configuration.
+
+* Date validation.
+
+* Event preview.
+
+* Draft autosave.
+
+Improve the presentation to resemble a premium event creation experience.
+
+Organize the fields into:
+
+* Event identity.
+
+* Date and time.
+
+* Timezone.
+
+* Location.
+
+* Description.
+
+* Cover artwork.
+
+* RSVP and capacity.
+
+* Event preview.
+
+Validate future dates correctly.
+
+Preserve timezone correctness.
+
+Do not infer an event timezone from the server.
+
+Keep the existing RSVP and event publication contracts.
+
+### 17\. Vibe creation integration
+
+Vibe deserves dedicated attention.
+
+It is currently part of the post-type launcher but is marked as a story type.
+
+Inspect:
+
+* Existing Stories screen.
+
+* Vibe creation implementation.
+
+* Story editor.
+
+* Story service.
+
+* Story media contracts.
+
+* Story expiry.
+
+* Viewer permissions.
+
+* Audience settings.
+
+* Existing navigation.
+
+* Any creator handoff.
+
+The creation entry point must reuse the existing Vibe/Stories system.
+
+Do not create a second story service, second story collection or parallel story publishing flow.
+
+Ensure the nine-option launcher does not contain a dead or misleading entry.
+
+### 18\. Publishing workflow
+
+The existing Create Post architecture has three steps:
+
+* Type.
+
+* Create.
+
+* Publish.
+
+Preserve that workflow unless a documented and tested architectural reason justifies changing it.
+
+### Step 1 — Type
+
+Select one of the nine existing formats.
+
+Selecting a type must correctly initialize the editor and handle an existing draft where appropriate.
+
+### Step 2 — Create
+
+Display the selected editor.
+
+Preserve editor-specific functionality.
+
+The user must be able to save drafts and return to the launcher safely.
+
+### Step 3 — Publish / Review
+
+The existing review stage includes:
+
+* Live post preview.
+
+* Author identity.
+
+* Username.
+
+* Media preview.
+
+* Post type.
+
+* Poll preview.
+
+* Event preview.
+
+* Link preview.
+
+* Hashtags.
+
+* Visibility summary.
+
+* Media count.
+
+* Scheduled publication information.
+
+* Save Draft.
+
+* Save as Template.
+
+* Audience controls.
+
+* Location.
+
+* Scheduling.
+
+* AI Tools.
+
+* Post Predictions.
+
+* Content Moderation.
+
+* Publishing action.
+
+Keep these capabilities.
+
+### Improve the final review stage
+
+It must clearly answer:
+
+* What am I publishing?
+
+* Which identity is publishing it?
+
+* Who can see it?
+
+* What media will be included?
+
+* Is location attached?
+
+* When will it publish?
+
+* Does moderation report any concerns?
+
+* Is the content ready?
+
+Make the primary publication action unmistakable.
+
+Do not create multiple competing Publish buttons that can trigger duplicate requests.
+
+### 19\. Audience and privacy controls
+
+The current `VISIBILITY_OPTIONS` offers:
+
+* Public.
+
+* Followers.
+
+* Friends.
+
+* Only Me.
+
+Preserve the actual supported values and backing models.
+
+Do not add unsupported audience types.
+
+The source explicitly withheld `close_friends`, `subscribers` and `custom_list` because there was no confirmed corresponding relationship/tier model and management UI.
+
+Do not reintroduce these as decorative or selectable options.
+
+Investigate the relationship between Friends and Followers in the Social Graph.
+
+Enforce visibility at the server and data-access layer.
+
+Do not trust UI hiding as a privacy boundary.
+
+### Improve the audience selector
+
+Provide an accessible glass selector with:
+
+* Current audience.
+
+* Clear audience descriptions.
+
+* Selected state.
+
+* Preview of the selected audience.
+
+* Appropriate privacy indicator.
+
+Avoid confusing account privacy with individual post visibility.
+
+They are separate concepts.
+
+### 20\. Location, scheduling and AI tools
+
+Preserve all existing panels.
+
+### Location
+
+Existing functionality includes location input, autocomplete and suggestions.
+
+Improve:
+
+* Loading state.
+
+* Suggestion selection.
+
+* No-result state.
+
+* Permission behavior if device location is introduced.
+
+* Search failure.
+
+* Cancellation of stale requests.
+
+* Clear/remove location.
+
+* Accessibility.
+
+Avoid unnecessary network requests.
+
+Use an appropriate abortable request strategy.
+
+### Scheduling
+
+Preserve:
+
+* Date/time picker.
+
+* Scheduled timestamp.
+
+* Scheduled-post listing.
+
+* Draft editing.
+
+* Existing scheduled-post processing function.
+
+Verify that scheduled posts are stored using a consistent timestamp contract.
+
+Handle timezone and daylight-saving edge cases where applicable.
+
+Do not create a second scheduler.
+
+### AI Tools
+
+Preserve:
+
+* AI Caption (Casual).
+
+* AI Caption (Pro).
+
+* AI Caption (Viral).
+
+* AI Hashtags.
+
+* Apply generated caption.
+
+* Apply hashtags.
+
+* Dismiss generated suggestions.
+
+* Loading and failure states.
+
+Do not replace existing AI service calls with fake local generation.
+
+AI output must remain editable.
+
+Do not overwrite user content automatically.
+
+Clearly distinguish suggestions from the user's actual saved content.
+
+### Post Predictions
+
+Preserve the existing prediction integration.
+
+The UI explicitly acknowledges that predictions are heuristic estimates rather than guaranteed performance.
+
+Maintain that distinction.
+
+Never promise reach, engagement or virality.
+
+### Content Moderation
+
+Preserve moderation status and failure visibility.
+
+Distinguish:
+
+* Approved.
+
+* Flagged.
+
+* Requires review.
+
+* Moderation unavailable.
+
+* Check pending.
+
+A failed moderation request must not be represented as an approved result.
+
+Verify the actual backend publication policy before changing behavior.
+
+### 21\. Draft and offline architecture
+
+The existing system includes IndexedDB-based persistence.
+
+It uses:
+
+* Draft database.
+
+* Offline queue.
+
+* Media blob store.
+
+* Blob hashes.
+
+* Draft versions.
+
+* Templates.
+
+The current draft database name is:
+
+`arvdoul_create_post_v6`
+
+Preserve existing stores and migration compatibility.
+
+Do not rename databases or delete stores without a migration plan.
+
+### Required behavior
+
+* Automatic draft persistence.
+
+* Manual draft saving.
+
+* Draft recovery.
+
+* Resume latest draft.
+
+* Draft restoration by post type.
+
+* Version history.
+
+* Version restoration.
+
+* Templates.
+
+* Offline media storage.
+
+* Offline publication queue.
+
+* Retry.
+
+* Cancellation.
+
+* Queue deletion.
+
+* Duplicate prevention.
+
+* Network reconnection handling.
+
+* Cross-session draft integrity where supported.
+
+### Critical offline requirements
+
+Never store large media blobs directly in Firestore.
+
+Use the existing IndexedDB media storage architecture.
+
+Avoid creating unlimited duplicate blob records.
+
+Use the existing hashing/deduplication mechanism.
+
+Handle:
+
+* Quota exceeded.
+
+* Browser storage eviction.
+
+* Application termination during upload.
+
+* Reconnection during publication.
+
+* Authentication expiry.
+
+* Duplicate upload retry.
+
+* Stale signed/upload URLs.
+
+* Missing local media.
+
+* Draft/media mismatch.
+
+* Partial publication failure.
+
+Do not claim offline publication has completed while it is merely queued.
+
+Differentiate queued, uploading and successfully published states.
+
+### 22\. Coins and creator monetization integration
+
+Create Post already exposes Coins Earned in its analytics panel.
+
+Preserve this existing integration.
+
+However, the redesigned composer must not invent a monetization system that does not exist.
+
+Before introducing any of the following, inspect their canonical ownership and current implementation:
+
+* Boost Post.
+
+* Sponsored content.
+
+* Ads.
+
+* Creator partnerships.
+
+* Gifts and tips.
+
+* Paid distribution.
+
+* Creator earnings.
+
+* Payouts.
+
+* Paid content.
+
+* Memberships.
+
+These are platform-wide capabilities, not automatically Create Post responsibilities.
+
+Where supported, integrate them through existing services and authorized contracts.
+
+Do not:
+
+* Invent coin balances.
+
+* Invent earnings.
+
+* Create a second wallet.
+
+* Create independent payment logic.
+
+* Allow clients to award themselves coins.
+
+* Make unverified monetization claims.
+
+* Add a decorative payout-ready status.
+
+* Publish sponsored posts without the proper disclosure and authorization.
+
+If a monetization control is not implemented or not available to the user, do not display it as functional.
+
+The actual Create Post experience may link to existing creator or wallet destinations where appropriate.
+
+### 23\. Component and architecture improvements
+
+The current `CreatePost.jsx` orchestrator is large. It contains substantial state management, services, business logic, launcher rendering, panels and publishing functionality.
+
+Do not respond by creating a completely new application architecture.
+
+First determine which responsibilities can safely be separated without breaking contracts.
+
+Potential areas to modularize:
+
+* Creator Studio launcher.
+
+* Post format selector.
+
+* Creator workspace utilities.
+
+* Draft manager.
+
+* Offline queue manager.
+
+* Analytics panel.
+
+* Publishing workflow.
+
+* Review and preview.
+
+* Audience settings.
+
+* Location settings.
+
+* Scheduling.
+
+* AI tools.
+
+* Moderation.
+
+* Shared glass materials.
+
+* Post-type metadata.
+
+### Architecture rules
+
+* Keep service logic out of visual components.
+
+* Avoid multiple competing sources of truth.
+
+* Maintain one authoritative post state.
+
+* Preserve existing Context APIs unless a migration is justified.
+
+* Avoid excessive global state.
+
+* Avoid prop drilling where existing context is suitable.
+
+* Do not add duplicate Zustand stores for already-owned state.
+
+* Use memoization where it meaningfully reduces expensive rendering.
+
+* Lazy-load large editors.
+
+* Maintain existing Error Boundaries.
+
+* Keep media editor lifecycles isolated.
+
+* Cancel asynchronous work when components unmount.
+
+* Revoke temporary object URLs.
+
+* Dispose media streams.
+
+* Prevent duplicate publish operations.
+
+Do not create one enormous replacement file.
+
+Use clear feature ownership and reusable components.
+
+Do not split code merely to increase the number of files.
+
+### 24\. Android-first interaction design
+
+The screen must be designed around actual Android usage.
+
+Test narrow and wide mobile dimensions.
+
+Requirements:
+
+* Responsive two-column or three-column content-format selection where appropriate.
+
+* Appropriate spacing.
+
+* Touch targets of at least 44px.
+
+* Safe-area handling.
+
+* Keyboard-aware layout.
+
+* Scroll restoration.
+
+* Bottom action visibility when editing.
+
+* No content hidden behind sticky actions.
+
+* No unwanted horizontal overflow.
+
+* Proper focus handling.
+
+* Accessible labels.
+
+* Screen-reader-readable controls.
+
+* Clear loading and empty states.
+
+* Appropriate system back behavior.
+
+* Back-navigation protection for unsaved changes.
+
+Do not place fixed buttons over the keyboard.
+
+Do not make essential controls reachable only through hover.
+
+Do not create unnecessary modal stacks.
+
+Use bottom sheets where they provide a better Android interaction.
+
+Respect the existing route and navigation system.
+
+### 25\. Loading, empty, error and recovery states
+
+Every asynchronous operation must have meaningful UI states.
+
+Cover:
+
+Initial loading
+
+* Creator Studio initialization.
+
+* Draft retrieval.
+
+* Template retrieval.
+
+* Analytics retrieval.
+
+Media
+
+* File validation.
+
+* Thumbnail generation.
+
+* Compression.
+
+* Upload.
+
+* Retry.
+
+* Cancellation.
+
+* Success.
+
+* Failure.
+
+Publishing
+
+* Validation.
+
+* Moderation.
+
+* Upload preparation.
+
+* Publication request.
+
+* Scheduled creation.
+
+* Success.
+
+* Failure.
+
+* Duplicate prevention.
+
+Offline
+
+* Network unavailable.
+
+* Pending queue.
+
+* Reconnection.
+
+* Retry.
+
+* Permanent failure.
+
+* Authentication expired.
+
+Empty
+
+* No drafts.
+
+* No scheduled posts.
+
+* No templates.
+
+* No offline queue.
+
+* No analytics data.
+
+* No recent posts.
+
+Security and permissions
+
+* Not authenticated.
+
+* Unauthorized upload.
+
+* Invalid user session.
+
+* Storage permission failure.
+
+* Moderation unavailable.
+
+* Unsupported media.
+
+Errors must communicate the actual outcome.
+
+Never show success when an operation failed.
+
+Never report a failed save merely because a subsequent non-critical analytics or refresh request failed.
+
+### 26\. Performance and reliability requirements
+
+Review performance across the complete creation workflow.
+
+Pay particular attention to:
+
+* Large media files.
+
+* Browser memory consumption.
+
+* Video thumbnail generation.
+
+* Image processing.
+
+* Object URL lifecycle.
+
+* Editor rerendering.
+
+* IndexedDB reads and writes.
+
+* Upload concurrency.
+
+* Network retries.
+
+* Duplicate requests.
+
+* Firestore read/write counts.
+
+* Cloud Function invocations.
+
+* Feed cache invalidation.
+
+* Analytics retrieval.
+
+* Lazy-loaded components.
+
+Use the existing upload concurrency and deduplication infrastructure where appropriate.
+
+Do not create an N+1 upload implementation.
+
+Do not repeatedly read all drafts from storage after every small state change.
+
+Do not repeatedly fetch analytics when the displayed data is still valid.
+
+Use cancellation and stale-response protection for asynchronous operations.
+
+Do not preload every heavy editor when the user opens Creator Studio.
+
+### 27\. Security requirements
+
+Treat all client input and uploaded media as untrusted.
+
+Audit:
+
+* Authentication.
+
+* Authorization.
+
+* Firestore rules.
+
+* Storage rules.
+
+* Cloud Functions authorization.
+
+* Content sanitization.
+
+* URL validation.
+
+* File type validation.
+
+* MIME verification.
+
+* File size limits.
+
+* Ownership validation.
+
+* Audience authorization.
+
+* Scheduled publication permissions.
+
+* Duplicate publication protection.
+
+* Moderation enforcement.
+
+* Draft ownership.
+
+* Upload path isolation.
+
+The server must independently validate:
+
+* User identity.
+
+* Post ownership.
+
+* Content type.
+
+* Audience.
+
+* Media references.
+
+* Media limits.
+
+* Publication eligibility.
+
+* Scheduled time.
+
+* Monetization permissions where applicable.
+
+Do not trust a client-supplied user ID as proof of ownership.
+
+Do not expose private drafts or media through public Storage paths unintentionally.
+
+Never place private API credentials in frontend code.
+
+### 28\. Agent coordination
+
+Use separate investigation and implementation responsibilities.
+
+### Agent 1 — Architecture and integration audit
+
+Responsibilities:
+
+* Audit the current main orchestrator.
+
+* Map dependencies.
+
+* Inspect services.
+
+* Verify routes.
+
+* Identify duplicate ownership.
+
+* Identify functional defects.
+
+* Produce a dependency and risk report.
+
+This agent must not rewrite the application.
+
+### Agent 2 — Design system and UX audit
+
+Responsibilities:
+
+* Read Arvdoul tokens.
+
+* Inspect actual theme behavior.
+
+* Identify the existing design components.
+
+* Establish reusable liquid-glass surfaces.
+
+* Define launcher and editor hierarchy.
+
+* Verify dark and light theme consistency.
+
+* Check Android usability.
+
+Do not create a parallel theme system.
+
+### Agent 3 — Editor audit
+
+Responsibilities:
+
+* Inspect all eight dedicated editors.
+
+* Inspect Vibe creation integration.
+
+* Map every existing control.
+
+* Check draft persistence.
+
+* Check validation.
+
+* Check editor-to-publishing contracts.
+
+* Identify missing states.
+
+Do not remove editor features.
+
+### Agent 4 — Backend and media audit
+
+Responsibilities:
+
+* Inspect Firestore.
+
+* Inspect Storage.
+
+* Inspect callable functions.
+
+* Verify media upload behavior.
+
+* Verify scheduled publication.
+
+* Verify offline behavior.
+
+* Verify draft persistence.
+
+* Verify moderation and publication contracts.
+
+Do not modify security rules without examining all existing access patterns.
+
+### Integration lead
+
+The integration lead owns:
+
+* Final architecture decisions.
+
+* Conflict resolution.
+
+* Canonical data contracts.
+
+* File ownership.
+
+* Implementation sequencing.
+
+* Cross-feature integration.
+
+* Regression testing.
+
+* Release acceptance.
+
+Agents may work in parallel on read-only investigations.
+
+Do not allow multiple agents to write to the same files simultaneously.
+
+Use sequential integration for overlapping changes.
+
+Any proposed schema change must be documented and reviewed before implementation.
+
+### 29\. Required implementation order
+
+Follow this order to minimize integration risk.
+
+Phase 1 — Investigation
+
+Complete the audit of the launcher, editors, services, routes, storage, Firestore, media handling and design tokens.
+
+Phase 2 — Architecture and design
+
+Define the component boundaries and visual system.
+
+Produce the redesigned launcher and editor layout without breaking state ownership.
+
+Phase 3 — Creator Studio launcher
+
+Implement the redesigned initial screen, preserving all existing utilities.
+
+Phase 4 — Editors
+
+Bring Text, Photo, Video, Poll, Questions, Links, Audio and Events into the same liquid-glass visual system.
+
+Phase 5 — Vibe integration
+
+Resolve the existing missing editor-route issue using the canonical Stories/Vibes system.
+
+Phase 6 — Publishing and review
+
+Polish the Type → Create → Publish workflow, previews, audience controls, AI tools, predictions and moderation.
+
+Phase 7 — Drafts and offline
+
+Verify draft recovery, IndexedDB persistence, media queues, retries and version management.
+
+Phase 8 — Backend hardening
+
+Resolve media constraint inconsistencies and validate all publication, upload, scheduling and security contracts.
+
+Phase 9 — Integration and QA
+
+Verify all existing dependent systems.
+
+Do not deploy an incomplete replacement.
+
+### 30\. Mandatory test plan
+
+Build a test matrix covering every existing format.
+
+| Format    | Required tests                                                |
+| --------- | ------------------------------------------------------------- |
+| Text      | Rich text, links, mentions, hashtags, limits, preview, draft  |
+| Photo     | Multiple uploads, reorder, edit, remove, retry, preview       |
+| Video     | Upload, duration, thumbnail, editor handoff, failure recovery |
+| Vibe      | Existing story workflow, audience, media and expiry           |
+| Poll      | Options, duplicates, multiple choice, expiry                  |
+| Questions | Formatting, mentions, hashtags, sanitization                  |
+| Links     | URL validation, metadata, stale metadata, thumbnail           |
+| Audio     | Upload, recording, playback, cover, genre                     |
+| Events    | Date, timezone, location, cover, RSVP, capacity               |
+
+Also test:
+
+* Launcher navigation.
+
+* Template loading.
+
+* Template saving.
+
+* Draft creation.
+
+* Draft restoration.
+
+* Version history.
+
+* Version restoration.
+
+* Scheduled posts.
+
+* Offline queue.
+
+* Upload retries.
+
+* Network loss during publication.
+
+* Network reconnection.
+
+* Duplicate publication prevention.
+
+* Authentication expiry.
+
+* Theme switching during editing.
+
+* Keyboard behavior.
+
+* Unsaved changes.
+
+* Browser refresh during editing.
+
+* Application termination during uploads.
+
+* Permissions.
+
+* Accessibility.
+
+* Small-screen layouts.
+
+Run:
+
+* Relevant unit tests.
+
+* Component tests.
+
+* Integration tests.
+
+* Firebase emulator tests where available.
+
+* Production build.
+
+* Type/lint checks where configured.
+
+* Regression tests for existing routes and services.
+
+Do not suppress failing tests just to complete the work.
+
+### 31\. Definition of done
+
+The implementation is not complete until all of these conditions are met.
+
+### Visual acceptance
+
+* Arvdoul Liquid Glass design is consistently applied.
+
+* Dark theme is polished.
+
+* Light theme is polished.
+
+* Both themes use canonical tokens.
+
+* No generic visual components remain where they conflict with the established design.
+
+* No top app bar is added.
+
+* No global bottom navigation is added.
+
+* Creator Studio hierarchy is clear.
+
+* All nine post-format entries remain discoverable.
+
+* Editors are mobile-first and keyboard-aware.
+
+* Glass materials have appropriate depth, highlights and restrained lighting.
+
+* No unnecessary nested cards or visual clutter.
+
+* Android safe areas and scrolling work correctly.
+
+### Functional acceptance
+
+* All nine post formats work.
+
+* Vibe has a valid integration.
+
+* Every dedicated editor preserves its existing features.
+
+* Drafts work.
+
+* Templates work.
+
+* Scheduling works.
+
+* Offline queue works.
+
+* Version history works.
+
+* Upload progress is accurate.
+
+* Retry and cancellation work.
+
+* Preview works.
+
+* Audience selection works.
+
+* AI tools work through existing services.
+
+* Moderation state is honest.
+
+* Publishing works.
+
+* Editing existing posts still works.
+
+* Analytics use actual data.
+
+### Engineering acceptance
+
+* No duplicate publishing pipelines.
+
+* No duplicate stores or services.
+
+* No broken routes.
+
+* No broken editor handoffs.
+
+* No memory leaks from media previews.
+
+* No stale asynchronous state overwrites.
+
+* No unauthorized media access.
+
+* No client-authoritative financial changes.
+
+* Backend validation is enforced.
+
+* Firestore and Storage access rules are verified.
+
+* Draft and offline compatibility are preserved.
+
+* Relevant automated tests pass.
+
+* Production build passes.
+
+### 32\. Final agent deliverables
+
+Return a technical completion report containing:
+
+* Exact files inspected.
+
+* Exact files modified.
+
+* Existing functionality preserved.
+
+* New or improved functionality.
+
+* Confirmed defects fixed.
+
+* Integration issues resolved.
+
+* Media constraints reconciled.
+
+* Vibe routing and creation resolution.
+
+* Backend and security changes.
+
+* Database or schema migrations, if any.
+
+* Tests executed and results.
+
+* Build results.
+
+* Remaining defects.
+
+* Known limitations.
+
+* Any work that requires separate approval.
+
+Every claimed fix must identify the relevant file and implementation.
+
+Every claimed passing test must have actually been executed.
+
+Do not report complete if a post format, editor, publishing path or critical integration remains broken.
+
+Final objective: deliver one coherent, production-grade Arvdoul Creator Studio in which users can create, manage, review, schedule and publish all supported content formats through a consistent Android-first liquid-glass experience, without losing any of the existing capabilities or creating duplicate systems.

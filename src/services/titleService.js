@@ -142,6 +142,7 @@ class TitleService {
 
     try {
       const res = await callFunction(FUNCTIONS.CLAIM_TITLE, { titleId });
+      this._cache.clear();
       return res;
     } catch (err) {
       logger.error('[TitleService] claimTitle failed:', { titleId, error: err.message });
@@ -153,8 +154,11 @@ class TitleService {
    * Set user's active primary title via server callable.
    */
   async setActiveTitle(titleId) {
+    if (!titleId) throw new Error('titleId is required');
+
     try {
       const res = await callFunction(FUNCTIONS.SET_ACTIVE_TITLE, { titleId });
+      this._cache.clear();
       return res;
     } catch (err) {
       logger.error('[TitleService] setActiveTitle failed:', { titleId, error: err.message });
@@ -164,6 +168,7 @@ class TitleService {
 
   invalidate(userId) {
     if (userId) this._cache.delete(userId);
+    else this._cache.clear();
   }
 }
 

@@ -16,7 +16,11 @@ import {
 } from "../utils/profileCompletion.js";
 import { getSafeAvatarUrl } from "../utils/avatarUtils.js";
 import { cacheManager } from "../utils/CacheManager.js";
-import { purgeDeviceLocalContent } from "../utils/localContentCache.js";
+import {
+  purgeDeviceLocalContent,
+  readWarmProfile,
+  writeWarmProfile,
+} from "../utils/localContentCache.js";
 import { PRIVATE_PROFILE_FIELDS } from "../config/profileContracts.js";
 import { useUserSettings } from "../hooks/useUserSettings.js";
 import { useMessagingStore } from "../store/messagingStore";
@@ -556,6 +560,9 @@ export function AuthProvider({ children }) {
               prevProfileRef.current = profile;
               setUserProfile(profile);
               syncUserWithAppStore(firebaseUser, profile, setCurrentUserRef.current);
+              if (profile.isProfileComplete === true || profile.profileCompletedAt) {
+                writeWarmProfile(uid, profile);
+              }
               // Contact/PII fields live on users_private (owner-only). Merge them
               // asynchronously; the public doc never carries them.
               userService.getPrivateProfile(uid).then((privateData) => {
@@ -969,11 +976,6 @@ export function AuthProvider({ children }) {
               console.warn('Session marker write failed', e?.message);
             }
 
-            if (!initialProfileLoaded.current) {
-              setLoading(true);
-              setProfileResolved(false);
-            }
-
             const userData = {
               uid: firebaseUser.uid,
               email: firebaseUser.email,
@@ -988,11 +990,41 @@ export function AuthProvider({ children }) {
               },
               isNewUser: false
             };
-            
+
             setUser(userData);
             setAuthInitialized(true);
-            setAuthState(AuthState.BOOTING);
-            
+
+            // Instant frame-1 hydration from uid-scoped warm cache for returning completed accounts
+            // so AppStateGuard renders the destination shell immediately while Firestore attaches live.
+            const warmProfile = !initialProfileLoaded.current
+              ? readWarmProfile(firebaseUser.uid)
+              : null;
+            const hasPendingOnboarding = Boolean(getOnboardingSession(firebaseUser.uid));
+            const canWarmBoot = Boolean(
+              warmProfile &&
+                warmProfile.uid === firebaseUser.uid &&
+                warmProfile.isProfileComplete === true &&
+                warmProfile.accountStatus !== 'banned' &&
+                warmProfile.accountStatus !== 'suspended' &&
+                !hasPendingOnboarding
+            );
+
+            if (canWarmBoot) {
+              prevProfileRef.current = warmProfile;
+              setUserProfile(warmProfile);
+              syncUserWithAppStore(firebaseUser, warmProfile, setCurrentUserRef.current);
+              setAuthState(AuthState.AUTHENTICATED);
+              setLoading(false);
+              setProfileResolved(true);
+              initialProfileLoaded.current = true;
+            } else {
+              if (!initialProfileLoaded.current) {
+                setLoading(true);
+                setProfileResolved(false);
+              }
+              setAuthState(AuthState.BOOTING);
+            }
+
             await setupRealtimeProfile(firebaseUser.uid, firebaseUser);
             
           } else {

@@ -27,6 +27,15 @@ import { useShallow } from 'zustand/react/shallow';
 // One count formatter for the whole app (unknown -> '—'); a local copy drifted.
 import { formatCount } from '../lib/searchUtils';
 import { LazyImage } from '../components/Shared/LazyImage';
+import { LOCAL_COMMENTS_PREFIX } from '../utils/localContentCache.js';
+import { getSocialGraphService } from '../services/socialGraphService.js';
+import {
+  createMediaRecorderWithBestAudio,
+  createRecordedAudioBlobAndFile,
+  inferAudioExtensionFromMime,
+} from '../utils/audioRecorderUtils.js';
+
+const getLocalCommentsKey = (uid, postId) => `${LOCAL_COMMENTS_PREFIX}${uid ? `${uid}_` : ''}${postId}`;
 
 /* ═══════════════════════════════════════════════════════════
    CONSTANTS
@@ -66,7 +75,15 @@ const safeCopy = async (text) => {
 const useCommentsStore = create(
   persist(
     (set, get) => ({
+      ownerUid: null,
       commentsByPost: {},
+
+      syncOwner: (uid) => {
+        const normalized = uid || null;
+        if (get().ownerUid !== normalized) {
+          set({ ownerUid: normalized, commentsByPost: {} });
+        }
+      },
 
       getPostState: (postId) =>
         get().commentsByPost[postId] || {
@@ -250,7 +267,7 @@ const useCommentsStore = create(
           return { commentsByPost: rest };
         }),
     }),
-    { name: 'arvdoul_comments_store_v63', partialize: (state) => ({ commentsByPost: state.commentsByPost }) }
+    { name: 'arvdoul_comments_store_v63', partialize: (state) => ({ ownerUid: state.ownerUid, commentsByPost: state.commentsByPost }) }
   )
 );
 
@@ -395,8 +412,10 @@ async function flushOfflineQueue(postId, userId, onSuccess) {
           const record = await blobTx.objectStore('voice_blobs').get(blobId);
           await blobTx.done;
           if (record?.blob) {
-            const file = new File([record.blob], `voice_${Date.now()}.webm`, { type: 'audio/webm' });
-            const uploadResult = await storageService.uploadFile(file, `comments/${item.userId}/voice/${safeRandomUUID()}.webm`, { userId: item.userId });
+            const mimeType = record.blob.type || 'audio/webm';
+            const ext = inferAudioExtensionFromMime(mimeType);
+            const file = new File([record.blob], `voice_${Date.now()}.${ext}`, { type: mimeType });
+            const uploadResult = await storageService.uploadFile(file, `comments/${item.userId}/voice/${safeRandomUUID()}.${ext}`, { userId: item.userId });
             mediaUrl = uploadResult.downloadURL;
           }
         } else if (item.metadata.type === 'voice') {
@@ -472,8 +491,8 @@ const VoiceRecorder = memo(({ onRecordingComplete, onCancel }) => {
       setCancelZone(false);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
-      const recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (e) => chunksRef.current.push(e.data);
+      const { recorder, format } = createMediaRecorderWithBestAudio(stream);
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
       recorder.onstop = async () => {
         if (cancelZoneRef.current) {
           chunksRef.current = [];
@@ -482,7 +501,12 @@ const VoiceRecorder = memo(({ onRecordingComplete, onCancel }) => {
           onCancel?.();
           return;
         }
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
+        const { blob } = createRecordedAudioBlobAndFile(
+          chunksRef.current,
+          recorder.mimeType,
+          format,
+          `voice_${Date.now()}`
+        );
         onRecordingComplete(blob);
         chunksRef.current = [];
       };
@@ -1266,11 +1290,19 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       console.warn('Comment load fallback to local store:', err);
       let recoveredLocal = false;
       try {
-        const localStored = JSON.parse(localStorage.getItem(`arvdoul_local_comments_${postId}`) || '[]');
+        const localStored = JSON.parse(localStorage.getItem(getLocalCommentsKey(currentUser?.uid, postId)) || '[]');
         if (Array.isArray(localStored) && localStored.length > 0) {
-          recoveredLocal = true;
-          if (reset) setComments(postId, localStored, ranking, null, false, null);
-          else appendComments(postId, localStored, false, null);
+          const hiddenAuthors = currentUser?.uid
+            ? await getSocialGraphService().getHiddenAuthorIds(currentUser.uid).catch(() => new Set())
+            : new Set();
+          const filteredLocal = hiddenAuthors.size > 0
+            ? localStored.filter((c) => !hiddenAuthors.has(c.userId))
+            : localStored;
+          if (filteredLocal.length > 0) {
+            recoveredLocal = true;
+            if (reset) setComments(postId, filteredLocal, ranking, null, false, null);
+            else appendComments(postId, filteredLocal, false, null);
+          }
         }
       } catch (e) {
         console.warn('Local comment cache read failed', e?.message);
@@ -1283,6 +1315,10 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       fetchLockRef.current = false;
     }
   }, [postId, ranking, postState.nextCursor, currentUser?.uid, isOpen, setLoadingInitial, setComments, appendComments]);
+
+  useEffect(() => {
+    useCommentsStore.getState().syncOwner(currentUser?.uid || null);
+  }, [currentUser?.uid]);
 
   useEffect(() => {
     if (isOpen && postId && !postState.loadingInitial && postState.ids.length === 0 && !initialLoadLockRef.current) {
@@ -1422,7 +1458,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       });
       if (type !== 'voice') {
         try {
-          const key = `arvdoul_local_comments_${postId}`;
+          const key = getLocalCommentsKey(activeUser.uid, postId);
           const current = JSON.parse(localStorage.getItem(key) || '[]');
           current.unshift(optimistic);
           localStorage.setItem(key, JSON.stringify(current.slice(0, 50)));
@@ -1438,9 +1474,10 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     try {
       let result;
       if (type === 'voice') {
+        const ext = inferAudioExtensionFromMime(blob?.type);
         const upload = await storageService.uploadFile(
           blob,
-          `comments/${activeUser.uid}/voice/${safeRandomUUID()}.webm`,
+          `comments/${activeUser.uid}/voice/${safeRandomUUID()}.${ext}`,
           { userId: activeUser.uid }
         );
         result = await commentService.createComment(postId, activeUser.uid, '', {
@@ -1485,7 +1522,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       await addToOfflineQueue(postId, activeUser.uid, content || '', parentId, qMeta).catch((e) => console.warn('Queue failed', e?.message));
       if (type !== 'voice') {
         try {
-          const key = `arvdoul_local_comments_${postId}`;
+          const key = getLocalCommentsKey(activeUser.uid, postId);
           const current = JSON.parse(localStorage.getItem(key) || '[]');
           current.unshift(optimistic);
           localStorage.setItem(key, JSON.stringify(current.slice(0, 50)));

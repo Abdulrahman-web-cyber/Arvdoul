@@ -98,13 +98,13 @@ const PALETTE = Object.freeze({
 /* WORDMARK vectors are imported from ArvdoulBrandAssets.js */
 
 // Reveal length in seconds. "quick" is a repeat launch in the same session.
-const REVEAL_S = Object.freeze({ full: 1.45, quick: 0.72, reduced: 0 });
+const REVEAL_S = Object.freeze({ full: 1.35, quick: 0.42, reduced: 0 });
 // Minimum time to smoothly complete the reveal when startup resolves early.
-const SNAP_S = 0.55;
+const SNAP_S = 0.4;
 // Minimum visible presence once mounted so the orbit + Arvdoul wordmark reveal
 // is always experienced instead of aborting in a single frame.
-const SETTLE_MS = Object.freeze({ full: 1500, quick: 760, reduced: 260 });
-const EXIT_MS = Object.freeze({ full: 320, quick: 220, reduced: 120 });
+const SETTLE_MS = Object.freeze({ full: 1380, quick: 440, reduced: 180 });
+const EXIT_MS = Object.freeze({ full: 280, quick: 160, reduced: 90 });
 // One lap of the "still working" light around the orbit.
 const WAIT_LOOP_S = 2.2;
 
@@ -1075,19 +1075,23 @@ export default function SplashScreen({
     return () => controls.stop();
   }, [mode, t]);
 
-  // Prefetch the resolved destination's route chunk (and MainLayout for protected routes)
-  // while the splash settles/exits so React Suspense has zero blink on hand-off.
+  // Prefetch MainLayout and core entry chunks immediately on Splash mount, plus
+  // any specialized resolved destination while Splash settles so React Suspense
+  // has zero blink on hand-off.
+  useEffect(() => {
+    const coreTask = Promise.allSettled([
+      import("../layouts/MainLayout.jsx"),
+      import("../screens/HomeScreen.jsx"),
+      import("../screens/IntroScreen.jsx"),
+    ]);
+    preloadPromiseRef.current = coreTask;
+    return undefined;
+  }, []);
+
   useEffect(() => {
     if (!ready || !destination) return undefined;
-    let task = null;
-    if (destination === "/home") {
-      task = Promise.allSettled([
-        import("../layouts/MainLayout.jsx"),
-        import("../screens/HomeScreen.jsx"),
-      ]);
-    } else if (destination === "/intro") {
-      task = import("../screens/IntroScreen.jsx").catch(() => {});
-    } else if (destination === "/setup-profile") {
+    let task = preloadPromiseRef.current;
+    if (destination === "/setup-profile") {
       task = Promise.allSettled([
         import("../layouts/MainLayout.jsx"),
         import("../screens/SetupProfile.jsx"),

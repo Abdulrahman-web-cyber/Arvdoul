@@ -70,10 +70,11 @@ export default function MainLayout({ children }) {
 
   // TopAppBar stays active across messaging and Sparks/Reels screens, coordinating
   // via LayoutChromeProvider so screens never render duplicate stacked headers.
-  const hideTopAppBar = isDedicatedStudioOrCall || isCreateStory;
+  // Dedicated studios, calls, stories, and Create/Edit Post manage their own chrome.
+  const hideTopAppBar = isDedicatedStudioOrCall || isCreateStory || isCreatePost;
   const hideTopAppBarOnDesktop = isAdminRoute || location.pathname === "/home" || location.pathname === "/";
-  const hideBottomNav = isMessagesSubroute || isDedicatedStudioOrCall || isCreateStory;
-  const showDesktopRail = !isDedicatedStudioOrCall && !isCreateStory;
+  const hideBottomNav = isMessagesSubroute || isDedicatedStudioOrCall || isCreateStory || isCreatePost;
+  const showDesktopRail = !isDedicatedStudioOrCall && !isCreateStory && !isCreatePost;
   const isFullHeightFeed = isImmersiveVideo || location.pathname === "/home" || location.pathname === "/" || isMessagesRoute;
   const isProfileRoute = (
     location.pathname === "/profile" ||
@@ -133,7 +134,7 @@ export default function MainLayout({ children }) {
                 {children}
               </main>
             ) : isCreatePost ? (
-              <main ref={mainContentRef} id="main-content" tabIndex={-1} className="flex-1 w-full min-h-0 relative overflow-y-auto pb-20 lg:pb-8">
+              <main ref={mainContentRef} id="main-content" tabIndex={-1} className="flex-1 w-full min-h-0 relative overflow-y-auto">
                 {children}
               </main>
             ) : isFullHeightFeed ? (

@@ -72,6 +72,7 @@ export const MEDIA_LIMITS = {
   maxVideoDurationSec: 600,
   maxFileSizeMB: 100,
   maxImageSizeMB: 10,
+  maxAudioSizeMB: 100,
   maxTotalMediaCount: 10,
 };
 

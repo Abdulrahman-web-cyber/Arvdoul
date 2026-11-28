@@ -2,11 +2,14 @@
 //
 // Server-validated, multidimensional criteria, Zero Pay-to-Legitimacy.
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import titleService from '../../services/titleService';
+import achievementService from '../../services/achievementService';
+import { resolveActiveTitleId } from '../../services/profileReadModel.js';
+import { isCallableUnavailableError } from '../../services/callableService.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { TitleIcon } from '../../components/Shared/ProgressionIcons.jsx';
 import { cn } from '../../lib/utils';
@@ -31,47 +34,64 @@ export default function TitlesScreen() {
   const [claiming, setClaiming] = useState(null);
   const [activating, setActivating] = useState(null);
   const [earnedTitles, setEarnedTitles] = useState([]);
+  const [earnedAchievementsCount, setEarnedAchievementsCount] = useState(0);
   const [selectedDomain, setSelectedDomain] = useState('all');
   const [inspectingTitle, setInspectingTitle] = useState(null);
 
   const isDark = theme === 'dark' || theme === 'midnight';
   const profile = userProfile || user;
+  const uid = profile?.uid || user?.uid || null;
+  const uidRef = useRef(uid);
+  uidRef.current = uid;
 
   // The active title is read from the profile document, so after a claim /
   // activation we must re-pull it. AuthContext exposes no `refreshUser`; the
   // canonical refresh is the profile store (`refreshProfile`), which the
   // users/{uid} snapshot listener is already streaming into.
   const refreshProfile = useCallback(async () => {
-    const uid = profile?.uid || user?.uid;
-    if (!uid) return;
+    const activeUid = uidRef.current;
+    if (!activeUid) return;
     try {
       const { useProfileStore } = await import('../../store/profileStore.js');
-      await useProfileStore.getState().refreshProfile(uid, uid);
+      await useProfileStore.getState().refreshProfile(activeUid, activeUid);
     } catch (e) {
       /* best-effort refresh; the realtime listener will reconcile */
       console.warn('Title badge profile refresh failed', e?.message);
     }
-  }, [profile, user]);
+  }, []);
 
   const catalog = useMemo(() => titleService.getCatalog(), []);
 
-  const loadTitles = useCallback(async () => {
-    const uid = profile?.uid || user?.uid;
+  const loadTitles = useCallback(async ({ force = false } = {}) => {
     if (!uid) {
       setLoading(false);
       return;
     }
+    if (force) {
+      titleService.invalidate(uid);
+    }
     setLoadError(null);
     try {
-      const items = await titleService.getUserTitles(uid);
-      setEarnedTitles(items);
+      const [titlesRes, achRes] = await Promise.allSettled([
+        titleService.getUserTitles(uid),
+        achievementService.getUserAchievements(uid),
+      ]);
+      if (titlesRes.status === 'fulfilled') {
+        setEarnedTitles(Array.isArray(titlesRes.value) ? titlesRes.value : []);
+      } else {
+        setLoadError('Failed to load earned titles.');
+        toast.error('Failed to load titles');
+      }
+      if (achRes.status === 'fulfilled' && Array.isArray(achRes.value)) {
+        setEarnedAchievementsCount(achRes.value.length);
+      }
     } catch {
       setLoadError('Failed to load earned titles.');
       toast.error('Failed to load titles');
     } finally {
       setLoading(false);
     }
-  }, [profile, user]);
+  }, [uid]);
 
   useEffect(() => {
     loadTitles();
@@ -82,18 +102,29 @@ export default function TitlesScreen() {
   }, [earnedTitles]);
 
   const activeTitleId = useMemo(() => {
-    return profile?.activeTitle?.id || (profile?.primaryTitle ? profile.primaryTitle.toLowerCase() : null);
-  }, [profile]);
+    const fromActive = resolveActiveTitleId(profile);
+    if (fromActive && catalog[fromActive]) return fromActive;
+    const rawName = String(profile?.activeTitle?.name || profile?.primaryTitle || '').trim().toLowerCase();
+    if (!rawName) return null;
+    if (catalog[rawName]) return rawName;
+    const matched = Object.values(catalog).find((t) => String(t.name).toLowerCase() === rawName);
+    return matched ? matched.id : fromActive || rawName;
+  }, [profile, catalog]);
 
   const handleSetActive = async (titleId) => {
     if (activating) return;
     setActivating(titleId);
     try {
       await titleService.setActiveTitle(titleId);
+      if (uid) titleService.invalidate(uid);
       toast.success('Active title updated across your identity');
       await refreshProfile();
     } catch (err) {
-      toast.error(err?.message || 'Could not update active title');
+      toast.error(
+        isCallableUnavailableError(err)
+          ? 'Title activation service is temporarily unavailable.'
+          : (err?.message || 'Could not update active title')
+      );
     } finally {
       setActivating(null);
     }
@@ -105,10 +136,14 @@ export default function TitlesScreen() {
     try {
       await titleService.claimTitle(titleId);
       toast.success('Title claimed!');
-      await loadTitles();
+      await loadTitles({ force: true });
       await refreshProfile();
     } catch (err) {
-      toast.error(err?.message || 'Criteria not met for this title');
+      toast.error(
+        isCallableUnavailableError(err)
+          ? 'Title verification service is temporarily unavailable.'
+          : (err?.message || 'Criteria not met for this title')
+      );
     } finally {
       setClaiming(null);
     }
@@ -163,7 +198,7 @@ export default function TitlesScreen() {
               type="button"
               onClick={() => navigate('/perks')}
               className={cn(
-                'min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0',
+                'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0',
                 isDark
                   ? 'bg-[#080F2E] border-white/[0.1] text-slate-200 hover:bg-white/[0.06]'
                   : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
@@ -174,7 +209,7 @@ export default function TitlesScreen() {
             <button
               type="button"
               onClick={() => navigate('/passport')}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
               style={{ background: BRAND_GRADIENT }}
             >
               Digital Passport
@@ -187,8 +222,8 @@ export default function TitlesScreen() {
             <span className="text-xs font-semibold">{loadError}</span>
             <button
               type="button"
-              onClick={loadTitles}
-              className={cn('min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer', isDark ? 'border-white/15 bg-white/10 text-white' : 'border-rose-200 bg-white text-rose-700')}
+              onClick={() => loadTitles({ force: true })}
+              className={cn('min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer', isDark ? 'border-white/15 bg-white/10 text-white' : 'border-rose-200 bg-white text-rose-700')}
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Retry</span>
@@ -287,6 +322,8 @@ export default function TitlesScreen() {
               contributionScore: profile?.contributionScore ?? profile?.contribution ?? null,
               reputationScore: profile?.reputationScore ?? profile?.reputation ?? null,
               influenceScore: profile?.influenceScore ?? profile?.influence ?? null,
+              achievementsCount: Math.max(Number(profile?.achievementsCount) || 0, earnedAchievementsCount),
+              creationsCount: Number(profile?.creationsCount ?? profile?.postsCount ?? profile?.postCount ?? 0),
               isCreator: Boolean(profile?.isCreator),
               isVerified: Boolean(profile?.isVerified || profile?.verified),
               isFounder: Boolean(profile?.isFounder),
@@ -340,7 +377,7 @@ export default function TitlesScreen() {
                       type="button"
                       onClick={() => setInspectingTitle(t)}
                       aria-label="Inspect title details"
-                      className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
                     >
                       <Info className="w-4 h-4" />
                     </button>
@@ -355,7 +392,7 @@ export default function TitlesScreen() {
                 )}>
                   {/* Status & Action */}
                   {isActive ? (
-                    <span className="text-xs font-semibold text-purple-600 dark:text-purple-400 flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-purple-600 dark:text-purple-400 flex items-center gap-1.5 min-h-[44px]">
                       <Check className="w-3.5 h-3.5" />
                       <span>Primary Active Title</span>
                     </span>
@@ -364,7 +401,7 @@ export default function TitlesScreen() {
                       type="button"
                       onClick={() => handleSetActive(t.id)}
                       disabled={activating === t.id}
-                      className="min-h-[36px] text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.18] text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                      className="min-h-[44px] text-xs font-semibold px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.1] dark:hover:bg-white/[0.18] text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
                     >
                       {activating === t.id ? 'Setting...' : 'Set as Active'}
                     </button>
@@ -373,12 +410,12 @@ export default function TitlesScreen() {
                       type="button"
                       onClick={() => handleClaim(t.id)}
                       disabled={claiming === t.id}
-                      className="min-h-[36px] text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer shadow-sm whitespace-nowrap shrink-0 disabled:opacity-60"
+                      className="min-h-[44px] text-xs font-semibold px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer shadow-sm whitespace-nowrap shrink-0 disabled:opacity-60"
                     >
                       {claiming === t.id ? 'Claiming...' : 'Claim Title'}
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 min-w-0 min-h-[44px]">
                       <Lock className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{evalResult.reasons[0] || 'Criteria Locked'}</span>
                     </div>
@@ -417,7 +454,7 @@ export default function TitlesScreen() {
                 type="button"
                 onClick={() => setInspectingTitle(null)}
                 aria-label="Close dialog"
-                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -455,7 +492,7 @@ export default function TitlesScreen() {
               <button
                 type="button"
                 onClick={() => setInspectingTitle(null)}
-                className="min-h-[40px] px-5 py-2 rounded-xl text-white text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl text-white text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Done

@@ -73,7 +73,7 @@ export default function ComposerAnalyticsSection() {
         <button
           type="button"
           onClick={() => navigate('/profile/analytics')}
-          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-arvdoul-purple/60 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-arvdoul-purple/60 transition-colors flex items-center gap-1.5 whitespace-nowrap"
         >
           <Icons.BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Creator Analytics</span>

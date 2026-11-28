@@ -96,7 +96,7 @@ class LevelSystemService {
 
   /** Read-only level info (cached 60s). Pure math; never throws. */
   async getLevelInfo(userId) {
-    if (!userId) return getLevelInfo(0);
+    if (!userId) return { ...getLevelInfo(0), experience: 0 };
     const cached = this._cache.get(this._cacheKey(userId));
     if (cached && Date.now() - cached.at < 60_000) return cached.info;
 
@@ -105,13 +105,13 @@ class LevelSystemService {
       const fstore = await import('firebase/firestore');
       const db = await getFirestoreInstance();
       const snap = await fstore.getDoc(fstore.doc(db, 'users', userId));
-      const experience = snap.exists() ? snap.data().experience || 0 : 0;
-      const info = getLevelInfo(experience);
+      const experience = snap.exists() ? Number(snap.data().experience) || 0 : 0;
+      const info = { ...getLevelInfo(experience), experience };
       this._cache.set(this._cacheKey(userId), { info, at: Date.now() });
       return info;
     } catch (err) {
       logger.warn('[LevelSystem] Level info unavailable - returning base info:', { error: err.message });
-      return getLevelInfo(0);
+      return { ...getLevelInfo(0), experience: null };
     }
   }
 

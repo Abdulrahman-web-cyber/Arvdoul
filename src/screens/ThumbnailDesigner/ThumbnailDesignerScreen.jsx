@@ -4,7 +4,7 @@
 
 import { useState, useRef, useCallback, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useTheme } from '../../context/ThemeContext';
 import { cn } from '../../lib/utils';
@@ -108,6 +108,9 @@ const BOTTOM_NAV_TABS = [
 
 export default function ThumbnailDesignerScreen() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo = location.state?.returnTo || null;
+  const incomingThumbnailSource = location.state?.videoThumbnailSource || null;
   const { theme } = useTheme();
   const isDark = theme !== 'light';
 
@@ -115,6 +118,28 @@ export default function ThumbnailDesignerScreen() {
   const [photos, setPhotos] = useState(STUDIO_CANVASES);
   const [activePhotoId, setActivePhotoId] = useState('photo-2'); // Photo 2 selected as in Image 3
   const fileInputRef = useRef(null);
+  const ownedPhotoUrlsRef = useRef([]);
+
+  useEffect(() => {
+    if (incomingThumbnailSource) {
+      const seedId = 'video-thumb-seed';
+      setPhotos((prev) => {
+        if (prev.some((p) => p.id === seedId && p.url === incomingThumbnailSource)) return prev;
+        return [
+          { id: seedId, num: 0, name: 'Video Frame', url: incomingThumbnailSource },
+          ...prev.filter((p) => p.id !== seedId),
+        ];
+      });
+      setActivePhotoId(seedId);
+    }
+  }, [incomingThumbnailSource]);
+
+  useEffect(() => {
+    return () => {
+      ownedPhotoUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      ownedPhotoUrlsRef.current = [];
+    };
+  }, []);
 
   // Active Category & Active Tool
   const [activeCategory, setActiveCategory] = useState('all');
@@ -290,6 +315,7 @@ export default function ThumbnailDesignerScreen() {
     const file = e.target.files?.[0];
     if (!file) return;
     const url = URL.createObjectURL(file);
+    ownedPhotoUrlsRef.current.push(url);
     const newPhoto = {
       id: `photo-${Date.now()}`,
       num: photos.length + 1,
@@ -323,133 +349,148 @@ export default function ThumbnailDesignerScreen() {
     toast.info(`${actionType} is not available yet.`);
   };
 
-  // Export 4K
+  // Render canvas to blob/dataUrl for export or CreateVideo return handoff
+  const renderCompositionCanvas = async () => {
+    let exportW = 3840;
+    let exportH = 2160;
+    if (cropAspect === '1:1') {
+      exportW = 2160;
+      exportH = 2160;
+    } else if (cropAspect === '9:16') {
+      exportW = 1215;
+      exportH = 2160;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = exportW;
+    canvas.height = exportH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable');
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    await new Promise((resolve) => {
+      img.onload = resolve;
+      img.onerror = resolve;
+      img.src = currentPhoto.url;
+    });
+
+    if (ctx.filter !== undefined) {
+      ctx.filter = computedFilter;
+    }
+
+    ctx.save();
+    ctx.translate(exportW / 2, exportH / 2);
+    ctx.rotate((orientation.rotate * Math.PI) / 180);
+    ctx.scale(orientation.flipH ? -1 : 1, orientation.flipV ? -1 : 1);
+    ctx.drawImage(img, -exportW / 2, -exportH / 2, exportW, exportH);
+    ctx.restore();
+
+    if (ctx.filter !== undefined) {
+      ctx.filter = 'none';
+    }
+
+    if (adjustments.vignette > 0) {
+      const gradient = ctx.createRadialGradient(
+        exportW / 2, exportH / 2, exportW * 0.2,
+        exportW / 2, exportH / 2, exportW * 0.75
+      );
+      gradient.addColorStop(0, 'rgba(0,0,0,0)');
+      gradient.addColorStop(1, `rgba(0,0,0,${Math.min(0.9, adjustments.vignette / 100)})`);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, exportW, exportH);
+    }
+
+    if (activeFrame === 'neon') {
+      ctx.strokeStyle = tokens.color.brand.violet;
+      ctx.lineWidth = 36;
+      ctx.strokeRect(18, 18, exportW - 36, exportH - 36);
+    } else if (activeFrame === 'cinematic') {
+      ctx.fillStyle = '#000000';
+      const barH = exportH * 0.12;
+      ctx.fillRect(0, 0, exportW, barH);
+      ctx.fillRect(0, exportH - barH, exportW, barH);
+    } else if (activeFrame === 'minimal') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(36, 36, exportW - 72, exportH - 72);
+    }
+
+    if (drawCanvasRef.current) {
+      ctx.drawImage(drawCanvasRef.current, 0, 0, exportW, exportH);
+    }
+
+    layers.filter((l) => l.visible).forEach((layer) => {
+      const lx = (layer.x / 100) * exportW;
+      const ly = (layer.y / 100) * exportH;
+      ctx.save();
+      ctx.globalAlpha = layer.opacity / 100;
+
+      if (layer.type === 'text') {
+        const scaledFontSize = Math.max(32, Math.round((layer.fontSize / 32) * (exportW / 14)));
+        ctx.font = `900 ${scaledFontSize}px sans-serif`;
+        ctx.fillStyle = layer.color || '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0,0,0,0.8)';
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 8;
+        ctx.fillText(layer.text, lx, ly);
+      } else if (layer.type === 'sticker') {
+        ctx.fillStyle = '#E11D48';
+        ctx.beginPath();
+        const badgeW = 280;
+        const badgeH = 80;
+        if (ctx.roundRect) {
+          ctx.roundRect(lx - badgeW / 2, ly - badgeH / 2, badgeW, badgeH, 40);
+        } else {
+          ctx.rect(lx - badgeW / 2, ly - badgeH / 2, badgeW, badgeH);
+        }
+        ctx.fill();
+        ctx.font = 'bold 36px sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(layer.label || 'PRO', lx, ly);
+      }
+      ctx.restore();
+    });
+
+    return { canvas, exportW, exportH };
+  };
+
+  // Export 4K or Apply Thumbnail back to calling composer
   const handleExport = async () => {
     setIsExporting(true);
-    toast.loading('Rendering 4K (3840×2160) Ultra-HD Master...', { duration: 1500 });
+    toast.loading(returnTo ? 'Preparing thumbnail...' : 'Rendering 4K (3840×2160) Ultra-HD Master...', { duration: 1500 });
 
     try {
-      let exportW = 3840;
-      let exportH = 2160;
-      if (cropAspect === '1:1') {
-        exportW = 2160;
-        exportH = 2160;
-      } else if (cropAspect === '9:16') {
-        exportW = 1215;
-        exportH = 2160;
+      const { canvas, exportW, exportH } = await renderCompositionCanvas();
+
+      if (returnTo) {
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+        if (!blob) throw new Error('Could not encode thumbnail');
+        const thumbnailFile = new File([blob], `thumbnail_${Date.now()}.jpg`, { type: 'image/jpeg' });
+        const thumbnailUrl = URL.createObjectURL(blob);
+        setIsExporting(false);
+        toast.success('Thumbnail applied');
+        navigate(returnTo, {
+          state: {
+            thumbnailFile,
+            thumbnailUrl,
+            prefillType: 'video',
+          },
+        });
+        return;
       }
 
-      const canvas = document.createElement('canvas');
-      canvas.width = exportW;
-      canvas.height = exportH;
-      const ctx = canvas.getContext('2d');
-
-      if (ctx) {
-        // Load base image
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        await new Promise((resolve) => {
-          img.onload = resolve;
-          img.onerror = resolve;
-          img.src = currentPhoto.url;
-        });
-
-        // Apply filter if supported
-        if (ctx.filter !== undefined) {
-          ctx.filter = computedFilter;
-        }
-
-        // Draw oriented image
-        ctx.save();
-        ctx.translate(exportW / 2, exportH / 2);
-        ctx.rotate((orientation.rotate * Math.PI) / 180);
-        ctx.scale(orientation.flipH ? -1 : 1, orientation.flipV ? -1 : 1);
-        ctx.drawImage(img, -exportW / 2, -exportH / 2, exportW, exportH);
-        ctx.restore();
-
-        if (ctx.filter !== undefined) {
-          ctx.filter = 'none';
-        }
-
-        // Vignette effect
-        if (adjustments.vignette > 0) {
-          const gradient = ctx.createRadialGradient(
-            exportW / 2, exportH / 2, exportW * 0.2,
-            exportW / 2, exportH / 2, exportW * 0.75
-          );
-          gradient.addColorStop(0, 'rgba(0,0,0,0)');
-          gradient.addColorStop(1, `rgba(0,0,0,${Math.min(0.9, adjustments.vignette / 100)})`);
-          ctx.fillStyle = gradient;
-          ctx.fillRect(0, 0, exportW, exportH);
-        }
-
-        // Frames
-        if (activeFrame === 'neon') {
-          ctx.strokeStyle = tokens.color.brand.violet;
-          ctx.lineWidth = 36;
-          ctx.strokeRect(18, 18, exportW - 36, exportH - 36);
-        } else if (activeFrame === 'cinematic') {
-          ctx.fillStyle = '#000000';
-          const barH = exportH * 0.12;
-          ctx.fillRect(0, 0, exportW, barH);
-          ctx.fillRect(0, exportH - barH, exportW, barH);
-        } else if (activeFrame === 'minimal') {
-          ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-          ctx.lineWidth = 14;
-          ctx.strokeRect(36, 36, exportW - 72, exportH - 72);
-        }
-
-        // Freehand Drawing Canvas composite
-        if (drawCanvasRef.current) {
-          ctx.drawImage(drawCanvasRef.current, 0, 0, exportW, exportH);
-        }
-
-        // Layers
-        layers.filter((l) => l.visible).forEach((layer) => {
-          const lx = (layer.x / 100) * exportW;
-          const ly = (layer.y / 100) * exportH;
-          ctx.save();
-          ctx.globalAlpha = layer.opacity / 100;
-
-          if (layer.type === 'text') {
-            const scaledFontSize = Math.max(32, Math.round((layer.fontSize / 32) * (exportW / 14)));
-            ctx.font = `900 ${scaledFontSize}px sans-serif`;
-            ctx.fillStyle = layer.color || '#ffffff';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.shadowColor = 'rgba(0,0,0,0.8)';
-            ctx.shadowBlur = 24;
-            ctx.shadowOffsetY = 8;
-            ctx.fillText(layer.text, lx, ly);
-          } else if (layer.type === 'sticker') {
-            ctx.fillStyle = '#E11D48';
-            ctx.beginPath();
-            const badgeW = 280;
-            const badgeH = 80;
-            if (ctx.roundRect) {
-              ctx.roundRect(lx - badgeW / 2, ly - badgeH / 2, badgeW, badgeH, 40);
-            } else {
-              ctx.rect(lx - badgeW / 2, ly - badgeH / 2, badgeW, badgeH);
-            }
-            ctx.fill();
-            ctx.font = 'bold 36px sans-serif';
-            ctx.fillStyle = '#ffffff';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(layer.label || 'PRO', lx, ly);
-          }
-          ctx.restore();
-        });
-
-        // Download rendered 4K image
-        const dataUrl = canvas.toDataURL('image/png');
-        const downloadLink = document.createElement('a');
-        downloadLink.href = dataUrl;
-        downloadLink.download = `arvdoul_studio_4k_${Date.now()}.png`;
-        document.body.appendChild(downloadLink);
-        downloadLink.click();
-        document.body.removeChild(downloadLink);
-      }
+      const dataUrl = canvas.toDataURL('image/png');
+      const downloadLink = document.createElement('a');
+      downloadLink.href = dataUrl;
+      downloadLink.download = `arvdoul_studio_4k_${Date.now()}.png`;
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      document.body.removeChild(downloadLink);
 
       setIsExporting(false);
       toast.success(`Master exported in ${exportW}×${exportH}`);
@@ -482,7 +523,7 @@ export default function ThumbnailDesignerScreen() {
           <button
             onClick={() => navigate(-1)}
             aria-label="Back"
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center transition-all active:scale-95"
+            className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center transition-all active:scale-95"
           >
             <ChevronLeft className="w-5 h-5 text-white" />
           </button>
@@ -505,7 +546,7 @@ export default function ThumbnailDesignerScreen() {
             disabled={historyIndex === 0}
             aria-label="Undo"
             className={cn(
-              'w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all',
+              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all',
               historyIndex > 0
                 ? 'bg-white/[0.07] hover:bg-white/[0.15] text-white active:scale-95'
                 : 'bg-white/[0.03] text-white/30 cursor-not-allowed'
@@ -519,7 +560,7 @@ export default function ThumbnailDesignerScreen() {
             disabled={historyIndex >= history.length - 1}
             aria-label="Redo"
             className={cn(
-              'w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all',
+              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all',
               historyIndex < history.length - 1
                 ? 'bg-white/[0.07] hover:bg-white/[0.15] text-white active:scale-95'
                 : 'bg-white/[0.03] text-white/30 cursor-not-allowed'
@@ -533,7 +574,7 @@ export default function ThumbnailDesignerScreen() {
           </div>
         </div>
 
-        {/* Right: Color Histogram + Export Button */}
+        {/* Right: Color Histogram + Export/Apply Button */}
         <div className="flex items-center gap-2.5 sm:gap-4">
           {/* Live Pixel RGB Histogram */}
           <div
@@ -569,14 +610,14 @@ export default function ThumbnailDesignerScreen() {
             )}
           </div>
 
-          {/* Glowing Purple Export Button */}
+          {/* Glowing Purple Export / Use Thumbnail Button */}
           <button
             onClick={handleExport}
             disabled={isExporting}
-            className="px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-full bg-gradient-to-r from-arvdoul-purple via-[#7015E0] to-arvdoul-blue text-white text-xs sm:text-sm font-bold tracking-wide shadow-[0_0_20px_rgba(139,30,243,0.5)] hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5"
+            className="min-h-[44px] px-3.5 sm:px-5 py-2 rounded-full bg-gradient-to-r from-arvdoul-purple via-[#7015E0] to-arvdoul-blue text-white text-xs sm:text-sm font-bold tracking-wide shadow-[0_0_20px_rgba(139,30,243,0.5)] hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            <span>Export</span>
+            <span>{returnTo ? 'Use Cover' : 'Export'}</span>
           </button>
         </div>
       </header>

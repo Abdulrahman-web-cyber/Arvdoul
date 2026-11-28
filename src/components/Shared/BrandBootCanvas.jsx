@@ -8,15 +8,29 @@
 import { useId } from 'react';
 import { LOGO, WORDMARK } from './ArvdoulBrandAssets.js';
 import { tokens } from '../../design-system/tokens.js';
+import { RouteProgressBar } from '../Navigation/RouteProgressBar.jsx';
+
+function resolveBootDark(isDarkProp) {
+  if (typeof isDarkProp === 'boolean') return isDarkProp;
+  if (typeof document !== 'undefined') {
+    const attr = document.documentElement?.getAttribute?.('data-theme');
+    if (attr === 'dark') return true;
+    if (attr === 'light') return false;
+    if (document.documentElement?.classList?.contains?.('dark')) return true;
+  }
+  return false;
+}
 
 export default function BrandBootCanvas({
-  isDark = true,
+  isDark: isDarkProp,
   label = 'Loading Arvdoul',
-  showWordmark = true,
+  showWordmark = false,
+  showProgress = false,
   embedded = false,
   children = null,
 }) {
   const gradId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const isDark = resolveBootDark(isDarkProp);
   const bg = isDark ? tokens.color.bg.dark : tokens.color.bg.light;
   const fg = isDark ? '#F3F5FF' : '#0C1130';
 
@@ -31,12 +45,12 @@ export default function BrandBootCanvas({
       aria-busy="true"
       aria-label={label}
     >
+      {showProgress && <RouteProgressBar isAnimating={true} />}
       {children}
       <div
         className="flex flex-col items-center w-[min(84%,360px)]"
         style={{
           gap: 'clamp(20px, 4.5dvh, 28px)',
-          transform: embedded ? undefined : 'translateY(-4dvh)',
         }}
       >
         <svg

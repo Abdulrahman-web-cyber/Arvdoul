@@ -113,6 +113,7 @@ function emptyEdge(uid = null, isOwner = false) {
 class SocialGraphService {
   constructor() {
     this.firestore = null;
+    this.auth = null;
     this.initialized = false;
     this.edgeCache = new Map();
     this.listCache = new Map();
@@ -124,6 +125,9 @@ class SocialGraphService {
     if (this.initialized) return this.firestore;
     const firebase = await import('../firebase/firebase.js');
     this.firestore = await firebase.getFirestoreInstance();
+    if (typeof firebase.getAuthInstance === 'function') {
+      this.auth = await firebase.getAuthInstance().catch(() => null);
+    }
     this.initialized = true;
     return this.firestore;
   }
@@ -346,26 +350,26 @@ class SocialGraphService {
     }
     if (uncachedOthers.length === 0) return result;
 
-    const currentAuthUid = this.auth?.currentUser?.uid || null;
-    // Only query `follow_requests` for the signed-in viewer, because Firestore rules
-    // scope `follow_requests` reads to `fromUserId == request.auth.uid`.
-    const allowRequestRead = options.includeRequests !== false && (!currentAuthUid || currentAuthUid === viewerId);
-    const needFollow = include.includes('follow');
-    const pendingRequestSpec = needFollow && allowRequestRead
-      ? {
-          collection: 'follow_requests',
-          actorField: 'fromUserId',
-          otherField: 'toUserId',
-          equals: { status: 'pending' },
-        }
-      : null;
-    const needBlock = include.includes('block');
-    const needMute = include.includes('mute');
-    const needRestrict = include.includes('restrict');
-    const isFullEdge = needFollow && needBlock && needMute && needRestrict;
-
     try {
       await this._ensureInitialized();
+
+      const currentAuthUid = this.auth?.currentUser?.uid || null;
+      // Only query `follow_requests` for the signed-in viewer, because Firestore rules
+      // scope `follow_requests` reads to `fromUserId == request.auth.uid`.
+      const allowRequestRead = options.includeRequests !== false && (!currentAuthUid || currentAuthUid === viewerId);
+      const needFollow = include.includes('follow');
+      const pendingRequestSpec = needFollow && allowRequestRead
+        ? {
+            collection: 'follow_requests',
+            actorField: 'fromUserId',
+            otherField: 'toUserId',
+            equals: { status: 'pending' },
+          }
+        : null;
+      const needBlock = include.includes('block');
+      const needMute = include.includes('mute');
+      const needRestrict = include.includes('restrict');
+      const isFullEdge = needFollow && needBlock && needMute && needRestrict;
 
       const [followOut, followIn, blockOut, blockIn, muteOut, restrictOut, pendingOut] = await Promise.all([
         needFollow ? this._actorScopedIds(viewerId, uncachedOthers, EDGE_ACTOR_SPECS.follow.out) : Promise.resolve(new Set()),

@@ -505,10 +505,9 @@ function CreatePostProvider({ children }) {
           mediaItems: restoredMedia,
           draftId: draft.id,
           postType: draft.postType,
+          step: 2,
         },
       });
-      dispatch({ type: 'SET_POST_TYPE', payload: draft.postType });
-      dispatch({ type: 'SET_STEP', payload: 2 });
       toast.success('Draft loaded');
     },
     [ensureDB, hydrateDraftMedia, ensureFirestoreService]
@@ -577,10 +576,8 @@ function CreatePostProvider({ children }) {
     }
     dispatch({
       type: 'LOAD_DRAFT',
-      payload: { ...tpl.data, draftId: null, postType: tpl.postType, isDirty: true },
+      payload: { ...tpl.data, draftId: null, postType: tpl.postType, step: 2, isDirty: true },
     });
-    dispatch({ type: 'SET_POST_TYPE', payload: tpl.postType });
-    dispatch({ type: 'SET_STEP', payload: 2 });
     toast.success('Template loaded');
   }, [ensureDB]);
 
@@ -618,7 +615,11 @@ function CreatePostProvider({ children }) {
           id,
           ownerUid: uid,
           postType: postData.postType || stateRef.current.postType,
-          data: { ...postData, mediaItems: mediaToStore, communityId: communityIdParam },
+          data: {
+            ...postData,
+            mediaItems: mediaToStore,
+            communityId: postData.communityId ?? communityIdParam ?? null,
+          },
           createdAt: Date.now(),
           retries: 0,
         },
@@ -1000,14 +1001,10 @@ function CreatePostProvider({ children }) {
           mediaItems: restoredMedia,
           draftId: selectedDraftId,
           postType: version.data?.postType || stateRef.current.postType,
+          step: 2,
           isDirty: true,
         },
       });
-      dispatch({
-        type: 'SET_POST_TYPE',
-        payload: version.data?.postType || stateRef.current.postType,
-      });
-      dispatch({ type: 'SET_STEP', payload: 2 });
       setShowVersions(false);
       toast.success('Version restored');
     },
@@ -1281,7 +1278,7 @@ function CreatePostProvider({ children }) {
                   type="button"
                   onClick={() => setShowTemplates(false)}
                   aria-label="Close templates"
-                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-800 dark:hover:text-white"
                 >
                   <Icons.X className="w-4 h-4" />
                 </button>
@@ -1309,7 +1306,7 @@ function CreatePostProvider({ children }) {
                         loadTemplate(tpl.id);
                         setShowTemplates(false);
                       }}
-                      className="min-h-[36px] px-3.5 py-1.5 text-xs font-semibold text-white rounded-xl"
+                      className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-xl"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       Use
@@ -1330,7 +1327,7 @@ function CreatePostProvider({ children }) {
                   type="button"
                   onClick={() => setShowVersions(false)}
                   aria-label="Close version history"
-                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-800 dark:hover:text-white"
                 >
                   <Icons.X className="w-4 h-4" />
                 </button>
@@ -1355,7 +1352,7 @@ function CreatePostProvider({ children }) {
                     <button
                       type="button"
                       onClick={() => restoreVersion(ver)}
-                      className="min-h-[36px] px-3.5 py-1.5 text-xs font-semibold text-white rounded-xl shrink-0"
+                      className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-xl shrink-0"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       Restore
@@ -1403,7 +1400,7 @@ function StepIndicator() {
                   if (step.num <= state.step) dispatch({ type: 'SET_STEP', payload: step.num });
                 }}
                 disabled={step.num > state.step}
-                className="relative z-10 flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#F6F8FC] dark:bg-[#03071B] disabled:opacity-60"
+                className="relative z-10 min-h-[44px] flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#F6F8FC] dark:bg-[#03071B] disabled:opacity-60"
                 aria-label={`Step ${step.num}: ${step.label}`}
               >
                 <span
@@ -1458,6 +1455,7 @@ function StepIndicator() {
 }
 
 const LauncherGrid = React.memo(() => {
+  const navigate = useNavigate();
   const {
     selectPostType,
     resumeLatestDraft,
@@ -1494,13 +1492,23 @@ const LauncherGrid = React.memo(() => {
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-6">
       {/* Studio Action Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Create Post
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Choose a format to compose for your feed or community
-          </p>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            aria-label="Go back"
+            className="min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/75 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10 transition-colors shrink-0"
+          >
+            <Icons.ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
+              Create Post
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+              Choose a format to compose for your feed or community
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1610,7 +1618,7 @@ const LauncherGrid = React.memo(() => {
               <button
                 type="button"
                 onClick={resumeLatestDraft}
-                className="min-h-[40px] px-4 py-2 rounded-xl text-white text-xs font-semibold shrink-0 hover:opacity-95 transition-opacity"
+                className="min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-semibold shrink-0 hover:opacity-95 transition-opacity"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Continue
@@ -1625,7 +1633,7 @@ const LauncherGrid = React.memo(() => {
                 type="button"
                 aria-expanded={draftsOpen}
                 onClick={() => setDraftsOpen((v) => !v)}
-                className="w-full min-h-[40px] flex items-center justify-between text-left"
+                className="w-full min-h-[44px] flex items-center justify-between text-left"
               >
                 <span className="text-sm font-semibold text-slate-900 dark:text-white">
                   Saved Drafts ({draftsList.length})
@@ -1673,14 +1681,14 @@ const LauncherGrid = React.memo(() => {
                                 <button
                                   type="button"
                                   onClick={() => loadVersions(draft.id)}
-                                  className="min-h-[36px] px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/12 text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/10"
+                                  className="min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/12 text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/10"
                                 >
                                   History
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => loadDraft(draft.id)}
-                                  className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg text-white"
+                                  className="min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-lg text-white"
                                   style={{ background: BRAND_GRADIENT }}
                                 >
                                   Open
@@ -1704,7 +1712,7 @@ const LauncherGrid = React.memo(() => {
                 type="button"
                 aria-expanded={queueOpen}
                 onClick={() => setQueueOpen((v) => !v)}
-                className="w-full min-h-[40px] flex items-center justify-between text-left"
+                className="w-full min-h-[44px] flex items-center justify-between text-left"
               >
                 <span className="text-sm font-semibold text-amber-600 dark:text-amber-300">
                   Offline Queue ({offlineQueueItems.length})
@@ -1742,14 +1750,14 @@ const LauncherGrid = React.memo(() => {
                             <button
                               type="button"
                               onClick={() => retryOfflineItem(item.id)}
-                              className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg bg-arvdoul-purple text-white"
+                              className="min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-arvdoul-purple text-white"
                             >
                               Retry
                             </button>
                             <button
                               type="button"
                               onClick={() => deleteOfflineItem(item.id)}
-                              className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg bg-rose-600 text-white"
+                              className="min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white"
                             >
                               Delete
                             </button>
@@ -1832,7 +1840,7 @@ function CreatePostShell({ children }) {
     <div className="flex flex-col flex-1">
       {state.step > 1 && <StepIndicator />}
       <div className="flex-1 px-3 sm:px-6 pb-6">{children}</div>
-      <div className="sticky bottom-0 z-20 flex justify-between items-center gap-3 px-4 sm:px-6 py-3 bg-[#F6F8FC]/90 dark:bg-[#03071B]/90 backdrop-blur-xl border-t border-slate-200/70 dark:border-white/10">
+      <div className="sticky bottom-0 z-20 flex justify-between items-center gap-3 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC]/90 dark:bg-[#03071B]/90 backdrop-blur-xl border-t border-slate-200/70 dark:border-white/10">
         <button
           type="button"
           onClick={() => {

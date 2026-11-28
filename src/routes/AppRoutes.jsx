@@ -180,45 +180,30 @@ import {
   CreatorErrorBoundary,
   PostErrorBoundary,
 } from "../components/ErrorBoundary/SectionErrorBoundary.jsx";
-import { RouteProgressBar } from "../components/Navigation/RouteProgressBar.jsx";
+import { RouteProgressBar, TopAppLoadingBanner } from "../components/Navigation/RouteProgressBar.jsx";
 import FeatureGate from "../components/Shared/FeatureGate.jsx";
+import { readWarmAdminStatus, writeWarmAdminStatus } from "../utils/localContentCache.js";
 
-// In-app route fallback inside MainLayout (no duplicate splash wordmark).
-// Delays skeleton box reveal by 180ms so prefetched/fast route chunks swap
-// instantaneously with only the subtle top progress bar and zero skeleton flash.
-const RouteLoadingFallback = () => {
-  const [showSkeleton, setShowSkeleton] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setShowSkeleton(true), 180);
-    return () => clearTimeout(timer);
-  }, []);
-
-  return (
-    <div
-      className="relative w-full min-h-[65dvh] px-4 py-6 max-w-2xl mx-auto"
-      aria-busy="true"
-      aria-label="Loading page"
-    >
-      <RouteProgressBar isAnimating={true} />
-      {showSkeleton && (
-        <div className="animate-pulse transition-opacity duration-150">
-          <div className="h-28 rounded-2xl bg-black/[0.04] dark:bg-white/[0.04] mb-4" />
-          <div className="h-44 rounded-2xl bg-black/[0.04] dark:bg-white/[0.04] mb-4" />
-          <div className="h-36 rounded-2xl bg-black/[0.04] dark:bg-white/[0.04]" />
-        </div>
-      )}
-    </div>
-  );
-};
+// In-app route fallback inside MainLayout: strictly sleek top background progress
+// banner without grey pulsing skeleton placeholders.
+const RouteLoadingFallback = () => (
+  <div
+    className="relative w-full"
+    aria-busy="true"
+    aria-label="Loading page"
+  >
+    <RouteProgressBar isAnimating={true} />
+    <TopAppLoadingBanner isAnimating={true} />
+  </div>
+);
 const RouteFallback = RouteLoadingFallback;
 
-// Layoutless routes (Intro, Login, Signup, Join Group) need the full themed
-// Arvdoul lockup while lazy chunks resolve so users never see an unstyled flash.
+// Layoutless routes (Intro, Login, Signup, Join Group) match index.html's .av-boot
+// orbit emblem with top background progress so chunks resolve smoothly.
 const PublicRouteFallback = () => {
   const { isDark } = useTheme();
   return (
-    <BrandBootCanvas isDark={isDark} label="Loading screen">
+    <BrandBootCanvas isDark={isDark} showWordmark={false} label="Loading screen">
       <RouteProgressBar isAnimating={true} />
     </BrandBootCanvas>
   );
@@ -272,27 +257,29 @@ const MessagingLayout = ({ children }) => {
 
   return (
     <AppStateGuard>
-      <Suspense fallback={<RouteLoadingFallback />}>
-        <MainLayout>
-          {isDesktop && !isIndexRoute ? (
-            <div className="flex flex-1 min-h-0 w-full h-full overflow-hidden">
-              <aside
-                aria-label="Conversations sidebar"
-                className="w-[360px] xl:w-[392px] shrink-0 h-full min-h-0 flex flex-col border-r border-slate-200/80 dark:border-white/[0.08]"
-              >
-                <Suspense fallback={<RouteLoadingFallback />}>
-                  <MessagingScreen sidebarMode activeConversationId={activeConversationId} />
-                </Suspense>
-              </aside>
-              <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col overflow-hidden">
+      <MainLayout>
+        {isDesktop && !isIndexRoute ? (
+          <div className="flex flex-1 min-h-0 w-full h-full overflow-hidden">
+            <aside
+              aria-label="Conversations sidebar"
+              className="w-[360px] xl:w-[392px] shrink-0 h-full min-h-0 flex flex-col border-r border-slate-200/80 dark:border-white/[0.08]"
+            >
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <MessagingScreen sidebarMode activeConversationId={activeConversationId} />
+              </Suspense>
+            </aside>
+            <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col overflow-hidden">
+              <Suspense fallback={<RouteLoadingFallback />}>
                 {children}
-              </div>
+              </Suspense>
             </div>
-          ) : (
-            children
-          )}
-        </MainLayout>
-      </Suspense>
+          </div>
+        ) : (
+          <Suspense fallback={<RouteLoadingFallback />}>
+            {children}
+          </Suspense>
+        )}
+      </MainLayout>
     </AppStateGuard>
   );
 };
@@ -302,18 +289,21 @@ const MessagingLayout = ({ children }) => {
 // admins collection, so the roster cannot be enumerated.
 const AdminRoute = ({ children }) => {
   const { user } = useAuth();
-  const [allowed, setAllowed] = useState(null);
+  const [allowed, setAllowed] = useState(() => readWarmAdminStatus(user?.uid));
 
   useEffect(() => {
     let mounted = true;
     const check = async () => {
       if (!user?.uid) { if (mounted) setAllowed(false); return; }
+      const cached = readWarmAdminStatus(user.uid);
+      if (cached !== null && mounted) setAllowed(cached);
       try {
         const { fetchAdminStatus } = await import('../services/callableService.js');
         const isAdmin = await fetchAdminStatus();
-        if (mounted) setAllowed(isAdmin);
+        writeWarmAdminStatus(user.uid, Boolean(isAdmin));
+        if (mounted) setAllowed(Boolean(isAdmin));
       } catch (err) {
-        if (mounted) setAllowed(false);
+        if (mounted && cached === null) setAllowed(false);
       }
     };
     check();
@@ -321,7 +311,13 @@ const AdminRoute = ({ children }) => {
   }, [user?.uid]);
 
   if (allowed === null) {
-    return <div className="min-h-[100dvh] w-full bg-[#F6F8FC] dark:bg-[#03071B] flex items-center justify-center"><div className="w-10 h-10 border-4 border-violet-500 border-t-transparent rounded-full animate-spin" /></div>;
+    return (
+      <AppStateGuard>
+        <MainLayout>
+          <TopAppLoadingBanner isAnimating={true} label="Verifying access..." />
+        </MainLayout>
+      </AppStateGuard>
+    );
   }
   if (!allowed) return <Navigate to="/home" replace />;
   return (

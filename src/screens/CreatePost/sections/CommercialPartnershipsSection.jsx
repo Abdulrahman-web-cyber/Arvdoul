@@ -161,7 +161,7 @@ export default function CommercialPartnershipsSection() {
                 type="button"
                 onClick={handleIssueAdAuthCode}
                 disabled={issuingAuth}
-                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-arvdoul-purple text-white text-xs font-semibold disabled:opacity-50"
+                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-arvdoul-purple text-white text-xs font-semibold disabled:opacity-50"
               >
                 {issuingAuth ? 'Generating...' : 'Generate Ad Auth Code'}
               </button>

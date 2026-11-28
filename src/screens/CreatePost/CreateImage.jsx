@@ -597,7 +597,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
         <button
           type="button"
           onClick={() => onEdit?.(item)}
-          className="min-h-[40px] px-3 text-white hover:bg-white/15 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="min-h-[44px] px-3.5 text-white hover:bg-white/15 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           aria-label="Edit selected image"
         >
           <Icons.Edit3 className="w-4 h-4" />
@@ -606,7 +606,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
         <button
           type="button"
           onClick={onExpand}
-          className="min-h-[40px] min-w-[40px] flex items-center justify-center text-white hover:bg-white/15 rounded-xl transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-white hover:bg-white/15 rounded-xl transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           aria-label="Open fullscreen preview"
         >
           <Icons.Maximize2 className="w-4 h-4" />
@@ -614,7 +614,7 @@ const HeroPreview = React.memo(({ items, selectedId, onSelect, onExpand, onDelet
         <button
           type="button"
           onClick={onDelete}
-          className="min-h-[40px] min-w-[40px] flex items-center justify-center text-rose-300 hover:text-rose-200 hover:bg-rose-500/20 rounded-xl transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-rose-300 hover:text-rose-200 hover:bg-rose-500/20 rounded-xl transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           aria-label="Remove selected image"
         >
           <Icons.Trash2 className="w-4 h-4" />
@@ -754,7 +754,7 @@ const Thumbnail = React.memo(
         <button
           type="button"
           onClick={onRemove}
-          className="absolute top-1 right-1 bg-black/75 hover:bg-rose-600 text-white w-7 h-7 rounded-full flex items-center justify-center transition-colors border border-white/15 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="absolute top-1 right-1 bg-black/75 hover:bg-rose-600 text-white w-7 h-7 rounded-full flex items-center justify-center transition-colors border border-white/15 focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
           aria-label={`Remove photo ${index + 1}`}
         >
           <Icons.X className="w-3.5 h-3.5" />
@@ -764,7 +764,7 @@ const Thumbnail = React.memo(
           <button
             type="button"
             onClick={onCancel}
-            className="absolute bottom-1 left-1/2 -translate-x-1/2 bg-black/80 hover:bg-rose-600 text-white text-[10px] font-medium px-2 py-0.5 rounded-full focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="absolute bottom-1 left-1/2 -translate-x-1/2 bg-black/80 hover:bg-rose-600 text-white text-[10px] font-medium px-2 py-0.5 rounded-full focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
             aria-label={`Cancel upload for photo ${index + 1}`}
           >
             Cancel
@@ -776,7 +776,7 @@ const Thumbnail = React.memo(
           {...attributes}
           {...listeners}
           aria-label={`Reorder photo ${index + 1}`}
-          className="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-black/65 text-white/85 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
+          className="absolute bottom-1 right-1 w-7 h-7 rounded-full bg-black/65 text-white/85 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing after:content-[''] after:absolute after:-inset-2"
         >
           <Icons.GripVertical className="w-3.5 h-3.5" />
         </button>
@@ -951,7 +951,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark }) => {
           <button
             type="button"
             onClick={() => insertToken('#')}
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:text-arvdoul-purple hover:bg-slate-100 dark:hover:bg-white/10 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:text-arvdoul-purple hover:bg-slate-100 dark:hover:bg-white/10 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Insert hashtag"
           >
             <Icons.Hash className="w-4 h-4" />
@@ -959,7 +959,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark }) => {
           <button
             type="button"
             onClick={() => insertToken('@')}
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:text-arvdoul-purple hover:bg-slate-100 dark:hover:bg-white/10 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:text-arvdoul-purple hover:bg-slate-100 dark:hover:bg-white/10 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Mention user"
           >
             <Icons.AtSign className="w-4 h-4" />
@@ -1736,7 +1736,7 @@ export default function CreateImage() {
           <button
             type="button"
             onClick={() => setShowCollage(true)}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <Icons.LayoutGrid className="w-3.5 h-3.5 text-arvdoul-purple" />
             <span>Collage</span>
@@ -1747,7 +1747,7 @@ export default function CreateImage() {
             onClick={saveDraft}
             disabled={autoSaveStatus === 'saving' || !allUploadsComplete}
             title={!allUploadsComplete ? 'Waiting for uploads to finish' : 'Save draft'}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             {autoSaveStatus === 'saving' ? (
@@ -1815,7 +1815,7 @@ export default function CreateImage() {
                       key={m.id}
                       type="button"
                       onClick={() => retryUpload(m.id)}
-                      className="min-h-[40px] px-3 py-1.5 text-xs font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl border border-rose-500/25 transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="min-h-[44px] px-3.5 py-2 text-xs font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl border border-rose-500/25 transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
                       <Icons.RefreshCw className="w-3.5 h-3.5" />
                       <span>Retry {m.name}</span>

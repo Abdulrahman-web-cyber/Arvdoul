@@ -499,7 +499,7 @@ export default function ExportModal({
           <button
             onClick={onClose}
             aria-label="Close"
-            className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+            className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-colors ${
               isDark ? 'bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white' : 'bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-900'
             }`}
           >

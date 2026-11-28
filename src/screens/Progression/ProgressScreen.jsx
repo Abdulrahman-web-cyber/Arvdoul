@@ -2,7 +2,7 @@
 //
 // Answers: Where am I? Why am I here? What did I accomplish? What can I unlock? What comes next?
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -21,7 +21,12 @@ export default function ProgressScreen() {
   const { theme } = useTheme();
 
   const authProfile = userProfile || user;
+  const authProfileRef = useRef(authProfile);
+  authProfileRef.current = authProfile;
   const currentUid = authProfile?.uid || user?.uid;
+  const authActiveDays = authProfile?.activeDaysCount ?? authProfile?.activeDays ?? null;
+  const authExperience = authProfile?.experience ?? null;
+  const authLevel = authProfile?.level ?? null;
 
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(null);
@@ -36,12 +41,13 @@ export default function ProgressScreen() {
   const loadProgression = useCallback(async ({ forceProfileRefresh = false } = {}) => {
     if (!currentUid) return;
     setLoadError(null);
+    const snapshot = authProfileRef.current;
     try {
       const requests = [
         levelSystemService.getLevelInfo(currentUid),
         getMonetizationService().getBalance(currentUid),
       ];
-      if (forceProfileRefresh || authProfile?.activeDaysCount == null) {
+      if (forceProfileRefresh || snapshot?.activeDaysCount == null) {
         requests.push(getUserService().getUserProfile(currentUid, currentUid));
       }
 
@@ -53,7 +59,7 @@ export default function ProgressScreen() {
       if (balRes.status === 'fulfilled') {
         setLiveBalance(typeof balRes.value === 'number' ? balRes.value : null);
       }
-      const fetchedProfile = profRes?.status === 'fulfilled' && profRes.value ? profRes.value : authProfile;
+      const fetchedProfile = profRes?.status === 'fulfilled' && profRes.value ? profRes.value : snapshot;
       if (profRes?.status === 'fulfilled' && profRes.value) {
         setLiveProfile(profRes.value);
       }
@@ -72,7 +78,7 @@ export default function ProgressScreen() {
     } finally {
       setRefreshing(false);
     }
-  }, [currentUid, authProfile]);
+  }, [currentUid, authActiveDays, authExperience, authLevel]);
 
   useEffect(() => {
     loadProgression();
@@ -126,7 +132,7 @@ export default function ProgressScreen() {
               onClick={handleRefresh}
               disabled={refreshing}
               aria-label="Refresh progression"
-              className={`min-w-[40px] min-h-[40px] rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
+              className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
                 isDark ? 'bg-[#080F2E] border-white/[0.08] hover:bg-white/10 text-slate-300' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-700'
               }`}
             >
@@ -135,7 +141,7 @@ export default function ProgressScreen() {
             <button
               type="button"
               onClick={() => navigate('/levels')}
-              className={`min-h-[40px] text-xs font-semibold px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                 isDark ? 'bg-[#080F2E] border-white/15 hover:bg-white/10 text-white' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-800'
               }`}
             >
@@ -145,7 +151,7 @@ export default function ProgressScreen() {
             <button
               type="button"
               onClick={() => navigate('/perks')}
-              className="min-h-[40px] text-xs font-semibold px-3.5 py-2 rounded-xl text-white transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl text-white transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 cursor-pointer"
               style={{ background: BRAND_GRADIENT }}
             >
               Perks &amp; Rewards
@@ -153,7 +159,7 @@ export default function ProgressScreen() {
             <button
               type="button"
               onClick={() => navigate('/passport')}
-              className={`min-h-[40px] text-xs font-semibold px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 isDark ? 'bg-[#080F2E] border-white/15 hover:bg-white/10 text-white' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-800'
               }`}
             >
@@ -168,7 +174,7 @@ export default function ProgressScreen() {
             <button
               type="button"
               onClick={handleRefresh}
-              className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${isDark ? 'border-white/15 bg-white/10 text-white' : 'border-rose-200 bg-white text-rose-700'}`}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${isDark ? 'border-white/15 bg-white/10 text-white' : 'border-rose-200 bg-white text-rose-700'}`}
             >
               Retry
             </button>
@@ -280,7 +286,7 @@ export default function ProgressScreen() {
             <button
               type="button"
               onClick={() => navigate('/achievements')}
-              className={`min-h-[36px] text-xs font-semibold flex items-center gap-0.5 cursor-pointer hover:underline ${isDark ? 'text-purple-400' : 'text-purple-700'}`}
+              className={`min-h-[44px] px-2 text-xs font-semibold flex items-center gap-0.5 cursor-pointer hover:underline ${isDark ? 'text-purple-400' : 'text-purple-700'}`}
             >
               <span>All Achievements</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -327,7 +333,7 @@ export default function ProgressScreen() {
             <button
               type="button"
               onClick={() => navigate('/perks')}
-              className={`min-h-[36px] text-xs font-semibold flex items-center gap-0.5 cursor-pointer hover:underline ${isDark ? 'text-purple-400' : 'text-purple-700'}`}
+              className={`min-h-[44px] px-2 text-xs font-semibold flex items-center gap-0.5 cursor-pointer hover:underline ${isDark ? 'text-purple-400' : 'text-purple-700'}`}
             >
               <span>All Perks &amp; Virtual Gifts</span>
               <ChevronRight className="w-3.5 h-3.5" />

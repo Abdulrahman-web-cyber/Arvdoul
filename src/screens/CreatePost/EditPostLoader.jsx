@@ -9,24 +9,38 @@ import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
 export default function EditPostLoader() {
   const [searchParams] = useSearchParams();
   const { postId: routePostId } = useParams();
-  const { dispatch } = useCreatePostState();
+  const { state, dispatch } = useCreatePostState();
   const editId = searchParams.get('edit') || routePostId || null;
   const quoteSnippet = searchParams.get('quote');
   const location = useLocation();
   const navigate = useNavigate();
 
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const lastLocationKeyRef = useRef(null);
   const lastEditIdRef = useRef(null);
   const loadedTypeKeyRef = useRef(null);
   const loadedQuoteKeyRef = useRef(null);
+  const ownedHandoffUrlRef = useRef(null);
 
   const [loadingEdit, setLoadingEdit] = useState(false);
   const [editError, setEditError] = useState(null);
 
-  // Consume navigation state handoffs (video export, audio export, sound selection, prefill text)
+  useEffect(() => {
+    return () => {
+      if (ownedHandoffUrlRef.current) {
+        URL.revokeObjectURL(ownedHandoffUrlRef.current);
+        ownedHandoffUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  // Consume navigation state handoffs (video export, audio export, sound selection, thumbnail return, prefill text)
   useEffect(() => {
     const file = location.state?.videoFile;
     const url = location.state?.videoUrl;
+    const thumbnailFile = location.state?.thumbnailFile;
+    const thumbnailUrl = location.state?.thumbnailUrl;
     const audioFile = location.state?.audioFile;
     const audioDataUrl = location.state?.audioDataUrl;
     const audioBlob = location.state?.audioBlob;
@@ -37,14 +51,16 @@ export default function EditPostLoader() {
     const prefillType = location.state?.prefillType;
 
     const handoffKey = `${location.key || ''}:${Boolean(file)}:${Boolean(url)}:${Boolean(
-      audioFile
-    )}:${Boolean(audioDataUrl)}:${Boolean(audioBlob)}:${selectedAudio?.id || ''}:${Boolean(
-      prefillContent
-    )}`;
+      thumbnailFile || thumbnailUrl
+    )}:${Boolean(audioFile)}:${Boolean(audioDataUrl)}:${Boolean(audioBlob)}:${
+      selectedAudio?.id || ''
+    }:${Boolean(prefillContent)}`;
 
     if (
       !file &&
       !url &&
+      !thumbnailFile &&
+      !thumbnailUrl &&
       !audioFile &&
       !audioDataUrl &&
       !audioBlob &&
@@ -55,6 +71,27 @@ export default function EditPostLoader() {
     }
     if (lastLocationKeyRef.current === handoffKey) return;
     lastLocationKeyRef.current = handoffKey;
+
+    if (thumbnailFile || thumbnailUrl) {
+      const currentItems = Array.isArray(stateRef.current?.mediaItems) ? stateRef.current.mediaItems : [];
+      if (currentItems.length > 0) {
+        const targetVideo = currentItems.find((m) => m.type === 'video') || currentItems[0];
+        dispatch({
+          type: 'UPDATE_MEDIA_ITEM',
+          payload: {
+            id: targetVideo.id,
+            updates: {
+              thumbnailFile: thumbnailFile || null,
+              thumbnail: thumbnailUrl || targetVideo.thumbnail || null,
+              thumbnailUrl: thumbnailUrl || targetVideo.thumbnailUrl || null,
+            },
+          },
+        });
+      }
+      dispatch({ type: 'SET_POST_TYPE', payload: prefillType || 'video' });
+      dispatch({ type: 'SET_STEP', payload: 2 });
+      return;
+    }
 
     if (file || url) {
       const exportDuration = Number(location.state?.duration) || 0;
@@ -113,6 +150,21 @@ export default function EditPostLoader() {
             },
           },
         });
+        dispatch({
+          type: 'SET_MEDIA_ITEMS',
+          payload: [
+            {
+              id: 'audio-main',
+              type: 'audio',
+              file: null,
+              url: audioUrl,
+              preview: audioUrl,
+              name: selectedAudio.title || 'audio',
+              alt: selectedAudio.title || 'Audio track',
+            },
+          ],
+        });
+        dispatch({ type: 'SET_CONTENT_READY', payload: true });
         if (selectedAudio.title) {
           dispatch({ type: 'SET_CONTENT', payload: `${selectedAudio.title} ` });
         }
@@ -143,7 +195,14 @@ export default function EditPostLoader() {
           }
         }
         if (!active) return;
+        if (ownedHandoffUrlRef.current) {
+          URL.revokeObjectURL(ownedHandoffUrlRef.current);
+          ownedHandoffUrlRef.current = null;
+        }
         const localUrl = resolvedFile ? URL.createObjectURL(resolvedFile) : audioDataUrl || '';
+        if (resolvedFile && localUrl.startsWith('blob:')) {
+          ownedHandoffUrlRef.current = localUrl;
+        }
         dispatch({
           type: 'SET_TYPE_DATA',
           payload: {
@@ -156,6 +215,23 @@ export default function EditPostLoader() {
             },
           },
         });
+        dispatch({
+          type: 'SET_MEDIA_ITEMS',
+          payload: resolvedFile
+            ? [
+                {
+                  id: 'audio-main',
+                  type: 'audio',
+                  file: resolvedFile,
+                  preview: localUrl,
+                  url: '',
+                  name: title || resolvedFile.name || 'audio_mix',
+                  alt: title || 'Audio Mix',
+                },
+              ]
+            : [],
+        });
+        dispatch({ type: 'SET_CONTENT_READY', payload: Boolean(resolvedFile || localUrl) });
         if (title) dispatch({ type: 'SET_CONTENT', payload: `${title} ` });
         dispatch({ type: 'SET_POST_TYPE', payload: 'audio' });
         dispatch({ type: 'SET_STEP', payload: 2 });
@@ -184,6 +260,7 @@ export default function EditPostLoader() {
       type: 'LOAD_DRAFT',
       payload: {
         postType: 'text',
+        step: 2,
         content: `${quoted}\n\n`,
         contentJSON: null,
         mediaItems: [],
@@ -192,8 +269,6 @@ export default function EditPostLoader() {
         isDirty: false,
       },
     });
-    dispatch({ type: 'SET_POST_TYPE', payload: 'text' });
-    dispatch({ type: 'SET_STEP', payload: 2 });
   }, [quoteSnippet, dispatch]);
 
   // Query param ?type= deep-link
@@ -335,13 +410,12 @@ export default function EditPostLoader() {
           safetyAccessibility: p.safetyAccessibility || undefined,
           lifecycleSettings: p.lifecycleSettings || undefined,
           draftId: null,
+          step: 2,
           isDraftLoaded: true,
           isDirty: false,
           editPostId: editId,
         },
       });
-      dispatch({ type: 'SET_POST_TYPE', payload: postType });
-      dispatch({ type: 'SET_STEP', payload: 2 });
     } catch (err) {
       console.warn('[EditPostLoader] Failed loading post:', err?.message);
       setEditError(err?.message || 'Failed to load post for editing.');
@@ -379,7 +453,7 @@ export default function EditPostLoader() {
           <button
             type="button"
             onClick={fetchPostForEdit}
-            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition-colors shrink-0"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition-colors shrink-0"
           >
             Retry
           </button>

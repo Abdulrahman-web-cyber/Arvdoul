@@ -17,6 +17,11 @@
 
 import { logger } from '../utils/Logger.js';
 import { cacheManager } from '../utils/CacheManager.js';
+import {
+  readWarmSettings,
+  writeWarmSettings,
+  removeWarmSettings,
+} from '../utils/localContentCache.js';
 
 export const SETTINGS_NAMESPACE = 'settings';
 
@@ -126,21 +131,30 @@ class SettingsService {
       const stored = snap.exists() ? snap.data().settings : null;
       const settings = mergeSettings(stored);
       this._cache.set(this._cacheKey(userId), { settings, at: Date.now() });
+      writeWarmSettings(userId, settings);
       return settings;
     } catch (err) {
-      logger.warn('[Settings] Load failed - returning defaults:', { error: err.message });
-      return mergeSettings(null);
+      logger.warn('[Settings] Load failed - returning cached/defaults:', { error: err.message });
+      return this.getCachedSettings(userId);
     }
   }
 
   /**
-   * Synchronous read of the cached settings (defaults before the first load).
-   * Lets components that gate rendering on a preference — e.g. feed autoplay —
-   * read it without a per-render Firestore round trip.
+   * Synchronous read of the cached settings (warm local cache or defaults before first load).
+   * Lets components that gate rendering on a preference — e.g. feed autoplay or SettingsScreen —
+   * render immediately without a per-render Firestore round trip.
    */
   getCachedSettings(userId) {
     if (!userId) return mergeSettings(null);
-    return this._cache.get(this._cacheKey(userId))?.settings || mergeSettings(null);
+    const mem = this._cache.get(this._cacheKey(userId))?.settings;
+    if (mem) return mem;
+    const warm = readWarmSettings(userId);
+    if (warm) {
+      const merged = mergeSettings(warm);
+      this._cache.set(this._cacheKey(userId), { settings: merged, at: Date.now() - Math.floor(CACHE_TTL / 2) });
+      return merged;
+    }
+    return mergeSettings(null);
   }
 
   /**
@@ -152,9 +166,10 @@ class SettingsService {
     if (!userId) throw new Error('SETTINGS_NO_USER: userId is required');
 
     // Optimistic local update (single source of truth for this session)
-    const current = this._cache.get(this._cacheKey(userId))?.settings || (await this.getSettings(userId));
+    const current = this._cache.get(this._cacheKey(userId))?.settings || this.getCachedSettings(userId);
     const updated = setSettingAt(current, path, value);
     this._cache.set(this._cacheKey(userId), { settings: updated, at: Date.now() });
+    writeWarmSettings(userId, updated);
 
     const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
     if (isOffline) {
@@ -193,6 +208,7 @@ class SettingsService {
     } catch (err) {
       // Roll back the optimistic update so the UI never lies.
       this._cache.set(this._cacheKey(userId), { settings: current, at: Date.now() });
+      writeWarmSettings(userId, current);
       logger.error('[Settings] Persist failed - rolled back:', { error: err.message, path });
       throw new Error(`SETTINGS_SAVE_FAILED: ${err.message}`);
     }
@@ -202,6 +218,7 @@ class SettingsService {
   async replaceSettings(userId, settings) {
     const merged = mergeSettings(settings);
     this._cache.set(this._cacheKey(userId), { settings: merged, at: Date.now() });
+    writeWarmSettings(userId, merged);
     try {
       const { fstore, ref } = await this._settingsRef(userId);
       await fstore.setDoc(ref, { settings: merged }, { merge: true });
@@ -223,6 +240,7 @@ class SettingsService {
           const stored = snap.exists() ? snap.data().settings : null;
           const settings = mergeSettings(stored);
           this._cache.set(this._cacheKey(userId), { settings, at: Date.now() });
+          writeWarmSettings(userId, settings);
           callback?.(settings);
         },
         (err) => logger.warn('[Settings] Realtime sync error:', { error: err.message })
@@ -317,6 +335,7 @@ class SettingsService {
 
   invalidate(userId) {
     this._cache.delete(this._cacheKey(userId));
+    removeWarmSettings(userId);
   }
 }
 

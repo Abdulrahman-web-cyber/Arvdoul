@@ -14,6 +14,7 @@ import { BRAND_GRADIENT, brandHexRgba, brandRgba, tokens } from '../../design-sy
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { backgroundSyncService } from '../../services/BackgroundSyncService.js';
 import { subscribeSyncStatus } from '../../offline/syncEngine.js';
+import { prefetchRoute } from '../../utils/routePrefetcher.js';
 
 /* ========================================================================== */
 /* Animation & Tokens                                                         */
@@ -154,11 +155,15 @@ function useScrollState(scrollContainerRef, resetKey) {
 /* ========================================================================== */
 
 const CircularButton = memo(
-  ({ icon: Icon, onClick, label, theme = "dark", active = false, badge = 0 }) => {
+  ({ icon: Icon, onClick, label, theme = "dark", active = false, badge = 0, prefetchPath = null }) => {
     const { playSound } = useSound();
     const reducedMotion = useReducedMotion();
     const isDark = theme === "dark";
     const tokens = isDark ? TOKENS.dark : TOKENS.light;
+
+    const handlePrefetch = useCallback(() => {
+      if (prefetchPath) prefetchRoute(prefetchPath);
+    }, [prefetchPath]);
 
     const handleClick = useCallback(
       (e) => {
@@ -174,6 +179,9 @@ const CircularButton = memo(
       <motion.button
         type="button"
         onClick={handleClick}
+        onPointerEnter={prefetchPath ? handlePrefetch : undefined}
+        onTouchStart={prefetchPath ? handlePrefetch : undefined}
+        onFocus={prefetchPath ? handlePrefetch : undefined}
         whileTap={reducedMotion ? undefined : { scale: 0.92 }}
         whileHover={reducedMotion ? undefined : { scale: 1.04 }}
         transition={SPRING.snappy}
@@ -773,6 +781,7 @@ export const TopAppBar = ({
                       icon={Search}
                       label="Search"
                       theme={theme}
+                      prefetchPath={ROUTES.search}
                       onClick={() => {
                         if (onSearch) onSearch();
                         else navigate(ROUTES.search);
@@ -975,6 +984,7 @@ export const TopAppBar = ({
                           icon={Settings}
                           label="Notification settings"
                           theme={theme}
+                          prefetchPath="/settings"
                           onClick={() => navigate("/settings")}
                         />
                       </div>
@@ -1529,6 +1539,7 @@ export const TopAppBar = ({
                               icon={Flame}
                               label="Open Reels"
                               theme={theme}
+                              prefetchPath="/reels"
                               onClick={() => navigate("/reels")}
                             />
                           </>
@@ -1537,6 +1548,7 @@ export const TopAppBar = ({
                             icon={Sparkles}
                             label="Open Sparks Feed"
                             theme={theme}
+                            prefetchPath="/sparks"
                             onClick={() => navigate("/sparks")}
                           />
                         )}
@@ -1544,6 +1556,7 @@ export const TopAppBar = ({
                           icon={Search}
                           label={isReelsMode ? "Search Reels" : "Search Sparks"}
                           theme={theme}
+                          prefetchPath="/search"
                           onClick={() => navigate("/search")}
                         />
                         <CircularButton
@@ -1551,6 +1564,7 @@ export const TopAppBar = ({
                           label="Create Spark"
                           theme={theme}
                           active
+                          prefetchPath="/create-post"
                           onClick={() => navigate("/create-post?type=video")}
                         />
                         <CircularButton

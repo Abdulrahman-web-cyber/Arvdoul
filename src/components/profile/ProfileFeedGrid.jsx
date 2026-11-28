@@ -11,6 +11,7 @@ import { sanitizeProfileUrl } from '../../config/profileContracts.js';
 import { toast } from 'sonner';
 import ProfileCitizenshipCard from './ProfileCitizenshipCard';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar.jsx';
 
 function resolvePrimaryMediaUrl(item) {
   if (!item) return null;
@@ -533,33 +534,11 @@ const ProfileFeedGrid = memo(({
     displayItems = displayItems.filter(p => p.type !== 'audio' && p.type !== 'track' && p.type !== 'story' && p.type !== 'vibe');
   }
 
-  // Loading skeleton before empty state so initial load never flashes "No Posts Yet"
+  // Background loading banner before empty state so initial load never flashes "No Posts Yet" or grey skeleton boxes
   if (loading && displayItems.length === 0) {
     return (
-      <div
-        aria-label="Loading profile content"
-        className={cn(
-          "grid gap-2.5 sm:gap-3.5 w-full animate-pulse",
-          activeTab === 'reels'
-            ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4"
-            : activeTab === 'audio'
-            ? "grid-cols-1 md:grid-cols-2"
-            : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4",
-          "animate-pulse"
-        )}
-      >
-        {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-          <div
-            key={n}
-            className={cn(
-              "rounded-[20px] sm:rounded-[24px] border backdrop-blur-xl",
-              activeTab === 'reels' ? "aspect-[9/16]" : activeTab === 'audio' ? "h-36" : "aspect-square",
-              isDark
-                ? "bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                : "bg-white/75 border-white/90 shadow-xs"
-            )}
-          />
-        ))}
+      <div aria-label="Loading profile content" className="w-full py-2">
+        <TopAppLoadingBanner isAnimating={true} label="Loading profile content..." />
       </div>
     );
   }

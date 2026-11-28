@@ -248,7 +248,7 @@ export default function ComposerControlCenter() {
                 key={sec.id}
                 type="button"
                 onClick={() => jumpToSection(sec.key)}
-                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                   isActive
                     ? 'text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10'

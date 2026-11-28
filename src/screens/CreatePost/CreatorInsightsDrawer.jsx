@@ -104,7 +104,7 @@ export default function CreatorInsightsDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close schedule panel"
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               <Icons.X className="w-4 h-4" />
             </button>
@@ -148,7 +148,7 @@ export default function CreatorInsightsDrawer({
                 <button
                   type="button"
                   onClick={() => navigate(`/edit/${post.id}`)}
-                  className="min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-xl bg-arvdoul-purple text-white hover:opacity-90 transition-opacity shrink-0"
+                  className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl bg-arvdoul-purple text-white hover:opacity-90 transition-opacity shrink-0"
                 >
                   Edit
                 </button>
@@ -177,7 +177,7 @@ export default function CreatorInsightsDrawer({
                 <button
                   type="button"
                   onClick={() => onEditScheduledDraft?.(draft)}
-                  className="min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-white/15 text-slate-800 dark:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 transition-colors shrink-0"
+                  className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-white/15 text-slate-800 dark:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 transition-colors shrink-0"
                 >
                   Resume
                 </button>
@@ -212,7 +212,7 @@ export default function CreatorInsightsDrawer({
             disabled={loadingAnalytics}
             aria-label="Refresh analytics"
             title="Refresh analytics"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-arvdoul-purple hover:bg-arvdoul-purple/10 transition-colors disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-arvdoul-purple hover:bg-arvdoul-purple/10 transition-colors disabled:opacity-50"
           >
             <Icons.RefreshCw className={`w-4 h-4 ${loadingAnalytics ? 'animate-spin' : ''}`} />
           </button>
@@ -221,7 +221,7 @@ export default function CreatorInsightsDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close insights panel"
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               <Icons.X className="w-4 h-4" />
             </button>

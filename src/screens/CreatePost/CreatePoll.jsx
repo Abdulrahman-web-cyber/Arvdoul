@@ -188,7 +188,7 @@ export default function CreatePoll() {
             type="button"
             onClick={() => setPreviewOpen((v) => !v)}
             aria-label={previewOpen ? 'Switch to poll editor' : 'Preview poll'}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
             {previewOpen ? <Icons.Edit3 className="w-3.5 h-3.5" /> : <Icons.Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
@@ -199,7 +199,7 @@ export default function CreatePoll() {
             onClick={saveDraft}
             disabled={autoSaveStatus === 'saving'}
             aria-label="Save draft"
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
             style={{ background: BRAND_GRADIENT }}
           >
             {autoSaveStatus === 'saving' ? (
@@ -265,7 +265,7 @@ export default function CreatePoll() {
                   type="button"
                   onClick={() => removeOption(opt.id)}
                   disabled={rawOptions.length <= MIN_OPTIONS}
-                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
                   aria-label={`Remove option ${idx + 1}`}
                   title={rawOptions.length <= MIN_OPTIONS ? 'At least 2 options required' : 'Remove option'}
                 >
@@ -279,7 +279,7 @@ export default function CreatePoll() {
             type="button"
             onClick={addOption}
             disabled={rawOptions.length >= MAX_OPTIONS}
-            className="mt-3 min-h-[40px] px-4 py-2 text-xs font-semibold text-white rounded-xl transition-opacity flex items-center gap-1.5 disabled:opacity-45 hover:opacity-95 whitespace-nowrap"
+            className="mt-3 min-h-[44px] px-4 py-2 text-xs font-semibold text-white rounded-xl transition-opacity flex items-center gap-1.5 disabled:opacity-45 hover:opacity-95 whitespace-nowrap"
             style={{ background: BRAND_GRADIENT }}
             aria-label="Add poll option"
           >
@@ -290,7 +290,7 @@ export default function CreatePoll() {
 
         <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-3">
           {showMultipleChoice && (
-            <label className="flex items-center gap-2.5 text-sm text-slate-800 dark:text-slate-200 cursor-pointer min-h-[36px]">
+            <label className="flex items-center gap-2.5 text-sm text-slate-800 dark:text-slate-200 cursor-pointer min-h-[44px]">
               <input
                 type="checkbox"
                 checked={!!poll.allowMultiple}

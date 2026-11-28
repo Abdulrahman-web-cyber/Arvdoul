@@ -124,6 +124,8 @@ export default function DesktopNavRail() {
         <button
           type="button"
           onClick={() => navigate('/home')}
+          onPointerEnter={() => prefetchRoute('/home')}
+          onFocus={() => prefetchRoute('/home')}
           aria-label="Go to Arvdoul Home"
           className="flex items-center gap-2.5 text-left rounded-xl py-1 pr-2 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
         >
@@ -211,6 +213,8 @@ export default function DesktopNavRail() {
           <button
             type="button"
             onClick={() => navigate('/profile')}
+            onPointerEnter={() => prefetchRoute('/profile')}
+            onFocus={() => prefetchRoute('/profile')}
             className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-lg focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
           >
             <LazyImage
@@ -231,6 +235,8 @@ export default function DesktopNavRail() {
           <button
             type="button"
             onClick={() => navigate('/settings')}
+            onPointerEnter={() => prefetchRoute('/settings')}
+            onFocus={() => prefetchRoute('/settings')}
             aria-label="Settings"
             title="Settings"
             className={cn(

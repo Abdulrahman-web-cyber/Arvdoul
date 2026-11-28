@@ -455,6 +455,7 @@ export function reducer(state, action) {
         const cleanPrev = cloneSnapshotForHistory(state);
         const incoming = action.payload || {};
         Object.assign(draft, initialState, incoming);
+        draft.step = incoming.step ?? (draft.postType ? 2 : 1);
         // Merge nested typeData so partial draft payloads never drop sub-keys
         draft.typeData = {
           poll: { ...initialState.typeData.poll, ...(incoming.typeData?.poll || {}) },

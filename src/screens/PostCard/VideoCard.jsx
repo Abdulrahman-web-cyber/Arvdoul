@@ -587,7 +587,7 @@ const VideoCard = React.memo(({
       }
       if (velocity > 0.5) setShowControls(true);
     }
-  }), [postId, onNext, onPrev, onShare, onOpenDetails, pushAnalytics]);
+  }), [postId, onNext, onPrev, onShare, onOpenDetails, pushAnalytics, togglePlay]);
 
   const gestureRef = useRef({ startX: 0, startY: 0, startTime: 0 });
 
@@ -656,20 +656,6 @@ const VideoCard = React.memo(({
   };
   const handleSeeking = () => dispatchState({ type: 'SEEK_START' });
   const handleSeeked = () => dispatchState({ type: 'SEEK_END' });
-  const handleError = (e) => {
-    dispatchState({ type: 'ERROR' });
-    pushAnalytics('video_error', { postId, code: videoRef.current?.error?.code });
-    if (qualities.length > 1) {
-      const fallback = qualities.find(q => q.label !== selectedQuality);
-      if (fallback) handleQualityChange(fallback.label, fallback.src);
-    }
-  };
-  const handleLoadedMetadata = () => {
-    setDuration(videoRef.current.duration);
-    videoRef.current.playbackRate = playbackSpeed;
-    restoreSession();
-  };
-
   // Quality switching with validation
   const handleQualityChange = useCallback((label, qualitySrc) => {
     if (!videoRef.current || !qualitySrc) return;
@@ -690,6 +676,20 @@ const VideoCard = React.memo(({
     haptic(5);
     qualitySwitchTimeoutId.current = setTimeout(() => { qualitySwitchTimeoutId.current = null; }, 15000);
   }, [videoState, postId, pushAnalytics]);
+
+  const handleError = () => {
+    dispatchState({ type: 'ERROR' });
+    pushAnalytics('video_error', { postId, code: videoRef.current?.error?.code });
+    if (qualities.length > 1) {
+      const fallback = qualities.find(q => q.label !== selectedQuality);
+      if (fallback) handleQualityChange(fallback.label, fallback.src);
+    }
+  };
+  const handleLoadedMetadata = () => {
+    setDuration(videoRef.current.duration);
+    videoRef.current.playbackRate = playbackSpeed;
+    restoreSession();
+  };
 
   // Play/pause (single call, no duplicate)
   const togglePlay = useCallback(() => {

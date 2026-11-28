@@ -921,7 +921,8 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
     if (!post.id) return;
     try {
       const fresh = await firestoreService.getPost?.(post.id, { cacheFirst: false });
-      if (fresh?.question) setLiveQuestion(fresh.question);
+      const updatedQuestion = fresh?.post?.question || fresh?.question;
+      if (updatedQuestion) setLiveQuestion(updatedQuestion);
     } catch {
       /* noop */
     }
@@ -1083,12 +1084,13 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
     dispatch({ type: 'SET_REACTION', payload: newReaction });
     triggerHaptic('light');
 
+    const reactionKey = `arvdoul_reaction_${effectiveUserId}_${post.id}`;
     if (typeof window !== 'undefined') {
       try {
         if (newReaction) {
-          localStorage.setItem(`arvdoul_reaction_${post.id}`, newReaction);
+          localStorage.setItem(reactionKey, newReaction);
         } else {
-          localStorage.removeItem(`arvdoul_reaction_${post.id}`);
+          localStorage.removeItem(reactionKey);
         }
       } catch (e) {
         console.warn('Reaction state persist failed', e?.message);
@@ -1098,11 +1100,12 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
     if (debounceReactionRef.current) clearTimeout(debounceReactionRef.current);
     debounceReactionRef.current = setTimeout(async () => {
       try {
+        let res;
         if (navigator.onLine) {
           if (newReaction) {
-            await firestoreService.addReaction?.(post.id, effectiveUserId, newReaction);
+            res = await firestoreService.addReaction?.(post.id, effectiveUserId, newReaction);
           } else {
-            await firestoreService.removeReaction?.(post.id, effectiveUserId);
+            res = await firestoreService.removeReaction?.(post.id, effectiveUserId);
           }
         } else {
           if (newReaction) {
@@ -1111,11 +1114,24 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
             await addToOfflineQueue('removeReaction', { postId: post.id, userId: effectiveUserId });
           }
         }
-      } catch (err) {
-        console.warn('Reaction background sync info:', err);
+        if (res && res.success === false && !res.localOnly) {
+          rollbackTo(snapshot);
+          if (typeof window !== 'undefined') {
+            if (snapshot.reaction) localStorage.setItem(reactionKey, snapshot.reaction);
+            else localStorage.removeItem(reactionKey);
+          }
+          toast.error('Could not update reaction');
+        }
+      } catch {
+        rollbackTo(snapshot);
+        if (typeof window !== 'undefined') {
+          if (snapshot.reaction) localStorage.setItem(reactionKey, snapshot.reaction);
+          else localStorage.removeItem(reactionKey);
+        }
+        toast.error('Could not update reaction');
       }
     }, 250);
-  }, [currentUser, post.id, takeSnapshot]);
+  }, [canReact, currentUser, post.id, takeSnapshot, rollbackTo]);
 
   // Post-embedded poll vote. `PollCard` was rendered without `onVote`, so every
   // tap showed "Voting not configured" — the card was display-only. This routes

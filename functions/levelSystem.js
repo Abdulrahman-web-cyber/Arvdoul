@@ -279,7 +279,15 @@ async function evaluateAchievementsForUser(uid) {
     if (c.giftsSent && (stats.giftsSentCount || 0) < c.giftsSent) eligible = false;
     if (c.lifetimeCoinsEarned && (stats.lifetimeCoinsEarned || stats.totalEarned || 0) < c.lifetimeCoinsEarned) eligible = false;
     if (c.hasPassport && !stats.hasPassport && !stats.passportCreated) eligible = false;
-    if (c.isRoyal && !stats.isRoyal && stats.primaryTitle !== 'Duke' && stats.primaryTitle !== 'King / Queen') eligible = false;
+    if (
+      c.isRoyal &&
+      !stats.isRoyal &&
+      !['duke', 'king'].includes(String(stats.activeTitle?.id || '').toLowerCase()) &&
+      stats.primaryTitle !== 'Duke' &&
+      stats.primaryTitle !== 'King / Queen'
+    ) {
+      eligible = false;
+    }
     if (c.isPioneer && !stats.isPioneer) eligible = false;
 
     if (eligible) {
@@ -389,7 +397,12 @@ exports.claimTitle = functions
     if (!userSnap.exists) {
       throw new functions.https.HttpsError('not-found', 'User not found');
     }
-    const userData = userSnap.data() || {};
+    const rawUserData = userSnap.data() || {};
+    const needComputedMetrics =
+      ((titleId === 'duke' || titleId === 'king') && rawUserData.achievementsCount == null) ||
+      (titleDef.criteria?.minCreations && rawUserData.creationsCount == null && rawUserData.postsCount == null && rawUserData.postCount == null);
+    const computedMetrics = needComputedMetrics ? await computeUserMetrics(uid).catch(() => ({})) : {};
+    const userData = { ...computedMetrics, ...rawUserData };
 
     // Multidimensional verification
     let eligible = false;
@@ -410,7 +423,7 @@ exports.claimTitle = functions
       const contribution = Number(userData.contributionScore || userData.contribution) || 0;
       const reputation = Number(userData.reputationScore || userData.reputation) || 0;
       const influence = Number(userData.influenceScore || userData.influence) || 0;
-      const creations = Number(userData.creationsCount || userData.creations) || 0;
+      const creations = Number(userData.creationsCount ?? userData.creations ?? userData.postsCount ?? userData.postCount) || 0;
 
       const minLevel = c.minLevel ?? titleDef.minLevel;
       if (minLevel && userLevel < minLevel) missingReasons.push(`Requires Level ${minLevel}`);

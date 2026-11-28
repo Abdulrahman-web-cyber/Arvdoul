@@ -397,20 +397,20 @@ const TextCard = React.memo(({
         boxShadow: floatingShadow,
       }}
     >
-      {/* Contrast overlay (ensures text readability) */}
-      <div className="absolute inset-0 pointer-events-none" style={{ backgroundColor: contrastOverlay, mixBlendMode: 'multiply' }} />
+      {/* Contrast overlay (ensures text readability across rich backgrounds) */}
+      <div className="absolute inset-0 pointer-events-none" style={{ backgroundColor: isDark ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.18)', mixBlendMode: 'multiply' }} />
       
-      <div className="relative z-10 p-4 sm:p-5 space-y-3 sm:space-y-4">
+      <div className="relative z-10 p-4 sm:p-5 space-y-3 sm:space-y-4 text-white">
         {/* Header Badges */}
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-black/20 backdrop-blur-sm" style={{ color: tokens?.textSecondary || (isDark ? '#e5e7eb' : '#f3f4f6') }}>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-black/30 backdrop-blur-sm text-white/90">
             <BookOpen className="w-3 h-3" /> {readingTime} min
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-black/20 backdrop-blur-sm" style={{ color: sentiment.color }}>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-black/30 backdrop-blur-sm" style={{ color: sentiment.color }}>
             <SentimentIcon className="w-3 h-3" /> {sentiment.label}
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-black/20 backdrop-blur-sm">
-            <Hash className="w-3 h-3" style={{ color: tokens?.textSecondary || (isDark ? '#e5e7eb' : '#f3f4f6') }} /> {topic}
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-black/30 backdrop-blur-sm text-white/90">
+            <Hash className="w-3 h-3 text-white/85" /> {topic}
           </span>
           {summary && summary !== content && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-white" style={{ background: neonGradient, boxShadow: buttonGlow }}>
@@ -419,34 +419,33 @@ const TextCard = React.memo(({
           )}
         </div>
 
-        {/* Rich Text Content – uniform font size */}
+        {/* Rich Text Content – high contrast white on saturated card backgrounds */}
         <div
-          className="prose prose-invert max-w-none break-words"
+          className="prose prose-invert max-w-none break-words text-white"
           style={{
-            color: tokens?.text || (isDark ? '#fff' : '#1f2937'),
+            color: '#FFFFFF',
             fontSize: textFontSize,
             lineHeight: 1.5,
           }}
         >
           <style>{`
-            .arvdoul-mention { color: ${tokens?.primary || '#60A5FA'}; font-weight: 500; background: rgba(96,165,250,0.1); border-radius: 8px; padding: 0 2px; }
-            .arvdoul-hashtag { color: ${tokens?.secondary || '#A78BFA'}; font-weight: 500; }
-            blockquote { border-left: 3px solid ${tokens?.primary || '#8B5CF6'}; margin: 0.75rem 0; padding-left: 1rem; color: ${tokens?.textSecondary || (isDark ? '#9ca3af' : '#4b5563')}; font-style: italic; }
-            pre { background: rgba(0,0,0,0.4); border-radius: 12px; padding: 0.75rem; overflow-x: auto; font-size: 0.85rem; }
-            code { font-family: 'Fira Code', monospace; background: rgba(0,0,0,0.3); padding: 0.2rem 0.4rem; border-radius: 6px; font-size: 0.85rem; }
-            h1 { font-size: 1.6rem; font-weight: 700; margin: 0.75rem 0; }
-            h2 { font-size: 1.4rem; font-weight: 600; margin: 0.6rem 0; }
-            h3 { font-size: 1.2rem; font-weight: 600; margin: 0.5rem 0; }
-            a { color: ${tokens?.accent || '#FF2D55'}; text-decoration: underline; }
-            p { margin: 0.5rem 0; }
+            .arvdoul-mention { color: #93C5FD; font-weight: 600; background: rgba(255,255,255,0.12); border-radius: 8px; padding: 0 4px; }
+            .arvdoul-hashtag { color: #DDD6FE; font-weight: 600; }
+            blockquote { border-left: 3px solid rgba(255,255,255,0.65); margin: 0.75rem 0; padding-left: 1rem; color: rgba(255,255,255,0.88); font-style: italic; }
+            pre { background: rgba(0,0,0,0.45); border-radius: 12px; padding: 0.75rem; overflow-x: auto; font-size: 0.85rem; color: #FFFFFF; }
+            code { font-family: 'Fira Code', monospace; background: rgba(0,0,0,0.35); padding: 0.2rem 0.4rem; border-radius: 6px; font-size: 0.85rem; color: #FFFFFF; }
+            h1 { font-size: 1.6rem; font-weight: 700; margin: 0.75rem 0; color: #FFFFFF; }
+            h2 { font-size: 1.4rem; font-weight: 600; margin: 0.6rem 0; color: #FFFFFF; }
+            h3 { font-size: 1.2rem; font-weight: 600; margin: 0.5rem 0; color: #FFFFFF; }
+            a { color: #FDE68A; text-decoration: underline; }
+            p { margin: 0.5rem 0; color: #FFFFFF; }
           `}</style>
           {truncated ? (
             <>
               <div className="line-clamp-6 sm:line-clamp-8">{renderedMarkdown}</div>
               <button
                 onClick={() => setIsExpandedLocally(true)}
-                className="mt-2 text-xs sm:text-sm font-medium transition hover:underline"
-                style={{ color: tokens?.primary || '#8B5CF6' }}
+                className="mt-2 text-xs sm:text-sm font-semibold text-white/95 underline-offset-2 hover:underline cursor-pointer"
               >
                 Read more
               </button>

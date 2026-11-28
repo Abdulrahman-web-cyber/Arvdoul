@@ -12,14 +12,15 @@ export async function mediaUrlToFile(url, filename = `audio_${Date.now()}.wav`, 
 export async function generateImageThumbnailBlob(file) {
   return new Promise((resolve) => {
     let settled = false;
+    const objectUrl = URL.createObjectURL(file);
     const finish = (val) => {
       if (!settled) {
         settled = true;
+        URL.revokeObjectURL(objectUrl);
         resolve(val);
       }
     };
     const timer = setTimeout(() => finish(null), 2500);
-    const objectUrl = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
       clearTimeout(timer);
@@ -38,14 +39,12 @@ export async function generateImageThumbnailBlob(file) {
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        URL.revokeObjectURL(objectUrl);
         finish(null);
         return;
       }
       ctx.drawImage(img, 0, 0, w, h);
       canvas.toBlob(
         (blob) => {
-          URL.revokeObjectURL(objectUrl);
           finish(blob || null);
         },
         'image/jpeg',
@@ -56,7 +55,6 @@ export async function generateImageThumbnailBlob(file) {
     };
     img.onerror = () => {
       clearTimeout(timer);
-      URL.revokeObjectURL(objectUrl);
       finish(null);
     };
     img.src = objectUrl;
@@ -66,16 +64,19 @@ export async function generateImageThumbnailBlob(file) {
 export async function generateVideoThumbnailBlob(file) {
   return new Promise((resolve) => {
     let settled = false;
+    const objectUrl = URL.createObjectURL(file);
     const finish = (val) => {
       if (!settled) {
         settled = true;
+        URL.revokeObjectURL(objectUrl);
         resolve(val);
       }
     };
     const timer = setTimeout(() => finish(null), 3000);
-    const objectUrl = URL.createObjectURL(file);
     const video = document.createElement('video');
     video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
     video.onloadedmetadata = () => {
       video.currentTime = Math.min(1, (video.duration || 0) / 2);
     };
@@ -88,14 +89,12 @@ export async function generateVideoThumbnailBlob(file) {
       canvas.height = Math.max(1, Math.round((512 / vw) * vh));
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        URL.revokeObjectURL(objectUrl);
         finish(null);
         return;
       }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       canvas.toBlob(
         (blob) => {
-          URL.revokeObjectURL(objectUrl);
           finish(blob || null);
         },
         'image/jpeg',
@@ -107,7 +106,6 @@ export async function generateVideoThumbnailBlob(file) {
     };
     video.onerror = () => {
       clearTimeout(timer);
-      URL.revokeObjectURL(objectUrl);
       finish(null);
     };
     video.src = objectUrl;
@@ -218,12 +216,32 @@ export async function uploadComposerMedia(
             : typeof item.thumbnailUrl === 'string' && item.thumbnailUrl.startsWith('http')
             ? item.thumbnailUrl
             : null;
-        if (!thumbUrl && fileToUpload && item.type === 'video') {
-          const thumbBlob = await generateVideoThumbnailBlob(fileToUpload);
-          if (thumbBlob) {
-            const thumbFile = new File([thumbBlob], `thumb_${item.id || Date.now()}.jpg`, {
-              type: 'image/jpeg',
-            });
+        if (!thumbUrl) {
+          let thumbFile = item.thumbnailFile || null;
+          if (!thumbFile) {
+            const localThumbUrl =
+              typeof item.thumbnail === 'string' && (item.thumbnail.startsWith('blob:') || item.thumbnail.startsWith('data:'))
+                ? item.thumbnail
+                : typeof item.thumbnailUrl === 'string' && (item.thumbnailUrl.startsWith('blob:') || item.thumbnailUrl.startsWith('data:'))
+                ? item.thumbnailUrl
+                : null;
+            if (localThumbUrl) {
+              try {
+                thumbFile = await mediaUrlToFile(localThumbUrl, `thumb_${item.id || Date.now()}.jpg`, 'image/jpeg');
+              } catch (thumbDecodeErr) {
+                console.warn('[postMediaPipeline] Custom thumbnail read failed:', thumbDecodeErr?.message);
+              }
+            }
+          }
+          if (!thumbFile && fileToUpload && item.type === 'video') {
+            const thumbBlob = await generateVideoThumbnailBlob(fileToUpload);
+            if (thumbBlob) {
+              thumbFile = new File([thumbBlob], `thumb_${item.id || Date.now()}.jpg`, {
+                type: 'image/jpeg',
+              });
+            }
+          }
+          if (thumbFile) {
             const uploadedThumb = await uploadSingleMediaAsset({
               file: thumbFile,
               folder: 'posts',
@@ -277,14 +295,34 @@ export async function uploadComposerMedia(
           : null;
 
       if (!thumbUrl) {
-        let thumbBlob = null;
-        if (inferredType === 'image') thumbBlob = await generateImageThumbnailBlob(fileToUpload);
-        else if (inferredType === 'video') thumbBlob = await generateVideoThumbnailBlob(fileToUpload);
-        if (thumbBlob) {
-          try {
-            const thumbFile = new File([thumbBlob], `thumb_${item.id || Date.now()}.jpg`, {
+        let thumbFile = item.thumbnailFile || null;
+        if (!thumbFile) {
+          const localThumbUrl =
+            typeof item.thumbnail === 'string' && (item.thumbnail.startsWith('blob:') || item.thumbnail.startsWith('data:'))
+              ? item.thumbnail
+              : typeof item.thumbnailUrl === 'string' && (item.thumbnailUrl.startsWith('blob:') || item.thumbnailUrl.startsWith('data:'))
+              ? item.thumbnailUrl
+              : null;
+          if (localThumbUrl) {
+            try {
+              thumbFile = await mediaUrlToFile(localThumbUrl, `thumb_${item.id || Date.now()}.jpg`, 'image/jpeg');
+            } catch (thumbDecodeErr) {
+              console.warn('[postMediaPipeline] Custom thumbnail read failed:', thumbDecodeErr?.message);
+            }
+          }
+        }
+        if (!thumbFile) {
+          let thumbBlob = null;
+          if (inferredType === 'image') thumbBlob = await generateImageThumbnailBlob(fileToUpload);
+          else if (inferredType === 'video') thumbBlob = await generateVideoThumbnailBlob(fileToUpload);
+          if (thumbBlob) {
+            thumbFile = new File([thumbBlob], `thumb_${item.id || Date.now()}.jpg`, {
               type: 'image/jpeg',
             });
+          }
+        }
+        if (thumbFile) {
+          try {
             const uploadedThumb = await uploadSingleMediaAsset({
               file: thumbFile,
               folder: 'posts',

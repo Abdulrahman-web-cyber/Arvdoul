@@ -3,7 +3,7 @@
 // Institutional digital-nation sovereign identity artifact.
 // Adheres strictly to Arvdoul liquid-glass DNA, Zero-Pill discipline, heraldic dignity, and verified state data.
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -104,6 +104,14 @@ export default function PassportScreen() {
   const [selectedStamp, setSelectedStamp] = useState(null);
   const [copiedId, setCopiedId] = useState(false);
 
+  const userProfileRef = useRef(userProfile);
+  userProfileRef.current = userProfile;
+
+  const ownerKey = userProfile?.uid || '';
+  const ownerLevel = userProfile?.level ?? null;
+  const ownerTitleId = userProfile?.activeTitle?.id || userProfile?.primaryTitle || '';
+  const ownerVerified = Boolean(userProfile?.isVerified || userProfile?.verified);
+
   const loadPassport = useCallback(async () => {
     if (!authInitialized) {
       setLoading(true);
@@ -118,17 +126,18 @@ export default function PassportScreen() {
     setLoading(true);
     setLoadError(null);
     try {
+      const latestOwnerProfile = userProfileRef.current;
       // Pass the hydrated `userProfile` (the `users/{uid}` document) as the
       // owner's cache, never the Firebase auth `user` — the auth object has no
       // level, counts or standing, so the owner's own passport would render
       // empty standing while a visitor's rendered correctly.
       const ownerMatches = Boolean(
         user?.uid &&
-        userProfile &&
+        latestOwnerProfile &&
         (targetUserId === user.uid ||
-          (userProfile.username && String(userProfile.username).replace(/^@/, '').toLowerCase() === targetUserId.toLowerCase()))
+          (latestOwnerProfile.username && String(latestOwnerProfile.username).replace(/^@/, '').toLowerCase() === targetUserId.toLowerCase()))
       );
-      const ownerCache = ownerMatches ? userProfile : null;
+      const ownerCache = ownerMatches ? latestOwnerProfile : null;
       const resolvedRequestId = ownerMatches ? user.uid : targetUserId;
       const data = await passportService.getPassport(resolvedRequestId, user?.uid || null, ownerCache);
       setPassport(data);
@@ -137,7 +146,7 @@ export default function PassportScreen() {
     } finally {
       setLoading(false);
     }
-  }, [authInitialized, targetUserId, user?.uid, userProfile]);
+  }, [authInitialized, targetUserId, user?.uid, ownerKey, ownerLevel, ownerTitleId, ownerVerified]);
 
   useEffect(() => {
     loadPassport();
@@ -273,7 +282,7 @@ export default function PassportScreen() {
             <button
               type="button"
               onClick={loadPassport}
-              className="min-h-[42px] px-4 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer flex items-center gap-1.5 shadow-md hover:brightness-110 transition-all"
+              className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer flex items-center gap-1.5 shadow-md hover:brightness-110 transition-all"
               style={{ background: BRAND_GRADIENT }}
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -283,7 +292,7 @@ export default function PassportScreen() {
               type="button"
               onClick={() => navigate(-1)}
               className={cn(
-                'min-h-[42px] px-4 py-2 rounded-2xl border text-xs font-semibold cursor-pointer transition-colors',
+                'min-h-[44px] px-4 py-2 rounded-2xl border text-xs font-semibold cursor-pointer transition-colors',
                 isDark ? 'border-white/[0.1] hover:bg-white/[0.06] text-slate-300' : 'border-slate-200 hover:bg-slate-100 text-slate-700'
               )}
             >
@@ -310,7 +319,7 @@ export default function PassportScreen() {
           <button
             type="button"
             onClick={() => navigate('/login')}
-            className="min-h-[42px] px-5 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer shadow-md hover:brightness-110 transition-all"
+            className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer shadow-md hover:brightness-110 transition-all"
             style={{ background: BRAND_GRADIENT }}
           >
             Sign In
@@ -335,7 +344,7 @@ export default function PassportScreen() {
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="min-h-[42px] px-4 py-2 rounded-2xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
             style={{ background: BRAND_GRADIENT }}
           >
             Return to Safety
@@ -398,7 +407,7 @@ export default function PassportScreen() {
               onClick={() => setShowQR(true)}
               aria-label="QR Pass"
               className={cn(
-                'min-h-[40px] min-w-[40px] flex items-center justify-center p-2 rounded-2xl border transition-colors cursor-pointer shrink-0',
+                'min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-2xl border transition-colors cursor-pointer shrink-0',
                 isDark ? 'bg-white/[0.04] border-white/[0.1] hover:bg-white/[0.08] text-slate-200' : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
               )}
             >
@@ -409,7 +418,7 @@ export default function PassportScreen() {
               onClick={handleShare}
               aria-label="Share Passport"
               style={{ background: BRAND_GRADIENT }}
-              className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-white text-xs font-bold shadow-md hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-white text-xs font-bold shadow-md hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>Share</span>
@@ -437,7 +446,7 @@ export default function PassportScreen() {
                 key={p.id}
                 onClick={() => setActivePage(p.id)}
                 className={cn(
-                  'relative flex-1 min-h-[42px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0',
+                  'relative flex-1 min-h-[44px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0',
                   isActive
                     ? 'text-white font-bold shadow-md'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -989,7 +998,7 @@ export default function PassportScreen() {
                       type="button"
                       onClick={handleDownloadQR}
                       className={cn(
-                        'min-h-[42px] py-2.5 px-3 rounded-2xl border text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer',
+                        'min-h-[44px] py-2.5 px-3 rounded-2xl border text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer',
                         isDark ? 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-white' : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
                       )}
                     >
@@ -1000,7 +1009,7 @@ export default function PassportScreen() {
                       type="button"
                       onClick={handleCopyPassportUrl}
                       style={{ background: BRAND_GRADIENT }}
-                      className="min-h-[42px] py-2.5 px-3 rounded-2xl text-white text-xs font-bold hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-md"
+                      className="min-h-[44px] py-2.5 px-3 rounded-2xl text-white text-xs font-bold hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-md"
                     >
                       <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Copy URL</span>
@@ -1036,7 +1045,7 @@ export default function PassportScreen() {
               type="button"
               onClick={() => setShowQR(false)}
               aria-label="Close QR dialog"
-              className="absolute top-4 right-4 p-2 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+              className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1064,7 +1073,7 @@ export default function PassportScreen() {
                   type="button"
                   onClick={handleDownloadQR}
                   className={cn(
-                    'min-h-[40px] py-2.5 rounded-2xl border text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer',
+                    'min-h-[44px] py-2.5 rounded-2xl border text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer',
                     isDark ? 'border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] text-slate-200' : 'border-slate-200 hover:bg-slate-100 text-slate-700'
                   )}
                 >
@@ -1075,7 +1084,7 @@ export default function PassportScreen() {
                   type="button"
                   onClick={handleCopyPassportUrl}
                   style={{ background: BRAND_GRADIENT }}
-                  className="min-h-[40px] py-2.5 rounded-2xl text-white text-xs font-semibold hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] py-2.5 rounded-2xl text-white text-xs font-semibold hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Copy Link</span>
@@ -1085,7 +1094,7 @@ export default function PassportScreen() {
                 type="button"
                 onClick={() => setShowQR(false)}
                 className={cn(
-                  'w-full min-h-[40px] py-2.5 rounded-2xl border text-xs font-semibold transition-colors cursor-pointer',
+                  'w-full min-h-[44px] py-2.5 rounded-2xl border text-xs font-semibold transition-colors cursor-pointer',
                   isDark ? 'border-white/[0.1] hover:bg-white/[0.06] text-slate-300' : 'border-slate-200 hover:bg-slate-100 text-slate-700'
                 )}
               >

@@ -19,6 +19,16 @@ export const LOCAL_POSTS_KEY = 'arvdoul_local_posts';
 export const LOCAL_COMMENTS_PREFIX = 'arvdoul_local_comments_';
 export const LOCAL_LIKES_KEY = 'arvdoul_user_likes';
 export const LOCAL_FEED_WARM_PREFIX = 'arvdoul_feed_warm_';
+export const LOCAL_PROFILE_WARM_PREFIX = 'arvdoul_profile_warm_';
+export const LOCAL_SPARKS_WARM_PREFIX = 'arvdoul_sparks_warm_';
+export const LOCAL_STORIES_WARM_PREFIX = 'arvdoul_stories_warm_';
+export const LOCAL_CONVS_WARM_PREFIX = 'arvdoul_convs_warm_';
+export const LOCAL_MSGS_WARM_PREFIX = 'arvdoul_msgs_warm_';
+export const LOCAL_NOTIFS_WARM_PREFIX = 'arvdoul_notifs_warm_';
+export const LOCAL_CONNECTIONS_WARM_PREFIX = 'arvdoul_conns_warm_';
+export const LOCAL_SETTINGS_WARM_PREFIX = 'arvdoul_settings_warm_';
+export const LOCAL_ADMIN_WARM_PREFIX = 'arvdoul_admin_warm_';
+
 const CREATE_POST_DB_NAME = 'arvdoul_create_post_v6';
 const CREATE_POST_DB_VERSION = 5;
 const LEGACY_UPLOAD_QUEUE_DB = 'arvdoul_upload_queue';
@@ -32,27 +42,102 @@ const CREATE_POST_STORES_TO_SCRUB = [
   'blob_hashes',
 ];
 
-/**
- * Synchronous, uid-scoped warm feed snapshot (up to 12 lightweight posts)
- * so HomeScreen renders cached content on frame 1 while IDB & Firestore
- * revalidate in the background. Purged by `purgeDeviceLocalContent` on sign-out.
- */
-export function readWarmFeed(userId) {
-  if (typeof window === 'undefined' || !window.localStorage || !userId) return null;
+const WARM_TTL_MS = 24 * 60 * 60 * 1000;
+const SHORT_WARM_TTL_MS = 6 * 60 * 60 * 1000;
+
+function readWarmJson(key, maxAgeMs = WARM_TTL_MS) {
+  if (typeof window === 'undefined' || !window.localStorage || !key) return null;
   try {
-    const raw = window.localStorage.getItem(`${LOCAL_FEED_WARM_PREFIX}${userId}`);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed || !Array.isArray(parsed.posts)) return null;
-    if (Date.now() - (parsed.ts || 0) > 24 * 60 * 60 * 1000) return null;
-    return parsed.posts;
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (Date.now() - (parsed.ts || 0) > maxAgeMs) return null;
+    return parsed.data ?? null;
   } catch {
     return null;
   }
 }
 
-export function writeWarmFeed(userId, posts) {
+function writeWarmJson(key, data) {
+  if (typeof window === 'undefined' || !window.localStorage || !key) return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
+  } catch { /* device-local cache is best-effort */ }
+}
+
+/**
+ * Synchronous, uid-scoped warm profile cache (public + progression fields only,
+ * zero private contact PII) so returning reloads authenticate immediately on frame 1
+ * while Firestore attaches its live listener in the background.
+ */
+export function readWarmProfile(userId) {
+  if (!userId) return null;
+  return readWarmJson(`${LOCAL_PROFILE_WARM_PREFIX}${userId}`, WARM_TTL_MS);
+}
+
+export function writeWarmProfile(userId, profile) {
+  if (!userId || !profile || typeof profile !== 'object') return;
+  const compact = {
+    uid: profile.uid || profile.id || userId,
+    id: profile.id || profile.uid || userId,
+    displayName: profile.displayName || null,
+    firstName: profile.firstName || null,
+    lastName: profile.lastName || null,
+    username: profile.username || null,
+    photoURL: profile.photoURL || null,
+    coverPhoto: profile.coverPhoto || null,
+    bio: profile.bio || '',
+    verified: Boolean(profile.verified || profile.isVerified),
+    isVerified: Boolean(profile.isVerified || profile.verified),
+    isProfileComplete: Boolean(profile.isProfileComplete || profile.profileCompletedAt),
+    profileCompletedAt: profile.profileCompletedAt || null,
+    accountStatus: profile.accountStatus || 'active',
+    authProvider: profile.authProvider || null,
+    xp: Number(profile.xp) || 0,
+    level: Number(profile.level) || 1,
+    coins: Number(profile.coins) || 0,
+    followersCount: Number(profile.followersCount) || 0,
+    followingCount: Number(profile.followingCount) || 0,
+    postsCount: Number(profile.postsCount) || 0,
+    activeTitle: profile.activeTitle ?? null,
+    isCreator: Boolean(profile.isCreator),
+    isRoyal: Boolean(profile.isRoyal),
+    isPrivate: Boolean(profile.isPrivate),
+    privacy: profile.privacy || null,
+    lastActiveDay: profile.lastActiveDay || null,
+  };
+  writeWarmJson(`${LOCAL_PROFILE_WARM_PREFIX}${userId}`, compact);
+}
+
+/**
+ * Synchronous, uid-scoped & tab-scoped warm feed snapshot (up to 12 lightweight posts)
+ * so HomeScreen renders cached content on frame 1 while IDB & Firestore
+ * revalidate in the background. Purged by `purgeDeviceLocalContent` on sign-out.
+ */
+export function readWarmFeed(userId, tab = 'foryou') {
+  if (typeof window === 'undefined' || !window.localStorage || !userId) return null;
+  const safeTab = String(tab || 'foryou').toLowerCase();
+  const tryKey = (key) => {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.posts)) return null;
+      if (Date.now() - (parsed.ts || 0) > WARM_TTL_MS) return null;
+      return parsed.posts;
+    } catch {
+      return null;
+    }
+  };
+  const tabbed = tryKey(`${LOCAL_FEED_WARM_PREFIX}${userId}_${safeTab}`);
+  if (tabbed) return tabbed;
+  return safeTab === 'foryou' ? tryKey(`${LOCAL_FEED_WARM_PREFIX}${userId}`) : null;
+}
+
+export function writeWarmFeed(userId, posts, tab = 'foryou') {
   if (typeof window === 'undefined' || !window.localStorage || !userId || !Array.isArray(posts)) return;
+  const safeTab = String(tab || 'foryou').toLowerCase();
   try {
     const compact = posts.slice(0, 12).map((p) => ({
       id: p.id,
@@ -67,11 +152,183 @@ export function writeWarmFeed(userId, posts) {
       createdAt: p.createdAt instanceof Date ? p.createdAt.toISOString() : p.createdAt,
       rankingMetadata: p.rankingMetadata ?? null,
     }));
-    window.localStorage.setItem(
-      `${LOCAL_FEED_WARM_PREFIX}${userId}`,
-      JSON.stringify({ ts: Date.now(), posts: compact }),
-    );
+    const payload = JSON.stringify({ ts: Date.now(), posts: compact });
+    window.localStorage.setItem(`${LOCAL_FEED_WARM_PREFIX}${userId}_${safeTab}`, payload);
+    if (safeTab === 'foryou') {
+      window.localStorage.setItem(`${LOCAL_FEED_WARM_PREFIX}${userId}`, payload);
+    }
   } catch { /* device-local cache is best-effort */ }
+}
+
+/** Synchronous, uid-scoped warm Sparks/Reels cache */
+export function readWarmSparks(userId, tab = 'sparks') {
+  const uidKey = userId || 'anon';
+  return readWarmJson(`${LOCAL_SPARKS_WARM_PREFIX}${uidKey}_${String(tab || 'sparks').toLowerCase()}`, SHORT_WARM_TTL_MS);
+}
+
+export function writeWarmSparks(userId, items, tab = 'sparks') {
+  if (!Array.isArray(items)) return;
+  const uidKey = userId || 'anon';
+  const compact = items.slice(0, 10).map((v) => ({
+    id: v.id,
+    title: v.title || '',
+    description: v.description || '',
+    caption: v.caption || '',
+    videoUrl: v.videoUrl || v.videoURL || v.mediaURL || null,
+    playbackUrl: v.playbackUrl || v.hlsUrl || null,
+    thumbnailUrl: v.thumbnailUrl || v.posterUrl || null,
+    duration: Number(v.duration) || 0,
+    aspectRatio: v.aspectRatio || '9:16',
+    authorId: v.authorId || v.userId || null,
+    authorName: v.authorName || null,
+    authorUsername: v.authorUsername || null,
+    authorPhoto: v.authorPhoto || null,
+    isSpark: v.isSpark !== false,
+    isReel: Boolean(v.isReel),
+    likesCount: Number(v.likesCount ?? v.stats?.likes) || 0,
+    commentsCount: Number(v.commentsCount ?? v.stats?.comments) || 0,
+    sharesCount: Number(v.sharesCount ?? v.stats?.shares) || 0,
+    viewsCount: Number(v.viewsCount ?? v.stats?.views) || 0,
+    createdAt: v.createdAt instanceof Date ? v.createdAt.toISOString() : v.createdAt || null,
+  }));
+  writeWarmJson(`${LOCAL_SPARKS_WARM_PREFIX}${uidKey}_${String(tab || 'sparks').toLowerCase()}`, compact);
+}
+
+/** Synchronous, uid-scoped warm Stories/Vibes cache */
+export function readWarmStories(userId, scope = 'feed') {
+  if (!userId) return null;
+  return readWarmJson(`${LOCAL_STORIES_WARM_PREFIX}${userId}_${scope}`, SHORT_WARM_TTL_MS);
+}
+
+export function writeWarmStories(userId, data, scope = 'feed') {
+  if (!userId || !data) return;
+  writeWarmJson(`${LOCAL_STORIES_WARM_PREFIX}${userId}_${scope}`, data);
+}
+
+/** Synchronous, uid-scoped warm Messaging inbox cache */
+export function readWarmConversations(userId) {
+  if (!userId) return null;
+  return readWarmJson(`${LOCAL_CONVS_WARM_PREFIX}${userId}`, SHORT_WARM_TTL_MS);
+}
+
+export function writeWarmConversations(userId, data) {
+  if (!userId || !data || typeof data !== 'object') return;
+  const compactList = (arr) =>
+    (Array.isArray(arr) ? arr.slice(0, 25) : []).map((c) => ({
+      id: c.id,
+      type: c.type,
+      name: c.name,
+      photoURL: c.photoURL || null,
+      participants: Array.isArray(c.participants) ? c.participants : [],
+      participantInfo: c.participantInfo || {},
+      lastMessage: c.lastMessage || null,
+      lastMessageAt: c.lastMessageAt instanceof Date ? c.lastMessageAt.toISOString() : c.lastMessageAt || null,
+      unreadCount: c.unreadCount ?? 0,
+      unreadCounts: c.unreadCounts || null,
+      isMuted: Boolean(c.isMuted),
+      isPinned: Boolean(c.isPinned),
+      isArchived: Boolean(c.isArchived),
+      isRequest: Boolean(c.isRequest),
+      mutedBy: c.mutedBy || null,
+      pinnedBy: c.pinnedBy || null,
+      archivedBy: c.archivedBy || null,
+    }));
+  writeWarmJson(`${LOCAL_CONVS_WARM_PREFIX}${userId}`, {
+    conversations: compactList(data.conversations),
+    messageRequests: compactList(data.messageRequests),
+  });
+}
+
+/** Synchronous, uid-scoped warm thread cache (metadata + lightweight last 25 messages) */
+export function readWarmThread(userId, conversationId) {
+  if (!userId || !conversationId) return null;
+  return readWarmJson(`${LOCAL_MSGS_WARM_PREFIX}${userId}_${conversationId}`, SHORT_WARM_TTL_MS);
+}
+
+export function writeWarmThread(userId, conversationId, data) {
+  if (!userId || !conversationId || !data || typeof data !== 'object') return;
+  const compactMsgs = (Array.isArray(data.messages) ? data.messages.slice(-25) : []).map((m) => ({
+    id: m.id,
+    senderId: m.senderId,
+    type: m.type,
+    content: typeof m.content === 'string' ? m.content.slice(0, 1200) : m.content,
+    mediaURL: m.mediaURL || null,
+    thumbnailUrl: m.thumbnailUrl || null,
+    reactions: m.reactions || null,
+    replyTo: m.replyTo || null,
+    status: m.status || 'sent',
+    createdAt: m.createdAt instanceof Date ? m.createdAt.toISOString() : m.createdAt || null,
+    editedAt: m.editedAt || null,
+    isDeleted: Boolean(m.isDeleted),
+    deletedForEveryone: Boolean(m.deletedForEveryone),
+  }));
+  writeWarmJson(`${LOCAL_MSGS_WARM_PREFIX}${userId}_${conversationId}`, {
+    conversation: data.conversation || null,
+    messages: compactMsgs,
+  });
+}
+
+export function removeWarmThread(userId, conversationId) {
+  if (typeof window === 'undefined' || !window.localStorage || !userId || !conversationId) return;
+  try {
+    window.localStorage.removeItem(`${LOCAL_MSGS_WARM_PREFIX}${userId}_${conversationId}`);
+  } catch { /* ignore */ }
+}
+
+/** Synchronous, uid-scoped warm Notifications cache */
+export function readWarmNotifications(userId) {
+  if (!userId) return null;
+  return readWarmJson(`${LOCAL_NOTIFS_WARM_PREFIX}${userId}`, SHORT_WARM_TTL_MS);
+}
+
+export function writeWarmNotifications(userId, data) {
+  if (!userId || !data || typeof data !== 'object') return;
+  writeWarmJson(`${LOCAL_NOTIFS_WARM_PREFIX}${userId}`, {
+    notifications: Array.isArray(data.notifications) ? data.notifications.slice(0, 35) : [],
+    requests: Array.isArray(data.requests) ? data.requests.slice(0, 20) : [],
+    followRequests: Array.isArray(data.followRequests) ? data.followRequests.slice(0, 20) : [],
+  });
+}
+
+/** Synchronous, (viewerUid, targetUid)-scoped warm Connections cache */
+export function readWarmConnections(viewerUid, targetUid) {
+  if (!viewerUid || !targetUid) return null;
+  return readWarmJson(`${LOCAL_CONNECTIONS_WARM_PREFIX}${viewerUid}_${targetUid}`, SHORT_WARM_TTL_MS);
+}
+
+export function writeWarmConnections(viewerUid, targetUid, data) {
+  if (!viewerUid || !targetUid || !data || typeof data !== 'object') return;
+  writeWarmJson(`${LOCAL_CONNECTIONS_WARM_PREFIX}${viewerUid}_${targetUid}`, data);
+}
+
+/** Synchronous, uid-scoped warm Settings cache */
+export function readWarmSettings(userId) {
+  if (!userId) return null;
+  return readWarmJson(`${LOCAL_SETTINGS_WARM_PREFIX}${userId}`, WARM_TTL_MS);
+}
+
+export function writeWarmSettings(userId, settings) {
+  if (!userId || !settings || typeof settings !== 'object') return;
+  writeWarmJson(`${LOCAL_SETTINGS_WARM_PREFIX}${userId}`, settings);
+}
+
+export function removeWarmSettings(userId) {
+  if (typeof window === 'undefined' || !window.localStorage || !userId) return;
+  try {
+    window.localStorage.removeItem(`${LOCAL_SETTINGS_WARM_PREFIX}${userId}`);
+  } catch { /* ignore */ }
+}
+
+/** Synchronous, uid-scoped warm Admin status cache */
+export function readWarmAdminStatus(userId) {
+  if (!userId) return null;
+  const val = readWarmJson(`${LOCAL_ADMIN_WARM_PREFIX}${userId}`, SHORT_WARM_TTL_MS);
+  return typeof val === 'boolean' ? val : null;
+}
+
+export function writeWarmAdminStatus(userId, isAdmin) {
+  if (!userId || typeof isAdmin !== 'boolean') return;
+  writeWarmJson(`${LOCAL_ADMIN_WARM_PREFIX}${userId}`, isAdmin);
 }
 
 /**
@@ -121,6 +378,23 @@ export function setLocalLike(userId, postId, liked) {
  * Removes every device-local content cache. Safe to call when storage is
  * unavailable (SSR / privacy mode) — it is a no-op there.
  */
+export const LOCAL_REACTION_PREFIX = 'arvdoul_reaction_';
+
+const WARM_PREFIXES_TO_PURGE = [
+  LOCAL_COMMENTS_PREFIX,
+  LOCAL_FEED_WARM_PREFIX,
+  LOCAL_REACTION_PREFIX,
+  LOCAL_PROFILE_WARM_PREFIX,
+  LOCAL_SPARKS_WARM_PREFIX,
+  LOCAL_STORIES_WARM_PREFIX,
+  LOCAL_CONVS_WARM_PREFIX,
+  LOCAL_MSGS_WARM_PREFIX,
+  LOCAL_NOTIFS_WARM_PREFIX,
+  LOCAL_CONNECTIONS_WARM_PREFIX,
+  LOCAL_SETTINGS_WARM_PREFIX,
+  LOCAL_ADMIN_WARM_PREFIX,
+];
+
 export function purgeDeviceLocalContent() {
   if (typeof window === 'undefined' || !window.localStorage) return;
   const storage = window.localStorage;
@@ -129,7 +403,7 @@ export function purgeDeviceLocalContent() {
   const prefixedKeys = [];
   for (let i = 0; i < storage.length; i += 1) {
     const key = storage.key(i);
-    if (key && (key.startsWith(LOCAL_COMMENTS_PREFIX) || key.startsWith(LOCAL_FEED_WARM_PREFIX))) {
+    if (key && WARM_PREFIXES_TO_PURGE.some((prefix) => key.startsWith(prefix))) {
       prefixedKeys.push(key);
     }
   }
@@ -176,8 +450,37 @@ export default {
   LOCAL_COMMENTS_PREFIX,
   LOCAL_LIKES_KEY,
   LOCAL_FEED_WARM_PREFIX,
+  LOCAL_PROFILE_WARM_PREFIX,
+  LOCAL_SPARKS_WARM_PREFIX,
+  LOCAL_STORIES_WARM_PREFIX,
+  LOCAL_CONVS_WARM_PREFIX,
+  LOCAL_MSGS_WARM_PREFIX,
+  LOCAL_NOTIFS_WARM_PREFIX,
+  LOCAL_CONNECTIONS_WARM_PREFIX,
+  LOCAL_SETTINGS_WARM_PREFIX,
+  LOCAL_ADMIN_WARM_PREFIX,
+  readWarmProfile,
+  writeWarmProfile,
   readWarmFeed,
   writeWarmFeed,
+  readWarmSparks,
+  writeWarmSparks,
+  readWarmStories,
+  writeWarmStories,
+  readWarmConversations,
+  writeWarmConversations,
+  readWarmThread,
+  writeWarmThread,
+  removeWarmThread,
+  readWarmNotifications,
+  writeWarmNotifications,
+  readWarmConnections,
+  writeWarmConnections,
+  readWarmSettings,
+  writeWarmSettings,
+  removeWarmSettings,
+  readWarmAdminStatus,
+  writeWarmAdminStatus,
   readLocalLikes,
   writeLocalLikes,
   setLocalLike,

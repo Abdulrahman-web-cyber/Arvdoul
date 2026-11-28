@@ -41,7 +41,19 @@ const STORAGE_CONFIG = {
         'application/x-tar',
         'application/gzip'
       ],
-      AUDIO: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/webm', 'audio/aac'],
+      AUDIO: [
+        'audio/mpeg',
+        'audio/mp3',
+        'audio/wav',
+        'audio/ogg',
+        'audio/webm',
+        'audio/aac',
+        'audio/mp4',
+        'audio/x-m4a',
+        'audio/m4a',
+        'audio/flac',
+        'audio/opus',
+      ],
       VIDEO: ['video/mp4', 'video/webm', 'video/ogg', 'video/x-msvideo', 'video/quicktime']
     },
     MAX_FILE_SIZE: 100 * 1024 * 1024, // 100MB

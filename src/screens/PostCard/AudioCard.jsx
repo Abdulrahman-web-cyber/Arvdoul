@@ -696,6 +696,13 @@ const AudioCard = React.memo(({
   const handleCanPlay = useCallback(() => setIsLoading(false), []);
   const handlePlaying = useCallback(() => setIsLoading(false), []);
   const handleError = useCallback(() => {
+    const audioEl = audioRef.current;
+    if (audioEl && audioEl.getAttribute('crossorigin')) {
+      // Fallback for origins without CORS headers: drop crossOrigin and retry once
+      audioEl.removeAttribute('crossorigin');
+      audioEl.load();
+      return;
+    }
     setIsLoading(false);
     console.error('Audio error');
   }, []);
@@ -894,6 +901,7 @@ const AudioCard = React.memo(({
       <audio
         ref={audioRef}
         src={audio?.url}
+        crossOrigin="anonymous"
         preload={isVisible ? 'metadata' : 'none'}
         onLoadedMetadata={handleLoadedMetadata}
         onPlay={() => setIsLoading(false)}

@@ -47,9 +47,11 @@ class PassportService {
     const resolvedUserId = profile?.id || profile?.uid || targetUserId;
 
     // Resolve the relationship (owner / follower / connection / blocked)
-    // from the follow + block graph instead of assuming an empty relationship.
+    // from the follow + block graph when the profile exists and viewer differs.
     const isOwner = Boolean(viewerUserId && resolvedUserId === viewerUserId);
-    const relationship = await this._resolveRelationship(viewerUserId, resolvedUserId);
+    const relationship = (profileFound && !isOwner)
+      ? await this._resolveRelationship(viewerUserId, resolvedUserId)
+      : { isFollower: false, isFollowing: false, isMutualFriend: false, isBlocked: false };
 
     // Resolve viewer capabilities using Part 1 canonical engine
     const capabilities = resolveCapabilities({
@@ -169,8 +171,10 @@ class PassportService {
       displayName: pickDisplayName([projected.displayName, projected.name], { fallback: null }),
       username: projected.username || null,
       photoURL: projected.photoURL || null,
-      primaryTitle: projected.primaryTitle || projected.activeTitle?.name || citizenTier?.tier || null,
-      activeTitle: projected.activeTitle || null,
+      primaryTitle: (capabilities.canViewTitles || isOwner)
+        ? (projected.primaryTitle || projected.activeTitle?.name || citizenTier?.tier || null)
+        : null,
+      activeTitle: (capabilities.canViewTitles || isOwner) ? (projected.activeTitle || null) : null,
       rankTitle,
       citizenTier,
       level,

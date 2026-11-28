@@ -79,7 +79,7 @@ export default function PromotionIntentSection() {
         <button
           type="button"
           onClick={() => navigate('/ads/create')}
-          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-arvdoul-purple/60 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-arvdoul-purple/60 transition-colors flex items-center gap-1.5 whitespace-nowrap"
         >
           <Icons.ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Open Ads Center</span>
@@ -184,7 +184,7 @@ export default function PromotionIntentSection() {
                     key={pl.id}
                     type="button"
                     onClick={() => togglePlacement(pl.id)}
-                    className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+                    className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
                       active
                         ? 'bg-arvdoul-purple text-white border-arvdoul-purple'
                         : 'bg-slate-50 dark:bg-white/[0.04] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/10'
@@ -287,7 +287,7 @@ export default function PromotionIntentSection() {
                 <button
                   type="button"
                   onClick={() => addTag('targetLocations', locationInput, setLocationInput)}
-                  className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
                   Add
                 </button>
@@ -334,7 +334,7 @@ export default function PromotionIntentSection() {
                 <button
                   type="button"
                   onClick={() => addTag('targetInterests', interestInput, setInterestInput)}
-                  className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
                   Add
                 </button>

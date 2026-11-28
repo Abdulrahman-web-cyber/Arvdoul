@@ -10,13 +10,18 @@ let createPostPrefetchPromise = null;
 let createPostAllPrefetchPromise = null;
 
 const ROUTE_LOADERS = [
+  { key: 'intro', match: (p) => p === '/intro', load: () => import('../screens/IntroScreen.jsx') },
+  { key: 'login', match: (p) => p === '/login', load: () => import('../screens/LoginScreen.jsx') },
+  { key: 'signup', match: (p) => p.startsWith('/signup'), load: () => import('../screens/SignupStep1.jsx') },
   { key: 'home', match: (p) => p === '/' || p === '/home', load: () => import('../screens/HomeScreen.jsx') },
   { key: 'sparks', match: (p) => p === '/sparks' || p.startsWith('/videos'), load: () => import('../screens/VideosScreen.jsx') },
   { key: 'reels', match: (p) => p.startsWith('/reels'), load: () => import('../screens/ReelsScreen.jsx') },
-  { key: 'messages', match: (p) => p === '/messages' || p.startsWith('/chat'), load: () => import('../screens/MessagingScreen.jsx') },
+  { key: 'messages', match: (p) => p === '/messages', load: () => import('../screens/MessagingScreen.jsx') },
+  { key: 'chat', match: (p) => p.startsWith('/messages/') || p.startsWith('/chat'), load: () => import('../screens/ChatScreen.jsx') },
   { key: 'vibes', match: (p) => p.startsWith('/vibes') || p.startsWith('/stories'), load: () => import('../screens/StoriesScreen.jsx') },
   { key: 'notifications', match: (p) => p.startsWith('/notifications') || p.startsWith('/alerts'), load: () => import('../screens/NotificationsScreen.jsx') },
-  { key: 'profile', match: (p) => p === '/profile' || p === '/profile/me', load: () => import('../screens/Profile/ProfileScreen.jsx') },
+  { key: 'profile', match: (p) => p === '/profile' || p === '/profile/me', load: () => import('../screens/Profile/ProfileMyScreen.jsx') },
+  { key: 'profile-public', match: (p) => p.startsWith('/profile/') || p.startsWith('/user/'), load: () => import('../screens/Profile/ProfileScreen.jsx') },
   { key: 'connections', match: (p) => p.includes('/connections') || p.includes('/followers') || p.includes('/following') || p.includes('/friends'), load: () => import('../screens/Profile/ConnectionsScreen.jsx') },
   { key: 'edit-profile', match: (p) => p.startsWith('/edit-profile') || p.startsWith('/profile/edit'), load: () => import('../screens/Profile/EditProfileScreen.jsx') },
   { key: 'coins', match: (p) => p.startsWith('/coins'), load: () => import('../screens/CoinsScreen.jsx') },
@@ -100,60 +105,67 @@ export const prefetchRoute = (path) => {
 };
 
 /**
- * Prefetch an array of dynamic import loaders safely during idle frames
+ * Prefetch an array of dynamic import loaders in parallel batches without blocking startup.
  */
 export const prefetchRoutesIdle = (importFns = []) => {
   if (typeof window === 'undefined') return;
-
-  const runPrefetch = () => {
-    importFns.forEach((fn, index) => {
-      // Stagger imports to avoid network congestion
-      setTimeout(() => {
-        try {
-          fn().then(() => {
-            prefetchedModules.add(index);
-          }).catch((err) => {
-            // Non-critical: a prefetch failure must not surface.
-            console.warn('Route prefetch failed', err?.message);
-          });
-        } catch (err) {
-          console.warn('Route prefetch scheduling failed', err?.message);
-        }
-      }, index * 45);
-    });
-  };
-
-  if ('requestIdleCallback' in window) {
-    window.requestIdleCallback(() => runPrefetch(), { timeout: 900 });
-  } else {
-    setTimeout(runPrefetch, 180);
-  }
+  Promise.allSettled(
+    importFns.map((fn, index) =>
+      Promise.resolve()
+        .then(() => fn())
+        .then(() => {
+          prefetchedModules.add(index);
+        })
+        .catch(() => {})
+    )
+  ).catch(() => {});
 };
 
+let backgroundPrefetchStarted = false;
+
 /**
- * Initiates prefetching of the primary user-facing screens
+ * Initiates immediate parallel prefetching of primary screens and secondary idle prefetch.
  */
 export const initAppBackgroundPrefetch = () => {
+  if (typeof window === 'undefined' || backgroundPrefetchStarted) return;
+  backgroundPrefetchStarted = true;
+
+  // Tier 1: Core destination & navigation shell chunks loaded immediately in parallel
   prefetchRoutesIdle([
+    () => import('../layouts/MainLayout.jsx'),
     () => import('../screens/HomeScreen.jsx'),
-    () => prefetchCreatePostAll(),
+    () => import('../screens/IntroScreen.jsx'),
+    () => import('../screens/LoginScreen.jsx'),
     () => import('../screens/VideosScreen.jsx'),
+    () => import('../screens/ReelsScreen.jsx'),
+    () => import('../screens/MessagingScreen.jsx'),
+    () => import('../screens/ChatScreen.jsx'),
+    () => import('../screens/NotificationsScreen.jsx'),
+    () => import('../screens/StoriesScreen.jsx'),
     () => import('../screens/Profile/ProfileScreen.jsx'),
     () => import('../screens/Profile/ProfileMyScreen.jsx'),
     () => import('../screens/Profile/ConnectionsScreen.jsx'),
-    () => import('../screens/MessagingScreen.jsx'),
-    () => import('../screens/NotificationsScreen.jsx'),
-    () => import('../screens/StoriesScreen.jsx'),
-    () => import('../screens/ReelsScreen.jsx'),
-    () => import('../screens/CoinsScreen.jsx'),
-    () => import('../screens/Economy/WalletScreen.jsx'),
-    () => import('../screens/Progression/ProgressScreen.jsx'),
-    () => import('../screens/Profile/EditProfileScreen.jsx'),
-    () => import('../screens/ChatScreen.jsx'),
-    () => import('../screens/SearchScreen.jsx'),
     () => import('../screens/SettingsScreen.jsx'),
-    () => import('../screens/Profile/HighlightsScreen.jsx'),
   ]);
+
+  // Tier 2: Secondary creator, progression & economy routes warmed shortly after
+  const loadTier2 = () => {
+    prefetchRoutesIdle([
+      () => prefetchCreatePostAll(),
+      () => import('../screens/CoinsScreen.jsx'),
+      () => import('../screens/Economy/WalletScreen.jsx'),
+      () => import('../screens/Progression/ProgressScreen.jsx'),
+      () => import('../screens/Profile/EditProfileScreen.jsx'),
+      () => import('../screens/SearchScreen.jsx'),
+      () => import('../screens/Profile/HighlightsScreen.jsx'),
+    ]);
+  };
+
+  if ('requestIdleCallback' in window) {
+    window.requestIdleCallback(loadTier2, { timeout: 350 });
+  } else {
+    setTimeout(loadTier2, 80);
+  }
 };
 
 export default initAppBackgroundPrefetch;
