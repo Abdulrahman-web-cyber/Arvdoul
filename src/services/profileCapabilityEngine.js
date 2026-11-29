@@ -272,9 +272,29 @@ export function resolveCapabilities({ viewer, target, relationship = {}, viewAs 
   };
 }
 
+/**
+ * Client-side preflight matching `firestore.rules` `profileSectionReadable(uid, 'presence', 'FOLLOWERS')`.
+ * Prevents emitting guaranteed `permission-denied` `user_presence` reads for non-followers or private profiles.
+ */
+export function canReadPresence(rawUser, targetUid, viewerUid, edge = null) {
+  if (!viewerUid || !targetUid) return false;
+  if (viewerUid === targetUid) return true;
+  if (!rawUser) return false;
+  const isPrivate = rawUser.isPrivate === true;
+  const isFollower = Boolean(edge?.isFollowing);
+  const isConnection = Boolean(edge?.isMutualFriend || (isFollower && edge?.isFollower));
+  if (isPrivate && !isFollower && !isConnection) return false;
+  const scope = String(rawUser.privacy?.presence || 'FOLLOWERS').toUpperCase();
+  if (scope === 'EVERYONE') return true;
+  if (scope === 'FOLLOWERS') return isFollower || isConnection;
+  if (scope === 'CONNECTIONS') return isConnection;
+  return false;
+}
+
 export default {
   RELATIONSHIP_STATES,
   ACCOUNT_STATES,
   resolveRelationshipState,
-  resolveCapabilities
+  resolveCapabilities,
+  canReadPresence
 };

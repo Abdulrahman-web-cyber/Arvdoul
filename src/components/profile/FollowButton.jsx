@@ -7,6 +7,7 @@
 /**
  * @typedef {Object} FollowButtonProps
  * @property {boolean} [isFollowing=false] - Whether currently following
+ * @property {boolean} [isFollower=false] - Whether the target already follows the viewer
  * @property {boolean} [requested=false] - Pending follow request (private target)
  * @property {boolean} [loading=false] - Loading state
  * @property {Function} [onFollow] - Follow click handler
@@ -27,6 +28,7 @@ import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
  */
 const FollowButton = memo(({
   isFollowing = false,
+  isFollower = false,
   requested = false,
   loading = false,
   onFollow,
@@ -143,6 +145,7 @@ const FollowButton = memo(({
   }
   
   // Not following state
+  const followLabel = isFollower ? 'Follow Back' : 'Follow';
   return (
     <button
       onClick={handleClick}
@@ -154,10 +157,10 @@ const FollowButton = memo(({
         'shadow-lg hover:shadow-xl'
       )}
       style={{ background: buttonGradient }}
-      aria-label="Follow"
+      aria-label={followLabel}
     >
       <UserPlus className={iconSizes[size]} aria-hidden="true" />
-      <span>Follow</span>
+      <span>{followLabel}</span>
     </button>
   );
 });

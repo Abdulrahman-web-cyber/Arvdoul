@@ -556,53 +556,105 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     );
     const prevSnapshot = {
       isFollowing: existingRow?.isFollowing ?? currentFollowState,
+      isMutualFriend: existingRow?.isMutualFriend ?? false,
       requestStatus: existingRow?.requestStatus ?? null,
     };
 
+    const optimisticMutual = Boolean(nextState && existingRow?.isFollower);
     const updater = (list) =>
-      list.map((u) => (u.id === targetId || u.uid === targetId ? { ...u, isFollowing: nextState } : u));
+      list.map((u) => (u.id === targetId || u.uid === targetId
+        ? { ...u, isFollowing: nextState, isMutualFriend: Boolean(nextState && u.isFollower), requestStatus: null }
+        : u));
     setFollowers(updater);
     setFollowing(updater);
     setFriends(updater);
     setSuggestions(updater);
 
-    try {
-      if (nextState) {
-        const result = await follow(currentUserId, targetId);
-        if (result?.requested || result?.requestStatus === 'pending') {
-          const markRequested = (list) =>
-            list.map((u) => (u.id === targetId || u.uid === targetId
-              ? { ...u, isFollowing: false, requestStatus: 'pending' }
-              : u));
-          setFollowers(markRequested);
-          setFollowing(markRequested);
-          setFriends(markRequested);
-          setSuggestions(markRequested);
-        }
-      } else {
-        await unfollow(currentUserId, targetId);
-      }
-    } catch {
+    const rollback = () => {
       const rollbacker = (list) =>
         list.map((u) => (u.id === targetId || u.uid === targetId
-          ? { ...u, isFollowing: prevSnapshot.isFollowing, requestStatus: prevSnapshot.requestStatus }
+          ? {
+              ...u,
+              isFollowing: prevSnapshot.isFollowing,
+              isMutualFriend: prevSnapshot.isMutualFriend,
+              requestStatus: prevSnapshot.requestStatus,
+            }
           : u));
       setFollowers(rollbacker);
       setFollowing(rollbacker);
       setFriends(rollbacker);
       setSuggestions(rollbacker);
+    };
+
+    try {
+      if (nextState) {
+        const result = await follow(currentUserId, targetId);
+        if (result?.success === false) {
+          rollback();
+          return;
+        }
+        if (result?.requested || result?.requestStatus === 'pending') {
+          const markRequested = (list) =>
+            list.map((u) => (u.id === targetId || u.uid === targetId
+              ? { ...u, isFollowing: false, isMutualFriend: false, requestStatus: 'pending' }
+              : u));
+          setFollowers(markRequested);
+          setFollowing(markRequested);
+          setFriends(markRequested);
+          setSuggestions(markRequested);
+          return;
+        }
+        if (optimisticMutual && existingRow) {
+          setFriends((prev) => {
+            const exists = prev.some((u) => (u.id || u.uid) === targetId);
+            const nextRow = { ...existingRow, isFollowing: true, isMutualFriend: true, requestStatus: null };
+            return exists ? prev.map((u) => ((u.id || u.uid) === targetId ? nextRow : u)) : [nextRow, ...prev];
+          });
+        }
+        if (isOwner && existingRow) {
+          const nextRow = { ...existingRow, isFollowing: true, isMutualFriend: optimisticMutual, requestStatus: null };
+          writeWarmConnections(currentUserId, currentUserId, {
+            followers: updater(followers),
+            following: following.some((u) => (u.id || u.uid) === targetId) ? updater(following) : [nextRow, ...following],
+            friends: optimisticMutual && !friends.some((u) => (u.id || u.uid) === targetId) ? [nextRow, ...friends] : updater(friends),
+            suggestions: updater(suggestions),
+            receivedFriendRequests,
+            followRequests,
+          });
+        }
+      } else {
+        const result = await unfollow(currentUserId, targetId);
+        if (result?.success === false) {
+          rollback();
+          return;
+        }
+        if (isOwner) {
+          setFriends((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
+          writeWarmConnections(currentUserId, currentUserId, {
+            followers: updater(followers),
+            following: updater(following),
+            friends: friends.filter((u) => (u.id || u.uid) !== targetId),
+            suggestions: updater(suggestions),
+            receivedFriendRequests,
+            followRequests,
+          });
+        }
+      }
+    } catch {
+      rollback();
     }
-  }, [currentUserId, follow, unfollow, followers, following, friends, suggestions]);
+  }, [currentUserId, isOwner, follow, unfollow, followers, following, friends, suggestions, receivedFriendRequests, followRequests]);
 
   // Withdraw a pending follow request (private target).
   const handleCancelRequest = useCallback(async (targetId) => {
     if (!currentUserId) return;
     const clearRequested = (list) =>
       list.map((u) => (u.id === targetId || u.uid === targetId
-        ? { ...u, requestStatus: null }
+        ? { ...u, isFollowing: false, isMutualFriend: false, requestStatus: null }
         : u));
     try {
-      await cancelFollowRequest(currentUserId, targetId);
+      const result = await cancelFollowRequest(currentUserId, targetId);
+      if (result?.success === false) return;
       setFollowers(clearRequested);
       setFollowing(clearRequested);
       setFriends(clearRequested);
@@ -1448,6 +1500,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                     {!isSelf && rowFollowersUnlocked && (
                       <FollowButton
                         isFollowing={rowUser.isFollowing}
+                        isFollower={Boolean(rowUser.isFollower)}
                         requested={rowUser.requestStatus === 'pending'}
                         loading={followLoading}
                         onFollow={() => handleFollowToggle(rowId, false)}

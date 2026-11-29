@@ -471,12 +471,19 @@ class UltimateNotificationsService {
     const currentUser = this.authMethods.getCurrentUser();
     if (!currentUser) throw new Error('Must be logged in to send notifications');
 
-    // DND check (client side early exit)
-    const prefs = await this.getUserNotificationPreferences(notificationData.recipientId);
-    if (prefs?.doNotDisturb?.enabled) {
-      const isDNDActive = this._isDNDActive(prefs.doNotDisturb);
-      if (isDNDActive && notificationData.priority !== 'high') {
-        return { skipped: true, reason: 'DND active' };
+    // DND check (client-side early exit for own notifications only;
+    // user_settings is owner-only and the server CF enforces recipient DND authoritatively).
+    if (notificationData?.recipientId && currentUser.uid === notificationData.recipientId) {
+      try {
+        const prefs = await this.getUserNotificationPreferences(notificationData.recipientId);
+        if (prefs?.doNotDisturb?.enabled) {
+          const isDNDActive = this._isDNDActive(prefs.doNotDisturb);
+          if (isDNDActive && notificationData.priority !== 'high') {
+            return { skipped: true, reason: 'DND active' };
+          }
+        }
+      } catch (prefErr) {
+        logger.debug('[Notifications] DND preference read skipped', { error: prefErr?.message });
       }
     }
 

@@ -840,6 +840,7 @@ export const ProfileHeroSection = memo(({
   onInsightsPress,
   onFollowToggle,
   isFollowing = false,
+  isFollower = false,
   requestStatus = null,
   followLoading = false,
   friendshipStatus = 'none',
@@ -1017,7 +1018,13 @@ export const ProfileHeroSection = memo(({
   const friendsFirst = !isOwner && !relationCreator && followersGate !== null && rawLevel !== null && rawLevel < followersGate;
   const acceptIsPrimary = !isOwner && friendshipStatus === 'received' && Boolean(onFriendRequestToggle);
 
-  const followLabel = isFollowing ? 'Following' : requestStatus === 'pending' ? 'Requested' : 'Follow';
+  const followLabel = isFollowing
+    ? 'Following'
+    : requestStatus === 'pending'
+      ? 'Requested'
+      : isFollower
+        ? 'Follow Back'
+        : 'Follow';
   const FollowIcon = isFollowing ? UserCheck : requestStatus === 'pending' ? Clock : UserPlus;
   const previewHint = 'Preview only: this is how your profile looks to others';
 

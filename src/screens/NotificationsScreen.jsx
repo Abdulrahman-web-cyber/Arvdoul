@@ -226,14 +226,15 @@ export default function NotificationsScreen() {
         svc.getFollowRequests(user.uid),
       ]);
       const recResult = await svc.getFriendRecommendations(user.uid, 6).catch(() => ({ success: false, recommendations: [] }));
-      setRecommended(recResult.recommendations || []);
+      const recList = recResult.recommendations || [];
+      setRecommended(recList);
       const followerList = f.status === 'fulfilled' ? f.value.followers || [] : [];
       const followingList = g.status === 'fulfilled' ? g.value.following || [] : [];
       setFollowers(followerList);
       setFollowing(followingList);
 
       const stateIds = [...new Set(
-        [...followerList, ...followingList].map((u) => u?.id || u?.uid).filter(Boolean)
+        [...followerList, ...followingList, ...recList].map((u) => u?.id || u?.uid).filter(Boolean)
       )];
       if (stateIds.length) {
         try {
@@ -357,6 +358,9 @@ export default function NotificationsScreen() {
       }
       setFollowRequests((prev) => prev.filter((r) => r.id !== request.id));
       window.dispatchEvent(new CustomEvent('arvdoul:follow-request-changed'));
+      if (accept) {
+        await loadNetwork();
+      }
     } catch (err) {
       toast.error(err?.message || 'Could not process the follow request.');
     } finally {
@@ -404,16 +408,30 @@ export default function NotificationsScreen() {
       if (isCurrentlyFollowing) {
         await svc.unfollowUser(user.uid, targetId);
         setFollowing((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
-        setFollowStates((prev) => ({ ...prev, [targetId]: { isFollowing: false, requestStatus: null } }));
+        setFollowStates((prev) => ({
+          ...prev,
+          [targetId]: { ...(prev[targetId] || {}), isFollowing: false, isMutualFriend: false, requestStatus: null },
+        }));
         toast.info(`Unfollowed ${pickDisplayName([targetUser.displayName, targetUser.username], { fallback: 'this user' })}`);
       } else {
         const result = await svc.followUser(user.uid, targetId);
         if (result?.requested || result?.requestStatus === 'pending') {
-          setFollowStates((prev) => ({ ...prev, [targetId]: { isFollowing: false, requestStatus: 'pending' } }));
+          setFollowStates((prev) => ({
+            ...prev,
+            [targetId]: { ...(prev[targetId] || {}), isFollowing: false, isMutualFriend: false, requestStatus: 'pending' },
+          }));
           toast.success('Follow request sent');
         } else {
-          setFollowing((prev) => [...prev, targetUser]);
-          setFollowStates((prev) => ({ ...prev, [targetId]: { isFollowing: true, requestStatus: null } }));
+          setFollowing((prev) => (prev.some((u) => (u.id || u.uid) === targetId) ? prev : [...prev, targetUser]));
+          setFollowStates((prev) => ({
+            ...prev,
+            [targetId]: {
+              ...(prev[targetId] || {}),
+              isFollowing: true,
+              isMutualFriend: Boolean(prev[targetId]?.isFollower),
+              requestStatus: null,
+            },
+          }));
           toast.success(`Following ${pickDisplayName([targetUser.displayName, targetUser.username], { fallback: 'this user' })}`);
         }
       }

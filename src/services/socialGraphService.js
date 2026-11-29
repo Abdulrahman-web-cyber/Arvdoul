@@ -18,7 +18,7 @@
 
 import { logger } from '../utils/Logger.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
-import { resolveCapabilities } from './profileCapabilityEngine.js';
+import { resolveCapabilities, canReadPresence } from './profileCapabilityEngine.js';
 import { projectProfileForViewer, pickDisplayName, pickHandle, resolveCount } from './profileReadModel.js';
 import { unknownNumber } from '../lib/unknownNumber';
 
@@ -109,6 +109,8 @@ function emptyEdge(uid = null, isOwner = false) {
     requestStatus: null,
   };
 }
+
+export { canReadPresence };
 
 class SocialGraphService {
   constructor() {
@@ -539,19 +541,25 @@ class SocialGraphService {
       snap.forEach((d) => byId.set(d.id, { id: d.id, uid: d.id, ...d.data() }));
     }
 
+    const edgeMap = edges || (viewerId ? await this.getEdgeSet(viewerId, ids) : new Map());
+
     // Presence lives in its own scope-gated doc (`user_presence/{uid}`), which
-    // the rules authorize per viewer. A batch `documentId() in` read cannot
-    // prove a per-document `get()` condition, so presence is hydrated with
-    // bounded per-doc reads and only for callers that render it (opt-in).
-    if (withPresence) {
-      const presence = await this._fetchPresenceMap(ids);
-      for (const [id, p] of presence) {
+    // the rules authorize per viewer via `profileSectionReadable(uid, 'presence', 'FOLLOWERS')`.
+    // Only fetch presence for profiles whose privacy scope actually permits `viewerId`.
+    if (withPresence && viewerId) {
+      const eligibleIds = ids.filter((id) => {
         const raw = byId.get(id);
-        if (raw) { raw.isOnline = p.isOnline; raw.lastActive = p.lastActive; }
+        return raw && canReadPresence(raw, id, viewerId, edgeMap.get(id));
+      });
+      if (eligibleIds.length > 0) {
+        const presence = await this._fetchPresenceMap(eligibleIds);
+        for (const [id, p] of presence) {
+          const raw = byId.get(id);
+          if (raw) { raw.isOnline = p.isOnline; raw.lastActive = p.lastActive; }
+        }
       }
     }
 
-    const edgeMap = edges || (viewerId ? await this.getEdgeSet(viewerId, ids) : new Map());
     return ids
       .map((id) => byId.get(id))
       .filter(Boolean)
@@ -795,8 +803,35 @@ class SocialGraphService {
     let top = [];
     if (mine.ids.length > 0) {
       const sample = mine.ids.slice(0, 10);
+      // Pre-check each sampled peer's `followingList` scope so we never issue a
+      // `follows` list query against an ONLY_ME/CONNECTIONS profile and hit permission-denied.
+      let readableSample = sample;
+      try {
+        const { collection: col, query: qFn, where: wFn, getDocs: gDocs, documentId: dId, limit: fLim } = await import('firebase/firestore');
+        const [peerSnap, edgeMap] = await Promise.all([
+          gDocs(qFn(col(this.firestore, 'users'), wFn(dId(), 'in', sample), fLim(sample.length))),
+          this.getEdgeSet(userId, sample, { include: ['follow'], includeRequests: false }).catch(() => new Map()),
+        ]);
+        const allowedSet = new Set();
+        peerSnap.forEach((d) => {
+          const pData = d.data() || {};
+          const scope = String(pData.privacy?.followingList || 'EVERYONE').toUpperCase();
+          const edge = edgeMap.get(d.id);
+          const isFollower = Boolean(edge?.isFollowing);
+          const isConnection = Boolean(edge?.isMutualFriend);
+          if (pData.isPrivate === true && !isFollower && !isConnection) return;
+          if (scope === 'EVERYONE' || (scope === 'FOLLOWERS' && (isFollower || isConnection)) || (scope === 'CONNECTIONS' && isConnection)) {
+            allowedSet.add(d.id);
+          }
+        });
+        readableSample = sample.filter((fid) => allowedSet.has(fid));
+      } catch (e) {
+        logger.debug('[SocialGraph] peer scope filter skipped in suggestions', { error: e?.message });
+      }
       const candidateCounts = new Map();
-      const pages = await Promise.allSettled(sample.map((fid) => this.listEdges(fid, 'following', { limit: 30 })));
+      const pages = readableSample.length > 0
+        ? await Promise.allSettled(readableSample.map((fid) => this.listEdges(fid, 'following', { limit: 30 })))
+        : [];
       for (const res of pages) {
         if (res.status !== 'fulfilled' || !Array.isArray(res.value?.ids)) continue;
         for (const candId of res.value.ids) {

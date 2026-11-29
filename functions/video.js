@@ -576,7 +576,7 @@ async function canViewVideo(targetId, uid, isAdmin) {
 
 exports.getMuxPlaybackUrl = onCall(async (data, context) => {
   const uid = validateAuth(context);
-  const { playbackId: requestedPlaybackId, videoId, postId, watermarked = false } = data || {};
+  const { playbackId: requestedPlaybackId, videoId, postId, watermarked = false, download = false } = data || {};
   const targetId = postId || videoId;
   if (!targetId) {
     throw new functions.https.HttpsError('invalid-argument', 'postId or videoId required');
@@ -598,6 +598,13 @@ exports.getMuxPlaybackUrl = onCall(async (data, context) => {
     throw new functions.https.HttpsError('permission-denied', 'You do not have access to this Spark.');
   }
 
+  const ownerUid = resolved.postData?.authorId || resolved.videoData?.userId || resolved.videoData?.authorId || null;
+  const isOwner = Boolean(ownerUid && ownerUid === uid);
+  const allowDownload =
+    resolved.postData?.allowDownload !== false &&
+    resolved.postData?.distributionSettings?.allowDownloads !== false &&
+    resolved.videoData?.allowDownload !== false;
+
   const storedPlaybackId =
     resolved.postData?.muxPlaybackId ||
     resolved.videoData?.muxPlaybackId ||
@@ -605,24 +612,89 @@ exports.getMuxPlaybackUrl = onCall(async (data, context) => {
     null;
 
   const playbackId = requestedPlaybackId || storedPlaybackId;
-  if (!playbackId) {
-    throw new functions.https.HttpsError('failed-precondition', 'Playback is not ready yet.');
-  }
   if (storedPlaybackId && requestedPlaybackId && storedPlaybackId !== requestedPlaybackId) {
     throw new functions.https.HttpsError('permission-denied', 'Playback ID mismatch.');
   }
 
-  if (watermarked) {
-    if (!process.env.WATERMARK_BUCKET) {
-      throw new functions.https.HttpsError('failed-precondition', 'Watermarked bucket is not configured.');
+  const isDownloadRequest = Boolean(watermarked || download);
+  if (isDownloadRequest) {
+    if (!allowDownload && !isOwner && !isAdmin) {
+      throw new functions.https.HttpsError('permission-denied', 'Creator disabled downloads for this video.');
     }
-    const bucket = admin.storage().bucket(process.env.WATERMARK_BUCKET);
-    const wmId = resolved.mediaId || resolved.postId || targetId;
-    const [signedWatermarkedUrl] = await bucket.file(`watermarked/${wmId}.mp4`).getSignedUrl({
-      action: 'read',
-      expires: Date.now() + 3600 * 1000,
-    });
-    return { url: signedWatermarkedUrl, expiresIn: 3600 };
+
+    if (watermarked && process.env.WATERMARK_BUCKET) {
+      try {
+        const bucket = admin.storage().bucket(process.env.WATERMARK_BUCKET);
+        const wmId = resolved.mediaId || resolved.postId || targetId;
+        const wmFile = bucket.file(`watermarked/${wmId}.mp4`);
+        const [exists] = await wmFile.exists().catch(() => [false]);
+        if (exists) {
+          const [signedWatermarkedUrl] = await wmFile.getSignedUrl({
+            action: 'read',
+            expires: Date.now() + 3600 * 1000,
+          });
+          return { url: signedWatermarkedUrl, watermarked: true, format: 'mp4', expiresIn: 3600 };
+        }
+      } catch (wmErr) {
+        logger.warn('Watermarked file lookup skipped, using downloadable rendition fallback', wmErr);
+      }
+    }
+
+    const directCandidates = [
+      resolved.videoData?.downloadUrl,
+      resolved.postData?.downloadUrl,
+      resolved.videoData?.originalVideoUrl,
+      resolved.postData?.originalVideoUrl,
+      resolved.videoData?.videoUrl,
+      resolved.postData?.videoUrl,
+    ];
+    const directMp4 = directCandidates.find(
+      (u) => typeof u === 'string' && /^https?:\/\//i.test(u) && !/\.m3u8(\?|#|$)/i.test(u)
+    );
+    if (directMp4) {
+      return { url: directMp4, watermarked: false, format: 'mp4', expiresIn: 3600 };
+    }
+
+    if (!playbackId) {
+      throw new functions.https.HttpsError('failed-precondition', 'Downloadable video is not ready yet.');
+    }
+
+    const staticList = resolved.postData?.staticRenditions || resolved.videoData?.staticRenditions || [];
+    const renditionFile = staticList.includes('high.mp4')
+      ? 'high.mp4'
+      : (staticList.find((n) => typeof n === 'string' && n.endsWith('.mp4')) || 'high.mp4');
+    const safeTitle = String(resolved.postData?.title || resolved.videoData?.title || 'arvdoul-spark')
+      .replace(/[^\w-]+/g, '_')
+      .slice(0, 64) || 'arvdoul-spark';
+    const dlName = `${safeTitle}.mp4`;
+
+    const keyId = process.env.MUX_SIGNING_KEY_ID;
+    const keySecret = process.env.MUX_SIGNING_KEY_SECRET;
+    const policy = resolved.postData?.playbackPolicy || resolved.videoData?.playbackPolicy || 'signed';
+    if (keyId && keySecret) {
+      const streamToken = Mux.JWT.sign(playbackId, { keyId, keySecret, expiration: '1h', type: 'video' });
+      return {
+        url: `https://stream.mux.com/${playbackId}/${renditionFile}?token=${streamToken}&download=${encodeURIComponent(dlName)}`,
+        watermarked: false,
+        format: 'mp4',
+        expiresIn: 3600,
+        signed: true,
+      };
+    }
+    if (policy === 'public' || process.env.ALLOW_PUBLIC_MUX_FALLBACK === 'true') {
+      return {
+        url: `https://stream.mux.com/${playbackId}/${renditionFile}?download=${encodeURIComponent(dlName)}`,
+        watermarked: false,
+        format: 'mp4',
+        expiresIn: 3600,
+        signed: false,
+      };
+    }
+    throw new functions.https.HttpsError('failed-precondition', 'Mux download signing keys are not configured.');
+  }
+
+  if (!playbackId) {
+    throw new functions.https.HttpsError('failed-precondition', 'Playback is not ready yet.');
   }
 
   const keyId = process.env.MUX_SIGNING_KEY_ID;
@@ -838,6 +910,9 @@ exports.handleMuxWebhook = onRequest(async (req, res) => {
 
         const thumbBase = `https://image.mux.com/${playbackId}/thumbnail.jpg`;
         const streamBase = `https://stream.mux.com/${playbackId}.m3u8`;
+        const staticFiles = Array.isArray(asset.static_renditions?.files)
+          ? asset.static_renditions.files.map((f) => f?.name).filter((n) => typeof n === 'string' && n.endsWith('.mp4'))
+          : [];
         const durationSec = Number(asset.duration) || Number(postData?.duration) || 0;
         const aspectRatio = asset.aspect_ratio || postData?.aspectRatio || null;
         const ownerId = postData?.authorId || videoData?.userId || null;
@@ -846,6 +921,7 @@ exports.handleMuxWebhook = onRequest(async (req, res) => {
           muxAssetId: asset.id,
           muxPlaybackId: playbackId,
           playbackPolicy,
+          staticRenditions: staticFiles,
           processingState: SPARK_PROCESSING_STATES.PUBLISHED,
           duration: durationSec,
           aspectRatio,

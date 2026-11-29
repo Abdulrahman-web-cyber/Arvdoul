@@ -1349,11 +1349,13 @@ export const useProfileStore = create(
      * @param {string} followingId - Following user ID
      */
     follow: async (followerId, followingId) => {
-      if (!followerId || !followingId) return;
+      if (!followerId || !followingId) return { success: false };
       // Idempotent & concurrency-safe: ignore double-taps while loading or
       // already following.
-      if (get().followLoading) return;
-      if (get().followStatusTargetId === followingId && get().followStatus?.isFollowing === true) return;
+      if (get().followLoading) return { success: false };
+      if (get().followStatusTargetId === followingId && get().followStatus?.isFollowing === true) {
+        return { success: true, alreadyFollowing: true };
+      }
 
       const activeProfileId = get().profile?.uid || get().profile?.id;
       const isCurrentProfileTarget = activeProfileId === followingId || (!activeProfileId && (!get().followStatusTargetId || get().followStatusTargetId === followingId));
@@ -1364,7 +1366,13 @@ export const useProfileStore = create(
         state.followLoading = true;
         if (isCurrentProfileTarget) {
           state.followStatusTargetId = followingId;
-          state.followStatus = { ...state.followStatus, isFollowing: true, requestStatus: null };
+          const isFollower = Boolean(state.followStatus?.isFollower);
+          state.followStatus = {
+            ...state.followStatus,
+            isFollowing: true,
+            isMutualFriend: isFollower,
+            requestStatus: null,
+          };
           if (state.profile && typeof state.profile.followerCount === 'number' && Number.isFinite(state.profile.followerCount)) {
             state.profile.followerCount += 1;
           }
@@ -1378,25 +1386,40 @@ export const useProfileStore = create(
           set((state) => {
             state.followLoading = false;
             if (state.followStatusTargetId === followingId) {
-              state.followStatus = { isFollowing: false, requestStatus: 'pending' };
+              state.followStatus = {
+                ...state.followStatus,
+                isFollowing: false,
+                isMutualFriend: false,
+                requestStatus: 'pending',
+              };
             }
             if ((state.profile?.uid || state.profile?.id) === followingId || (state.profile && !(state.profile.uid || state.profile.id) && state.followStatusTargetId === followingId)) {
               state.profile.followerCount = previousFollowerCount;
             }
           });
+          invalidateProfileCache(followingId);
+          invalidateProfileCache(followerId);
           toast.success('Follow request sent');
-          return { requested: true, requestStatus: 'pending' };
+          return { success: true, requested: true, requestStatus: 'pending' };
         }
         
         set((state) => {
           state.followLoading = false;
           if (state.followStatusTargetId === followingId) {
-            state.followStatus = { ...state.followStatus, isFollowing: true, requestStatus: null };
+            const isFollower = Boolean(state.followStatus?.isFollower);
+            state.followStatus = {
+              ...state.followStatus,
+              isFollowing: true,
+              isMutualFriend: isFollower,
+              requestStatus: null,
+            };
           }
         });
+        invalidateProfileCache(followingId);
+        invalidateProfileCache(followerId);
         
         toast.success('Following!');
-        return { requested: false, requestStatus: null };
+        return { success: true, requested: false, requestStatus: null };
       } catch (error) {
         console.error('❌ Follow failed:', error);
         
@@ -1412,6 +1435,7 @@ export const useProfileStore = create(
         });
         
         toast.error('Failed to follow user');
+        return { success: false, error };
       }
     },
     
@@ -1421,11 +1445,13 @@ export const useProfileStore = create(
      * @param {string} followingId - Following user ID
      */
     unfollow: async (followerId, followingId) => {
-      if (!followerId || !followingId) return;
-      if (get().followLoading) return;
+      if (!followerId || !followingId) return { success: false };
+      if (get().followLoading) return { success: false };
       // Idempotent: a double-tap while not following must not decrement the
       // optimistic counter a second time.
-      if (get().followStatusTargetId === followingId && get().followStatus?.isFollowing === false) return;
+      if (get().followStatusTargetId === followingId && get().followStatus?.isFollowing === false) {
+        return { success: true, alreadyNotFollowing: true };
+      }
       
       // Store previous state for rollback. Immer copy-on-writes the draft, so
       // the reference is not mutated by the optimistic `set`.
@@ -1437,7 +1463,12 @@ export const useProfileStore = create(
         state.followLoading = true;
         if (isCurrentProfileTarget) {
           state.followStatusTargetId = followingId;
-          state.followStatus = { ...state.followStatus, isFollowing: false, requestStatus: null };
+          state.followStatus = {
+            ...state.followStatus,
+            isFollowing: false,
+            isMutualFriend: false,
+            requestStatus: null,
+          };
           if (typeof state.profile.followerCount === 'number' && Number.isFinite(state.profile.followerCount)) {
             state.profile.followerCount = Math.max(0, state.profile.followerCount - 1);
           }
@@ -1451,11 +1482,19 @@ export const useProfileStore = create(
         set((state) => {
           state.followLoading = false;
           if (state.followStatusTargetId === followingId) {
-            state.followStatus = { ...state.followStatus, isFollowing: false, requestStatus: null };
+            state.followStatus = {
+              ...state.followStatus,
+              isFollowing: false,
+              isMutualFriend: false,
+              requestStatus: null,
+            };
           }
         });
+        invalidateProfileCache(followingId);
+        invalidateProfileCache(followerId);
         
         toast.success('Unfollowed');
+        return { success: true };
       } catch (error) {
         console.error('❌ Unfollow failed:', error);
         
@@ -1471,6 +1510,7 @@ export const useProfileStore = create(
         });
         
         toast.error('Failed to unfollow user');
+        return { success: false, error };
       }
     },
     
@@ -1486,7 +1526,11 @@ export const useProfileStore = create(
         if ((state.profile?.uid || state.profile?.id) !== followingId) return;
         const wasFollowing = state.followStatusTargetId === followingId && state.followStatus?.isFollowing === true;
         state.followStatusTargetId = followingId;
-        state.followStatus = { ...state.followStatus, isFollowing };
+        state.followStatus = {
+          ...state.followStatus,
+          isFollowing,
+          isMutualFriend: Boolean(isFollowing && state.followStatus?.isFollower),
+        };
         if (
           wasFollowing !== Boolean(isFollowing) &&
           typeof state.profile.followerCount === 'number' &&
@@ -1504,15 +1548,20 @@ export const useProfileStore = create(
      * requester's control stayed on "Requested" with no way back.
      */
     cancelFollowRequest: async (fromUserId, toUserId) => {
-      if (!fromUserId || !toUserId) return;
-      if (get().followLoading) return;
-      if ((get().followStatusTargetId && get().followStatusTargetId !== toUserId) || get().followStatus?.requestStatus !== 'pending') return;
-      const previousFollowStatus = get().followStatus;
+      if (!fromUserId || !toUserId) return { success: false };
+      if (get().followLoading) return { success: false };
+      const matchesStoreTarget = !get().followStatusTargetId || get().followStatusTargetId === toUserId;
+      const previousFollowStatus = matchesStoreTarget ? get().followStatus : null;
       set((state) => {
         state.followLoading = true;
         if (!state.followStatusTargetId || state.followStatusTargetId === toUserId) {
           state.followStatusTargetId = toUserId;
-          state.followStatus = { isFollowing: false, requestStatus: null };
+          state.followStatus = {
+            ...state.followStatus,
+            isFollowing: false,
+            isMutualFriend: false,
+            requestStatus: null,
+          };
         }
       });
       try {
@@ -1521,7 +1570,10 @@ export const useProfileStore = create(
         set((state) => {
           state.followLoading = false;
         });
+        invalidateProfileCache(toUserId);
+        invalidateProfileCache(fromUserId);
         toast.success('Follow request withdrawn');
+        return { success: true };
       } catch (error) {
         set((state) => {
           state.followLoading = false;
@@ -1530,6 +1582,7 @@ export const useProfileStore = create(
           }
         });
         toast.error('Could not withdraw request');
+        return { success: false, error };
       }
     },
 

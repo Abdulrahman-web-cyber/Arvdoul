@@ -12,7 +12,7 @@ import { errorHandler } from '../utils/ErrorHandler.js';
 import { offlineQueue } from '../utils/OfflineQueue.js';
 import { PROFILE_CONSTRAINTS, validateProfileUpdate, PRIVATE_PROFILE_FIELDS, PRIVATE_PROFILE_COLLECTION, splitProfileFields } from "../config/profileContracts.js";
 import { AVATAR_PALETTES } from '../utils/avatarUtils.js';
-import { resolveCapabilities } from './profileCapabilityEngine.js';
+import { resolveCapabilities, canReadPresence } from './profileCapabilityEngine.js';
 import { projectProfileForViewer, resolveActorName } from './profileReadModel.js';
 import { socialGraphService } from './socialGraphService.js';
 
@@ -143,6 +143,13 @@ class ProfessionalUserService {
    */
   async _recordFollowerSnapshotIfDue(userId) {
     try {
+      const firebaseMod = await import('../firebase/firebase.js');
+      const auth = await firebaseMod.getAuthInstance().catch(() => null);
+      if (!auth?.currentUser?.uid || auth.currentUser.uid !== userId) {
+        // user_daily_stats is strictly owner-written under Firestore rules.
+        return;
+      }
+
       const today = new Date().toISOString().split('T')[0];
       const memKey = `${userId}_${today}`;
       if (this._dailyFollowerSnapshotDone.has(memKey)) return;
@@ -566,15 +573,6 @@ class ProfessionalUserService {
         )
       : Promise.resolve(null);
 
-    const presencePromise = this._raceTimeout(
-      fsGetDoc(fsDoc(this.firestore, 'user_presence', snap.id)).catch((e) => {
-        logger.debug('presence read skipped (scope denied or offline)', { userId: snap.id, error: e?.message });
-        return null;
-      }),
-      3000,
-      null
-    );
-
     const countersPromise = this._raceTimeout(
       countersManager.apply({
         data: full,
@@ -596,13 +594,27 @@ class ProfessionalUserService {
       null
     );
 
-    const [privateSnap, presenceSnap, , relationEdge, auth] = await Promise.all([
+    const [privateSnap, , relationEdge, auth] = await Promise.all([
       privatePromise,
-      presencePromise,
       countersPromise,
       relationPromise,
       authPromise,
     ]);
+
+    const presenceAllowed = Boolean(
+      (requesterId && isOwner) ||
+      canReadPresence(full, targetUid, requesterId, relationEdge)
+    );
+    const presenceSnap = presenceAllowed
+      ? await this._raceTimeout(
+          fsGetDoc(fsDoc(this.firestore, 'user_presence', snap.id)).catch((e) => {
+            logger.debug('presence read skipped (scope denied or offline)', { userId: snap.id, error: e?.message });
+            return null;
+          }),
+          3000,
+          null
+        )
+      : null;
 
     if (privateSnap && privateSnap.exists()) {
       const privateData = privateSnap.data();
@@ -1368,6 +1380,10 @@ class ProfessionalUserService {
     }
 
     if (targetIsPrivate) {
+      const followSnap = await getDoc(doc(this.firestore, 'follows', `${followerId}_${followingId}`)).catch(() => null);
+      if (followSnap?.exists()) {
+        return { success: true, alreadyFollowing: true };
+      }
       const requestRef = doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`);
       const existing = await getDoc(requestRef).catch(() => null);
       if (existing?.exists() && existing.data()?.status === 'pending') {
@@ -1384,7 +1400,7 @@ class ProfessionalUserService {
       auditLogger.log('social.follow.requested', { userId: followerId, meta: { followingId } });
       try {
         const notifications = await this._getNotificationsService();
-        const requester = await this.getUserProfile(followerId);
+        const requester = await this.getUserProfile(followerId, followerId);
         await notifications.sendNotification({
           type: 'follow_request',
           recipientId: followingId,
@@ -1585,13 +1601,18 @@ class ProfessionalUserService {
         return { success: false, blocked: true };
       }
 
+      const followRef = doc(this.firestore, 'follows', `${req.fromUserId}_${req.toUserId}`);
+      const followSnap = await transaction.get(followRef);
+
       transaction.update(requestRef, { status: 'accepted', updatedAt: serverTimestamp() });
-      transaction.set(
-        doc(this.firestore, 'follows', `${req.fromUserId}_${req.toUserId}`),
-        { followerId: req.fromUserId, followingId: req.toUserId, createdAt: serverTimestamp() }
-      );
-      await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followerCount' });
-      await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followingCount' });
+      if (!followSnap.exists()) {
+        transaction.set(
+          followRef,
+          { followerId: req.fromUserId, followingId: req.toUserId, createdAt: serverTimestamp() }
+        );
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followerCount' });
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followingCount' });
+      }
       return { success: true };
     });
 
@@ -1609,7 +1630,7 @@ class ProfessionalUserService {
       auditLogger.log('social.follow.approved', { userId: ownerId, meta: { requesterId } });
       try {
         const notif = await this._getNotificationsService();
-        const owner = await this.getUserProfile(ownerId);
+        const owner = await this.getUserProfile(ownerId, ownerId);
         await notif.sendNotification({
           type: 'follow_accepted',
           recipientId: requesterId,
@@ -1802,6 +1823,7 @@ class ProfessionalUserService {
         isBlocked: edge.isBlocked,
         isMuted: edge.isMuted,
         isRestricted: edge.isRestricted,
+        requestStatus: edge.requestStatus ?? null,
         canMessage: !edge.isBlocked && !edge.isRestricted,
         canViewPrivate: !edge.isBlocked && (edge.isMutualFriend || edge.isFollowing)
       };

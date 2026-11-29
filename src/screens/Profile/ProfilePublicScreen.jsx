@@ -337,6 +337,9 @@ export default function ProfilePublicScreen() {
   const requestStatus = isMatchingTarget && currentUserId
     ? (relationship?.requestStatus ?? storeFollowStatus?.requestStatus ?? null)
     : null;
+  const isFollower = Boolean(
+    isMatchingTarget && currentUserId && (relationship?.isFollower ?? storeFollowStatus?.isFollower ?? false)
+  );
   const followLoading = storeFollowLoading;
 
   // Optimistic Follow / Unfollow / Withdraw-request via Profile Store
@@ -351,28 +354,54 @@ export default function ProfilePublicScreen() {
     if (!targetUid || targetUid === currentUserId) return;
 
     if (requestStatus === 'pending') {
-      await useProfileStore.getState().cancelFollowRequest(currentUserId, targetUid);
-      setRelationship(prev => prev ? { ...prev, isFollowing: false, requestStatus: null } : null);
+      const cancelRes = await useProfileStore.getState().cancelFollowRequest(currentUserId, targetUid);
+      if (cancelRes?.success === false) return;
+      setRelationship(prev => prev ? { ...prev, isFollowing: false, isMutualFriend: false, requestStatus: null } : null);
       return;
     }
 
     if (isFollowing) {
-      await useProfileStore.getState().unfollow(currentUserId, targetUid);
-      setRelationship(prev => prev ? { ...prev, isFollowing: false } : null);
+      const unfollowRes = await useProfileStore.getState().unfollow(currentUserId, targetUid);
+      if (unfollowRes?.success === false) return;
+      setRelationship(prev => prev ? { ...prev, isFollowing: false, isMutualFriend: false, requestStatus: null } : null);
+      setFriendshipStatus('none');
+      getUserService().getFriendRequestStatus(currentUserId, targetUid).then((reqState) => {
+        if (reqState?.sent) {
+          setFriendshipStatus('pending');
+          setPendingRequestId(reqState.sent.id);
+        } else if (reqState?.received) {
+          setFriendshipStatus('received');
+          setPendingRequestId(reqState.received.id);
+        }
+      }).catch(() => {});
     } else {
-      await useProfileStore.getState().follow(currentUserId, targetUid);
+      const followRes = await useProfileStore.getState().follow(currentUserId, targetUid);
+      if (followRes?.success === false) return;
       // The service may have created a pending request instead of an edge; read
       // the store's truthful post-call state rather than assuming "following".
       const store = useProfileStore.getState();
       const next = store.followStatus;
-      setRelationship(prev => prev ? { ...prev, isFollowing: Boolean(next?.isFollowing), requestStatus: next?.requestStatus ?? null } : null);
-      if (next?.isFollowing) {
+      const nextIsFollowing = Boolean(next?.isFollowing);
+      setRelationship(prev => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          isFollowing: nextIsFollowing,
+          isMutualFriend: Boolean(nextIsFollowing && prev.isFollower),
+          requestStatus: next?.requestStatus ?? null,
+        };
+      });
+      if (nextIsFollowing) {
+        if (relationship?.isFollower) {
+          setFriendshipStatus('friends');
+        }
         store.loadPosts(targetUid, { limit: 30 });
         store.loadHighlights(targetUid);
         store.loadStories(targetUid);
+        store.loadMutualFriends(currentUserId, targetUid);
       }
     }
-  }, [currentUserId, isFollowing, requestStatus, profileData?.id, profileData?.uid, routeUserId, navigate]);
+  }, [currentUserId, isFollowing, requestStatus, relationship?.isFollower, profileData?.id, profileData?.uid, routeUserId, navigate]);
 
   // Handle Friend Request Toggle (For Newcomer level 1-2 profiles)
   const handleFriendRequestToggle = useCallback(async () => {
@@ -870,6 +899,7 @@ export default function ProfilePublicScreen() {
             onShare={handleShare}
             onFollowToggle={handleFollowToggle}
             isFollowing={isFollowing}
+            isFollower={isFollower}
             requestStatus={requestStatus}
             followLoading={followLoading}
             friendshipStatus={friendshipStatus}

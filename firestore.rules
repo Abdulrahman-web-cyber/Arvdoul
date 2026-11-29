@@ -596,7 +596,8 @@ service cloud.firestore {
     match /user_daily_stats/{statId} {
       // Doc id is `<userId>_<YYYY-MM-DD>`; a write keyed only on the incoming
       // userId let a signed-in user overwrite another user's snapshot doc.
-      allow read: if isSignedIn() && (request.auth.uid == resource.data.userId);
+      // Prefix check also guards point-reads of absent self-docs (where resource is null).
+      allow read: if isSignedIn() && (statId.startsWith(uid() + '_') || (resource != null && request.auth.uid == resource.data.userId));
       allow write: if isSignedIn() && statId.startsWith(uid() + '_') &&
         request.resource.data.userId == uid();
     }

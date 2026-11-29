@@ -1301,16 +1301,32 @@ class UltimateVideoService {
     if (!video.success) throw new VideoError('not-found', 'Video not found');
     const ownerId = video.video.authorId || video.video.userId;
     const isOwner = ownerId === currentUser.uid;
-    if (isOwner && video.video.allowDownload) {
-      return { success: true, url: video.video.signedUrl || video.video.videoUrl, watermarked: false };
+    const allowDownload =
+      video.video.allowDownload !== false &&
+      video.video.distributionSettings?.allowDownloads !== false;
+    if (!isOwner && !allowDownload) {
+      throw new VideoError('permission-denied', 'Creator disabled downloads for this video.');
     }
+
+    const directCandidates = [video.video.downloadUrl, video.video.originalVideoUrl, video.video.signedUrl, video.video.videoUrl];
+    const directMp4 = directCandidates.find(
+      (u) => typeof u === 'string' && /^https?:\/\//i.test(u) && !/\.m3u8(\?|#|$)/i.test(u)
+    );
+    if (directMp4) {
+      return { success: true, url: directMp4, watermarked: false };
+    }
+
     const { data } = await this.fns.getMuxPlaybackUrl({
       playbackId: video.video.muxPlaybackId,
       videoId: video.video.id,
       postId: video.video.canonicalPostId || video.video.id,
       watermarked: true,
+      download: true,
     });
-    return { success: true, url: data.url, watermarked: true };
+    if (!data?.url || /\.m3u8(\?|#|$)/i.test(data.url)) {
+      throw new VideoError('unavailable', 'Downloadable MP4 source is not ready yet.');
+    }
+    return { success: true, url: data.url, watermarked: Boolean(data.watermarked) };
   }
 
   async getAudioLibrary(options = {}) {

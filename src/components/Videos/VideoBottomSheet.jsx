@@ -29,16 +29,6 @@ function triggerExternalLink(url) {
   link.remove();
 }
 
-function triggerFileDownload(url, filename) {
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.rel = 'noopener noreferrer';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}
-
 const VideoBottomSheet = memo(({
   isOpen = false,
   onClose,
@@ -153,12 +143,17 @@ const VideoBottomSheet = memo(({
 
     setDownloading(true);
     try {
-      const { getVideoService } = await import('../../services/videoService.js');
+      const [{ getVideoService }, { downloadMediaFile, isHlsPlaylistUrl }] = await Promise.all([
+        import('../../services/videoService.js'),
+        import('../../utils/mediaDownload.js'),
+      ]);
       const res = await getVideoService().getWatermarkedDownloadUrl(video.id);
-      const url = res?.url || video?.videoUrl;
+      const fallbackUrl = [video?.downloadUrl, video?.originalVideoUrl, video?.videoUrl]
+        .find((u) => typeof u === 'string' && /^https?:\/\//i.test(u) && !isHlsPlaylistUrl(u));
+      const url = res?.url || fallbackUrl;
       if (!url) throw new Error('Download URL unavailable');
-      triggerFileDownload(url, `${(video.title || 'arvdoul-spark').replace(/[^\w-]+/g, '_')}.mp4`);
-      toast.success('Download started!');
+      await downloadMediaFile(url, `${video.title || 'arvdoul-spark'}.mp4`);
+      toast.success('Saved to your downloads!');
       onClose();
     } catch (err) {
       toast.error(err?.message || 'Download unavailable for this Spark');

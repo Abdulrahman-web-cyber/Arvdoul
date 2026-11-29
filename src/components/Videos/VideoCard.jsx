@@ -296,18 +296,17 @@ const VideoCard = memo(({
       return;
     }
     try {
-      const { getVideoService } = await import('../../services/videoService.js');
+      const [{ getVideoService }, { downloadMediaFile, isHlsPlaylistUrl }] = await Promise.all([
+        import('../../services/videoService.js'),
+        import('../../utils/mediaDownload.js'),
+      ]);
       const res = await getVideoService().getWatermarkedDownloadUrl(video.id);
-      const downloadHref = res?.url || hls.src || video?.videoUrl;
-      if (!downloadHref) throw new Error('Download unavailable');
-      const link = document.createElement('a');
-      link.href = downloadHref;
-      link.download = `${(video.title || 'arvdoul-spark').replace(/[^\w-]+/g, '_')}.mp4`;
-      link.rel = 'noopener noreferrer';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      toast.success('Download started!');
+      const fallbackUrl = [video?.downloadUrl, video?.originalVideoUrl, video?.videoUrl, hls.src]
+        .find((u) => typeof u === 'string' && /^https?:\/\//i.test(u) && !isHlsPlaylistUrl(u));
+      const downloadHref = res?.url || fallbackUrl;
+      if (!downloadHref) throw new Error('Download unavailable for this Spark');
+      await downloadMediaFile(downloadHref, `${video.title || 'arvdoul-spark'}.mp4`);
+      toast.success('Saved to your downloads!');
     } catch (err) {
       toast.error(err?.message || 'Download unavailable for this Spark');
     }

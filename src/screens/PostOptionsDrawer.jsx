@@ -15,6 +15,7 @@ import { callFunction, FUNCTIONS } from '../services/callableService.js';
 import { useTheme } from '../context/ThemeContext';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { LazyImage } from '../components/Shared/LazyImage';
+import { downloadMediaFile, isHlsPlaylistUrl } from '../utils/mediaDownload.js';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -51,25 +52,6 @@ async function addToOfflineQueue(action, data) {
       ownerUid: data.userId || null,
     });
   }
-}
-
-
-async function downloadFile(url, filename, maxSizeMB = 50) {
-  try {
-    const response = await fetch(url);
-    const blob = await response.blob();
-    if (blob.size > maxSizeMB * 1024 * 1024) {
-      toast.error(`File too large (>${maxSizeMB}MB)`);
-      return false;
-    }
-    const blobUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = blobUrl;
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-    return true;
-  } catch { return false; }
 }
 
 async function callWithRetry(fn, maxRetries = 3) {
@@ -678,22 +660,31 @@ export default function PostOptionsDrawer({
       let url = mediaUrl, filename = `arvdoul_${safePost.id}.`, maxSize = 50;
       if (mediaType === 'video') {
         if (safePost.muxPlaybackId) {
-          const data = await callWithRetry(() => callFunction(FUNCTIONS.GET_MUX_PLAYBACK_URL, { playbackId: safePost.muxPlaybackId, videoId: safePost.id }));
-          url = data.url;
-        } else if (mediaUrl && (mediaUrl.endsWith('.mp4') || mediaUrl.endsWith('.mov'))) {
+          const data = await callWithRetry(() => callFunction(FUNCTIONS.GET_MUX_PLAYBACK_URL, {
+            playbackId: safePost.muxPlaybackId,
+            videoId: safePost.id,
+            postId: safePost.id,
+            watermarked: true,
+            download: true,
+          }));
+          url = data?.url;
+        } else if (safePost.downloadUrl && !isHlsPlaylistUrl(safePost.downloadUrl)) {
+          url = safePost.downloadUrl;
+        } else if (mediaUrl && !isHlsPlaylistUrl(mediaUrl)) {
           url = mediaUrl;
         } else {
           toast.error('No downloadable video source');
           return;
         }
-        filename += 'mp4'; maxSize = 200;
+        filename += 'mp4'; maxSize = 250;
       } else if (mediaType === 'audio') filename += 'mp3';
       else filename += 'jpg';
-      const success = await downloadFile(url, filename, maxSize);
-      if (success) toast.success('Download started');
-      else toast.error('Download failed');
+      await downloadMediaFile(url, filename, { maxSizeMB: maxSize });
+      toast.success('Saved to your downloads');
       debouncedAnalytics('post_option_click', { action: 'download', postId: safePost.id });
-    } catch { toast.error('Download failed'); }
+    } catch (err) {
+      toast.error(err?.message || 'Download failed');
+    }
     finally { dispatchUI({ type: 'SET_LOADING_ACTION', payload: null }); }
   });
 
