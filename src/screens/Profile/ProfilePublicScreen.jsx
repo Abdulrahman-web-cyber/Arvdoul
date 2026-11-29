@@ -435,10 +435,29 @@ export default function ProfilePublicScreen() {
         await userService.acceptFriendRequest(pendingRequestId, currentUser.uid);
         setFriendshipStatus('friends');
         setPendingRequestId(null);
+        setRelationship((prev) => ({
+          ...(prev || {}),
+          isFollowing: true,
+          isFollower: true,
+          isMutualFriend: true,
+          requestStatus: null,
+        }));
         window.dispatchEvent(new CustomEvent('arvdoul:friend-request-changed', {
           detail: { targetUid: friendTargetUid, action: 'accepted', requestId: pendingRequestId },
         }));
         const store = useProfileStore.getState();
+        useProfileStore.setState((s) => {
+          if (s.followStatusTargetId === friendTargetUid || (s.profile?.uid || s.profile?.id) === friendTargetUid) {
+            s.followStatusTargetId = friendTargetUid;
+            s.followStatus = {
+              ...(s.followStatus || {}),
+              isFollowing: true,
+              isFollower: true,
+              isMutualFriend: true,
+              requestStatus: null,
+            };
+          }
+        });
         store.loadProfile(friendTargetUid, currentUser.uid, { force: true });
         store.loadPosts(friendTargetUid, { limit: 30 });
         store.loadHighlights(friendTargetUid);
@@ -1280,11 +1299,32 @@ export default function ProfilePublicScreen() {
                 setRelationship((prev) => ({
                   ...(prev || {}),
                   ...(type === 'block'
-                    ? { isBlocking: value }
+                    ? {
+                        isBlocking: value,
+                        ...(value
+                          ? {
+                              isBlocked: true,
+                              isFollowing: false,
+                              isFollower: false,
+                              isMutualFriend: false,
+                              requestStatus: null,
+                            }
+                          : { isBlocked: Boolean(prev?.isBlockedBy) }),
+                      }
                     : type === 'mute'
                       ? { isMuted: value }
                       : { isRestricted: value }),
                 }));
+                if (type === 'block' && value === true) {
+                  setFriendshipStatus('none');
+                  setPendingRequestId(null);
+                  const blockedTargetUid = effectiveProfile?.id || effectiveProfile?.uid || routeUserId;
+                  useProfileStore.setState((s) => {
+                    if (s.followStatusTargetId === blockedTargetUid || (s.profile?.uid || s.profile?.id) === blockedTargetUid) {
+                      s.followStatus = { isFollowing: false, isFollower: false, isMutualFriend: false, requestStatus: null };
+                    }
+                  });
+                }
                 if (type === 'block' && value === false) {
                   loadPublicProfile();
                 }

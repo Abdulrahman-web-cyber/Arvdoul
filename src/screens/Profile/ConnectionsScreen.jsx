@@ -1497,7 +1497,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                       </button>
                     )}
 
-                    {!isSelf && rowFollowersUnlocked && (
+                    {!isSelf && (rowFollowersUnlocked || rowUser.isFollowing || rowUser.requestStatus === 'pending' || activeTab === 'friends') && (
                       <FollowButton
                         isFollowing={rowUser.isFollowing}
                         isFollower={Boolean(rowUser.isFollower)}

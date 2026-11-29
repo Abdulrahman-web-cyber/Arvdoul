@@ -1,7 +1,8 @@
 import { jest } from '@jest/globals';
-import { canReadPresence } from '../services/socialGraphService.js';
+import { canReadPresence, socialGraphService } from '../services/socialGraphService.js';
 import { useProfileStore } from '../store/profileStore.js';
 import { getUserService } from '../services/userService.js';
+import { getMessagingService } from '../services/messagesService.js';
 import { getVideoService } from '../services/videoService.js';
 import {
   sanitizeDownloadFilename,
@@ -96,6 +97,99 @@ describe('profileStore follow, follow-back mutual friends, unfollow, and cancelF
     expect(useProfileStore.getState().followStatus.isFollowing).toBe(false);
     expect(useProfileStore.getState().followStatus.isMutualFriend).toBe(false);
     expect(useProfileStore.getState().profile.followerCount).toBe(12);
+  });
+});
+
+describe('cross-user safety edge permission guards', () => {
+  let userSvc;
+  let msgSvc;
+
+  beforeEach(() => {
+    userSvc = getUserService();
+    userSvc.initialized = true;
+    userSvc.firestore = {};
+    userSvc.auth = { currentUser: { uid: 'viewer-a' } };
+    userSvc.cache.clear();
+
+    msgSvc = getMessagingService();
+    msgSvc.initialized = true;
+    msgSvc.firestore = {};
+    msgSvc.auth = { currentUser: { uid: 'viewer-a' } };
+    msgSvc.blockCache.clear();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    userSvc.auth = null;
+    userSvc.cache.clear();
+    msgSvc.auth = null;
+    msgSvc.blockCache.clear();
+    socialGraphService.auth = null;
+    socialGraphService.edgeCache.clear();
+    socialGraphService.inflight.clear();
+  });
+
+  test('_assertNotBlocked checks only viewer perspective via getRelationship and handles both block directions', async () => {
+    const relSpy = jest.spyOn(socialGraphService, 'getRelationship')
+      .mockResolvedValueOnce({ isBlocking: false, isBlockedBy: false })
+      .mockResolvedValueOnce({ isBlocking: true, isBlockedBy: false })
+      .mockResolvedValueOnce({ isBlocking: false, isBlockedBy: true });
+
+    await expect(userSvc._assertNotBlocked('viewer-a', 'target-b')).resolves.toBeUndefined();
+    await expect(userSvc._assertNotBlocked('viewer-a', 'target-b')).rejects.toThrow('You have blocked this user');
+    await expect(userSvc._assertNotBlocked('viewer-a', 'target-b')).rejects.toThrow('Blocked by user');
+
+    expect(relSpy).toHaveBeenCalledTimes(3);
+    for (const call of relSpy.mock.calls) {
+      expect(call).toEqual(['viewer-a', 'target-b']);
+    }
+  });
+
+  test('userService.isBlocked and messagesService.isBlocked switch to viewer perspective for reverse-direction checks', async () => {
+    const relSpy = jest.spyOn(socialGraphService, 'getRelationship')
+      .mockResolvedValue({ isBlocking: false, isBlockedBy: true });
+
+    const userBlocked = await userSvc.isBlocked('target-b', 'viewer-a');
+    expect(userBlocked).toEqual({ success: true, blocked: true });
+
+    const msgBlocked = await msgSvc.isBlocked('target-b', 'viewer-a');
+    expect(msgBlocked).toBe(true);
+
+    expect(relSpy).toHaveBeenNthCalledWith(1, 'viewer-a', 'target-b');
+    expect(relSpy).toHaveBeenNthCalledWith(2, 'viewer-a', 'target-b');
+  });
+
+  test('unmuteUser and unrestrictUser short-circuit cleanly when no active edge exists', async () => {
+    const relSpy = jest.spyOn(socialGraphService, 'getRelationship')
+      .mockResolvedValue({ isMuted: false, isRestricted: false });
+
+    await expect(userSvc.unmuteUser('viewer-a', 'target-b')).resolves.toEqual({
+      success: true,
+      alreadyUnmuted: true,
+    });
+    await expect(userSvc.unrestrictUser('viewer-a', 'target-b')).resolves.toEqual({
+      success: true,
+      alreadyUnrestricted: true,
+    });
+    expect(relSpy).toHaveBeenCalledTimes(2);
+  });
+
+  test('socialGraphService.getRelationship skips actor-only private collections when auth uid !== viewerId', async () => {
+    socialGraphService.initialized = true;
+    socialGraphService.firestore = {};
+    socialGraphService.auth = { currentUser: { uid: 'viewer-a' } };
+    socialGraphService.edgeCache.clear();
+    socialGraphService.inflight.clear();
+
+    const queriedCollections = [];
+    jest.spyOn(socialGraphService, '_actorScopedIds').mockImplementation(async (_actor, _targets, spec) => {
+      queriedCollections.push(spec.collection);
+      return new Set();
+    });
+
+    const edge = await socialGraphService.getRelationship('other-b', 'viewer-a');
+    expect(edge).toMatchObject({ isMuted: false, isRestricted: false, requestStatus: null });
+    expect(queriedCollections).toEqual(['follows', 'follows', 'blocks', 'blocks']);
   });
 });
 

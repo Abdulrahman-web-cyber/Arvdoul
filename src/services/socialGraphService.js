@@ -260,22 +260,31 @@ class SocialGraphService {
     const req = (async () => {
       try {
         await this._ensureInitialized();
+        const currentAuthUid = this.auth?.currentUser?.uid || null;
+        const canReadViewerPrivate = !currentAuthUid || currentAuthUid === viewerId;
+        const emptySet = new Set();
         const fetchAllEdges = () => Promise.all([
           this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.follow.out),
           this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.follow.in),
           this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.block.out),
           this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.block.in),
-          this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.mute.out),
-          this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.restrict.out),
+          canReadViewerPrivate
+            ? this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.mute.out)
+            : Promise.resolve(emptySet),
+          canReadViewerPrivate
+            ? this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.restrict.out)
+            : Promise.resolve(emptySet),
           // A follow against a private target files `follow_requests/{from}_{to}`
           // with `status: 'pending'` and no follow edge; the capability engine
           // needs that state to render Requested rather than an open Follow.
-          this._actorScopedIds(viewerId, [targetId], {
-            collection: 'follow_requests',
-            actorField: 'fromUserId',
-            otherField: 'toUserId',
-            equals: { status: 'pending' },
-          }),
+          canReadViewerPrivate
+            ? this._actorScopedIds(viewerId, [targetId], {
+                collection: 'follow_requests',
+                actorField: 'fromUserId',
+                otherField: 'toUserId',
+                equals: { status: 'pending' },
+              })
+            : Promise.resolve(emptySet),
         ]);
         let results;
         try {

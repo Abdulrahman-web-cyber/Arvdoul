@@ -871,13 +871,20 @@ class UltimateMessagingService {
   async isBlocked(userId, otherUserId) {
     const cacheKey = `block_${userId}_${otherUserId}`;
     const cached = this.blockCache.get(cacheKey);
-    if (cached !== undefined) return cached;
+    if (typeof cached === 'boolean') return cached;
     // Actor-scoped list read via the graph spine: a point read of an absent
     // block edge is denied by the `resource.data` rule, which would wrongly
-    // report "not blocked" (N033).
+    // report "not blocked" (N033). When checking from `otherUserId`'s signed-in
+    // session, evaluate `getRelationship` as `otherUserId` and read `isBlockedBy`
+    // so `userId`'s private collections are never queried cross-user.
     const { getSocialGraphService } = await import('./socialGraphService.js');
-    const edge = await getSocialGraphService().getRelationship(userId, otherUserId);
-    const blocked = edge.isBlocking;
+    const authUid = this.auth?.currentUser?.uid || null;
+    const graph = getSocialGraphService();
+    const reversePerspective = Boolean(authUid && authUid !== userId && authUid === otherUserId);
+    const edge = reversePerspective
+      ? await graph.getRelationship(otherUserId, userId)
+      : await graph.getRelationship(userId, otherUserId);
+    const blocked = Boolean(reversePerspective ? edge.isBlockedBy : edge.isBlocking);
     this.blockCache.set(cacheKey, blocked);
     return blocked;
   }
@@ -3605,7 +3612,7 @@ class UltimateMessagingService {
   async _shouldSendPushNotification(userId) {
     const cacheKey = `push_${userId}`;
     const cached = this.notificationSettingsCache.get(cacheKey);
-    if (cached !== undefined) return cached;
+    if (typeof cached === 'boolean') return cached;
 
     const settings = await this.getUserPrivacySettings(userId);
     const enabled = settings.pushEnabled !== false;

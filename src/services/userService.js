@@ -34,6 +34,7 @@ const USER_CONFIG = {
 class ProfessionalUserService {
   constructor() {
     this.firestore = null;
+    this.auth = null;
     this.initialized = false;
     this.cache = new Map();               // { key: { data, timestamp } }
     this.usernameCache = new Map();       // { username: { available, timestamp } }
@@ -58,6 +59,9 @@ class ProfessionalUserService {
       // User service initializing
       const firebase = await import('../firebase/firebase.js');
       this.firestore = await firebase.getFirestoreInstance();
+      if (typeof firebase.getAuthInstance === 'function') {
+        this.auth = await firebase.getAuthInstance().catch(() => null);
+      }
 
       this.initialized = true;
       return this.firestore;
@@ -1325,10 +1329,12 @@ class ProfessionalUserService {
   }
 
   async _assertNotBlocked(userA, userB) {
-    const { blocked } = await this.isBlocked(userA, userB);
-    if (blocked) throw new Error(`Blocked by user`);
-    const { blocked: blockedReverse } = await this.isBlocked(userB, userA);
-    if (blockedReverse) throw new Error(`You have blocked this user`);
+    if (!userA || !userB || userA === userB) return;
+    await this._ensureInitialized();
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    const edge = await getSocialGraphService().getRelationship(userA, userB);
+    if (edge.isBlocking) throw new Error('You have blocked this user');
+    if (edge.isBlockedBy) throw new Error('Blocked by user');
   }
 
   /**
@@ -2279,9 +2285,20 @@ class ProfessionalUserService {
       await this._ensureInitialized();
       // Actor-scoped list read (not a point read): a missing block edge denies a
       // point read under the `resource.data` rule, which would fail open here.
+      // When checking whether `blockerId` blocked `blockedId` from `blockedId`'s
+      // signed-in session, evaluate `getRelationship` from `blockedId`'s view so
+      // `mutes`/`restricts`/`follow_requests` for `blockerId` are not queried.
       const { getSocialGraphService } = await import('./socialGraphService.js');
-      const edge = await getSocialGraphService().getRelationship(blockerId, blockedId);
-      const result = { success: true, blocked: edge.isBlocking };
+      const authUid = this.auth?.currentUser?.uid || null;
+      const graph = getSocialGraphService();
+      const reversePerspective = Boolean(authUid && authUid !== blockerId && authUid === blockedId);
+      const edge = reversePerspective
+        ? await graph.getRelationship(blockedId, blockerId)
+        : await graph.getRelationship(blockerId, blockedId);
+      const result = {
+        success: true,
+        blocked: Boolean(reversePerspective ? edge.isBlockedBy : edge.isBlocking),
+      };
       this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
       return result;
     } catch (err) {
@@ -2330,7 +2347,16 @@ class ProfessionalUserService {
   }
 
   async unmuteUser(muterId, mutedId) {
+    if (!muterId || !mutedId || muterId === mutedId) return { success: true, alreadyUnmuted: true };
     await this._ensureInitialized();
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    const edge = await getSocialGraphService().getRelationship(muterId, mutedId);
+    if (!edge.isMuted) {
+      this._invalidateUserCache(muterId);
+      const cacheKey = `mute_${muterId}_${mutedId}`;
+      this.cache.set(cacheKey, { data: { success: true, muted: false }, timestamp: Date.now() });
+      return { success: true, alreadyUnmuted: true };
+    }
     const { doc, deleteDoc } = await import('firebase/firestore');
     const ref = doc(this.firestore, 'mutes', `${muterId}_${mutedId}`);
     await deleteDoc(ref);
@@ -2378,7 +2404,16 @@ class ProfessionalUserService {
   }
 
   async unrestrictUser(restricterId, restrictedId) {
+    if (!restricterId || !restrictedId || restricterId === restrictedId) return { success: true, alreadyUnrestricted: true };
     await this._ensureInitialized();
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    const edge = await getSocialGraphService().getRelationship(restricterId, restrictedId);
+    if (!edge.isRestricted) {
+      this._invalidateUserCache(restricterId);
+      const cacheKey = `restrict_${restricterId}_${restrictedId}`;
+      this.cache.set(cacheKey, { data: { success: true, restricted: false }, timestamp: Date.now() });
+      return { success: true, alreadyUnrestricted: true };
+    }
     const { doc, deleteDoc } = await import('firebase/firestore');
     const ref = doc(this.firestore, 'restricts', `${restricterId}_${restrictedId}`);
     await deleteDoc(ref);
