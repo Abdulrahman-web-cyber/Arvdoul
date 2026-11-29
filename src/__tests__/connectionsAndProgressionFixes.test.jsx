@@ -286,6 +286,53 @@ describe('ConnectionsScreen social graph & pagination fixes', () => {
       expect(userSvc.cancelFriendRequest).toHaveBeenCalledWith('viewer-1', 's-1');
     });
   });
+
+  test('visitor sees Followers & Following tabs even when target level is masked (null) and capabilities allow', async () => {
+    userSvc.getRelationshipState.mockResolvedValue({ isOwner: false, isFollowing: false, isFriend: false });
+    userSvc.getUserProfile.mockResolvedValue({
+      uid: 'creator-2',
+      id: 'creator-2',
+      username: 'masked_creator',
+      displayName: 'Masked Creator',
+      level: null,
+      isCreator: false,
+      privacy: { followersList: 'EVERYONE', followingList: 'EVERYONE' },
+    });
+    userSvc.getFollowers.mockResolvedValue({
+      followers: [{ uid: 'f-9', id: 'f-9', displayName: 'Follower Nine', username: 'f9', level: null }],
+      hasMore: false,
+      nextCursor: null,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/profile/creator-2/followers']}>
+        <Routes>
+          <Route path="/profile/:userId/followers" element={<ConnectionsScreen initialTab="followers" />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Follower Nine')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Followers/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Following/i })).toBeInTheDocument();
+    // Row FollowButton should render when follower level is masked (not suppressed)
+    expect(screen.getByRole('button', { name: /^Follow$/i })).toBeInTheDocument();
+  });
+
+  test('owner ConnectionsScreen recovers cleanly via local owner synthesis if getUserProfile throws', async () => {
+    userSvc.getUserProfile.mockRejectedValueOnce(new Error('Network hiccup'));
+
+    render(
+      <MemoryRouter initialEntries={['/profile/viewer-1/connections']}>
+        <Routes>
+          <Route path="/profile/:userId/connections" element={<ConnectionsScreen />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.queryByText(/Connections Protected/i)).not.toBeInTheDocument();
+  });
 });
 
 describe('NotificationsScreen pending requests preload', () => {

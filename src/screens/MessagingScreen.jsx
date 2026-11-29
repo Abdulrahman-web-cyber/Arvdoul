@@ -48,7 +48,7 @@ import {
 import { LazyImage } from '../components/Shared/LazyImage';
 import { listDraftConversationMap } from '../config/messagingContracts.js';
 import { readWarmConversations, writeWarmConversations } from '../utils/localContentCache.js';
-import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
+import { ConversationsSkeleton } from '../components/UI/Skeleton.jsx';
 
 const FILTER_TABS = [
   { id: 'all', label: 'All', icon: Inbox },
@@ -1095,7 +1095,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           {activeFilter !== 'requests' && (
           <section aria-label="Conversations" className="space-y-1.5">
             {loadingConversations && filteredConversations.length === 0 && (
-              <TopAppLoadingBanner isAnimating={true} label="Loading conversations..." />
+              <ConversationsSkeleton isDark={isDark} count={7} />
             )}
 
             {!loadingConversations && conversationsError && (

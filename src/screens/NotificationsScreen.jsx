@@ -40,6 +40,7 @@ import ErrorState from '../design-system/ErrorState.jsx';
 import Button from '../design-system/Button.jsx';
 import { Dialog } from '../components/UI/Dialog.jsx';
 import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
+import { ConnectionsSkeleton, NotificationsSkeleton } from '../components/UI/Skeleton.jsx';
 import { readWarmNotifications, writeWarmNotifications } from '../utils/localContentCache.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { LazyImage } from '../components/Shared/LazyImage';
@@ -470,10 +471,10 @@ export default function NotificationsScreen() {
         ? createdAt.toLocaleString()
         : (fn.timestamp ? String(fn.timestamp) : '');
       const type = normalizeNotificationType(fn.type);
-      const category = type === 'message' || type === 'story_reply' ? 'Messages'
+      const category = type === 'message' || type === 'story_reply' || type === 'vibe_reply' ? 'Messages'
         : type?.includes('friend') ? 'Friends'
           : type === 'coin_gift' ? 'Coins'
-            : type?.includes('story') ? 'Stories'
+            : type?.includes('story') || type?.includes('vibe_') ? 'Stories'
               : SYSTEM_NOTIFICATION_TYPES.has(type) ? 'System'
                 : 'All';
       const startOfToday = new Date();
@@ -509,7 +510,7 @@ export default function NotificationsScreen() {
             : null),
         postId: fn.metadata?.postId || null,
         videoId: fn.metadata?.videoId || null,
-        storyId: fn.metadata?.storyId || null,
+        storyId: fn.metadata?.storyId || fn.metadata?.vibeId || null,
         actionUrl: fn.actionUrl || fn.metadata?.actionUrl || null,
         conversationId: fn.metadata?.conversationId || null,
         amount: fn.metadata?.cost ?? fn.metadata?.amount ?? null,
@@ -636,7 +637,7 @@ export default function NotificationsScreen() {
   const handleNotificationClick = (notif) => {
     if (!notif) return;
     handleMarkRead(notif.id);
-    if (notif.type === 'message' || notif.type === 'group_message' || notif.type === 'story_reply') {
+    if (notif.type === 'message' || notif.type === 'group_message' || notif.type === 'story_reply' || notif.type === 'vibe_reply') {
       navigate(notif.conversationId ? `/messages/${notif.conversationId}` : '/messages');
       return;
     }
@@ -652,8 +653,12 @@ export default function NotificationsScreen() {
       navigate(`/post/${notif.postId}`);
       return;
     }
-    if (notif.type?.includes('story')) {
-      navigate('/stories', notif.user?.id ? { state: { vibeUserId: notif.user.id } } : undefined);
+    if (notif.type?.includes('story') || notif.type?.includes('vibe_')) {
+      if (notif.storyId) {
+        navigate(`/stories?vibeId=${encodeURIComponent(notif.storyId)}`);
+      } else {
+        navigate('/stories', notif.user?.id ? { state: { vibeUserId: notif.user.id } } : undefined);
+      }
       return;
     }
     if (notif.type === 'level_up' || notif.type === 'milestone_reached') {
@@ -690,10 +695,10 @@ export default function NotificationsScreen() {
     return notifications.filter((notif) => {
       if (unreadOnly && !notif.unread) return false;
       if (activeFilter !== 'All') {
-        if (activeFilter === 'Messages' && notif.category !== 'Messages' && notif.type !== 'story_reply') return false;
+        if (activeFilter === 'Messages' && notif.category !== 'Messages' && notif.type !== 'story_reply' && notif.type !== 'vibe_reply') return false;
         if (activeFilter === 'Friends' && notif.category !== 'Friends' && notif.type !== 'friend_request') return false;
         if (activeFilter === 'Mentions' && notif.category !== 'Mentions' && notif.type !== 'mention') return false;
-        if (activeFilter === 'Stories' && notif.category !== 'Stories' && !notif.type?.includes('story')) return false;
+        if (activeFilter === 'Stories' && notif.category !== 'Stories' && !notif.type?.includes('story') && !notif.type?.includes('vibe_')) return false;
         if (activeFilter === 'Coins' && notif.category !== 'Coins' && !notif.type?.includes('coin')) return false;
         if (activeFilter === 'Live' && notif.category !== 'Live' && notif.type !== 'live_stream') return false;
         if (activeFilter === 'System' && notif.category !== 'System') return false;
@@ -1165,7 +1170,7 @@ export default function NotificationsScreen() {
         {mainTab === 'network' ? (
           <div className="space-y-4">
             {networkLoading && followers.length === 0 && following.length === 0 && requests.length === 0 && followRequests.length === 0 ? (
-              <TopAppLoadingBanner isAnimating={true} label="Loading network..." />
+              <ConnectionsSkeleton isDark={isDark} count={5} />
             ) : networkError ? (
               <ErrorState
                 title="Could not load your network"
@@ -1862,7 +1867,11 @@ export default function NotificationsScreen() {
               />
             )}
 
-            {notificationsLoading && (
+            {notificationsLoading && filteredNotifications.length === 0 && (
+              <NotificationsSkeleton isDark={isDark} count={6} />
+            )}
+
+            {notificationsLoading && filteredNotifications.length > 0 && (
               <TopAppLoadingBanner isAnimating={true} label="Refreshing notifications..." />
             )}
 

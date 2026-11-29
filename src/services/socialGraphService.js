@@ -776,20 +776,40 @@ class SocialGraphService {
     }
     // Bounded fallback: friends-of-friends sampled from a capped following list.
     const mine = await this.listEdges(userId, 'following', { limit: 50 });
-    if (mine.ids.length === 0) return [];
     const mySet = new Set(mine.ids);
-    const sample = mine.ids.slice(0, 10);
-    const candidateCounts = new Map();
-    const pages = await Promise.allSettled(sample.map((fid) => this.listEdges(fid, 'following', { limit: 30 })));
-    for (const res of pages) {
-      if (res.status !== 'fulfilled' || !Array.isArray(res.value?.ids)) continue;
-      for (const candId of res.value.ids) {
-        if (isHidden(candId) || mySet.has(candId)) continue;
-        candidateCounts.set(candId, (candidateCounts.get(candId) || 0) + 1);
+    let top = [];
+    if (mine.ids.length > 0) {
+      const sample = mine.ids.slice(0, 10);
+      const candidateCounts = new Map();
+      const pages = await Promise.allSettled(sample.map((fid) => this.listEdges(fid, 'following', { limit: 30 })));
+      for (const res of pages) {
+        if (res.status !== 'fulfilled' || !Array.isArray(res.value?.ids)) continue;
+        for (const candId of res.value.ids) {
+          if (isHidden(candId) || mySet.has(candId)) continue;
+          candidateCounts.set(candId, (candidateCounts.get(candId) || 0) + 1);
+        }
       }
+      top = [...candidateCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map((e) => e[0]);
     }
-    const top = [...candidateCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map((e) => e[0]);
-    return this.hydrateProfiles(top, { viewerId: userId });
+    if (top.length > 0) {
+      return this.hydrateProfiles(top, { viewerId: userId });
+    }
+
+    // Sparse-graph discovery fallback so Discover never renders empty for new accounts.
+    await this._ensureInitialized();
+    const { collection, query, limit: firestoreLimit, getDocs } = await import('firebase/firestore');
+    const snap = await getDocs(
+      query(collection(this.firestore, 'users'), firestoreLimit(Math.min(Math.max(limit * 2, 20), 40)))
+    );
+    const fallbackIds = snap.docs
+      .filter((d) => {
+        if (isHidden(d.id) || mySet.has(d.id)) return false;
+        const status = String(d.data()?.accountStatus || 'active').toLowerCase();
+        return status !== 'banned' && status !== 'deleted' && status !== 'suspended';
+      })
+      .map((d) => d.id)
+      .slice(0, limit);
+    return fallbackIds.length ? this.hydrateProfiles(fallbackIds, { viewerId: userId }) : [];
   }
 
   /**

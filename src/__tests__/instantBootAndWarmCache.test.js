@@ -313,7 +313,26 @@ describe('Source contracts: zero pre-splash BrandBootCanvas, zero blocking skele
     expect(chat).toContain('setMessages([])');
   });
 
-  test('Screens no longer render blocking FeedSkeleton / ListRowsSkeleton / react-loading-skeleton / ProfileSkeleton', () => {
+  test('Primary screens use dual-theme cold skeletons while preserving instant warm cache & visitor isolation', () => {
+    const routeFile = read('src/routes/AppRoutes.jsx');
+    expect(routeFile).toContain('RouteSkeletonFallback');
+    expect(read('src/screens/HomeScreen.jsx')).toContain('<FeedSkeleton');
+    expect(read('src/screens/StoriesScreen.jsx')).toContain('<StoriesSkeleton');
+    expect(read('src/screens/MessagingScreen.jsx')).toContain('<ConversationsSkeleton');
+    expect(read('src/screens/ChatScreen.jsx')).toContain('<ChatSkeleton');
+    expect(read('src/screens/NotificationsScreen.jsx')).toContain('<NotificationsSkeleton');
+    expect(read('src/screens/Profile/ConnectionsScreen.jsx')).toContain('<ConnectionsSkeleton');
+    expect(read('src/screens/Profile/ProfileMyScreen.jsx')).toContain('<ProfileSkeleton');
+    expect(read('src/screens/Profile/ProfilePublicScreen.jsx')).toContain('<ProfileSkeleton');
+    expect(read('src/screens/Profile/ProfilePreviewScreen.jsx')).toContain('<ProfileSkeleton');
+    expect(read('src/screens/ReelsScreen.jsx')).toContain('<SparksSkeleton');
+    expect(read('src/components/Videos/VideoFeed.jsx')).toContain('<SparksSkeleton');
+
+    const skeletonModule = read('src/components/UI/Skeleton.jsx');
+    expect(skeletonModule).toContain('#03071B');
+    expect(skeletonModule).toContain('#F6F8FC');
+
+    // No external react-loading-skeleton bloat anywhere in primary screens
     const files = [
       'src/screens/HomeScreen.jsx',
       'src/screens/StoriesScreen.jsx',
@@ -326,16 +345,11 @@ describe('Source contracts: zero pre-splash BrandBootCanvas, zero blocking skele
       'src/screens/Profile/ProfilePublicScreen.jsx',
       'src/screens/Profile/ProfilePreviewScreen.jsx',
       'src/screens/Profile/ConnectionsScreen.jsx',
-      'src/screens/Event/EventDiscoveryScreen.jsx',
-      'src/screens/Community/CommunityDirectoryScreen.jsx',
-      'src/screens/Rankings/ReputationScreen.jsx',
-      'src/screens/Sounds/SoundsScreen.jsx',
     ];
     for (const file of files) {
-      const src = read(file);
-      expect(src).not.toMatch(/<\s*(FeedSkeleton|ListRowsSkeleton|ProfileSkeleton|Skeleton)\b/);
-      expect(src).not.toContain('react-loading-skeleton');
+      expect(read(file)).not.toContain('react-loading-skeleton');
     }
+
     // Visitor-only profile surfaces never import local warm cache
     expect(read('src/screens/Profile/ProfilePublicScreen.jsx')).not.toContain('localContentCache');
     expect(read('src/screens/Profile/ProfilePreviewScreen.jsx')).not.toContain('localContentCache');

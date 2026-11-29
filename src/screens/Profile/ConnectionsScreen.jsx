@@ -32,7 +32,7 @@ import { resolveCapabilities } from '../../services/profileCapabilityEngine';
 import { getRankTitle, LEVEL_GATES } from "../../shared/levelConfig.cjs";
 import { toast } from 'sonner';
 import { LazyImage } from '../../components/Shared/LazyImage';
-import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
+import { ConnectionsSkeleton } from '../../components/UI/Skeleton.jsx';
 import { readWarmConnections, writeWarmConnections } from '../../utils/localContentCache.js';
 import { getUserService } from '../../services/userService.js';
 
@@ -51,6 +51,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   // turn a signed-out viewer into an authenticated graph actor.
   const currentUser = authUser || null;
   const currentUserId = authUser?.uid || null;
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
 
   const rawRouteParam = userId ? String(userId).trim() : '';
   const targetUserId = !rawRouteParam || rawRouteParam.toLowerCase() === 'me'
@@ -120,17 +122,31 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   }, [propInitialTab, location.pathname, location.search, isCreatorOrAdvanced, isOwner]);
 
   const [activeTab, setActiveTab] = useState(propInitialTab || derivedInitialTab);
+  const lastRouteSyncKeyRef = useRef('');
 
   useEffect(() => {
+    const syncKey = `${propInitialTab || ''}|${location.pathname}|${location.search}|${isOwner ? '1' : '0'}`;
+    if (lastRouteSyncKeyRef.current === syncKey) return;
+    lastRouteSyncKeyRef.current = syncKey;
+
     if (propInitialTab) {
       setActiveTab(propInitialTab);
       return;
     }
     const searchTab = new URLSearchParams(location.search).get('tab')?.toLowerCase();
     if (searchTab && ['followers', 'following', 'friends', 'discover', 'requests'].includes(searchTab)) {
-      if (searchTab !== 'requests' || isOwner) setActiveTab(searchTab);
+      if (searchTab !== 'requests' || isOwner) {
+        setActiveTab(searchTab);
+        return;
+      }
     }
-  }, [propInitialTab, location.search, isOwner]);
+    const pathname = location.pathname.toLowerCase();
+    if (pathname.includes('/following')) setActiveTab('following');
+    else if (pathname.includes('/followers')) setActiveTab('followers');
+    else if (pathname.includes('/friends')) setActiveTab('friends');
+    else if (pathname.includes('/discover')) setActiveTab('discover');
+    else setActiveTab(derivedInitialTab);
+  }, [propInitialTab, location.pathname, location.search, isOwner, derivedInitialTab]);
 
   const { follow, unfollow, cancelFollowRequest, followLoading } = useProfileStore();
 
@@ -210,14 +226,36 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       try {
         const userService = getUserService();
 
-        const profile = await userService.getUserProfile(targetUserId, currentUserId);
+        let profile = null;
+        try {
+          profile = await userService.getUserProfile(targetUserId, currentUserId);
+        } catch (profileErr) {
+          if (!(routeIsOwner && currentUserId)) {
+            throw profileErr;
+          }
+          console.warn('Owner profile fetch failed in ConnectionsScreen, using local owner fallback:', profileErr?.message || profileErr);
+        }
         if (!isMounted) return;
+        let resolvedProfile = profile;
         if (!profile) {
-          setPermissionDenied(true);
-          return;
+          if (routeIsOwner && currentUserId) {
+            const liveUser = currentUserRef.current;
+            resolvedProfile = ownerProfile || {
+              uid: currentUserId,
+              id: currentUserId,
+              displayName: liveUser?.displayName || null,
+              username: liveUser?.username || null,
+              photoURL: liveUser?.photoURL || null,
+              level: liveUser?.level ?? null,
+              isCreator: Boolean(liveUser?.isCreator),
+            };
+          } else {
+            setPermissionDenied(true);
+            return;
+          }
         }
 
-        const resolvedUid = profile.id || profile.uid || targetUserId;
+        const resolvedUid = resolvedProfile.id || resolvedProfile.uid || targetUserId;
         const resolvedIsOwner = Boolean(currentUserId && resolvedUid === currentUserId);
         const rel = currentUserId && !resolvedIsOwner
           ? await userService.getRelationshipState(currentUserId, resolvedUid)
@@ -230,12 +268,12 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         }
 
         if (isMounted) {
-          setTargetProfile(profile);
+          setTargetProfile(resolvedProfile);
         }
 
         const caps = resolveCapabilities({
-          viewer: currentUser,
-          target: profile,
+          viewer: currentUserRef.current,
+          target: resolvedProfile,
           relationship: rel || {},
         });
         const canViewFollowers = resolvedIsOwner || Boolean(caps.canViewFollowers);
@@ -445,7 +483,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     return () => {
       isMounted = false;
     };
-  }, [targetUserId, currentUserId, routeIsOwner, currentUser, refreshNonce, authInitialized]);
+  }, [targetUserId, currentUserId, routeIsOwner, refreshNonce, authInitialized]);
 
   // Cursor-based Load More for active list tab
   const handleLoadMore = useCallback(async () => {
@@ -648,7 +686,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     }
   }, [currentUserId, requestBusyIds]);
 
-  const followersUnlocked = Boolean(isCreatorOrAdvanced);
+  const followersUnlocked = Boolean(isCreatorOrAdvanced || effectiveLevel === null);
 
   const tabVisible = useMemo(() => ({
     followers: followersUnlocked && (isOwner || Boolean(capabilities?.canViewFollowers)),
@@ -659,11 +697,12 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   }), [followersUnlocked, isOwner, capabilities]);
 
   useEffect(() => {
+    if (loading || !capabilities) return;
     if (!tabVisible[activeTab]) {
       const fallback = ['followers', 'following', 'friends', 'requests', 'discover'].find((k) => tabVisible[k]);
       if (fallback) setActiveTab(fallback);
     }
-  }, [tabVisible, activeTab]);
+  }, [loading, capabilities, tabVisible, activeTab]);
 
   const combinedRequestsCount = receivedFriendRequests.length + followRequests.length;
 
@@ -916,9 +955,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
 
         {/* Loading State */}
         {loading ? (
-          <div className="py-6">
-            <TopAppLoadingBanner isAnimating={true} label="Loading connections..." />
-          </div>
+          <ConnectionsSkeleton isDark={isDark} />
         ) : !targetUserId ? (
           <div className={cn(
             "rounded-3xl p-8 sm:p-12 text-center border space-y-4 my-6",
@@ -1250,7 +1287,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
 
               const rowLevel = rowUser.level != null && Number.isFinite(Number(rowUser.level)) ? Number(rowUser.level) : null;
               const rowFollowersUnlocked = Boolean(
-                rowUser.isCreator || (rowLevel !== null && rowLevel >= LEVEL_GATES.publicFollowers)
+                rowUser.isCreator || rowLevel === null || rowLevel >= LEVEL_GATES.publicFollowers
               );
 
               return (

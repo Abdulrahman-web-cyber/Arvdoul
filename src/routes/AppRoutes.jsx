@@ -180,6 +180,7 @@ import {
   PostErrorBoundary,
 } from "../components/ErrorBoundary/SectionErrorBoundary.jsx";
 import { RouteProgressBar, TopAppLoadingBanner } from "../components/Navigation/RouteProgressBar.jsx";
+import { RouteSkeletonFallback } from "../components/UI/Skeleton.jsx";
 import FeatureGate from "../components/Shared/FeatureGate.jsx";
 import { readWarmAdminStatus, writeWarmAdminStatus } from "../utils/localContentCache.js";
 
@@ -192,11 +193,13 @@ function useDelayedVisibility(delayMs = 150) {
   return visible;
 }
 
-// In-app route fallback inside MainLayout: strictly sleek top background progress
-// banner delayed slightly so prefetched/cached routes mount with zero flash.
+// In-app route fallback inside MainLayout: delayed 120ms so prefetched/cached routes
+// mount with zero flash, then displays a route-matched dual-theme skeleton + progress bar.
 const RouteLoadingFallback = () => {
-  const showBanner = useDelayedVisibility(150);
-  if (!showBanner) return null;
+  const { isDark } = useTheme();
+  const location = useLocation();
+  const showFallback = useDelayedVisibility(120);
+  if (!showFallback) return null;
   return (
     <div
       className="relative w-full"
@@ -204,7 +207,7 @@ const RouteLoadingFallback = () => {
       aria-label="Loading page"
     >
       <RouteProgressBar isAnimating={true} />
-      <TopAppLoadingBanner isAnimating={true} />
+      <RouteSkeletonFallback pathname={location.pathname} isDark={isDark} />
     </div>
   );
 };

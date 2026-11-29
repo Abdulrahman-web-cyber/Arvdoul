@@ -909,6 +909,7 @@ class UltimateStoryService {
           insights: insightsRes.insights,
           reactors: insightsRes.reactors || [],
           gifts: insightsRes.gifts || [],
+          replies: insightsRes.replies || [],
           showReactionDetails: insightsRes.showReactionDetails !== false,
           hasMore: false,
         };
@@ -1022,7 +1023,6 @@ class UltimateStoryService {
       idempotencyKey: options.idempotencyKey || createVibeIdempotencyKey(currentUser.uid),
     });
 
-    await this._incrementAnalyticsShard(storyId, 'replies', 1);
     this.storyCache.delete(storyId);
     auditLogger.log('story.replied', {
       userId: currentUser.uid,
@@ -1390,7 +1390,8 @@ class UltimateStoryService {
       updatedAt: serverTimestamp(),
     });
     // Notify collaborator
-    const notifications = await import('./notificationsService.js');
+    const notificationsMod = await import('./notificationsService.js');
+    const notifications = notificationsMod.default || notificationsMod;
     await notifications.sendNotification({
       type: 'story_collaboration',
       recipientId: collaboratorId,
@@ -2488,15 +2489,17 @@ class UltimateStoryService {
   async _notifyTaggedUsers(storyId, ownerId, taggedUserIds) {
     if (!taggedUserIds.length) return;
     try {
-      const notificationsService = await import('./notificationsService.js');
-      const userService = await import('./userService.js');
+      const notificationsMod = await import('./notificationsService.js');
+      const notificationsService = notificationsMod.default || notificationsMod;
+      const userMod = await import('./userService.js');
+      const userService = userMod.default || userMod.getUserService?.() || userMod;
       const ownerProfile = await userService.getUserProfile(ownerId).catch(() => null);
       const ownerName = (ownerProfile?.displayName && ownerProfile.displayName !== 'User')
         ? ownerProfile.displayName
         : `user ${String(ownerId).slice(0, 6)}`;
       for (const userId of taggedUserIds) {
         await notificationsService.sendNotification({
-          type: notificationsService.TYPES.MENTION,
+          type: notificationsService.TYPES?.MENTION || 'mention',
           recipientId: userId,
           senderId: ownerId,
           senderName: ownerName,

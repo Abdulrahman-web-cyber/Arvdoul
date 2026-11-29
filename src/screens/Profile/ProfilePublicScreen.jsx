@@ -41,7 +41,7 @@ import ProfileFeaturedSection from '../../components/profile/ProfileFeaturedSect
 import ProfileTabsBar from '../../components/profile/ProfileTabsBar';
 import ProfilePinnedPosts from '../../components/profile/ProfilePinnedPosts';
 import ProfileFeedGrid from '../../components/profile/ProfileFeedGrid';
-import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
+import { ProfileSkeleton } from '../../components/UI/Skeleton.jsx';
 
 const lazyDefault = (loader) => lazy(async () => {
   const mod = await loader();
@@ -618,19 +618,15 @@ export default function ProfilePublicScreen() {
   }, [handleShare]);
 
   if (loading && !profileData) {
-    return (
-      <div className="w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-6 pb-20">
-        <TopAppLoadingBanner isAnimating={true} label="Loading profile" />
-      </div>
-    );
+    return <ProfileSkeleton isDark={isDark} />;
   }
 
   // The six-second content fallback must never release a signed-in visitor
   // profile while its block/privacy relationship read is still pending.
   if (!loading && baseProfile && !isOwner && currentUserId && !relationshipResolved && !relationshipError) {
     return (
-      <div className="w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-6 pb-20" role="status" aria-label="Verifying profile access">
-        <TopAppLoadingBanner isAnimating={true} label="Verifying access..." />
+      <div role="status" aria-label="Verifying profile access">
+        <ProfileSkeleton isDark={isDark} />
       </div>
     );
   }

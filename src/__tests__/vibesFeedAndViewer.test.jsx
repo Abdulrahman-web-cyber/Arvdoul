@@ -43,6 +43,7 @@ const mockDeleteStory = jest.fn(async () => ({ success: true }));
 const mockGetArchivedStories = jest.fn();
 const mockDeleteArchivedStory = jest.fn(async () => ({ success: true }));
 const mockTrackStoryAnalytics = jest.fn(async () => {});
+const mockReplyToStory = jest.fn(async () => ({ success: true, conversationId: 'conv_reply_1' }));
 const mockSendVibeGift = jest.fn(async () => ({ success: true, newBalance: 725, coinsSpent: 25 }));
 const mockGetBalance = jest.fn(async () => 750);
 
@@ -68,6 +69,7 @@ jest.mock('../services/storyService', () => ({
     getArchivedStories: (...a) => mockGetArchivedStories(...a),
     deleteArchivedStory: (...a) => mockDeleteArchivedStory(...a),
     trackStoryAnalytics: (...a) => mockTrackStoryAnalytics(...a),
+    replyToStory: (...a) => mockReplyToStory(...a),
   },
   getStoryService: () => ({
     getStoriesFeed: (...a) => mockGetStoriesFeed(...a),
@@ -81,6 +83,7 @@ jest.mock('../services/storyService', () => ({
     getArchivedStories: (...a) => mockGetArchivedStories(...a),
     deleteArchivedStory: (...a) => mockDeleteArchivedStory(...a),
     trackStoryAnalytics: (...a) => mockTrackStoryAnalytics(...a),
+    replyToStory: (...a) => mockReplyToStory(...a),
   }),
   buildVibeDeepLink: (id) => `https://arvdoul.app/stories?vibeId=${id}`,
 }));
@@ -96,6 +99,7 @@ jest.mock('../services/socialGraphService.js', () => ({
         isVerified: id !== 'viewer_1',
       })),
     getEdgeSet: async () => new Map(),
+    getRelationship: async () => ({ following: true, followedBy: true }),
   }),
 }));
 
@@ -289,10 +293,20 @@ describe('StoriesScreen Directory, Fullscreen Viewer & Archive', () => {
       reactors: [
         { userId: 'creator_2', displayName: 'Nadia Vance', username: 'nadiavance', reaction: '❤️' },
       ],
+      replies: [
+        {
+          id: 'rep_1',
+          userId: 'creator_2',
+          displayName: 'Nadia Vance',
+          username: 'nadiavance',
+          text: 'Amazing Vibe!',
+          conversationId: 'conv_rep_1',
+        },
+      ],
       gifts: [
         { id: 'g1', senderId: 'creator_2', displayName: 'Nadia Vance', giftType: 'star', coins: 25 },
       ],
-      insights: { viewsCount: 12, uniqueViewersCount: 10, totalReactions: 4, totalReplies: 2, totalGiftsCoins: 25 },
+      insights: { viewsCount: 12, uniqueViewersCount: 10, totalReactions: 4, replies: 1, totalReplies: 1, totalGiftsCoins: 25 },
       showReactionDetails: true,
     });
 
@@ -300,6 +314,7 @@ describe('StoriesScreen Directory, Fullscreen Viewer & Archive', () => {
       <MemoryRouter initialEntries={['/stories?vibeId=own_insight']}>
         <Routes>
           <Route path="/stories" element={<StoriesScreen />} />
+          <Route path="/chat/:conversationId" element={<div>Chat Thread View</div>} />
         </Routes>
       </MemoryRouter>
     );
@@ -313,7 +328,77 @@ describe('StoriesScreen Directory, Fullscreen Viewer & Archive', () => {
     fireEvent.click(within(insightsDialog).getByRole('button', { name: /Reactions \(1\)/i }));
     expect(within(insightsDialog).getByText('Nadia Vance')).toBeInTheDocument();
 
+    fireEvent.click(within(insightsDialog).getByRole('button', { name: /Replies \(1\)/i }));
+    expect(within(insightsDialog).getByText('Amazing Vibe!')).toBeInTheDocument();
+    expect(within(insightsDialog).getByText('Open chat')).toBeInTheDocument();
+
     fireEvent.click(within(insightsDialog).getByRole('button', { name: /Gifts \(1\)/i }));
     expect(within(insightsDialog).getByText(/\+25\s*Coins/i)).toBeInTheDocument();
+
+    fireEvent.click(within(insightsDialog).getByRole('button', { name: /Replies \(1\)/i }));
+    fireEvent.click(within(insightsDialog).getByText('Amazing Vibe!'));
+    expect(await screen.findByText('Chat Thread View')).toBeInTheDocument();
+  });
+
+  test('non-owner can submit Vibe reply & Q&A answer, and respects whoCanReply: nobody policy', async () => {
+    mockGetStoriesFeed.mockResolvedValue({
+      groups: [
+        {
+          userId: 'creator_2',
+          stories: [
+            {
+              id: 's_qa',
+              userId: 'creator_2',
+              type: 'text',
+              content: 'Ask me anything!',
+              seen: false,
+              whoCanReply: 'everyone',
+              stickers: [{ type: 'question', data: { prompt: 'Weekend plans?' } }],
+              createdAt: new Date(),
+            },
+            {
+              id: 's_locked',
+              userId: 'creator_2',
+              type: 'text',
+              content: 'Replies closed',
+              seen: false,
+              whoCanReply: 'nobody',
+              createdAt: new Date(),
+            },
+          ],
+        },
+      ],
+      hasMore: false,
+      cached: false,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/stories?vibeId=s_qa']}>
+        <Routes>
+          <Route path="/stories" element={<StoriesScreen />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const viewerDialog = await screen.findByRole('dialog', { name: /Viewing Vibes by Nadia Vance/i });
+    expect(within(viewerDialog).getByText('Weekend plans?')).toBeInTheDocument();
+
+    // Submit direct Vibe reply
+    const replyInput = within(viewerDialog).getByLabelText('Send a reply');
+    fireEvent.change(replyInput, { target: { value: 'Love this Vibe!' } });
+    fireEvent.submit(replyInput.closest('form'));
+    await waitFor(() => expect(mockReplyToStory).toHaveBeenCalledWith('s_qa', 'Love this Vibe!'));
+
+    // Submit Q&A sticker answer
+    const qaInput = within(viewerDialog).getByLabelText('Answer Q&A prompt');
+    fireEvent.change(qaInput, { target: { value: 'Building Arvdoul' } });
+    fireEvent.submit(qaInput.closest('form'));
+    await waitFor(() => expect(mockReplyToStory).toHaveBeenCalledWith('s_qa', '[Q&A: Weekend plans?] Building Arvdoul'));
+
+    // Advance to locked slide and verify reply input is disabled/replaced
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(await within(viewerDialog).findByText('Replies closed')).toBeInTheDocument();
+    expect(within(viewerDialog).queryByLabelText('Send a reply')).not.toBeInTheDocument();
+    expect(within(viewerDialog).getByText(/Replies are restricted on this Vibe/i)).toBeInTheDocument();
   });
 });

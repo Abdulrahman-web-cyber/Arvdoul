@@ -20,7 +20,7 @@ import {
   Sparkles, Music, Users, Loader2, Trash2, Share2, Bookmark, RefreshCw,
   MapPin, Link2, AtSign, Timer, HelpCircle, ChevronLeft, ChevronRight,
   ExternalLink, Type, Video, Pause, Play, WifiOff, Shield, Check,
-  Gift, Copy, Eye, Heart, Coins
+  Gift, Copy, Eye, Heart, Coins, MessageCircle
 } from 'lucide-react';
 import { getStoryService } from '../services/storyService';
 import { getSocialGraphService } from '../services/socialGraphService.js';
@@ -44,7 +44,7 @@ import { LazyImage } from '../components/Shared/LazyImage';
 import VibeRenderer from '../components/vibes/VibeRenderer.jsx';
 import VibeArchiveModal from '../components/vibes/VibeArchiveModal.jsx';
 import { readWarmStories, writeWarmStories } from '../utils/localContentCache.js';
-import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
+import { StoriesSkeleton } from '../components/UI/Skeleton.jsx';
 
 const GRID_SCROLL_KEY = 'arvdoul_vibes_grid_scroll';
 
@@ -151,9 +151,11 @@ export default function StoriesScreen() {
     insights: null,
     reactors: [],
     gifts: [],
+    replies: [],
     showReactionDetails: true,
     activeTab: 'viewers',
   });
+  const [activeCreatorRel, setActiveCreatorRel] = useState(null);
   const [deletingStory, setDeletingStory] = useState(false);
   const [confirmDeleteStory, setConfirmDeleteStory] = useState(false);
   const [poll, setPoll] = useState({ loading: false, data: null, voted: null, error: null });
@@ -652,10 +654,49 @@ export default function StoriesScreen() {
   const currentStory = activeStoryIndex !== null ? filteredStories[activeStoryIndex] : null;
   const currentItem = currentStory?.items?.[activeItemIndex] || currentStory?.items?.[0];
   const isOwnStory = Boolean(user?.uid && currentStory?.user?.id === user.uid);
-  const canReactToCurrent = !archivedPreviewGroup && currentItem?.allowReactions !== false && currentItem?.whoCanReact !== 'nobody' && currentItem?.whoCanReact !== 'off';
-  const canReplyToCurrent = !isOwnStory && !archivedPreviewGroup && currentItem?.allowComments !== false && currentItem?.whoCanReply !== 'nobody' && currentItem?.whoCanReply !== 'off';
-  const canShareCurrent = !archivedPreviewGroup && currentItem?.whoCanShare !== 'nobody' && currentItem?.whoCanShare !== 'off' && currentItem?.visibility !== 'private';
-  const canGiftCurrent = !isOwnStory && !archivedPreviewGroup && currentItem?.allowGifts !== false && currentItem?.whoCanSendGifts !== 'nobody' && currentItem?.whoCanSendGifts !== 'off';
+  const activeCreatorId = currentStory?.user?.id || currentStory?.userId || null;
+
+  useEffect(() => {
+    if (!user?.uid || !activeCreatorId || activeCreatorId === user.uid) {
+      setActiveCreatorRel(null);
+      return;
+    }
+    let cancelled = false;
+    getSocialGraphService()
+      .getRelationship(user.uid, activeCreatorId)
+      .then((rel) => {
+        if (!cancelled) setActiveCreatorRel(rel || null);
+      })
+      .catch(() => {
+        if (!cancelled) setActiveCreatorRel(null);
+      });
+    return () => { cancelled = true; };
+  }, [user?.uid, activeCreatorId]);
+
+  const viewerSatisfiesPolicy = useCallback((policy, item) => {
+    if (isOwnStory) return true;
+    const p = String(policy || 'everyone').toLowerCase();
+    if (p === 'nobody' || p === 'off' || p === 'private') return false;
+    if (p === 'everyone' || p === 'public') return true;
+    if (p === 'selected') {
+      return Array.isArray(item?.selectedUserIds) && Boolean(user?.uid) && item.selectedUserIds.includes(user.uid);
+    }
+    if (p === 'followers') {
+      return Boolean(activeCreatorRel?.following ?? currentStory?.user?.isFollowing);
+    }
+    if (p === 'connections') {
+      return Boolean((activeCreatorRel?.following && activeCreatorRel?.followedBy) || currentStory?.user?.isFriend);
+    }
+    if (p === 'close_circle') {
+      return item?.visibility === 'close_circle';
+    }
+    return true;
+  }, [isOwnStory, user?.uid, activeCreatorRel, currentStory?.user?.isFollowing, currentStory?.user?.isFriend]);
+
+  const canReactToCurrent = !archivedPreviewGroup && currentItem?.allowReactions !== false && viewerSatisfiesPolicy(currentItem?.whoCanReact, currentItem);
+  const canReplyToCurrent = !isOwnStory && !archivedPreviewGroup && currentItem?.allowReplies !== false && currentItem?.allowComments !== false && viewerSatisfiesPolicy(currentItem?.whoCanReply, currentItem);
+  const canShareCurrent = !archivedPreviewGroup && currentItem?.visibility !== 'private' && viewerSatisfiesPolicy(currentItem?.whoCanShare, currentItem);
+  const canGiftCurrent = !isOwnStory && !archivedPreviewGroup && currentItem?.allowGifts !== false && viewerSatisfiesPolicy(currentItem?.whoCanSendGifts, currentItem);
   const effectivePaused = isPaused || viewersOpen || highlightSheetOpen || giftSheetOpen || shareSheetOpen || confirmDeleteStory;
   const pollSticker = (currentItem?.stickers || []).find((s) => s.type === 'poll' && s.data?.pollId) || null;
   const questionSticker = (currentItem?.stickers || []).find((s) => s.type === 'question' && s.data?.prompt) || null;
@@ -862,6 +903,7 @@ export default function StoriesScreen() {
       insights: currentItem?.stats || null,
       reactors: [],
       gifts: [],
+      replies: [],
       showReactionDetails: true,
       activeTab: 'viewers',
     });
@@ -899,6 +941,19 @@ export default function StoriesScreen() {
           coins: Number(g.coins) || 0,
         };
       });
+      const replies = (res?.replies || []).map((rep) => {
+        const name = resolveActorName([rep.displayName], rep.userId);
+        return {
+          id: rep.id,
+          userId: rep.userId,
+          name,
+          handle: pickHandle([rep.username]) || deriveHandle(name),
+          avatar: getSafeAvatarUrl(rep.photoURL, name, rep.userId),
+          text: rep.text || '',
+          conversationId: rep.conversationId || null,
+          createdAtMs: rep.createdAtMs || null,
+        };
+      });
       setViewers({
         loading: false,
         error: null,
@@ -906,6 +961,7 @@ export default function StoriesScreen() {
         insights: res?.insights || currentItem?.stats || null,
         reactors,
         gifts,
+        replies,
         showReactionDetails: res?.showReactionDetails !== false,
         activeTab: 'viewers',
       });
@@ -1318,14 +1374,33 @@ export default function StoriesScreen() {
   };
 
   const [replying, setReplying] = useState(false);
+  const bumpStoryReplyStat = useCallback((storyId) => {
+    setStories((prev) => prev.map((g) => {
+      if (g.id !== currentStory?.id) return g;
+      return {
+        ...g,
+        items: (g.items || []).map((it) => {
+          if (it.id !== storyId) return it;
+          const prevStats = it.stats || {};
+          return { ...it, stats: { ...prevStats, replies: (Number(prevStats.replies) || 0) + 1 } };
+        }),
+      };
+    }));
+  }, [currentStory?.id]);
+
   const handleSendReply = async (e) => {
     e.preventDefault();
     const text = replyText.trim();
     if (!text || replying) return;
+    if (!canReplyToCurrent) {
+      toast.info('Replies are restricted on this Vibe.');
+      return;
+    }
     if (!currentItem?.id) { toast.error('Vibe not found'); return; }
     setReplying(true);
     try {
       const res = await getStoryService().replyToStory(currentItem.id, text);
+      bumpStoryReplyStat(currentItem.id);
       toast.success(`Reply sent to ${currentStory?.user?.name}`, res?.conversationId ? {
         action: {
           label: 'Open chat',
@@ -1347,12 +1422,25 @@ export default function StoriesScreen() {
     e.preventDefault();
     const answer = questionAnswer.trim();
     if (!answer || submittingQuestion || !currentItem?.id) return;
+    if (!canReplyToCurrent) {
+      toast.info('Replies are restricted on this Vibe.');
+      return;
+    }
     setSubmittingQuestion(true);
     try {
       const promptTitle = questionSticker?.data?.prompt || 'Q&A';
-      await getStoryService().replyToStory(currentItem.id, `[Q&A: ${promptTitle}] ${answer}`);
+      const res = await getStoryService().replyToStory(currentItem.id, `[Q&A: ${promptTitle}] ${answer}`);
+      bumpStoryReplyStat(currentItem.id);
       setQuestionAnswer('');
-      toast.success('Answer sent!');
+      toast.success('Answer sent!', res?.conversationId ? {
+        action: {
+          label: 'Open chat',
+          onClick: () => {
+            handleCloseStory();
+            navigate(`/chat/${res.conversationId}`);
+          },
+        },
+      } : undefined);
     } catch (err) {
       toast.error(err?.message || 'Could not send Q&A answer');
     } finally {
@@ -1576,8 +1664,10 @@ export default function StoriesScreen() {
           </span>
         </motion.button>
 
-        {/* Subtle background loading banner (no blocking pulsing skeleton grid) */}
-        {storiesLoading && <TopAppLoadingBanner isAnimating={true} label="Loading vibes..." />}
+        {/* Cold-only Vibes skeleton cards when no warm/cached items exist yet */}
+        {storiesLoading && filteredStories.length === 0 && (
+          <StoriesSkeleton isDark={isDark} count={5} />
+        )}
 
         {storiesError && !storiesLoading && (
           <div className="col-span-2 sm:col-span-3">
@@ -2080,7 +2170,15 @@ export default function StoriesScreen() {
                             <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{questionSticker.data.prompt}</span>
                           </div>
-                          <p className="text-[11px] text-white/65 mt-1">Answers from viewers arrive directly in your chats.</p>
+                          <p className="text-[11px] text-white/65 mt-1">Answers from viewers arrive in your Insights Replies &amp; direct chats.</p>
+                        </div>
+                      ) : !canReplyToCurrent ? (
+                        <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-white/90">
+                            <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{questionSticker.data.prompt}</span>
+                          </div>
+                          <p className="text-[11px] text-white/60 mt-1">Replies are restricted on this Vibe.</p>
                         </div>
                       ) : (
                         <form
@@ -2097,6 +2195,8 @@ export default function StoriesScreen() {
                               aria-label="Answer Q&A prompt"
                               value={questionAnswer}
                               onChange={(e) => setQuestionAnswer(e.target.value)}
+                              onFocus={() => setIsPaused(true)}
+                              onBlur={() => setIsPaused(false)}
                               placeholder="Type your answer..."
                               className="flex-1 bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-white/50"
                             />
@@ -2320,31 +2420,36 @@ export default function StoriesScreen() {
 
                     {/* Owner Metrics Summary Bar */}
                     {!viewers.loading && viewers.insights && (
-                      <div className="grid grid-cols-4 gap-2 px-4 py-3 border-b border-white/10 bg-white/[0.03]">
+                      <div className="grid grid-cols-5 gap-1.5 px-3 py-3 border-b border-white/10 bg-white/[0.03]">
                         <div className="text-center">
-                          <p className="text-xs text-white/50 flex items-center justify-center gap-1"><Eye className="w-3 h-3" /> Views</p>
+                          <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Eye className="w-3 h-3" /> Views</p>
                           <p className="text-sm font-black text-white tabular-nums">{viewers.insights.views ?? viewers.items.length}</p>
                         </div>
                         <div className="text-center">
-                          <p className="text-xs text-white/50 flex items-center justify-center gap-1"><Heart className="w-3 h-3" /> Reacts</p>
+                          <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Heart className="w-3 h-3" /> Reacts</p>
                           <p className="text-sm font-black text-white tabular-nums">{viewers.insights.totalReactions ?? viewers.reactors.length}</p>
                         </div>
                         <div className="text-center">
-                          <p className="text-xs text-white/50 flex items-center justify-center gap-1"><Share2 className="w-3 h-3" /> Shares</p>
+                          <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><MessageCircle className="w-3 h-3" /> Replies</p>
+                          <p className="text-sm font-black text-white tabular-nums">{viewers.insights.replies ?? viewers.replies.length}</p>
+                        </div>
+                        <div className="text-center">
+                          <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Share2 className="w-3 h-3" /> Shares</p>
                           <p className="text-sm font-black text-white tabular-nums">{viewers.insights.shares ?? '—'}</p>
                         </div>
                         <div className="text-center">
-                          <p className="text-xs text-white/50 flex items-center justify-center gap-1"><Coins className="w-3 h-3 text-amber-400" /> Coins</p>
+                          <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Coins className="w-3 h-3 text-amber-400" /> Coins</p>
                           <p className="text-sm font-black text-amber-300 tabular-nums">{viewers.insights.giftCoins ?? 0}</p>
                         </div>
                       </div>
                     )}
 
                     {/* Tabs */}
-                    <div className="flex gap-1.5 px-4 pt-2.5">
+                    <div className="flex gap-1.5 px-4 pt-2.5 overflow-x-auto no-scrollbar">
                       {[
                         { id: 'viewers', label: `Viewers (${viewers.items.length})` },
                         { id: 'reactions', label: `Reactions (${viewers.reactors.length})` },
+                        { id: 'replies', label: `Replies (${viewers.replies.length})` },
                         { id: 'gifts', label: `Gifts (${viewers.gifts.length})` },
                       ].map((tab) => (
                         <button
@@ -2352,7 +2457,7 @@ export default function StoriesScreen() {
                           type="button"
                           onClick={() => setViewers((prev) => ({ ...prev, activeTab: tab.id }))}
                           className={cn(
-                            'px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer',
+                            'px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0',
                             viewers.activeTab === tab.id ? 'text-white' : 'bg-white/5 text-white/60 hover:text-white'
                           )}
                           style={viewers.activeTab === tab.id ? { background: BRAND_GRADIENT } : undefined}
@@ -2408,6 +2513,48 @@ export default function StoriesScreen() {
                                     </div>
                                   </div>
                                   <span className="text-xl shrink-0">{r.reaction}</span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )
+                      ) : viewers.activeTab === 'replies' ? (
+                        (viewers.replies || []).length === 0 ? (
+                          <div className="text-center py-10 px-6">
+                            <p className="text-white font-semibold">No replies yet</p>
+                            <p className="text-white/50 text-sm mt-1">Direct replies and Q&amp;A answers to this Vibe appear here and in your chats.</p>
+                          </div>
+                        ) : (
+                          <ul className="space-y-1.5">
+                            {(viewers.replies || []).map((rep) => (
+                              <li key={rep.id}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setViewersOpen(false);
+                                    if (rep.conversationId) {
+                                      handleCloseStory();
+                                      navigate(`/chat/${rep.conversationId}`);
+                                    } else {
+                                      navigate(`/profile/${rep.userId}`);
+                                    }
+                                  }}
+                                  className="w-full flex items-start gap-3 p-2.5 rounded-2xl hover:bg-white/5 text-left cursor-pointer"
+                                >
+                                  <LazyImage
+                                    src={rep.avatar}
+                                    alt={rep.name}
+                                    className="w-10 h-10 rounded-full object-cover border border-white/10 shrink-0"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <p className="text-sm font-bold text-white truncate">{rep.name}</p>
+                                      {rep.conversationId && (
+                                        <span className="text-[11px] font-semibold text-purple-300 shrink-0">Open chat</span>
+                                      )}
+                                    </div>
+                                    <p className="text-xs text-white/80 mt-0.5 break-words">{rep.text}</p>
+                                  </div>
                                 </button>
                               </li>
                             ))}

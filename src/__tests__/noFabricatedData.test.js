@@ -1115,10 +1115,10 @@ describe('UI/UX - a11y + states', () => {
     expect(src).toContain("'Processing…'");
   });
 
-  test('MessagingScreen shows a non-blocking top loading banner instead of a blocking shimmer skeleton', () => {
+  test('MessagingScreen shows a cold-only ConversationsSkeleton instead of blocking warm cache or inline animate-pulse', () => {
     const src = fs.readFileSync(path.join(root, 'src/screens/MessagingScreen.jsx'), 'utf8');
-    expect(src).toContain('TopAppLoadingBanner');
-    expect(src).toContain('Loading conversations');
+    expect(src).toContain('ConversationsSkeleton');
+    expect(src).toContain('loadingConversations && filteredConversations.length === 0');
     expect(src).not.toContain('animate-pulse');
   });
 
@@ -1328,10 +1328,11 @@ describe('Vibes master-spec: cost control (spec §57/58)', () => {
     expect(src).not.toContain("'stats.completions': increment(1)");
   });
 
-  test('aggregator rolls up analytics shards into stats', () => {
+  test('aggregator rolls up analytics shards into stats without wiping canonical callable counters', () => {
     const src = fs.readFileSync(path.join(root, 'functions/stories.js'), 'utf8');
     expect(src).toContain("doc.ref.collection('analytics_shards')");
-    expect(src).toContain("'stats.completions': completions");
+    expect(src).toContain("finalCompletions = Math.max(completions, Number(existingStats.completions) || 0)");
+    expect(src).toContain("'stats.completions': finalCompletions");
     expect(src).toContain("'stats.completionRate'");
   });
 
@@ -1458,16 +1459,17 @@ describe('Vibes interactions are REAL (no toast-only fakes)', () => {
     expect(svc).not.toContain('transaction.update(storyRef, {');
   });
 
-  test('replyToStory/commentOnStory increment analytics shards, not the story doc', () => {
+  test('replyToStory delegates atomically to replyToVibe and commentOnStory increments analytics shards', () => {
     const svc = fs.readFileSync(path.join(root, 'src/services/storyService.js'), 'utf8');
-    expect(svc).toContain("await this._incrementAnalyticsShard(storyId, 'replies', 1);");
+    expect(svc).toContain("callFunction(FUNCTIONS.REPLY_TO_VIBE");
     expect(svc).toContain("await this._incrementAnalyticsShard(storyId, 'comments', 1);");
   });
 
-  test('aggregator rolls replies + comments into stats', () => {
+  test('aggregator rolls replies + comments into stats without clobbering replyToVibe totals', () => {
     const fn = fs.readFileSync(path.join(root, 'functions/stories.js'), 'utf8');
     expect(fn).toContain("replies += d.replies || 0;");
-    expect(fn).toContain("'stats.replies': replies");
+    expect(fn).toContain("finalReplies = Math.max(replies, Number(existingStats.replies) || 0)");
+    expect(fn).toContain("'stats.replies': finalReplies");
   });
 
   test('shards are bounded counters writable by any signed-in user (aggregator owns doc stats)', () => {

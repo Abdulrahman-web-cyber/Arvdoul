@@ -40,6 +40,7 @@ import { useSparksFeed, normalizeSparkItem } from '../hooks/useSparksFeed.js';
 import { formatDuration } from '../utils/videoUtils.js';
 import { getUserService } from '../services/userService';
 import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar';
+import { SparksSkeleton } from '../components/UI/Skeleton.jsx';
 import SparkModals from '../components/Videos/SparkModals.jsx';
 import { ArvdoulEmblem } from '../components/Shared/ArvdoulLogo';
 import { LazyImage } from '../components/Shared/LazyImage';
@@ -351,10 +352,13 @@ export default function ReelsScreen() {
   if (feedLoading && reels.length === 0) {
     return (
       <div className={cn(
-        "h-full w-full flex items-center justify-center lg:px-6 overflow-hidden transition-colors",
+        "h-full w-full flex flex-col overflow-hidden transition-colors",
         isDark ? "bg-[#03071B]" : "bg-[#F6F8FC]"
       )}>
         <TopAppLoadingBanner isAnimating={true} label="Loading sparks..." />
+        <div className="flex-1 min-h-0">
+          <SparksSkeleton isDark={isDark} />
+        </div>
       </div>
     );
   }

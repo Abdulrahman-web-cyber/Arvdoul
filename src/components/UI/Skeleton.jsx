@@ -1,18 +1,403 @@
 // src/components/UI/Skeleton.jsx
+//
+// Dual-theme Arvdoul loading skeletons (#03071B dark / #F6F8FC light).
+// Used strictly during cold/un-cached loads or lazy route chunk fetches;
+// warm-cached screens paint instantaneously on frame 1 without skeleton flash.
 
 import { cn } from '../../lib/utils';
 
+function resolveIsDark(isDark) {
+  if (typeof isDark === 'boolean') return isDark;
+  if (typeof document !== 'undefined') {
+    return document.documentElement.classList.contains('dark');
+  }
+  return true;
+}
+
 /**
- * `height`/`width` are applied as inline styles. Callers pass numbers (a pixel
- * value) or CSS strings; without this the props were dropped and every
- * `<Skeleton height={160} />` rendered a collapsed zero-height block.
+ * Base Skeleton block.
+ * `height`/`width` are applied as inline styles so numeric pixel values
+ * or CSS strings render consistently without collapsing.
  */
-export const Skeleton = ({ className, height, width, style, ...props }) => (
-  <div
-    className={cn('animate-pulse bg-gray-200 dark:bg-gray-800 rounded', className)}
-    style={{ height, width, ...style }}
-    {...props}
-  />
-);
+export const Skeleton = ({ className, height, width, style, isDark, ...props }) => {
+  const dark = resolveIsDark(isDark);
+  return (
+    <div
+      className={cn(
+        'animate-pulse rounded',
+        dark ? 'bg-white/[0.08]' : 'bg-slate-200/85',
+        className
+      )}
+      style={{ height, width, ...style }}
+      {...props}
+    />
+  );
+};
+
+export function ConnectionsSkeleton({ isDark, count = 6 }) {
+  const dark = resolveIsDark(isDark);
+  const surface = dark
+    ? 'bg-white/[0.03] border-white/[0.07]'
+    : 'bg-white border-slate-200/80 shadow-sm';
+  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
+
+  return (
+    <div className="space-y-4 animate-pulse" aria-busy="true" aria-label="Loading connections">
+      <div className={cn('h-11 rounded-2xl border', surface)} />
+      <div className="flex gap-2">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className={cn('h-10 flex-1 rounded-xl border', surface)} />
+        ))}
+      </div>
+      <div className="space-y-2.5">
+        {Array.from({ length: count }).map((_, idx) => (
+          <div key={idx} className={cn('flex items-center gap-3 p-3.5 rounded-2xl border', surface)}>
+            <div className={cn('w-12 h-12 rounded-full shrink-0', block)} />
+            <div className="flex-1 min-w-0 space-y-2">
+              <div className={cn('h-3.5 w-36 rounded-md', block)} />
+              <div className={cn('h-3 w-24 rounded-md', block)} />
+            </div>
+            <div className={cn('h-9 w-24 rounded-full shrink-0', block)} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function FeedSkeleton({ isDark, count = 3 }) {
+  const dark = resolveIsDark(isDark);
+  const surface = dark
+    ? 'bg-[#080E2B]/90 border-white/[0.07]'
+    : 'bg-white border-slate-200/80 shadow-sm';
+  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+
+  return (
+    <div
+      className="w-full max-w-2xl mx-auto px-4 pt-3 pb-20 space-y-4 animate-pulse"
+      aria-busy="true"
+      aria-label="Loading feed"
+    >
+      {/* Quick vibe/post bar placeholder */}
+      <div className={cn('rounded-2xl border p-3.5 flex items-center gap-3', surface)}>
+        <div className={cn('w-10 h-10 rounded-full shrink-0', block)} />
+        <div className={cn('h-9 flex-1 rounded-full', blockSoft)} />
+        <div className={cn('h-9 w-20 rounded-full shrink-0', block)} />
+      </div>
+
+      {Array.from({ length: count }).map((_, idx) => (
+        <div key={idx} className={cn('rounded-3xl border p-4 space-y-3.5', surface)}>
+          <div className="flex items-center gap-3">
+            <div className={cn('w-11 h-11 rounded-full shrink-0', block)} />
+            <div className="flex-1 space-y-2">
+              <div className={cn('h-3.5 w-36 rounded-md', block)} />
+              <div className={cn('h-3 w-24 rounded-md', blockSoft)} />
+            </div>
+            <div className={cn('w-8 h-8 rounded-full', blockSoft)} />
+          </div>
+          <div className="space-y-2">
+            <div className={cn('h-3.5 w-full rounded-md', block)} />
+            <div className={cn('h-3.5 w-4/5 rounded-md', blockSoft)} />
+          </div>
+          {idx % 2 === 0 && (
+            <div className={cn('w-full h-56 rounded-2xl', blockSoft)} />
+          )}
+          <div className="flex items-center justify-between pt-1">
+            <div className="flex items-center gap-3">
+              <div className={cn('h-8 w-16 rounded-full', blockSoft)} />
+              <div className={cn('h-8 w-16 rounded-full', blockSoft)} />
+              <div className={cn('h-8 w-14 rounded-full', blockSoft)} />
+            </div>
+            <div className={cn('h-8 w-10 rounded-full', blockSoft)} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ProfileSkeleton({ isDark }) {
+  const dark = resolveIsDark(isDark);
+  const surface = dark
+    ? 'bg-[#080E2B]/90 border-white/[0.07]'
+    : 'bg-white border-slate-200/80 shadow-sm';
+  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+
+  return (
+    <div
+      className="w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-4 pb-20 space-y-4 animate-pulse"
+      aria-busy="true"
+      aria-label="Loading profile"
+    >
+      <div className={cn('rounded-3xl border overflow-hidden', surface)}>
+        <div className={cn('h-36 sm:h-48 w-full', blockSoft)} />
+        <div className="px-4 sm:px-6 pb-5">
+          <div className="flex items-end justify-between -mt-12 mb-3">
+            <div
+              className={cn(
+                'w-24 h-24 rounded-full border-4',
+                dark ? 'border-[#080E2B]' : 'border-white',
+                block
+              )}
+            />
+            <div className="flex gap-2 pb-1">
+              <div className={cn('h-10 w-28 rounded-full', block)} />
+              <div className={cn('h-10 w-10 rounded-full', blockSoft)} />
+            </div>
+          </div>
+          <div className="space-y-2.5">
+            <div className={cn('h-5 w-44 rounded-md', block)} />
+            <div className={cn('h-3.5 w-28 rounded-md', blockSoft)} />
+            <div className={cn('h-3.5 w-full max-w-md rounded-md', blockSoft)} />
+          </div>
+          <div className="grid grid-cols-4 gap-2.5 mt-5">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className={cn('h-16 rounded-2xl', blockSoft)} />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className={cn('rounded-2xl border p-2 flex gap-2', surface)}>
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className={cn('h-9 flex-1 rounded-xl', blockSoft)} />
+        ))}
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div key={i} className={cn('aspect-[4/5] rounded-2xl border', surface)} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function StoriesSkeleton({ isDark, count = 5, standalone = false }) {
+  const dark = resolveIsDark(isDark);
+  const surface = dark
+    ? 'bg-[#0A102D] border-white/10'
+    : 'bg-white border-slate-200/80 shadow-sm';
+  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+
+  const cards = Array.from({ length: count }).map((_, idx) => (
+    <div
+      key={idx}
+      className={cn(
+        'relative aspect-[3/4.5] rounded-3xl overflow-hidden border p-3.5 flex flex-col justify-between animate-pulse',
+        surface
+      )}
+      aria-hidden="true"
+    >
+      <div className="flex items-center justify-between">
+        <div className={cn('w-10 h-10 rounded-full', block)} />
+        <div className={cn('w-12 h-5 rounded-full', blockSoft)} />
+      </div>
+      <div className="space-y-2">
+        <div className={cn('h-3.5 w-24 rounded-md', block)} />
+        <div className={cn('h-3 w-16 rounded-md', blockSoft)} />
+      </div>
+    </div>
+  ));
+
+  if (!standalone) return <>{cards}</>;
+
+  return (
+    <div
+      className="max-w-6xl mx-auto px-4 pt-4 pb-24 space-y-4"
+      aria-busy="true"
+      aria-label="Loading vibes"
+    >
+      <div className={cn('h-11 rounded-2xl border animate-pulse', surface)} />
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+        {cards}
+      </div>
+    </div>
+  );
+}
+
+export function NotificationsSkeleton({ isDark, count = 6 }) {
+  const dark = resolveIsDark(isDark);
+  const surface = dark
+    ? 'bg-white/[0.03] border-white/[0.07]'
+    : 'bg-white border-slate-200/80 shadow-sm';
+  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+
+  return (
+    <div className="space-y-2.5 animate-pulse" aria-busy="true" aria-label="Loading notifications">
+      {Array.from({ length: count }).map((_, idx) => (
+        <div key={idx} className={cn('flex items-center gap-3.5 p-3.5 rounded-2xl border', surface)}>
+          <div className={cn('w-11 h-11 rounded-full shrink-0', block)} />
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className={cn('h-3.5 w-3/4 rounded-md', block)} />
+            <div className={cn('h-3 w-1/3 rounded-md', blockSoft)} />
+          </div>
+          <div className={cn('w-2.5 h-2.5 rounded-full shrink-0', block)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ConversationsSkeleton({ isDark, count = 7 }) {
+  const dark = resolveIsDark(isDark);
+  const surface = dark
+    ? 'bg-white/[0.03] border-white/[0.07]'
+    : 'bg-white border-slate-200/80 shadow-sm';
+  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+
+  return (
+    <div className="space-y-2 animate-pulse" aria-busy="true" aria-label="Loading conversations">
+      {Array.from({ length: count }).map((_, idx) => (
+        <div key={idx} className={cn('flex items-center gap-3 p-3 rounded-2xl border', surface)}>
+          <div className={cn('w-12 h-12 rounded-full shrink-0', block)} />
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className={cn('h-3.5 w-32 rounded-md', block)} />
+              <div className={cn('h-3 w-10 rounded-md', blockSoft)} />
+            </div>
+            <div className={cn('h-3 w-48 rounded-md', blockSoft)} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ChatSkeleton({ isDark }) {
+  const dark = resolveIsDark(isDark);
+  const surface = dark
+    ? 'bg-[#080E2B]/90 border-white/[0.07]'
+    : 'bg-white border-slate-200/80 shadow-sm';
+  const bubbleLeft = dark ? 'bg-white/[0.07]' : 'bg-white border border-slate-200/80';
+  const bubbleRight = dark ? 'bg-purple-500/20' : 'bg-purple-100/80';
+  const block = dark ? 'bg-white/[0.09]' : 'bg-slate-200/85';
+
+  return (
+    <div
+      className={cn(
+        'flex flex-col flex-1 min-h-[70dvh] w-full animate-pulse',
+        dark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+      )}
+      aria-busy="true"
+      aria-label="Loading conversation"
+    >
+      <div className={cn('px-4 py-3 border-b flex items-center gap-3', surface)}>
+        <div className={cn('w-10 h-10 rounded-full shrink-0', block)} />
+        <div className="space-y-1.5 flex-1">
+          <div className={cn('h-3.5 w-36 rounded-md', block)} />
+          <div className={cn('h-2.5 w-20 rounded-md', block)} />
+        </div>
+      </div>
+
+      <div className="flex-1 max-w-4xl w-full mx-auto px-4 py-5 space-y-3.5">
+        <div className={cn('h-12 w-56 rounded-2xl rounded-bl-sm', bubbleLeft)} />
+        <div className={cn('h-14 w-64 rounded-2xl rounded-br-sm ml-auto', bubbleRight)} />
+        <div className={cn('h-16 w-72 rounded-2xl rounded-bl-sm', bubbleLeft)} />
+        <div className={cn('h-11 w-48 rounded-2xl rounded-br-sm ml-auto', bubbleRight)} />
+        <div className={cn('h-14 w-60 rounded-2xl rounded-bl-sm', bubbleLeft)} />
+      </div>
+
+      <div className={cn('p-3 border-t flex items-center gap-2', surface)}>
+        <div className={cn('h-11 flex-1 rounded-full', block)} />
+        <div className={cn('h-11 w-11 rounded-full shrink-0', block)} />
+      </div>
+    </div>
+  );
+}
+
+export function SparksSkeleton({ isDark }) {
+  const dark = resolveIsDark(isDark);
+  const frame = dark
+    ? 'bg-[#080E2B] border-white/10'
+    : 'bg-white border-slate-200 shadow-lg';
+  const block = dark ? 'bg-white/10' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-slate-100';
+
+  return (
+    <div
+      className={cn(
+        'h-full w-full flex items-center justify-center p-4 animate-pulse',
+        dark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+      )}
+      aria-busy="true"
+      aria-label="Loading sparks"
+    >
+      <div className={cn('relative w-full max-w-[420px] h-[78dvh] max-h-[760px] rounded-3xl border overflow-hidden p-4 flex flex-col justify-between', frame)}>
+        <div className="flex items-center justify-between">
+          <div className={cn('h-8 w-36 rounded-full', blockSoft)} />
+          <div className={cn('h-9 w-9 rounded-full', block)} />
+        </div>
+
+        <div className="flex items-end justify-between gap-4">
+          <div className="flex-1 space-y-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className={cn('w-10 h-10 rounded-full', block)} />
+              <div className={cn('h-3.5 w-28 rounded-md', block)} />
+            </div>
+            <div className={cn('h-3.5 w-full rounded-md', blockSoft)} />
+            <div className={cn('h-3 w-3/4 rounded-md', blockSoft)} />
+          </div>
+
+          <div className="flex flex-col items-center gap-3 pb-2">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className={cn('w-11 h-11 rounded-full', block)} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function RouteSkeletonFallback({ pathname = '', isDark }) {
+  const dark = resolveIsDark(isDark);
+  const path = String(pathname || '').toLowerCase();
+
+  if (path.startsWith('/home')) return <FeedSkeleton isDark={dark} />;
+  if (path.startsWith('/stories')) return <StoriesSkeleton isDark={dark} standalone />;
+  if (path.startsWith('/videos') || path.startsWith('/reels')) return <SparksSkeleton isDark={dark} />;
+  if (path.startsWith('/messages/')) return <ChatSkeleton isDark={dark} />;
+  if (path.startsWith('/messages')) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 pt-4 pb-24">
+        <ConversationsSkeleton isDark={dark} />
+      </div>
+    );
+  }
+  if (path.startsWith('/notifications')) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 pt-4 pb-24">
+        <NotificationsSkeleton isDark={dark} />
+      </div>
+    );
+  }
+  if (
+    path.includes('/connections') ||
+    path.includes('/followers') ||
+    path.includes('/following') ||
+    path.includes('/friends')
+  ) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 pt-4 pb-24">
+        <ConnectionsSkeleton isDark={dark} />
+      </div>
+    );
+  }
+  if (path.startsWith('/profile') || path.startsWith('/passport')) {
+    return <ProfileSkeleton isDark={dark} />;
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto px-4 pt-4 pb-24">
+      <NotificationsSkeleton isDark={dark} count={5} />
+    </div>
+  );
+}
 
 export default Skeleton;

@@ -667,15 +667,32 @@ exports.aggregateStoryStats = functions.pubsub
             comments += d.comments || 0;
           });
 
+          const existingStats = doc.data()?.stats || {};
+          const finalViews = Math.max(totalViews, Number(existingStats.views) || 0);
+          const finalCompletions = Math.max(completions, Number(existingStats.completions) || 0);
+          const finalForwardTaps = Math.max(forwardTaps, Number(existingStats.forwardTaps) || 0);
+          const finalBackTaps = Math.max(backTaps, Number(existingStats.backTaps) || 0);
+          const finalReplies = Math.max(replies, Number(existingStats.replies) || 0);
+          const finalComments = Math.max(comments, Number(existingStats.comments) || 0);
+
+          const existingReactions =
+            existingStats.reactions && typeof existingStats.reactions === 'object'
+              ? existingStats.reactions
+              : {};
+          const mergedReactions = { ...existingReactions };
+          for (const [rk, rv] of Object.entries(reactionCounts)) {
+            mergedReactions[rk] = Math.max(Number(mergedReactions[rk]) || 0, Number(rv) || 0);
+          }
+
           await doc.ref.update({
-            'stats.views': totalViews,
-            'stats.reactions': reactionCounts,
-            'stats.completions': completions,
-            'stats.forwardTaps': forwardTaps,
-            'stats.backTaps': backTaps,
-            'stats.replies': replies,
-            'stats.comments': comments,
-            'stats.completionRate': totalViews > 0 ? completions / totalViews : 0,
+            'stats.views': finalViews,
+            'stats.reactions': mergedReactions,
+            'stats.completions': finalCompletions,
+            'stats.forwardTaps': finalForwardTaps,
+            'stats.backTaps': finalBackTaps,
+            'stats.replies': finalReplies,
+            'stats.comments': finalComments,
+            'stats.completionRate': finalViews > 0 ? finalCompletions / finalViews : 0,
             updatedAt: FieldValue.serverTimestamp(),
           });
           totalAggregated++;
@@ -2405,12 +2422,18 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
   const creatorSnap = await db.collection('users').doc(uid).get().catch(() => null);
   const showReactionDetails = creatorSnap?.exists ? creatorSnap.data()?.settings?.vibes?.showReactionDetails !== false : true;
 
-  const [viewsSnap, reactionsSnap, giftsSnap] = await Promise.all([
+  const [viewsSnap, reactionsSnap, giftsSnap, repliesSnap] = await Promise.all([
     storyRef.collection('views').orderBy('lastViewedAt', 'desc').limit(100).get().catch(() => ({ docs: [] })),
     showReactionDetails
       ? storyRef.collection('reactions').orderBy('updatedAt', 'desc').limit(100).get().catch(() => ({ docs: [] }))
       : Promise.resolve({ docs: [] }),
     storyRef.collection('gifts').orderBy('createdAt', 'desc').limit(100).get().catch(() => ({ docs: [] })),
+    db.collection('story_replies')
+      .where('storyId', '==', vibeId)
+      .where('toUserId', '==', uid)
+      .limit(100)
+      .get()
+      .catch(() => ({ docs: [] })),
   ]);
 
   const rawViewers = viewsSnap.docs
@@ -2420,12 +2443,16 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
     .map((d) => ({ id: d.id, ...d.data() }))
     .filter((r) => r.userId && r.userId !== uid);
   const rawGifts = giftsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const rawReplies = repliesSnap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((r) => (r.userId || r.authorId) && (r.userId || r.authorId) !== uid);
 
   // Exclude users blocked in either direction
   const candidateIds = [...new Set([
     ...rawViewers.map((v) => v.viewerId),
     ...rawReactors.map((r) => r.userId),
     ...rawGifts.map((g) => g.senderId).filter(Boolean),
+    ...rawReplies.map((r) => r.userId || r.authorId).filter(Boolean),
   ])];
 
   const blockedSet = new Set();
@@ -2470,7 +2497,7 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
       replays: Number(stats.replays) || 0,
       totalReactions,
       reactionBreakdown,
-      replies: Number(stats.replies) || 0,
+      replies: Number(stats.replies) || rawReplies.length || 0,
       shares: Number(stats.shares) || 0,
       gifts: Number(stats.gifts) || 0,
       giftCoins: Number(stats.giftCoins) || 0,
@@ -2515,6 +2542,27 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
           giftType: g.giftType,
           coins: Number(g.coins) || 0,
           createdAtMs: g.createdAt?.toMillis?.() || null,
+        };
+      }),
+    replies: rawReplies
+      .filter((r) => !blockedSet.has(r.userId || r.authorId))
+      .sort((a, b) => {
+        const bMs = b.createdAt?.toMillis?.() || b.timestamp?.toMillis?.() || 0;
+        const aMs = a.createdAt?.toMillis?.() || a.timestamp?.toMillis?.() || 0;
+        return bMs - aMs;
+      })
+      .map((r) => {
+        const senderUid = r.userId || r.authorId;
+        const p = profileMap.get(senderUid) || {};
+        return {
+          id: r.id,
+          userId: senderUid,
+          displayName: p.displayName || p.username || null,
+          username: p.username || null,
+          photoURL: p.photoURL || null,
+          text: r.text || '',
+          conversationId: r.conversationId || null,
+          createdAtMs: r.createdAt?.toMillis?.() || r.timestamp?.toMillis?.() || null,
         };
       }),
   };

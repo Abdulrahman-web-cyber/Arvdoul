@@ -27,6 +27,7 @@ import SponsoredPostCard from '../components/Ads/SponsoredPostCard';
 import { getSafeAvatarUrl } from '../utils/avatarUtils';
 import { pickDisplayName, deriveHandle } from '../services/profileReadModel';
 import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
+import { FeedSkeleton } from '../components/UI/Skeleton.jsx';
 import { getAdaptiveTuning } from '../utils/deviceCapabilities.js';
 import { usePullToRefresh } from '../hooks/usePullToRefresh';
 import { useAuthorStanding } from '../hooks/useAuthorStanding';
@@ -687,8 +688,11 @@ const PostWithTracking = React.memo(({
   );
 });
 
-const FeedLoadingBanner = () => (
-  <TopAppLoadingBanner isAnimating={true} label="Refreshing feed in background..." />
+const FeedLoadingBanner = ({ isDark }) => (
+  <div className="h-full overflow-y-auto">
+    <TopAppLoadingBanner isAnimating={true} label="Loading feed..." />
+    <FeedSkeleton isDark={isDark} />
+  </div>
 );
 
 export default function HomeScreen() {
@@ -1646,7 +1650,7 @@ export default function HomeScreen() {
             </div>
           ) : isInitialLoading ? (
             <div className="h-full flex flex-col overflow-hidden">
-              <FeedLoadingBanner />
+              <FeedLoadingBanner isDark={isDark} />
             </div>
           ) : (
             <ErrorBoundary

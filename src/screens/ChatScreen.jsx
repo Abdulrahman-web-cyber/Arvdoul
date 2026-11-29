@@ -30,6 +30,7 @@ import { resolveSharedContentRoute, sanitizeExternalUrl } from '../config/messag
 import MessageInput from '../components/messaging/MessageInput.jsx';
 import MessageBubble from '../components/messaging/MessageBubble.jsx';
 import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
+import { ChatSkeleton } from '../components/UI/Skeleton.jsx';
 import { readWarmThread, writeWarmThread, removeWarmThread } from '../utils/localContentCache.js';
 import EmptyState from '../design-system/EmptyState.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
@@ -1391,7 +1392,7 @@ export default function ChatScreen() {
   if (loading && !conversation) {
     return (
       <div className={cn('min-h-[100dvh] w-full pb-24', isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')}>
-        <TopAppLoadingBanner isAnimating={true} label="Opening conversation..." />
+        <ChatSkeleton isDark={isDark} />
       </div>
     );
   }
@@ -1556,7 +1557,7 @@ export default function ChatScreen() {
       {/* Messages */}
       <main ref={mainRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 overscroll-contain max-w-4xl w-full mx-auto" aria-live="polite">
         {loading && messages.length === 0 && (
-          <TopAppLoadingBanner isAnimating={true} label="Opening conversation..." />
+          <ChatSkeleton isDark={isDark} />
         )}
 
         {!loading && messages.length === 0 && (

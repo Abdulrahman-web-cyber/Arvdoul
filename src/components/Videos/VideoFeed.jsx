@@ -17,6 +17,7 @@ import { Loader2, RefreshCw, AlertCircle } from 'lucide-react';
 import PropTypes from 'prop-types';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { TopAppLoadingBanner } from '../Navigation/RouteProgressBar';
+import { SparksSkeleton } from '../UI/Skeleton.jsx';
 import {
   useSparkViewTracking,
   useSparkCreatorFollowMap,
@@ -337,10 +338,13 @@ const VideoFeed = memo(({
         )}
       </div>
 
-      {/* Subtle background loading banner when feed has no cached items yet */}
+      {/* Cold-only Sparks skeleton when feed has no cached items yet */}
       {loading && videos.length === 0 && (
-        <div className="absolute inset-x-0 top-20 z-30 flex justify-center pointer-events-none">
+        <div className="absolute inset-0 z-30 flex flex-col">
           <TopAppLoadingBanner isAnimating={true} label="Loading sparks..." />
+          <div className="flex-1 min-h-0">
+            <SparksSkeleton isDark={isDark} />
+          </div>
         </div>
       )}
 

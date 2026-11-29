@@ -58,7 +58,7 @@ import ProfileHighlightsSection from '../../components/profile/ProfileHighlights
 import ProfileTabsBar from '../../components/profile/ProfileTabsBar';
 import ProfilePinnedPosts from '../../components/profile/ProfilePinnedPosts';
 import ProfileFeedGrid from '../../components/profile/ProfileFeedGrid';
-import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
+import { ProfileSkeleton } from '../../components/UI/Skeleton.jsx';
 import { readWarmProfile } from '../../utils/localContentCache.js';
 import ProfileCreatorDashboard from '../../components/profile/ProfileCreatorDashboard';
 
@@ -1315,9 +1315,7 @@ export default function ProfileMyScreen() {
   if (!currentUserId) {
     if (authPending) {
       return shell(
-        <div className="w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-6">
-          <TopAppLoadingBanner isAnimating={true} label="Loading profile..." />
-        </div>,
+        <ProfileSkeleton isDark={isDark} />,
         'pb-[calc(5rem+env(safe-area-inset-bottom,0px))]'
       );
     }
@@ -1360,9 +1358,7 @@ export default function ProfileMyScreen() {
       );
     }
     return shell(
-      <div className="w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-6">
-        <TopAppLoadingBanner isAnimating={true} label="Loading profile..." />
-      </div>,
+      <ProfileSkeleton isDark={isDark} />,
       'pb-[calc(5rem+env(safe-area-inset-bottom,0px))]'
     );
   }
