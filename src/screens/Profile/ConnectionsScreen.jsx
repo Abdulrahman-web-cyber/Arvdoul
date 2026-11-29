@@ -32,7 +32,8 @@ import { resolveCapabilities } from '../../services/profileCapabilityEngine';
 import { getRankTitle, LEVEL_GATES } from "../../shared/levelConfig.cjs";
 import { toast } from 'sonner';
 import { LazyImage } from '../../components/Shared/LazyImage';
-import { ListRowsSkeleton } from '../../components/UI/SkeletonLoaders';
+import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
+import { readWarmConnections, writeWarmConnections } from '../../utils/localContentCache.js';
 import { getUserService } from '../../services/userService.js';
 
 const PAGE_SIZE = 30;
@@ -168,22 +169,43 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         setLoading(false);
         return;
       }
-      setLoading(true);
+      const warmConns = routeIsOwner && currentUserId
+        ? readWarmConnections(currentUserId, currentUserId)
+        : null;
+      const hasWarmConns = Boolean(
+        warmConns &&
+        (Array.isArray(warmConns.followers) || Array.isArray(warmConns.following) || Array.isArray(warmConns.friends))
+      );
+
       setPermissionDenied(false);
       setLoadError(null);
       setTabErrors({ followers: null, following: null, friends: null });
-      // Route changes must not display the previous target's social graph
-      // while the next profile and its permissions are being resolved.
-      setTargetProfile(null);
-      setCapabilities(null);
-      setFollowers([]);
-      setFollowing([]);
-      setFriends([]);
-      setSuggestions([]);
-      setReceivedFriendRequests([]);
-      setFollowRequests([]);
-      setCursors({ followers: null, following: null, friends: null });
-      setHasMore({ followers: false, following: false, friends: false });
+
+      if (hasWarmConns) {
+        setFollowers(Array.isArray(warmConns.followers) ? warmConns.followers : []);
+        setFollowing(Array.isArray(warmConns.following) ? warmConns.following : []);
+        setFriends(Array.isArray(warmConns.friends) ? warmConns.friends : []);
+        setSuggestions(Array.isArray(warmConns.suggestions) ? warmConns.suggestions : []);
+        setReceivedFriendRequests(Array.isArray(warmConns.receivedFriendRequests) ? warmConns.receivedFriendRequests : []);
+        setFollowRequests(Array.isArray(warmConns.followRequests) ? warmConns.followRequests : []);
+        setCapabilities({ canViewFollowers: true, canViewFollowing: true, canViewFriends: true });
+        if (ownerProfile) setTargetProfile(ownerProfile);
+        setLoading(false);
+      } else {
+        setLoading(true);
+        // Route changes must not display the previous target's social graph
+        // while the next profile and its permissions are being resolved.
+        setTargetProfile(null);
+        setCapabilities(null);
+        setFollowers([]);
+        setFollowing([]);
+        setFriends([]);
+        setSuggestions([]);
+        setReceivedFriendRequests([]);
+        setFollowRequests([]);
+        setCursors({ followers: null, following: null, friends: null });
+        setHasMore({ followers: false, following: false, friends: false });
+      }
 
       try {
         const userService = getUserService();
@@ -375,10 +397,26 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             };
           });
 
-          setFollowers(withState(followersList));
-          setFollowing(withState(followingList));
-          setFriends(withState(friendsList));
-          setSuggestions(withState(suggestionsList));
+          const hydratedFollowers = withState(followersList);
+          const hydratedFollowing = withState(followingList);
+          const hydratedFriends = withState(friendsList);
+          const hydratedSuggestions = withState(suggestionsList);
+
+          setFollowers(hydratedFollowers);
+          setFollowing(hydratedFollowing);
+          setFriends(hydratedFriends);
+          setSuggestions(hydratedSuggestions);
+
+          if (resolvedIsOwner && currentUserId) {
+            writeWarmConnections(currentUserId, currentUserId, {
+              followers: hydratedFollowers,
+              following: hydratedFollowing,
+              friends: hydratedFriends,
+              suggestions: hydratedSuggestions,
+              receivedFriendRequests: incomingFriendReqs,
+              followRequests: incomingFollowReqs,
+            });
+          }
 
           if (!resolvedIsOwner && !canViewFollowers && !canViewFollowing && !canViewFriends) {
             setPermissionDenied(true);
@@ -391,7 +429,9 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         if (isMounted) {
           const denied = err?.code === 'permission-denied' || err?.code === 'functions/permission-denied';
           if (routeIsOwner || !denied) {
-            setLoadError(err?.message || 'Unable to load connections. Please try again.');
+            if (!hasWarmConns) {
+              setLoadError(err?.message || 'Unable to load connections. Please try again.');
+            }
           } else {
             setPermissionDenied(true);
           }
@@ -876,7 +916,9 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
 
         {/* Loading State */}
         {loading ? (
-          <ListRowsSkeleton count={6} />
+          <div className="py-6">
+            <TopAppLoadingBanner isAnimating={true} label="Loading connections..." />
+          </div>
         ) : !targetUserId ? (
           <div className={cn(
             "rounded-3xl p-8 sm:p-12 text-center border space-y-4 my-6",

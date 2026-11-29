@@ -121,13 +121,16 @@ describe('ChatScreen - real messaging wiring', () => {
     expect(await screen.findByText(/No messages yet/i)).toBeInTheDocument();
   });
 
-  test('renders a loading skeleton first', async () => {
+  test('renders a non-blocking top loading banner first without blocking skeleton on cold load', async () => {
+    window.localStorage.clear();
     let resolveMessages;
     mockGetMessages.mockImplementationOnce(() => new Promise((r) => { resolveMessages = r; }));
     renderChat();
-    // Let the async effect reach getMessages, then assert the skeleton
+    // Let the async effect reach getMessages, then assert the non-blocking banner
     await new Promise((r) => setTimeout(r, 20));
-    expect(document.querySelectorAll('.animate-pulse').length).toBeGreaterThan(0);
+    expect(screen.getByRole('status', { name: 'Opening conversation...' })).toBeInTheDocument();
+    expect(document.querySelectorAll('.react-loading-skeleton').length).toBe(0);
+    expect(screen.queryByText(/No messages yet/i)).toBeNull();
     resolveMessages?.({ success: true, messages: [] });
   });
 });

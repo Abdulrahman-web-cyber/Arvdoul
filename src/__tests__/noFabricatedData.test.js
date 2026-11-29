@@ -1115,10 +1115,11 @@ describe('UI/UX - a11y + states', () => {
     expect(src).toContain("'Processing…'");
   });
 
-  test('MessagingScreen shows a skeleton loader', () => {
+  test('MessagingScreen shows a non-blocking top loading banner instead of a blocking shimmer skeleton', () => {
     const src = fs.readFileSync(path.join(root, 'src/screens/MessagingScreen.jsx'), 'utf8');
-    expect(src).toContain('shimmer');
+    expect(src).toContain('TopAppLoadingBanner');
     expect(src).toContain('Loading conversations');
+    expect(src).not.toContain('animate-pulse');
   });
 
   test('LiveScreen cleans up intervals on unmount while live', () => {

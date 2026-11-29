@@ -47,6 +47,8 @@ import {
 } from 'lucide-react';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { listDraftConversationMap } from '../config/messagingContracts.js';
+import { readWarmConversations, writeWarmConversations } from '../utils/localContentCache.js';
+import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
 
 const FILTER_TABS = [
   { id: 'all', label: 'All', icon: Inbox },
@@ -204,20 +206,38 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   const { hasTopAppBar } = useLayoutChrome();
   const searchInputRef = useRef(null);
 
+  const uidSeed = (() => {
+    if (user?.uid) return user.uid;
+    try {
+      return typeof window !== 'undefined' ? (window.localStorage.getItem('arvdoul_uid') || window.localStorage.getItem('uid') || null) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const [initialWarmInbox] = useState(() => (uidSeed ? readWarmConversations(uidSeed) : null));
   const [activeFilter, setActiveFilter] = useState('all');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [conversations, setConversations] = useState([]);
+  const [conversations, setConversations] = useState(() => (
+    Array.isArray(initialWarmInbox?.conversations) ? initialWarmInbox.conversations : []
+  ));
   const [hasMore, setHasMore] = useState(false);
   const [nextCursor, setNextCursor] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [openMenuId, setOpenMenuId] = useState(null);
 
-  const [loadingConversations, setLoadingConversations] = useState(true);
+  const [loadingConversations, setLoadingConversations] = useState(() => !initialWarmInbox);
   const [conversationsError, setConversationsError] = useState(null);
   const [conversationsNonce, setConversationsNonce] = useState(0);
-  const [messageRequests, setMessageRequests] = useState([]);
+  const [messageRequests, setMessageRequests] = useState(() => (
+    Array.isArray(initialWarmInbox?.messageRequests) ? initialWarmInbox.messageRequests : []
+  ));
   const [activeVibeCreators, setActiveVibeCreators] = useState([]);
+  const conversationsRef = useRef(conversations);
+  const requestsRef = useRef(messageRequests);
+  useEffect(() => { conversationsRef.current = conversations; }, [conversations]);
+  useEffect(() => { requestsRef.current = messageRequests; }, [messageRequests]);
 
   const vibeAuthorIds = useMemo(
     () => new Set(activeVibeCreators.map((v) => v.userId)),
@@ -253,29 +273,37 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         return;
       }
       const now = Date.now();
-      if (!force && lastInboxLoadRef.current > 0 && now - lastInboxLoadRef.current < 30000) {
-        return;
-      }
-      lastInboxLoadRef.current = now;
-      try {
-        setLoadingConversations(true);
-        setConversationsError(null);
-        const { getMessagingService } = await import('../services/messagesService.js');
-        const res = await getMessagingService().getUserConversations(user.uid, { cacheFirst: false, limit: 50 });
-        if (cancelled) return;
-        const mapped = (res.conversations || []).map((c) => mapServiceConversation(c, user.uid));
-        setConversations(mapped);
-        setHasMore(Boolean(res.hasMore && res.nextCursor));
-        setNextCursor(res.nextCursor || null);
-      } catch (err) {
-        if (!cancelled) {
-          setConversationsError(err?.message || 'Could not load your conversations.');
-          setConversations([]);
+        if (!force && lastInboxLoadRef.current > 0 && now - lastInboxLoadRef.current < 30000) {
+          return;
         }
-      } finally {
-        if (!cancelled) setLoadingConversations(false);
-      }
-    };
+        lastInboxLoadRef.current = now;
+        const warm = readWarmConversations(user.uid);
+        if (warm && conversationsRef.current.length === 0 && Array.isArray(warm.conversations)) {
+          setConversations(warm.conversations);
+          setLoadingConversations(false);
+        }
+        try {
+          if (conversationsRef.current.length === 0 && !warm) {
+            setLoadingConversations(true);
+          }
+          setConversationsError(null);
+          const { getMessagingService } = await import('../services/messagesService.js');
+          const res = await getMessagingService().getUserConversations(user.uid, { cacheFirst: false, limit: 50 });
+          if (cancelled) return;
+          const mapped = (res.conversations || []).map((c) => mapServiceConversation(c, user.uid));
+          setConversations(mapped);
+          setHasMore(Boolean(res.hasMore && res.nextCursor));
+          setNextCursor(res.nextCursor || null);
+          writeWarmConversations(user.uid, { conversations: mapped, messageRequests: requestsRef.current });
+        } catch (err) {
+          if (!cancelled && conversationsRef.current.length === 0) {
+            setConversationsError(err?.message || 'Could not load your conversations.');
+            setConversations([]);
+          }
+        } finally {
+          if (!cancelled) setLoadingConversations(false);
+        }
+      };
     load(true);
     const handleFocus = () => {
       if (document.visibilityState === 'visible') load(false);
@@ -299,10 +327,14 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       try {
         const { getMessagingService } = await import('../services/messagesService.js');
         const res = await getMessagingService().getMessageRequests(user.uid, { limit: 20 });
-        if (!cancelled) setMessageRequests(res?.requests || []);
+        if (!cancelled) {
+          const nextRequests = res?.requests || [];
+          setMessageRequests(nextRequests);
+          writeWarmConversations(user.uid, { conversations: conversationsRef.current, messageRequests: nextRequests });
+        }
       } catch (err) {
         console.warn('Failed to load message requests:', err);
-        if (!cancelled) setMessageRequests([]);
+        if (!cancelled && requestsRef.current.length === 0) setMessageRequests([]);
       }
     };
     loadRequests();
@@ -1063,23 +1095,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           {activeFilter !== 'requests' && (
           <section aria-label="Conversations" className="space-y-1.5">
             {loadingConversations && filteredConversations.length === 0 && (
-              <div className="space-y-2" role="status" aria-label="Loading conversations">
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <div
-                    key={i}
-                    className={cn(
-                      'p-3 rounded-xl border flex items-center gap-3',
-                      isDark ? 'bg-[#090F2D] border-white/[0.06]' : 'bg-white border-slate-200/80'
-                    )}
-                  >
-                    <div className="w-11 h-11 rounded-full bg-slate-200 dark:bg-white/10 animate-pulse shimmer shrink-0" />
-                    <div className="flex-1 space-y-2">
-                      <div className="h-3.5 bg-slate-200 dark:bg-white/10 rounded w-1/3 animate-pulse shimmer" />
-                      <div className="h-3 bg-slate-200 dark:bg-white/10 rounded w-2/3 animate-pulse shimmer" />
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <TopAppLoadingBanner isAnimating={true} label="Loading conversations..." />
             )}
 
             {!loadingConversations && conversationsError && (

@@ -21,7 +21,7 @@ import ProfileMetricsGrid from '../../components/profile/ProfileMetricsGrid';
 import ProfileHighlightsSection from '../../components/profile/ProfileHighlightsSection';
 import ProfileTabsBar from '../../components/profile/ProfileTabsBar';
 import ProfileFeedGrid from '../../components/profile/ProfileFeedGrid';
-import ProfileSkeleton from '../../components/profile/ProfileSkeleton';
+import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
 import {
   deriveProfileIdentity,
   projectProfileForViewer,
@@ -206,10 +206,12 @@ export default function ProfilePreviewScreen({
   if (!authInitialized || propLoading || (!effectiveProfile && currentUserId)) {
     return (
       <div className={cn(
-        'min-h-screen pb-20',
+        'min-h-screen pb-20 px-4 pt-6',
         isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
       )}>
-        <ProfileSkeleton theme={theme} variant={isOwnerMode ? 'owner' : 'public'} />
+        <div className="max-w-[1040px] mx-auto">
+          <TopAppLoadingBanner isAnimating={true} label="Preparing profile preview..." />
+        </div>
       </div>
     );
   }

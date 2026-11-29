@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import reputationService from '../../services/reputationService.js';
 import { getStoredUid } from '../../utils/security.js';
-import { ListRowsSkeleton } from '../../components/UI/SkeletonLoaders';
+import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { cn } from '../../lib/utils';
 import { toast } from 'sonner';
@@ -57,7 +57,7 @@ export default function ReputationScreen() {
         isDark ? 'bg-[#03071B] text-slate-400' : 'bg-[#F6F8FC] text-slate-600'
       )}>
         <div className="max-w-2xl mx-auto pt-4">
-          <ListRowsSkeleton count={3} />
+          <TopAppLoadingBanner isAnimating={true} label="Loading standing..." />
         </div>
       </div>
     );

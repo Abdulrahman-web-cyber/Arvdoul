@@ -94,11 +94,9 @@ const VideosScreen = () => {
     loadVideos(feedType, { replace: false });
   }, [loadVideos, feedType]);
 
-  // Initial load & URL tab sync
+  // Initial load & URL tab sync (background refresh even when warm-cached)
   useEffect(() => {
-    if (videos.length === 0 || initialTab !== feedType) {
-      loadVideos(initialTab || feedType, { replace: initialTab !== feedType });
-    }
+    loadVideos(initialTab || feedType, { replace: initialTab !== feedType });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab]);
 

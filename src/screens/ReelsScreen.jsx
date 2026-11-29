@@ -348,16 +348,6 @@ export default function ReelsScreen() {
   ), []);
   useSparkViewTracking(activeReelId, user?.uid, recordReelView, 'Reels');
 
-  const [showFeedSkeleton, setShowFeedSkeleton] = useState(false);
-  useEffect(() => {
-    if (!feedLoading || reels.length > 0) {
-      setShowFeedSkeleton(false);
-      return undefined;
-    }
-    const timer = setTimeout(() => setShowFeedSkeleton(true), 160);
-    return () => clearTimeout(timer);
-  }, [feedLoading, reels.length]);
-
   if (feedLoading && reels.length === 0) {
     return (
       <div className={cn(
@@ -365,44 +355,6 @@ export default function ReelsScreen() {
         isDark ? "bg-[#03071B]" : "bg-[#F6F8FC]"
       )}>
         <TopAppLoadingBanner isAnimating={true} label="Loading sparks..." />
-        {showFeedSkeleton && (
-          <div
-            aria-hidden="true"
-            className={cn(
-              "relative h-full w-full lg:max-w-[430px] lg:aspect-[9/16] lg:max-h-[calc(100dvh-2rem)] lg:rounded-[28px] lg:border overflow-hidden flex flex-col justify-between p-5 animate-pulse",
-              isDark
-                ? "lg:border-white/10 bg-[#080E27]"
-                : "lg:border-slate-200/90 bg-white lg:shadow-[0_24px_70px_rgba(15,23,42,0.14)]"
-            )}
-          >
-            <div className="flex items-center justify-between">
-              <div className={cn("w-11 h-11 rounded-full", isDark ? "bg-white/10" : "bg-slate-200")} />
-              <div className="flex gap-4">
-                <div className={cn("w-16 h-5 rounded-full", isDark ? "bg-white/10" : "bg-slate-200")} />
-                <div className={cn("w-16 h-5 rounded-full", isDark ? "bg-white/10" : "bg-slate-200")} />
-              </div>
-              <div className="flex gap-2">
-                <div className={cn("w-11 h-11 rounded-full", isDark ? "bg-white/10" : "bg-slate-200")} />
-                <div className={cn("w-11 h-11 rounded-full", isDark ? "bg-white/10" : "bg-slate-200")} />
-              </div>
-            </div>
-            <div className="flex items-end justify-between gap-4 pb-[90px] lg:pb-0">
-              <div className="flex-1 space-y-2.5">
-                <div className="flex items-center gap-2.5">
-                  <div className={cn("w-9 h-9 rounded-full", isDark ? "bg-white/15" : "bg-slate-300")} />
-                  <div className={cn("h-3.5 w-28 rounded-full", isDark ? "bg-white/15" : "bg-slate-300")} />
-                </div>
-                <div className={cn("h-3 w-4/5 rounded-full", isDark ? "bg-white/10" : "bg-slate-200")} />
-                <div className={cn("h-3 w-3/5 rounded-full", isDark ? "bg-white/10" : "bg-slate-200")} />
-              </div>
-              <div className="flex flex-col gap-3">
-                {[0, 1, 2, 3].map((idx) => (
-                  <div key={idx} className={cn("w-11 h-11 rounded-full", isDark ? "bg-white/10" : "bg-slate-200")} />
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     );
   }

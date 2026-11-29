@@ -138,6 +138,12 @@ function CreatePostProvider({ children }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+
+  useEffect(() => {
+    if (!searchParams.get('edit') && searchParams.get('type') === 'vibe') {
+      navigate('/create-story', { replace: true });
+    }
+  }, [navigate, searchParams]);
   const communityIdParam = searchParams.get('community') || null;
   const { theme } = useTheme();
   const { user } = useAuth();

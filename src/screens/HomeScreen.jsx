@@ -27,7 +27,6 @@ import SponsoredPostCard from '../components/Ads/SponsoredPostCard';
 import { getSafeAvatarUrl } from '../utils/avatarUtils';
 import { pickDisplayName, deriveHandle } from '../services/profileReadModel';
 import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
-import { FeedSkeleton } from '../components/UI/SkeletonLoaders.jsx';
 import { getAdaptiveTuning } from '../utils/deviceCapabilities.js';
 import { usePullToRefresh } from '../hooks/usePullToRefresh';
 import { useAuthorStanding } from '../hooks/useAuthorStanding';
@@ -723,8 +722,10 @@ export default function HomeScreen() {
     }
   }, [user?.uid]);
 
+  const [activeFeedTab, setActiveFeedTab] = useState('foryou');
+
   const [feedState, dispatchFeed] = useReducer(feedReducer, initialCacheUid, (uidSeed) => {
-    const warm = uidSeed ? readWarmFeed(uidSeed) : null;
+    const warm = uidSeed ? readWarmFeed(uidSeed, 'foryou') : null;
     if (!Array.isArray(warm) || warm.length === 0) return { byId: {}, order: [] };
     const byId = {};
     const order = [];
@@ -753,7 +754,6 @@ export default function HomeScreen() {
     feedRuntimeRef.current.seenIds = new Set(feedState.order);
   }, [feedState.order.length]);
 
-  const [activeFeedTab, setActiveFeedTab] = useState('foryou');
   const [status, setStatus] = useState(() => (feedState.order.length > 0 ? STATUS.SUCCESS : STATUS.LOADING));
   const [error, setError] = useState(null);
   const [fallbackMode, setFallbackMode] = useState(false);
@@ -1149,8 +1149,10 @@ export default function HomeScreen() {
               feedRuntimeRef.current.insertedIds.clear();
               newPosts.forEach(p => feedRuntimeRef.current.insertedIds.add(p.id));
               if (!skipCache && newPosts.length && effectiveUserId !== 'guest_user') {
-                setCachedFeed(effectiveUserId, newPosts, 100);
-                writeWarmFeed(effectiveUserId, newPosts);
+                if (activeFeedTab === 'foryou') {
+                  setCachedFeed(effectiveUserId, newPosts, 100);
+                }
+                writeWarmFeed(effectiveUserId, newPosts, activeFeedTab);
               }
               if (effectiveUserId !== 'guest_user') {
                 await saveFeedSnapshot(effectiveUserId, newPosts);
@@ -1445,17 +1447,24 @@ export default function HomeScreen() {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [user?.uid, authInitialized]);
 
-  // Tab switch reload
+  // Tab switch reload (instantly swap to cached tab slice if warm, then refresh silently)
   const prevTabRef = useRef(activeFeedTab);
   useEffect(() => {
     if (prevTabRef.current !== activeFeedTab) {
       prevTabRef.current = activeFeedTab;
+      if (initialCacheUid) {
+        const warmTabPosts = readWarmFeed(initialCacheUid, activeFeedTab);
+        if (Array.isArray(warmTabPosts) && warmTabPosts.length > 0) {
+          dispatchFeed({ type: 'SET_FEED', payload: warmTabPosts.map(p => hydratePost(p)) });
+          setStatus(STATUS.SUCCESS);
+        }
+      }
       if (authInitialized) {
         sessionIdRef.current = Date.now();
-        loadFeedRef.current?.(true, true);
+        loadFeedRef.current?.(true, false);
       }
     }
-  }, [activeFeedTab, user?.uid, authInitialized]);
+  }, [activeFeedTab, user?.uid, initialCacheUid, authInitialized, hydratePost]);
 
   // Initial load: start immediately even if warm cached feed is already visible
   const initialSyncUidRef = useRef(null);
@@ -1533,7 +1542,7 @@ export default function HomeScreen() {
         'h-full min-h-0 w-full flex flex-col overflow-hidden max-w-6xl mx-auto px-4 py-6',
         isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
       )}>
-        <FeedSkeleton />
+        <FeedLoadingBanner />
       </div>
     );
   }
@@ -1638,9 +1647,6 @@ export default function HomeScreen() {
           ) : isInitialLoading ? (
             <div className="h-full flex flex-col overflow-hidden">
               <FeedLoadingBanner />
-              <div className="flex-1 p-4 space-y-4 overflow-y-auto">
-                <FeedSkeleton />
-              </div>
             </div>
           ) : (
             <ErrorBoundary

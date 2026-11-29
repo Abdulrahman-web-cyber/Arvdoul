@@ -29,7 +29,8 @@ import { getMessagingService, MESSAGING_CONFIG } from '../services/messagesServi
 import { resolveSharedContentRoute, sanitizeExternalUrl } from '../config/messagingContracts.js';
 import MessageInput from '../components/messaging/MessageInput.jsx';
 import MessageBubble from '../components/messaging/MessageBubble.jsx';
-import { Skeleton } from '../components/UI/Skeleton.jsx';
+import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
+import { readWarmThread, writeWarmThread, removeWarmThread } from '../utils/localContentCache.js';
 import EmptyState from '../design-system/EmptyState.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { cn } from '../lib/utils';
@@ -80,9 +81,23 @@ export default function ChatScreen() {
   const uid = user?.uid;
   const routeIntent = location.state || null;
 
-  const [conversation, setConversation] = useState(null);
-  const [messages, setMessages] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const uidSeed = uid || (() => {
+    try {
+      return typeof window !== 'undefined' ? (window.localStorage.getItem('arvdoul_uid') || window.localStorage.getItem('uid') || null) : null;
+    } catch {
+      return null;
+    }
+  })();
+  const initialWarmThread = useMemo(
+    () => (uidSeed && conversationId ? readWarmThread(uidSeed, conversationId) : null),
+    [uidSeed, conversationId]
+  );
+
+  const [conversation, setConversation] = useState(() => initialWarmThread?.conversation ?? null);
+  const [messages, setMessages] = useState(() => (
+    Array.isArray(initialWarmThread?.messages) ? initialWarmThread.messages : []
+  ));
+  const [loading, setLoading] = useState(() => !initialWarmThread?.conversation);
   const [loadError, setLoadError] = useState(null);
   const [typingUsers, setTypingUsers] = useState({});
   const [presence, setPresence] = useState(null);
@@ -133,6 +148,16 @@ export default function ChatScreen() {
   const reloadTimerRef = useRef(null);
   const uploadTaskRef = useRef(null);
 
+  const conversationRef = useRef(conversation);
+  useEffect(() => { conversationRef.current = conversation; }, [conversation]);
+
+  // Persist warm thread metadata + lightweight messages whenever authorized thread state updates
+  useEffect(() => {
+    if (uid && conversationId && conversation && !loadError) {
+      writeWarmThread(uid, conversationId, { conversation, messages });
+    }
+  }, [uid, conversationId, conversation, messages, loadError]);
+
   // Conversation load + realtime subscription
   const loadMessages = useCallback(async () => {
     if (!conversationId || !uid) return;
@@ -159,7 +184,9 @@ export default function ChatScreen() {
         setMessages([...serverMessages, ...pending]);
       }
     } catch (err) {
-      setLoadError(err.message || 'Failed to load messages');
+      if (messagesRef.current.length === 0) {
+        setLoadError(err.message || 'Failed to load messages');
+      }
     } finally {
       setLoading(false);
     }
@@ -169,12 +196,13 @@ export default function ChatScreen() {
     let cancelled = false;
     let unsubscribe = () => {};
 
-    // Reset thread state cleanly on conversation switch (important in desktop split pane)
-    setLoading(true);
+    // Hydrate warm thread synchronously if present for this conversationId, else clean slate
+    const warm = uid && conversationId ? readWarmThread(uid, conversationId) : null;
+    setLoading(!warm?.conversation);
     setLoadError(null);
-    setConversation(null);
+    setConversation(warm?.conversation ?? null);
     setPeerMeta(null);
-    setMessages([]);
+    setMessages(Array.isArray(warm?.messages) ? warm.messages : []);
     setTypingUsers({});
     setReplyTo(null);
     setEditingMessage(null);
@@ -224,7 +252,14 @@ export default function ChatScreen() {
               setPinnedIds(conv.conversation.pinnedMessages);
             }
           } else {
+            // Security / block gate: fail closed and immediately purge any cached warm thread
+            removeWarmThread(uid, conversationId);
+            setConversation(null);
+            setMessages([]);
+            setPinnedIds([]);
             setLoadError(conv.error || 'Conversation not found');
+            setLoading(false);
+            return;
           }
         }
 
@@ -283,7 +318,14 @@ export default function ChatScreen() {
           }
         });
       } catch (err) {
-        if (!cancelled) setLoadError(err.message || 'Failed to open conversation');
+        if (!cancelled) {
+          removeWarmThread(uid, conversationId);
+          setConversation(null);
+          setMessages([]);
+          setPinnedIds([]);
+          setLoadError(err.message || 'Failed to open conversation');
+          setLoading(false);
+        }
       }
     })();
 
@@ -1346,15 +1388,10 @@ export default function ChatScreen() {
   }, [activePinnedId, pinnedMessages, messages]);
 
   // States
-  if (loading) {
+  if (loading && !conversation) {
     return (
       <div className={cn('min-h-[100dvh] w-full pb-24', isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')}>
-        <div className="max-w-4xl mx-auto px-4 pt-6 space-y-4">
-          <Skeleton className="h-14 w-full rounded-2xl" />
-          <Skeleton className="h-20 w-2/3 rounded-2xl" />
-          <Skeleton className="h-20 w-1/2 rounded-2xl ml-auto" />
-          <Skeleton className="h-20 w-2/3 rounded-2xl" />
-        </div>
+        <TopAppLoadingBanner isAnimating={true} label="Opening conversation..." />
       </div>
     );
   }
@@ -1518,7 +1555,11 @@ export default function ChatScreen() {
 
       {/* Messages */}
       <main ref={mainRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 overscroll-contain max-w-4xl w-full mx-auto" aria-live="polite">
-        {messages.length === 0 && (
+        {loading && messages.length === 0 && (
+          <TopAppLoadingBanner isAnimating={true} label="Opening conversation..." />
+        )}
+
+        {!loading && messages.length === 0 && (
           <div className="h-full flex items-center justify-center">
             <EmptyState
               title="No messages yet"
@@ -1907,7 +1948,7 @@ export default function ChatScreen() {
             {infoTab === 'files' && (
               <div className="space-y-2">
                 {loadingSharedTab ? (
-                  <Skeleton className="h-16 w-full rounded-xl" />
+                  <TopAppLoadingBanner isAnimating={true} label="Loading files..." />
                 ) : sharedFiles.length === 0 ? (
                   <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">No shared files yet</p>
                 ) : (
@@ -1952,7 +1993,7 @@ export default function ChatScreen() {
             {infoTab === 'links' && (
               <div className="space-y-2">
                 {loadingSharedTab ? (
-                  <Skeleton className="h-16 w-full rounded-xl" />
+                  <TopAppLoadingBanner isAnimating={true} label="Loading links..." />
                 ) : sharedLinks.length === 0 ? (
                   <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">No shared links yet</p>
                 ) : (
@@ -1977,7 +2018,7 @@ export default function ChatScreen() {
             {infoTab === 'shared' && (
               <div className="space-y-2">
                 {loadingSharedTab ? (
-                  <Skeleton className="h-16 w-full rounded-xl" />
+                  <TopAppLoadingBanner isAnimating={true} label="Loading shared items..." />
                 ) : sharedContentItems.length === 0 ? (
                   <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">No shared posts, Vibes, or Sparks yet</p>
                 ) : (
@@ -2326,7 +2367,7 @@ export default function ChatScreen() {
               <p className="whitespace-pre-wrap">{historyModal.message?.content}</p>
             </div>
             {historyModal.loading ? (
-              <Skeleton className="h-16 w-full rounded-xl" />
+              <TopAppLoadingBanner isAnimating={true} label="Loading history..." />
             ) : historyModal.error ? (
               <p className="text-xs text-red-500">{historyModal.error}</p>
             ) : historyModal.entries.length === 0 ? (

@@ -1,0 +1,1661 @@
+ARVDOUL — MASTER ENGINEERING DIRECTIVE
+
+STORIES / VIBES SYSTEM — COMPLETE AUDIT, INTEGRATION, ENGINEERING AND UX IMPLEMENTATION
+
+Your assignment is to bring Arvdoul's existing Stories/Vibes system to production-grade quality. This is not a request to create a generic stories feature, build a standalone demo, or replace existing functionality. You are responsible for understanding the existing implementation, identifying its actual condition, correcting architectural and functional weaknesses, completing missing integrations, and delivering a cohesive, premium Arvdoul experience.
+
+Treat Stories/Vibes as a first-class content system within Arvdoul.
+
+The result must feel like an integral part of Arvdoul's digital nation: connected to its identity system, social graph, creator ecosystem, messaging, notifications, moderation, media infrastructure, analytics, and privacy architecture.
+
+
+---
+
+1. NON-NEGOTIABLE ENGINEERING RULES
+
+Before changing anything, follow these requirements.
+
+1. Audit before implementation. Understand the existing Stories/Vibes implementation, its dependencies, data contracts, routes, services, storage paths, Firestore collections, security rules, and integrations.
+2. Preserve working functionality. Do not remove, replace, rename, or restructure existing functionality simply because you prefer another implementation.
+3. No duplicate systems. There must be one canonical Stories/Vibes system, one canonical story publishing pipeline, one lifecycle implementation, and one authoritative story data model.
+4. No isolated feature development. Every change must account for the systems that depend on Stories/Vibes.
+5. No mock functionality. Do not present mock viewers, fake analytics, simulated interactions, placeholder publishing, or fabricated moderation results as real functionality.
+6. No invented backend contracts. Inspect the actual Firestore schema, services, Firebase Functions, Storage rules, security rules, and existing models before modifying them.
+7. No silent data migrations. Existing story documents, media, drafts, viewer records, and references must remain compatible or receive a deliberate, tested migration.
+8. No client-authoritative security. Privacy, audience authorization, moderation enforcement, expiry enforcement, and sensitive engagement operations must be enforced by trusted backend rules or services.
+9. No unnecessary dependencies. Reuse existing dependencies and design-system components unless a clearly justified technical requirement demands otherwise.
+10. No disconnected redesign. Design and engineering must be implemented together. A visually impressive screen that breaks the existing story infrastructure is unacceptable.
+
+Do not begin with a redesign. Begin by establishing what exists, what works, what is incomplete, what is broken, and what is missing.
+
+
+---
+
+2. PHASE ONE — COMPLETE EXISTING SYSTEM AUDIT
+
+Inspect the entire Stories/Vibes implementation, not just the visible screen.
+
+Locate and inspect all relevant:
+
+- Story/Vibes screens.
+- Creation components and editors.
+- Story viewer and navigation components.
+- Story cards, bubbles, previews, and trays.
+- Hooks and state-management stores.
+- Story services and repositories.
+- Firestore collections and document contracts.
+- Firebase Functions and scheduled tasks.
+- Firebase Storage upload and deletion services.
+- Security rules.
+- Notifications and messaging integrations.
+- Home feed integrations.
+- Profile integrations.
+- Social graph and audience-resolution services.
+- Media processing and compression utilities.
+- Draft and offline storage.
+- Analytics and event tracking.
+- Moderation services.
+- Navigation routes and deep links.
+- Tests and existing documentation.
+
+Inspect imports and call sites in both directions. A component may appear functional while its service, navigation route, or backend integration is broken.
+
+Produce an actual implementation inventory
+
+Classify every relevant capability as:
+
+Status	Meaning
+
+Complete	Implemented, integrated, and verified
+Partial	Exists but has missing behavior or incomplete integration
+Broken	Exists but does not work correctly
+Missing	No implementation exists
+Unverified	Cannot be confirmed from the available implementation or tests
+
+
+Identify:
+
+- Duplicate implementations.
+- Dead components and unused services.
+- Conflicting data models.
+- Inconsistent media constraints.
+- Incorrect navigation.
+- Missing Firestore indexes.
+- Security weaknesses.
+- Race conditions.
+- Failed cleanup operations.
+- Incomplete offline behavior.
+- Unhandled upload failures.
+- Incorrect viewer progression.
+- Incorrect audience resolution.
+- Missing or unreliable notification events.
+- Performance and memory problems.
+
+Inspect actual implementations before recommending their replacement.
+
+Mandatory audit deliverable
+
+Document:
+
+1. Existing architecture.
+2. Existing story creation flow.
+3. Existing story publishing flow.
+4. Existing viewer implementation.
+5. Existing interactions.
+6. Existing privacy and audience rules.
+7. Existing story lifecycle and expiry implementation.
+8. Existing analytics.
+9. Existing integrations.
+10. Confirmed defects.
+11. Missing functionality.
+12. Required architectural changes.
+13. Files affected by the proposed implementation.
+
+Do not report a feature as complete merely because a component or function exists.
+
+
+---
+
+3. PHASE TWO — ESTABLISH THE STORIES/VIBES ARCHITECTURE
+
+Stories/Vibes must have a clearly defined architectural boundary.
+
+It is an independent content subsystem that shares Arvdoul's common infrastructure.
+
+It must not become:
+
+- A type of ordinary post with an expiry field.
+- A duplicate Reels/Sparks implementation.
+- A second messaging system.
+- A collection of unrelated UI components.
+- A separate identity or audience system.
+- A second media-upload pipeline.
+
+Canonical responsibility boundaries
+
+Stories/Vibes owns:
+
+- Story creation and editing.
+- Story-specific content composition.
+- Story publishing.
+- Active story discovery.
+- Story grouping.
+- Story viewing.
+- Story progression.
+- Story-specific interactions.
+- Story privacy and audience behavior.
+- Story lifecycle.
+- Expiry and archive behavior, where supported.
+- Story-specific analytics and management.
+
+Shared Arvdoul infrastructure owns:
+
+- User identity and profiles.
+- Social graph and relationship resolution.
+- Media processing and storage infrastructure.
+- Notifications.
+- Messaging.
+- Moderation.
+- Analytics infrastructure.
+- XP and Coins event infrastructure.
+- Authentication and authorization primitives.
+- Common design-system components.
+
+Maintain these boundaries. Sharing infrastructure does not mean merging unrelated product behavior.
+
+Architectural requirements
+
+Use the existing repository's architecture wherever possible.
+
+Keep responsibilities separated between:
+
+- Presentation.
+- Story-specific application logic.
+- Domain models and validation.
+- Data access.
+- Backend authorization.
+- Media processing.
+- Event handling.
+- Analytics.
+
+Do not put Firestore queries, upload logic, audience authorization, lifecycle rules, and viewer state management inside one oversized React component.
+
+Avoid unnecessary abstraction. Introduce reusable components and services only when they represent genuine shared responsibilities.
+
+
+---
+
+4. PHASE THREE — STORY CREATION EXPERIENCE
+
+The creation experience must be complete, intuitive, responsive, and integrated with Arvdoul's existing publishing infrastructure.
+
+Inspect the current creation implementation before deciding what requires improvement.
+
+Supported content formats
+
+Audit and preserve the formats that the current system supports.
+
+Evaluate the need for:
+
+- Photo stories.
+- Video stories.
+- Text-based stories.
+- Multiple media selections, if supported by the existing product contract.
+- Camera capture.
+- Gallery selection.
+- Existing media editor integrations.
+
+Do not advertise a format as supported until its complete publishing and viewing pipeline works.
+
+Creation workflow
+
+The expected experience is:
+
+Entry → Capture/Select → Edit → Preview → Audience → Publish → Confirmation
+
+The user must be able to understand their progress and return to previous steps without unnecessarily losing work.
+
+Photo and video editing
+
+Where supported by the existing implementation, provide:
+
+- Crop and positioning.
+- Aspect-ratio preservation.
+- Image compression.
+- Video validation.
+- Video duration validation.
+- Thumbnail generation.
+- Media previews.
+- Upload progress.
+- Cancel and retry.
+- Remove and replace media.
+- Error recovery.
+- Preview before publishing.
+
+Media constraints must come from the canonical backend and product configuration.
+
+Do not independently introduce different file-size, duration, or media-count limits in individual editors.
+
+The existing Create Post audit found inconsistent media constraints across the orchestrator and dedicated editors. Investigate this issue and establish one validated source of truth for the relevant limits.
+
+Story composition tools
+
+Inspect existing capabilities and improve them where necessary:
+
+- Text overlays.
+- Captions.
+- Text positioning.
+- Typography.
+- Background selection.
+- Colour selection.
+- Stickers and decorative elements.
+- Mentions.
+- Hashtags.
+- Location metadata.
+- Existing effect integrations.
+- Audio integration, if already supported.
+- Undo and redo, where appropriate.
+
+Do not invent complex tools that cannot be supported reliably by the existing media architecture.
+
+Editor behavior
+
+The editor must support:
+
+- Reliable state preservation.
+- Keyboard-aware layouts.
+- Responsive controls.
+- Accessible touch targets.
+- Media loading states.
+- Validation feedback.
+- Upload cancellation.
+- Upload retry.
+- Navigation without accidental data loss.
+- Draft restoration.
+- Failure recovery.
+
+Do not allow the user to publish a partially uploaded or invalid media object.
+
+Preview
+
+The preview must accurately represent the published experience.
+
+Do not use a separate preview implementation that diverges from the actual viewer.
+
+Reuse the relevant rendering and layout logic where architecturally appropriate.
+
+
+---
+
+5. PHASE FOUR — CREATE POST INTEGRATION
+
+This integration is mandatory.
+
+Arvdoul already has a Creators Studio-based Create Post experience with multiple dedicated publishing formats.
+
+The Vibe entry inside Create Post must lead into the canonical Stories/Vibes creation system.
+
+It must not create a second story editor.
+
+Existing integration issue
+
+The previous Create Post source audit identified a concrete routing gap:
+
+- The vibe post type is registered with story-related behavior.
+- The main editor routing logic did not contain a corresponding vibe case.
+
+Reinspect the current repository to establish whether this issue remains present.
+
+Resolve it through the canonical architecture.
+
+Required behavior
+
+The intended flow is:
+
+Create Post — Creators Studio
+
+Vibe — Story Creation Entry
+
+Canonical Story Creator
+
+Story Publishing Pipeline
+
+Stories/Vibes Distribution and Viewer
+
+Requirements:
+
+- Preserve the existing Creators Studio.
+- Preserve its other eight publishing formats.
+- Do not turn Stories into another ordinary post editor.
+- Do not create duplicate story collections or media services.
+- Do not duplicate story publishing logic.
+- Return users to the correct location after creation, cancellation, or failure.
+- Preserve drafts when users leave and return.
+- Ensure story publication does not accidentally enter the ordinary post feed unless the existing product contract explicitly supports that behavior.
+
+A story and an ordinary post may share media processing and common publishing infrastructure, but their visibility, distribution, lifecycle, and presentation contracts must remain distinct.
+
+
+---
+
+6. PHASE FIVE — STORIES/VIBES DISCOVERY
+
+Stories must be discoverable without overwhelming the Home experience.
+
+Audit the existing Home story insertion and ensure there is one canonical source of story data.
+
+Home integration
+
+The Home screen may display a compact Stories/Vibes surface.
+
+It should:
+
+- Show the current user's story creation entry.
+- Show relevant stories from eligible accounts.
+- Reflect whether the user has viewed available stories.
+- Indicate unseen stories clearly.
+- Group stories by their owner.
+- Respect privacy and relationship restrictions.
+- Update when stories are created, viewed, deleted, or expired.
+- Avoid duplicate story groups.
+- Handle loading, empty, error, and offline states.
+
+Do not load every story document and every media asset just to render the Home story tray.
+
+Use pagination, bounded queries, appropriate indexes, and media thumbnails.
+
+Story ordering
+
+Inspect the current recommendation and ordering logic.
+
+A useful ordering system should account for existing supported signals such as:
+
+- Relationship relevance.
+- Recent interactions.
+- Unseen stories.
+- Recency.
+- User preferences.
+- Muted accounts.
+- Account privacy.
+- Existing ranking infrastructure.
+
+Do not introduce arbitrary ranking scores or pretend to have an AI recommendation engine when none exists.
+
+The ordering must respect privacy before relevance.
+
+
+---
+
+7. PHASE SIX — IMMERSIVE STORIES/VIBES VIEWER
+
+The viewer is one of the most important parts of this system.
+
+It must be a dedicated immersive viewing experience.
+
+Do not simply reuse the Sparks/Reels viewer and change its content.
+
+Stories and Sparks have different consumption patterns, navigation models, media behavior, and lifecycle rules.
+
+Viewer experience
+
+The viewer should support the existing product's intended story formats and interactions.
+
+Evaluate and implement:
+
+- Full-screen media presentation.
+- Vertical story progression.
+- User identity and profile access.
+- Story progress indicators.
+- Multiple stories from one account.
+- Previous and next navigation.
+- Tap-to-advance.
+- Tap-to-go-back.
+- Press-and-hold pause.
+- Swipe navigation where appropriate.
+- Video playback.
+- Autoplay behavior.
+- Audio controls.
+- Story captions and overlays.
+- Interactive elements.
+- Loading and buffering states.
+- Expired stories.
+- Deleted stories.
+- Restricted stories.
+- Failed media recovery.
+
+Progress indicators
+
+Progress must reflect actual playback and viewing time.
+
+Requirements:
+
+- Each story must have accurate progress.
+- Video progress should follow media playback.
+- Image display duration must follow the canonical configuration.
+- Pausing must stop progression.
+- Navigation must cancel the previous timer.
+- Backgrounding the application must pause playback.
+- Returning to the viewer must restore a valid state.
+- Failed media must not leave the viewer permanently stuck.
+- Expired or inaccessible stories must be skipped safely.
+
+Never allow multiple active timers or playback controllers to continue after navigation.
+
+Navigation and state
+
+Handle:
+
+- Entering from Home.
+- Entering from a profile.
+- Entering from notifications.
+- Opening a specific user's stories through a deep link.
+- Moving between story owners.
+- Moving between stories from the same owner.
+- Closing the viewer.
+- Returning to the correct previous screen.
+
+Prevent accidental navigation caused by gesture conflicts.
+
+Support Android back navigation and browser navigation where applicable.
+
+Performance
+
+The viewer must:
+
+- Load the current story immediately where possible.
+- Preload only a limited number of neighboring items.
+- Avoid downloading every story in advance.
+- Reuse cached media safely.
+- Release media resources when no longer required.
+- Clean up event listeners and timers.
+- Avoid unnecessary React re-renders.
+- Avoid retaining large video blobs in memory.
+- Handle slow and unreliable mobile connections.
+
+Do not sacrifice reliability for aggressive preloading.
+
+
+---
+
+8. PHASE SEVEN — STORY INTERACTIONS
+
+Story interactions must use canonical Arvdoul social and messaging infrastructure.
+
+Inspect existing supported interactions before implementing anything new.
+
+Interactions to audit
+
+- Reactions.
+- Emoji reactions, if supported.
+- Replies.
+- Direct messages.
+- Mentions.
+- Story sharing.
+- Reporting.
+- Blocking.
+- Muting.
+- Restricting accounts.
+- Viewer lists.
+- Story-owner management actions.
+
+Replies
+
+Story replies must integrate with Arvdoul Messaging.
+
+Do not create a second private messaging system for story replies.
+
+Where supported, replying should:
+
+1. Reference the relevant story.
+2. Identify the story owner.
+3. Respect messaging privacy.
+4. Respect blocking and restriction rules.
+5. Use the canonical conversation service.
+6. Preserve a useful contextual reference.
+7. Produce the correct notification event.
+
+A story reply must not be sent when the recipient cannot legally or legitimately receive the message under current account restrictions.
+
+Reactions
+
+Reactions must:
+
+- Be persisted reliably.
+- Be associated with the correct story and actor.
+- Avoid duplicate submissions.
+- Support appropriate removal or updates.
+- Update the UI consistently.
+- Respect story availability and authorization.
+
+Do not allow clients to arbitrarily write engagement totals.
+
+Viewing records
+
+Inspect the existing viewer-record implementation.
+
+Where viewer tracking is part of the product contract:
+
+- Record the correct authenticated user.
+- Deduplicate repeated views according to the canonical rules.
+- Avoid counting background preloads as actual views.
+- Avoid counting failed media loads as successful consumption.
+- Respect privacy and retention requirements.
+- Prevent unauthorized access to viewer information.
+
+Do not introduce fake viewer counts or fabricate activity.
+
+
+---
+
+9. PHASE EIGHT — PRIVACY AND AUDIENCE SECURITY
+
+This is a security-critical requirement.
+
+Story privacy must be consistent with Arvdoul's existing social graph and account privacy architecture.
+
+Do not build an independent relationship system.
+
+Audience resolution
+
+Inspect supported audience models and their actual authorization rules.
+
+Evaluate the existing support for:
+
+- Public audiences.
+- Friends.
+- Followers, where the product allows it.
+- Private accounts.
+- Story-specific restrictions.
+- Blocked accounts.
+- Muted accounts.
+- Restricted accounts.
+
+Do not reintroduce unsupported audience types just because they appear in another component.
+
+For example, close friends, subscribers, or custom lists must not appear as functioning options unless the canonical social graph and authorization system actually support them.
+
+Mandatory authorization rules
+
+A user must not be able to view a story merely because they know its document ID or media URL.
+
+Authorization must account for:
+
+- Authentication.
+- Account privacy.
+- Relationship eligibility.
+- Story audience.
+- Blocking in either direction.
+- Restricted accounts.
+- Story deletion.
+- Story expiry.
+- Story-specific visibility restrictions.
+
+Enforce authorization at the backend and Storage layers.
+
+A hidden UI control is not a security mechanism.
+
+Fail-closed behavior
+
+When audience information is missing, malformed, unavailable, or cannot be resolved safely, deny access rather than assume public visibility.
+
+Re-evaluate access when relevant permissions change.
+
+Do not rely exclusively on audience membership stored when a story was first published if current account relationships or privacy settings can invalidate access.
+
+Media security
+
+Inspect the actual Firebase Storage configuration.
+
+Do not expose private story media through unrestricted permanent public access.
+
+Review:
+
+- Storage rules.
+- Media paths.
+- Download URL handling.
+- Token exposure.
+- Authorized media retrieval.
+- Media cleanup.
+- Cache behavior.
+- Access after deletion or expiry.
+
+Treat any bearer-style download URL as a security-sensitive reference.
+
+Never assume that hiding a URL in the interface protects the underlying media.
+
+Owner controls
+
+Where supported, story owners must be able to manage:
+
+- Story visibility.
+- Story deletion.
+- Replies or interactions.
+- Viewer-list access.
+- Other existing story restrictions.
+
+All owner-only operations must be authorized server-side.
+
+
+---
+
+10. PHASE NINE — STORY LIFECYCLE
+
+Stories require a reliable lifecycle model.
+
+Inspect the existing expiration configuration and lifecycle implementation before choosing durations or introducing new behavior.
+
+Do not hardcode a new expiry duration without checking the current product contract.
+
+Lifecycle states
+
+Establish the canonical lifecycle states supported by the system.
+
+They may include:
+
+- Draft.
+- Uploading.
+- Processing.
+- Publishing.
+- Active.
+- Expired.
+- Deleted.
+- Failed.
+
+Only introduce states that have defined behavior and valid transitions.
+
+Publishing
+
+Publishing must be reliable and recoverable.
+
+Verify:
+
+- The authenticated owner.
+- Valid content.
+- Media upload completion.
+- Media processing completion.
+- Audience validity.
+- Moderation requirements.
+- Story document creation.
+- Publication timestamp.
+- Expiry calculation.
+- Required indexes.
+- Notification event creation.
+- Analytics event handling.
+
+The user must not see a successful publication state when the backend has not confirmed publication.
+
+Expiry
+
+Expiry must be enforced consistently.
+
+Requirements:
+
+- Expired stories must not appear as active stories.
+- Expired stories must not be viewable through direct navigation.
+- Expired stories must not remain accessible through stale Home data.
+- Expiry must not depend exclusively on the client clock.
+- All queries must exclude expired content using authoritative timestamps.
+- Cleanup must be reliable and observable.
+
+If using Firestore TTL, remember that physical document deletion is not an immediate real-time guarantee. Application access must be denied based on expiry even when cleanup has not yet removed the document.
+
+Where scheduled cleanup is required, implement it through the existing trusted backend infrastructure.
+
+Make cleanup idempotent.
+
+Deletion
+
+Deletion must cover all relevant references and media.
+
+Inspect the existing storage and deletion architecture.
+
+Handle:
+
+- Story document removal or tombstoning.
+- Media deletion.
+- Thumbnail deletion.
+- Derived media deletion.
+- Viewer records.
+- Reactions.
+- Story-related references.
+- Notification references, where applicable.
+- Cached data.
+- Search or indexing references, where applicable.
+
+Do not delete shared media objects still referenced by other valid content.
+
+Deletion and cleanup must tolerate retries.
+
+Archive and Highlights
+
+Audit whether Arvdoul already supports story archives or Highlights.
+
+If they exist, repair and integrate them.
+
+If they do not exist, document them as a separate product decision rather than quietly introducing a new feature with incomplete data retention and privacy behavior.
+
+An expired story must not automatically become publicly available through an archive or Highlight.
+
+
+---
+
+11. PHASE TEN — STORY ANALYTICS AND CREATOR MANAGEMENT
+
+Stories must integrate with the existing creator ecosystem without creating competing analytics systems.
+
+Inspect the existing Creator Dashboard and analytics infrastructure before adding anything.
+
+Story analytics
+
+Where the backend genuinely supports them, evaluate:
+
+- Views.
+- Unique viewers.
+- Reach.
+- Reactions.
+- Replies.
+- Shares.
+- Completion.
+- Engagement rate.
+- Story-level performance.
+- Audience trends.
+
+Analytics must be derived from actual events or authoritative records.
+
+Do not calculate metrics from fabricated sample data or optimistic client-side counters.
+
+Clearly distinguish:
+
+- Total views.
+- Unique viewers.
+- Reach.
+- Engagement.
+- Completion.
+
+These are different metrics.
+
+Owner management
+
+Provide appropriate management capabilities for published stories.
+
+Where supported, users should be able to:
+
+- Inspect active stories.
+- View permitted story analytics.
+- Review available viewer information.
+- Delete stories.
+- Access available archives.
+- Manage story settings.
+
+Do not present unavailable analytics as zero. Distinguish an actual zero from unavailable or still-processing data.
+
+Creator Dashboard integration
+
+Story performance should be accessible through the existing creator infrastructure where appropriate.
+
+Do not add a duplicate dashboard solely for Stories.
+
+
+---
+
+12. PHASE ELEVEN — HOME, PROFILE, MESSAGING AND PLATFORM INTEGRATION
+
+Stories/Vibes must function as part of Arvdoul rather than a disconnected module.
+
+Audit and verify each integration.
+
+Home
+
+- A single canonical story tray or insertion point.
+- Correct user grouping.
+- Unseen and viewed indicators.
+- Audience-aware discovery.
+- Efficient pagination.
+- Live or refresh updates.
+- Proper loading and empty states.
+
+Profile
+
+- Correct story entry and presentation.
+- Owner-specific story controls.
+- Visitor-specific visibility.
+- Consistent profile identity.
+- Correct active-story indicators.
+- Correct behavior for private accounts.
+- No access to restricted or expired media.
+
+Do not introduce a profile cover or other profile design elements that conflict with the existing profile architecture.
+
+Messaging
+
+- Story replies use canonical conversations.
+- Story references resolve correctly.
+- Reply privacy is enforced.
+- Existing attachment and notification infrastructure is reused.
+- Deleted or expired story references degrade gracefully.
+
+Notifications
+
+Use the existing notification event pipeline.
+
+Evaluate events for:
+
+- Story mentions.
+- Story replies.
+- Story reactions.
+- Other supported interactions.
+
+Notifications must be permission-aware and idempotent.
+
+Prevent notification duplication when clients retry requests or backend functions execute more than once.
+
+Social graph
+
+Use the existing friends, followers, and relationship-resolution services.
+
+Do not introduce a parallel Friends or Followers collection just for story eligibility.
+
+Sparks
+
+Stories and Sparks share appropriate media infrastructure, not the same product implementation.
+
+Do not:
+
+- Merge their feed logic.
+- Reuse incompatible navigation models.
+- Combine recommendation algorithms without justification.
+- Reclassify all stories as short-form videos.
+- Create duplicate media-processing pipelines.
+
+Explore and Search
+
+Only index or surface stories if the existing product contract permits it.
+
+Do not make private or restricted stories discoverable through search.
+
+Stories that expire must stop appearing in relevant discovery surfaces.
+
+
+---
+
+13. PHASE TWELVE — COINS, XP AND MONETIZATION
+
+Do not introduce arbitrary rewards into Stories.
+
+Inspect the existing Coins ledger, XP event system, and monetization rules.
+
+Coins
+
+Stories may integrate with existing monetization mechanisms only if the current product supports them.
+
+Any coin-related operation must:
+
+- Be server-authoritative.
+- Use the canonical ledger.
+- Be idempotent.
+- Have a valid business rule.
+- Have fraud protections.
+- Record the correct transaction type.
+- Support reversals where applicable.
+
+Do not reward users merely for generating artificial views or repeatedly watching their own stories.
+
+Do not invent paid story placement, subscriptions, or boosts as functioning features without an approved product and backend contract.
+
+XP
+
+Where story creation or engagement is already an eligible XP event:
+
+- Use the canonical XP event system.
+- Validate eligibility server-side.
+- Prevent duplicate rewards.
+- Enforce rate limits.
+- Avoid client-authoritative progression.
+
+Do not create a second XP engine.
+
+Advertising
+
+If story advertising is already part of Arvdoul's monetization roadmap or implementation, audit its actual architecture.
+
+Sponsored content must be clearly identified, privacy-compliant, and separated from ordinary user stories.
+
+Do not insert arbitrary promotional content into users' story sequences just to fill space.
+
+
+---
+
+14. PHASE THIRTEEN — MODERATION AND TRUST
+
+Stories must follow the same moderation and platform safety standards as other Arvdoul content.
+
+Reuse the canonical moderation services.
+
+Audit:
+
+- Upload validation.
+- Content moderation.
+- User reporting.
+- Story removal.
+- Account restrictions.
+- Block enforcement.
+- Repeat-offender handling.
+- Moderation status.
+- Appeals or review workflows, if supported.
+
+Do not show a story as approved when moderation has not actually approved it.
+
+Do not claim moderation completed when the service is unavailable.
+
+Handle the distinction between:
+
+- Pending review.
+- Approved.
+- Rejected.
+- Removed.
+- Failed moderation.
+- Unavailable moderation.
+
+Use the actual supported states.
+
+Reports must be handled through the existing trust and safety infrastructure.
+
+Never allow an expired story's removal from the viewer to silently delete a legitimate moderation record where retention is required.
+
+
+---
+
+15. PHASE FOURTEEN — DRAFTS, OFFLINE SUPPORT AND RECOVERY
+
+Arvdoul must remain usable under unreliable mobile network conditions.
+
+Inspect the existing draft and IndexedDB architecture before implementing additional persistence.
+
+Draft requirements
+
+Where supported, users should be able to:
+
+- Leave the story creator.
+- Preserve work.
+- Return to a draft.
+- Replace media.
+- Recover after interruption.
+- Delete drafts.
+- Retry failed uploads.
+
+Persist the minimum required draft state safely.
+
+Manage media blobs carefully to prevent storage exhaustion.
+
+Offline behavior
+
+Clearly distinguish:
+
+- Saved locally.
+- Waiting for network.
+- Uploading.
+- Processing.
+- Publishing.
+- Published.
+- Failed.
+
+Never present a locally queued story as already published.
+
+Recovery
+
+Handle:
+
+- Network interruption.
+- Application termination.
+- Browser refresh.
+- Authentication expiration.
+- Upload cancellation.
+- Storage quota exhaustion.
+- Partial upload.
+- Backend timeout.
+- Failed publication.
+- Duplicate submission.
+
+Use idempotency and backend verification to prevent duplicated stories.
+
+Do not automatically discard user-created work after a failed upload.
+
+
+---
+
+16. PHASE FIFTEEN — ARVDOUL DESIGN AND EXPERIENCE STANDARD
+
+The Stories/Vibes experience must use Arvdoul's existing visual identity.
+
+Do not apply a generic social-media template.
+
+Do not introduce another unrelated design system.
+
+Inspect the existing design-system components and token definitions first.
+
+Canonical visual direction
+
+Design element	Arvdoul standard
+
+Dark background	#03071B
+Light background	#F6F8FC
+Dark glass	rgba(255,255,255,0.06)
+Light glass	rgba(255,255,255,0.80)
+Primary gradient	#8B1EF3 → #4431F7 → #055BFB
+Purple glow	#C82BFF
+Blue glow	#0088FF
+Dark borders	rgba(255,255,255,0.08)
+Light borders	rgba(0,0,0,0.08)
+
+
+Verify these values against the current canonical tokens before using them.
+
+Liquid glass
+
+Apply deliberate liquid-glass treatment:
+
+- Multi-layer translucency.
+- Controlled background blur.
+- Saturation.
+- Fine glass borders.
+- Reflected highlights.
+- Inset reflections.
+- Carefully controlled shadows.
+- Clear foreground/background separation.
+- Appropriate depth.
+- Consistent corner geometry.
+
+Existing design guidance uses approximately 24px standard blur and 40px heavy blur, with approximately 180% saturation, but the actual token implementation remains authoritative.
+
+Do not put every element inside a glass card.
+
+Do not use excessive gradients, glow, borders, or nested glass containers.
+
+The glass must reinforce hierarchy rather than obscure it.
+
+Dark and light themes
+
+Build both themes intentionally.
+
+Dark mode must not be the only polished experience.
+
+Verify:
+
+- Readability.
+- Media overlays.
+- Story progress indicators.
+- Text contrast.
+- Glass transparency.
+- Icon visibility.
+- Disabled controls.
+- Error feedback.
+- Modal and menu contrast.
+
+Typography
+
+Use Arvdoul's existing typography system.
+
+Inspect the canonical font configuration instead of introducing arbitrary typefaces.
+
+Typography must have clear hierarchy across:
+
+- User identity.
+- Story captions.
+- Overlay content.
+- Interactive controls.
+- Metadata.
+- Progress information.
+
+Interaction and motion
+
+Follow existing motion tokens.
+
+Previous guidance includes:
+
+- Fast interactions around 150ms.
+- Base transitions around 240ms.
+- Slower modal transitions around 300ms.
+- Respect for reduced-motion preferences.
+
+Animations must not interrupt media playback or cause navigation latency.
+
+Use subtle micro-interactions for meaningful actions, not decorative animation everywhere.
+
+Android-first design
+
+Optimize for actual mobile usage.
+
+Ensure:
+
+- Correct safe-area handling.
+- Responsive layouts.
+- Touch targets of at least 44px.
+- Keyboard-aware editors.
+- Gesture reliability.
+- Low-memory device behavior.
+- Good performance on slower networks.
+- Appropriate text scaling.
+- Accessible labels and semantics.
+
+The viewer should be immersive, while creation and management interfaces should remain easy to understand and operate.
+
+
+---
+
+17. PHASE SIXTEEN — REQUIRED INTERFACE STATES
+
+Every major Stories/Vibes screen must handle all relevant states.
+
+Do not implement only the successful path.
+
+Loading
+
+- Initial loading.
+- Story tray loading.
+- Owner group loading.
+- Media loading.
+- Video buffering.
+- Analytics loading.
+- Upload processing.
+
+Empty
+
+- No active stories.
+- No stories from eligible accounts.
+- No drafts.
+- No available archive.
+- No analytics.
+- No viewers.
+
+Error
+
+- Network unavailable.
+- Upload failed.
+- Media unsupported.
+- Media corrupted.
+- Story not found.
+- Story expired.
+- Story deleted.
+- Permission denied.
+- Moderation failure.
+- Backend unavailable.
+
+Recovery
+
+- Retry.
+- Cancel.
+- Return to creator.
+- Restore draft.
+- Refresh story group.
+- Close viewer.
+- Continue with the next eligible story.
+
+Do not use generic error messages for every failure. Give meaningful feedback while avoiding disclosure of sensitive backend information.
+
+
+---
+
+18. PHASE SEVENTEEN — FIREBASE AND DATA ARCHITECTURE
+
+Inspect the current Firebase implementation before making changes.
+
+The system must remain consistent with Arvdoul's existing Firebase conventions.
+
+Firestore
+
+Review:
+
+- Existing story collections.
+- Document structure.
+- Subcollections.
+- Query patterns.
+- Indexes.
+- Pagination.
+- Read/write volume.
+- Listener lifecycle.
+- Data ownership.
+- Data retention.
+
+Avoid:
+
+- Unbounded story queries.
+- Fetching all viewer records unnecessarily.
+- N+1 user lookups.
+- Repeated reads for the same owner.
+- Excessive real-time listeners.
+- Duplicated counters.
+- Large story documents containing unnecessary media data.
+
+Use appropriate denormalization when it improves performance, but establish which fields are authoritative and which are derived.
+
+Atomicity and idempotency
+
+Critical operations must tolerate retries and concurrent execution.
+
+Review:
+
+- Story publication.
+- View recording.
+- Reactions.
+- Replies.
+- Deletion.
+- Expiry.
+- Notification creation.
+- Analytics processing.
+
+Use transactions, batches, trusted backend operations, or other existing mechanisms where appropriate.
+
+Firebase Storage
+
+Review:
+
+- Upload ownership.
+- Media validation.
+- File-size restrictions.
+- Content-type validation.
+- Upload cancellation.
+- Retry behavior.
+- Media paths.
+- Thumbnail paths.
+- Deletion.
+- Access rules.
+- Orphan detection.
+
+Do not assume file extensions prove that content is valid.
+
+Validate media against the canonical supported formats and the actual backend/storage contract.
+
+Security rules
+
+Inspect both Firestore and Storage rules.
+
+Verify that:
+
+- Users cannot publish as another account.
+- Users cannot alter another user's story.
+- Users cannot spoof views or reactions.
+- Users cannot read unauthorized stories.
+- Users cannot access private viewer records.
+- Users cannot bypass expiry.
+- Users cannot manipulate moderation state.
+- Users cannot arbitrarily change server-authoritative analytics.
+- Users cannot bypass upload restrictions.
+
+Do not weaken existing rules to make the interface work.
+
+Write tests for all relevant authorization paths.
+
+Cloud Functions and scheduled processing
+
+Inspect current functions before introducing new ones.
+
+Any new backend operation must be:
+
+- Idempotent.
+- Authenticated.
+- Authorized.
+- Validated.
+- Observable.
+- Retry-safe.
+- Rate-limited where appropriate.
+
+Avoid duplicating scheduled jobs or creating unnecessary background functions.
+
+
+---
+
+19. PHASE EIGHTEEN — TESTING AND VERIFICATION
+
+Source-code inspection is not sufficient proof that the system works.
+
+Test the actual integrated feature.
+
+Creation tests
+
+- Create a photo story.
+- Create a video story.
+- Create text content if supported.
+- Edit before publishing.
+- Preview before publishing.
+- Cancel creation.
+- Save and restore a draft.
+- Publish successfully.
+- Retry after upload failure.
+- Prevent duplicate publication.
+
+Viewer tests
+
+- Open from Home.
+- Open from Profile.
+- Open a deep link where supported.
+- Advance stories.
+- Go back.
+- Pause and resume.
+- Switch story owners.
+- Close the viewer.
+- Handle video buffering.
+- Handle corrupted media.
+- Handle deleted stories.
+- Handle expired stories.
+- Handle inaccessible stories.
+- Verify state restoration.
+
+Interaction tests
+
+- React.
+- Remove or update a reaction where supported.
+- Reply.
+- Verify messaging integration.
+- Mention another account.
+- Report a story.
+- Block an account.
+- Mute an account.
+- Verify unauthorized interaction is denied.
+
+Privacy tests
+
+Test:
+
+- Public account.
+- Private account.
+- Friends-only visibility.
+- Follower-based visibility where supported.
+- Blocked viewer.
+- Blocked owner.
+- Restricted account.
+- Story-specific audience restrictions.
+- Expired story.
+- Deleted story.
+- Unknown or malformed audience configuration.
+
+Test access through both the UI and direct backend requests.
+
+Lifecycle tests
+
+- Publish.
+- Confirm activation.
+- View while active.
+- Expire.
+- Attempt direct access after expiry.
+- Confirm active discovery excludes expired stories.
+- Delete.
+- Confirm unauthorized access is denied.
+- Confirm media cleanup.
+- Retry cleanup.
+- Verify shared media is not accidentally deleted.
+
+Integration tests
+
+Verify the complete sequence:
+
+Create Post → Vibe → Canonical Story Creator → Edit → Preview → Publish → Home Discovery → Viewer → Interaction → Messaging/Notifications → Expiry or Deletion → Cleanup
+
+Verify the same story behaves correctly when accessed through its other supported entry points.
+
+Performance tests
+
+Measure:
+
+- Initial viewer load.
+- Story tray load.
+- Media loading.
+- Memory use.
+- Video resource cleanup.
+- Firestore reads.
+- Storage transfers.
+- Listener count.
+- Navigation responsiveness.
+
+Test on Android-sized screens and slower mobile network conditions.
+
+Accessibility tests
+
+Verify:
+
+- Touch target sizes.
+- Screen-reader labels.
+- Colour contrast.
+- Keyboard navigation where relevant.
+- Text scaling.
+- Reduced motion.
+- Accessible media controls.
+
+Do not claim the implementation is verified unless the corresponding tests have actually been run.
+
+
+---
+
+20. PHASE NINETEEN — MULTI-AGENT EXECUTION AND FILE OWNERSHIP
+
+Multiple agents may work on this system, but they must not independently create competing architectures.
+
+Assign clear responsibilities.
+
+Workstream	Responsibility
+
+Agent 1 — Architecture	Repository audit, contracts, dependencies, integration map
+Agent 2 — Story Creation	Creator, editor, preview, drafts, media integration
+Agent 3 — Viewer	Immersive viewer, progression, gestures, playback, recovery
+Agent 4 — Backend	Firestore, Functions, Storage, privacy, expiry, cleanup
+Agent 5 — Integrations	Home, Profile, Messaging, Notifications, Social Graph
+Agent 6 — Design and QA	Design consistency, responsiveness, accessibility, testing
+
+
+These are responsibilities, not permission to develop isolated systems.
+
+Coordination rules
+
+- One canonical data model.
+- One agreed publishing contract.
+- One agreed lifecycle contract.
+- One agreed audience-resolution mechanism.
+- One canonical media infrastructure.
+- One integration owner for shared services.
+- No conflicting edits to the same files without coordination.
+- No independent duplicate hooks, services, or collections.
+- No changing shared contracts without notifying dependent workstreams.
+
+The architecture owner must approve shared contract changes before implementation.
+
+If an agent discovers a dependency or existing implementation that changes the proposed plan, stop and reconcile the architecture rather than building around it.
+
+
+---
+
+21. PHASE TWENTY — IMPLEMENTATION ORDER
+
+Execute the work in this order.
+
+Stage 1 — Discovery and audit
+
+Inspect the repository, establish the current implementation, map dependencies, and document confirmed problems.
+
+Stage 2 — Architecture and contracts
+
+Resolve data-model inconsistencies, publishing contracts, audience resolution, lifecycle rules, and media constraints.
+
+Stage 3 — Security and backend correctness
+
+Repair authorization, media access, publishing, idempotency, expiry, cleanup, and backend event handling.
+
+Stage 4 — Story creation
+
+Complete the existing creator and editor flows without introducing duplicate systems.
+
+Stage 5 — Viewer
+
+Complete progression, playback, navigation, gestures, resource cleanup, and failure recovery.
+
+Stage 6 — Integrations
+
+Connect Create Post, Home, Profile, Messaging, Notifications, Social Graph, moderation, and analytics.
+
+Stage 7 — Design refinement
+
+Bring the complete user experience up to Arvdoul's visual and interaction standards in dark and light modes.
+
+Stage 8 — Verification
+
+Run integration, security, lifecycle, performance, accessibility, and regression tests.
+
+Do not skip security or backend work simply to deliver a visually finished interface sooner.
+
+
+---
+
+22. DEFINITION OF DONE
+
+The Stories/Vibes system is not complete merely because its screens render.
+
+It is complete only when all relevant criteria below are satisfied.
+
+Architecture
+
+- [ ] Existing implementation has been fully audited.
+- [ ] One canonical Stories/Vibes architecture exists.
+- [ ] No duplicate creation or publishing pipeline exists.
+- [ ] Story-specific behavior is separate from ordinary posts and Sparks.
+- [ ] Existing contracts and integrations are preserved or deliberately migrated.
+
+Creation
+
+- [ ] Supported story formats work end to end.
+- [ ] Media constraints are consistent.
+- [ ] Editing and preview work correctly.
+- [ ] Draft persistence and recovery work.
+- [ ] Upload failures are recoverable.
+- [ ] Publishing is confirmed by the backend.
+
+Viewer
+
+- [ ] Full-screen viewer works.
+- [ ] Story progression is correct.
+- [ ] Gestures work reliably.
+- [ ] Video playback and pause behavior work.
+- [ ] Navigation works from supported entry points.
+- [ ] Expired and deleted stories are handled correctly.
+- [ ] Media resources are released properly.
+
+Interactions
+
+- [ ] Supported reactions work.
+- [ ] Replies use canonical Messaging.
+- [ ] Notifications use the canonical event pipeline.
+- [ ] Reporting uses canonical moderation.
+- [ ] Duplicate interactions are prevented.
+- [ ] Unauthorized interactions are rejected.
+
+Privacy and security
+
+- [ ] Audience rules are enforced on the backend.
+- [ ] Private media cannot be accessed by unauthorized users.
+- [ ] Blocking and account restrictions are respected.
+- [ ] Expiry is enforced independently of cleanup.
+- [ ] Viewer records and private analytics are protected.
+- [ ] Firestore and Storage rules have been tested.
+
+Lifecycle
+
+- [ ] Publishing and activation work.
+- [ ] Expiry works.
+- [ ] Deletion works.
+- [ ] Cleanup is idempotent.
+- [ ] Shared media is protected from accidental deletion.
+- [ ] Archives and Highlights, if supported, preserve their privacy requirements.
+
+Integrations
+
+- [ ] Create Post's Vibe entry opens the canonical story creator.
+- [ ] Home displays eligible stories correctly.
+- [ ] Profile respects story visibility.
+- [ ] Messaging handles story replies and references.
+- [ ] Notifications work without duplication.
+- [ ] Social graph eligibility is consistent.
+- [ ] Sparks remains a distinct product system.
+- [ ] Creator analytics use actual story data where supported.
+
+Experience
+
+- [ ] Arvdoul's design system is followed.
+- [ ] Dark and light modes are polished.
+- [ ] Android-first responsiveness is verified.
+- [ ] Loading, empty, error, and recovery states exist.
+- [ ] Accessibility requirements are addressed.
+- [ ] Performance is acceptable on constrained mobile devices.
+
+Verification
+
+- [ ] Existing behavior has not regressed.
+- [ ] Critical integration paths have been tested.
+- [ ] Security tests have passed.
+- [ ] Lifecycle tests have passed.
+- [ ] Real backend interactions have been verified.
+- [ ] No unresolved critical defects remain.
+
+
+---
+
+23. FINAL DELIVERY REPORT
+
+At completion, provide a factual engineering report containing:
+
+A. Initial state
+
+What existed before implementation, what worked, what was incomplete, and what was broken.
+
+B. Architectural findings
+
+The existing architecture, data contracts, integrations, dependencies, and architectural problems discovered.
+
+C. Changes made
+
+Every significant component, service, hook, route, function, rule, collection, index, and configuration changed.
+
+D. Features completed
+
+Separate completed functionality from partial functionality and functionality that remains unavailable.
+
+E. Security
+
+Document the authorization paths tested, privacy restrictions enforced, Storage protections, Firestore rules, and backend validation.
+
+F. Integrations
+
+Demonstrate how Create Post, Home, Profile, Messaging, Notifications, Social Graph, moderation, and analytics connect to Stories/Vibes.
+
+G. Testing
+
+Provide actual tests executed, results, failures, and outstanding issues.
+
+H. Performance
+
+Report meaningful observations about Firestore reads, media transfers, memory usage, listener behavior, and viewer responsiveness where measured.
+
+I. Outstanding risks
+
+List unresolved defects, dependencies, limitations, and product decisions requiring approval.
+
+J. Final status
+
+Classify every important subsystem as Complete, Partial, Broken, Missing, or Unverified.
+
+Do not claim deployment, successful publishing, passing tests, or verified backend behavior unless it actually happened.
+
+
+---
+
+FINAL PRODUCT STANDARD
+
+Build Stories/Vibes as a complete, independent, deeply integrated Arvdoul experience.
+
+The creation experience must feel like a premium creator tool. The viewer must feel immediate, immersive, and effortless. The story tray must feel naturally connected to the Home experience. The privacy architecture must be trustworthy. The lifecycle must be reliable. The integrations must feel native to Arvdoul rather than stitched together.
+
+Do not build a superficial Instagram Stories clone.
+
+Do not create a parallel platform inside Arvdoul.
+
+Understand the existing system. Preserve what works. Repair what is broken. Complete what is missing. Unify what is duplicated. Integrate everything through canonical Arvdoul infrastructure. Verify the complete experience from creation through expiry and deletion.
+
+The deliverable is not a collection of screens.
+
+The deliverable is Arvdoul's production-grade Stories/Vibes system.

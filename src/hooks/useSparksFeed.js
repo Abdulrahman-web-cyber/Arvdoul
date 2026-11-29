@@ -4,11 +4,12 @@
 // cursor pagination, not-interested filtering, creator follow hydration, and
 // cross-surface interest-vector feedback.
 
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import videoService from '../services/videoService.js';
 import feedService from '../services/feedService.js';
 import { useVideoStore } from '../store/videoStore.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
+import { readWarmSparks, writeWarmSparks } from '../utils/localContentCache.js';
 import {
   useSparkCreatorFollowMap,
   toggleSparkCreatorFollow,
@@ -113,8 +114,21 @@ export function useSparksFeed({
   normalizeFn = null,
 } = {}) {
   const store = useVideoStore();
-  const [localItems, setLocalItems] = useState([]);
-  const [localLoading, setLocalLoading] = useState(Boolean(viewerUid) || mode === 'store');
+  const [localItems, setLocalItems] = useState(() => {
+    if (mode !== 'local' || targetId) return [];
+    const warm = readWarmSparks(viewerUid, feedType);
+    if (!Array.isArray(warm) || warm.length === 0) return [];
+    const mapper = typeof normalizeFn === 'function' ? normalizeFn : normalizeSparkItem;
+    return warm.map(mapper).filter(Boolean);
+  });
+  const [localLoading, setLocalLoading] = useState(() => {
+    if (mode !== 'local' || !viewerUid) return false;
+    if (!targetId) {
+      const warm = readWarmSparks(viewerUid, feedType);
+      if (Array.isArray(warm) && warm.length > 0) return false;
+    }
+    return true;
+  });
   const [localLoadingMore, setLocalLoadingMore] = useState(false);
   const [localHasMore, setLocalHasMore] = useState(false);
   const [localCursor, setLocalCursor] = useState(null);
@@ -133,6 +147,19 @@ export function useSparksFeed({
     (v) => (typeof normalizeFn === 'function' ? normalizeFn(v) : normalizeSparkItem(v)),
     [normalizeFn]
   );
+
+  // Hydrate Zustand videoStore synchronously on first mount if empty and warm cache exists
+  useLayoutEffect(() => {
+    if (mode !== 'store' || targetId || store.videos.length > 0) return;
+    const warm = readWarmSparks(viewerUid, feedType);
+    if (Array.isArray(warm) && warm.length > 0) {
+      const normalized = warm.map(normalize).filter(Boolean);
+      if (normalized.length > 0) {
+        store.setVideos(normalized);
+        store.setLoading(false);
+      }
+    }
+  }, [mode, targetId, viewerUid, feedType, store, normalize]);
 
   const setItems = useCallback((next) => {
     const normalized = (typeof next === 'function' ? next(rawItems) : next)
@@ -190,7 +217,22 @@ export function useSparksFeed({
   }, [items, followStates]);
 
   const loadFeed = useCallback(async (overrideFeedType = feedType, { replace = false } = {}) => {
-    if (replace || items.length === 0) {
+    const warmReplacement = !targetId ? readWarmSparks(viewerUid, overrideFeedType) : null;
+    const warmNormalized = Array.isArray(warmReplacement) && warmReplacement.length > 0
+      ? warmReplacement.map(normalize).filter(Boolean)
+      : null;
+
+    if (replace && warmNormalized && warmNormalized.length > 0) {
+      if (mode === 'store') {
+        store.setVideos(warmNormalized);
+      } else {
+        setLocalItems(warmNormalized);
+      }
+      setLoading(false);
+      setBackgroundRefreshing(true);
+    } else if (!replace && items.length > 0) {
+      setBackgroundRefreshing(true);
+    } else if (replace || items.length === 0) {
       setLoading(true);
       if (replace) {
         if (mode === 'store') store.setVideos([]);
@@ -238,12 +280,15 @@ export function useSparksFeed({
       } else {
         setLocalItems(mapped);
       }
+      if (!targetId && mapped.length > 0) {
+        writeWarmSparks(viewerUid, mapped, overrideFeedType);
+      }
       setHasMore(Boolean(res?.hasMore && res?.nextCursor));
       setNextCursor(res?.nextCursor || null);
       return { success: true, items: mapped, initialIndex: resolvedIndex };
     } catch (err) {
       const msg = err?.message || 'Could not load Sparks.';
-      if (replace || items.length === 0) {
+      if ((replace && !warmNormalized?.length) || items.length === 0) {
         setError(msg);
       }
       setHasMore(false);

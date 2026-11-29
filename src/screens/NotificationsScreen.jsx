@@ -39,7 +39,8 @@ import EmptyState from '../design-system/EmptyState.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
 import Button from '../design-system/Button.jsx';
 import { Dialog } from '../components/UI/Dialog.jsx';
-import { ListRowsSkeleton } from '../components/UI/SkeletonLoaders.jsx';
+import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
+import { readWarmNotifications, writeWarmNotifications } from '../utils/localContentCache.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { LazyImage } from '../components/Shared/LazyImage';
 
@@ -83,13 +84,27 @@ export default function NotificationsScreen() {
     return params.get('tab') === 'network' ? 'network' : 'alerts';
   });
 
+  const uidSeed = (() => {
+    if (user?.uid) return user.uid;
+    try {
+      return typeof window !== 'undefined' ? (window.localStorage.getItem('arvdoul_uid') || window.localStorage.getItem('uid') || null) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const [initialWarmNotifs] = useState(() => (uidSeed ? readWarmNotifications(uidSeed) : null));
   const [networkTab, setNetworkTab] = useState('requests');
   const [followers, setFollowers] = useState([]);
   const [following, setFollowing] = useState([]);
   const [followStates, setFollowStates] = useState({});
-  const [requests, setRequests] = useState([]);
-  const [requestsLoaded, setRequestsLoaded] = useState(false);
-  const [followRequests, setFollowRequests] = useState([]);
+  const [requests, setRequests] = useState(() => (
+    Array.isArray(initialWarmNotifs?.requests) ? initialWarmNotifs.requests : []
+  ));
+  const [requestsLoaded, setRequestsLoaded] = useState(() => Boolean(initialWarmNotifs));
+  const [followRequests, setFollowRequests] = useState(() => (
+    Array.isArray(initialWarmNotifs?.followRequests) ? initialWarmNotifs.followRequests : []
+  ));
   const [pendingFollowRequestAction, setPendingFollowRequestAction] = useState(null);
   const [recommended, setRecommended] = useState([]);
   const [networkLoading, setNetworkLoading] = useState(false);
@@ -99,10 +114,18 @@ export default function NotificationsScreen() {
   const [activeFilter, setActiveFilter] = useState('All');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [networkActionState, setNetworkActionState] = useState({});
-  const [notifications, setNotifications] = useState([]);
-  const [notificationsLoading, setNotificationsLoading] = useState(true);
+  const [notifications, setNotifications] = useState(() => (
+    Array.isArray(initialWarmNotifs?.notifications) ? initialWarmNotifs.notifications : []
+  ));
+  const [notificationsLoading, setNotificationsLoading] = useState(() => !initialWarmNotifs);
   const [notificationsError, setNotificationsError] = useState(null);
   const [streamNonce, setStreamNonce] = useState(0);
+
+  useEffect(() => {
+    if (user?.uid && (!notificationsLoading || notifications.length > 0 || requests.length > 0 || followRequests.length > 0)) {
+      writeWarmNotifications(user.uid, { notifications, requests, followRequests });
+    }
+  }, [user?.uid, notificationsLoading, notifications, requests, followRequests]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
@@ -1141,8 +1164,8 @@ export default function NotificationsScreen() {
       <main className="max-w-2xl mx-auto px-4 pt-4 space-y-6">
         {mainTab === 'network' ? (
           <div className="space-y-4">
-            {networkLoading ? (
-              <ListRowsSkeleton count={6} />
+            {networkLoading && followers.length === 0 && following.length === 0 && requests.length === 0 && followRequests.length === 0 ? (
+              <TopAppLoadingBanner isAnimating={true} label="Loading network..." />
             ) : networkError ? (
               <ErrorState
                 title="Could not load your network"
@@ -1839,7 +1862,9 @@ export default function NotificationsScreen() {
               />
             )}
 
-            {notificationsLoading && <ListRowsSkeleton count={7} />}
+            {notificationsLoading && (
+              <TopAppLoadingBanner isAnimating={true} label="Refreshing notifications..." />
+            )}
 
             {!notificationsLoading && !notificationsError && filteredNotifications.length === 0 && (
               <EmptyState

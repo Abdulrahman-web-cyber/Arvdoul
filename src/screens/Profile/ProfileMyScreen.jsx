@@ -58,7 +58,8 @@ import ProfileHighlightsSection from '../../components/profile/ProfileHighlights
 import ProfileTabsBar from '../../components/profile/ProfileTabsBar';
 import ProfilePinnedPosts from '../../components/profile/ProfilePinnedPosts';
 import ProfileFeedGrid from '../../components/profile/ProfileFeedGrid';
-import ProfileSkeleton from '../../components/profile/ProfileSkeleton';
+import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
+import { readWarmProfile } from '../../utils/localContentCache.js';
 import ProfileCreatorDashboard from '../../components/profile/ProfileCreatorDashboard';
 
 /**
@@ -856,7 +857,7 @@ export default function ProfileMyScreen() {
       loadContext(currentUserId, viewAs, gen, { quiet: true });
       return;
     }
-    const latestAuthProfile = authUserProfileRef.current;
+    const latestAuthProfile = authUserProfileRef.current || (viewAs === 'owner' ? readWarmProfile(currentUserId) : null);
     const authProfileMatchesOwner = Boolean(
       viewAs === 'owner' &&
       latestAuthProfile &&
@@ -1313,7 +1314,12 @@ export default function ProfileMyScreen() {
   // --- Gate: authentication ---------------------------------------------
   if (!currentUserId) {
     if (authPending) {
-      return shell(<ProfileSkeleton theme={theme} variant="owner" />, 'pb-[calc(5rem+env(safe-area-inset-bottom,0px))]');
+      return shell(
+        <div className="w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-6">
+          <TopAppLoadingBanner isAnimating={true} label="Loading profile..." />
+        </div>,
+        'pb-[calc(5rem+env(safe-area-inset-bottom,0px))]'
+      );
     }
     return shell(
       <div className="min-h-[70vh] flex items-center justify-center p-4">
@@ -1353,7 +1359,12 @@ export default function ProfileMyScreen() {
         'pb-[calc(5rem+env(safe-area-inset-bottom,0px))]'
       );
     }
-    return shell(<ProfileSkeleton theme={theme} variant="owner" />, 'pb-[calc(5rem+env(safe-area-inset-bottom,0px))]');
+    return shell(
+      <div className="w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-6">
+        <TopAppLoadingBanner isAnimating={true} label="Loading profile..." />
+      </div>,
+      'pb-[calc(5rem+env(safe-area-inset-bottom,0px))]'
+    );
   }
 
   const showPrivateState = !isOwnerView && !capabilities?.canViewContent;

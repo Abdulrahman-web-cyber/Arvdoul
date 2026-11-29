@@ -43,6 +43,8 @@ import ErrorState from '../design-system/ErrorState.jsx';
 import { LazyImage } from '../components/Shared/LazyImage';
 import VibeRenderer from '../components/vibes/VibeRenderer.jsx';
 import VibeArchiveModal from '../components/vibes/VibeArchiveModal.jsx';
+import { readWarmStories, writeWarmStories } from '../utils/localContentCache.js';
+import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
 
 const GRID_SCROLL_KEY = 'arvdoul_vibes_grid_scroll';
 
@@ -121,8 +123,19 @@ export default function StoriesScreen() {
   const [questionAnswer, setQuestionAnswer] = useState('');
   const [submittingQuestion, setSubmittingQuestion] = useState(false);
   const [flyingParticles, setFlyingParticles] = useState([]);
-  const [stories, setStories] = useState([]);
-  const [storiesLoading, setStoriesLoading] = useState(true);
+  const uidSeed = (() => {
+    if (user?.uid) return user.uid;
+    try {
+      return typeof window !== 'undefined' ? (window.localStorage.getItem('arvdoul_uid') || window.localStorage.getItem('uid') || null) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const [initialWarmStories] = useState(() => (uidSeed ? readWarmStories(uidSeed, 'directory') : null));
+  const [stories, setStories] = useState(() => (Array.isArray(initialWarmStories) ? initialWarmStories : []));
+  const [storiesLoading, setStoriesLoading] = useState(() => !Array.isArray(initialWarmStories));
+  const [initialFeedSettled, setInitialFeedSettled] = useState(false);
   const [storiesError, setStoriesError] = useState(null);
   const [storiesNonce, setStoriesNonce] = useState(0);
   const [highlightGroup, setHighlightGroup] = useState(null);
@@ -312,11 +325,18 @@ export default function StoriesScreen() {
       });
   }, [user?.uid]);
 
-  // Load Vibes from storyService (instant cached SWR snapshot + live refresh)
+  // Load Vibes from storyService (instant cached SWR snapshot + warm cache + live refresh)
   useEffect(() => {
     let cancelled = false;
     const svc = getStoryService();
-    let hasInstantSnapshot = false;
+    const warmDirectory = user?.uid ? readWarmStories(user.uid, 'directory') : null;
+    let hasInstantSnapshot = Array.isArray(warmDirectory) && warmDirectory.length > 0;
+    if (hasInstantSnapshot) {
+      setStories(warmDirectory);
+      setFeedCached(true);
+      setStoriesLoading(false);
+    }
+
     const cachedSnapshot = svc.getCachedFeedSnapshot?.(user?.uid || '', { limit: 24 });
     if (cachedSnapshot?.groups?.length) {
       hasInstantSnapshot = true;
@@ -327,6 +347,7 @@ export default function StoriesScreen() {
         setFeedHasMore(Boolean(cachedSnapshot.hasMore));
         setFeedLastDocId(cachedSnapshot.lastDocId || null);
         setStoriesLoading(false);
+        if (user?.uid) writeWarmStories(user.uid, mapped, 'directory');
       });
     }
 
@@ -344,13 +365,17 @@ export default function StoriesScreen() {
         setFeedCached(Boolean(feed?.cached));
         setFeedHasMore(Boolean(feed?.hasMore));
         setFeedLastDocId(feed?.lastDocId || null);
+        if (user?.uid) writeWarmStories(user.uid, mapped, 'directory');
       } catch (err) {
         if (!cancelled && !hasInstantSnapshot) {
           setStoriesError(err?.message || 'Could not load Vibes.');
           setStories([]);
         }
       } finally {
-        if (!cancelled) setStoriesLoading(false);
+        if (!cancelled) {
+          setStoriesLoading(false);
+          setInitialFeedSettled(true);
+        }
       }
     };
     load();
@@ -536,6 +561,10 @@ export default function StoriesScreen() {
       }
     }
 
+    // If the warm cache did not yet contain the deep-linked Vibe, wait for
+    // the initial live feed fetch to settle before falling back or clearing ?vibeId=.
+    if (!initialFeedSettled) return undefined;
+
     let cancelled = false;
     resolvedDeepLinkRef.current = deepLinkVibeId;
     (async () => {
@@ -566,7 +595,7 @@ export default function StoriesScreen() {
       }
     })();
     return () => { cancelled = true; };
-  }, [deepLinkVibeId, storiesLoading, filteredStories, user?.uid, hydrateCreatorGroups, searchParams, setSearchParams]);
+  }, [deepLinkVibeId, storiesLoading, initialFeedSettled, filteredStories, user?.uid, hydrateCreatorGroups, searchParams, setSearchParams]);
 
   // Deep link from Home Vibes strip or Notifications: jump directly to a creator's Vibe sequence
   useEffect(() => {
@@ -1547,18 +1576,8 @@ export default function StoriesScreen() {
           </span>
         </motion.button>
 
-        {/* Loading Skeletons */}
-        {storiesLoading &&
-          [0, 1, 2, 3, 4, 5].map((idx) => (
-            <div
-              key={idx}
-              aria-hidden="true"
-              className={cn(
-                'aspect-[3/4.5] rounded-3xl animate-pulse border',
-                isDark ? 'bg-white/5 border-white/10' : 'bg-slate-200/70 border-slate-200'
-              )}
-            />
-          ))}
+        {/* Subtle background loading banner (no blocking pulsing skeleton grid) */}
+        {storiesLoading && <TopAppLoadingBanner isAnimating={true} label="Loading vibes..." />}
 
         {storiesError && !storiesLoading && (
           <div className="col-span-2 sm:col-span-3">
@@ -1587,7 +1606,7 @@ export default function StoriesScreen() {
           </div>
         )}
 
-        {!storiesLoading && filteredStories.map((story, index) => (
+        {filteredStories.map((story, index) => (
           <motion.div
             key={story.id}
             role="button"

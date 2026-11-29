@@ -16,6 +16,7 @@ import settingsService from '../../services/settingsService';
 import { Loader2, RefreshCw, AlertCircle } from 'lucide-react';
 import PropTypes from 'prop-types';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { TopAppLoadingBanner } from '../Navigation/RouteProgressBar';
 import {
   useSparkViewTracking,
   useSparkCreatorFollowMap,
@@ -271,16 +272,6 @@ const VideoFeed = memo(({
     if (patch) updateVideo(target.id, patch);
   }, [updateVideo]);
 
-  const [showEmptySkeleton, setShowEmptySkeleton] = useState(false);
-  useEffect(() => {
-    if (!loading || videos.length > 0) {
-      setShowEmptySkeleton(false);
-      return undefined;
-    }
-    const timer = setTimeout(() => setShowEmptySkeleton(true), 160);
-    return () => clearTimeout(timer);
-  }, [loading, videos.length]);
-
   return (
     <div
       className={`relative w-full h-full overflow-hidden select-none ${
@@ -346,56 +337,12 @@ const VideoFeed = memo(({
         )}
       </div>
 
-      {/* Loading Skeleton State (delayed so warm/fast loads never flash) */}
-      <AnimatePresence>
-        {loading && videos.length === 0 && showEmptySkeleton && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className={`absolute inset-0 z-30 flex flex-col justify-between p-6 pb-28 lg:pb-8 animate-pulse select-none ${
-              isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
-            }`}
-          >
-            <div className="flex items-center justify-between pt-2">
-              <div className={`w-20 h-6 rounded-full ${isDark ? 'bg-white/10' : 'bg-slate-200'}`} />
-              <div className="flex gap-4">
-                <div className={`w-16 h-6 rounded-full ${isDark ? 'bg-white/10' : 'bg-slate-200'}`} />
-                <div className={`w-16 h-6 rounded-full ${isDark ? 'bg-white/10' : 'bg-slate-200'}`} />
-              </div>
-              <div className={`w-8 h-8 rounded-full ${isDark ? 'bg-white/10' : 'bg-slate-200'}`} />
-            </div>
-
-            <div className="flex-1 flex items-center justify-center">
-              <div className={`w-14 h-14 rounded-full flex items-center justify-center border ${
-                isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
-              }`}>
-                <div className="w-6 h-6 rounded-full border-2 border-arvdoul-purple border-t-transparent animate-spin" />
-              </div>
-            </div>
-
-            <div className="flex items-end justify-between pb-6">
-              <div className="space-y-3 max-w-[70%]">
-                <div className="flex items-center gap-2">
-                  <div className={`w-10 h-10 rounded-full ${isDark ? 'bg-white/15' : 'bg-slate-200'}`} />
-                  <div className="space-y-1">
-                    <div className={`w-24 h-4 rounded-lg ${isDark ? 'bg-white/15' : 'bg-slate-200'}`} />
-                    <div className={`w-16 h-3 rounded-lg ${isDark ? 'bg-white/10' : 'bg-slate-200'}`} />
-                  </div>
-                </div>
-                <div className={`w-48 h-3.5 rounded-lg ${isDark ? 'bg-white/10' : 'bg-slate-200'}`} />
-                <div className={`w-32 h-3 rounded-lg ${isDark ? 'bg-white/10' : 'bg-slate-200'}`} />
-              </div>
-
-              <div className="flex flex-col items-center gap-5 pr-2">
-                {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className={`w-11 h-11 rounded-full ${isDark ? 'bg-white/10' : 'bg-slate-200'}`} />
-                ))}
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Subtle background loading banner when feed has no cached items yet */}
+      {loading && videos.length === 0 && (
+        <div className="absolute inset-x-0 top-20 z-30 flex justify-center pointer-events-none">
+          <TopAppLoadingBanner isAnimating={true} label="Loading sparks..." />
+        </div>
+      )}
 
       {/* Error State */}
       <AnimatePresence>

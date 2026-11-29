@@ -120,7 +120,6 @@ describe('ProfileTabsBar DNA liquidity, tab relocation, Creator Dashboard Lv.1 u
       'src/components/profile/ProfileSocialContext.jsx',
       'src/components/profile/ProfileAbout.jsx',
       'src/components/profile/ProfileOptionsMenu.jsx',
-      'src/components/profile/ProfileSkeleton.jsx',
       'src/components/profile/ProfileLocationModal.jsx',
       'src/components/profile/ProfilePerspectiveModal.jsx',
       'src/components/profile/ProfileTipModal.jsx',

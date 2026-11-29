@@ -21,6 +21,7 @@ import { getSafeAvatarUrl } from '../../utils/avatarUtils';
 import { resolveActorName } from '../../services/profileReadModel.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { readWarmStories, writeWarmStories } from '../../utils/localContentCache.js';
 
 const STRIP_SCROLL_KEY = 'arvdoul_vibes_strip_scroll';
 
@@ -38,12 +39,22 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
   const { theme } = useTheme();
   const isDark = theme !== 'light';
 
-  const [ownGroup, setOwnGroup] = useState(null);
-  const [creators, setCreators] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const uidSeed = (() => {
+    if (user?.uid) return user.uid;
+    try {
+      return typeof window !== 'undefined' ? (window.localStorage.getItem('arvdoul_uid') || window.localStorage.getItem('uid') || null) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const [initialWarmVibes] = useState(() => (uidSeed ? readWarmStories(uidSeed, 'vibes_strip') : null));
+  const [ownGroup, setOwnGroup] = useState(() => initialWarmVibes?.ownGroup ?? null);
+  const [creators, setCreators] = useState(() => (Array.isArray(initialWarmVibes?.creators) ? initialWarmVibes.creators : []));
+  const [loading, setLoading] = useState(() => !initialWarmVibes);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
-  const [isCached, setIsCached] = useState(false);
+  const [isCached, setIsCached] = useState(() => Boolean(initialWarmVibes));
   const [isOffline, setIsOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
   );
@@ -111,7 +122,12 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
         return;
       }
 
-      setLoading(true);
+      const warmSeed = readWarmStories(user.uid, 'vibes_strip');
+      if (warmSeed) {
+        setOwnGroup(warmSeed.ownGroup ?? null);
+        setCreators(Array.isArray(warmSeed.creators) ? warmSeed.creators : []);
+        setLoading(false);
+      }
       setError(null);
       try {
         const feedData = await storyService.getStoriesFeed?.(user.uid, { cacheFirst: true, limit: 12 });
@@ -122,23 +138,25 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
         const hydratedOthers = await hydrateAndSortGroups(others);
 
         if (!isMounted) return;
-        setOwnGroup(
-          mine
-            ? {
-                id: mine.userId,
-                itemsCount: mine.stories?.length || 0,
-                hasUnseen: Boolean(mine.stories?.some((s) => !s.seen)),
-              }
-            : null
-        );
+        const nextOwnGroup = mine
+          ? {
+              id: mine.userId,
+              itemsCount: mine.stories?.length || 0,
+              hasUnseen: Boolean(mine.stories?.some((s) => !s.seen)),
+            }
+          : null;
+        setOwnGroup(nextOwnGroup);
         setCreators(hydratedOthers);
         setIsCached(Boolean(feedData?.cached));
         setHasMore(Boolean(feedData?.hasMore));
         setLastDocId(feedData?.lastDocId || null);
+        writeWarmStories(user.uid, { ownGroup: nextOwnGroup, creators: hydratedOthers }, 'vibes_strip');
       } catch (err) {
         if (!isMounted) return;
-        setError(err?.message || 'Could not load Vibes right now.');
-        setCreators([]);
+        if (!warmSeed) {
+          setError(err?.message || 'Could not load Vibes right now.');
+          setCreators([]);
+        }
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -340,18 +358,8 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
           </button>
         </div>
 
-        {/* Loading Skeletons */}
-        {loading &&
-          [0, 1, 2, 3, 4].map((slot) => (
-            <div key={slot} className="flex-shrink-0 flex flex-col items-center gap-1.5 w-[74px]" aria-hidden="true">
-              <div className={cn('w-14 h-14 rounded-full animate-pulse', isDark ? 'bg-white/10' : 'bg-slate-200')} />
-              <div className={cn('w-11 h-2.5 rounded animate-pulse', isDark ? 'bg-white/10' : 'bg-slate-200')} />
-            </div>
-          ))}
-
-        {/* Creator Vibe Items */}
-        {!loading &&
-          creators.map((creator) => (
+        {/* Creator Vibe Items (rendered instantaneously without skeleton flicker) */}
+        {creators.map((creator) => (
             <motion.button
               type="button"
               key={creator.id}

@@ -8,7 +8,6 @@ import SplashScreen from "../screens/SplashScreen.jsx";
 import logger from "../utils/Logger.js";
 import metricsService from "../services/metricsService.js";
 
-import BrandBootCanvas from "../components/Shared/BrandBootCanvas.jsx";
 import { useTheme } from "../context/ThemeContext.jsx";
 import MainLayout from "../layouts/MainLayout.jsx";
 
@@ -184,28 +183,45 @@ import { RouteProgressBar, TopAppLoadingBanner } from "../components/Navigation/
 import FeatureGate from "../components/Shared/FeatureGate.jsx";
 import { readWarmAdminStatus, writeWarmAdminStatus } from "../utils/localContentCache.js";
 
+function useDelayedVisibility(delayMs = 150) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(true), delayMs);
+    return () => clearTimeout(timer);
+  }, [delayMs]);
+  return visible;
+}
+
 // In-app route fallback inside MainLayout: strictly sleek top background progress
-// banner without grey pulsing skeleton placeholders.
-const RouteLoadingFallback = () => (
-  <div
-    className="relative w-full"
-    aria-busy="true"
-    aria-label="Loading page"
-  >
-    <RouteProgressBar isAnimating={true} />
-    <TopAppLoadingBanner isAnimating={true} />
-  </div>
-);
+// banner delayed slightly so prefetched/cached routes mount with zero flash.
+const RouteLoadingFallback = () => {
+  const showBanner = useDelayedVisibility(150);
+  if (!showBanner) return null;
+  return (
+    <div
+      className="relative w-full"
+      aria-busy="true"
+      aria-label="Loading page"
+    >
+      <RouteProgressBar isAnimating={true} />
+      <TopAppLoadingBanner isAnimating={true} />
+    </div>
+  );
+};
 const RouteFallback = RouteLoadingFallback;
 
-// Layoutless routes (Intro, Login, Signup, Join Group) match index.html's .av-boot
-// orbit emblem with top background progress so chunks resolve smoothly.
+// Layoutless routes (Intro, Login, Signup, Join Group) match Arvdoul's exact
+// background theme without flashing an extra full-screen BrandBootCanvas.
 const PublicRouteFallback = () => {
   const { isDark } = useTheme();
+  const showBar = useDelayedVisibility(150);
   return (
-    <BrandBootCanvas isDark={isDark} showWordmark={false} label="Loading screen">
-      <RouteProgressBar isAnimating={true} />
-    </BrandBootCanvas>
+    <div
+      className={`min-h-[100dvh] w-full transition-colors ${isDark ? "bg-[#03071B]" : "bg-[#F6F8FC]"}`}
+      aria-busy={showBar ? "true" : undefined}
+    >
+      {showBar && <RouteProgressBar isAnimating={true} />}
+    </div>
   );
 };
 

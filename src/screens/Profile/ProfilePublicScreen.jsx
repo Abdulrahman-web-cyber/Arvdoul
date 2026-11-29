@@ -41,7 +41,7 @@ import ProfileFeaturedSection from '../../components/profile/ProfileFeaturedSect
 import ProfileTabsBar from '../../components/profile/ProfileTabsBar';
 import ProfilePinnedPosts from '../../components/profile/ProfilePinnedPosts';
 import ProfileFeedGrid from '../../components/profile/ProfileFeedGrid';
-import ProfileSkeleton from '../../components/profile/ProfileSkeleton';
+import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
 
 const lazyDefault = (loader) => lazy(async () => {
   const mod = await loader();
@@ -619,8 +619,8 @@ export default function ProfilePublicScreen() {
 
   if (loading && !profileData) {
     return (
-      <div className="w-full pb-20">
-        <ProfileSkeleton theme={theme} variant="public" />
+      <div className="w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-6 pb-20">
+        <TopAppLoadingBanner isAnimating={true} label="Loading profile" />
       </div>
     );
   }
@@ -629,8 +629,8 @@ export default function ProfilePublicScreen() {
   // profile while its block/privacy relationship read is still pending.
   if (!loading && baseProfile && !isOwner && currentUserId && !relationshipResolved && !relationshipError) {
     return (
-      <div className="w-full pb-20" role="status" aria-label="Verifying profile access">
-        <ProfileSkeleton theme={theme} variant="public" />
+      <div className="w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-6 pb-20" role="status" aria-label="Verifying profile access">
+        <TopAppLoadingBanner isAnimating={true} label="Verifying access..." />
       </div>
     );
   }

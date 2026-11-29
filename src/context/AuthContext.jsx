@@ -16,11 +16,8 @@ import {
 } from "../utils/profileCompletion.js";
 import { getSafeAvatarUrl } from "../utils/avatarUtils.js";
 import { cacheManager } from "../utils/CacheManager.js";
-import {
-  purgeDeviceLocalContent,
-  readWarmProfile,
-  writeWarmProfile,
-} from "../utils/localContentCache.js";
+import { purgeDeviceLocalContent } from "../utils/localContentCache.js";
+import { readWarmProfile, writeWarmProfile } from "../utils/localContentCache.js";
 import { PRIVATE_PROFILE_FIELDS } from "../config/profileContracts.js";
 import { useUserSettings } from "../hooks/useUserSettings.js";
 import { useMessagingStore } from "../store/messagingStore";
@@ -293,6 +290,44 @@ const runOnce = async (key, fn) => {
   }
 };
 
+function resolveInitialWarmSession() {
+  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') return null;
+  try {
+    if (window.localStorage.getItem('arvdoul_has_session') !== 'true') return null;
+    const uid = window.localStorage.getItem('arvdoul_uid') || window.localStorage.getItem('uid') || null;
+    if (!uid || typeof uid !== 'string') return null;
+    if (getOnboardingSession(uid)) return null;
+    if (AuthStorageManager.get('email_not_verified_user')) return null;
+
+    const warmProfile = readWarmProfile(uid);
+    if (!warmProfile || warmProfile.uid !== uid || warmProfile.isProfileComplete !== true) {
+      return null;
+    }
+    if (warmProfile.accountStatus === 'banned' || warmProfile.accountStatus === 'suspended') {
+      return null;
+    }
+
+    const warmUser = {
+      uid,
+      email: warmProfile.email || '',
+      emailVerified: warmProfile.emailVerified !== false,
+      displayName: warmProfile.displayName || null,
+      photoURL: warmProfile.photoURL || null,
+      phoneNumber: warmProfile.phoneNumber || '',
+      authProvider: warmProfile.authProvider || 'unknown',
+      metadata: {
+        creationTime: warmProfile.createdAt || null,
+        lastSignInTime: null,
+      },
+      isNewUser: false,
+    };
+
+    return { uid, warmUser, warmProfile };
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -306,41 +341,55 @@ export function AuthProvider({ children }) {
     setCurrentUserRef.current = setCurrentUser;
     clearUserDataRef.current = clearUserData;
   }, [setCurrentUser, clearUserData]);
+
+  const initialWarmSession = useMemo(() => resolveInitialWarmSession(), []);
   
-  // React state for UI
-  const [user, setUser] = useState(null);
-  const [userProfile, setUserProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // React state for UI (synchronously restored from uid-scoped warm session when eligible)
+  const [user, setUser] = useState(() => initialWarmSession?.warmUser ?? null);
+  const [userProfile, setUserProfile] = useState(() => initialWarmSession?.warmProfile ?? null);
+  const [loading, setLoading] = useState(() => !initialWarmSession);
   const [error, setError] = useState(null);
   const [authError, setAuthError] = useState(null);
   const [authService, setAuthService] = useState(null);
   const [userService, setUserService] = useState(null);
-  const [authState, setAuthState] = useState(AuthState.BOOTING);
+  const [authState, setAuthState] = useState(() => (
+    initialWarmSession ? AuthState.AUTHENTICATED : AuthState.BOOTING
+  ));
 
   // Apply the signed-in user's persisted settings document-wide (reduce-motion
   // etc.) for the whole session, not just while the Settings screen is mounted.
   useUserSettings(user?.uid);
   
   const [isSignupInProgress, setIsSignupInProgress] = useState(false);
-  const [authInitialized, setAuthInitialized] = useState(false);
-  const [profileResolved, setProfileResolved] = useState(false);
+  const [authInitialized, setAuthInitialized] = useState(() => Boolean(initialWarmSession));
+  const [profileResolved, setProfileResolved] = useState(() => Boolean(initialWarmSession));
   const [securityChecks, setSecurityChecks] = useState({
     firebaseReady: false,
     servicesLoaded: false,
     authListenerActive: false
   });
 
+  useEffect(() => {
+    if (initialWarmSession) {
+      syncUserWithAppStore(
+        initialWarmSession.warmUser,
+        initialWarmSession.warmProfile,
+        setCurrentUserRef.current
+      );
+    }
+  }, [initialWarmSession]);
+
   const navigationLock = useRef(false);
   const listenerSetUp = useRef(false);
   const isLoggingOutRef = useRef(false);
-  const prevProfileRef = useRef(null);
+  const prevProfileRef = useRef(initialWarmSession?.warmProfile ?? null);
   const unsubscribeProfileRef = useRef(null);
   // Monotonic token that invalidates an in-flight profile listener setup.
   // `setupRealtimeProfile` awaits `userService.initialize()` and a dynamic
   // B) left A's listener alive and let A's snapshot overwrite B's session.
   const profileListenerGenerationRef = useRef(0);
   // The uid whose profile we last hydrated; used to detect account switches.
-  const lastProfileUidRef = useRef(null);
+  const lastProfileUidRef = useRef(initialWarmSession?.uid ?? null);
 
   // Wipes every account-scoped store. Called on sign-out, token expiry, unmount
   // and sign-in so a previous account's profile/analytics cannot render in the
@@ -509,7 +558,12 @@ export function AuthProvider({ children }) {
       if (!isFirstSnapshot || !isMounted.current || initialProfileLoaded.current) return;
       if (generation !== profileListenerGenerationRef.current) return;
       console.warn(reason);
-      const returning = isReturningAuthUser(firebaseUser) && !getOnboardingSession(firebaseUser.uid);
+      const warmMatches = Boolean(
+        prevProfileRef.current &&
+        prevProfileRef.current.uid === uid &&
+        prevProfileRef.current.isProfileComplete === true
+      );
+      const returning = warmMatches || (isReturningAuthUser(firebaseUser) && !getOnboardingSession(firebaseUser.uid));
       setAuthState(returning ? AuthState.AUTHENTICATED : AuthState.PROFILE_INCOMPLETE);
       setLoading(false);
       setProfileResolved(true);
@@ -802,7 +856,12 @@ export function AuthProvider({ children }) {
           console.warn('Profile snapshot error:', err);
           if (fallbackTimer) clearTimeout(fallbackTimer);
           if (isFirstSnapshot && isMounted.current && !initialProfileLoaded.current) {
-            const returning = isReturningAuthUser(firebaseUser) && !getOnboardingSession(firebaseUser.uid);
+            const warmMatches = Boolean(
+              prevProfileRef.current &&
+              prevProfileRef.current.uid === uid &&
+              prevProfileRef.current.isProfileComplete === true
+            );
+            const returning = warmMatches || (isReturningAuthUser(firebaseUser) && !getOnboardingSession(firebaseUser.uid));
             setAuthState(returning ? AuthState.AUTHENTICATED : AuthState.PROFILE_INCOMPLETE);
             setLoading(false);
             setProfileResolved(true);
@@ -827,8 +886,13 @@ export function AuthProvider({ children }) {
       if (generation !== profileListenerGenerationRef.current) return;
       console.error('Failed to setup realtime profile:', err);
       if (!initialProfileLoaded.current) {
-        const returning = isReturningAuthUser(firebaseUser) && !getOnboardingSession(firebaseUser.uid);
-        setUserProfile(null);
+        const warmMatches = Boolean(
+          prevProfileRef.current &&
+          prevProfileRef.current.uid === uid &&
+          prevProfileRef.current.isProfileComplete === true
+        );
+        const returning = warmMatches || (isReturningAuthUser(firebaseUser) && !getOnboardingSession(firebaseUser.uid));
+        if (!warmMatches) setUserProfile(null);
         setAuthState(returning ? AuthState.AUTHENTICATED : AuthState.PROFILE_INCOMPLETE);
         setLoading(false);
         setProfileResolved(true);

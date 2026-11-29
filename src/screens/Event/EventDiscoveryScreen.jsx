@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { getEventService } from '../../services/eventService';
 import { useAuth } from '../../context/AuthContext';
-import Skeleton from 'react-loading-skeleton';
+import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
 import { format } from 'date-fns';
 import { LazyImage } from '../../components/Shared/LazyImage';
 
@@ -447,17 +447,8 @@ const EventDiscoveryScreen = () => {
           </h2>
           
           {loading && events.length === 0 ? (
-            <div className={`grid gap-4 ${viewMode === 'grid' ? 'sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4' : ''}`}>
-              {[...Array(8)].map((_, i) => (
-                <div key={i} className="bg-white dark:bg-gray-800 rounded-2xl overflow-hidden">
-                  <Skeleton height={viewMode === 'list' ? 128 : 192} />
-                  <div className="p-4">
-                    <Skeleton height={20} width="40%" className="mb-2" />
-                    <Skeleton height={24} width="80%" />
-                    <Skeleton height={16} width="60%" className="mt-2" />
-                  </div>
-                </div>
-              ))}
+            <div className="py-8 flex justify-center">
+              <TopAppLoadingBanner isAnimating={true} label="Loading events..." />
             </div>
           ) : events.length === 0 ? (
             <div className="text-center py-16">

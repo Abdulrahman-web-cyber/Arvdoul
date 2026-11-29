@@ -13,6 +13,7 @@ import soundService from '../../services/soundService';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { unknownNumber } from '../../lib/unknownNumber.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
 
 const GENRES = ['All', 'Hyperpop', 'Lo-Fi / Chill', 'Cyberpunk', 'Afrobeat', 'Cinematic'];
 
@@ -209,25 +210,9 @@ export default function SoundsScreen() {
 
       {/* Sound List */}
       <div className="space-y-3">
-        {loading ? (
-          <div className="space-y-3">
-            {[1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className={`p-4 rounded-2xl border flex items-center justify-between gap-4 animate-pulse ${
-                  isDark ? 'bg-gray-900/40 border-gray-800/60' : 'bg-white/60 border-gray-200/60'
-                }`}
-              >
-                <div className="flex items-center gap-4 flex-1">
-                  <div className="w-12 h-12 rounded-xl bg-gray-200 dark:bg-white/10" />
-                  <div className="space-y-2 flex-1">
-                    <div className="w-36 h-4 rounded-lg bg-gray-200 dark:bg-white/10" />
-                    <div className="w-20 h-3 rounded-lg bg-gray-200 dark:bg-white/5" />
-                  </div>
-                </div>
-                <div className="w-16 h-8 rounded-full bg-gray-200 dark:bg-white/10" />
-              </div>
-            ))}
+        {loading && sounds.length === 0 ? (
+          <div className="py-8 flex justify-center">
+            <TopAppLoadingBanner isAnimating={true} label="Loading sounds..." />
           </div>
         ) : (
           filteredSounds.map((snd, index) => {

@@ -102,6 +102,7 @@ jest.mock('../services/socialGraphService.js', () => ({
 describe('InFeedStoriesModule Home Vibes strip', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    window.localStorage.clear();
   });
 
   test('renders creators with unseen/seen states and Own Vibe ring', async () => {
@@ -153,6 +154,7 @@ describe('InFeedStoriesModule Home Vibes strip', () => {
 describe('StoriesScreen Directory, Fullscreen Viewer & Archive', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    window.localStorage.clear();
   });
 
   test('opens creator Vibe viewer, navigates via keyboard, closes on Escape, and deletes own Vibe cleanly', async () => {
