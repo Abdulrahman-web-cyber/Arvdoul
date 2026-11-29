@@ -1462,6 +1462,7 @@ function StepIndicator() {
 
 const LauncherGrid = React.memo(() => {
   const navigate = useNavigate();
+  const { hasTopAppBar } = useLayoutChrome();
   const {
     selectPostType,
     resumeLatestDraft,
@@ -1495,18 +1496,20 @@ const LauncherGrid = React.memo(() => {
   const [activeSidePanel, setActiveSidePanel] = useState(null); // 'analytics' | 'schedule' | null
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-6">
       {/* Studio Action Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            aria-label="Go back"
-            className="min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/75 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10 transition-colors shrink-0"
-          >
-            <Icons.ArrowLeft className="w-5 h-5" />
-          </button>
+          {!hasTopAppBar && (
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              aria-label="Go back"
+              className="min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/75 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10 transition-colors shrink-0"
+            >
+              <Icons.ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
               Create Post
@@ -1846,7 +1849,7 @@ function CreatePostShell({ children }) {
     <div className="flex flex-col flex-1">
       {state.step > 1 && <StepIndicator />}
       <div className="flex-1 px-3 sm:px-6 pb-6">{children}</div>
-      <div className="sticky bottom-0 z-20 flex justify-between items-center gap-3 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC]/90 dark:bg-[#03071B]/90 backdrop-blur-xl border-t border-slate-200/70 dark:border-white/10">
+      <div className="sticky bottom-[76px] lg:bottom-0 z-20 flex justify-between items-center gap-3 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC]/92 dark:bg-[#03071B]/92 backdrop-blur-xl border-t border-slate-200/70 dark:border-white/10">
         <button
           type="button"
           onClick={() => {

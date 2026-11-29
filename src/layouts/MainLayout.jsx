@@ -68,13 +68,13 @@ export default function MainLayout({ children }) {
   const isCreatePost = location.pathname.startsWith("/create-post") || location.pathname.startsWith("/edit/");
   const isCreateStory = location.pathname.startsWith("/create-story");
 
-  // TopAppBar stays active across messaging and Sparks/Reels screens, coordinating
-  // via LayoutChromeProvider so screens never render duplicate stacked headers.
-  // Dedicated studios, calls, stories, and Create/Edit Post manage their own chrome.
-  const hideTopAppBar = isDedicatedStudioOrCall || isCreateStory || isCreatePost;
+  // TopAppBar stays active across messaging, Sparks/Reels, and Create/Edit Post screens,
+  // coordinating via LayoutChromeProvider so screens never render duplicate stacked headers.
+  // Dedicated studios, calls, and story capture manage their own chrome.
+  const hideTopAppBar = isDedicatedStudioOrCall || isCreateStory;
   const hideTopAppBarOnDesktop = isAdminRoute || location.pathname === "/home" || location.pathname === "/";
-  const hideBottomNav = isMessagesSubroute || isDedicatedStudioOrCall || isCreateStory || isCreatePost;
-  const showDesktopRail = !isDedicatedStudioOrCall && !isCreateStory && !isCreatePost;
+  const hideBottomNav = isMessagesSubroute || isDedicatedStudioOrCall || isCreateStory;
+  const showDesktopRail = !isDedicatedStudioOrCall && !isCreateStory;
   const isFullHeightFeed = isImmersiveVideo || location.pathname === "/home" || location.pathname === "/" || isMessagesRoute;
   const isProfileRoute = (
     location.pathname === "/profile" ||
@@ -134,7 +134,7 @@ export default function MainLayout({ children }) {
                 {children}
               </main>
             ) : isCreatePost ? (
-              <main ref={mainContentRef} id="main-content" tabIndex={-1} className="flex-1 w-full min-h-0 relative overflow-y-auto">
+              <main ref={mainContentRef} id="main-content" tabIndex={-1} className="flex-1 w-full min-h-0 relative overflow-y-auto overscroll-contain pb-24 lg:pb-6">
                 {children}
               </main>
             ) : isFullHeightFeed ? (

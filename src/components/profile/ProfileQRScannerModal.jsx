@@ -13,6 +13,7 @@
  */
 
 import { memo, useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from 'react-router-dom';
 import jsQR from 'jsqr';
 import { X, Camera, Upload, Search, CheckCircle2, AlertCircle, Loader2, ScanLine, RefreshCw, UserCheck } from "lucide-react";
@@ -366,9 +367,9 @@ const ProfileQRScannerModal = memo(({
 
   if (!isOpen) return null;
 
-  return (
+  const modal = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-[200] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/75 backdrop-blur-md animate-fade-in"
       onClick={() => {
         stopCamera();
         onClose();
@@ -380,9 +381,9 @@ const ProfileQRScannerModal = memo(({
         aria-label="Scan Profile QR Code"
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "relative w-full max-w-sm rounded-3xl p-6 border shadow-2xl transition-all overflow-hidden",
+          "relative w-full max-w-sm rounded-3xl p-5 sm:p-6 border shadow-2xl transition-all max-h-[90dvh] overflow-y-auto",
           isDark
-            ? "bg-[#03071B]/88 backdrop-blur-2xl border-white/[0.10] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_14px_40px_rgba(3,7,27,0.55)]"
+            ? "bg-[#03071B]/95 backdrop-blur-2xl border-white/[0.12] text-white shadow-[0_20px_50px_rgba(3,7,27,0.65)]"
             : "bg-white border-slate-200 text-slate-900 shadow-[0_16px_50px_rgba(0,0,0,0.12)]"
         )}
       >
@@ -393,7 +394,7 @@ const ProfileQRScannerModal = memo(({
             stopCamera();
             onClose();
           }}
-          className="absolute top-4 right-4 p-2 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 transition-colors text-slate-400 hover:text-slate-600 dark:hover:text-white z-10 cursor-pointer"
+          className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 transition-colors text-slate-400 hover:text-slate-600 dark:hover:text-white z-10 cursor-pointer"
           aria-label="Close"
         >
           <X className="w-5 h-5" />
@@ -416,7 +417,7 @@ const ProfileQRScannerModal = memo(({
             type="button"
             onClick={() => setActiveMode('camera')}
             className={cn(
-              "flex-1 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all",
+              "flex-1 min-h-[40px] py-1.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer",
               activeMode === 'camera'
                 ? "bg-white dark:bg-[#1a233a] text-purple-600 dark:text-purple-400 shadow-sm"
                 : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
@@ -618,6 +619,8 @@ const ProfileQRScannerModal = memo(({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body ? createPortal(modal, document.body) : modal;
 });
 
 ProfileQRScannerModal.displayName = 'ProfileQRScannerModal';

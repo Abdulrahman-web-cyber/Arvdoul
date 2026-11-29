@@ -440,13 +440,28 @@ class SocialGraphService {
 
     await this._ensureInitialized();
     const { collection, query, where, orderBy, limit: fLimit, startAfter, getDocs } = await import('firebase/firestore');
-    const snap = await getDocs(query(
-      collection(this.firestore, spec.collection),
-      where(spec.field, '==', userId),
-      orderBy(spec.order),
-      fLimit(size),
-      ...(cursor ? [startAfter(cursor)] : [])
-    ));
+    let snap;
+    try {
+      snap = await getDocs(query(
+        collection(this.firestore, spec.collection),
+        where(spec.field, '==', userId),
+        orderBy(spec.order),
+        fLimit(size),
+        ...(cursor ? [startAfter(cursor)] : [])
+      ));
+    } catch (err) {
+      const msg = String(err?.message || '').toLowerCase();
+      if (!cursor && (err?.code === 'failed-precondition' || msg.includes('requires an index'))) {
+        logger.warn('[SocialGraph] listEdges falling back to unordered single-field query (missing composite index)', { kind });
+        snap = await getDocs(query(
+          collection(this.firestore, spec.collection),
+          where(spec.field, '==', userId),
+          fLimit(size)
+        ));
+      } else {
+        throw err;
+      }
+    }
     const ids = snap.docs.map((d) => d.data()[spec.pick]).filter(Boolean);
     const hasMore = snap.docs.length === size;
     const result = {

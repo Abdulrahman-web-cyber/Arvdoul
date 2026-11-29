@@ -50,6 +50,8 @@ import { getSafeAvatarUrl } from '../../utils/avatarUtils';
 import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { useAppStore } from '../../store/appStore';
+import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
+import { readWarmProfile } from '../../utils/localContentCache.js';
 
 // Secondary modals are only loaded when opened (keeps the editor light on low-end devices).
 const ProfileLocationModal = lazy(() => import('../../components/profile/ProfileLocationModal'));
@@ -812,39 +814,31 @@ const STYLES = `
 }
 .epf-root *,.epf-root *::before,.epf-root *::after{box-sizing:border-box}
 .epf-root[data-theme='dark'],.epf-theme[data-theme='dark']{
-  /* Dark: tonal liquid glass. Surfaces, borders and fields sit within a few percent of the page
-     tone, so there are no hard edges; contrast is reserved for text and focus. */
-  --epf-bg:#03071B;--epf-text:#FFFFFF;--epf-text2:rgba(255,255,255,0.7);--epf-text3:rgba(255,255,255,0.55);
-  --epf-border:rgba(255,255,255,0.05);
-  --epf-card-bg:linear-gradient(158deg,rgba(150,160,255,0.075),rgba(255,255,255,0.032) 52%,rgba(110,130,255,0.05));
-  --epf-card-shadow:0 22px 44px -30px rgba(0,0,0,0.5),inset 0 1px 0 rgba(255,255,255,0.10),inset 0 -1px 0 rgba(120,140,255,0.05),inset 0 0 30px rgba(140,130,255,0.035);
-  --epf-sheen:radial-gradient(62% 90% at 6% 0%,rgba(200,43,255,0.14),transparent 62%),radial-gradient(56% 84% at 100% 100%,rgba(0,136,255,0.12),transparent 64%),radial-gradient(36% 44% at 72% 0%,rgba(255,255,255,0.055),transparent 72%),linear-gradient(115deg,transparent 38%,rgba(255,255,255,0.04) 46%,transparent 54%),linear-gradient(180deg,rgba(255,255,255,0.065),transparent 26%);
-  --epf-spec:linear-gradient(90deg,transparent,rgba(235,240,255,0.32) 28%,rgba(235,240,255,0.32) 72%,transparent) center top/84% 1px no-repeat;
-  --epf-rim:conic-gradient(from 200deg at 50% 50%,rgba(255,255,255,0.20),${brandRgba(0.16)} 24%,rgba(5,91,251,0.22) 48%,rgba(255,255,255,0.05) 68%,rgba(200,43,255,0.15) 86%,rgba(255,255,255,0.20));
-  --epf-field:rgba(255,255,255,0.04);--epf-field-border:rgba(255,255,255,0.09);--epf-field-hover:rgba(255,255,255,0.065);
-  --epf-accent:#8B7CFF;--epf-accent-text:#BBAEFF;--epf-accent-soft:rgba(139,124,255,0.13);--epf-accent-edge:rgba(160,150,255,0.30);
-  --epf-ok:#6EE7B7;--epf-warn:#FCD34D;--epf-err:#FDA4AF;--epf-err-bg:rgba(244,63,94,0.10);--epf-warn-bg:rgba(245,158,11,0.10);--epf-ok-bg:rgba(16,185,129,0.10);
-  --epf-amber:#FCD34D;--epf-amber-soft:rgba(245,158,11,0.11);--epf-amber-edge:rgba(245,158,11,0.24);
-  --epf-bar-bg:linear-gradient(180deg,rgba(150,160,255,0.07),rgba(8,12,44,0.50));--epf-bar-edge:rgba(255,255,255,0.06);
-  --epf-page-glow:radial-gradient(70% 38% at 85% -6%,${brandRgba(0.15)},transparent 70%),radial-gradient(60% 30% at 0% 40%,rgba(5,91,251,0.09),transparent 70%),radial-gradient(50% 26% at 60% 100%,rgba(200,43,255,0.06),transparent 70%);
+  --epf-bg:#03071B;--epf-text:#FFFFFF;--epf-text2:rgba(255,255,255,0.74);--epf-text3:rgba(255,255,255,0.56);
+  --epf-border:rgba(255,255,255,0.09);
+  --epf-card-bg:rgba(10,16,44,0.92);
+  --epf-card-shadow:0 12px 28px -18px rgba(0,0,0,0.65),inset 0 1px 0 rgba(255,255,255,0.06);
+  --epf-field:rgba(255,255,255,0.05);--epf-field-border:rgba(255,255,255,0.11);--epf-field-hover:rgba(255,255,255,0.085);
+  --epf-accent:#8B7CFF;--epf-accent-text:#C4B8FF;--epf-accent-soft:rgba(139,124,255,0.14);--epf-accent-edge:rgba(160,150,255,0.34);
+  --epf-ok:#6EE7B7;--epf-warn:#FCD34D;--epf-err:#FB7185;--epf-err-bg:rgba(244,63,94,0.11);--epf-warn-bg:rgba(245,158,11,0.11);--epf-ok-bg:rgba(16,185,129,0.11);
+  --epf-amber:#FCD34D;--epf-amber-soft:rgba(245,158,11,0.12);--epf-amber-edge:rgba(245,158,11,0.28);
+  --epf-bar-bg:rgba(6,11,36,0.94);--epf-bar-edge:rgba(255,255,255,0.09);
+  --epf-page-glow:radial-gradient(65% 30% at 88% -4%,${brandRgba(0.11)},transparent 70%),radial-gradient(55% 24% at 0% 42%,rgba(5,91,251,0.07),transparent 70%);
 }
 .epf-root[data-theme='light'],.epf-theme[data-theme='light']{
-  --epf-bg:#F6F8FC;--epf-text:#111827;--epf-text2:#4B5563;--epf-text3:#6B7280;
+  --epf-bg:#F6F8FC;--epf-text:#0F172A;--epf-text2:#475569;--epf-text3:#64748B;
   --epf-border:rgba(15,23,42,0.09);
-  --epf-card-bg:linear-gradient(158deg,rgba(255,255,255,0.90),rgba(255,255,255,0.70) 55%,rgba(238,243,255,0.78));
-  --epf-card-shadow:0 20px 40px -28px rgba(30,41,90,0.38),0 1px 2px rgba(15,23,42,0.05),inset 0 1px 0 #FFFFFF,inset 0 -1px 0 rgba(110,130,240,0.10),inset 0 0 26px rgba(255,255,255,0.5);
-  --epf-sheen:radial-gradient(62% 90% at 6% 0%,rgba(200,43,255,0.07),transparent 62%),radial-gradient(56% 84% at 100% 100%,rgba(0,136,255,0.09),transparent 64%),radial-gradient(36% 44% at 72% 0%,rgba(255,255,255,0.8),transparent 72%),linear-gradient(115deg,transparent 38%,rgba(255,255,255,0.55) 46%,transparent 54%),linear-gradient(180deg,rgba(255,255,255,0.75),transparent 28%);
-  --epf-spec:linear-gradient(90deg,transparent,#FFFFFF 28%,#FFFFFF 72%,transparent) center top/86% 1px no-repeat;
-  --epf-rim:conic-gradient(from 200deg at 50% 50%,#FFFFFF,${brandRgba(0.22)} 24%,rgba(5,91,251,0.30) 48%,rgba(255,255,255,0.75) 68%,rgba(200,43,255,0.20) 86%,#FFFFFF);
-  --epf-field:rgba(255,255,255,0.92);--epf-field-border:rgba(15,23,42,0.16);--epf-field-hover:#F1F4FA;
-  --epf-accent:${tokens.color.brand.indigo};--epf-accent-text:${tokens.color.brand.indigo};--epf-accent-soft:rgba(68,49,247,0.09);--epf-accent-edge:rgba(68,49,247,0.35);
-  --epf-ok:#047857;--epf-warn:#92400E;--epf-err:#BE123C;--epf-err-bg:rgba(225,29,72,0.07);--epf-warn-bg:rgba(217,119,6,0.09);--epf-ok-bg:rgba(5,150,105,0.09);
-  --epf-amber:#92400E;--epf-amber-soft:rgba(217,119,6,0.10);--epf-amber-edge:rgba(217,119,6,0.35);
-  --epf-bar-bg:linear-gradient(180deg,rgba(255,255,255,0.78),rgba(246,248,252,0.90));--epf-bar-edge:rgba(15,23,42,0.09);
-  --epf-page-glow:radial-gradient(70% 34% at 85% -6%,${brandRgba(0.08)},transparent 70%),radial-gradient(60% 28% at 0% 40%,rgba(5,91,251,0.06),transparent 70%);
+  --epf-card-bg:#FFFFFF;
+  --epf-card-shadow:0 8px 24px -16px rgba(15,23,42,0.12),0 1px 2px rgba(15,23,42,0.04);
+  --epf-field:#F8FAFC;--epf-field-border:rgba(15,23,42,0.14);--epf-field-hover:#F1F5F9;
+  --epf-accent:${tokens.color.brand.indigo};--epf-accent-text:${tokens.color.brand.indigo};--epf-accent-soft:rgba(68,49,247,0.09);--epf-accent-edge:rgba(68,49,247,0.34);
+  --epf-ok:#047857;--epf-warn:#92400E;--epf-err:#E11D48;--epf-err-bg:rgba(225,29,72,0.07);--epf-warn-bg:rgba(217,119,6,0.09);--epf-ok-bg:rgba(5,150,105,0.09);
+  --epf-amber:#92400E;--epf-amber-soft:rgba(217,119,6,0.10);--epf-amber-edge:rgba(217,119,6,0.34);
+  --epf-bar-bg:rgba(246,248,252,0.95);--epf-bar-edge:rgba(15,23,42,0.09);
+  --epf-page-glow:radial-gradient(65% 28% at 88% -4%,${brandRgba(0.06)},transparent 70%),radial-gradient(55% 24% at 0% 42%,rgba(5,91,251,0.04),transparent 70%);
 }
 .epf-root::before{content:'';position:absolute;inset:0;pointer-events:none;background:var(--epf-page-glow);z-index:0}
-.epf-main{position:relative;z-index:1;max-width:760px;margin:0 auto;padding:12px 16px 24px;display:flex;flex-direction:column;gap:16px}
+.epf-main{position:relative;z-index:1;max-width:760px;margin:0 auto;padding:12px 16px 32px;display:flex;flex-direction:column;gap:16px}
 
 .epf-theme{--epf-font:var(--font-inter,'Inter'),ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--epf-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-family:var(--epf-font);color:var(--epf-text);background:var(--epf-bg);border-radius:14px;padding:4px}
 .epf-theme *{box-sizing:border-box}
@@ -866,14 +860,8 @@ const STYLES = `
 .epf-summary-name{margin:0;font-size:15px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
 .epf-handle{font-family:var(--epf-mono);font-size:13px;color:var(--epf-accent-text);overflow-wrap:anywhere}
 
-/* Card (premium liquid glass): translucent body + backdrop blur, ambient violet/blue light, a curved
-   specular layer, a hairline top reflection and a conic gradient rim over a real border. */
-.epf-card{position:relative;isolation:isolate;border-radius:22px;border:1px solid var(--epf-border);background:var(--epf-card-bg);box-shadow:var(--epf-card-shadow);scroll-margin-top:12px;-webkit-backdrop-filter:blur(14px) saturate(165%);backdrop-filter:blur(14px) saturate(165%)}
-.epf-card::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:var(--epf-spec),var(--epf-sheen);z-index:0}
-.epf-card::after{content:'';display:none;position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;z-index:2}
-@supports ((-webkit-mask-composite:xor) or (mask-composite:exclude)){
-  .epf-card::after{display:block;padding:1px;background:var(--epf-rim);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude}
-}
+/* Card: crisp single-elevation editorial surface without glass-on-glass stacking */
+.epf-card{position:relative;border-radius:20px;border:1px solid var(--epf-border);background:var(--epf-card-bg);box-shadow:var(--epf-card-shadow);scroll-margin-top:16px}
 .epf-card[data-tone='amber']{border-color:var(--epf-amber-edge)}
 .epf-card-inner{position:relative;z-index:1;padding:16px;display:flex;flex-direction:column;gap:16px}
 .epf-card-head{display:flex;align-items:flex-start;gap:12px}
@@ -919,8 +907,12 @@ const STYLES = `
 .epf-btn[data-variant='primary']{color:#FFFFFF;border-color:transparent;background-color:${tokens.color.brand.indigo};background-image:var(--epf-grad);box-shadow:0 8px 18px -10px rgba(68,49,247,0.7),inset 0 1px 0 rgba(255,255,255,0.28)}
 .epf-btn[data-variant='primary']:hover{filter:brightness(1.07);background-image:var(--epf-grad)}
 .epf-btn[data-variant='ghost']{background:transparent;border-color:transparent;color:var(--epf-text2)}
-.epf-btn[data-variant='danger']{color:#FFFFFF;border-color:transparent;background:#BE123C}
-.epf-btn[data-variant='danger']:hover{background:#E11D48}
+.epf-btn[data-variant='danger']{color:#FFFFFF;border-color:transparent;background:#E11D48}
+.epf-btn[data-variant='danger']:hover{background:#BE123C}
+.epf-btn[data-variant='danger-outline']{color:#FB7185;border-color:rgba(244,63,94,0.42);background:rgba(244,63,94,0.10)}
+.epf-btn[data-variant='danger-outline']:hover{background:rgba(244,63,94,0.18);border-color:rgba(244,63,94,0.65)}
+.epf-root[data-theme='light'] .epf-btn[data-variant='danger-outline'],.epf-theme[data-theme='light'] .epf-btn[data-variant='danger-outline']{color:#E11D48;border-color:rgba(225,29,72,0.38);background:rgba(225,29,72,0.06)}
+.epf-root[data-theme='light'] .epf-btn[data-variant='danger-outline']:hover,.epf-theme[data-theme='light'] .epf-btn[data-variant='danger-outline']:hover{background:rgba(225,29,72,0.12);border-color:rgba(225,29,72,0.58)}
 .epf-btn[data-size='sm']{min-height:44px;padding:0 12px;font-size:13px}
 .epf-icon-btn{width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--epf-text2);cursor:pointer}
 .epf-icon-btn:hover{background:var(--epf-field-hover);color:var(--epf-text)}
@@ -995,8 +987,9 @@ const STYLES = `
 .epf-aura[aria-pressed='true']{border-color:var(--epf-amber-edge);background:var(--epf-amber-soft)}
 .epf-aura[aria-pressed='true'] i{box-shadow:0 0 0 2px var(--epf-bg),0 0 0 4px var(--epf-amber-edge)}
 
-/* Sticky action bar (deep glass, the single save control) */
-.epf-bar{position:sticky;bottom:0;z-index:20;margin-top:8px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:var(--epf-bar-bg);border-top:1px solid var(--epf-bar-edge);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%)}
+/* Sticky action bar (single save control, clears mobile BottomNav) */
+.epf-bar{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:20;margin-top:8px;padding:10px 16px;background:var(--epf-bar-bg);border-top:1px solid var(--epf-bar-edge);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%)}
+@media (min-width:1024px){.epf-bar{bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px))}}
 .epf-bar-inner{max-width:760px;margin:0 auto;display:flex;align-items:center;gap:12px}
 .epf-bar-status{flex:1;min-width:0;font-size:13px;line-height:1.3;color:var(--epf-text2)}
 .epf-bar-status b{color:var(--epf-text)}
@@ -1238,7 +1231,7 @@ const IdentitySection = memo(function IdentitySection({
               <span>{hasStaged || hasRemoteAvatar ? 'Change photo' : 'Add photo'}</span>
             </button>
             {(hasStaged || hasRemoteAvatar) ? (
-              <button type="button" className="epf-btn" data-size="sm" data-variant="ghost" onClick={onRemoveAvatar} disabled={removing}>
+              <button type="button" className="epf-btn" data-size="sm" data-variant="danger-outline" onClick={onRemoveAvatar} disabled={removing}>
                 <Trash2 aria-hidden="true" focusable="false" />
                 <span>{removing ? 'Removing…' : hasStaged ? 'Discard selection' : 'Remove photo'}</span>
               </button>
@@ -1759,7 +1752,7 @@ const InteractionSection = memo(function InteractionSection({ baseId, settings, 
       </div>
       <hr className="epf-divider" />
       <div className="epf-grid2">
-        <button type="button" className="epf-btn" onClick={onOpenBlocked} style={{ justifyContent: 'space-between' }}>
+        <button type="button" className="epf-btn" data-variant="danger-outline" onClick={onOpenBlocked} style={{ justifyContent: 'space-between' }}>
           <span className="epf-row" style={{ gap: 8 }}><UserX aria-hidden="true" focusable="false" /><span>Blocked accounts</span></span>
           <ChevronRight aria-hidden="true" focusable="false" />
         </button>
@@ -1799,6 +1792,7 @@ const verdictMessage = (verdict, name) => {
 };
 
 function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUserProfile, userService, loadStoreProfile }) {
+  const { hasTopAppBar } = useLayoutChrome();
   const alive = useAlive();
   const baseId = useId();
   const ctx = useMemo(() => ({ email: user && typeof user.email === 'string' ? user.email : '' }), [user]);
@@ -2150,9 +2144,11 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
     <form className="epf-form" onSubmit={handleSave} noValidate aria-busy={saving ? 'true' : undefined}>
       <main className="epf-main">
         <header className="epf-header">
-          <button type="button" className="epf-back" onClick={handleCancel} disabled={saving || removing} aria-label="Go back">
-            <ArrowLeft aria-hidden="true" focusable="false" />
-          </button>
+          {!hasTopAppBar && (
+            <button type="button" className="epf-back" onClick={handleCancel} disabled={saving || removing} aria-label="Go back">
+              <ArrowLeft aria-hidden="true" focusable="false" />
+            </button>
+          )}
           <div className="epf-head-text">
             <h1 className="epf-title">Edit profile</h1>
             <p className="epf-sub">Changes below apply when you save. Interaction preferences save instantly.</p>
@@ -2463,9 +2459,13 @@ export default function EditProfileScreen() {
   const authLoading = ['loading', 'initializing', 'isLoading', 'authLoading'].some((k) => auth[k] === true);
 
   // The profile is accepted only if it belongs to the authenticated account.
-  const profile = authUid && isPlainObject(userProfile)
+  // Fall back synchronously to the UID-scoped warm profile so the editor mounts
+  // immediately without flashing a loading screen while Firestore revalidates.
+  const contextProfile = authUid && isPlainObject(userProfile)
     && [userProfile.uid, userProfile.id].every((v) => v === undefined || v === null || v === authUid)
     ? userProfile : null;
+  const warmProfile = authUid && !contextProfile ? readWarmProfile(authUid) : null;
+  const profile = contextProfile || (isPlainObject(warmProfile) ? warmProfile : null);
 
   const back = useCallback(() => navigate(-1), [navigate]);
   const retry = useCallback(() => {
@@ -2473,6 +2473,12 @@ export default function EditProfileScreen() {
       try { Promise.resolve(loadStoreProfile(authUid, authUid, { force: true })).catch(() => {}); } catch { /* ignore */ }
     }
   }, [authUid, loadStoreProfile]);
+
+  useEffect(() => {
+    if (authUid && !contextProfile) {
+      retry();
+    }
+  }, [authUid, contextProfile, retry]);
 
   if (!authUid) return <GateStatus theme={theme} kind={authLoading ? 'loading' : 'signedOut'} onBack={back} onRetry={retry} />;
   if (!profile) return <GateStatus theme={theme} kind="profile" onBack={back} onRetry={retry} />;

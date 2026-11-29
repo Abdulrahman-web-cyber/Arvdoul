@@ -55,6 +55,7 @@ import { useAuth } from "@context/AuthContext";
 import { tokens } from "../design-system/tokens.js";
 import { LOGO, WORDMARK } from "../components/Shared/ArvdoulBrandAssets.js";
 import { resolveSplashDestination } from "../utils/profileCompletion.js";
+import { initAppBackgroundPrefetch } from "../utils/routePrefetcher.js";
 
 /* ───────────────────────── Constants ───────────────────────── */
 
@@ -98,13 +99,13 @@ const PALETTE = Object.freeze({
 /* WORDMARK vectors are imported from ArvdoulBrandAssets.js */
 
 // Reveal length in seconds. "quick" is a repeat launch in the same session.
-const REVEAL_S = Object.freeze({ full: 1.35, quick: 0.42, reduced: 0 });
+const REVEAL_S = Object.freeze({ full: 0.42, quick: 0.14, reduced: 0 });
 // Minimum time to smoothly complete the reveal when startup resolves early.
-const SNAP_S = 0.4;
+const SNAP_S = 0.12;
 // Minimum visible presence once mounted so the orbit + Arvdoul wordmark reveal
 // is always experienced instead of aborting in a single frame.
-const SETTLE_MS = Object.freeze({ full: 1380, quick: 440, reduced: 180 });
-const EXIT_MS = Object.freeze({ full: 280, quick: 160, reduced: 90 });
+const SETTLE_MS = Object.freeze({ full: 400, quick: 150, reduced: 40 });
+const EXIT_MS = Object.freeze({ full: 140, quick: 80, reduced: 40 });
 // One lap of the "still working" light around the orbit.
 const WAIT_LOOP_S = 2.2;
 
@@ -1085,6 +1086,7 @@ export default function SplashScreen({
       import("../screens/IntroScreen.jsx"),
     ]);
     preloadPromiseRef.current = coreTask;
+    initAppBackgroundPrefetch();
     return undefined;
   }, []);
 

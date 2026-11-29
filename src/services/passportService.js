@@ -19,50 +19,26 @@ import { logger } from '../utils/Logger.js';
 
 class PassportService {
   /**
-   * Builds the authorized Digital Nation Passport projection.
-   * Enforces viewer privacy prior to rendering.
-   *
-   * @param {string} targetUserId
-   * @param {string} viewerUserId
-   * @param {Object} [cachedTargetProfile=null]
-   * @returns {Promise<Object>}
+   * Synchronously projects a Digital Nation Passport from an already-loaded
+   * or warm-cached profile object without async Firestore reads.
    */
-  async getPassport(targetUserId, viewerUserId, cachedTargetProfile = null) {
-    if (!targetUserId) throw new Error('targetUserId is required');
+  buildPassportSync(profile, resolvedUserId, viewerUserId = null, options = {}) {
+    if (!profile || !resolvedUserId) return null;
+    const {
+      profileFound = true,
+      relationship = { isFollower: false, isFollowing: false, isMutualFriend: false, isBlocked: false },
+      achievements = null,
+      titles = null,
+    } = options;
 
-    let profile = cachedTargetProfile;
-    let profileFound = Boolean(cachedTargetProfile);
-    if (!profile) {
-      const { getUserService } = await import('./userService.js');
-      // Read through the canonical service so the passport sees the same
-      // projected document (masked presence, deleted fields, sharded counts)
-      // that every other surface consumes — never the raw `users/{uid}` doc.
-      profile = await getUserService().getUserProfile(targetUserId, viewerUserId);
-      profileFound = Boolean(profile);
-      // `getUserProfile` returns null for a missing document; never synthesize an
-      // identity, but keep the passport shape renderable with an explicit stub.
-      if (!profile) profile = { id: targetUserId, uid: targetUserId };
-    }
-
-    const resolvedUserId = profile?.id || profile?.uid || targetUserId;
-
-    // Resolve the relationship (owner / follower / connection / blocked)
-    // from the follow + block graph when the profile exists and viewer differs.
     const isOwner = Boolean(viewerUserId && resolvedUserId === viewerUserId);
-    const relationship = (profileFound && !isOwner)
-      ? await this._resolveRelationship(viewerUserId, resolvedUserId)
-      : { isFollower: false, isFollowing: false, isMutualFriend: false, isBlocked: false };
 
-    // Resolve viewer capabilities using Part 1 canonical engine
     const capabilities = resolveCapabilities({
       viewer: { uid: viewerUserId },
       target: profile,
       relationship,
     });
 
-    // Apply the single projection once, so the passport renders only fields the
-    // viewer may see (the `users/{uid}` doc is world-readable and its raw fields
-    // must never be handed to the view layer).
     const projected = projectProfileForViewer(profile, capabilities, { isOwner });
 
     const hasLevel = projected.level !== undefined && projected.level !== null;
@@ -82,44 +58,19 @@ class PassportService {
         : { score, band: bandFn(score).label, color: bandFn(score).color, available: true }
     );
 
-    // Standing dimensions are gated by the viewer's capabilities: a viewer who
-    // may not see achievements also may not read the (achievement-derived)
-    // standing scores. Absent data is reported unavailable, never defaulted.
     const canSeeStanding = Boolean(capabilities.canViewAchievements || isOwner);
     const reputation = canSeeStanding ? dimension(readStandingScore(projected.reputationScore, projected.reputation), getReputationBand) : { score: null, band: null, color: null, available: false };
     const influence = canSeeStanding ? dimension(readStandingScore(projected.influenceScore, projected.influence), getInfluenceBand) : { score: null, band: null, color: null, available: false };
     const contribution = canSeeStanding ? dimension(readStandingScore(projected.contributionScore, projected.contribution), getContributionBand) : { score: null, band: null, color: null, available: false };
 
-    // Achievements: only if the viewer is permitted.
-    let verifiedAchievements = [];
-    if (capabilities.canViewAchievements || isOwner) {
-      if (Array.isArray(projected.achievements)) {
-        verifiedAchievements = projected.achievements;
-      } else {
-        try {
-          const { default: achievementService } = await import('./achievementService.js');
-          verifiedAchievements = await achievementService.getUserAchievements(resolvedUserId);
-        } catch {
-          verifiedAchievements = [];
-        }
-      }
-    }
+    let verifiedAchievements = Array.isArray(achievements)
+      ? achievements
+      : ((capabilities.canViewAchievements || isOwner) && Array.isArray(projected.achievements) ? projected.achievements : []);
     if (!Array.isArray(verifiedAchievements)) verifiedAchievements = [];
 
-    // Titles: only if the viewer is permitted.
-    let earnedTitles = [];
-    if (capabilities.canViewTitles || isOwner) {
-      if (Array.isArray(projected.titles)) {
-        earnedTitles = projected.titles;
-      } else {
-        try {
-          const { default: titleService } = await import('./titleService.js');
-          earnedTitles = await titleService.getUserTitles(resolvedUserId);
-        } catch {
-          earnedTitles = [];
-        }
-      }
-    }
+    let earnedTitles = Array.isArray(titles)
+      ? titles
+      : ((capabilities.canViewTitles || isOwner) && Array.isArray(projected.titles) ? projected.titles : []);
     if (!Array.isArray(earnedTitles)) earnedTitles = [];
 
     const isVerified = resolveVerifiedFlag(profile);
@@ -130,7 +81,6 @@ class PassportService {
       ? profile.createdAt.toDate().toLocaleDateString(undefined, { year: 'numeric', month: 'short' })
       : null;
 
-    // Evaluate multidimensional royal eligibility strictly from levelConfig
     const royalStats = {
       level: level ?? 0,
       activeDaysCount: activeDaysCount ?? 0,
@@ -143,7 +93,6 @@ class PassportService {
     const dukeEligibility = getRoyalEligibility('duke', royalStats);
     const kingEligibility = getRoyalEligibility('king', royalStats);
 
-    // Derive sovereign visa & event stamps based on authenticated milestones
     const visaStamps = this._deriveVisaStamps({
       profile,
       level,
@@ -156,9 +105,6 @@ class PassportService {
       issueDate,
     });
 
-    // The "MRZ" is a stylised identity strip, not an ICAO 9303 machine-readable
-    // zone: the platform holds no passport number, sex or birth-date data, so
-    // the check digits/expiry tail a real MRZ requires are not synthesized.
     const sanitizedUsername = (profile.username || '').toUpperCase().replace(/[^A-Z0-9]/g, '<');
     const identityLine1 = `ARVDOUL<${sanitizedUsername.padEnd(20, '<')}`.slice(0, 44);
     const identityLine2 = citizenId.replace(/[^A-Z0-9]/g, '<').slice(0, 44);
@@ -194,7 +140,6 @@ class PassportService {
       // passport must report this, never a hardcoded "Active Citizen". Absent
       // status stays null so the UI renders "—" instead of assuming active.
       accountStatus: (profile.accountStatus || profile.accountState || null),
-      // The creator suite is gated by the `creatorInfo` scope.
       creatorTier: capabilities.canViewCreatorInfo || isOwner ? (projected.creatorTier || null) : null,
       royalEligibility: {
         duke: dukeEligibility,
@@ -205,6 +150,84 @@ class PassportService {
       nationalMotto: 'Veritas, Civitas, Concordia',
       identityLines: [identityLine1, identityLine2],
     };
+  }
+
+  /**
+   * Builds the authorized Digital Nation Passport projection.
+   * Enforces viewer privacy prior to rendering.
+   *
+   * @param {string} targetUserId
+   * @param {string} viewerUserId
+   * @param {Object} [cachedTargetProfile=null]
+   * @returns {Promise<Object>}
+   */
+  async getPassport(targetUserId, viewerUserId, cachedTargetProfile = null) {
+    if (!targetUserId) throw new Error('targetUserId is required');
+
+    let profile = cachedTargetProfile;
+    let profileFound = Boolean(cachedTargetProfile);
+    if (!profile) {
+      const { getUserService } = await import('./userService.js');
+      // Read through the canonical service so the passport sees the same
+      // projected document (masked presence, deleted fields, sharded counts)
+      // that every other surface consumes — never the raw `users/{uid}` doc.
+      profile = await getUserService().getUserProfile(targetUserId, viewerUserId);
+      profileFound = Boolean(profile);
+      // `getUserProfile` returns null for a missing document; never synthesize an
+      // identity, but keep the passport shape renderable with an explicit stub.
+      if (!profile) profile = { id: targetUserId, uid: targetUserId };
+    }
+
+    const resolvedUserId = profile?.id || profile?.uid || targetUserId;
+    const isOwner = Boolean(viewerUserId && resolvedUserId === viewerUserId);
+    const relationship = (profileFound && !isOwner)
+      ? await this._resolveRelationship(viewerUserId, resolvedUserId)
+      : { isFollower: false, isFollowing: false, isMutualFriend: false, isBlocked: false };
+
+    const capabilities = resolveCapabilities({
+      viewer: { uid: viewerUserId },
+      target: profile,
+      relationship,
+    });
+
+    // Achievements: only if the viewer is permitted.
+    let verifiedAchievements = [];
+    if (capabilities.canViewAchievements || isOwner) {
+      if (Array.isArray(profile.achievements)) {
+        verifiedAchievements = profile.achievements;
+      } else {
+        try {
+          const { default: achievementService } = await import('./achievementService.js');
+          verifiedAchievements = await achievementService.getUserAchievements(resolvedUserId);
+        } catch {
+          verifiedAchievements = [];
+        }
+      }
+    }
+    if (!Array.isArray(verifiedAchievements)) verifiedAchievements = [];
+
+    // Titles: only if the viewer is permitted.
+    let earnedTitles = [];
+    if (capabilities.canViewTitles || isOwner) {
+      if (Array.isArray(profile.titles)) {
+        earnedTitles = profile.titles;
+      } else {
+        try {
+          const { default: titleService } = await import('./titleService.js');
+          earnedTitles = await titleService.getUserTitles(resolvedUserId);
+        } catch {
+          earnedTitles = [];
+        }
+      }
+    }
+    if (!Array.isArray(earnedTitles)) earnedTitles = [];
+
+    return this.buildPassportSync(profile, resolvedUserId, viewerUserId, {
+      profileFound,
+      relationship,
+      achievements: verifiedAchievements,
+      titles: earnedTitles,
+    });
   }
 
   /**

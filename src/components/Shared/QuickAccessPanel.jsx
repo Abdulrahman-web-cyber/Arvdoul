@@ -488,7 +488,10 @@ const QuickAccessPanel = memo(({ isPanelOpen, closePanel, navigateToWithLoading 
 
   const quickActions = useMemo(() => {
     const isCreator = currentUser?.isCreator || false;
-    const canMonetize = knownLevel(currentUser?.level) >= MONETIZATION_MIN_LEVEL || isCreator;
+    const isSignedIn = Boolean(currentUser?.uid || currentUser?.id);
+    const resolvedLvl = knownLevel(currentUser?.level);
+    const canMonetize = isCreator || (isSignedIn && (resolvedLvl == null || resolvedLvl >= MONETIZATION_MIN_LEVEL));
+    const canGoLive = isCreator || isSignedIn;
 
     return {
       create: [
@@ -511,7 +514,7 @@ const QuickAccessPanel = memo(({ isPanelOpen, closePanel, navigateToWithLoading 
           sparkling: true,
           xpReward: 15
         },
-        ...(isCreator ? [{
+        ...(canGoLive ? [{
           label: "Go Live",
           icon: Video,
           action: () => navigateToWithLoading(NAVIGATION_PATHS.live),

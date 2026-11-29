@@ -423,8 +423,8 @@ const CoinsIcon = memo(function CoinsIcon() {
 
 const NavigationIcon = memo(function NavigationIcon({ type, active, dark }) {
   const iconClass = active
-    ? dark ? "text-[#B978FF]" : "text-[#6D22D9]"
-    : dark ? "text-white/[0.86]" : "text-[#111827]/[0.82]";
+    ? dark ? "text-[#C084FC]" : "text-[#6D22D9]"
+    : dark ? "text-white/[0.90]" : "text-[#0F172A]/[0.86]";
 
   if (type === "home") return <span className={iconClass}><HomeIcon active={active} /></span>;
   if (type === "sparks" || type === "reels") return <span className={iconClass}><ReelsIcon active={active} /></span>;
@@ -482,8 +482,8 @@ const NavigationItem = memo(function NavigationItem({
       whileHover={reducedMotion ? undefined : { y: -1 }}
       transition={MOTION.press}
       className="
-        group relative flex h-[82px] min-w-0 flex-1 touch-manipulation flex-col items-center
-        justify-start overflow-visible rounded-[20px] px-0 pt-[9px] outline-none
+        group relative flex h-[68px] min-w-0 flex-1 touch-manipulation flex-col items-center
+        justify-start overflow-visible rounded-[18px] px-0 pt-[6px] outline-none
         transition-all duration-200 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]
         focus-visible:ring-2 focus-visible:ring-arvdoul-purple/70
       "
@@ -491,23 +491,23 @@ const NavigationItem = memo(function NavigationItem({
       {active && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-[13px] h-[38px] w-[62px] -translate-x-1/2 rounded-full"
+          className="pointer-events-none absolute left-1/2 top-[8px] h-[34px] w-[58px] -translate-x-1/2 rounded-full"
           style={{
             background: dark
-              ? `radial-gradient(circle,${brandRgba(0.14)},transparent 72%)`
-              : `radial-gradient(circle,${brandRgba(0.09)},transparent 72%)`,
+              ? `radial-gradient(circle,${brandRgba(0.16)},transparent 72%)`
+              : `radial-gradient(circle,${brandRgba(0.11)},transparent 72%)`,
           }}
         />
       )}
 
-      <span className="relative z-10 flex h-[34px] w-[48px] shrink-0 items-center justify-center group-hover:scale-105 transition-transform duration-200">
+      <span className="relative z-10 flex h-[28px] w-[44px] shrink-0 items-center justify-center group-hover:scale-105 transition-transform duration-200">
         {isProfile && userAvatar ? (
           <div className="relative flex items-center justify-center">
             <LazyImage
               src={userAvatar}
               alt=""
               aria-hidden="true"
-              className={`w-[26px] h-[26px] rounded-full object-cover transition-transform duration-200 ${
+              className={`w-[24px] h-[24px] rounded-full object-cover transition-transform duration-200 ${
                 active
                   ? "ring-2 ring-purple-500 scale-105 shadow-md shadow-purple-500/20"
                   : "ring-1 ring-slate-400/40 dark:ring-white/20 group-hover:ring-purple-400/60"
@@ -527,7 +527,7 @@ const NavigationItem = memo(function NavigationItem({
         <span
           className={[
             "relative z-10 -mt-[1px] h-[10px] whitespace-nowrap text-[9px] font-bold leading-[10px]",
-            dark ? "text-[#FFD34E]" : "text-[#D88900]",
+            dark ? "text-[#FFD34E]" : "text-[#B45309]",
           ].join(" ")}
           aria-hidden="true"
         >
@@ -537,12 +537,12 @@ const NavigationItem = memo(function NavigationItem({
 
       <span
         className={[
-          "relative z-10 flex h-[17px] shrink-0 items-start justify-center whitespace-nowrap px-[2px] text-[11px] leading-[17px] transition-colors duration-200",
-          item.id === "coins" ? "mt-[5px]" : "mt-[8px]",
+          "relative z-10 flex h-[15px] shrink-0 items-start justify-center whitespace-nowrap px-[2px] text-[10.5px] leading-[15px] transition-colors duration-200",
+          item.id === "coins" ? "mt-[1px]" : "mt-[4px]",
           active ? "font-semibold" : "font-medium",
           active
-            ? dark ? "text-white" : "text-[#111827]"
-            : dark ? "text-white/[0.72] group-hover:text-white" : "text-[#111827]/[0.72] group-hover:text-[#111827]",
+            ? dark ? "text-white" : "text-[#0F172A]"
+            : dark ? "text-white/[0.78] group-hover:text-white" : "text-[#111827]/[0.78] group-hover:text-[#0F172A]",
         ].join(" ")}
       >
         {labelText}
@@ -582,15 +582,15 @@ NavigationItem.propTypes = {
    ========================================================================== */
 
 const CreateControl = memo(function CreateControl({ dark, reducedMotion, onCreate }) {
-  const buttonTop = 12;
-  const buttonSize = 58;
-  const ring1Size = 68;
-  const ring1Top = buttonTop - (ring1Size - buttonSize) / 2; // 7px
-  const ring2Size = 78;
-  const ring2Top = buttonTop - (ring2Size - buttonSize) / 2; // 2px
+  const buttonTop = 8;
+  const buttonSize = 52;
+  const ring1Size = 60;
+  const ring1Top = buttonTop - (ring1Size - buttonSize) / 2; // 4px
+  const ring2Size = 68;
+  const ring2Top = buttonTop - (ring2Size - buttonSize) / 2; // 0px
 
   return (
-    <div className="relative flex h-[82px] w-full items-start justify-center">
+    <div className="relative flex h-[68px] w-full items-start justify-center">
       {/* Outer ring (layer 1) */}
       <span
         aria-hidden="true"
@@ -815,7 +815,7 @@ const NavigationHandle = memo(function NavigationHandle({
       onPointerCancel={handlePointerCancel}
       onClick={handleClick}
       className="
-        absolute left-1/2 top-[-25px] z-[100] flex h-[30px] w-[72px] -translate-x-1/2
+        absolute left-1/2 top-[-30px] z-[100] flex h-[44px] min-h-[44px] w-[84px] -translate-x-1/2
         touch-none items-center justify-center rounded-full outline-none
         focus-visible:ring-2 focus-visible:ring-arvdoul-purple/80 pointer-events-auto
         bg-transparent border-0 p-0
@@ -1124,7 +1124,7 @@ function BottomNav() {
         }`}
         style={{ paddingBottom: "max(8px, env(safe-area-inset-bottom))" }}
       >
-        <div className="relative mx-auto h-[82px] w-full" style={{ maxWidth: MAX_WIDTH }}>
+        <div className="relative mx-auto h-[68px] w-full" style={{ maxWidth: MAX_WIDTH }}>
           <NavigationHandle
             dark={dark}
             reducedMotion={Boolean(reducedMotion)}
@@ -1137,8 +1137,8 @@ function BottomNav() {
             key="arvdoul-bottom-navigation"
             id="arvdoul-bottom-navigation"
             className="
-              pointer-events-auto absolute inset-x-0 bottom-0 h-[82px] overflow-hidden
-              rounded-[30px]
+              pointer-events-auto absolute inset-x-0 bottom-0 h-[68px] overflow-hidden
+              rounded-[26px]
             "
             style={{
               isolation: "isolate",
@@ -1262,7 +1262,7 @@ function BottomNav() {
                 />
 
                 {/* Content grid */}
-                <div className="relative z-20 grid h-[82px] w-full grid-cols-[repeat(3,minmax(0,1fr))_72px_repeat(3,minmax(0,1fr))] items-start gap-0 px-[2px]">
+                <div className="relative z-20 grid h-[68px] w-full grid-cols-[repeat(3,minmax(0,1fr))_68px_repeat(3,minmax(0,1fr))] items-start gap-0 px-[2px]">
                   <NavigationItem
                     item={NAV_ITEMS[0]}
                     active={activeId === "home"}

@@ -58,7 +58,13 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   const targetUserId = !rawRouteParam || rawRouteParam.toLowerCase() === 'me'
     ? currentUserId
     : rawRouteParam.replace(/^@/, '').trim();
-  const routeIsOwner = Boolean(currentUserId && targetUserId === currentUserId);
+  const routeIsOwner = Boolean(
+    currentUserId && (
+      targetUserId === currentUserId ||
+      (userProfile?.username &&
+        targetUserId?.toLowerCase() === String(userProfile.username).replace(/^@/, '').toLowerCase())
+    )
+  );
   const targetKeyRef = useRef(targetUserId);
   useEffect(() => {
     targetKeyRef.current = targetUserId;
@@ -156,19 +162,21 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     )];
     let followStates = new Map();
     if (currentUserId && allIds.length) {
-      // A failed graph read is not "not following". Reject the page so it
-      // cannot render actionable Follow buttons with fabricated false state.
-      followStates = await userService.getFollowStates(currentUserId, allIds);
+      try {
+        followStates = await userService.getFollowStates(currentUserId, allIds);
+      } catch (err) {
+        console.warn('Pagination follow-state hydration failed; preserving row states:', err?.message);
+      }
     }
     return (list) => list.map((u) => {
       const id = u?.id || u?.uid;
       const s = followStates instanceof Map ? followStates.get(id) : followStates?.[id];
       return {
         ...u,
-        isFollowing: Boolean(s?.isFollowing),
-        isFollower: Boolean(s?.isFollower),
-        isMutualFriend: Boolean(s?.isMutualFriend),
-        requestStatus: s?.requestStatus ?? null,
+        isFollowing: s ? Boolean(s.isFollowing) : Boolean(u?.isFollowing),
+        isFollower: s ? Boolean(s.isFollower) : Boolean(u?.isFollower),
+        isMutualFriend: s ? Boolean(s.isMutualFriend) : Boolean(u?.isMutualFriend),
+        requestStatus: s?.requestStatus ?? u?.requestStatus ?? null,
       };
     });
   }, [currentUserId]);
@@ -335,14 +343,18 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           canViewFriends && { key: 'friends', res: friendsRes },
         ].filter(Boolean);
 
+        const hasWarmFollowers = Boolean(hasWarmConns && Array.isArray(warmConns?.followers) && warmConns.followers.length > 0);
+        const hasWarmFollowing = Boolean(hasWarmConns && Array.isArray(warmConns?.following) && warmConns.following.length > 0);
+        const hasWarmFriends = Boolean(hasWarmConns && Array.isArray(warmConns?.friends) && warmConns.friends.length > 0);
+
         const nextTabErrors = {
-          followers: canViewFollowers && followersRes.status === 'rejected'
+          followers: canViewFollowers && followersRes.status === 'rejected' && !hasWarmFollowers
             ? (followersRes.reason?.message || 'Could not load followers.')
             : null,
-          following: canViewFollowing && followingRes.status === 'rejected'
+          following: canViewFollowing && followingRes.status === 'rejected' && !hasWarmFollowing
             ? (followingRes.reason?.message || 'Could not load following.')
             : null,
-          friends: canViewFriends && friendsRes.status === 'rejected'
+          friends: canViewFriends && friendsRes.status === 'rejected' && !hasWarmFriends
             ? (friendsRes.reason?.message || 'Could not load friends.')
             : null,
         };
@@ -356,14 +368,16 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           });
           if (!resolvedIsOwner && allDenied) {
             setPermissionDenied(true);
-          } else {
+            return;
+          }
+          if (!hasWarmConns) {
             setLoadError(
               resolvedIsOwner
                 ? 'Could not load your connection lists right now. Please try again.'
                 : 'Could not load connection lists right now. Please try again.'
             );
+            return;
           }
-          return;
         }
 
         if (isMounted) {
@@ -371,21 +385,27 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           const followingVal = followingRes.status === 'fulfilled' ? followingRes.value : null;
           const friendsVal = friendsRes.status === 'fulfilled' ? friendsRes.value : null;
 
-          const followersList = followersVal?.followers || [];
-          const followingList = followingVal?.following || followingVal?.friends || [];
-          const friendsList = friendsVal?.mutualFriends || friendsVal?.friends || [];
+          const followersList = followersVal
+            ? (followersVal.followers || [])
+            : (hasWarmFollowers ? warmConns.followers : []);
+          const followingList = followingVal
+            ? (followingVal.following || followingVal.friends || [])
+            : (hasWarmFollowing ? warmConns.following : []);
+          const friendsList = friendsVal
+            ? (friendsVal.mutualFriends || friendsVal.friends || [])
+            : (hasWarmFriends ? warmConns.friends : []);
           const suggestionsList = discoverRes.status === 'fulfilled'
             ? (discoverRes.value?.recommendations || discoverRes.value?.suggestions || [])
-            : [];
+            : (hasWarmConns && Array.isArray(warmConns?.suggestions) ? warmConns.suggestions : []);
           const sentReqs = sentReqRes.status === 'fulfilled'
             ? (Array.isArray(sentReqRes.value) ? sentReqRes.value : sentReqRes.value?.requests || [])
             : [];
           const incomingFriendReqs = receivedReqRes.status === 'fulfilled'
             ? (Array.isArray(receivedReqRes.value) ? receivedReqRes.value : receivedReqRes.value?.requests || [])
-            : [];
+            : (hasWarmConns && Array.isArray(warmConns?.receivedFriendRequests) ? warmConns.receivedFriendRequests : []);
           const incomingFollowReqs = followReqRes.status === 'fulfilled'
             ? (Array.isArray(followReqRes.value) ? followReqRes.value : followReqRes.value?.requests || [])
-            : [];
+            : (hasWarmConns && Array.isArray(warmConns?.followRequests) ? warmConns.followRequests : []);
 
           setCursors({
             followers: followersVal?.nextCursor || null,
@@ -411,15 +431,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             try {
               followStates = await userService.getFollowStates(currentUserId, allIds);
             } catch (e) {
-              console.warn('Follow-state hydration failed:', e?.message);
-              if (resolvedIsOwner) {
-                setLoadError('Could not load connection statuses right now. Please try again.');
-              } else {
-                const denied = e?.code === 'permission-denied' || e?.code === 'functions/permission-denied';
-                if (denied) setPermissionDenied(true);
-                else setLoadError('Could not load connection statuses right now. Please try again.');
-              }
-              return;
+              console.warn('Follow-state hydration failed; preserving fetched list states:', e?.message);
+              followStates = new Map();
             }
           }
           if (!isMounted) return;
@@ -428,10 +441,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             const s = followStates instanceof Map ? followStates.get(id) : followStates?.[id];
             return {
               ...u,
-              isFollowing: Boolean(s?.isFollowing),
-              isFollower: Boolean(s?.isFollower),
-              isMutualFriend: Boolean(s?.isMutualFriend),
-              requestStatus: s?.requestStatus ?? null,
+              isFollowing: s ? Boolean(s.isFollowing) : Boolean(u?.isFollowing),
+              isFollower: s ? Boolean(s.isFollower) : Boolean(u?.isFollower),
+              isMutualFriend: s ? Boolean(s.isMutualFriend) : Boolean(u?.isMutualFriend),
+              requestStatus: s?.requestStatus ?? u?.requestStatus ?? null,
             };
           });
 

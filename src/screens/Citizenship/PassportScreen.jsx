@@ -4,12 +4,14 @@
 // Adheres strictly to Arvdoul liquid-glass DNA, Zero-Pill discipline, heraldic dignity, and verified state data.
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import passportService from '../../services/passportService';
 import { shareProfile, copyToClipboard } from '../../utils/shareUtils';
 import { generateQrDataUrl } from '../../utils/qrCodeGenerator';
+import { readWarmProfile } from '../../utils/localContentCache.js';
 import {
   ArrowLeft, ShieldCheck, Award, Crown, Share2, QrCode, CheckCircle, Copy, ChevronRight,
   Stamp, Lock, UserCheck, Check, RefreshCw, Download, AlertCircle, Landmark,
@@ -95,9 +97,26 @@ export default function PassportScreen() {
     ? (user?.uid || null)
     : rawParam.replace(/^@/, '').trim();
 
-  const [loading, setLoading] = useState(true);
+  const warmOwnerProfile = (() => {
+    if (!user?.uid) return null;
+    const isOwnerRoute = !rawParam || rawParam.toLowerCase() === 'me' || targetUserId === user.uid;
+    if (!isOwnerRoute) return null;
+    if (userProfile && (userProfile.uid === user.uid || userProfile.id === user.uid)) {
+      return userProfile;
+    }
+    return readWarmProfile(user.uid);
+  })();
+
+  const [passport, setPassport] = useState(() => {
+    if (warmOwnerProfile && targetUserId && typeof passportService.buildPassportSync === 'function') {
+      return passportService.buildPassportSync(warmOwnerProfile, user?.uid || targetUserId, user?.uid || null, {
+        profileFound: true,
+      });
+    }
+    return null;
+  });
+  const [loading, setLoading] = useState(() => !passport);
   const [loadError, setLoadError] = useState(null);
-  const [passport, setPassport] = useState(null);
   const [showQR, setShowQR] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [activePage, setActivePage] = useState('identity'); // 'identity' | 'visas' | 'honors' | 'clearance'
@@ -106,6 +125,8 @@ export default function PassportScreen() {
 
   const userProfileRef = useRef(userProfile);
   userProfileRef.current = userProfile;
+  const passportRef = useRef(passport);
+  passportRef.current = passport;
 
   const ownerKey = userProfile?.uid || '';
   const ownerLevel = userProfile?.level ?? null;
@@ -114,7 +135,7 @@ export default function PassportScreen() {
 
   const loadPassport = useCallback(async () => {
     if (!authInitialized) {
-      setLoading(true);
+      if (!passportRef.current) setLoading(true);
       return;
     }
     if (!targetUserId) {
@@ -123,26 +144,34 @@ export default function PassportScreen() {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    const latestOwnerProfile = userProfileRef.current;
+    const ownerMatches = Boolean(
+      user?.uid &&
+      (targetUserId === user.uid ||
+        (latestOwnerProfile?.username && String(latestOwnerProfile.username).replace(/^@/, '').toLowerCase() === targetUserId.toLowerCase()))
+    );
+    const cachedOwner = ownerMatches ? (latestOwnerProfile || readWarmProfile(user.uid)) : null;
+
+    if (cachedOwner && typeof passportService.buildPassportSync === 'function') {
+      const syncSnap = passportService.buildPassportSync(cachedOwner, user.uid, user.uid, { profileFound: true });
+      if (syncSnap) {
+        setPassport((prev) => prev || syncSnap);
+        setLoading(false);
+      }
+    } else if (!passportRef.current || (passportRef.current.userId !== targetUserId && !ownerMatches)) {
+      setLoading(true);
+    }
+
     setLoadError(null);
     try {
-      const latestOwnerProfile = userProfileRef.current;
-      // Pass the hydrated `userProfile` (the `users/{uid}` document) as the
-      // owner's cache, never the Firebase auth `user` — the auth object has no
-      // level, counts or standing, so the owner's own passport would render
-      // empty standing while a visitor's rendered correctly.
-      const ownerMatches = Boolean(
-        user?.uid &&
-        latestOwnerProfile &&
-        (targetUserId === user.uid ||
-          (latestOwnerProfile.username && String(latestOwnerProfile.username).replace(/^@/, '').toLowerCase() === targetUserId.toLowerCase()))
-      );
-      const ownerCache = ownerMatches ? latestOwnerProfile : null;
       const resolvedRequestId = ownerMatches ? user.uid : targetUserId;
+      const ownerCache = ownerMatches ? (latestOwnerProfile || null) : null;
       const data = await passportService.getPassport(resolvedRequestId, user?.uid || null, ownerCache);
       setPassport(data);
     } catch (err) {
-      setLoadError(err?.message || 'Could not load citizen passport');
+      if (!passportRef.current) {
+        setLoadError(err?.message || 'Could not load citizen passport');
+      }
     } finally {
       setLoading(false);
     }
@@ -1022,88 +1051,91 @@ export default function PassportScreen() {
         )}
       </main>
 
-      {/* QR Code Presentation Dialog */}
-      {showQR && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Arvdoul Sovereign QR"
-          onClick={() => setShowQR(false)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
-        >
+      {/* QR Code Presentation Dialog (portaled above app chrome) */}
+      {showQR && (() => {
+        const dialog = (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className={cn(
-              'relative max-w-sm w-full p-6 rounded-3xl border text-center shadow-2xl overflow-hidden',
-              isDark
-                ? 'bg-[#03071B]/90 backdrop-blur-2xl border-white/[0.12] text-slate-100'
-                : 'bg-white border-slate-200 text-slate-900'
-            )}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Arvdoul Sovereign QR"
+            onClick={() => setShowQR(false)}
+            className="fixed inset-0 z-[200] bg-black/75 backdrop-blur-md flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
           >
-            <div className="absolute top-0 inset-x-0 h-1" style={{ background: BRAND_GRADIENT }} />
-            <button
-              type="button"
-              onClick={() => setShowQR(false)}
-              aria-label="Close QR dialog"
-              className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            <ArvdoulNationalCrest className="w-10 h-10 text-amber-500 mx-auto mb-2" />
-            <h3 className="text-base font-bold">Arvdoul Sovereign QR</h3>
-            <p className="text-xs text-slate-400 mt-1 font-mono">
-              {passport.citizenId}
-            </p>
-
-            <div className="my-5 p-4 bg-white rounded-2xl inline-block shadow-lg">
-              {qrDataUrl && (
-                <LazyImage
-                  src={qrDataUrl}
-                  loading="eager"
-                  alt={`Citizen QR for ${passport.displayName || passport.citizenId}`}
-                  className="w-48 h-48 rounded-xl object-contain"
-                />
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={cn(
+                'relative max-w-sm w-full p-6 rounded-3xl border text-center shadow-2xl max-h-[90dvh] overflow-y-auto',
+                isDark
+                  ? 'bg-[#03071B]/95 backdrop-blur-2xl border-white/[0.12] text-slate-100'
+                  : 'bg-white border-slate-200 text-slate-900'
               )}
-            </div>
-
-            <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadQR}
-                  className={cn(
-                    'min-h-[44px] py-2.5 rounded-2xl border text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer',
-                    isDark ? 'border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] text-slate-200' : 'border-slate-200 hover:bg-slate-100 text-slate-700'
-                  )}
-                >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Save PNG</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyPassportUrl}
-                  style={{ background: BRAND_GRADIENT }}
-                  className="min-h-[44px] py-2.5 rounded-2xl text-white text-xs font-semibold hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Copy Link</span>
-                </button>
-              </div>
+            >
+              <div className="absolute top-0 inset-x-0 h-1" style={{ background: BRAND_GRADIENT }} />
               <button
                 type="button"
                 onClick={() => setShowQR(false)}
-                className={cn(
-                  'w-full min-h-[44px] py-2.5 rounded-2xl border text-xs font-semibold transition-colors cursor-pointer',
-                  isDark ? 'border-white/[0.1] hover:bg-white/[0.06] text-slate-300' : 'border-slate-200 hover:bg-slate-100 text-slate-700'
-                )}
+                aria-label="Close QR dialog"
+                className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
               >
-                Done
+                <X className="w-4 h-4" />
               </button>
+
+              <ArvdoulNationalCrest className="w-10 h-10 text-amber-500 mx-auto mb-2" />
+              <h3 className="text-base font-bold">Arvdoul Sovereign QR</h3>
+              <p className="text-xs text-slate-400 mt-1 font-mono">
+                {passport.citizenId}
+              </p>
+
+              <div className="my-5 p-4 bg-white rounded-2xl inline-block shadow-lg">
+                {qrDataUrl && (
+                  <LazyImage
+                    src={qrDataUrl}
+                    loading="eager"
+                    alt={`Citizen QR for ${passport.displayName || passport.citizenId}`}
+                    className="w-48 h-48 rounded-xl object-contain"
+                  />
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadQR}
+                    className={cn(
+                      'min-h-[44px] py-2.5 rounded-2xl border text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer',
+                      isDark ? 'border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] text-slate-200' : 'border-slate-200 hover:bg-slate-100 text-slate-700'
+                    )}
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Save PNG</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyPassportUrl}
+                    style={{ background: BRAND_GRADIENT }}
+                    className="min-h-[44px] py-2.5 rounded-2xl text-white text-xs font-semibold hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Copy Link</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowQR(false)}
+                  className={cn(
+                    'w-full min-h-[44px] py-2.5 rounded-2xl border text-xs font-semibold transition-colors cursor-pointer',
+                    isDark ? 'border-white/[0.1] hover:bg-white/[0.06] text-slate-300' : 'border-slate-200 hover:bg-slate-100 text-slate-700'
+                  )}
+                >
+                  Done
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+        return typeof document !== 'undefined' && document.body ? createPortal(dialog, document.body) : dialog;
+      })()}
     </div>
   );
 }

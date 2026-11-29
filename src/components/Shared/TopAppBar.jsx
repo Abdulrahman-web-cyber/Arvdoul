@@ -187,7 +187,7 @@ const CircularButton = memo(
         transition={SPRING.snappy}
         aria-label={label}
         className={cn(
-          "relative flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full shrink-0",
+          "relative flex items-center justify-center min-w-[44px] min-h-[44px] w-11 h-11 rounded-full shrink-0",
           "focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple/50"
         )}
         style={{
@@ -687,7 +687,7 @@ export const TopAppBar = ({
             : "fixed top-0 left-0 right-0 z-40 px-3 sm:px-6 pointer-events-none"
         )}
         style={{
-          paddingTop: "max(0.5rem, env(safe-area-inset-top))",
+          paddingTop: "max(0.35rem, env(safe-area-inset-top))",
         }}
       >
         <div
@@ -703,8 +703,8 @@ export const TopAppBar = ({
           {/* Glass pill with optical layers */}
           <div
             className={cn(
-              "w-full rounded-[24px] sm:rounded-[26px] px-3 sm:px-5 transition-all duration-300 relative overflow-hidden border",
-              isCompact ? "py-2 sm:py-2.5" : "py-2.5 sm:py-3"
+              "w-full rounded-[22px] sm:rounded-[24px] px-2.5 sm:px-5 transition-all duration-300 relative overflow-hidden border",
+              isCompact ? "py-1.5 sm:py-2" : "py-2 sm:py-2.5"
             )}
             style={{
               background: tokens.glassBg,
@@ -1978,7 +1978,7 @@ export const TopAppBar = ({
                       if (onAction) onAction();
                       else window.dispatchEvent(new CustomEvent("arvdoul:composer_publish", { detail: { source: "topbar" } }));
                     }}
-                    className="px-4 py-1.5 rounded-full text-white text-xs font-bold shadow-lg hover:brightness-110 active:scale-95 transition-all disabled:opacity-45 disabled:pointer-events-none"
+                    className="min-h-[40px] px-4 py-1.5 rounded-full text-white text-xs font-bold shadow-lg hover:brightness-110 active:scale-95 transition-all disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
                     style={{ backgroundImage: tokens.brandGradient }}
                   >
                     {composerHeaderState?.isPublishing ? "Publishing..." : composerHeaderState?.scheduledTime ? "Schedule" : "Publish"}

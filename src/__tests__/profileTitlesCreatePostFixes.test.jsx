@@ -195,7 +195,7 @@ describe('passportService title capability projection', () => {
   });
 });
 
-describe('MainLayout Create Post chrome isolation', () => {
+describe('MainLayout Create Post chrome integration', () => {
   const authValue = {
     user: { uid: 'u1', displayName: 'Ada' },
     userProfile: { uid: 'u1', displayName: 'Ada', username: 'ada' },
@@ -204,7 +204,7 @@ describe('MainLayout Create Post chrome isolation', () => {
     signOut: jest.fn(),
   };
 
-  test('hides TopAppBar, BottomNav, and DesktopNavRail on /create-post and /edit/:postId while preserving #main-content', async () => {
+  test('renders TopAppBar, BottomNav, and DesktopNavRail on /create-post and /edit/:postId with #main-content clearance', async () => {
     const { container, unmount } = render(
       <AuthContext.Provider value={authValue}>
         <MemoryRouter initialEntries={['/create-post']}>
@@ -218,12 +218,12 @@ describe('MainLayout Create Post chrome isolation', () => {
     await waitFor(() => {
       expect(screen.getByText('Composer Content')).toBeInTheDocument();
     });
-    expect(container.querySelector('header')).toBeNull();
-    expect(container.querySelector('nav')).toBeNull();
-    expect(container.querySelector('aside')).toBeNull();
+    expect(container.querySelector('header')).not.toBeNull();
+    expect(container.querySelector('nav')).not.toBeNull();
+    expect(container.querySelector('aside')).not.toBeNull();
     const createMain = document.getElementById('main-content');
     expect(createMain).not.toBeNull();
-    expect(createMain.className).not.toContain('pb-24');
+    expect(createMain.className).toContain('pb-24');
     unmount();
 
     const editRender = render(
@@ -235,10 +235,10 @@ describe('MainLayout Create Post chrome isolation', () => {
         </MemoryRouter>
       </AuthContext.Provider>
     );
-    expect(editRender.container.querySelector('header')).toBeNull();
-    expect(editRender.container.querySelector('nav')).toBeNull();
-    expect(editRender.container.querySelector('aside')).toBeNull();
-    expect(document.getElementById('main-content')).not.toBeNull();
+    expect(editRender.container.querySelector('header')).not.toBeNull();
+    expect(editRender.container.querySelector('nav')).not.toBeNull();
+    expect(editRender.container.querySelector('aside')).not.toBeNull();
+    expect(document.getElementById('main-content')?.className).toContain('pb-24');
     editRender.unmount();
 
     const stdRender = render(

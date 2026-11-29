@@ -19,7 +19,7 @@
 
 const DEFAULT_FLAGS = Object.freeze({
   'feed.ml_ranking': {
-    defaultValue: false,
+    defaultValue: true,
     type: 'boolean',
     description: 'ML-based feed ranking (Cloud Function). Off = fallback scoring.',
   },
@@ -49,7 +49,7 @@ const DEFAULT_FLAGS = Object.freeze({
     description: 'AI Studio (captions, scripts, images).',
   },
   'stories.music_library': {
-    defaultValue: false,
+    defaultValue: true,
     type: 'boolean',
     description: 'Licensed music library for stories.',
   },
@@ -59,7 +59,7 @@ const DEFAULT_FLAGS = Object.freeze({
     description: 'Pay-per-view videos.',
   },
   'search.vector': {
-    defaultValue: false,
+    defaultValue: true,
     type: 'boolean',
     description: 'Vector search (Pinecone) alongside Algolia.',
   },

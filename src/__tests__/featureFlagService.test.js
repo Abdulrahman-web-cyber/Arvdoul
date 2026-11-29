@@ -32,20 +32,21 @@ describe('featureFlagService', () => {
   });
 
   test('defaults apply before any remote fetch', () => {
-    expect(featureFlagService.isEnabled('feed.diversity_rerank')).toBe(true);
-    expect(featureFlagService.isEnabled('feed.ml_ranking')).toBe(false);
-    expect(featureFlagService.isEnabled('stories.music_library')).toBe(false);
+    expect(featureFlagService.isEnabled('feed.diversity_rerank')).toBe(DEFAULT_FLAGS['feed.diversity_rerank'].defaultValue);
+    expect(featureFlagService.isEnabled('feed.ml_ranking')).toBe(true);
+    expect(featureFlagService.isEnabled('stories.music_library')).toBe(true);
+    expect(featureFlagService.isEnabled('search.vector')).toBe(true);
   });
 
   test('admin override beats remote and default values', () => {
-    featureFlagService.setOverride('feed.ml_ranking', true);
+    featureFlagService.setOverride('feed.ml_ranking', false);
     featureFlagService._remoteReady = true; // simulate remote applied
-    expect(featureFlagService.isEnabled('feed.ml_ranking')).toBe(true);
+    expect(featureFlagService.isEnabled('feed.ml_ranking')).toBe(false);
     const entry = featureFlagService.getSnapshot()['feed.ml_ranking'];
     expect(entry.source).toBe('override');
 
     featureFlagService.clearOverride('feed.ml_ranking');
-    expect(featureFlagService.isEnabled('feed.ml_ranking')).toBe(false);
+    expect(featureFlagService.isEnabled('feed.ml_ranking')).toBe(DEFAULT_FLAGS['feed.ml_ranking'].defaultValue);
   });
 
   test('overrides persist across service instances (localStorage)', () => {
