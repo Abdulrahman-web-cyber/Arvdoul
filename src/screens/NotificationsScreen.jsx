@@ -29,7 +29,9 @@ import {
   RefreshCw,
   Loader2,
   UserCheck,
+  UserPlus,
 } from "lucide-react";
+import FollowButton from '../components/profile/FollowButton.jsx';
 import notificationsService from '../services/notificationsService';
 import { getUserService } from '../services/userService.js';
 import { socialGraphService } from '../services/socialGraphService.js';
@@ -572,6 +574,42 @@ export default function NotificationsScreen() {
       if (typeof unsub === 'function') unsub();
     };
   }, [user?.uid, streamNonce]);
+
+  const hydratedFollowSenderIdsRef = useRef(new Set());
+  useEffect(() => {
+    hydratedFollowSenderIdsRef.current = new Set();
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid || !notifications.length) return;
+    const missingIds = [...new Set(
+      notifications
+        .filter((n) => n.type === 'follow' && n.user?.id && n.user.id !== user.uid)
+        .map((n) => n.user.id)
+        .filter((id) => !hydratedFollowSenderIdsRef.current.has(id))
+    )];
+    if (!missingIds.length) return;
+    missingIds.forEach((id) => hydratedFollowSenderIdsRef.current.add(id));
+    let cancelled = false;
+    getUserService()
+      .getFollowStates(user.uid, missingIds)
+      .then((states) => {
+        if (cancelled || !states) return;
+        const patch = {};
+        if (states instanceof Map) {
+          states.forEach((v, k) => { patch[k] = v; });
+        } else {
+          Object.assign(patch, states);
+        }
+        setFollowStates((prev) => ({ ...prev, ...patch }));
+      })
+      .catch(() => {
+        missingIds.forEach((id) => hydratedFollowSenderIdsRef.current.delete(id));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid, notifications]);
 
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const handleMarkAllRead = useCallback(async () => {
@@ -1711,6 +1749,11 @@ export default function NotificationsScreen() {
                                   <Users className="w-2.5 h-2.5" />
                                 </div>
                               )}
+                              {item.type === 'follow' && (
+                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                  <UserPlus className="w-2.5 h-2.5" />
+                                </div>
+                              )}
                               {item.type === 'coin_gift' && (
                                 <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <DollarSign className="w-2.5 h-2.5" />
@@ -1809,6 +1852,39 @@ export default function NotificationsScreen() {
                                   )}
                                 </div>
                               )}
+
+                              {item.type === 'follow' && item.user?.id && item.user.id !== user?.uid && (() => {
+                                const targetId = item.user.id;
+                                const fState = followStates[targetId] || {};
+                                const isFollowingSender = Boolean(fState.isFollowing);
+                                const isPendingSender = fState.requestStatus === 'pending';
+                                const actionLoading = networkActionState[targetId] === 'loading';
+                                const targetActor = {
+                                  id: targetId,
+                                  uid: targetId,
+                                  displayName: item.user.name,
+                                  username: item.user.username,
+                                  photoURL: item.user.avatar,
+                                };
+                                return (
+                                  <div onClick={(e) => e.stopPropagation()}>
+                                    <FollowButton
+                                      isFollowing={isFollowingSender}
+                                      isFollower={true}
+                                      requested={isPendingSender}
+                                      loading={actionLoading}
+                                      onFollow={() => {
+                                        handleMarkRead(item.id);
+                                        handleToggleFollow(targetActor, false);
+                                      }}
+                                      onUnfollow={() => handleToggleFollow(targetActor, true)}
+                                      onCancelRequest={() => handleCancelFollowRequest(targetId)}
+                                      theme={theme}
+                                      size="sm"
+                                    />
+                                  </div>
+                                );
+                              })()}
 
                               {item.type === 'mention' && item.commentQuote && (
                                 <button

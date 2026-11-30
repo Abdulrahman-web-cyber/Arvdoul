@@ -578,6 +578,67 @@ exports.onShardedMessageCreated = functions.firestore
     await incrementUnreadForMessage(context.params.conversationId, data.senderId || 'system', context.params.messageId, data.createdAt || FieldValue.serverTimestamp());
   });
 
+async function decrementUnreadForDeletedMessage(conversationId, messageData, messageId) {
+  try {
+    const convSnap = await db.collection('conversations').doc(conversationId).get();
+    if (!convSnap.exists) return;
+    const conv = convSnap.data();
+    if (conv.type === 'channel' || conv.disableReadReceipts) return;
+    const participants = Array.isArray(conv.participants) ? conv.participants : [];
+    if (participants.length > UNREAD_INCREMENT_MAX_PARTICIPANTS || participants.length <= 1) return;
+
+    const senderId = messageData?.senderId || 'system';
+    const deletedBy = messageData?.deletedBy || null;
+    const readBy = new Set(Array.isArray(messageData?.readBy) ? messageData.readBy : []);
+
+    const batch = db.batch();
+    let ops = 0;
+    for (const userId of participants) {
+      // Caller's own unread counter is decremented inside the client delete transaction.
+      if (userId === senderId || userId === deletedBy || readBy.has(userId)) continue;
+      const counterId = `unread_${conversationId}_${userId}`;
+      const shard = Math.floor(Math.random() * UNREAD_SHARD_COUNT);
+      const shardRef = db.collection('unread_counters').doc(counterId).collection('shards').doc(String(shard));
+      batch.set(shardRef, {
+        count: FieldValue.increment(-1),
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+
+      const totalShard = Math.floor(Math.random() * UNREAD_TOTAL_SHARD_COUNT);
+      const totalRef = db.collection('user_unread_totals').doc(userId).collection('shards').doc(String(totalShard));
+      batch.set(totalRef, {
+        count: FieldValue.increment(-1),
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+
+      ops += 2;
+      if (ops >= 400) break;
+    }
+    if (ops > 0) await batch.commit();
+    log('INFO', 'Unread counters decremented on deleteForEveryone', { conversationId, messageId, ops });
+  } catch (err) {
+    log('WARN', 'Unread counter decrement on deleteForEveryone failed', { conversationId, messageId, error: err.message });
+  }
+}
+
+exports.onMessageDeletedForEveryone = functions.firestore
+  .document('conversations/{conversationId}/messages/{messageId}')
+  .onUpdate(async (change, context) => {
+    const before = change.before.data() || {};
+    const after = change.after.data() || {};
+    if (before.isDeleted === true || after.isDeleted !== true) return;
+    await decrementUnreadForDeletedMessage(context.params.conversationId, after, context.params.messageId);
+  });
+
+exports.onShardedMessageDeletedForEveryone = functions.firestore
+  .document('conversations/{conversationId}/messages_{year}_{month}/{messageId}')
+  .onUpdate(async (change, context) => {
+    const before = change.before.data() || {};
+    const after = change.after.data() || {};
+    if (before.isDeleted === true || after.isDeleted !== true) return;
+    await decrementUnreadForDeletedMessage(context.params.conversationId, after, context.params.messageId);
+  });
+
 // Join a group via an invite link. This MUST run server-side: adding yourself
 // to `participants` is exactly the write the `conversations` update rule
 // refuses for a non-admin, so the client `joinGroupViaInvite` transaction was

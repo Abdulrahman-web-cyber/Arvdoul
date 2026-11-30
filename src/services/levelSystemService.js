@@ -95,9 +95,9 @@ class LevelSystemService {
   }
 
   /** Read-only level info (cached 60s). Pure math; never throws. */
-  async getLevelInfo(userId) {
+  async getLevelInfo(userId, options = {}) {
     if (!userId) return { ...getLevelInfo(0), experience: 0 };
-    const cached = this._cache.get(this._cacheKey(userId));
+    const cached = !options?.force ? this._cache.get(this._cacheKey(userId)) : null;
     if (cached && Date.now() - cached.at < 60_000) return cached.info;
 
     try {
@@ -148,12 +148,36 @@ class LevelSystemService {
         const data = await callFunction(FUNCTIONS.AWARD_EXPERIENCE, { action, count, source, userId });
         if (data && data.success) {
           this._cache.delete(this._cacheKey(userId));
+          import('./achievementService.js')
+            .then((m) => m?.achievementService?.invalidate?.(userId))
+            .catch(() => {});
           if (data.leveledUp) {
             logger.info('[LevelSystem] Level up (server)!', {
               userId,
               newLevel: data.newLevel,
               coinReward: data.coinReward,
             });
+          }
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('arvdoul:xp_updated', {
+              detail: {
+                userId,
+                action,
+                xpAwarded: data.xpAwarded || 0,
+                newLevel: data.newLevel,
+                leveledUp: Boolean(data.leveledUp),
+                coinReward: data.coinReward || 0,
+              },
+            }));
+            if (data.leveledUp) {
+              window.dispatchEvent(new CustomEvent('arvdoul:level_up', {
+                detail: {
+                  userId,
+                  newLevel: data.newLevel,
+                  coinReward: data.coinReward || 0,
+                },
+              }));
+            }
           }
           return data;
         }
@@ -195,6 +219,19 @@ class LevelSystemService {
         const data = await callFunction(FUNCTIONS.RECORD_ACTIVE_DAY, { userId });
         if (data?.success) {
           this._cache.delete(this._cacheKey(userId));
+          import('./achievementService.js')
+            .then((m) => m?.achievementService?.invalidate?.(userId))
+            .catch(() => {});
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('arvdoul:xp_updated', {
+              detail: {
+                userId,
+                action: 'daily_login',
+                activeStreak: data.activeStreak,
+                activeDaysCount: data.activeDaysCount,
+              },
+            }));
+          }
           return data;
         }
       } catch (err) {

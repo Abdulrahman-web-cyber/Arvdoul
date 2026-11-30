@@ -639,7 +639,15 @@ service cloud.firestore {
     // Create only by the sender; read by either party; respond (accept/
     // decline) only by the recipient. Nobody else can touch them.
     match /message_requests/{requestId} {
-      allow read: if isSignedIn() &&
+      allow get: if isSignedIn() && (
+        (resource == null && (
+          requestId.matches('^' + uid() + '_.*$') ||
+          requestId.matches('^.*_' + uid() + '$')
+        )) ||
+        (resource != null &&
+          (resource.data.senderId == uid() || resource.data.recipientId == uid()))
+      );
+      allow list: if isSignedIn() &&
         (resource.data.senderId == uid() || resource.data.recipientId == uid());
       // The doc id is `<recipientId>_<senderId>` and `dmRequestFrom()` trusts
       // exactly that path, so the create MUST prove the id matches the payload —
@@ -741,7 +749,7 @@ service cloud.firestore {
           subcollection != 'saved_by' &&
           (subcollection != 'poll_votes' ||
             docId == uid() ||
-            (isSignedIn() && docId.startsWith(uid() + '_opt_')));
+            (isSignedIn() && (docId.startsWith(uid() + '_opt_') || docId.startsWith(uid() + '_'))));
         allow write: if isSignedIn() &&
           subcollection != 'answer_votes' &&
           subcollection != 'poll_votes' &&
@@ -1300,11 +1308,11 @@ service cloud.firestore {
       }
       function isConvAdmin() {
         return isSignedIn() && uid() in
-          get(/databases/$(database)/documents/conversations/$(conversationId)).data.admins;
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('admins', []);
       }
       function isConvModerator() {
-        return isConvAdmin() || uid() in
-          get(/databases/$(database)/documents/conversations/$(conversationId)).data.moderators;
+        return isConvAdmin() || (isSignedIn() && uid() in
+          get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('moderators', []));
       }
       allow get: if isSignedIn() && (
         (resource == null && (
@@ -1321,11 +1329,13 @@ service cloud.firestore {
       // `participants` (the non-admin "leave group" path), and only themselves.
       allow update: if isSignedIn() && uid() in resource.data.participants && (
         isConvAdmin() ||
-        (request.resource.data.admins == resource.data.admins &&
-         request.resource.data.roles == resource.data.roles &&
+        (((!('admins' in resource.data) && !('admins' in request.resource.data)) ||
+          request.resource.data.admins == resource.data.admins) &&
+         ((!('roles' in resource.data) && !('roles' in request.resource.data)) ||
+          request.resource.data.roles == resource.data.roles) &&
          request.resource.data.get('moderators', []) == resource.data.get('moderators', []) &&
          request.resource.data.get('ownerId', null) == resource.data.get('ownerId', null) &&
-         request.resource.data.createdBy == resource.data.createdBy &&
+         request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null) &&
          (
            request.resource.data.participants == resource.data.participants ||
            resource.data.participants.removeAll([uid()]) == request.resource.data.participants
@@ -1465,15 +1475,18 @@ service cloud.firestore {
       // enumerated. (`request.query.get()` cannot read a `where()` filter, so
       // the query clause itself is not a usable authorization input.)
       allow list: if isSignedIn() &&
+        'admins' in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data &&
         uid() in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data.admins;
       // Only a conversation admin may mint an invite, and the create must
       // stamp the caller as `createdBy`.
       allow create: if isSignedIn() &&
         request.resource.data.createdBy == uid() &&
+        'admins' in get(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)).data &&
         uid() in get(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)).data.admins;
       // Revoke (delete) and use-count bump (update) are admin-only. A joiner's
       // `uses` increment is performed by the server-side join path, not here.
       allow update, delete: if isSignedIn() &&
+        'admins' in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data &&
         uid() in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data.admins;
     }
     match /message_dedupe/{key} {
@@ -1529,7 +1542,8 @@ service cloud.firestore {
       // and acknowledge their own. No client-side create = no spam vector.
       allow read, update: if isSignedIn() &&
         (resource.data.userId == uid() || resource.data.recipientId == uid());
-      allow delete: if isSignedIn() && resource.data.recipientId == uid();
+      allow delete: if isSignedIn() &&
+        (resource.data.userId == uid() || resource.data.recipientId == uid());
       allow create: if false;
     }
     // Doc id format: `{userId}_shard_{n}` (see notificationsService
@@ -2420,10 +2434,9 @@ service cloud.firestore {
 
     // ==================== POLL VOTES (flat) ====================
     match /poll_votes/{voteId} {
-      // Vote ids encode the voter (`${userId}_${pollId}`). The `votePoll`
-      // callable writes these with the Admin SDK and no client ever reads the
-      // flat collection (vote history is kept locally in pollService), so this
-      // is server-only — otherwise any signed-in user could enumerate voters.
+      // Server-only: written and queried exclusively via Cloud Functions
+      // (votePoll / getMyPollVotes) using the Admin SDK so voters cannot be
+      // enumerated or forged on the client.
       allow read, write: if false;
     }
 

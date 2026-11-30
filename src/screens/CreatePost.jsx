@@ -1898,28 +1898,38 @@ function CreatePostShell({ children }) {
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => publishPost()}
-            disabled={state.loading || !ready}
-            className="min-h-[44px] px-6 py-2 rounded-xl font-semibold text-white text-sm shadow-lg hover:opacity-95 transition-opacity flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
-            style={{ background: BRAND_GRADIENT }}
-          >
-            {state.loading ? (
-              <>
-                <LoadingSpinner size="xs" color="white" />
-                <span>Publishing...</span>
-              </>
-            ) : (
-              <span>
-                {state.editPostId
-                  ? 'Save Changes'
-                  : state.scheduledTime
-                  ? 'Schedule Post'
-                  : 'Publish Post'}
-              </span>
-            )}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={saveDraft}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors flex items-center gap-1.5"
+            >
+              <Icons.Save className="w-3.5 h-3.5" />
+              <span>Save Draft</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => publishPost()}
+              disabled={state.loading || !ready}
+              className="min-h-[44px] px-6 py-2 rounded-xl font-semibold text-white text-sm shadow-lg hover:opacity-95 transition-opacity flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
+              style={{ background: BRAND_GRADIENT }}
+            >
+              {state.loading ? (
+                <>
+                  <LoadingSpinner size="xs" color="white" />
+                  <span>Publishing...</span>
+                </>
+              ) : (
+                <span>
+                  {state.editPostId
+                    ? 'Save Changes'
+                    : state.scheduledTime
+                    ? 'Schedule Post'
+                    : 'Publish Post'}
+                </span>
+              )}
+            </button>
+          </div>
         )}
       </div>
     </div>

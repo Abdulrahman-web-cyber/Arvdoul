@@ -42,6 +42,10 @@ const VideoComments = memo(({
   const [replyCursorMap, setReplyCursorMap] = useState({});
   const [sortBy, setSortBy] = useState('best');
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [currentUid, setCurrentUid] = useState(null);
   const [blockedUserIds, setBlockedUserIds] = useState(new Set());
@@ -88,7 +92,9 @@ const VideoComments = memo(({
       },
       text: c.content || c.text || '',
       likes: typeof c.likes === 'number' ? c.likes : null,
-      isLiked: Array.isArray(c.likesBy) && !!viewerUid && c.likesBy.includes(viewerUid),
+      isLiked: c.userLiked !== undefined
+        ? Boolean(c.userLiked)
+        : (Array.isArray(c.likesBy) && !!viewerUid && c.likesBy.includes(viewerUid)),
       reactionCounts: c.reactionCounts && typeof c.reactionCounts === 'object' ? { ...c.reactionCounts } : {},
       userReaction: c.userReaction || null,
       isEdited: Boolean(c.isEdited),
@@ -107,6 +113,9 @@ const VideoComments = memo(({
     setExpandedReplyParentId(null);
     setLoadingRepliesMap({});
     setReplyCursorMap({});
+    setHasMore(false);
+    setNextCursor(null);
+    setLoadError(null);
   }, [canonicalTargetId]);
 
   useEffect(() => {
@@ -119,16 +128,13 @@ const VideoComments = memo(({
         const uid = auth?.currentUser?.uid || null;
         if (!cancelled) setCurrentUid(uid);
         if (!uid) return;
-        const { default: userService } = await import('../../services/userService.js');
-        const res = await userService.getBlockedUserIds(uid);
+        const { getSocialGraphService } = await import('../../services/socialGraphService.js');
+        const ids = await getSocialGraphService().getHiddenAuthorIds(uid);
         if (!cancelled) {
-          const ids = res instanceof Set
-            ? res
-            : new Set(Array.isArray(res) ? res : (res?.ids || []));
-          setBlockedUserIds(ids);
+          setBlockedUserIds(ids instanceof Set ? ids : new Set(Array.isArray(ids) ? ids : []));
         }
       } catch (err) {
-        console.warn('[VideoComments] blocked-users load failed', err);
+        console.warn('[VideoComments] hidden-authors load failed', err);
       }
     })();
     return () => { cancelled = true; };
@@ -139,39 +145,58 @@ const VideoComments = memo(({
     [comments, blockedUserIds]
   );
 
+  const loadComments = useCallback(async ({ reset = true, cursor = null } = {}) => {
+    if (!canonicalTargetId) return;
+    if (reset) {
+      setLoading(true);
+      setLoadError(null);
+    } else {
+      setLoadingMore(true);
+    }
+    try {
+      const { getAuthInstance } = await import('../../firebase/firebase.js');
+      const auth = await getAuthInstance();
+      const viewerUid = auth?.currentUser?.uid || null;
+      setCurrentUid(viewerUid);
+      const { getCommentService } = await import('../../services/commentService.js');
+      const res = await getCommentService().getCommentsByPost(canonicalTargetId, {
+        parentId: null,
+        limit: 30,
+        cacheFirst: false,
+        viewerId: viewerUid,
+        ...(cursor ? { startAfter: cursor } : {}),
+      });
+      if (res?.success === false) {
+        throw new Error(res.error || 'Failed to load comments');
+      }
+      const mapped = (res.comments || []).map((c) => mapComment(c, viewerUid));
+      setComments((prev) => {
+        if (reset) return mapped;
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...mapped.filter((item) => !seen.has(item.id))];
+      });
+      setHasMore(Boolean(res.hasMore && res.nextCursor));
+      setNextCursor(res.hasMore ? res.nextCursor : null);
+    } catch (err) {
+      console.error('Failed to load comments:', err);
+      if (reset) setLoadError(err?.message || 'Failed to load comments');
+      toast.error('Failed to load comments');
+    } finally {
+      if (reset) setLoading(false);
+      else setLoadingMore(false);
+    }
+  }, [canonicalTargetId, mapComment]);
+
   useEffect(() => {
     if (!isOpen || !canonicalTargetId) return undefined;
-    let cancelled = false;
+    loadComments({ reset: true });
+    return undefined;
+  }, [isOpen, canonicalTargetId, loadComments]);
 
-    const loadComments = async () => {
-      setLoading(true);
-      try {
-        const { getAuthInstance } = await import('../../firebase/firebase.js');
-        const auth = await getAuthInstance();
-        const viewerUid = auth?.currentUser?.uid || null;
-        if (!cancelled) setCurrentUid(viewerUid);
-        const { getCommentService } = await import('../../services/commentService.js');
-        const res = await getCommentService().getCommentsByPost(canonicalTargetId, {
-          nested: true,
-          limit: 50,
-          cacheFirst: false,
-          viewerId: viewerUid,
-        });
-        if (cancelled) return;
-        setComments((res.comments || []).map((c) => mapComment(c, viewerUid)));
-      } catch (err) {
-        if (!cancelled) {
-          console.error('Failed to load comments:', err);
-          toast.error('Failed to load comments');
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
-    loadComments();
-    return () => { cancelled = true; };
-  }, [isOpen, canonicalTargetId, mapComment]);
+  const handleLoadMoreComments = useCallback(() => {
+    if (!hasMore || loadingMore || !nextCursor) return;
+    loadComments({ reset: false, cursor: nextCursor });
+  }, [hasMore, loadingMore, nextCursor, loadComments]);
 
   const handleLoadReplies = useCallback(async (parentCommentId, { reset = false } = {}) => {
     if (!parentCommentId || String(parentCommentId).startsWith('local_')) return;
@@ -665,6 +690,18 @@ const VideoComments = memo(({
                 <div className="w-7 h-7 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
                 <span className={`text-xs font-medium ${isDark ? 'text-white/50' : 'text-slate-500'}`}>Loading conversations...</span>
               </div>
+            ) : loadError && sortedComments.length === 0 ? (
+              <div className="text-center py-12 flex flex-col items-center gap-3">
+                <p className={`${isDark ? 'text-white/85' : 'text-slate-900'} font-bold text-sm`}>Couldn&apos;t load comments</p>
+                <button
+                  type="button"
+                  onClick={() => loadComments({ reset: true })}
+                  className="px-4 py-1.5 rounded-full text-xs font-semibold text-white shadow-md"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Retry
+                </button>
+              </div>
             ) : sortedComments.length === 0 ? (
               <div className="text-center py-12 flex flex-col items-center gap-2">
                 <div className="w-12 h-12 rounded-2xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
@@ -676,25 +713,43 @@ const VideoComments = memo(({
                 </p>
               </div>
             ) : (
-              sortedComments.map((comment) => (
-                <CommentItem
-                  key={comment.id}
-                  comment={comment}
-                  isDark={isDark}
-                  currentUid={currentUid}
-                  forceExpandReplies={expandedReplyParentId === comment.id}
-                  loadingReplies={Boolean(loadingRepliesMap[comment.id])}
-                  hasMoreReplies={Boolean(replyCursorMap[comment.id]) || ((comment.repliesCount || 0) > (comment.replies?.length || 0))}
-                  blockedUserIds={blockedUserIds}
-                  onLike={handleLike}
-                  onReact={handleReactComment}
-                  onReply={() => handleReply(comment)}
-                  onEdit={handleEdit}
-                  onReport={handleReportComment}
-                  onDelete={handleDelete}
-                  onLoadReplies={handleLoadReplies}
-                />
-              ))
+              <>
+                {sortedComments.map((comment) => (
+                  <CommentItem
+                    key={comment.id}
+                    comment={comment}
+                    isDark={isDark}
+                    currentUid={currentUid}
+                    forceExpandReplies={expandedReplyParentId === comment.id}
+                    loadingReplies={Boolean(loadingRepliesMap[comment.id])}
+                    hasMoreReplies={Boolean(replyCursorMap[comment.id]) || ((comment.repliesCount || 0) > (comment.replies?.length || 0))}
+                    blockedUserIds={blockedUserIds}
+                    onLike={handleLike}
+                    onReact={handleReactComment}
+                    onReply={() => handleReply(comment)}
+                    onEdit={handleEdit}
+                    onReport={handleReportComment}
+                    onDelete={handleDelete}
+                    onLoadReplies={handleLoadReplies}
+                  />
+                ))}
+                {hasMore && (
+                  <div className="pt-2 flex justify-center">
+                    <button
+                      type="button"
+                      disabled={loadingMore}
+                      onClick={handleLoadMoreComments}
+                      className={`px-4 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                        isDark
+                          ? 'bg-white/5 border-white/15 text-purple-300 hover:bg-white/10'
+                          : 'bg-white border-slate-200 text-purple-600 hover:bg-slate-50'
+                      } disabled:opacity-50`}
+                    >
+                      {loadingMore ? 'Loading more...' : 'Load more comments'}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -1143,7 +1198,7 @@ const CommentItem = memo(({
                         </p>
                       )}
 
-                      <div className="flex items-center gap-3 mt-1">
+                      <div className="flex flex-wrap items-center gap-3 mt-1">
                         <button
                           type="button"
                           onClick={() => onLike(reply.id, true, comment.id)}
@@ -1155,6 +1210,40 @@ const CommentItem = memo(({
                             className={`w-3 h-3 ${reply.isLiked ? 'fill-red-400 text-red-400' : ''}`}
                           />
                           <span className="text-[10px] font-semibold">{reply.likes ?? '—'}</span>
+                        </button>
+                        {['❤️', '🔥', '👏', '😂'].map((emoji) => {
+                          const count = Number(reply.reactionCounts?.[emoji] || 0);
+                          const isReacted = reply.userReaction === emoji;
+                          if (count <= 0 && !isReacted) return null;
+                          return (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() => onReact?.(reply.id, emoji, true, comment.id)}
+                              aria-label={`Toggle ${emoji} reaction (${count})`}
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
+                                isReacted
+                                  ? 'bg-purple-500/20 border-purple-400/50 text-purple-300'
+                                  : isDark
+                                    ? 'bg-white/5 border-white/10 text-white/75 hover:border-white/25'
+                                    : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                              }`}
+                            >
+                              <span>{emoji}</span>
+                              <span className="tabular-nums">{count}</span>
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => onReact?.(reply.id, '🔥', true, comment.id)}
+                          aria-label="React 🔥 to reply"
+                          title="Quick react 🔥"
+                          className={`text-xs transition-transform hover:scale-110 ${
+                            reply.userReaction === '🔥' ? 'opacity-100' : 'opacity-60 hover:opacity-100'
+                          }`}
+                        >
+                          <Smile className="w-3 h-3" />
                         </button>
                         {isReplyOwner ? (
                           <>

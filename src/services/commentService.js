@@ -16,7 +16,12 @@ const COMMENTS_CONFIG = {
 };
 
 import { cacheManager } from '../utils/CacheManager.js';
-import { LOCAL_COMMENTS_PREFIX } from '../utils/localContentCache.js';
+import {
+  LOCAL_COMMENTS_PREFIX,
+  getLocalComments,
+  saveLocalComment,
+  removeLocalComment,
+} from '../utils/localContentCache.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { pickDisplayName, deriveHandle, resolveActorName } from './profileReadModel.js';
 import { countersManager } from '../utils/CountersManager.js';
@@ -331,14 +336,20 @@ class UltimateCommentService {
       this._invalidatePostCache(postId);
 
       if (typeof window !== 'undefined') {
-        try {
-          const key = `${LOCAL_COMMENTS_PREFIX}${postId}`;
-          const current = JSON.parse(localStorage.getItem(key) || '[]');
-          current.unshift({ ...commentData, id: commentId, createdAt: new Date().toISOString() });
-          localStorage.setItem(key, JSON.stringify(current.slice(0, 50)));
-        } catch (e) {
-          logger.debug('Local comment cache write failed', { postId, error: e?.message });
+        if (LOCAL_COMMENTS_PREFIX) {
+          saveLocalComment(postId, { ...commentData, id: commentId, createdAt: new Date().toISOString() }, userId);
         }
+        try {
+          window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+            detail: {
+              type: 'comment_added',
+              postId,
+              commentId,
+              parentId: options.parentId || null,
+              targetType: options.targetType || 'post',
+            },
+          }));
+        } catch { /* ignore */ }
       }
 
       auditLogger.log('content.comment', { userId, meta: { commentId, postId, parentId: options.parentId || null } });
@@ -410,8 +421,13 @@ class UltimateCommentService {
           this.firestoreMethods.where('isDeleted', '==', false),
           this.firestoreMethods.where('isHidden', '==', false),
           this.firestoreMethods.where('moderationStatus', 'in', VISIBLE_COMMENT_MODERATION_STATUSES),
-          this.firestoreMethods.orderBy('createdAt', 'desc')
         ];
+        if (options.nested !== true && (options.parentId === null || options.parentId === undefined)) {
+          conditions.push(this.firestoreMethods.where('parentId', '==', null));
+        } else if (options.parentId && options.parentId !== 'all') {
+          conditions.push(this.firestoreMethods.where('parentId', '==', options.parentId));
+        }
+        conditions.push(this.firestoreMethods.orderBy('createdAt', 'desc'));
         if (afterId) {
           const cursorRef = this.firestoreMethods.doc(this.firestore, 'comments', afterId);
           const cursorSnap = await this.firestoreMethods.getDoc(cursorRef);
@@ -444,6 +460,7 @@ class UltimateCommentService {
         snapshot.forEach(docSnap => {
           const data = docSnap.data();
           if (data.isDeleted || data.isHidden) return;
+          if (data.moderationStatus === 'rejected' || data.moderationStatus === 'removed') return;
           if (hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId)) return;
           if (options.nested !== true && (options.parentId === null || options.parentId === undefined)) {
             if (data.parentId) return;
@@ -462,14 +479,15 @@ class UltimateCommentService {
         });
       }
 
-      // Merge local-first persistent comments from localStorage
+      // Merge local-first persistent comments from unified local cache
       if (typeof window !== 'undefined') {
         try {
-          const localStored = JSON.parse(localStorage.getItem(`${LOCAL_COMMENTS_PREFIX}${postId}`) || '[]');
+          const localStored = getLocalComments(postId, viewerId);
           if (Array.isArray(localStored)) {
             localStored.forEach(lc => {
               if (lc && lc.id && !commentMap.has(lc.id)) {
                 if (lc.isDeleted || lc.isHidden) return;
+                if (lc.moderationStatus === 'rejected' || lc.moderationStatus === 'removed') return;
                 if (hiddenAuthors.size > 0 && hiddenAuthors.has(lc.userId)) return;
                 if (options.nested !== true && (options.parentId === null || options.parentId === undefined)) {
                   if (lc.parentId) return;
@@ -673,15 +691,12 @@ class UltimateCommentService {
       if (postId) {
         this._invalidatePostCache(postId);
         if (typeof window !== 'undefined') {
+          removeLocalComment(postId, commentId, userId);
           try {
-            const key = `${LOCAL_COMMENTS_PREFIX}${postId}`;
-            const current = JSON.parse(localStorage.getItem(key) || '[]');
-            if (Array.isArray(current)) {
-              localStorage.setItem(key, JSON.stringify(current.filter((c) => c?.id !== commentId)));
-            }
-          } catch (e) {
-            logger.debug('Local comment cache delete cleanup failed', { postId, error: e?.message });
-          }
+            window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+              detail: { type: 'comment_deleted', postId, commentId },
+            }));
+          } catch { /* ignore */ }
         }
       }
 
@@ -960,6 +975,13 @@ class UltimateCommentService {
         updatedAt: serverTimestamp(),
       });
       this._invalidatePostCache(targetId);
+      if (typeof window !== 'undefined') {
+        try {
+          window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+            detail: { type: 'pinned_comment', postId: targetId, pinnedCommentId: pinned ? commentId : null },
+          }));
+        } catch { /* ignore */ }
+      }
       return { success: true, targetId, commentId, pinned };
     } catch (error) {
       logger.error('Pin comment failed', { error: error.message, targetId, commentId });
@@ -1038,53 +1060,88 @@ class UltimateCommentService {
       const hiddenAuthors = await this._getHiddenAuthors(viewerId);
 
       const commentsRef = this.firestoreMethods.collection(this.firestore, 'comments');
-      const conditions = [
-        this.firestoreMethods.where('parentId', '==', commentId),
-        this.firestoreMethods.where('isDeleted', '==', false),
-        this.firestoreMethods.where('isHidden', '==', false),
-        this.firestoreMethods.orderBy('createdAt', 'asc')
-      ];
-
       const pageSize = options.limit || COMMENTS_CONFIG.PAGINATION_LIMIT;
-      conditions.push(this.firestoreMethods.limit(pageSize));
-
-      // Callers pass the cursor as `startAfter` (the drawer's name); accept
-      // `cursor` too. Reading only `cursor` meant the "load more replies"
-      // control re-fetched page 1 forever (deduped, so nothing new appeared).
       const afterId = options.startAfter || options.cursor;
-      if (afterId) {
-        const cursorRef = this.firestoreMethods.doc(this.firestore, 'comments', afterId);
-        const cursorSnap = await this.firestoreMethods.getDoc(cursorRef);
-        if (cursorSnap.exists()) {
-          conditions.push(this.firestoreMethods.startAfter(cursorSnap));
+
+      let replies = [];
+      let rawCount = 0;
+      let nextCursor = null;
+
+      try {
+        const conditions = [
+          this.firestoreMethods.where('parentId', '==', commentId),
+          this.firestoreMethods.where('isDeleted', '==', false),
+          this.firestoreMethods.where('isHidden', '==', false),
+          this.firestoreMethods.orderBy('createdAt', 'asc')
+        ];
+        if (afterId) {
+          const cursorRef = this.firestoreMethods.doc(this.firestore, 'comments', afterId);
+          const cursorSnap = await this.firestoreMethods.getDoc(cursorRef);
+          if (cursorSnap.exists()) {
+            conditions.push(this.firestoreMethods.startAfter(cursorSnap));
+          }
         }
+        conditions.push(this.firestoreMethods.limit(pageSize));
+
+        const q = this.firestoreMethods.query(commentsRef, ...conditions);
+        const snapshot = await this.firestoreMethods.getDocs(q);
+        rawCount = snapshot.size;
+        nextCursor = (snapshot.size === pageSize && snapshot.docs.length)
+          ? snapshot.docs[snapshot.docs.length - 1].id
+          : null;
+
+        snapshot.forEach(docSnap => {
+          const data = docSnap.data();
+          if (data.moderationStatus === 'rejected' || data.moderationStatus === 'removed') return;
+          if (hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId)) return;
+          replies.push({
+            id: docSnap.id,
+            ...data,
+            createdAt: data.createdAt?.toDate?.() || new Date(),
+            updatedAt: data.updatedAt?.toDate?.() || new Date()
+          });
+        });
+      } catch (indexErr) {
+        logger.warn('Replies compound query failed, using simple fallback:', indexErr?.message);
+        const simpleQ = this.firestoreMethods.query(
+          commentsRef,
+          this.firestoreMethods.where('parentId', '==', commentId),
+          this.firestoreMethods.limit(COMMENTS_CONFIG.MAX_FETCH_LIMIT)
+        );
+        const snapshot = await this.firestoreMethods.getDocs(simpleQ);
+        const allValid = [];
+        snapshot.forEach(docSnap => {
+          const data = docSnap.data();
+          if (data.isDeleted || data.isHidden) return;
+          if (data.moderationStatus === 'rejected' || data.moderationStatus === 'removed') return;
+          if (hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId)) return;
+          allValid.push({
+            id: docSnap.id,
+            ...data,
+            createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
+            updatedAt: data.updatedAt?.toDate?.() || new Date()
+          });
+        });
+        allValid.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+        const startIdx = afterId ? Math.max(0, allValid.findIndex((r) => r.id === afterId) + 1) : 0;
+        const page = allValid.slice(startIdx, startIdx + pageSize);
+        replies = page;
+        rawCount = page.length;
+        nextCursor = (startIdx + page.length < allValid.length && page.length > 0)
+          ? page[page.length - 1].id
+          : null;
       }
 
-      const q = this.firestoreMethods.query(commentsRef, ...conditions);
-      const snapshot = await this.firestoreMethods.getDocs(q);
-
-      const replies = [];
-      snapshot.forEach(docSnap => {
-        const data = docSnap.data();
-        if (hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId)) return;
-        replies.push({
-          id: docSnap.id,
-          ...data,
-          createdAt: data.createdAt?.toDate?.() || new Date(),
-          updatedAt: data.updatedAt?.toDate?.() || new Date()
-        });
-      });
       await this._overlayReactionCounts(replies);
       await this._hydrateViewerState(replies, viewerId);
 
-      const hasMore = snapshot.size === pageSize;
-      const nextCursor = hasMore && snapshot.docs.length ? snapshot.docs[snapshot.docs.length - 1].id : null;
-      // `snapshot.size` is only this page; the sharded `replies` counter is the
+      const hasMore = Boolean(nextCursor);
+      // `rawCount` is only this page; the sharded `replies` counter is the
       // exact total (the drawer uses it for the expander label).
       const total = await countersManager.get({
         docPath: `comments/${commentId}`,
         field: 'replies',
-        fallback: snapshot.size,
+        fallback: rawCount,
       });
 
       return {
@@ -1104,10 +1161,23 @@ class UltimateCommentService {
 
   subscribeToPostComments(postId, callback, options = {}) {
     const subscriptionId = `post_${postId}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    let activeUnsub = () => {};
+    let isDisposed = false;
+
+    this.realtimeSubscriptions.set(subscriptionId, {
+      unsubscribe: () => {
+        isDisposed = true;
+        try { activeUnsub(); } catch { /* ignore */ }
+      },
+      postId,
+      createdAt: Date.now(),
+      callback
+    });
 
     const setupSubscription = async () => {
       try {
         await this._ensureInitialized();
+        if (isDisposed) return null;
 
         // Block/mute enforcement for the live thread: resolve the viewer's
         // hidden-author set once for the subscription and drop those authors
@@ -1115,18 +1185,25 @@ class UltimateCommentService {
         // blocks, and never about mutes).
         const viewerId = await this._resolveViewerId(options.viewerId);
         const hiddenAuthors = await this._getHiddenAuthors(viewerId);
+        if (isDisposed) return null;
 
         const commentsRef = this.firestoreMethods.collection(this.firestore, 'comments');
         const conditions = [
           this.firestoreMethods.where('postId', '==', postId),
           this.firestoreMethods.where('isDeleted', '==', false),
           this.firestoreMethods.where('isHidden', '==', false),
-          this.firestoreMethods.orderBy('createdAt', 'desc')
+          this.firestoreMethods.where('moderationStatus', 'in', VISIBLE_COMMENT_MODERATION_STATUSES),
         ];
 
-        if (options.parentId === null || options.parentId === undefined) {
-          conditions.push(this.firestoreMethods.where('parentId', '==', null));
+        const parentFilter = options.parentId === null || options.parentId === undefined
+          ? null
+          : (options.parentId !== 'all' ? options.parentId : undefined);
+
+        if (parentFilter !== undefined) {
+          conditions.push(this.firestoreMethods.where('parentId', '==', parentFilter));
         }
+
+        conditions.push(this.firestoreMethods.orderBy('createdAt', 'desc'));
 
         if (options.limit) {
           conditions.push(this.firestoreMethods.limit(options.limit));
@@ -1134,18 +1211,29 @@ class UltimateCommentService {
 
         const q = this.firestoreMethods.query(commentsRef, ...conditions);
 
-        const unsubscribe = this.firestoreMethods.onSnapshot(q, async (snapshot) => {
+        const processSnapshot = async (snapshot, applyClientFilter = false) => {
+          if (isDisposed) return;
           const comments = [];
           snapshot.forEach(docSnap => {
             const data = docSnap.data();
             if (hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId)) return;
+            if (applyClientFilter) {
+              if (data.isDeleted || data.isHidden) return;
+              if (data.moderationStatus === 'rejected' || data.moderationStatus === 'removed') return;
+              if (parentFilter !== undefined && (data.parentId ?? null) !== parentFilter) return;
+            }
             comments.push({
               id: docSnap.id,
               ...data,
-              createdAt: data.createdAt?.toDate?.() || new Date(),
+              createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
               updatedAt: data.updatedAt?.toDate?.() || new Date()
             });
           });
+
+          if (applyClientFilter) {
+            comments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+          }
+
           // The numeric reaction fields on the doc are never written (the counts
           // live in shards), so overlay the real sums before emitting — otherwise
           // the live update replaces an optimistic like count with the seeded 0.
@@ -1157,25 +1245,60 @@ class UltimateCommentService {
             processedComments = this._buildNestedComments(comments);
           }
 
+          if (isDisposed) return;
           callback({
             type: 'update',
             comments: processedComments,
-            count: snapshot.size,
+            count: processedComments.length,
             subscriptionId,
             timestamp: new Date().toISOString()
           });
-        }, (error) => {
-          logger.error(`❌ Comment subscription error for post ${postId}:`, error);
-          callback({
-            type: 'error',
-            error: error.message,
-            subscriptionId,
-            timestamp: new Date().toISOString()
-          });
-        });
+        };
+
+        let errorFallbackUsed = false;
+        activeUnsub = this.firestoreMethods.onSnapshot(
+          q,
+          (snapshot) => processSnapshot(snapshot, false),
+          (error) => {
+            logger.warn(`Comment subscription falling back for post ${postId}:`, error?.message);
+            if (!errorFallbackUsed && !isDisposed) {
+              errorFallbackUsed = true;
+              try {
+                const simpleQ = this.firestoreMethods.query(
+                  commentsRef,
+                  this.firestoreMethods.where('postId', '==', postId),
+                  this.firestoreMethods.limit(options.limit || COMMENTS_CONFIG.PAGINATION_LIMIT)
+                );
+                activeUnsub = this.firestoreMethods.onSnapshot(
+                  simpleQ,
+                  (snapshot) => processSnapshot(snapshot, true),
+                  (innerError) => {
+                    logger.error(`❌ Comment subscription error for post ${postId}:`, innerError);
+                    callback({
+                      type: 'error',
+                      error: innerError.message,
+                      subscriptionId,
+                      timestamp: new Date().toISOString()
+                    });
+                  }
+                );
+                return;
+              } catch { /* fall through to error callback */ }
+            }
+            callback({
+              type: 'error',
+              error: error.message,
+              subscriptionId,
+              timestamp: new Date().toISOString()
+            });
+          }
+        );
 
         this.realtimeSubscriptions.set(subscriptionId, {
-          unsubscribe,
+          unsubscribe: () => {
+            isDisposed = true;
+            try { activeUnsub(); } catch { /* ignore */ }
+          },
           postId,
           createdAt: Date.now(),
           callback

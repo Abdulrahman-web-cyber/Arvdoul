@@ -324,6 +324,13 @@ export const useProfileStore = create(
       if (!userId || !authProfile || typeof authProfile !== 'object') return false;
       const profileUid = authProfile.uid || authProfile.id;
       if (profileUid && profileUid !== userId) return false;
+      const hasFirestoreFields = Boolean(
+        authProfile.createdAt ||
+        authProfile.updatedAt ||
+        authProfile.profileCompletedAt ||
+        typeof authProfile.bio === 'string'
+      );
+      if (!hasFirestoreFields) return false;
       const current = get();
       if (
         current.profile &&

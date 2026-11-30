@@ -44,6 +44,166 @@ const CREATE_POST_STORES_TO_SCRUB = [
 
 const WARM_TTL_MS = 24 * 60 * 60 * 1000;
 const SHORT_WARM_TTL_MS = 6 * 60 * 60 * 1000;
+const WARM_CACHE_SCHEMA_VERSION = 2;
+const COMMENTS_STORE_KEY = 'arvdoul_comments_store_v63';
+const COMMENT_DRAFT_PREFIX = 'arvdoul_comment_draft';
+const COMMENTS_OFFLINE_DB_NAME = 'arvdoul_comments_offline_v63';
+const FEED_CACHE_DB_NAME = 'ArvdoulFeedCache';
+
+function isQuotaError(err) {
+  if (!err) return false;
+  return (
+    err.name === 'QuotaExceededError' ||
+    err.code === 22 ||
+    err.code === 1014 ||
+    String(err.message || '').toLowerCase().includes('quota')
+  );
+}
+
+/**
+ * Automatically sweeps expired, corrupt, outdated-schema, and LRU-overflowing
+ * warm cache entries from localStorage so caches stay bounded and never stall.
+ */
+export function sweepStaleWarmCaches({
+  maxMessagesThreads = 12,
+  maxWarmFeeds = 6,
+  maxWarmProfiles = 4,
+  aggressive = false,
+} = {}) {
+  if (typeof window === 'undefined' || !window.localStorage) return 0;
+  const storage = window.localStorage;
+  const now = Date.now();
+  let removed = 0;
+
+  const keys = [];
+  for (let i = 0; i < storage.length; i += 1) {
+    const k = storage.key(i);
+    if (k) keys.push(k);
+  }
+
+  const msgEntries = [];
+  const feedEntries = [];
+  const profileEntries = [];
+  const otherWarmEntries = [];
+
+  for (const key of keys) {
+    if (key === LOCAL_POSTS_KEY) {
+      try {
+        const list = JSON.parse(storage.getItem(key) || '[]');
+        if (!Array.isArray(list)) {
+          storage.removeItem(key);
+          removed += 1;
+        } else {
+          const fresh = list.filter((p) => {
+            if (!p || !p.id) return false;
+            const ts = p.createdAt ? new Date(p.createdAt).getTime() : 0;
+            return !ts || (now - ts) < 48 * 60 * 60 * 1000;
+          });
+          if (fresh.length === 0) {
+            storage.removeItem(key);
+            removed += 1;
+          } else if (fresh.length !== list.length) {
+            storage.setItem(key, JSON.stringify(fresh.slice(0, 20)));
+          }
+        }
+      } catch {
+        storage.removeItem(key);
+        removed += 1;
+      }
+      continue;
+    }
+
+    if (key.startsWith(LOCAL_COMMENTS_PREFIX)) {
+      try {
+        const list = JSON.parse(storage.getItem(key) || '[]');
+        if (!Array.isArray(list) || list.length === 0) {
+          storage.removeItem(key);
+          removed += 1;
+        } else {
+          const fresh = list.filter((c) => {
+            const ts = c?.createdAt ? new Date(c.createdAt).getTime() : 0;
+            return !ts || (now - ts) < 7 * 24 * 60 * 60 * 1000;
+          });
+          if (fresh.length === 0) {
+            storage.removeItem(key);
+            removed += 1;
+          } else if (fresh.length !== list.length) {
+            storage.setItem(key, JSON.stringify(fresh.slice(0, 50)));
+          }
+        }
+      } catch {
+        storage.removeItem(key);
+        removed += 1;
+      }
+      continue;
+    }
+
+    const isWarm =
+      key.startsWith(LOCAL_FEED_WARM_PREFIX) ||
+      key.startsWith(LOCAL_PROFILE_WARM_PREFIX) ||
+      key.startsWith(LOCAL_SPARKS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_STORIES_WARM_PREFIX) ||
+      key.startsWith(LOCAL_CONVS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_MSGS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_NOTIFS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_ADMIN_WARM_PREFIX);
+
+    if (!isWarm) continue;
+
+    try {
+      const parsed = JSON.parse(storage.getItem(key) || 'null');
+      const ttl = (key.startsWith(LOCAL_PROFILE_WARM_PREFIX) || key.startsWith(LOCAL_FEED_WARM_PREFIX))
+        ? WARM_TTL_MS
+        : SHORT_WARM_TTL_MS;
+      const ts = Number(parsed?.ts) || 0;
+      const schemaOld = parsed?.v != null && parsed.v < WARM_CACHE_SCHEMA_VERSION;
+      if (!parsed || typeof parsed !== 'object' || !ts || (now - ts) > ttl || schemaOld) {
+        storage.removeItem(key);
+        removed += 1;
+        continue;
+      }
+
+      if (key.startsWith(LOCAL_MSGS_WARM_PREFIX)) msgEntries.push({ key, ts });
+      else if (key.startsWith(LOCAL_FEED_WARM_PREFIX)) feedEntries.push({ key, ts });
+      else if (key.startsWith(LOCAL_PROFILE_WARM_PREFIX)) profileEntries.push({ key, ts });
+      else otherWarmEntries.push({ key, ts });
+    } catch {
+      storage.removeItem(key);
+      removed += 1;
+    }
+  }
+
+  const pruneLRU = (entries, maxKeep) => {
+    if (entries.length <= maxKeep) return;
+    entries.sort((a, b) => a.ts - b.ts);
+    const dropCount = entries.length - maxKeep;
+    for (let i = 0; i < dropCount; i += 1) {
+      storage.removeItem(entries[i].key);
+      removed += 1;
+    }
+  };
+
+  pruneLRU(msgEntries, aggressive ? 4 : maxMessagesThreads);
+  pruneLRU(feedEntries, aggressive ? 2 : maxWarmFeeds);
+  pruneLRU(profileEntries, aggressive ? 1 : maxWarmProfiles);
+
+  if (aggressive) {
+    for (const entry of otherWarmEntries) {
+      if (
+        entry.key.startsWith(LOCAL_SPARKS_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_STORIES_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_NOTIFS_WARM_PREFIX)
+      ) {
+        storage.removeItem(entry.key);
+        removed += 1;
+      }
+    }
+  }
+
+  return removed;
+}
 
 function readWarmJson(key, maxAgeMs = WARM_TTL_MS) {
   if (typeof window === 'undefined' || !window.localStorage || !key) return null;
@@ -51,19 +211,38 @@ function readWarmJson(key, maxAgeMs = WARM_TTL_MS) {
     const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    if (Date.now() - (parsed.ts || 0) > maxAgeMs) return null;
+    if (!parsed || typeof parsed !== 'object') {
+      window.localStorage.removeItem(key);
+      return null;
+    }
+    if (parsed.v != null && parsed.v < WARM_CACHE_SCHEMA_VERSION) {
+      window.localStorage.removeItem(key);
+      return null;
+    }
+    if (Date.now() - (parsed.ts || 0) > maxAgeMs) {
+      window.localStorage.removeItem(key);
+      return null;
+    }
     return parsed.data ?? null;
   } catch {
+    try { window.localStorage.removeItem(key); } catch { /* ignore */ }
     return null;
   }
 }
 
 function writeWarmJson(key, data) {
   if (typeof window === 'undefined' || !window.localStorage || !key) return;
+  const serialized = JSON.stringify({ v: WARM_CACHE_SCHEMA_VERSION, ts: Date.now(), data });
   try {
-    window.localStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
-  } catch { /* device-local cache is best-effort */ }
+    window.localStorage.setItem(key, serialized);
+  } catch (err) {
+    if (isQuotaError(err)) {
+      try {
+        sweepStaleWarmCaches({ aggressive: true });
+        window.localStorage.setItem(key, serialized);
+      } catch { /* device-local cache is best-effort */ }
+    }
+  }
 }
 
 /**
@@ -105,11 +284,14 @@ export function writeWarmProfile(userId, profile) {
     accountStatus: profile.accountStatus || 'active',
     authProvider: profile.authProvider || null,
     xp: Number(profile.xp) || 0,
+    experience: Number(profile.experience ?? profile.xp) || 0,
     level: Number(profile.level) || 1,
     coins: Number(profile.coins) || 0,
-    followersCount: Number(profile.followersCount) || 0,
+    followersCount: Number(profile.followersCount ?? profile.followerCount) || 0,
     followingCount: Number(profile.followingCount) || 0,
     postsCount: Number(profile.postsCount) || 0,
+    activeStreak: profile.activeStreak ?? null,
+    activeDaysCount: profile.activeDaysCount ?? null,
     activeTitle: profile.activeTitle ?? null,
     isCreator: Boolean(profile.isCreator),
     isRoyal: Boolean(profile.isRoyal),
@@ -118,6 +300,44 @@ export function writeWarmProfile(userId, profile) {
     lastActiveDay: profile.lastActiveDay || null,
   };
   writeWarmJson(`${LOCAL_PROFILE_WARM_PREFIX}${userId}`, compact);
+}
+
+function compactWarmFeedPost(p) {
+  return {
+    id: p.id,
+    type: p.type,
+    content: p.content,
+    media: Array.isArray(p.media)
+      ? p.media.slice(0, 4).map((m) => ({
+          type: m.type,
+          url: m.url,
+          thumbnail: m.thumbnail,
+          aspectRatio: m.aspectRatio,
+          width: m.width,
+          height: m.height,
+          duration: m.duration,
+        }))
+      : [],
+    authorId: p.authorId,
+    authorName: p.authorName,
+    authorUsername: p.authorUsername,
+    authorPhoto: p.authorPhoto,
+    authorIsPrivate: Boolean(p.authorIsPrivate),
+    visibility: p.visibility || 'public',
+    isVerified: Boolean(p.isVerified),
+    isCreator: Boolean(p.isCreator),
+    stats: p.stats ? { likes: p.stats.likes, comments: p.stats.comments, shares: p.stats.shares, saves: p.stats.saves } : {},
+    poll: p.poll || null,
+    question: p.question || null,
+    repostData: p.repostData || null,
+    quotedPost: p.quotedPost || null,
+    pinned: Boolean(p.pinned),
+    pinnedCommentId: p.pinnedCommentId || null,
+    engagementControls: p.engagementControls || null,
+    isBoosted: Boolean(p.isBoosted || p.boostData),
+    createdAt: p.createdAt instanceof Date ? p.createdAt.toISOString() : p.createdAt,
+    rankingMetadata: p.rankingMetadata ?? null,
+  };
 }
 
 /**
@@ -133,10 +353,17 @@ export function readWarmFeed(userId, tab = 'foryou') {
       const raw = window.localStorage.getItem(key);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || !Array.isArray(parsed.posts)) return null;
-      if (Date.now() - (parsed.ts || 0) > WARM_TTL_MS) return null;
+      if (!parsed || !Array.isArray(parsed.posts)) {
+        window.localStorage.removeItem(key);
+        return null;
+      }
+      if (Date.now() - (parsed.ts || 0) > WARM_TTL_MS) {
+        window.localStorage.removeItem(key);
+        return null;
+      }
       return parsed.posts;
     } catch {
+      try { window.localStorage.removeItem(key); } catch { /* ignore */ }
       return null;
     }
   };
@@ -148,26 +375,203 @@ export function readWarmFeed(userId, tab = 'foryou') {
 export function writeWarmFeed(userId, posts, tab = 'foryou') {
   if (typeof window === 'undefined' || !window.localStorage || !userId || !Array.isArray(posts)) return;
   const safeTab = String(tab || 'foryou').toLowerCase();
-  try {
-    const compact = posts.slice(0, 12).map((p) => ({
-      id: p.id,
-      type: p.type,
-      content: p.content,
-      media: Array.isArray(p.media) ? p.media.slice(0, 2).map((m) => ({ type: m.type, url: m.url, thumbnail: m.thumbnail })) : [],
-      authorId: p.authorId,
-      authorName: p.authorName,
-      authorUsername: p.authorUsername,
-      authorPhoto: p.authorPhoto,
-      stats: p.stats ? { likes: p.stats.likes, comments: p.stats.comments, shares: p.stats.shares } : {},
-      createdAt: p.createdAt instanceof Date ? p.createdAt.toISOString() : p.createdAt,
-      rankingMetadata: p.rankingMetadata ?? null,
-    }));
-    const payload = JSON.stringify({ ts: Date.now(), posts: compact });
+  const compact = posts.slice(0, 12).filter((p) => p && p.id && !p.isDeleted).map(compactWarmFeedPost);
+  const payload = JSON.stringify({ v: WARM_CACHE_SCHEMA_VERSION, ts: Date.now(), posts: compact });
+  const writeKeys = () => {
     window.localStorage.setItem(`${LOCAL_FEED_WARM_PREFIX}${userId}_${safeTab}`, payload);
     if (safeTab === 'foryou') {
       window.localStorage.setItem(`${LOCAL_FEED_WARM_PREFIX}${userId}`, payload);
     }
-  } catch { /* device-local cache is best-effort */ }
+  };
+  try {
+    writeKeys();
+  } catch (err) {
+    if (isQuotaError(err)) {
+      try {
+        sweepStaleWarmCaches({ aggressive: true });
+        writeKeys();
+      } catch { /* device-local cache is best-effort */ }
+    }
+  }
+}
+
+/** Updates one post in place across all warm feed tab caches for `userId`. */
+export function patchWarmFeedPost(userId, postId, patchOrUpdater) {
+  if (typeof window === 'undefined' || !window.localStorage || !userId || !postId) return;
+  const storage = window.localStorage;
+  const prefix = `${LOCAL_FEED_WARM_PREFIX}${userId}`;
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (!key || !key.startsWith(prefix)) continue;
+    try {
+      const parsed = JSON.parse(storage.getItem(key) || 'null');
+      if (!parsed || !Array.isArray(parsed.posts)) continue;
+      let changed = false;
+      const nextPosts = parsed.posts.map((p) => {
+        if (!p || p.id !== postId) return p;
+        changed = true;
+        const next = typeof patchOrUpdater === 'function' ? patchOrUpdater(p) : { ...p, ...patchOrUpdater };
+        return compactWarmFeedPost(next);
+      });
+      if (changed) {
+        storage.setItem(key, JSON.stringify({ ...parsed, posts: nextPosts }));
+      }
+    } catch { /* ignore */ }
+  }
+}
+
+/** Removes a deleted/hidden post from all warm feed caches and optimistic local posts. */
+export function removeWarmFeedPost(userId, postId) {
+  if (typeof window === 'undefined' || !window.localStorage || !postId) return;
+  const storage = window.localStorage;
+  if (userId) {
+    const prefix = `${LOCAL_FEED_WARM_PREFIX}${userId}`;
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (!key || !key.startsWith(prefix)) continue;
+      try {
+        const parsed = JSON.parse(storage.getItem(key) || 'null');
+        if (!parsed || !Array.isArray(parsed.posts)) continue;
+        const filtered = parsed.posts.filter((p) => p && p.id !== postId);
+        if (filtered.length !== parsed.posts.length) {
+          storage.setItem(key, JSON.stringify({ ...parsed, posts: filtered }));
+        }
+      } catch { /* ignore */ }
+    }
+  }
+  try {
+    const rawLocal = storage.getItem(LOCAL_POSTS_KEY);
+    if (rawLocal) {
+      const localList = JSON.parse(rawLocal);
+      if (Array.isArray(localList)) {
+        const nextLocal = localList.filter((p) => p && p.id !== postId);
+        if (nextLocal.length !== localList.length) {
+          storage.setItem(LOCAL_POSTS_KEY, JSON.stringify(nextLocal));
+        }
+      }
+    }
+  } catch { /* ignore */ }
+}
+
+/** Removes all warm feed/sparks/stories entries from a blocked/muted author for `userId`. */
+export function invalidateWarmFeedsForAuthor(userId, authorId) {
+  if (typeof window === 'undefined' || !window.localStorage || !userId || !authorId) return;
+  const storage = window.localStorage;
+  const feedPrefix = `${LOCAL_FEED_WARM_PREFIX}${userId}`;
+  const sparksPrefix = `${LOCAL_SPARKS_WARM_PREFIX}${userId}`;
+  const storiesPrefix = `${LOCAL_STORIES_WARM_PREFIX}${userId}`;
+
+  const keys = [];
+  for (let i = 0; i < storage.length; i += 1) {
+    const k = storage.key(i);
+    if (k) keys.push(k);
+  }
+
+  for (const key of keys) {
+    if (key.startsWith(feedPrefix)) {
+      try {
+        const parsed = JSON.parse(storage.getItem(key) || 'null');
+        if (parsed && Array.isArray(parsed.posts)) {
+          const filtered = parsed.posts.filter((p) => p && p.authorId !== authorId && p.userId !== authorId);
+          if (filtered.length !== parsed.posts.length) {
+            storage.setItem(key, JSON.stringify({ ...parsed, posts: filtered }));
+          }
+        }
+      } catch { /* ignore */ }
+    } else if (key.startsWith(sparksPrefix)) {
+      try {
+        const parsed = JSON.parse(storage.getItem(key) || 'null');
+        if (parsed && Array.isArray(parsed.data)) {
+          const filtered = parsed.data.filter((v) => v && v.authorId !== authorId && v.userId !== authorId);
+          if (filtered.length !== parsed.data.length) {
+            storage.setItem(key, JSON.stringify({ ...parsed, data: filtered }));
+          }
+        }
+      } catch { /* ignore */ }
+    } else if (key.startsWith(storiesPrefix)) {
+      storage.removeItem(key);
+    }
+  }
+}
+
+/** Drops any warm connections snapshot belonging to or targeting `uid`. */
+export function invalidateWarmConnections(uid) {
+  if (typeof window === 'undefined' || !window.localStorage || !uid) return;
+  const storage = window.localStorage;
+  const keys = [];
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (
+      key &&
+      key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) &&
+      (key.startsWith(`${LOCAL_CONNECTIONS_WARM_PREFIX}${uid}_`) || key.endsWith(`_${uid}`))
+    ) {
+      keys.push(key);
+    }
+  }
+  for (const k of keys) storage.removeItem(k);
+}
+
+/** Unified local comment cache helpers shared across commentService & CommentsDrawer. */
+export function getLocalComments(postId, viewerUid = null) {
+  if (typeof window === 'undefined' || !window.localStorage || !postId) return [];
+  const merged = [];
+  const seen = new Set();
+  const keys = [`${LOCAL_COMMENTS_PREFIX}${postId}`];
+  if (viewerUid) keys.unshift(`${LOCAL_COMMENTS_PREFIX}${viewerUid}_${postId}`);
+  for (const key of keys) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (item && item.id && !seen.has(item.id) && !item.isDeleted && !item.isHidden) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+    } catch { /* ignore */ }
+  }
+  return merged;
+}
+
+export function saveLocalComment(postId, comment, viewerUid = null) {
+  if (typeof window === 'undefined' || !window.localStorage || !postId || !comment?.id) return;
+  const keys = [`${LOCAL_COMMENTS_PREFIX}${postId}`];
+  if (viewerUid) keys.push(`${LOCAL_COMMENTS_PREFIX}${viewerUid}_${postId}`);
+  for (const key of keys) {
+    try {
+      const current = JSON.parse(window.localStorage.getItem(key) || '[]');
+      const list = Array.isArray(current) ? current.filter((c) => c && c.id !== comment.id) : [];
+      list.unshift({
+        ...comment,
+        createdAt: comment.createdAt instanceof Date ? comment.createdAt.toISOString() : (comment.createdAt || new Date().toISOString()),
+      });
+      window.localStorage.setItem(key, JSON.stringify(list.slice(0, 50)));
+    } catch { /* ignore */ }
+  }
+}
+
+export function removeLocalComment(postId, commentId, viewerUid = null) {
+  if (typeof window === 'undefined' || !window.localStorage || !postId || !commentId) return;
+  const storage = window.localStorage;
+  const suffix = `_${postId}`;
+  const exact = `${LOCAL_COMMENTS_PREFIX}${postId}`;
+  const scoped = viewerUid ? `${LOCAL_COMMENTS_PREFIX}${viewerUid}_${postId}` : null;
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (!key || !key.startsWith(LOCAL_COMMENTS_PREFIX)) continue;
+    if (key !== exact && key !== scoped && !key.endsWith(suffix)) continue;
+    try {
+      const list = JSON.parse(storage.getItem(key) || '[]');
+      if (Array.isArray(list)) {
+        const next = list.filter((c) => c && c.id !== commentId);
+        if (next.length === 0) storage.removeItem(key);
+        else storage.setItem(key, JSON.stringify(next));
+      }
+    } catch { /* ignore */ }
+  }
 }
 
 /** Synchronous, uid-scoped warm Sparks/Reels cache */
@@ -425,6 +829,8 @@ const WARM_PREFIXES_TO_PURGE = [
   LOCAL_CONNECTIONS_WARM_PREFIX,
   LOCAL_SETTINGS_WARM_PREFIX,
   LOCAL_ADMIN_WARM_PREFIX,
+  COMMENT_DRAFT_PREFIX,
+  'arvdoul_coins_',
 ];
 
 export function purgeDeviceLocalContent() {
@@ -432,6 +838,7 @@ export function purgeDeviceLocalContent() {
   const storage = window.localStorage;
   storage.removeItem(LOCAL_POSTS_KEY);
   storage.removeItem(LOCAL_LIKES_KEY);
+  storage.removeItem(COMMENTS_STORE_KEY);
   const prefixedKeys = [];
   for (let i = 0; i < storage.length; i += 1) {
     const key = storage.key(i);
@@ -440,6 +847,11 @@ export function purgeDeviceLocalContent() {
     }
   }
   for (const key of prefixedKeys) storage.removeItem(key);
+
+  if (typeof indexedDB !== 'undefined') {
+    Promise.resolve(deleteDB(COMMENTS_OFFLINE_DB_NAME)).catch(() => {});
+    Promise.resolve(deleteDB(FEED_CACHE_DB_NAME)).catch(() => {});
+  }
 }
 
 /**
@@ -476,6 +888,7 @@ export async function purgeCreatePostStorageForOwner(ownerUid) {
 }
 
 export default {
+  sweepStaleWarmCaches,
   purgeDeviceLocalContent,
   purgeCreatePostStorageForOwner,
   LOCAL_POSTS_KEY,
@@ -495,6 +908,13 @@ export default {
   writeWarmProfile,
   readWarmFeed,
   writeWarmFeed,
+  patchWarmFeedPost,
+  removeWarmFeedPost,
+  invalidateWarmFeedsForAuthor,
+  invalidateWarmConnections,
+  getLocalComments,
+  saveLocalComment,
+  removeLocalComment,
   readWarmSparks,
   writeWarmSparks,
   readWarmStories,

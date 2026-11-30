@@ -27,7 +27,12 @@ import { useShallow } from 'zustand/react/shallow';
 // One count formatter for the whole app (unknown -> '—'); a local copy drifted.
 import { formatCount } from '../lib/searchUtils';
 import { LazyImage } from '../components/Shared/LazyImage';
-import { LOCAL_COMMENTS_PREFIX } from '../utils/localContentCache.js';
+import {
+  LOCAL_COMMENTS_PREFIX,
+  getLocalComments,
+  saveLocalComment,
+  removeLocalComment,
+} from '../utils/localContentCache.js';
 import { getSocialGraphService } from '../services/socialGraphService.js';
 import RichText from '../components/Shared/RichText.jsx';
 import {
@@ -36,7 +41,29 @@ import {
   inferAudioExtensionFromMime,
 } from '../utils/audioRecorderUtils.js';
 
-const getLocalCommentsKey = (uid, postId) => `${LOCAL_COMMENTS_PREFIX}${uid ? `${uid}_` : ''}${postId}`;
+const isTransientNetworkError = (err) => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  if (['unavailable', 'deadline-exceeded', 'aborted', 'network-request-failed'].some((c) => code.includes(c))) {
+    return true;
+  }
+  if (
+    msg.includes('validation') ||
+    msg.includes('turned off') ||
+    msg.includes('permission') ||
+    msg.includes('not found') ||
+    msg.includes('reply depth') ||
+    msg.includes('too long') ||
+    msg.includes('cannot be empty') ||
+    msg.includes('sign in') ||
+    msg.includes('rate limit') ||
+    msg.includes('too fast')
+  ) {
+    return false;
+  }
+  return msg.includes('network') || msg.includes('offline') || msg.includes('fetch') || msg.includes('timeout');
+};
 
 /* ═══════════════════════════════════════════════════════════
    CONSTANTS
@@ -409,6 +436,12 @@ async function flushOfflineQueue(postId, userId, onSuccess) {
           mediaUrl,
         });
         if (onSuccess && result.success) onSuccess(result.comment, item.parentId, item.metadata.tempId);
+        if (result?.success && result?.comment) {
+          saveLocalComment(item.postId, { ...result.comment, id: result.commentId || result.comment.id }, item.userId);
+        }
+        if (item.metadata?.tempId) {
+          removeLocalComment(item.postId, item.metadata.tempId, item.userId);
+        }
         await db.delete('queue', item.id);
         if (mediaUrl && item.metadata.mediaUrl?.startsWith('blob://')) {
           const blobId = parseInt(item.metadata.mediaUrl.split('://')[1]);
@@ -416,8 +449,14 @@ async function flushOfflineQueue(postId, userId, onSuccess) {
         }
       } catch (err) {
         console.warn('Offline flush failed', err);
-        if (item.retries >= 3) await db.delete('queue', item.id);
-        else await db.put('queue', { ...item, retries: item.retries + 1 });
+        if (!isTransientNetworkError(err) || item.retries >= 3) {
+          await db.delete('queue', item.id);
+          if (item.metadata?.tempId) {
+            removeLocalComment(item.postId, item.metadata.tempId, item.userId);
+          }
+        } else {
+          await db.put('queue', { ...item, retries: item.retries + 1 });
+        }
       }
     }
   } finally {
@@ -749,11 +788,26 @@ const SearchBar = ({ onSearch, onClose }) => {
 const EditHistoryModal = ({ comment, onClose }) => {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
     commentService.getCommentHistoryUI(comment.id).then(res => {
-      if (res.success) setHistory(res.edits.slice(0, 20));
+      if (cancelled) return;
+      if (res?.success) {
+        setHistory((res.edits || []).slice(0, 20));
+      } else {
+        setError('Unable to load edit history.');
+      }
       setLoading(false);
+    }).catch(() => {
+      if (!cancelled) {
+        setError('Unable to load edit history.');
+        setLoading(false);
+      }
     });
+    return () => { cancelled = true; };
   }, [comment.id]);
   return (
     <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-xl flex items-center justify-center p-4" onClick={onClose}>
@@ -763,7 +817,13 @@ const EditHistoryModal = ({ comment, onClose }) => {
       >
         <h3 className="text-lg font-bold mb-3">Edit History</h3>
         {loading && <LoadingSpinner size="sm" color="purple" />}
-        {history.map((edit, idx) => (
+        {!loading && error && (
+          <p className="text-sm text-red-500 py-2">{error}</p>
+        )}
+        {!loading && !error && history.length === 0 && (
+          <p className="text-sm text-gray-500 dark:text-gray-400 py-2">No previous versions recorded.</p>
+        )}
+        {!loading && !error && history.map((edit, idx) => (
           <div key={edit.id || idx} className="mb-3 p-2 border-l-2 border-purple-500">
             <div className="text-xs text-gray-500 mb-1">
               Version {edit.version ?? (history.length - idx)}
@@ -857,8 +917,14 @@ const CommentItem = memo(({
   const touchStartX = useRef(0);
   const doubleTapTimer = useRef(null);
   const isAuthor = comment?.userId === currentUser?.uid;
-  const canPin = postAuthorId === currentUser?.uid && !isPinned;
+  const canTogglePin = Boolean(currentUser?.uid && postAuthorId === currentUser.uid && depth === 0);
   const loadingReplies = replyLoadingMap?.[commentId] || false;
+
+  useEffect(() => {
+    if (isEditing) {
+      setEditContent(comment?.content || '');
+    }
+  }, [isEditing, comment?.content]);
 
   // Memoised replies: derived from childrenIds and byId, stable when ids unchanged
   const replies = useMemo(() => {
@@ -951,7 +1017,11 @@ const CommentItem = memo(({
             <span className="font-bold text-sm dark:text-white truncate">{commentDisplayName}</span>
             {timeAgo && <span className="text-xs text-gray-500 dark:text-gray-400">{timeAgo}</span>}
             {comment.isEdited && (
-              <button type="button" onClick={() => onToggleHistory(comment)} className="text-[10px] text-purple-400 underline hover:text-purple-600 transition-colors">edited</button>
+              isAuthor ? (
+                <button type="button" onClick={() => onToggleHistory(comment)} className="text-[10px] text-purple-400 underline hover:text-purple-600 transition-colors">edited</button>
+              ) : (
+                <span className="text-[10px] text-gray-400">edited</span>
+              )
             )}
           </div>
           {isEditing ? (
@@ -1024,7 +1094,17 @@ const CommentItem = memo(({
               </>
             )}
             <button type="button" onClick={() => onReport(comment)} aria-label="Report comment" className="text-gray-500 hover:text-red-500 transition-colors"><Flag className="w-3.5 h-3.5" /></button>
-            {canPin && <button type="button" onClick={() => onPin(commentId)} aria-label="Pin comment" className="text-gray-500 hover:text-yellow-500 transition-colors"><Pin className="w-3.5 h-3.5" /></button>}
+            {canTogglePin && (
+              <button
+                type="button"
+                onClick={() => onPin(commentId, !isPinned)}
+                aria-label={isPinned ? 'Unpin comment' : 'Pin comment'}
+                title={isPinned ? 'Unpin comment' : 'Pin comment'}
+                className={`transition-colors ${isPinned ? 'text-yellow-500 hover:text-yellow-400' : 'text-gray-500 hover:text-yellow-500'}`}
+              >
+                <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-yellow-500/30' : ''}`} />
+              </button>
+            )}
           </div>
           {comment.repliesCount > 0 && (
             <button
@@ -1146,6 +1226,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   const draftKey = postId ? `post_${postId}` : null;
   const typingTimeoutRef = useRef(null);
   const initialLoadLockRef = useRef(false);
+  const revalidatedOnOpenRef = useRef(false);
   const fetchLockRef = useRef(false);
   const fetchLockTimeoutRef = useRef(null);
   const deepLinkScrolledRef = useRef(false);
@@ -1153,10 +1234,12 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   useEffect(() => { drawerHeightRef.current = drawerHeight; }, [drawerHeight]);
   useEffect(() => {
     replyCursorRef.current = {};
+    revalidatedOnOpenRef.current = false;
   }, [postId]);
   useEffect(() => {
     if (isOpen) {
       initialLoadLockRef.current = false;
+      revalidatedOnOpenRef.current = false;
       deepLinkScrolledRef.current = false;
     }
   }, [isOpen]);
@@ -1237,7 +1320,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   }, [currentUser?.uid]);
 
   // ── Load Comments ────────────────────────────────────
-  const loadComments = useCallback(async (reset = false) => {
+  const loadComments = useCallback(async (reset = false, { silent = false } = {}) => {
     if (!postId || !isOpen || fetchLockRef.current) return;
     fetchLockRef.current = true;
     if (fetchLockTimeoutRef.current) clearTimeout(fetchLockTimeoutRef.current);
@@ -1246,10 +1329,14 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       console.warn('Fetch lock released by timeout');
     }, FETCH_TIMEOUT);
 
-    if (reset) {
+    if (reset && !silent) {
       setLoadingInitial(postId, true);
       setInitialLoadError(false);
     }
+    const preservedPinnedId =
+      post?.pinnedCommentId ??
+      useCommentsStore.getState().getPostState(postId).pinnedId ??
+      null;
     try {
       const result = await commentService.getCommentsByPost(postId, {
         parentId: null,
@@ -1257,10 +1344,11 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         sortBy: ranking,
         startAfter: reset ? null : postState.nextCursor,
         viewerId: currentUser?.uid,
+        cacheFirst: false,
       });
       if (!mountedRef.current) return;
       if (result.success) {
-        if (reset) setComments(postId, result.comments, ranking, null, result.hasMore, result.nextCursor);
+        if (reset) setComments(postId, result.comments, ranking, preservedPinnedId, result.hasMore, result.nextCursor);
         else appendComments(postId, result.comments, result.hasMore, result.nextCursor);
         setLoadMoreError(false);
         setInitialLoadError(false);
@@ -1272,7 +1360,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       console.warn('Comment load fallback to local store:', err);
       let recoveredLocal = false;
       try {
-        const localStored = JSON.parse(localStorage.getItem(getLocalCommentsKey(currentUser?.uid, postId)) || '[]');
+        const localStored = getLocalComments(postId, currentUser?.uid);
         if (Array.isArray(localStored) && localStored.length > 0) {
           const hiddenAuthors = currentUser?.uid
             ? await getSocialGraphService().getHiddenAuthorIds(currentUser.uid).catch(() => new Set())
@@ -1282,30 +1370,37 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             : localStored;
           if (filteredLocal.length > 0) {
             recoveredLocal = true;
-            if (reset) setComments(postId, filteredLocal, ranking, null, false, null);
+            if (reset) setComments(postId, filteredLocal, ranking, preservedPinnedId, false, null);
             else appendComments(postId, filteredLocal, false, null);
           }
         }
       } catch (e) {
         console.warn('Local comment cache read failed', e?.message);
       }
-      if (reset) setInitialLoadError(!recoveredLocal);
-      else setLoadMoreError(!recoveredLocal);
+      if (!silent) {
+        if (reset) setInitialLoadError(!recoveredLocal);
+        else setLoadMoreError(!recoveredLocal);
+      }
     } finally {
-      if (reset) setLoadingInitial(postId, false);
+      if (reset && !silent) setLoadingInitial(postId, false);
       if (fetchLockTimeoutRef.current) clearTimeout(fetchLockTimeoutRef.current);
       fetchLockRef.current = false;
     }
-  }, [postId, ranking, postState.nextCursor, currentUser?.uid, isOpen, setLoadingInitial, setComments, appendComments]);
+  }, [postId, post?.pinnedCommentId, ranking, postState.nextCursor, currentUser?.uid, isOpen, setLoadingInitial, setComments, appendComments]);
 
   useEffect(() => {
     useCommentsStore.getState().syncOwner(currentUser?.uid || null);
   }, [currentUser?.uid]);
 
   useEffect(() => {
-    if (isOpen && postId && !postState.loadingInitial && postState.ids.length === 0 && !initialLoadLockRef.current) {
+    if (!isOpen || !postId || postState.loadingInitial) return;
+    if (postState.ids.length === 0 && !initialLoadLockRef.current) {
       initialLoadLockRef.current = true;
+      revalidatedOnOpenRef.current = true;
       loadComments(true);
+    } else if (postState.ids.length > 0 && !revalidatedOnOpenRef.current) {
+      revalidatedOnOpenRef.current = true;
+      loadComments(true, { silent: true });
     }
   }, [isOpen, postId, postState.loadingInitial, postState.ids.length, loadComments]);
 
@@ -1338,22 +1433,26 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
 
   // ── Offline queue ───────────────────────────────────
   useEffect(() => {
-    if (isOpen && postId && currentUser) {
+    if (!isOpen || !postId || !currentUser?.uid) return undefined;
+    if (flushAbortController.current) flushAbortController.current.abort();
+    flushAbortController.current = new AbortController();
+    const signal = flushAbortController.current.signal;
+    const onSuccess = (realComment, parentId, tempId) => {
+      if (signal.aborted || !mountedRef.current) return;
+      if (tempId) replaceTempComment(postId, tempId, realComment);
+      else {
+        if (!parentId) prependRoot(postId, realComment);
+        else addReply(postId, realComment);
+      }
+    };
+    const triggerFlush = () => flushOfflineQueue(postId, currentUser.uid, onSuccess);
+    triggerFlush();
+    window.addEventListener('online', triggerFlush);
+    return () => {
+      window.removeEventListener('online', triggerFlush);
       if (flushAbortController.current) flushAbortController.current.abort();
-      flushAbortController.current = new AbortController();
-      const signal = flushAbortController.current.signal;
-      const onSuccess = (realComment, parentId, tempId) => {
-        if (signal.aborted || !mountedRef.current) return;
-        if (tempId) replaceTempComment(postId, tempId, realComment);
-        else {
-          if (!parentId) prependRoot(postId, realComment);
-          else addReply(postId, realComment);
-        }
-      };
-      flushOfflineQueue(postId, currentUser.uid, onSuccess);
-    }
-    return () => { if (flushAbortController.current) flushAbortController.current.abort(); };
-  }, [isOpen, postId, currentUser, replaceTempComment, prependRoot, addReply]);
+    };
+  }, [isOpen, postId, currentUser?.uid, replaceTempComment, prependRoot, addReply]);
 
   // ── Pagination ──────────────────────────────────────
   const handleLoadMore = useCallback(async () => {
@@ -1439,14 +1538,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         userAvatar: activeUser.photoURL,
       });
       if (type !== 'voice') {
-        try {
-          const key = getLocalCommentsKey(activeUser.uid, postId);
-          const current = JSON.parse(localStorage.getItem(key) || '[]');
-          current.unshift(optimistic);
-          localStorage.setItem(key, JSON.stringify(current.slice(0, 50)));
-        } catch (e) {
-          console.warn('Local comment cache write failed', e?.message);
-        }
+        if (LOCAL_COMMENTS_PREFIX) saveLocalComment(postId, optimistic, activeUser.uid);
       }
       toast.info('Comment queued and will sync when back online');
       setReplyTarget(null);
@@ -1499,21 +1591,22 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       setReplyTarget(null);
     } catch (err) {
       if (!mountedRef.current) return;
-      console.warn('Comment post error, queued:', err);
-      const qMeta = { tempId, type, mediaUrl: type === 'voice' ? blob : null, userName: activeUser.displayName, userUsername: activeUser.username, userAvatar: activeUser.photoURL };
-      await addToOfflineQueue(postId, activeUser.uid, content || '', parentId, qMeta).catch((e) => console.warn('Queue failed', e?.message));
-      if (type !== 'voice') {
-        try {
-          const key = getLocalCommentsKey(activeUser.uid, postId);
-          const current = JSON.parse(localStorage.getItem(key) || '[]');
-          current.unshift(optimistic);
-          localStorage.setItem(key, JSON.stringify(current.slice(0, 50)));
-        } catch (e) { console.warn('Local cache failed', e?.message); }
+      if (isTransientNetworkError(err)) {
+        console.warn('Comment post error, queued for sync:', err);
+        const qMeta = { tempId, type, mediaUrl: type === 'voice' ? blob : null, userName: activeUser.displayName, userUsername: activeUser.username, userAvatar: activeUser.photoURL };
+        await addToOfflineQueue(postId, activeUser.uid, content || '', parentId, qMeta).catch((e) => console.warn('Queue failed', e?.message));
+        if (type !== 'voice') {
+          saveLocalComment(postId, optimistic, activeUser.uid);
+        }
+        toast.info('Comment queued and will sync when back online');
+        setReplyTarget(null);
+      } else {
+        deleteCommentStore(postId, tempId);
+        onCommentDeleted?.(postId, tempId);
+        toast.error(err?.message || 'Failed to post comment');
       }
-      toast.success('Comment saved locally');
-      setReplyTarget(null);
     }
-  }, [currentUser, postId, post, commentAccessAllowed, commentAccessNotice, prependRoot, addReply, replaceTempComment, updateComment, onCommentAdded]);
+  }, [currentUser, postId, post, commentAccessAllowed, commentAccessNotice, prependRoot, addReply, replaceTempComment, updateComment, deleteCommentStore, onCommentAdded, onCommentDeleted]);
 
   // ── Load replies (pagination) ──────────────────────
   const loadReplies = useCallback(async (commentId, more = false) => {
@@ -1682,6 +1775,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     if (!ok) return;
     triggerHaptic('light');
     deleteCommentStore(postId, commentId);
+    removeLocalComment(postId, commentId, currentUser.uid);
     try {
       await commentService.deleteComment(commentId, currentUser.uid);
       onCommentDeleted?.(postId, commentId);
@@ -1702,13 +1796,14 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     }
     triggerHaptic('light');
     const oldContent = comment.content;
+    const wasEdited = Boolean(comment.isEdited);
     updateComment(postId, commentId, { content: newContent, isEdited: true });
     try {
       await commentService.updateComment(commentId, currentUser.uid, { content: newContent });
       toast.success('Comment updated');
     } catch (err) {
       toast.error('Edit failed');
-      updateComment(postId, commentId, { content: oldContent, isEdited: false });
+      updateComment(postId, commentId, { content: oldContent, isEdited: wasEdited });
     }
   }, [currentUser, postId, updateComment]);
 
@@ -1727,17 +1822,17 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     setReportReason('');
   }, [currentUser, reportReason]);
 
-  const handlePin = useCallback(async (commentId) => {
+  const handlePin = useCallback(async (commentId, nextPinned = true) => {
     if (!currentUser || currentUser.uid !== post?.authorId) {
       toast.error('Only the post author can pin comments');
       return;
     }
     try {
-      await commentService.pinCommentToTarget('post', postId, commentId, currentUser.uid, true);
-      setPinned(postId, commentId);
-      toast.success('Pinned');
+      await commentService.pinCommentToTarget('post', postId, commentId, currentUser.uid, nextPinned);
+      setPinned(postId, nextPinned ? commentId : null);
+      toast.success(nextPinned ? 'Pinned' : 'Unpinned');
     } catch (err) {
-      toast.error('Pin failed');
+      toast.error(nextPinned ? 'Pin failed' : 'Unpin failed');
     }
   }, [currentUser, post?.authorId, postId, setPinned]);
 

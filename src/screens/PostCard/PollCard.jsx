@@ -144,6 +144,10 @@ const PollCard = React.memo(({
       toast.error('Poll closed or already voted');
       return;
     }
+    if (optimisticUserVote && optimisticUserVote.includes(optionId)) {
+      toast.error('You already selected this option');
+      return;
+    }
     if (!isMulti && optimisticUserVote !== null && optimisticUserVote.length > 0) {
       toast.error('Already voted');
       return;
@@ -290,11 +294,11 @@ const PollCard = React.memo(({
             <motion.button
               key={opt.id}
               onClick={isLocked ? undefined : () => handleVote(opt.id)}
-              disabled={!canVote || (isSelected && !isMulti)}
+              disabled={!canVote || isSelected}
               className={cn(
                 "w-full rounded-xl p-3 text-left transition-all relative overflow-hidden",
-                !canVote && "opacity-70 cursor-not-allowed",
-                isSelected && !isMulti && "ring-2 ring-pink-500 shadow-xl"
+                (!canVote || isSelected) && "opacity-80 cursor-not-allowed",
+                isSelected && "ring-2 ring-pink-500 shadow-xl"
               )}
               style={{
                 background: neonGradient,

@@ -44,7 +44,7 @@ export default function ProgressScreen() {
     const snapshot = authProfileRef.current;
     try {
       const requests = [
-        levelSystemService.getLevelInfo(currentUid),
+        levelSystemService.getLevelInfo(currentUid, { force: forceProfileRefresh || Boolean(authExperience != null) }),
         getMonetizationService().getBalance(currentUid),
       ];
       if (forceProfileRefresh || snapshot?.activeDaysCount == null) {
@@ -68,10 +68,11 @@ export default function ProgressScreen() {
         setLoadError('Unable to reach progression services right now.');
       }
 
-      const streak = Number(fetchedProfile?.activeStreak);
-      setActiveStreak(Number.isFinite(streak) && streak > 0 ? streak : null);
-      const days = Number(fetchedProfile?.activeDaysCount ?? fetchedProfile?.activeDays);
-      setActiveDaysCount(Number.isFinite(days) && days > 0 ? days : null);
+      const hasStreak = fetchedProfile?.activeStreak != null && Number.isFinite(Number(fetchedProfile.activeStreak)) && Number(fetchedProfile.activeStreak) >= 0;
+      setActiveStreak(hasStreak ? Number(fetchedProfile.activeStreak) : null);
+      const rawDays = fetchedProfile?.activeDaysCount ?? fetchedProfile?.activeDays;
+      const hasDays = rawDays != null && Number.isFinite(Number(rawDays)) && Number(rawDays) >= 0;
+      setActiveDaysCount(hasDays ? Number(rawDays) : null);
     } catch {
       setLoadError('Failed to load live progression data.');
       toast.error('Failed to load live progression data');
@@ -83,6 +84,22 @@ export default function ProgressScreen() {
   useEffect(() => {
     loadProgression();
   }, [loadProgression]);
+
+  useEffect(() => {
+    if (!currentUid) return;
+    const onProgressionUpdate = (event) => {
+      const targetUid = event?.detail?.userId;
+      if (targetUid && targetUid !== currentUid) return;
+      levelSystemService.invalidate(currentUid);
+      loadProgression({ forceProfileRefresh: true });
+    };
+    window.addEventListener('arvdoul:xp_updated', onProgressionUpdate);
+    window.addEventListener('arvdoul:level_up', onProgressionUpdate);
+    return () => {
+      window.removeEventListener('arvdoul:xp_updated', onProgressionUpdate);
+      window.removeEventListener('arvdoul:level_up', onProgressionUpdate);
+    };
+  }, [currentUid, loadProgression]);
 
   const handleRefresh = async () => {
     setRefreshing(true);

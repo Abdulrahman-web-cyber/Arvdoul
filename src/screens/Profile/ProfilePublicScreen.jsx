@@ -106,6 +106,7 @@ export default function ProfilePublicScreen() {
     );
     return !matched;
   });
+  const [settledRouteKey, setSettledRouteKey] = useState(null);
   const [friendshipStatus, setFriendshipStatus] = useState('none'); // 'none' | 'pending' | 'received' | 'friends'
   const [pendingRequestId, setPendingRequestId] = useState(null);
   const [friendRequestLoading, setFriendRequestLoading] = useState(false);
@@ -280,7 +281,10 @@ export default function ProfilePublicScreen() {
       console.warn('Public profile fetch error:', err);
     } finally {
       clearTimeout(safetyTimer);
-      if (isMountedRef.current) setLocalLoading(false);
+      if (isMountedRef.current) {
+        setLocalLoading(false);
+        setSettledRouteKey(cleanUserId.toLowerCase());
+      }
     }
   }, [userId, currentUserId, authInitialized]);
 
@@ -314,7 +318,8 @@ export default function ProfilePublicScreen() {
   const highlightsForTarget = isMatchingTarget ? storeHighlights : [];
   const storiesForTarget = isMatchingTarget ? storeStories : [];
   const taggedPostsForTarget = isMatchingTarget ? storeTaggedPosts : [];
-  const loading = localLoading || storeLoading;
+  const routePending = Boolean(routeUserId && !isMatchingTarget && settledRouteKey !== routeUserId.toLowerCase());
+  const loading = localLoading || storeLoading || routePending;
   const isSyncingPublic = Boolean(profileData && (loading || storePostsLoading));
 
   useEffect(() => {

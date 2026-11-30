@@ -196,3 +196,38 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('internal', err.message);
   }
 });
+
+// Returns only the authenticated caller's own vote receipts from the
+// server-only `poll_votes` collection (`${uid}_${pollId}`).
+exports.getMyPollVotes = functions.https.onCall(async (data, context) => {
+  try {
+    const uid = getUserIdFromContext(context);
+    await checkRateLimit(uid, 'getMyPollVotes', 60, 60000);
+    const rawIds = Array.isArray(data?.pollIds) ? data.pollIds : [];
+    const pollIds = [...new Set(
+      rawIds.filter((id) => typeof id === 'string' && id.trim().length > 0 && !id.includes('/'))
+    )].slice(0, 50);
+
+    if (pollIds.length === 0) {
+      return { success: true, votes: {} };
+    }
+
+    const refs = pollIds.map((pollId) => db.collection('poll_votes').doc(`${uid}_${pollId}`));
+    const snaps = typeof db.getAll === 'function'
+      ? await db.getAll(...refs)
+      : await Promise.all(refs.map((ref) => ref.get()));
+
+    const votes = {};
+    snaps.forEach((snap, idx) => {
+      if (snap?.exists) {
+        const optionId = snap.data()?.optionId || null;
+        if (optionId) votes[pollIds[idx]] = optionId;
+      }
+    });
+
+    return { success: true, votes };
+  } catch (err) {
+    if (err instanceof functions.https.HttpsError) throw err;
+    throw new functions.https.HttpsError('internal', err.message);
+  }
+});

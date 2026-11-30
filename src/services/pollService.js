@@ -87,13 +87,41 @@ class PollService {
           throw queryErr;
         }
       }
-      const items = [];
+      const rawDocs = [];
       snap.forEach(docSnap => {
         const data = docSnap.data();
         if (hiddenAuthors.has(data.creatorId)) return;
-        const hasVoted = this.votedHistory.get(docSnap.id) || null;
-        items.push({ id: docSnap.id, ...data, hasVoted });
+        rawDocs.push({ id: docSnap.id, data });
       });
+
+      const missingReceiptIds = viewerId
+        ? rawDocs.map(({ id }) => id).filter((id) => !this.votedHistory.get(id))
+        : [];
+      let remoteVotes = {};
+      if (viewerId && missingReceiptIds.length > 0) {
+        try {
+          const { callFunction, FUNCTIONS } = await import('./callableService.js');
+          const res = await callFunction(FUNCTIONS.GET_MY_POLL_VOTES, { pollIds: missingReceiptIds });
+          if (res?.votes && typeof res.votes === 'object') {
+            remoteVotes = res.votes;
+          }
+        } catch {
+          // Vote receipt hydration is best-effort when offline or callable unavailable
+        }
+      }
+
+      const items = rawDocs.map(({ id, data }) => {
+        const remoteOptionId = remoteVotes[id] || null;
+        if (remoteOptionId) {
+          this.votedHistory.set(id, remoteOptionId);
+        }
+        const hasVoted = this.votedHistory.get(id) || remoteOptionId || null;
+        return { id, ...data, hasVoted };
+      });
+
+      if (viewerId && Object.keys(remoteVotes).length > 0) {
+        this._saveVotes().catch(() => {});
+      }
 
       items.sort((a, b) => {
         const ta = a.createdAt?.toMillis?.() ?? new Date(a.createdAt || 0).getTime();
@@ -139,6 +167,10 @@ class PollService {
       const code = String(err?.code || '');
       const msg = err?.message || String(err);
       if (code.includes('already-exists') || msg.toLowerCase().includes('already voted')) {
+        if (!this.votedHistory.get(pollId)) {
+          this.votedHistory.set(pollId, optionId);
+          await this._saveVotes();
+        }
         throw new Error('You have already voted on this poll');
       }
       if (msg.includes('votePoll') || msg.includes('INTERNAL') || msg.includes('UNAVAILABLE') || msg.includes('NOT_FOUND')) {

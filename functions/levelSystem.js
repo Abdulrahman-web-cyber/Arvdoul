@@ -146,11 +146,7 @@ exports.recordActiveDay = functions
       let result = null;
       await db.runTransaction(async (tx) => {
         const userSnap = await tx.get(userRef);
-        if (!userSnap.exists) {
-          throw new functions.https.HttpsError('not-found', 'User not found');
-        }
-
-        const userData = userSnap.data();
+        const userData = userSnap.exists ? (userSnap.data() || {}) : {};
         const lastActiveDay = userData.lastActiveDay || null;
 
         if (lastActiveDay === today) {
@@ -184,6 +180,7 @@ exports.recordActiveDay = functions
         }, { merge: true });
 
         tx.set(userRef, {
+          ...(userSnap.exists ? {} : { uid }),
           lastActiveDay: today,
           activeStreak: newStreak,
           activeDaysCount: newDaysCount,
@@ -217,10 +214,16 @@ exports.recordActiveDay = functions
         if (result.activeStreak > 0 && result.activeStreak % 7 === 0) {
           await awardXpSafe(uid, 'streak_milestone', { source: `${result.activeStreak}_${today}` });
         }
+        if (result.activeDaysCount === 1 || (result.activeStreak > 0 && result.activeStreak % 7 === 0)) {
+          await evaluateAchievementsForUser(uid).catch((e) =>
+            functions.logger.warn('active-day achievement evaluation failed', { uid, error: e.message })
+          );
+        }
       }
 
       return result;
     } catch (err) {
+      if (err instanceof functions.https.HttpsError) throw err;
       functions.logger.error('recordActiveDay failed', { uid, error: err.message });
       throw new functions.https.HttpsError('internal', 'Could not record active day');
     }

@@ -1864,12 +1864,51 @@ export default function CreateStory() {
               </div>
             )}
 
-            {(activeTool === 'gif' || activeTool === 'stickers') && (
+            {activeTool === 'gif' && (
               <div className="absolute bottom-28 inset-x-4 z-30">
                 <GIFPicker
                   onSelect={(url, gif) => { setSelectedGif({ url, title: gif?.title || 'GIF' }); setActiveTool(null); }}
                   onClose={() => setActiveTool(null)}
                 />
+              </div>
+            )}
+
+            {activeTool === 'stickers' && (
+              <div className="absolute bottom-28 inset-x-4 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-white/75">Interactive Stickers</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool(null)}
+                    aria-label="Close sticker hub"
+                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {[
+                    { id: 'question', label: 'Q&A Prompt', icon: HelpCircle },
+                    { id: 'mention', label: 'Mention @', icon: AtSign },
+                    { id: 'location', label: 'Location', icon: MapPin },
+                    { id: 'timer', label: 'Countdown', icon: Timer },
+                    { id: 'link', label: 'Link Tag', icon: Link2 },
+                    { id: 'gif', label: 'GIF Search', icon: ImageIcon },
+                  ].map((item) => {
+                    const StickerIcon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveTool(item.id)}
+                        className="min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-xs font-semibold text-white transition-colors cursor-pointer"
+                      >
+                        <StickerIcon className="w-4 h-4 shrink-0 text-indigo-300" aria-hidden="true" />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -2054,23 +2093,27 @@ export default function CreateStory() {
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={handleToggleFlash}
-                aria-label={`Flash mode: ${flashMode}`}
-                className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer"
-              >
-                <Zap className={cn('w-4 h-4', flashMode === 'on' ? 'text-amber-400' : 'text-white')} />
-              </button>
+              {!capturedPreview && !isTextMode && !isEventMode && activeMode !== 'AUDIO' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleToggleFlash}
+                    aria-label={`Flash mode: ${flashMode}`}
+                    className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer"
+                  >
+                    <Zap className={cn('w-4 h-4', flashMode === 'on' ? 'text-amber-400' : 'text-white')} />
+                  </button>
 
-              <button
-                type="button"
-                onClick={handleFlipCamera}
-                aria-label="Switch camera"
-                className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer"
-              >
-                <RefreshCw className="w-4 h-4 text-white" />
-              </button>
+                  <button
+                    type="button"
+                    onClick={handleFlipCamera}
+                    aria-label="Switch camera"
+                    className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4 text-white" />
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"

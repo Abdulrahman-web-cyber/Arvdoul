@@ -8,7 +8,7 @@ import { logger } from '../utils/Logger.js';
 
 export function isCallableUnavailableError(error) {
   const code = String(error?.code || '').toLowerCase();
-  const msg = String(error?.message || '').toLowerCase();
+  const msg = String(error?.message || '').toLowerCase().trim();
   return (
     code === 'functions/internal' ||
     code === 'functions/unavailable' ||
@@ -16,7 +16,8 @@ export function isCallableUnavailableError(error) {
     code === 'internal' ||
     code === 'unavailable' ||
     code === 'not-found' ||
-    msg === 'internal' ||
+    /^internal\b/.test(msg) ||
+    /^unavailable\b/.test(msg) ||
     msg.includes('failed to fetch') ||
     msg.includes('networkerror') ||
     msg.includes('load failed')
@@ -129,6 +130,7 @@ export const FUNCTIONS = {
   // Polls
   VOTE_POLL: 'votePoll',
   VOTE_POST_POLL: 'votePostPoll',
+  GET_MY_POLL_VOTES: 'getMyPollVotes',
 
   // Q&A (post-embedded questions)
   ADD_ANSWER: 'addAnswer',

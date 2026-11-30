@@ -620,11 +620,24 @@ export function AuthProvider({ children }) {
             const profile = { id: snap.id, ...snap.data() };
             const incomingStamp = profile.updatedAt?.toMillis?.() ?? profile.updatedAt ?? null;
             const prevStamp = prevProfileRef.current?.updatedAt?.toMillis?.() ?? prevProfileRef.current?.updatedAt ?? null;
-            const changed = isFirstSnapshot || !prevProfileRef.current || incomingStamp !== prevStamp;
+            const changed =
+              isFirstSnapshot ||
+              !prevProfileRef.current ||
+              incomingStamp !== prevStamp ||
+              profile.bio !== prevProfileRef.current?.bio ||
+              profile.displayName !== prevProfileRef.current?.displayName ||
+              profile.username !== prevProfileRef.current?.username ||
+              profile.photoURL !== prevProfileRef.current?.photoURL;
             if (changed) {
               prevProfileRef.current = profile;
               setUserProfile(profile);
               syncUserWithAppStore(firebaseUser, profile, setCurrentUserRef.current);
+              useProfileStore.setState((s) => {
+                if (s.profile && (s.profile.uid === uid || s.profile.id === uid)) {
+                  return { profile: { ...s.profile, ...profile } };
+                }
+                return s;
+              });
               if (profile.isProfileComplete === true || profile.profileCompletedAt) {
                 writeWarmProfile(uid, profile);
               }

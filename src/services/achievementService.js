@@ -102,6 +102,11 @@ class AchievementService {
         else if (c.minLikes) progress = ratio(userStats.likesCount, c.minLikes);
         else if (c.commentsCount) progress = ratio(userStats.commentsCount, c.commentsCount);
         else if (c.friendsCount) progress = ratio(userStats.friendsCount, c.friendsCount);
+        else if (c.minStories) progress = ratio(userStats.storiesCount, c.minStories);
+        else if (c.pollVotes) progress = ratio(userStats.pollVotesCount, c.pollVotes);
+        else if (c.giftsSent) progress = ratio(userStats.giftsSentCount, c.giftsSent);
+        else if (c.profilesVisited) progress = ratio(userStats.profilesVisitedCount, c.profilesVisited);
+        else if (c.lifetimeCoinsEarned) progress = ratio(userStats.lifetimeCoinsEarned ?? userStats.totalEarned, c.lifetimeCoinsEarned);
       }
 
       const unlocked = isEarned || progress === 100;

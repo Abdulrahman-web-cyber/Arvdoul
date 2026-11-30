@@ -2221,6 +2221,40 @@ class UltimateFeedService {
     };
   }
 
+  patchCachedPost(postId, patchOrUpdater) {
+    if (!postId || !patchOrUpdater) return;
+    for (const [key, entry] of this.cache.entries()) {
+      const feedArr = entry?.data?.feed;
+      if (!Array.isArray(feedArr)) continue;
+      let changed = false;
+      const nextFeed = feedArr.map((p) => {
+        if (!p || p.id !== postId) return p;
+        changed = true;
+        return typeof patchOrUpdater === 'function' ? patchOrUpdater(p) : { ...p, ...patchOrUpdater };
+      });
+      if (changed) {
+        this.cache.set(key, { ...entry, data: { ...entry.data, feed: nextFeed } });
+      }
+    }
+  }
+
+  removeCachedPost(postId, authorId = null) {
+    if (!postId && !authorId) return;
+    for (const [key, entry] of this.cache.entries()) {
+      const feedArr = entry?.data?.feed;
+      if (!Array.isArray(feedArr)) continue;
+      const nextFeed = feedArr.filter((p) => {
+        if (!p) return false;
+        if (postId && p.id === postId) return false;
+        if (authorId && (p.authorId === authorId || p.userId === authorId || p.ownerId === authorId)) return false;
+        return true;
+      });
+      if (nextFeed.length !== feedArr.length) {
+        this.cache.set(key, { ...entry, data: { ...entry.data, feed: nextFeed } });
+      }
+    }
+  }
+
   clearUserCache(userId) {
     for (const [key] of this.cache.entries()) if (key.includes(`_${userId}_`)) this.cache.delete(key);
     this.userPreferences.delete(userId);
@@ -2408,6 +2442,8 @@ const feedService = {
   boostSimilarContent: (...args) => getFeedService().boostSimilarContent(...args),
   getStats: () => getFeedService().getStats(),
   clearUserCache: (userId) => getFeedService().clearUserCache(userId),
+  patchCachedPost: (postId, patchOrUpdater) => getFeedService().patchCachedPost(postId, patchOrUpdater),
+  removeCachedPost: (postId, authorId) => getFeedService().removeCachedPost(postId, authorId),
   clearCache: () => getFeedService().clearCache(),
   destroy: () => getFeedService().destroy(),
   ensureInitialized: () => getFeedService()._ensureInitialized(),

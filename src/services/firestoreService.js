@@ -1,7 +1,7 @@
 // src/services/firestoreService.js
 
 import { countersManager } from '../utils/CountersManager.js';
-import { setLocalLike } from '../utils/localContentCache.js';
+import { setLocalLike, patchWarmFeedPost, removeWarmFeedPost } from '../utils/localContentCache.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
 import { auditLogger } from '../utils/AuditLogger.js';
@@ -863,6 +863,7 @@ class EnterpriseFirestoreService {
       await updateDoc(postRef, { ...cleanUpdates, updatedAt: serverTimestamp(), _clientUpdatedAt: new Date().toISOString() });
       this.cache.delete(postId);
       this.invalidateCachePattern(`user_posts_*`);
+      this._emitPostMutation({ type: 'updated', postId, updates: cleanUpdates });
       return { success: true, postId };
     } catch (error) { throw enhanceError(error, 'Failed to update post'); }
   }
@@ -878,6 +879,7 @@ class EnterpriseFirestoreService {
       });
       this.cache.delete(postId);
       this.invalidateCachePattern(`user_posts_*`);
+      this._emitPostMutation({ type: 'deleted', postId, viewerId: userId });
       return { success: true };
     } catch (error) { throw enhanceError(error, 'Failed to delete post'); }
   }
@@ -919,6 +921,9 @@ class EnterpriseFirestoreService {
       }
       await batch.commit();
       this.invalidateCachePattern('user_posts_*');
+      for (const postId of postIds) {
+        this._emitPostMutation({ type: 'deleted', postId, viewerId: userId });
+      }
       return { success: true, deletedCount };
     } catch (error) { throw enhanceError(error, 'Failed to batch delete posts'); }
   }
@@ -1101,11 +1106,38 @@ class EnterpriseFirestoreService {
         });
       }
 
+      if (!alreadyLiked) {
+        this._emitPostMutation({ type: 'liked', postId, viewerId: userId });
+      }
+
       return { success: true, alreadyLiked };
     } catch (error) {
       logger.warn('likePost failed', { postId, error: error?.message });
       return { success: false, error: error?.message || 'like-failed', localFallback: true };
     }
+  }
+
+  _emitPostMutation(detail) {
+    if (typeof window === 'undefined' || !detail?.postId) return;
+    let uid = detail.viewerId || null;
+    if (!uid) {
+      try {
+        uid = this.auth?.currentUser?.uid || localStorage.getItem('arvdoul_uid') || localStorage.getItem('uid') || null;
+      } catch { /* ignore */ }
+    }
+    try {
+      if (detail.type === 'deleted' || detail.type === 'hidden') {
+        removeWarmFeedPost(uid, detail.postId);
+      } else if (detail.type === 'updated' && detail.updates) {
+        patchWarmFeedPost(uid, detail.postId, detail.updates);
+      } else if (detail.type === 'poll_voted' && detail.poll) {
+        patchWarmFeedPost(uid, detail.postId, (p) => ({
+          ...p,
+          poll: { ...(p.poll || {}), ...detail.poll },
+        }));
+      }
+      window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', { detail }));
+    } catch { /* ignore */ }
   }
 
   /**
@@ -1146,6 +1178,7 @@ class EnterpriseFirestoreService {
       this.invalidateCachePattern('user_posts_*');
       countersManager.invalidate({ docPath: `posts/${postId}`, field: 'likes' });
       auditLogger.log('content.unlike', { userId, meta: { postId } });
+      this._emitPostMutation({ type: 'unliked', postId, viewerId: userId });
       return { success: true };
     } catch (error) {
       logger.warn('unlikePost failed', { postId, error: error?.message });
@@ -1182,6 +1215,7 @@ class EnterpriseFirestoreService {
       this.cache.delete(postId);
       countersManager.invalidate({ docPath: `posts/${postId}`, field: 'shares' });
       auditLogger.log('content.share', { userId, meta: { postId } });
+      this._emitPostMutation({ type: 'shared', postId, viewerId: userId });
       // Best-effort XP; sharing is already recorded, so a failure must not fail
       // the share. `source` makes the award idempotent server-side.
       try {
@@ -1498,10 +1532,13 @@ class EnterpriseFirestoreService {
     const optionCount = Math.max(0, Math.min(10, Number(options?.optionCount) || 10));
 
     if (allowMultiple) {
-      const indices = Array.from({ length: optionCount }, (_, idx) => idx);
+      const explicitIds = Array.isArray(options?.optionIds) ? options.optionIds.filter(Boolean).slice(0, 10) : [];
+      const candidateIds = explicitIds.length > 0
+        ? explicitIds
+        : Array.from({ length: optionCount }, (_, idx) => `opt_${idx}`);
       const snaps = await Promise.all(
-        indices.map((idx) =>
-          getDoc(doc(this.firestore, 'posts', postId, 'poll_votes', `${userId}_opt_${idx}`)).catch(() => null)
+        candidateIds.map((candidateOptId) =>
+          getDoc(doc(this.firestore, 'posts', postId, 'poll_votes', `${userId}_${candidateOptId}`)).catch(() => null)
         )
       );
       const optionIds = [];
@@ -1509,7 +1546,7 @@ class EnterpriseFirestoreService {
       snaps.forEach((snap, idx) => {
         if (snap && snap.exists()) {
           const data = snap.data() || {};
-          const optId = data.optionId || `opt_${idx}`;
+          const optId = data.optionId || candidateIds[idx];
           optionIds.push(optId);
           if (firstIndex === null) firstIndex = data.optionIndex ?? idx;
         }
@@ -1623,6 +1660,12 @@ class EnterpriseFirestoreService {
         optionId: optionId || `opt_${optionIndex}`,
       });
       this.cache.delete(postId);
+      this._emitPostMutation({
+        type: 'poll_voted',
+        postId,
+        viewerId: userId,
+        poll: { options: data?.options, totalVotes: data?.totalVotes },
+      });
       return { success: true, alreadyVoted: false, options: data?.options, totalVotes: data?.totalVotes };
     } catch (error) {
       const code = error?.code || '';

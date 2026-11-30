@@ -670,12 +670,28 @@ class SocialGraphService {
     let hasMore = false;
     let pages = 0;
     while (mutualIds.length < size && pages < MUTUAL_SCAN_PAGES) {
-      const page = await this.listEdges(userId, 'following', { limit: size, cursor: pageCursor });
+      let page;
+      try {
+        page = await this.listEdges(userId, 'following', { limit: size, cursor: pageCursor });
+      } catch (err) {
+        if (String(err?.code || '').includes('permission-denied')) {
+          return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+        }
+        throw err;
+      }
       if (page.ids.length === 0) { hasMore = false; break; }
-      const edgeMap = await this.getEdgeSet(userId, page.ids, {
-        include: ['follow'],
-        includeRequests: false,
-      });
+      let edgeMap;
+      try {
+        edgeMap = await this.getEdgeSet(userId, page.ids, {
+          include: ['follow'],
+          includeRequests: false,
+        });
+      } catch (err) {
+        if (String(err?.code || '').includes('permission-denied')) {
+          return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+        }
+        throw err;
+      }
       for (const id of page.ids) {
         if (mutualIds.length >= size) break;
         if (edgeMap.get(id)?.isMutualFriend) mutualIds.push(id);

@@ -511,6 +511,7 @@ export default function PostOptionsDrawer({
       await callWithRetry(() => userService.blockUser(currentUser.uid, ownerId));
       if (!mountedRef.current) return;
       onPostRemoved?.(safePost.id, { authorId: ownerId, reason: 'block' });
+      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { authorId: ownerId, viewerId: currentUser.uid } }));
       toast.success(`Blocked @${safePost.authorUsername || 'user'}`);
       debouncedAnalytics('post_option_click', { action: 'block', postId: safePost.id, targetId: ownerId });
       onClose();
@@ -525,6 +526,7 @@ export default function PostOptionsDrawer({
       await callWithRetry(() => userService.muteUser(currentUser.uid, ownerId));
       if (!mountedRef.current) return;
       onPostRemoved?.(safePost.id, { authorId: ownerId, reason: 'mute' });
+      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { authorId: ownerId, viewerId: currentUser.uid } }));
       toast.success(`Muted @${safePost.authorUsername || 'user'}`);
       debouncedAnalytics('post_option_click', { action: 'mute', postId: safePost.id, targetId: ownerId });
       onClose();
@@ -539,6 +541,7 @@ export default function PostOptionsDrawer({
       await callWithRetry(() => feedService.demotePost(currentUser.uid, safePost.id, 'hide'));
       if (!mountedRef.current) return;
       onPostRemoved?.(safePost.id, { reason: 'hide' });
+      window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', { detail: { type: 'hidden', postId: safePost.id } }));
       toast.success('Post hidden');
       debouncedAnalytics('post_option_click', { action: 'hide', postId: safePost.id });
       onClose();
@@ -553,6 +556,7 @@ export default function PostOptionsDrawer({
       await callWithRetry(() => feedService.demotePost(currentUser.uid, safePost.id, 'not_interested'));
       if (!mountedRef.current) return;
       onPostRemoved?.(safePost.id, { reason: 'not_interested' });
+      window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', { detail: { type: 'hidden', postId: safePost.id } }));
       toast.success("We'll show fewer posts like this");
       debouncedAnalytics('post_option_click', { action: 'not_interested', postId: safePost.id });
       onClose();

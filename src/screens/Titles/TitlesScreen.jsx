@@ -97,6 +97,22 @@ export default function TitlesScreen() {
     loadTitles();
   }, [loadTitles]);
 
+  useEffect(() => {
+    if (!uid) return;
+    const onProgressionUpdate = (event) => {
+      const targetUid = event?.detail?.userId;
+      if (targetUid && targetUid !== uid) return;
+      achievementService.invalidate(uid);
+      loadTitles({ force: true });
+    };
+    window.addEventListener('arvdoul:xp_updated', onProgressionUpdate);
+    window.addEventListener('arvdoul:level_up', onProgressionUpdate);
+    return () => {
+      window.removeEventListener('arvdoul:xp_updated', onProgressionUpdate);
+      window.removeEventListener('arvdoul:level_up', onProgressionUpdate);
+    };
+  }, [uid, loadTitles]);
+
   const earnedMap = useMemo(() => {
     return new Map(earnedTitles.map((t) => [t.id || t.titleId, t]));
   }, [earnedTitles]);

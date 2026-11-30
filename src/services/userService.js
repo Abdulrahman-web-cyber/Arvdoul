@@ -1216,6 +1216,26 @@ class ProfessionalUserService {
       logger.warn('Profile store sync after update failed', { userId, error: e?.message });
     }
 
+    try {
+      const { readWarmProfile, writeWarmProfile } = await import('../utils/localContentCache.js');
+      const existingWarm = readWarmProfile(userId);
+      if (existingWarm && existingWarm.uid === userId) {
+        writeWarmProfile(userId, { ...existingWarm, ...storeUpdates });
+      }
+    } catch (e) {
+      logger.debug('Warm profile sync after update skipped', { userId, error: e?.message });
+    }
+
+    try {
+      const { useAppStore } = await import('../store/appStore.js');
+      const appUser = useAppStore.getState().currentUser;
+      if (appUser && (appUser.uid === userId || appUser.id === userId)) {
+        useAppStore.getState().setCurrentUser({ ...appUser, ...storeUpdates });
+      }
+    } catch (e) {
+      logger.debug('App store sync after update skipped', { userId, error: e?.message });
+    }
+
     this._invalidateUserCache(userId);
 
     // Toggling privacy must rewrite the denormalised flag on the author's
@@ -1855,7 +1875,7 @@ class ProfessionalUserService {
       cursor: options.startAfter || null,
     });
     return {
-      success: true,
+      success: res.success !== false,
       friends: res.connections,
       hasMore: res.hasMore,
       nextCursor: res.nextCursor,

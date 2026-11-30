@@ -155,6 +155,19 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
         /* logger unavailable */
       }
     }
+
+    try {
+      const { evaluateAchievementsForUser } = require('./levelSystem');
+      if (typeof evaluateAchievementsForUser === 'function') {
+        await evaluateAchievementsForUser(uid);
+      }
+    } catch (achErr) {
+      try {
+        require('firebase-functions').logger.warn('level_up achievement evaluation failed', { uid, error: achErr.message });
+      } catch {
+        /* logger unavailable */
+      }
+    }
   }
 
   return result;

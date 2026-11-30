@@ -137,13 +137,21 @@ class OfflineNotificationQueue {
       if (!sessionUid || item.ownerUid !== sessionUid) continue;
       try {
         if (item.operation === 'sendNotification') {
-          await this.service._sendNotificationViaCF(item.params);
+          const payload = item.params?.notificationData ? item.params : { notificationData: item.params, options: {} };
+          await this.service._sendNotificationViaCF(payload);
         } else if (item.operation === 'markAsRead') {
           await this.service._markReadViaCF(item.params);
         }
         await this.delete(item.id);
       } catch (err) {
-        if (Date.now() - item.timestamp > 7 * 24 * 60 * 60 * 1000) {
+        const code = String(err?.code || '').toLowerCase();
+        const permanent =
+          code.includes('permission-denied') ||
+          code.includes('invalid-argument') ||
+          code.includes('unauthenticated') ||
+          code.includes('failed-precondition') ||
+          code.includes('not-found');
+        if (permanent || Date.now() - item.timestamp > 7 * 24 * 60 * 60 * 1000) {
           await this.delete(item.id);
         }
       }
@@ -488,7 +496,7 @@ class UltimateNotificationsService {
     }
 
     if (!isOnline()) {
-      await this.offlineQueue.add('sendNotification', notificationData);
+      await this.offlineQueue.add('sendNotification', { notificationData, options });
       return { success: true, offlineQueued: true };
     }
     try {
@@ -511,7 +519,16 @@ class UltimateNotificationsService {
       return result.data;
     } catch (err) {
       this.metrics.errors++;
-      await this.offlineQueue.add('sendNotification', notificationData);
+      const code = String(err?.code || '').toLowerCase();
+      const nonRetryable =
+        code.includes('permission-denied') ||
+        code.includes('invalid-argument') ||
+        code.includes('unauthenticated') ||
+        code.includes('failed-precondition') ||
+        code.includes('not-found');
+      if (!nonRetryable) {
+        await this.offlineQueue.add('sendNotification', { notificationData, options });
+      }
       throw enhanceError(err, 'Failed to send notification');
     }
   }
@@ -813,9 +830,17 @@ class UltimateNotificationsService {
   async getUserNotificationPreferences(userId) {
     const cached = this.userPreferencesCache.get(userId);
     if (cached) return cached;
-    const prefsRef = this.fs.doc(this.firestore, 'user_settings', userId);
-    const snap = await this.fs.getDoc(prefsRef);
-    let prefs = snap.exists() ? snap.data().notificationPreferences : null;
+    const authUid = this.authMethods?.getCurrentUser?.()?.uid || null;
+    let prefs = null;
+    if (userId && authUid === userId) {
+      try {
+        const prefsRef = this.fs.doc(this.firestore, 'user_settings', userId);
+        const snap = await this.fs.getDoc(prefsRef);
+        prefs = snap.exists() ? snap.data().notificationPreferences : null;
+      } catch (err) {
+        if (!String(err?.code || '').includes('permission-denied')) throw err;
+      }
+    }
     if (!prefs) {
       prefs = {
         email: true,
@@ -1035,7 +1060,7 @@ class UltimateNotificationsService {
       senderId: followerId,
       title: 'New follower',
       message: '',
-      metadata: {},
+      metadata: { followerId, userId: followerId },
       priority: 'normal',
     });
   }

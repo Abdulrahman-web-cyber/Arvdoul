@@ -825,6 +825,9 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
       .getUserPollVote?.(post.id, currentUser.uid, {
         allowMultiple: post.poll?.allowMultiple === true,
         optionCount: Array.isArray(post.poll?.options) ? post.poll.options.length : 10,
+        optionIds: Array.isArray(post.poll?.options)
+          ? post.poll.options.map((opt) => opt?.id).filter(Boolean)
+          : [],
       })
       .then((res) => {
         if (cancelled) return;

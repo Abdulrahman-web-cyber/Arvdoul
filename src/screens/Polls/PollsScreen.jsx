@@ -39,6 +39,8 @@ export default function PollsScreen() {
   const [polls, setPolls] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [votingPollId, setVotingPollId] = useState(null);
 
   // Create Poll modal
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -52,10 +54,12 @@ export default function PollsScreen() {
 
   const loadPolls = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await pollService.getPolls(selectedCategory, user?.uid);
       setPolls(data);
-    } catch {
+    } catch (err) {
+      setLoadError(err?.message || 'Failed to load polls');
       toast.error('Failed to load polls');
     } finally {
       setLoading(false);
@@ -63,7 +67,12 @@ export default function PollsScreen() {
   };
 
   const handleVoteDirect = async (poll, optionId) => {
-    if (poll.hasVoted) return;
+    if (!user?.uid) {
+      toast.error('Please sign in to vote');
+      return;
+    }
+    if (poll.hasVoted || votingPollId === poll.id) return;
+    setVotingPollId(poll.id);
 
     try {
       const updated = await pollService.votePoll(poll.id, optionId, 0, 0, user);
@@ -72,15 +81,26 @@ export default function PollsScreen() {
           p.id === poll.id ? { ...p, ...updated, hasVoted: updated?.hasVoted || optionId } : p
         )
       );
-      toast.success('Your vote has been recorded! 🗳️');
+      toast.success('Your vote has been recorded!');
     } catch (err) {
-      toast.error(err.message);
+      if (String(err?.message || '').toLowerCase().includes('already voted')) {
+        setPolls((prev) =>
+          prev.map((p) => (p.id === poll.id && !p.hasVoted ? { ...p, hasVoted: optionId } : p))
+        );
+      }
+      toast.error(err?.message || 'Could not submit your vote');
+    } finally {
+      setVotingPollId(null);
     }
   };
 
   const handleCreatePollSubmit = async (e) => {
     e.preventDefault();
-    const cleanOptions = optionsList.filter(o => o.trim().length > 0);
+    if (!user?.uid) {
+      toast.error('Please sign in to create a poll');
+      return;
+    }
+    const cleanOptions = optionsList.map((o) => o.trim()).filter((o) => o.length > 0);
     if (!newQuestion.trim() || cleanOptions.length < 2) {
       toast.error('Please enter a question and at least 2 options.');
       return;
@@ -88,7 +108,7 @@ export default function PollsScreen() {
 
     try {
       const created = await pollService.createPoll({
-        question: newQuestion,
+        question: newQuestion.trim(),
         category: newCategory,
         options: cleanOptions,
         creator: user
@@ -97,9 +117,9 @@ export default function PollsScreen() {
       setIsCreateOpen(false);
       setNewQuestion('');
       setOptionsList(['', '']);
-      toast.success('Your poll is now live! 📊');
-    } catch {
-      toast.error('Failed to create poll');
+      toast.success('Your poll is now live!');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to create poll');
     }
   };
 
@@ -122,8 +142,9 @@ export default function PollsScreen() {
           </div>
 
           <button
+            type="button"
             onClick={() => setIsCreateOpen(true)}
-            className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-xl shadow-blue-500/25 hover:scale-105 transition-all whitespace-nowrap"
+            className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-xl shadow-blue-500/25 hover:scale-105 transition-all whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-4 h-4" /> Create a Poll
           </button>
@@ -134,9 +155,10 @@ export default function PollsScreen() {
       <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-6 scrollbar-none">
         {CATEGORIES.map((cat) => (
           <button
+            type="button"
             key={cat}
             onClick={() => setSelectedCategory(cat)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+            className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
               selectedCategory === cat
                 ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
                 : isDark ? 'bg-gray-800/80 text-gray-400 hover:text-white' : 'bg-white text-gray-700 shadow-sm'
@@ -172,10 +194,28 @@ export default function PollsScreen() {
             </div>
           ))}
         </div>
+      ) : loadError ? (
+        <div className={`p-8 rounded-3xl border text-center space-y-3 ${isDark ? 'bg-gray-900/70 border-gray-800 text-white' : 'bg-white border-gray-200 text-slate-900'}`}>
+          <p className="text-sm font-semibold">{loadError}</p>
+          <button
+            type="button"
+            onClick={loadPolls}
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      ) : polls.length === 0 ? (
+        <div className={`p-8 rounded-3xl border text-center space-y-2 ${isDark ? 'bg-gray-900/70 border-gray-800 text-slate-300' : 'bg-white border-gray-200 text-slate-600'}`}>
+          <Vote className="w-8 h-8 mx-auto opacity-60" />
+          <p className="text-sm font-semibold">No polls in {selectedCategory} yet.</p>
+        </div>
       ) : (
         <div className="space-y-6">
           {polls.map((poll) => {
             const hasVoted = Boolean(poll.hasVoted);
+            const isVotingThis = votingPollId === poll.id;
+            const totalVotes = Number(poll.totalVotes) || 0;
 
             return (
               <div
@@ -211,14 +251,20 @@ export default function PollsScreen() {
 
                 {/* Options Bars */}
                 <div className="space-y-3">
-                  {poll.options.map((opt) => {
+                  {(poll.options || []).map((opt) => {
                     const isSelected = poll.hasVoted === opt.id;
+                    const optVotes = Number(opt.votes) || 0;
+                    const optPercentage = Number(opt.percentage) || 0;
 
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={opt.id}
+                        disabled={hasVoted || isVotingThis}
                         onClick={() => handleVoteDirect(poll, opt.id)}
-                        className={`relative overflow-hidden p-4 rounded-2xl border cursor-pointer transition-all ${
+                        className={`w-full text-left relative overflow-hidden p-4 rounded-2xl border transition-all ${
+                          hasVoted || isVotingThis ? 'cursor-default' : 'cursor-pointer'
+                        } ${
                           isSelected
                             ? 'border-blue-500 bg-blue-500/10 shadow-lg'
                             : isDark ? 'border-gray-800 bg-gray-800/40 hover:border-gray-700' : 'border-gray-200 bg-gray-50 hover:border-gray-300'
@@ -228,7 +274,7 @@ export default function PollsScreen() {
                         {hasVoted && (
                           <motion.div
                             initial={{ width: 0 }}
-                            animate={{ width: `${opt.percentage}%` }}
+                            animate={{ width: `${optPercentage}%` }}
                             transition={{ duration: 0.6, ease: 'easeOut' }}
                             className={`absolute inset-y-0 left-0 ${
                               isSelected ? 'bg-blue-600/25' : isDark ? 'bg-gray-700/30' : 'bg-gray-200/70'
@@ -243,12 +289,12 @@ export default function PollsScreen() {
                           </div>
 
                           {hasVoted ? (
-                            <span className={`font-extrabold ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>{opt.percentage}% ({opt.votes.toLocaleString()})</span>
+                            <span className={`font-extrabold ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>{optPercentage}% ({optVotes.toLocaleString()})</span>
                           ) : (
-                            <span className={`text-xs font-semibold ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>Tap to Vote →</span>
+                            <span className={`text-xs font-semibold ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>{isVotingThis ? 'Voting…' : 'Tap to Vote →'}</span>
                           )}
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -256,7 +302,7 @@ export default function PollsScreen() {
                 {/* Footer metadata */}
                 <div className={`flex items-center justify-between pt-4 mt-4 border-t text-xs ${isDark ? 'border-gray-800 text-gray-400' : 'border-gray-200 text-gray-600'}`}>
                   <span className="flex items-center gap-1.5">
-                    <Users className={`w-3.5 h-3.5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} /> {poll.totalVotes.toLocaleString()} Total Votes
+                    <Users className={`w-3.5 h-3.5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} /> {totalVotes.toLocaleString()} Total Votes
                   </span>
                 </div>
               </div>

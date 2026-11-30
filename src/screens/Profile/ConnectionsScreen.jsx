@@ -560,10 +560,14 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       requestStatus: existingRow?.requestStatus ?? null,
     };
 
-    const optimisticMutual = Boolean(nextState && existingRow?.isFollower);
+    const knownFollower = Boolean(
+      existingRow?.isFollower ||
+      (isOwner && followers.some((f) => (f.id || f.uid) === targetId))
+    );
+    const optimisticMutual = Boolean(nextState && knownFollower);
     const updater = (list) =>
       list.map((u) => (u.id === targetId || u.uid === targetId
-        ? { ...u, isFollowing: nextState, isMutualFriend: Boolean(nextState && u.isFollower), requestStatus: null }
+        ? { ...u, isFollowing: nextState, isMutualFriend: Boolean(nextState && (u.isFollower || knownFollower)), requestStatus: null }
         : u));
     setFollowers(updater);
     setFollowing(updater);
@@ -751,7 +755,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     }
   }, [currentUserId, requestBusyIds]);
 
-  const followersUnlocked = Boolean(isCreatorOrAdvanced || effectiveLevel === null);
+  const followersUnlocked = Boolean(isOwner || isCreatorOrAdvanced || effectiveLevel === null);
 
   const tabVisible = useMemo(() => ({
     followers: followersUnlocked && (isOwner || Boolean(capabilities?.canViewFollowers)),
@@ -1497,10 +1501,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                       </button>
                     )}
 
-                    {!isSelf && (rowFollowersUnlocked || rowUser.isFollowing || rowUser.requestStatus === 'pending' || activeTab === 'friends') && (
+                    {!isSelf && (
                       <FollowButton
                         isFollowing={rowUser.isFollowing}
-                        isFollower={Boolean(rowUser.isFollower)}
+                        isFollower={Boolean(rowUser.isFollower || (isOwner && activeTab === 'followers'))}
                         requested={rowUser.requestStatus === 'pending'}
                         loading={followLoading}
                         onFollow={() => handleFollowToggle(rowId, false)}

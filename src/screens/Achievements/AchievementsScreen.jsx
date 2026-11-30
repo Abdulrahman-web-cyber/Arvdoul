@@ -10,6 +10,7 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { AchievementIcon } from '../../components/Shared/ProgressionIcons.jsx';
 import { CheckCircle2, Lock, Sparkles, Share2, Search, X, Loader2, RefreshCw } from "lucide-react";
 import { toast } from 'sonner';
+import { copyToClipboard } from '../../utils/shareUtils.js';
 
 const CATEGORIES = [
   { id: 'all', label: 'All' },
@@ -60,6 +61,11 @@ export default function AchievementsScreen() {
         likesCount: source.likesCount,
         commentsCount: source.commentsCount,
         friendsCount: source.friendsCount,
+        storiesCount: source.storiesCount,
+        pollVotesCount: source.pollVotesCount,
+        giftsSentCount: source.giftsSentCount,
+        profilesVisitedCount: source.profilesVisitedCount,
+        lifetimeCoinsEarned: source.lifetimeCoinsEarned ?? source.totalEarned,
       });
       setAchievements(items);
     } catch {
@@ -73,6 +79,22 @@ export default function AchievementsScreen() {
   useEffect(() => {
     loadAchievements();
   }, [loadAchievements]);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    const onProgressionUpdate = (event) => {
+      const targetUid = event?.detail?.userId;
+      if (targetUid && targetUid !== user.uid) return;
+      achievementService.invalidate(user.uid);
+      loadAchievements({ forceProfile: true });
+    };
+    window.addEventListener('arvdoul:xp_updated', onProgressionUpdate);
+    window.addEventListener('arvdoul:level_up', onProgressionUpdate);
+    return () => {
+      window.removeEventListener('arvdoul:xp_updated', onProgressionUpdate);
+      window.removeEventListener('arvdoul:level_up', onProgressionUpdate);
+    };
+  }, [user?.uid, loadAchievements]);
 
   const handleEvaluate = async () => {
     if (!user?.uid || evaluating) return;
@@ -411,9 +433,16 @@ export default function AchievementsScreen() {
             <div className="mt-6 flex gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  toast.success('Achievement link copied to clipboard');
-                  setInspectingItem(null);
+                onClick={async () => {
+                  const statusLabel = inspectingItem.unlocked ? 'unlocked' : 'am pursuing';
+                  const proofText = `I ${statusLabel} "${inspectingItem.title}" (+${inspectingItem.points} Honor Points) on Arvdoul! ${window.location.origin}/achievements`;
+                  const copied = await copyToClipboard(proofText);
+                  if (copied) {
+                    toast.success('Achievement proof copied to clipboard');
+                    setInspectingItem(null);
+                  } else {
+                    toast.warning('Could not copy achievement proof right now');
+                  }
                 }}
                 className="flex-1 min-h-[44px] py-2.5 rounded-xl text-white text-xs font-semibold transition-opacity hover:opacity-95 flex items-center justify-center gap-1.5 cursor-pointer"
                 style={{ background: BRAND_GRADIENT }}

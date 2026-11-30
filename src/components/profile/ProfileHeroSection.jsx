@@ -1089,7 +1089,7 @@ export const ProfileHeroSection = memo(({
   const secondaryRelation = (() => {
     if (isOwner) return null;
     if (acceptIsPrimary) return friendsFirst ? null : (onFollowToggle ? followControl : null);
-    if (friendsFirst) return isFollowing && onFollowToggle ? followControl : null;
+    if (friendsFirst) return onFollowToggle ? followControl : null;
     if (!onFriendRequestToggle) return null;
     return friendControl;
   })();

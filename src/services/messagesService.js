@@ -684,9 +684,20 @@ class UltimateMessagingService {
   }
 
   async getUserPublicKey(userId) {
-    const userSettingsRef = this.fs.doc(this.firestore, 'user_settings', userId);
-    const snap = await this.fs.getDoc(userSettingsRef);
-    return snap.exists() && snap.data().publicKey ? snap.data().publicKey : null;
+    if (!userId) return null;
+    const authUid = this.auth?.currentUser?.uid || null;
+    try {
+      if (authUid && authUid === userId) {
+        const userSettingsRef = this.fs.doc(this.firestore, 'user_settings', userId);
+        const snap = await this.fs.getDoc(userSettingsRef);
+        if (snap.exists() && snap.data()?.publicKey) return snap.data().publicKey;
+      }
+      const userSnap = await this.fs.getDoc(this.fs.doc(this.firestore, 'users', userId));
+      return userSnap.exists() && userSnap.data()?.publicKey ? userSnap.data().publicKey : null;
+    } catch (err) {
+      if (String(err?.code || '').includes('permission-denied')) return null;
+      throw err;
+    }
   }
 
   _getSessionPrivateKey(userId, { silent = false } = {}) {
@@ -779,13 +790,20 @@ class UltimateMessagingService {
     // enforces it on the client message write. `user_settings/{uid}` only
     // carries the notification preference mirror.
     const settingsRef = this.fs.doc(this.firestore, 'users', userId);
+    const currentUid = this.auth?.currentUser?.uid || null;
+    const isSelf = Boolean(currentUid && currentUid === userId);
     const [snap, prefsSnap] = await Promise.all([
-      this.fs.getDoc(settingsRef),
-      this.fs.getDoc(this.fs.doc(this.firestore, 'user_settings', userId)),
+      this.fs.getDoc(settingsRef).catch((err) => {
+        if (String(err?.code || '').includes('permission-denied')) return null;
+        throw err;
+      }),
+      isSelf
+        ? this.fs.getDoc(this.fs.doc(this.firestore, 'user_settings', userId)).catch(() => null)
+        : Promise.resolve(null),
     ]);
-    const stored = snap.exists() ? (snap.data().settings || {}) : {};
+    const stored = snap?.exists?.() ? (snap.data().settings || {}) : {};
     const privacy = stored.privacy || {};
-    const prefs = prefsSnap.exists() ? (prefsSnap.data().notificationPreferences || {}) : {};
+    const prefs = prefsSnap?.exists?.() ? (prefsSnap.data().notificationPreferences || {}) : {};
     const allowDMs = privacy.allowDMs || 'everyone';
     const permissionMap = { everyone: 'everyone', friends: 'friends_only', none: 'nobody' };
     const settings = {
@@ -1974,7 +1992,7 @@ class UltimateMessagingService {
       if (!canDeleteForEveryone) {
         throw new Error('Only the sender or a moderator can delete a message for everyone');
       }
-      const unreadParticipants = conv.conversation.participants.filter(pid => pid !== msg.senderId && !msg.readBy?.includes(pid));
+      const callerUnread = msg.senderId !== userId && !msg.readBy?.includes(userId);
       const lastMessageRef = this.fs.doc(this.firestore, 'last_messages', conversationId);
       await this.fs.runTransaction(this.firestore, async (transaction) => {
         const lastSnap = await transaction.get(lastMessageRef);
@@ -2000,8 +2018,10 @@ class UltimateMessagingService {
           deletedBy: userId,
           updatedAt: this.fs.serverTimestamp(),
         });
-        for (const pid of unreadParticipants) {
-          await this._decrementUnreadCounter(conversationId, pid, 1, transaction);
+        // `unread_counters` is owner-scoped (`counterId.endsWith('_' + uid())`),
+        // so only decrement the caller's own unread counter on the client.
+        if (callerUnread) {
+          await this._decrementUnreadCounter(conversationId, userId, 1, transaction);
         }
         if (lastMessagePatch === null && lastSnap.exists() && lastSnap.data().messageId === messageId) {
           transaction.delete(lastMessageRef);

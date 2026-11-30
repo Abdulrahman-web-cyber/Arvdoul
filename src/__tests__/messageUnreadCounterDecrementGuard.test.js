@@ -164,18 +164,28 @@ describe('message unread counters lose no decrements (N487)', () => {
     expect(shardWrites[0].data.count).toEqual({ __increment: -1 });
   });
 
-  test('delete-for-everyone reads before it writes and decrements each unread participant', async () => {
+  test('delete-for-everyone reads before it writes, decrements only caller unread shard, and repairs last_messages', async () => {
     const svc = primeService(getMessagingService());
-    // `__tx` throws if a get() happens after a set/update/delete().
-    const res = await svc.deleteMessage(MSG, CONV, 'p1', true);
-    expect(res.success).toBe(true);
+    // Group moderator ('viewer', unread) deletes p1's message for everyone:
+    // only viewer's own owner-scoped unread shard is decremented client-side
+    // (other participants are decremented server-side by onMessageDeletedForEveryone).
+    globalThis.__docs[`conversations/${CONV}`].moderators = ['viewer'];
+    const modRes = await svc.deleteMessage(MSG, CONV, 'viewer', true);
+    expect(modRes.success).toBe(true);
 
-    const shardWrites = globalThis.__tx.writes.filter((w) => String(w.ref.path).startsWith('unread_counters/'));
-    // Both non-sender participants (viewer, p2) are unread.
-    expect(shardWrites.length).toBe(2);
-    for (const w of shardWrites) expect(w.data.count).toEqual({ __increment: -1 });
-    // The message is soft-deleted and the stale last_message repaired.
+    const modShardWrites = globalThis.__tx.writes.filter((w) => String(w.ref.path).startsWith('unread_counters/'));
+    expect(modShardWrites.length).toBe(1);
+    expect(modShardWrites[0].ref.path).toContain(`unread_${CONV}_viewer/shards/`);
+    expect(modShardWrites[0].data.count).toEqual({ __increment: -1 });
     const del = globalThis.__tx.writes.find((w) => w.type === 'update' && w.data?.isDeleted === true);
     expect(del).toBeTruthy();
+
+    // Sender ('p1', already read) deleting their own message must NOT write
+    // other users' `unread_counters` docs (blocked by firestore.rules).
+    globalThis.__tx = makeTx();
+    const senderRes = await svc.deleteMessage(MSG, CONV, 'p1', true);
+    expect(senderRes.success).toBe(true);
+    const senderShardWrites = globalThis.__tx.writes.filter((w) => String(w.ref.path).startsWith('unread_counters/'));
+    expect(senderShardWrites.length).toBe(0);
   });
 });

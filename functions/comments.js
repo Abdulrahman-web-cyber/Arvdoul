@@ -123,7 +123,6 @@ exports.moderateComment = functions.firestore
       // Fallback – mark for manual review (only if not already processed)
       await snap.ref.update({
         moderationStatus: 'pending_manual_review',
-        moderationScore: 0,
         updatedAt: FieldValue.serverTimestamp(),
       }).catch(() => {});
     }
@@ -228,6 +227,7 @@ exports.processMentions = functions.firestore
       log('warn', 'Comment rejected – too many mentions', { commentId, count: uniqueMentions.length });
       await snap.ref.update({
         moderationStatus: 'rejected',
+        isHidden: true,
         moderationNotes: 'Too many mentions (max 5)',
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -235,8 +235,8 @@ exports.processMentions = functions.firestore
     }
 
     const authorId = commentData.userId;
-    const targetType = commentData.targetType;
-    const targetId = commentData.targetId;
+    const targetId = commentData.targetId || commentData.postId || null;
+    const targetType = commentData.targetType || (commentData.postId ? 'post' : null);
 
     // Per‑user rate limit for mentions (prevents spam)
     try {
@@ -279,6 +279,7 @@ exports.processMentions = functions.firestore
         body: `${commentData.userName || `user ${String(commentData.userId).slice(0, 6)}`} mentioned you in a comment`,
         data: {
           commentId,
+          postId: commentData.postId || targetId || null,
           targetType,
           targetId,
           authorId,

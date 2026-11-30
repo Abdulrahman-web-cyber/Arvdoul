@@ -1,7 +1,15 @@
 // src/screens/HomeScreen.jsx
 
 import React, { useState, useEffect, useCallback, useRef, useReducer, useContext, createContext, useMemo } from 'react';
-import { LOCAL_POSTS_KEY, readWarmFeed, writeWarmFeed } from '../utils/localContentCache.js';
+import {
+  LOCAL_POSTS_KEY,
+  readWarmFeed,
+  writeWarmFeed,
+  sweepStaleWarmCaches,
+  patchWarmFeedPost,
+  removeWarmFeedPost,
+  invalidateWarmFeedsForAuthor,
+} from '../utils/localContentCache.js';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -126,14 +134,71 @@ function trimPostForCache(post) {
     id: post.id,
     type: post.type,
     content: post.content,
-    media: post.media?.map(m => ({ type: m.type, url: m.url, thumbnail: m.thumbnail })),
+    media: Array.isArray(post.media)
+      ? post.media.slice(0, 4).map(m => ({
+          type: m.type,
+          url: m.url,
+          thumbnail: m.thumbnail,
+          aspectRatio: m.aspectRatio,
+          width: m.width,
+          height: m.height,
+          duration: m.duration,
+        }))
+      : [],
     authorId: post.authorId,
     authorName: post.authorName,
+    authorUsername: post.authorUsername,
     authorPhoto: post.authorPhoto,
-    stats: { likes: post.stats?.likes, comments: post.stats?.comments, shares: post.stats?.shares },
+    authorIsPrivate: Boolean(post.authorIsPrivate),
+    visibility: post.visibility || 'public',
+    isVerified: Boolean(post.isVerified),
+    isCreator: Boolean(post.isCreator),
+    stats: {
+      likes: post.stats?.likes,
+      comments: post.stats?.comments,
+      shares: post.stats?.shares,
+      saves: post.stats?.saves,
+    },
+    poll: post.poll || null,
+    question: post.question || null,
+    repostData: post.repostData || null,
+    quotedPost: post.quotedPost || null,
+    pinned: Boolean(post.pinned),
+    pinnedCommentId: post.pinnedCommentId || null,
+    engagementControls: post.engagementControls || null,
+    isBoosted: Boolean(post.isBoosted || post.boostData),
     createdAt: post.createdAt,
     rankingMetadata: post.rankingMetadata,
   };
+}
+
+async function pruneExpiredFeedCache() {
+  try {
+    const db = await getCacheDB();
+    const now = Date.now();
+    if (db.objectStoreNames.contains('feed')) {
+      const feedEntries = await db.getAll('feed');
+      for (const entry of feedEntries) {
+        if (
+          !entry ||
+          entry.version !== CACHE_VERSION ||
+          (now - (entry.timestamp || 0)) >= CACHE_TTL_MS
+        ) {
+          if (entry?.userId) await db.delete('feed', entry.userId);
+        }
+      }
+    }
+    if (db.objectStoreNames.contains('feedSnapshot')) {
+      const snapEntries = await db.getAll('feedSnapshot');
+      for (const snap of snapEntries) {
+        if (!snap || (now - (snap.timestamp || 0)) >= 7 * 24 * 60 * 60 * 1000) {
+          if (snap?.userId) await db.delete('feedSnapshot', snap.userId);
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[Home] IDB auto-cache prune skipped:', e?.message);
+  }
 }
 
 async function getCachedFeed(userId) {
@@ -789,6 +854,12 @@ export default function HomeScreen() {
   const [activePost, setActivePost] = useState(null);
   const [showComments, setShowComments] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
+  const activePostRef = useRef(null);
+  const showCommentsRef = useRef(false);
+  const activeFeedTabRef = useRef(activeFeedTab);
+  useEffect(() => { activePostRef.current = activePost; }, [activePost]);
+  useEffect(() => { showCommentsRef.current = showComments; }, [showComments]);
+  useEffect(() => { activeFeedTabRef.current = activeFeedTab; }, [activeFeedTab]);
 
   // Monetization & Categories State
   const [isFilterShelfOpen, setIsFilterShelfOpen] = useState(false);
@@ -992,11 +1063,15 @@ export default function HomeScreen() {
     } catch { return new Set(); }
   }, [user?.uid]);
 
-  // Cleanup
+  // Cleanup & Smart Auto-Cache Sweep
   useEffect(() => {
     mountedRef.current = true;
     telemetryRef.current.startFeedLoad();
     loadOptimisticQueue();
+    const sweepIdleId = scheduleIdleTask(() => {
+      sweepStaleWarmCaches();
+      pruneExpiredFeedCache();
+    });
     if (user?.uid) {
       getScrollPosition(user.uid).then(scrollTop => {
         if (scrollTop && virtuosoRef.current && scrollerRef.current && scrollerReady) {
@@ -1007,6 +1082,7 @@ export default function HomeScreen() {
       });
     }
     return () => {
+      cancelIdleTask(sweepIdleId);
       mountedRef.current = false;
       if (safetyTimeoutRef.current) clearTimeout(safetyTimeoutRef.current);
       if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
@@ -1409,11 +1485,127 @@ export default function HomeScreen() {
     return () => window.removeEventListener('arvdoul:scroll_top', handleScrollTop);
   }, [scrollerRootEl]);
 
+  const persistFeedCaches = useCallback((nextFeed) => {
+    const cacheUid = user?.uid || initialCacheUid;
+    if (!cacheUid || cacheUid === 'guest_user' || !Array.isArray(nextFeed)) return;
+    setCachedFeed(cacheUid, nextFeed);
+    saveFeedSnapshot(cacheUid, nextFeed);
+    writeWarmFeed(cacheUid, nextFeed, activeFeedTabRef.current);
+  }, [user?.uid, initialCacheUid]);
+
+  // Cross-surface live mutation & author-hidden sync (updates UI, IDB, warm cache & feedService)
+  useEffect(() => {
+    const cacheUid = user?.uid || initialCacheUid;
+
+    const handlePostMutated = (e) => {
+      const detail = e?.detail;
+      if (!detail || !detail.postId) return;
+      const { type, postId } = detail;
+
+      if (type === 'deleted' || type === 'hidden') {
+        dispatchFeed({ type: 'REMOVE_POST', payload: { postId } });
+        setActivePost((prev) => (prev?.id === postId ? null : prev));
+        removeWarmFeedPost(cacheUid, postId);
+        feedService.removeCachedPost?.(postId);
+        const nextList = feedRef.current.filter((p) => p && p.id !== postId);
+        persistFeedCaches(nextList);
+        return;
+      }
+
+      const applyPatch = (post) => {
+        if (!post) return post;
+        const stats = { ...(post.stats || {}) };
+        if (type === 'updated' && detail.updates) {
+          return { ...post, ...detail.updates };
+        }
+        if (type === 'pinned_comment') {
+          return { ...post, pinnedCommentId: detail.pinnedCommentId ?? null };
+        }
+        if (type === 'poll_voted' && detail.poll) {
+          return {
+            ...post,
+            poll: { ...(post.poll || {}), ...detail.poll },
+          };
+        }
+        if (type === 'shared') {
+          return { ...post, stats: { ...stats, shares: (stats.shares ?? 0) + 1 } };
+        }
+        if (type === 'liked') {
+          return { ...post, stats: { ...stats, likes: (stats.likes ?? 0) + 1 } };
+        }
+        if (type === 'unliked') {
+          return { ...post, stats: { ...stats, likes: Math.max(0, (stats.likes ?? 1) - 1) } };
+        }
+        if (type === 'comment_added') {
+          return { ...post, stats: { ...stats, comments: (stats.comments ?? 0) + 1 } };
+        }
+        if (type === 'comment_deleted') {
+          return { ...post, stats: { ...stats, comments: Math.max(0, (stats.comments ?? 1) - 1) } };
+        }
+        return post;
+      };
+
+      const isDrawerHandlingComments =
+        (type === 'comment_added' || type === 'comment_deleted') &&
+        showCommentsRef.current &&
+        activePostRef.current?.id === postId;
+
+      if (!isDrawerHandlingComments) {
+        if (type === 'updated' && detail.updates) {
+          dispatchFeed({ type: 'UPDATE_POST', payload: { postId, updates: detail.updates } });
+        } else if (type === 'pinned_comment') {
+          dispatchFeed({ type: 'UPDATE_POST', payload: { postId, updates: { pinnedCommentId: detail.pinnedCommentId ?? null } } });
+        } else if (type === 'poll_voted' && detail.poll) {
+          const existing = feedRef.current.find((p) => p.id === postId);
+          dispatchFeed({ type: 'UPDATE_POST', payload: { postId, updates: { poll: { ...(existing?.poll || {}), ...detail.poll } } } });
+        } else if (type === 'shared') {
+          dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId, field: 'shares', delta: 1 } });
+        } else if (type === 'liked') {
+          dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId, field: 'likes', delta: 1 } });
+        } else if (type === 'unliked') {
+          dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId, field: 'likes', delta: -1 } });
+        } else if (type === 'comment_added') {
+          dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId, field: 'comments', delta: 1 } });
+        } else if (type === 'comment_deleted') {
+          dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId, field: 'comments', delta: -1 } });
+        }
+        setActivePost((prev) => (prev && prev.id === postId ? applyPatch(prev) : prev));
+      }
+
+      patchWarmFeedPost(cacheUid, postId, applyPatch);
+      feedService.patchCachedPost?.(postId, applyPatch);
+      const patchedList = feedRef.current.map((p) => (p?.id === postId ? applyPatch(p) : p));
+      persistFeedCaches(patchedList);
+    };
+
+    const handleAuthorHidden = (e) => {
+      const authorId = e?.detail?.authorId;
+      if (!authorId) return;
+      blockedCacheRef.current.ids.add(authorId);
+      feedRuntimeRef.current.blockedIds.add(authorId);
+      dispatchFeed({ type: 'REMOVE_POST', payload: { authorId } });
+      setActivePost((prev) => (prev?.authorId === authorId ? null : prev));
+      invalidateWarmFeedsForAuthor(cacheUid, authorId);
+      feedService.removeCachedPost?.(null, authorId);
+      const nextList = feedRef.current.filter((p) => p && p.authorId !== authorId && p.userId !== authorId);
+      persistFeedCaches(nextList);
+    };
+
+    window.addEventListener('arvdoul:post_mutated', handlePostMutated);
+    window.addEventListener('arvdoul:author_hidden', handleAuthorHidden);
+    return () => {
+      window.removeEventListener('arvdoul:post_mutated', handlePostMutated);
+      window.removeEventListener('arvdoul:author_hidden', handleAuthorHidden);
+    };
+  }, [user?.uid, initialCacheUid, persistFeedCaches]);
+
   // Online/offline with debounced refresh. Connection banners are owned by the
   // global `OfflineIndicator` / `TopAppBar`; the screen only re-syncs the feed.
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
+      sweepStaleWarmCaches();
+      pruneExpiredFeedCache();
       if (onlineRefreshDebounceRef.current) clearTimeout(onlineRefreshDebounceRef.current);
       onlineRefreshDebounceRef.current = setTimeout(() => {
         if (user?.uid) {
@@ -1562,7 +1754,7 @@ export default function HomeScreen() {
         <div className="h-full min-h-0 w-full flex flex-col overflow-hidden max-w-2xl mx-auto xl:mx-0">
           {/* Banners */}
           <div className="relative flex-shrink-0 z-10">
-            <AnimatePresence>
+            <AnimatePresence mode="wait">
               {status === STATUS.REFRESHING && (
                 <motion.div
                   key="feed-refreshing-banner"
@@ -1574,6 +1766,8 @@ export default function HomeScreen() {
                   <RefreshCw className="w-3 h-3 animate-spin" /> Refreshing...
                 </motion.div>
               )}
+            </AnimatePresence>
+            <AnimatePresence mode="wait">
               {newPostsCount > 0 && (
                 <motion.button
                   key="feed-new-posts-banner"
@@ -1587,20 +1781,16 @@ export default function HomeScreen() {
                   {newPostsCount} new post{newPostsCount > 1 ? 's' : ''} – tap to refresh
                 </motion.button>
               )}
-              <motion.button
-                key="feed-manual-refresh-btn"
-                type="button"
-                initial={{ opacity: 0, y: -20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                onClick={handleRefresh}
-                aria-label="Refresh feed"
-                title="Refresh feed"
-                className="absolute top-12 right-3 z-40 rounded-full bg-black/40 dark:bg-white/10 backdrop-blur-md p-2 text-white shadow-lg transition-colors hover:bg-black/60"
-              >
-                <RefreshCw className="w-4 h-4" />
-              </motion.button>
             </AnimatePresence>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              aria-label="Refresh feed"
+              title="Refresh feed"
+              className="absolute top-12 right-3 z-40 rounded-full bg-black/40 dark:bg-white/10 backdrop-blur-md p-2 text-white shadow-lg transition-colors hover:bg-black/60 cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
           </div>
 
           {/* Feed container */}
@@ -1852,6 +2042,11 @@ export default function HomeScreen() {
                   ? { ...prev, stats: { ...(prev.stats || {}), comments: (prev.stats?.comments ?? 0) + 1 } }
                   : prev
               );
+              const cacheUid = user?.uid || initialCacheUid;
+              const patchFn = (p) => ({ ...p, stats: { ...(p.stats || {}), comments: (p.stats?.comments ?? 0) + 1 } });
+              patchWarmFeedPost(cacheUid, targetPostId, patchFn);
+              feedService.patchCachedPost?.(targetPostId, patchFn);
+              persistFeedCaches(feedRef.current.map((p) => (p?.id === targetPostId ? patchFn(p) : p)));
             }}
             onCommentDeleted={(targetPostId) => {
               dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId: targetPostId, field: 'comments', delta: -1 } });
@@ -1860,6 +2055,11 @@ export default function HomeScreen() {
                   ? { ...prev, stats: { ...(prev.stats || {}), comments: Math.max(0, (prev.stats?.comments ?? 1) - 1) } }
                   : prev
               );
+              const cacheUid = user?.uid || initialCacheUid;
+              const patchFn = (p) => ({ ...p, stats: { ...(p.stats || {}), comments: Math.max(0, (p.stats?.comments ?? 1) - 1) } });
+              patchWarmFeedPost(cacheUid, targetPostId, patchFn);
+              feedService.patchCachedPost?.(targetPostId, patchFn);
+              persistFeedCaches(feedRef.current.map((p) => (p?.id === targetPostId ? patchFn(p) : p)));
             }}
           />
         )}
@@ -1874,20 +2074,43 @@ export default function HomeScreen() {
             onPostDeleted={(postId) => {
               dispatchFeed({ type: 'REMOVE_POST', payload: { postId } });
               setActivePost((prev) => (prev?.id === postId ? null : prev));
+              const cacheUid = user?.uid || initialCacheUid;
+              removeWarmFeedPost(cacheUid, postId);
+              feedService.removeCachedPost?.(postId);
+              persistFeedCaches(feedRef.current.filter((p) => p && p.id !== postId));
             }}
             onPostRemoved={(postId, meta) => {
               dispatchFeed({ type: 'REMOVE_POST', payload: { postId, authorId: meta?.authorId } });
               setActivePost((prev) => (prev?.id === postId ? null : prev));
+              const cacheUid = user?.uid || initialCacheUid;
+              if (meta?.authorId) {
+                blockedCacheRef.current.ids.add(meta.authorId);
+                feedRuntimeRef.current.blockedIds.add(meta.authorId);
+                invalidateWarmFeedsForAuthor(cacheUid, meta.authorId);
+                feedService.removeCachedPost?.(postId, meta.authorId);
+              } else {
+                removeWarmFeedPost(cacheUid, postId);
+                feedService.removeCachedPost?.(postId);
+              }
+              persistFeedCaches(
+                feedRef.current.filter((p) => p && p.id !== postId && (!meta?.authorId || p.authorId !== meta.authorId))
+              );
             }}
             onPostRestored={(restoredPost) => {
               if (restoredPost?.id) {
-                dispatchFeed({ type: 'PREPEND_FEED', payload: [hydratePost(restoredPost)] });
+                const hydrated = hydratePost(restoredPost);
+                dispatchFeed({ type: 'PREPEND_FEED', payload: [hydrated] });
                 setActivePost(restoredPost);
+                persistFeedCaches([hydrated, ...feedRef.current.filter((p) => p?.id !== hydrated.id)]);
               }
             }}
             onPostUpdated={(postId, updates) => {
               dispatchFeed({ type: 'UPDATE_POST', payload: { postId, updates } });
               setActivePost((prev) => (prev && prev.id === postId ? { ...prev, ...updates } : prev));
+              const cacheUid = user?.uid || initialCacheUid;
+              patchWarmFeedPost(cacheUid, postId, updates);
+              feedService.patchCachedPost?.(postId, updates);
+              persistFeedCaches(feedRef.current.map((p) => (p?.id === postId ? { ...p, ...updates } : p)));
             }}
           />
         )}
