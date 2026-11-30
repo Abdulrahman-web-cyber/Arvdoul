@@ -1256,43 +1256,41 @@ class UltimateCommentService {
         };
 
         let errorFallbackUsed = false;
-        activeUnsub = this.firestoreMethods.onSnapshot(
-          q,
-          (snapshot) => processSnapshot(snapshot, false),
-          (error) => {
-            logger.warn(`Comment subscription falling back for post ${postId}:`, error?.message);
-            if (!errorFallbackUsed && !isDisposed) {
-              errorFallbackUsed = true;
-              try {
-                const simpleQ = this.firestoreMethods.query(
-                  commentsRef,
-                  this.firestoreMethods.where('postId', '==', postId),
-                  this.firestoreMethods.limit(options.limit || COMMENTS_CONFIG.PAGINATION_LIMIT)
-                );
-                activeUnsub = this.firestoreMethods.onSnapshot(
-                  simpleQ,
-                  (snapshot) => processSnapshot(snapshot, true),
-                  (innerError) => {
-                    logger.error(`❌ Comment subscription error for post ${postId}:`, innerError);
-                    callback({
-                      type: 'error',
-                      error: innerError.message,
-                      subscriptionId,
-                      timestamp: new Date().toISOString()
-                    });
-                  }
-                );
-                return;
-              } catch { /* fall through to error callback */ }
-            }
-            callback({
-              type: 'error',
-              error: error.message,
-              subscriptionId,
-              timestamp: new Date().toISOString()
-            });
+        const subscribeQuery = (targetQuery, useClientFilter, onError) =>
+          this.firestoreMethods.onSnapshot(
+            targetQuery,
+            (snapshot) => processSnapshot(snapshot, useClientFilter),
+            onError
+          );
+
+        const emitSubscriptionError = (err) => {
+          callback({
+            type: 'error',
+            error: err.message,
+            subscriptionId,
+            timestamp: new Date().toISOString(),
+          });
+        };
+
+        activeUnsub = subscribeQuery(q, false, (error) => {
+          logger.warn(`Comment subscription falling back for post ${postId}:`, error?.message);
+          if (!errorFallbackUsed && !isDisposed) {
+            errorFallbackUsed = true;
+            try {
+              const simpleQ = this.firestoreMethods.query(
+                commentsRef,
+                this.firestoreMethods.where('postId', '==', postId),
+                this.firestoreMethods.limit(options.limit || COMMENTS_CONFIG.PAGINATION_LIMIT)
+              );
+              activeUnsub = subscribeQuery(simpleQ, true, (innerError) => {
+                logger.error(`❌ Comment subscription error for post ${postId}:`, innerError);
+                emitSubscriptionError(innerError);
+              });
+              return;
+            } catch { /* fall through to error callback */ }
           }
-        );
+          emitSubscriptionError(error);
+        });
 
         this.realtimeSubscriptions.set(subscriptionId, {
           unsubscribe: () => {

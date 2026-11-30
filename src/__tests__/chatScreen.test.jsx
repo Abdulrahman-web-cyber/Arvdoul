@@ -103,7 +103,14 @@ describe('ChatScreen - real messaging wiring', () => {
     await screen.findByText('Hello from the real service');
     fireEvent.click(screen.getByText('send-text'));
     await waitFor(() => {
-      expect(mockSendMessage).toHaveBeenCalledWith('c1', { type: 'text', content: 'typed' });
+      expect(mockSendMessage).toHaveBeenCalledWith(
+        'c1',
+        { type: 'text', content: 'typed' },
+        expect.objectContaining({
+          idempotencyKey: expect.any(String),
+          clientId: expect.any(String),
+        })
+      );
     });
   });
 

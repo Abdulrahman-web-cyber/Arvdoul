@@ -92,9 +92,9 @@ const VideoComments = memo(({
       },
       text: c.content || c.text || '',
       likes: typeof c.likes === 'number' ? c.likes : null,
-      isLiked: c.userLiked !== undefined
-        ? Boolean(c.userLiked)
-        : (Array.isArray(c.likesBy) && !!viewerUid && c.likesBy.includes(viewerUid)),
+      isLiked: Array.isArray(c.likesBy) && !!viewerUid
+        ? (c.likesBy.includes(viewerUid) || Boolean(c.userLiked))
+        : Boolean(c.userLiked),
       reactionCounts: c.reactionCounts && typeof c.reactionCounts === 'object' ? { ...c.reactionCounts } : {},
       userReaction: c.userReaction || null,
       isEdited: Boolean(c.isEdited),

@@ -284,6 +284,17 @@ function makeDraftKey(uid, conversationId) {
 /**
  * Persist a conversation draft strictly scoped to the active UID.
  */
+function emitDraftChanged(uid, conversationId, text, replyTo = null) {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+  try {
+    window.dispatchEvent(new CustomEvent('arvdoul:draft-changed', {
+      detail: { uid, conversationId, text: text || '', replyTo: replyTo || null },
+    }));
+  } catch {
+    // ignore event dispatch errors in non-DOM runtimes
+  }
+}
+
 export function saveScopedDraft(uid, conversationId, draft) {
   const storage = getStorage();
   if (!storage || !uid || !conversationId) return false;
@@ -306,6 +317,7 @@ export function saveScopedDraft(uid, conversationId, draft) {
     } catch {
       // ignore
     }
+    emitDraftChanged(uid, conversationId, '', null);
     return true;
   }
 
@@ -318,6 +330,7 @@ export function saveScopedDraft(uid, conversationId, draft) {
         updatedAt: Date.now(),
       })
     );
+    emitDraftChanged(uid, conversationId, text, replyTo);
     return true;
   } catch {
     return false;
@@ -347,6 +360,7 @@ export function clearScopedDraft(uid, conversationId) {
   if (!storage || !uid || !conversationId) return false;
   try {
     storage.removeItem(makeDraftKey(uid, conversationId));
+    emitDraftChanged(uid, conversationId, '', null);
     return true;
   } catch {
     return false;

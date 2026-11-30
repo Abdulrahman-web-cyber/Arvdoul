@@ -600,6 +600,9 @@ class UltimateNotificationsService {
     await this.ensureInitialized();
     const result = await this.cfDeleteNotification({ notificationId, userId });
     this._invalidateUserCache(userId);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('arvdoul:notification-deleted', { detail: { id: notificationId } }));
+    }
     return result.data;
   }
 
@@ -912,7 +915,12 @@ class UltimateNotificationsService {
         const changes = snapshot.docChanges();
         const added = [];
         const modified = [];
+        const removed = [];
         changes.forEach(change => {
+          if (change.type === 'removed') {
+            removed.push(change.doc.id);
+            return;
+          }
           const data = change.doc.data();
           const notification = { id: change.doc.id, ...data };
           if (change.type === 'added') added.push(notification);
@@ -924,6 +932,7 @@ class UltimateNotificationsService {
           type: 'update',
           added: this._filterHiddenSenders(added, hidden),
           modified: this._filterHiddenSenders(modified, hidden),
+          removed,
           subscriptionId,
         });
       }, (err) => {

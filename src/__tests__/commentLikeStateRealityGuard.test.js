@@ -24,7 +24,11 @@ describe('comment like state is read from the comment doc, never hardcoded', () 
     // The loaded-comment mapping must not hardcode the viewer as un-liked
     // (the optimistic local comment may still start false before the server
     // confirms; the mapComment path is the one that must read likesBy).
-    const mapBlock = src.slice(src.indexOf('const mapComment'), src.indexOf('setComments((res.comments'));
+    const startIdx = src.indexOf('const mapComment');
+    const endIdx = src.indexOf('}, [creatorOwnerId]);', startIdx);
+    expect(startIdx).toBeGreaterThan(-1);
+    expect(endIdx).toBeGreaterThan(startIdx);
+    const mapBlock = src.slice(startIdx, endIdx);
     expect(mapBlock).not.toMatch(/isLiked:\s*false/);
   });
 

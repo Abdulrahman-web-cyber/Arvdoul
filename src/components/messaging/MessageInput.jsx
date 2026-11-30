@@ -190,11 +190,12 @@ const MessageInput = React.memo(
         if (!trimmed || isSending || disabled) return;
         try {
           setIsSending(true);
-          await onSendMessage?.({
+          const editRes = await onSendMessage?.({
             type: 'edit_commit',
             messageId: editingMessage.id,
             content: trimmed,
           });
+          if (editRes?.failed) return;
           setText('');
           onCancelEdit?.();
           textInputRef.current?.focus();
@@ -212,17 +213,26 @@ const MessageInput = React.memo(
       try {
         setIsSending(true);
         if (attachedFiles.length > 0) {
+          const remainingFiles = [];
+          let anyUnsent = false;
           for (let i = 0; i < attachedFiles.length; i += 1) {
             const f = attachedFiles[i];
             const isVisual = f.type?.startsWith('image/') || f.type?.startsWith('video/');
-            await onSendMedia?.({
+            const mediaRes = await onSendMedia?.({
               file: f,
               text: i === 0 ? text.trim() : '',
               viewOnce: Boolean(viewOnce && isVisual),
             });
+            if (mediaRes?.failed || mediaRes?.cancelled) {
+              anyUnsent = true;
+              remainingFiles.push(f);
+            }
           }
+          setAttachedFiles(remainingFiles);
+          if (anyUnsent) return;
         } else {
-          await onSendMessage?.({ type: 'text', content: text });
+          const sendRes = await onSendMessage?.({ type: 'text', content: text });
+          if (sendRes?.failed || sendRes?.cancelled) return;
         }
         setText('');
         if (uid && conversationId) {

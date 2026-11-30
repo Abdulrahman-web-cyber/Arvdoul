@@ -126,7 +126,9 @@ export function useNavBadges() {
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('arvdoul:messages-read', onMessageEvent);
+    window.addEventListener('arvdoul:message-sent', onMessageEvent);
     window.addEventListener('arvdoul:notification-read', onMessageEvent);
+    window.addEventListener('arvdoul:notification-deleted', onMessageEvent);
     window.addEventListener('arvdoul:friend-request-changed', onMessageEvent);
     window.addEventListener('arvdoul:follow-request-changed', onMessageEvent);
     return () => {
@@ -134,7 +136,9 @@ export function useNavBadges() {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('arvdoul:messages-read', onMessageEvent);
+      window.removeEventListener('arvdoul:message-sent', onMessageEvent);
       window.removeEventListener('arvdoul:notification-read', onMessageEvent);
+      window.removeEventListener('arvdoul:notification-deleted', onMessageEvent);
       window.removeEventListener('arvdoul:friend-request-changed', onMessageEvent);
       window.removeEventListener('arvdoul:follow-request-changed', onMessageEvent);
     };

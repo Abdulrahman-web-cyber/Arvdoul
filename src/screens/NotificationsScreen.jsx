@@ -30,6 +30,7 @@ import {
   Loader2,
   UserCheck,
   UserPlus,
+  Trash2,
 } from "lucide-react";
 import FollowButton from '../components/profile/FollowButton.jsx';
 import notificationsService from '../services/notificationsService';
@@ -557,11 +558,16 @@ export default function NotificationsScreen() {
           setNotificationsLoading(false);
           return;
         }
+        const removedIds = Array.isArray(payload?.removed) ? payload.removed : [];
         const raw = Array.isArray(payload)
           ? payload
           : [...(payload?.added || []), ...(payload?.modified || [])];
         setNotificationsError(null);
         setNotificationsLoading(false);
+        if (removedIds.length > 0) {
+          const removedSet = new Set(removedIds);
+          setNotifications((prev) => prev.filter((n) => !removedSet.has(n.id)));
+        }
         if (raw.length === 0) return;
         mergeNotifications(raw.map(formatNotification));
       });
@@ -644,6 +650,23 @@ export default function NotificationsScreen() {
       await notificationsService.markNotificationAsRead(id, user.uid);
     } catch {
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: true } : n)));
+    }
+  };
+
+  const handleDeleteNotification = async (e, id) => {
+    e?.stopPropagation?.();
+    if (!id || !user?.uid) return;
+    let snapshot = null;
+    setNotifications((prev) => {
+      snapshot = prev;
+      return prev.filter((n) => n.id !== id);
+    });
+    try {
+      await notificationsService.deleteNotification(id, user.uid);
+      toast.success('Notification deleted');
+    } catch (err) {
+      if (snapshot) setNotifications(snapshot);
+      toast.error(err?.message || 'Could not delete notification');
     }
   };
 
@@ -1942,6 +1965,21 @@ export default function NotificationsScreen() {
                                   className="w-2 h-2 rounded-full bg-purple-500 shrink-0"
                                 />
                               )}
+
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteNotification(e, item.id)}
+                                aria-label="Delete notification"
+                                title="Delete notification"
+                                className={cn(
+                                  "min-w-[38px] min-h-[38px] rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0",
+                                  isDark
+                                    ? "text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
+                                    : "text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                )}
+                              >
+                                <Trash2 className="w-4 h-4" aria-hidden="true" />
+                              </button>
                             </div>
                           </div>
                         ))}

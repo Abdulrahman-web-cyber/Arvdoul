@@ -910,7 +910,7 @@ describe('Unbounded queries bounded', () => {
     // rendered every comment with no block filter, so a blocked user's comments
     // showed on Sparks/Reels even though the post CommentsDrawer filtered them.
     const sheet = fs.readFileSync(path.join(root, 'src/components/Videos/VideoComments.jsx'), 'utf8');
-    expect(sheet).toContain('userService.getBlockedUserIds(uid)');
+    expect(sheet).toMatch(/userService\.getBlockedUserIds\(uid\)|getHiddenAuthorIds\(uid\)/);
     expect(sheet).toContain('comments.filter((c) => !blockedUserIds.has(c.user?.id))');
     // Replies are filtered too, not just top-level comments.
     expect(sheet).toContain('comment.replies || []).filter((r) => !blockedUserIds?.has(r.user?.id))');

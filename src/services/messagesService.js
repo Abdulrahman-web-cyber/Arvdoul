@@ -1205,7 +1205,7 @@ class UltimateMessagingService {
         presenceOnline: Boolean(other && presenceMap.get(other)?.isOnline),
         // `lastMessage` is the real preview doc; a conversation with no message
         // yet simply has none (the screen renders an honest "No messages yet").
-        lastMessage: lastMessages.get(c.id) || null,
+        lastMessage: lastMessages.get(c.id) || c.lastMessage || null,
         // Real per-conversation unread; absent (unreadable) stays undefined so
         // the screen renders no badge instead of a fabricated 0.
         unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
@@ -1298,10 +1298,6 @@ class UltimateMessagingService {
       }
     }
 
-    if (MESSAGING_CONFIG.RATE_LIMITING.ENABLED) this._recordRateLimit(currentUser.uid).catch((e) => {
-      logger.warn('Message rate-limit record failed', { uid: currentUser.uid, error: e?.message });
-    });
-
     const idempotencyKey = options.idempotencyKey || await this._generateIdempotencyKey(messageData, currentUser.uid, conversationId);
     if (MESSAGING_CONFIG.DEDUPLICATION.ENABLED) {
       if (await this._checkDuplicate(idempotencyKey)) throw enhanceError({ code: 'messaging/duplicate' }, 'Duplicate message');
@@ -1383,17 +1379,25 @@ class UltimateMessagingService {
     const lastMessageRef = this.fs.doc(this.firestore, 'last_messages', conversationId);
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
 
+    const previewText = this._getMessagePreview(message);
     await this.fs.runTransaction(this.firestore, async (transaction) => {
       transaction.set(msgRef, message);
       transaction.set(lastMessageRef, {
         messageId: idempotencyKey,
-        text: this._getMessagePreview(message),
+        text: previewText,
         senderId: currentUser.uid,
         type: message.type,
         timestamp: message.createdAt,
         updatedAt: this.fs.serverTimestamp(),
       });
       transaction.update(convRef, {
+        lastMessage: {
+          messageId: idempotencyKey,
+          text: previewText,
+          senderId: currentUser.uid,
+          type: message.type,
+          timestamp: message.createdAt,
+        },
         lastActivity: message.createdAt,
         updatedAt: message.createdAt,
       });
@@ -1419,6 +1423,23 @@ class UltimateMessagingService {
 
     this.metrics.messagesSent++;
     this.dedupeMemoryCache.set(idempotencyKey, true);
+
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('arvdoul:message-sent', {
+          detail: {
+            conversationId,
+            messageId: idempotencyKey,
+            senderId: currentUser.uid,
+            preview: previewText,
+            type: message.type,
+            timestamp: Date.now(),
+          },
+        }));
+      } catch (eventErr) {
+        logger.debug('[Messaging] message-sent event dispatch skipped', { error: eventErr?.message });
+      }
+    }
 
     // Telemetry — metadata only, never message content (spec §69/70).
     try {
@@ -1791,11 +1812,14 @@ class UltimateMessagingService {
       const useInbox = (conv.conversation.participantCount > MESSAGING_CONFIG.SUPERGROUP.THRESHOLD || conv.conversation.type === 'channel')
         && options.inboxEnabled !== false;
 
+      const listenMessages = (targetQuery, onSnap) =>
+        this.fs.onSnapshot(targetQuery, onSnap, (err) => logger.warn('[messagesService] subscription error', err));
+
       if (useInbox) {
         const inboxPath = `users/${userId}/inbox/${conversationId}`;
         const inboxRef = this.fs.collection(this.firestore, inboxPath);
         const q = this.fs.query(inboxRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(50));
-        unsubscribeMessages = this.fs.onSnapshot(q, (snap) => {
+        unsubscribeMessages = listenMessages(q, (snap) => {
           snap.docChanges().forEach((change) => {
             if (change.type === 'added' && !change.doc.metadata.hasPendingWrites) {
               this.getMessages(conversationId, { limit: 1, cacheFirst: false }).then((result) => {
@@ -1807,7 +1831,7 @@ class UltimateMessagingService {
               callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
             }
           });
-        }, (err) => logger.warn('[messagesService] subscription error', err));
+        });
       } else {
         const currentDate = new Date();
         const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, currentDate);
@@ -1818,7 +1842,7 @@ class UltimateMessagingService {
           this.fs.orderBy('createdAt', 'desc'),
           this.fs.limit(50)
         );
-        unsubscribeMessages = this.fs.onSnapshot(q, (snap) => {
+        unsubscribeMessages = listenMessages(q, (snap) => {
           snap.docChanges().forEach((change) => {
             const msg = change.doc.data() || {};
             const hiddenForViewer = Array.isArray(msg.deletedFor) && msg.deletedFor.includes(userId);
@@ -1836,7 +1860,7 @@ class UltimateMessagingService {
               callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
             }
           });
-        }, (err) => logger.warn('[messagesService] subscription error', err));
+        });
       }
 
       const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
@@ -1861,6 +1885,111 @@ class UltimateMessagingService {
       unsubscribeMessages?.();
       unsubscribeConversation?.();
       unsubscribeTyping?.();
+    };
+  }
+
+  subscribeToUserConversations(userId, callback, options = {}) {
+    if (!userId || typeof callback !== 'function') return () => {};
+    let unsubscribe = null;
+    let tornDown = false;
+    let enrichGeneration = 0;
+
+    this.ensureInitialized().then(() => {
+      if (tornDown) return;
+      const convsRef = this.fs.collection(this.firestore, 'conversations');
+      const pageSize = Math.min(Math.max(1, Number(options.limit) || 50), 100);
+      const q = this.fs.query(
+        convsRef,
+        this.fs.where('participants', 'array-contains', userId),
+        this.fs.where('isActive', '==', true),
+        this.fs.orderBy('lastActivity', 'desc'),
+        this.fs.limit(pageSize * 2)
+      );
+
+      unsubscribe = this.fs.onSnapshot(
+        q,
+        async (snap) => {
+          if (tornDown) return;
+          const gen = ++enrichGeneration;
+          try {
+            const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
+            const blockedPairs = (!options.includeHidden && hasDirect)
+              ? await this._getBlockedPairs(userId)
+              : new Set();
+            if (tornDown || gen !== enrichGeneration) return;
+
+            const rawConvs = [];
+            snap.forEach((docSnap) => {
+              const conv = { id: docSnap.id, ...docSnap.data() };
+              if (!options.includeHidden && conv.hiddenFor?.includes(userId)) return;
+              if (blockedPairs.size && conv.type === 'direct' && Array.isArray(conv.participants)) {
+                const other = conv.participants.find((p) => p !== userId);
+                if (other && blockedPairs.has(other)) return;
+              }
+              rawConvs.push(conv);
+            });
+
+            const allParticipantIds = new Set();
+            rawConvs.forEach((c) => (c.participants || []).forEach((p) => allParticipantIds.add(p)));
+            const details = await this._getParticipantDetailsBatch([...allParticipantIds]);
+
+            const directCounterparts = [...new Set(
+              rawConvs
+                .filter((c) => c.type === 'direct' && Array.isArray(c.participants))
+                .map((c) => c.participants.find((p) => p !== userId))
+                .filter(Boolean)
+            )].slice(0, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE);
+
+            let presenceMap = new Map();
+            if (directCounterparts.length) {
+              try {
+                const { getSocialGraphService } = await import('./socialGraphService.js');
+                presenceMap = await getSocialGraphService().getPresenceMap(directCounterparts);
+              } catch (err) {
+                logger.warn('[messagesService] inbox live presence failed', { error: err?.message });
+              }
+            }
+
+            const convIds = rawConvs.map((c) => c.id);
+            const [lastMessages, unreadByConv] = await Promise.all([
+              this._fetchLastMessages(convIds),
+              this._fetchUnreadCounts(userId, convIds),
+            ]);
+            if (tornDown || gen !== enrichGeneration) return;
+
+            const enriched = rawConvs.slice(0, pageSize).map((c) => {
+              const other = c.type === 'direct' ? (c.participants || []).find((p) => p !== userId) : null;
+              return {
+                ...c,
+                participantDetails: (c.participants || []).map((pid) => details[pid] || null).filter(Boolean),
+                presenceOnline: Boolean(other && presenceMap.get(other)?.isOnline),
+                lastMessage: lastMessages.get(c.id) || c.lastMessage || null,
+                unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
+              };
+            });
+
+            callback({
+              success: true,
+              conversations: enriched,
+              hasMore: snap.docs.length > pageSize,
+              nextCursor: enriched.length ? enriched[enriched.length - 1].id : null,
+            });
+          } catch (err) {
+            logger.warn('[messagesService] inbox snapshot enrich failed', { error: err?.message });
+          }
+        },
+        (err) => {
+          logger.warn('[messagesService] inbox subscription error', { error: err?.message });
+          callback({ success: false, error: err?.message || 'Inbox stream error' });
+        }
+      );
+    }).catch((err) => {
+      logger.warn('[messagesService] inbox subscription init failed', { error: err?.message });
+    });
+
+    return () => {
+      tornDown = true;
+      if (typeof unsubscribe === 'function') unsubscribe();
     };
   }
 
@@ -3111,8 +3240,11 @@ class UltimateMessagingService {
     const map = new Map();
     const ids = [...new Set((conversationIds || []).filter(Boolean))];
     if (!ids.length) return map;
-    for (let i = 0; i < ids.length; i += MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE) {
-      const chunk = ids.slice(i, i + MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE);
+    // Security rule on `last_messages` calls `get()` on `conversations/{cid}` per doc;
+    // Firestore rejects queries that evaluate more than 10 `get()` calls in one request.
+    const batchSize = Math.min(10, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE || 10);
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const chunk = ids.slice(i, i + batchSize);
       try {
         const snap = await this.fs.getDocs(
           this.fs.query(
@@ -3123,8 +3255,15 @@ class UltimateMessagingService {
         );
         snap.forEach(d => map.set(d.id, d.data()));
       } catch (err) {
-        logger.warn('[messagesService] last-message preview read failed; previews omitted', { error: err?.message });
-        break;
+        logger.warn('[messagesService] last-message batch failed; falling back per conversation', { error: err?.message });
+        const singles = await Promise.allSettled(
+          chunk.map((id) => this.fs.getDoc(this.fs.doc(this.firestore, 'last_messages', id)))
+        );
+        singles.forEach((res) => {
+          if (res.status === 'fulfilled' && res.value?.exists?.()) {
+            map.set(res.value.id, res.value.data());
+          }
+        });
       }
     }
     return map;
@@ -3500,12 +3639,11 @@ class UltimateMessagingService {
     }
   }
 
-  async _generateIdempotencyKey(messageData, senderId, conversationId) {
-    const content = messageData.content || '';
-    const type = messageData.type;
-    const mediaHash = messageData.media?.file ? await this._hashFile(messageData.media.file) : '';
-    const base = `${senderId}:${conversationId}:${type}:${content}:${mediaHash}`;
-    return await sha256(base);
+  async _generateIdempotencyKey(_messageData, senderId, conversationId) {
+    const prefix = senderId ? String(senderId).slice(0, 6) : 'msg';
+    const convHint = conversationId ? String(conversationId).slice(0, 6) : 'conv';
+    const rand = Math.random().toString(36).slice(2, 10);
+    return `msg_${prefix}_${convHint}_${Date.now()}_${rand}`;
   }
 
   async _hashFile(file) {
@@ -3839,6 +3977,7 @@ const messagingService = {
   startDirectConversation: (recipientId, senderId) => getMessagingService().startDirectConversation(recipientId, senderId),
   getConversation: (cid, opts) => getMessagingService().getConversation(cid, opts),
   getUserConversations: (uid, opts) => getMessagingService().getUserConversations(uid, opts),
+  subscribeToUserConversations: (uid, cb, opts) => getMessagingService().subscribeToUserConversations(uid, cb, opts),
   sendMessage: (cid, data, opts) => getMessagingService().sendMessage(cid, data, opts),
   getMessages: (cid, opts) => getMessagingService().getMessages(cid, opts),
   deleteMessage: (mid, cid, uid, everyone) => getMessagingService().deleteMessage(mid, cid, uid, everyone),

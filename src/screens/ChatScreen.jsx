@@ -440,7 +440,9 @@ export default function ChatScreen() {
     async (data) => {
       if (data?.type === 'edit_commit') {
         const trimmed = String(data.content || '').trim();
-        if (!conversationId || !uid || !data.messageId || !trimmed) return;
+        if (!conversationId || !uid || !data.messageId || !trimmed) {
+          return { success: false, failed: true };
+        }
         const msg = { id: data.messageId };
         await getMessagingService().editMessage(msg.id, conversationId, uid, trimmed);
         setMessages((prev) =>
@@ -448,12 +450,12 @@ export default function ChatScreen() {
         );
         setEditingMessage(null);
         toastSuccess('Message updated');
-        return;
+        return { success: true };
       }
 
       const msgType = data?.type || 'text';
       const hasBody = Boolean(data?.content?.trim?.() || data?.media?.url || data?.location);
-      if (!conversationId || !uid || !hasBody) return;
+      if (!conversationId || !uid || !hasBody) return { success: false, cancelled: true };
       const localId = `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const payload = {
         type: msgType,
@@ -488,16 +490,20 @@ export default function ChatScreen() {
         },
       ]);
       try {
-        const res = await getMessagingService().sendMessage(conversationId, payload);
+        const res = await getMessagingService().sendMessage(conversationId, payload, {
+          idempotencyKey: localId,
+          clientId: localId,
+        });
         reconcileSentMessage(localId, res);
         setReplyTo(null);
+        return { success: true, messageId: res?.messageId || localId, res };
       } catch (err) {
         pendingRef.current.delete(localId);
         if (err?.code === 'messaging/request-sent') {
           setMessages((prev) => prev.filter((m) => m.id !== localId));
           setRequestNotice('Message request sent. It will deliver once accepted.');
           toastSuccess('Message request sent');
-          return;
+          return { success: false, requestSent: true };
         }
         toastError(err.message || 'Failed to send message');
         setMessages((prev) =>
@@ -514,6 +520,7 @@ export default function ChatScreen() {
               : m
           )
         );
+        return { success: false, failed: true, error: err };
       }
     },
     [conversationId, uid, reconcileSentMessage, replyTo]
@@ -521,7 +528,7 @@ export default function ChatScreen() {
 
   const handleSendMedia = useCallback(
     async ({ file, isVoice, durationSec, text: captionText, viewOnce }) => {
-      if (!conversationId || !uid || !file) return;
+      if (!conversationId || !uid || !file) return { success: false, cancelled: true };
       const isVisual = file.type?.startsWith('image/') || file.type?.startsWith('video/');
       const isViewOnce = Boolean(viewOnce && !isVoice && isVisual);
       const type = isVoice
@@ -580,6 +587,8 @@ export default function ChatScreen() {
       setUploadProgress({ fileName: file.name, percent: 0 });
       try {
         const res = await getMessagingService().sendMessage(conversationId, payload, {
+          idempotencyKey: localId,
+          clientId: localId,
           onProgress: (pct) => setUploadProgress({ fileName: file.name, percent: pct }),
           onUploadTask: (task) => {
             uploadTaskRef.current = task;
@@ -587,17 +596,18 @@ export default function ChatScreen() {
         });
         reconcileSentMessage(localId, res);
         if (replyTo) setReplyTo(null);
+        return { success: true, messageId: res?.messageId || localId, res };
       } catch (err) {
         pendingRef.current.delete(localId);
         if (err?.code === 'storage/canceled') {
           setMessages((prev) => prev.filter((m) => m.id !== localId));
           toastSuccess('Upload cancelled');
-          return;
+          return { success: false, cancelled: true };
         }
         if (err?.code === 'messaging/request-sent') {
           setMessages((prev) => prev.filter((m) => m.id !== localId));
           setRequestNotice('Message request sent. It will deliver once accepted.');
-          return;
+          return { success: false, requestSent: true };
         }
         toastError(err.message || 'Failed to send media');
         setMessages((prev) =>
@@ -614,6 +624,7 @@ export default function ChatScreen() {
               : m
           )
         );
+        return { success: false, failed: true, error: err };
       } finally {
         setUploadProgress(null);
         uploadTaskRef.current = null;

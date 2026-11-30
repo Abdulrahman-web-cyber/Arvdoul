@@ -43,8 +43,11 @@ export default function ProgressScreen() {
     setLoadError(null);
     const snapshot = authProfileRef.current;
     try {
+      const shouldForceLevel = forceProfileRefresh || Boolean(authExperience != null);
       const requests = [
-        levelSystemService.getLevelInfo(currentUid, { force: forceProfileRefresh || Boolean(authExperience != null) }),
+        shouldForceLevel
+          ? levelSystemService.getLevelInfo(currentUid, { force: true })
+          : levelSystemService.getLevelInfo(currentUid),
         getMonetizationService().getBalance(currentUid),
       ];
       if (forceProfileRefresh || snapshot?.activeDaysCount == null) {

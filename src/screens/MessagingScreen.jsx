@@ -264,58 +264,134 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     [conversations]
   );
 
+  const [draftVersion, setDraftVersion] = useState(0);
   const lastInboxLoadRef = useRef(0);
   useEffect(() => {
     let cancelled = false;
+    let unsubscribeLive = null;
+    const applyServerConversations = (rawList, { hasMore: nextHasMore, nextCursor: cursor } = {}) => {
+      if (cancelled || !user?.uid) return;
+      const mapped = (rawList || []).map((c) => mapServiceConversation(c, user.uid));
+      setConversations(mapped);
+      if (typeof nextHasMore === 'boolean') {
+        setHasMore(Boolean(nextHasMore && cursor));
+        setNextCursor(cursor || null);
+      }
+      setConversationsError(null);
+      setLoadingConversations(false);
+      writeWarmConversations(user.uid, { conversations: mapped, messageRequests: requestsRef.current });
+    };
     const load = async (force = false) => {
       if (!user?.uid) {
         setLoadingConversations(false);
         return;
       }
       const now = Date.now();
-        if (!force && lastInboxLoadRef.current > 0 && now - lastInboxLoadRef.current < 30000) {
-          return;
+      if (!force && lastInboxLoadRef.current > 0 && now - lastInboxLoadRef.current < 30000) {
+        return;
+      }
+      lastInboxLoadRef.current = now;
+      const warm = readWarmConversations(user.uid);
+      if (warm && conversationsRef.current.length === 0 && Array.isArray(warm.conversations)) {
+        setConversations(warm.conversations);
+        setLoadingConversations(false);
+      }
+      try {
+        if (conversationsRef.current.length === 0 && !warm) {
+          setLoadingConversations(true);
         }
-        lastInboxLoadRef.current = now;
-        const warm = readWarmConversations(user.uid);
-        if (warm && conversationsRef.current.length === 0 && Array.isArray(warm.conversations)) {
-          setConversations(warm.conversations);
-          setLoadingConversations(false);
+        setConversationsError(null);
+        const { getMessagingService } = await import('../services/messagesService.js');
+        const res = await getMessagingService().getUserConversations(user.uid, { cacheFirst: false, limit: 50 });
+        if (cancelled) return;
+        applyServerConversations(res.conversations || [], { hasMore: res.hasMore, nextCursor: res.nextCursor });
+      } catch (err) {
+        if (!cancelled && conversationsRef.current.length === 0) {
+          setConversationsError(err?.message || 'Could not load your conversations.');
+          setConversations([]);
         }
-        try {
-          if (conversationsRef.current.length === 0 && !warm) {
-            setLoadingConversations(true);
-          }
-          setConversationsError(null);
-          const { getMessagingService } = await import('../services/messagesService.js');
-          const res = await getMessagingService().getUserConversations(user.uid, { cacheFirst: false, limit: 50 });
-          if (cancelled) return;
-          const mapped = (res.conversations || []).map((c) => mapServiceConversation(c, user.uid));
-          setConversations(mapped);
-          setHasMore(Boolean(res.hasMore && res.nextCursor));
-          setNextCursor(res.nextCursor || null);
-          writeWarmConversations(user.uid, { conversations: mapped, messageRequests: requestsRef.current });
-        } catch (err) {
-          if (!cancelled && conversationsRef.current.length === 0) {
-            setConversationsError(err?.message || 'Could not load your conversations.');
-            setConversations([]);
-          }
-        } finally {
-          if (!cancelled) setLoadingConversations(false);
-        }
-      };
+      } finally {
+        if (!cancelled) setLoadingConversations(false);
+      }
+    };
     load(true);
+
+    if (user?.uid) {
+      import('../services/messagesService.js')
+        .then(({ getMessagingService }) => {
+          if (cancelled) return;
+          const svc = getMessagingService();
+          if (typeof svc.subscribeToUserConversations === 'function') {
+            unsubscribeLive = svc.subscribeToUserConversations(
+              user.uid,
+              (payload) => {
+                if (cancelled || !payload?.success) return;
+                applyServerConversations(payload.conversations || [], {
+                  hasMore: payload.hasMore,
+                  nextCursor: payload.nextCursor,
+                });
+              },
+              { limit: 50 }
+            );
+          }
+        })
+        .catch((err) => {
+          console.warn('Live inbox subscription setup failed:', err?.message || err);
+        });
+    }
+
     const handleFocus = () => {
       if (document.visibilityState === 'visible') load(false);
     };
     const handleReadSync = () => load(true);
+    const handleMessageSent = (event) => {
+      const detail = event?.detail;
+      if (!user?.uid || !detail?.conversationId) {
+        load(true);
+        return;
+      }
+      setDraftVersion((v) => v + 1);
+      setConversations((prev) => {
+        const idx = prev.findIndex((c) => c.id === detail.conversationId);
+        if (idx < 0) return prev;
+        const target = prev[idx];
+        const tsDate = detail.timestamp ? new Date(detail.timestamp) : new Date();
+        const nextItem = {
+          ...target,
+          preview: typeof detail.preview === 'string' ? detail.preview : target.preview,
+          attachmentType:
+            detail.type && detail.type !== 'text'
+              ? detail.type
+              : (detail.type === 'text' ? null : target.attachmentType),
+          time: !Number.isNaN(tsDate.getTime())
+            ? tsDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : target.time,
+          isOwnLastMessage: true,
+          lastMessageRead: false,
+          lastMessageDelivered: false,
+        };
+        const reordered = [nextItem, ...prev.slice(0, idx), ...prev.slice(idx + 1)];
+        writeWarmConversations(user.uid, { conversations: reordered, messageRequests: requestsRef.current });
+        return reordered;
+      });
+    };
+    const handleDraftChanged = (event) => {
+      if (!user?.uid || !event?.detail?.uid || event.detail.uid === user.uid) {
+        setDraftVersion((v) => v + 1);
+      }
+    };
     window.addEventListener('focus', handleFocus);
     window.addEventListener('arvdoul:messages-read', handleReadSync);
+    window.addEventListener('arvdoul:message-sent', handleMessageSent);
+    window.addEventListener('arvdoul:draft-changed', handleDraftChanged);
     document.addEventListener('visibilitychange', handleFocus);
     return () => {
       cancelled = true;
+      if (typeof unsubscribeLive === 'function') unsubscribeLive();
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('arvdoul:messages-read', handleReadSync);
+      window.removeEventListener('arvdoul:message-sent', handleMessageSent);
+      window.removeEventListener('arvdoul:draft-changed', handleDraftChanged);
       document.removeEventListener('visibilitychange', handleFocus);
     };
   }, [user?.uid, conversationsNonce]);
@@ -493,7 +569,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
 
   const draftMap = useMemo(
     () => (user?.uid ? listDraftConversationMap(user.uid) : {}),
-    [user?.uid, conversations]
+    [user?.uid, conversations, draftVersion]
   );
 
   const filteredConversations = useMemo(() => {
