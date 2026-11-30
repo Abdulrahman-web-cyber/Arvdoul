@@ -441,6 +441,8 @@ class UltimateVideoService {
     if (previewThumbUrl) extraNonProtectedPatch.thumbnailUrl = previewThumbUrl;
     if (metadata.aspectRatio) extraNonProtectedPatch.aspectRatio = metadata.aspectRatio;
     if (Array.isArray(metadata.hashtags) && metadata.hashtags.length > 0) extraNonProtectedPatch.hashtags = metadata.hashtags;
+    if (Array.isArray(metadata.mentions) && metadata.mentions.length > 0) extraNonProtectedPatch.mentions = metadata.mentions.slice(0, 20);
+    if (Array.isArray(metadata.taggedUsers) && metadata.taggedUsers.length > 0) extraNonProtectedPatch.taggedUsers = metadata.taggedUsers.slice(0, 20);
     if (metadata.location) extraNonProtectedPatch.location = metadata.location;
     if (Object.keys(extraNonProtectedPatch).length > 0) {
       extraNonProtectedPatch.updatedAt = serverTimestamp();

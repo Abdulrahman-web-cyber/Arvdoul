@@ -527,6 +527,9 @@ export default function NotificationsScreen() {
             ? `${fn.metadata?.fromUserId || fn.senderId}_${user.uid}`
             : null),
         postId: fn.metadata?.postId || null,
+        commentId: fn.metadata?.commentId || null,
+        commentQuote: fn.metadata?.commentQuote || fn.commentQuote || fn.metadata?.preview || null,
+        targetType: fn.metadata?.targetType || null,
         videoId: fn.metadata?.videoId || null,
         storyId: fn.metadata?.storyId || fn.metadata?.vibeId || null,
         actionUrl: fn.actionUrl || fn.metadata?.actionUrl || null,
@@ -1812,7 +1815,7 @@ export default function NotificationsScreen() {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    navigate('/messages');
+                                    handleNotificationClick(item);
                                   }}
                                   className={cn(
                                     "min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium border flex items-center gap-1 max-w-[150px] truncate transition-colors cursor-pointer",

@@ -52,6 +52,7 @@ const MessageInput = React.memo(
     onSendMedia,
     onTyping,
     onOpenGift,
+    mentionCandidates = [],
     theme,
     disabled = false,
     placeholder = 'Message...',
@@ -678,6 +679,60 @@ const MessageInput = React.memo(
             </div>
           </div>
         )}
+
+        {/* Live @mention picker above the composer capsule row */}
+        {(() => {
+          const match = text.match(/(?:^|\s)@([a-zA-Z0-9_.]{0,30})$/);
+          if (!match || !Array.isArray(mentionCandidates) || mentionCandidates.length === 0 || editingMessage || isVoiceMode) {
+            return null;
+          }
+          const needle = (match[1] || '').toLowerCase();
+          const filtered = mentionCandidates
+            .filter((c) => {
+              const u = String(c?.username || '').replace(/^@/, '').toLowerCase();
+              const d = String(c?.displayName || '').toLowerCase();
+              if (!u) return false;
+              return !needle || u.includes(needle) || d.includes(needle);
+            })
+            .slice(0, 6);
+          if (!filtered.length) return null;
+          return (
+            <div
+              role="listbox"
+              aria-label="Mention participant"
+              className={cn(
+                'mb-1.5 flex items-center gap-1.5 px-2.5 py-2 rounded-2xl border overflow-x-auto scrollbar-hide',
+                isDark ? 'bg-[#090F2D] border-white/10' : 'bg-white border-slate-200 shadow-sm'
+              )}
+            >
+              {filtered.map((candidate) => {
+                const cleanHandle = String(candidate.username).replace(/^@/, '');
+                return (
+                  <button
+                    key={candidate.uid || cleanHandle}
+                    type="button"
+                    onClick={() => {
+                      const replaced = text.replace(/(^|\s)@([a-zA-Z0-9_.]{0,30})$/, `$1@${cleanHandle} `);
+                      setText(replaced);
+                      textInputRef.current?.focus();
+                    }}
+                    className={cn(
+                      'inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium shrink-0 transition-colors cursor-pointer',
+                      isDark
+                        ? 'bg-white/5 hover:bg-white/15 text-white border border-white/10'
+                        : 'bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200'
+                    )}
+                  >
+                    <span className="font-semibold text-purple-500">@{cleanHandle}</span>
+                    {candidate.displayName && (
+                      <span className="opacity-70 truncate max-w-[110px]">{candidate.displayName}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
 
         {/* Composer controls row — iOS capsule pill */}
         <div className="flex items-end gap-2">

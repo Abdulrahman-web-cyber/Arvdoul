@@ -8,11 +8,21 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
+function toPollDate(val) {
+  if (!val) return null;
+  if (typeof val.toDate === 'function') return val.toDate();
+  if (typeof val === 'object' && typeof val.seconds === 'number') return new Date(val.seconds * 1000);
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 // Helper: format time left (live updates)
 function formatTimeLeft(closeDate) {
   if (!closeDate) return null;
   try {
-    const diff = new Date(closeDate) - new Date();
+    const endDate = toPollDate(closeDate);
+    if (!endDate) return null;
+    const diff = endDate - new Date();
     if (diff <= 0) return 'Closed';
     const days = Math.floor(diff / 86400000);
     const hours = Math.floor((diff % 86400000) / 3600000);
@@ -117,7 +127,8 @@ const PollCard = React.memo(({
   const lowVotesId = results.find(o => o.votes === minVotes)?.id;
 
   const timeLeft = useMemo(() => formatTimeLeft(poll?.closesAt), [poll?.closesAt, now]);
-  const isClosed = isPollClosed || (poll?.closesAt && new Date(poll.closesAt) <= new Date());
+  const closedAtDate = useMemo(() => toPollDate(poll?.closesAt), [poll?.closesAt]);
+  const isClosed = isPollClosed || Boolean(closedAtDate && closedAtDate <= new Date(now));
   const canVote = !isClosed && currentUser && !isVoting && !pendingVoteRef.current;
 
   const handleVote = useCallback(async (optionId) => {

@@ -192,8 +192,8 @@ function simpleMarkdownToHtml(md) {
     .replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
     .replace(/^> (.*$)/gim, '<blockquote>$1</blockquote>')
     .replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-    .replace(/@(\w+)/g, '<span class="arvdoul-mention">@$1</span>')
-    .replace(/#(\w+)/g, '<span class="arvdoul-hashtag">#$1</span>');
+    .replace(/@([a-zA-Z0-9_.]{3,30})/g, '<span class="arvdoul-mention">@$1</span>')
+    .replace(/#([a-zA-Z0-9_]+)/g, '<span class="arvdoul-hashtag">#$1</span>');
 }
 
 // Safely parse markdown – synchronous only
@@ -261,7 +261,8 @@ const TextCard = React.memo(({
   content,
   tokens,
   postId,
-  onAnalytics
+  onAnalytics,
+  onNavigate,
 }) => {
   // UI state
   const [showSummary, setShowSummary] = useState(false);
@@ -427,10 +428,26 @@ const TextCard = React.memo(({
             fontSize: textFontSize,
             lineHeight: 1.5,
           }}
+          onClick={(e) => {
+            if (typeof onNavigate !== 'function') return;
+            const mentionEl = e.target?.closest?.('.arvdoul-mention');
+            if (mentionEl) {
+              e.stopPropagation();
+              const handle = String(mentionEl.textContent || '').replace(/^@/, '').trim();
+              if (handle) onNavigate(`/profile/${encodeURIComponent(handle)}`);
+              return;
+            }
+            const tagEl = e.target?.closest?.('.arvdoul-hashtag');
+            if (tagEl) {
+              e.stopPropagation();
+              const tag = String(tagEl.textContent || '').replace(/^#/, '').trim();
+              if (tag) onNavigate(`/search?q=${encodeURIComponent(`#${tag}`)}`);
+            }
+          }}
         >
           <style>{`
-            .arvdoul-mention { color: #93C5FD; font-weight: 600; background: rgba(255,255,255,0.12); border-radius: 8px; padding: 0 4px; }
-            .arvdoul-hashtag { color: #DDD6FE; font-weight: 600; }
+            .arvdoul-mention { color: #93C5FD; font-weight: 600; background: rgba(255,255,255,0.12); border-radius: 8px; padding: 0 4px; cursor: pointer; }
+            .arvdoul-hashtag { color: #DDD6FE; font-weight: 600; cursor: pointer; }
             blockquote { border-left: 3px solid rgba(255,255,255,0.65); margin: 0.75rem 0; padding-left: 1rem; color: rgba(255,255,255,0.88); font-style: italic; }
             pre { background: rgba(0,0,0,0.45); border-radius: 12px; padding: 0.75rem; overflow-x: auto; font-size: 0.85rem; color: #FFFFFF; }
             code { font-family: 'Fira Code', monospace; background: rgba(0,0,0,0.35); padding: 0.2rem 0.4rem; border-radius: 6px; font-size: 0.85rem; color: #FFFFFF; }

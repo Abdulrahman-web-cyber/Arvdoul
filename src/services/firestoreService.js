@@ -11,6 +11,7 @@ import { secureRandom } from '../lib/utils.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { pickDisplayName, deriveHandle } from './profileReadModel.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
+import { extractHashtags as parseHashtags, extractMentions as parseMentions } from '../utils/entityParser.js';
 
 class LRUCache {
   constructor(maxSize = 100, ttl = 60000) {
@@ -364,6 +365,23 @@ class EnterpriseFirestoreService {
         .filter((t) => t.length > 0 && t.length <= 50);
       const mergedHashtags = [...new Set([...normalizedExplicitHashtags, ...this.extractHashtags(postData.content)])].slice(0, 30);
 
+      const rawMentions = [
+        ...(Array.isArray(postData.mentions) ? postData.mentions : []),
+        ...(Array.isArray(postData.distributionSettings?.mentions) ? postData.distributionSettings.mentions : []),
+      ];
+      const mergedMentions = [...new Set([
+        ...rawMentions.map((m) => String(m || '').trim().replace(/^@+/, '').toLowerCase()).filter(Boolean),
+        ...this.extractMentions(postData.content),
+      ])].slice(0, 20);
+
+      const collaboratorUids = Array.isArray(postData.identityMeta?.collaborators)
+        ? postData.identityMeta.collaborators.map((c) => c?.uid || c?.id).filter(Boolean)
+        : [];
+      const mergedTaggedUsers = [...new Set([
+        ...(Array.isArray(postData.taggedUsers) ? postData.taggedUsers : []),
+        ...collaboratorUids,
+      ].filter((uid) => typeof uid === 'string' && uid.trim()))].slice(0, 20);
+
       const postDoc = {
         type: postData.type || 'text',
         content: postData.content || '',
@@ -397,6 +415,8 @@ class EnterpriseFirestoreService {
         location: postData.location || null,
         tags: postData.tags || [],
         hashtags: mergedHashtags,
+        mentions: mergedMentions,
+        taggedUsers: mergedTaggedUsers,
         status,
         isDeleted: false,
         identityMeta: postData.identityMeta || null,
@@ -500,9 +520,11 @@ class EnterpriseFirestoreService {
   }
 
   extractHashtags(content) {
-    if (!content) return [];
-    const matches = [...String(content).matchAll(/#([a-zA-Z0-9_]+)/g)];
-    return matches.length ? [...new Set(matches.map(m => m[1].toLowerCase()))] : [];
+    return parseHashtags(content);
+  }
+
+  extractMentions(content) {
+    return parseMentions(content);
   }
 
   async getPost(postId, options = {}) {
@@ -603,6 +625,43 @@ class EnterpriseFirestoreService {
       return result;
     } catch (error) {
       throw enhanceError(error, `Failed to fetch posts for user ${userId}`);
+    }
+  }
+
+  async getTaggedPostsByUser(userId, options = {}) {
+    await this.ensureInitialized();
+    const effectiveLimit = Math.max(1, Math.min(40, Number(options.limit) || 20));
+    const cacheKey = `tagged_posts_${userId}_${options.viewerId || 'anon'}_${effectiveLimit}`;
+    if (options.cacheFirst !== false && !options.forceRefresh) {
+      const cached = this.cache.get(cacheKey);
+      if (cached) return cached;
+    }
+
+    try {
+      const { collection, query, where, orderBy, limit, getDocs } = this.firestoreMethods;
+      const postsRef = collection(this.firestore, 'posts');
+      const q = query(
+        postsRef,
+        where('authorIsPrivate', '==', false),
+        where('visibility', '==', 'public'),
+        where('status', '==', 'published'),
+        where('isDeleted', '==', false),
+        where('taggedUsers', 'array-contains', userId),
+        orderBy('createdAt', 'desc'),
+        limit(effectiveLimit)
+      );
+      const snap = await getDocs(q);
+      const posts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      await countersManager.applyAll({
+        items: posts,
+        collection: 'posts',
+        fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
+      });
+      const result = { success: true, posts, hasMore: posts.length === effectiveLimit };
+      this.cache.set(cacheKey, result);
+      return result;
+    } catch (error) {
+      throw enhanceError(error, `Failed to fetch tagged posts for user ${userId}`);
     }
   }
 
@@ -766,6 +825,20 @@ class EnterpriseFirestoreService {
             .map((t) => String(t || '').trim().replace(/^#+/, '').toLowerCase())
             .filter(Boolean)
         )].slice(0, 30);
+      }
+      if (Array.isArray(cleanUpdates.mentions)) {
+        cleanUpdates.mentions = [...new Set(
+          cleanUpdates.mentions
+            .map((m) => String(m || '').trim().replace(/^@+/, '').toLowerCase())
+            .filter(Boolean)
+        )].slice(0, 20);
+      }
+      if (Array.isArray(cleanUpdates.taggedUsers)) {
+        cleanUpdates.taggedUsers = [...new Set(
+          cleanUpdates.taggedUsers
+            .filter((uid) => typeof uid === 'string' && uid.trim())
+            .map((uid) => uid.trim())
+        )].slice(0, 20);
       }
       if ('scheduledTime' in cleanUpdates) {
         const parsedScheduled =
@@ -1540,14 +1613,14 @@ class EnterpriseFirestoreService {
   // viewer in a transaction. The posts update rule lets any signed-in user write
   // `poll`, so a client transaction here would let a voter forge counts (the
   // previous implementation did exactly that).
-  async voteOnPoll(postId, userId, optionIndex, isMultiple = false) {
+  async voteOnPoll(postId, userId, optionIndex, isMultiple = false, optionId = null) {
     await this.ensureInitialized();
     if (!userId) throw new Error('Sign in to vote');
     try {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const data = await callFunction(FUNCTIONS.VOTE_POST_POLL, {
         postId,
-        optionId: `opt_${optionIndex}`,
+        optionId: optionId || `opt_${optionIndex}`,
       });
       this.cache.delete(postId);
       return { success: true, alreadyVoted: false, options: data?.options, totalVotes: data?.totalVotes };
@@ -1737,6 +1810,9 @@ const firestoreService = {
   createPost: (data) => getFirestoreService().createPost(data),
   getPost: (id, opts) => getFirestoreService().getPost(id, opts),
   getPostsByUser: (uid, opts) => getFirestoreService().getPostsByUser(uid, opts),
+  getTaggedPostsByUser: (uid, opts) => getFirestoreService().getTaggedPostsByUser(uid, opts),
+  extractHashtags: (text, extra) => getFirestoreService().extractHashtags(text, extra),
+  extractMentions: (text, extra) => getFirestoreService().extractMentions(text, extra),
   getScheduledPosts: (uid, limitCount) => getFirestoreService().getScheduledPosts(uid, limitCount),
   getUserPostsCount: (uid, opts) => getFirestoreService().getUserPostsCount(uid, opts),
   getUserTotalPostLikes: (uid, opts) => getFirestoreService().getUserTotalPostLikes(uid, opts),
@@ -1758,8 +1834,8 @@ const firestoreService = {
   getPostViewerState: (pid, uid) => getFirestoreService().getPostViewerState(pid, uid),
   getLikedPostIds: (uid, ids) => getFirestoreService().getLikedPostIds(uid, ids),
   getSavedPostIds: (uid, ids) => getFirestoreService().getSavedPostIds(uid, ids),
-  voteOnPoll: (pid, uid, optIdx, mult) => getFirestoreService().voteOnPoll(pid, uid, optIdx, mult),
-  getUserPollVote: (pid, uid) => getFirestoreService().getUserPollVote(pid, uid),
+  voteOnPoll: (pid, uid, optIdx, mult, optId) => getFirestoreService().voteOnPoll(pid, uid, optIdx, mult, optId),
+  getUserPollVote: (pid, uid, opts) => getFirestoreService().getUserPollVote(pid, uid, opts),
   addAnswer: (pid, answer, key) => getFirestoreService().addAnswer(pid, answer, key),
   editAnswer: (pid, aid, answer) => getFirestoreService().editAnswer(pid, aid, answer),
   deleteAnswer: (pid, aid) => getFirestoreService().deleteAnswer(pid, aid),

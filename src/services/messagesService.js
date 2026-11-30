@@ -8,6 +8,7 @@
 import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
 import { pickDisplayName } from './profileReadModel.js';
+import { extractMentions, resolveHandleToUser } from '../utils/entityParser.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import {
@@ -1024,11 +1025,17 @@ class UltimateMessagingService {
 
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
     if (!isGroup && !isChannel) {
-      const existingSnap = await this.fs.getDoc(convRef);
-      if (existingSnap.exists()) {
-        const existingData = { id: existingSnap.id, ...existingSnap.data() };
-        this.conversationsCache.set(conversationId, existingData);
-        return { success: true, conversation: existingData, alreadyExisted: true };
+      try {
+        const existingSnap = await this.fs.getDoc(convRef);
+        if (existingSnap.exists()) {
+          const existingData = { id: existingSnap.id, ...existingSnap.data() };
+          this.conversationsCache.set(conversationId, existingData);
+          return { success: true, conversation: existingData, alreadyExisted: true };
+        }
+      } catch (precheckErr) {
+        if (!String(precheckErr?.code || '').includes('permission-denied')) {
+          throw precheckErr;
+        }
       }
     }
     await this.fs.setDoc(convRef, conversationData);
@@ -1431,11 +1438,14 @@ class UltimateMessagingService {
     // callable. Best-effort: a push failure must never fail the send.
     const recipients = conv.conversation.participants.filter(p => p !== currentUser.uid);
     const mentionedIds = message.mentions || [];
+    const isGroupWithMentions = conv.conversation.type === 'group' && mentionedIds.length > 0;
     const senderName = pickDisplayName([currentUser.displayName], { fallback: `user ${String(currentUser.uid).slice(0, 6)}` });
     const preview = this._getMessagePreview(message);
     recipients.forEach(async uid => {
       if (!conv.conversation.mutedBy?.includes(uid) && await this._shouldSendPushNotification(uid)) {
-        if (mentionedIds.length === 0 || mentionedIds.includes(uid)) {
+        // In group chats with mentions, SEND_MENTION_NOTIFICATIONS delivers the high-priority
+        // mention alert to mentioned users while non-mentioned members still get the regular message alert.
+        if (!isGroupWithMentions || !mentionedIds.includes(uid)) {
           this._getNotificationsService()
             .then((notificationsService) => notificationsService.sendNotification({
               recipientId: uid,
@@ -1445,12 +1455,12 @@ class UltimateMessagingService {
               message: preview,
               metadata: { conversationId, messageId: idempotencyKey, kind: 'message' },
             }))
-            .catch(() => { /* push is best-effort */ });
+            .catch((err) => { logger.debug('[messagesService] message push skipped', { error: err?.message }); });
         }
       }
     });
 
-    if (conv.conversation.type === 'group' && mentionedIds.length > 0) {
+    if (isGroupWithMentions) {
       import('./callableService.js')
         .then(({ callFunction, FUNCTIONS }) =>
           callFunction(FUNCTIONS.SEND_MENTION_NOTIFICATIONS, {
@@ -1483,28 +1493,29 @@ class UltimateMessagingService {
   }
 
   async _resolveMentions(text, participantIds) {
-    const mentions = [];
-    const regex = /@(\w+)/g;
-    let match;
-    const usernameCache = new Map();
+    const handles = extractMentions(text);
+    if (!handles.length) return [];
 
-    while ((match = regex.exec(text)) !== null) {
-      const username = match[1];
-      let userId = usernameCache.get(username);
+    const mentions = [];
+    let participantProfiles = null;
+
+    for (const handle of handles) {
+      let userId = null;
+      if (!participantProfiles && Array.isArray(participantIds) && participantIds.length > 0) {
+        participantProfiles = await this._getParticipantDetailsBatch(participantIds);
+      }
+      if (participantProfiles) {
+        const matched = Object.values(participantProfiles).find(
+          (p) => p?.username && String(p.username).replace(/^@/, '').toLowerCase() === handle
+        );
+        if (matched?.uid || matched?.id) userId = matched.uid || matched.id;
+      }
       if (!userId) {
-        const profiles = await this._getParticipantDetailsBatch(participantIds);
-        const user = Object.values(profiles).find(p => p.username && p.username.toLowerCase() === username.toLowerCase());
-        if (user) {
-          userId = user.uid;
-        } else {
-          const usernameDocRef = this.fs.doc(this.firestore, 'usernames', username.toLowerCase());
-          const snap = await this.fs.getDoc(usernameDocRef);
-          if (snap.exists() && snap.data().userId) {
-            userId = snap.data().userId;
-            this.profileCache.set(userId, { uid: userId, username });
-          }
+        const resolved = await resolveHandleToUser(handle, { firestore: this.firestore }).catch(() => null);
+        if (resolved?.uid) {
+          userId = resolved.uid;
+          this.profileCache.set(userId, { uid: userId, username: resolved.username || handle });
         }
-        if (userId) usernameCache.set(username, userId);
       }
       if (userId && !mentions.includes(userId)) mentions.push(userId);
     }
@@ -2924,8 +2935,14 @@ class UltimateMessagingService {
     if (!recipientId || !senderId || recipientId === senderId) throw new Error('Invalid request');
 
     const directId = `direct_${[senderId, recipientId].sort().join('_')}`;
-    const existing = await this.fs.getDoc(this.fs.doc(this.firestore, 'conversations', directId));
-    if (existing.exists()) return { status: 'conversation', conversationId: directId };
+    try {
+      const existing = await this.fs.getDoc(this.fs.doc(this.firestore, 'conversations', directId));
+      if (existing.exists()) return { status: 'conversation', conversationId: directId };
+    } catch (precheckErr) {
+      if (!String(precheckErr?.code || '').includes('permission-denied')) {
+        throw precheckErr;
+      }
+    }
 
     try {
       const conv = await this.createConversation([senderId, recipientId]);
@@ -3047,7 +3064,11 @@ class UltimateMessagingService {
   async registerPushToken(userId, token) {
     await this.ensureInitialized();
     const settingsRef = this.fs.doc(this.firestore, 'user_settings', userId);
-    await this.fs.updateDoc(settingsRef, { fcmToken: token, tokenUpdatedAt: this.fs.serverTimestamp() });
+    await this.fs.setDoc(
+      settingsRef,
+      { fcmToken: token, tokenUpdatedAt: this.fs.serverTimestamp() },
+      { merge: true }
+    );
     return { success: true };
   }
 

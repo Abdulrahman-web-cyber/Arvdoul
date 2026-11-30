@@ -247,8 +247,8 @@ const EventDetailScreen = () => {
   }, [eventId, event?.title, handleCopyEventLink]);
 
   // Check registration status
-  const isRegistered = event?.attendees?.[user?.uid]?.status === 'registered';
-  const isWaitlisted = event?.attendees?.[user?.uid]?.status === 'waitlisted';
+  const isRegistered = ['registered', 'checked_in'].includes(event?.attendees?.[user?.uid]?.status);
+  const isWaitlisted = ['waitlist', 'waitlisted'].includes(event?.attendees?.[user?.uid]?.status);
   const isOrganizer = event?.organizerId === user?.uid;
 
   // Get event status
@@ -739,12 +739,12 @@ const EventDetailScreen = () => {
 
                   <button
                     onClick={handleRegister}
-                    disabled={registering || (event.capacity > 0 && stats?.isFull)}
+                    disabled={registering}
                     className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     <Ticket className="w-5 h-5" />
-                    {registering ? 'Registering...' : 
-                      stats?.isFull ? 'Event Full' : 
+                    {registering ? 'Processing...' : 
+                      stats?.isFull ? 'Join Waitlist' : 
                       event.tickets?.isFree ? 'Register (Free)' : `Register - ${selectedTicket}`}
                   </button>
 

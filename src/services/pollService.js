@@ -74,16 +74,31 @@ class PollService {
       let q = query(colRef, orderBy('createdAt', 'desc'), limit(40));
 
       if (category && category !== 'All') {
-        q = query(colRef, where('category', '==', category), limit(40));
+        q = query(colRef, where('category', '==', category), orderBy('createdAt', 'desc'), limit(40));
       }
 
-      const snap = await getDocs(q);
+      let snap;
+      try {
+        snap = await getDocs(q);
+      } catch (queryErr) {
+        if (category && category !== 'All' && String(queryErr?.code || queryErr?.message || '').includes('index')) {
+          snap = await getDocs(query(colRef, where('category', '==', category), limit(40)));
+        } else {
+          throw queryErr;
+        }
+      }
       const items = [];
       snap.forEach(docSnap => {
         const data = docSnap.data();
         if (hiddenAuthors.has(data.creatorId)) return;
         const hasVoted = this.votedHistory.get(docSnap.id) || null;
         items.push({ id: docSnap.id, ...data, hasVoted });
+      });
+
+      items.sort((a, b) => {
+        const ta = a.createdAt?.toMillis?.() ?? new Date(a.createdAt || 0).getTime();
+        const tb = b.createdAt?.toMillis?.() ?? new Date(b.createdAt || 0).getTime();
+        return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
       });
 
       return items;
@@ -121,7 +136,11 @@ class PollService {
       await this._saveVotes();
       return poll;
     } catch (err) {
+      const code = String(err?.code || '');
       const msg = err?.message || String(err);
+      if (code.includes('already-exists') || msg.toLowerCase().includes('already voted')) {
+        throw new Error('You have already voted on this poll');
+      }
       if (msg.includes('votePoll') || msg.includes('INTERNAL') || msg.includes('UNAVAILABLE') || msg.includes('NOT_FOUND')) {
         throw new Error(`Voting requires the votePoll Cloud Function to be deployed. (${msg})`);
       }

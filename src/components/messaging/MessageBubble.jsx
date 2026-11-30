@@ -42,6 +42,7 @@ import {
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import RichText from '../Shared/RichText.jsx';
 
 const REACTION_EMOJIS =
   (MESSAGING_CONFIG && MESSAGING_CONFIG.REACTION_TYPES) || ['👍', '❤️', '😂', '😮', '😢', '🔥'];
@@ -416,7 +417,14 @@ const MessageBubble = React.memo(
                   })()}
                   {content && (
                     <p dir="auto" className="text-[14px] leading-relaxed whitespace-pre-wrap select-text">
-                      {content}
+                      <RichText
+                        text={content}
+                        onNavigate={onNavigate}
+                        mentionClassName={isOwn ? 'font-semibold underline text-white cursor-pointer' : 'font-semibold text-purple-600 dark:text-purple-300 hover:underline cursor-pointer'}
+                        hashtagClassName={isOwn ? 'font-semibold underline text-white/95 cursor-pointer' : 'font-semibold text-sky-600 dark:text-sky-300 hover:underline cursor-pointer'}
+                        linkClassName={isOwn ? 'underline text-white break-all' : 'underline text-blue-600 dark:text-sky-300 break-all'}
+                        stopPropagation
+                      />
                     </p>
                   )}
                   {sharedInternalPath && onNavigate && (

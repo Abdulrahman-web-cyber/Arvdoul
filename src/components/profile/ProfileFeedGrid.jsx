@@ -58,6 +58,7 @@ function formatSafeDate(raw, options) {
 const ProfileFeedGrid = memo(({
   posts = [],
   savedPosts = [],
+  taggedPosts = [],
   stories = [],
   activeTab = 'posts',
   viewMode = 'grid',
@@ -107,8 +108,9 @@ const ProfileFeedGrid = memo(({
   const seedSignature = useMemo(() => {
     const likeSig = (posts || []).map((p) => `${p?.id}`).join(',');
     const savedSig = (savedPosts || []).map((p) => p?.id).join(',');
-    return `${likeSig}|${savedSig}`;
-  }, [posts, savedPosts]);
+    const taggedSig = (taggedPosts || []).map((p) => p?.id).join(',');
+    return `${likeSig}|${savedSig}|${taggedSig}`;
+  }, [posts, savedPosts, taggedPosts]);
 
   // The viewer's real like state for the visible posts. No writer ever sets a
   // post-level `isLiked`/`likedByMe`/`hasLiked` flag, so the truth is the
@@ -117,7 +119,7 @@ const ProfileFeedGrid = memo(({
   const [serverLikedIds, setServerLikedIds] = useState(() => new Set());
   const [serverSavedIds, setServerSavedIds] = useState(() => new Set());
   useEffect(() => {
-    const ids = [...new Set([...(posts || []), ...(savedPosts || [])].map((p) => p?.id).filter(Boolean))];
+    const ids = [...new Set([...(posts || []), ...(savedPosts || []), ...(taggedPosts || [])].map((p) => p?.id).filter(Boolean))];
     if (!currentUserId || ids.length === 0) {
       setServerLikedIds(new Set());
       setServerSavedIds(new Set());
@@ -522,13 +524,32 @@ const ProfileFeedGrid = memo(({
     );
   } else if (activeTab === 'tagged') {
     const targetUid = profile?.uid || profile?.id;
-    const targetUsername = (profile?.username || '').toLowerCase();
-    displayItems = displayItems.filter(p =>
-      (Array.isArray(p.taggedUsers) && (p.taggedUsers.includes(targetUid) || p.taggedUsers.includes(targetUsername))) ||
-      (Array.isArray(p.tags) && p.tags.includes(targetUsername)) ||
-      (p.content && targetUsername && p.content.toLowerCase().includes(`@${targetUsername}`)) ||
-      p.type === 'tagged'
-    );
+    const targetUsername = (profile?.username || '').replace(/^@/, '').toLowerCase();
+    const seen = new Set();
+    const merged = [...(taggedPosts || []), ...displayItems].filter((p) => {
+      if (!p) return false;
+      if (p.id) {
+        if (seen.has(p.id)) return false;
+        seen.add(p.id);
+      }
+      return true;
+    });
+    displayItems = merged.filter((p) => {
+      const taggedUsersList = Array.isArray(p.taggedUsers) ? p.taggedUsers : [];
+      const mentionsList = Array.isArray(p.mentions) ? p.mentions.map((m) => String(m || '').replace(/^@/, '').toLowerCase()) : [];
+      const tagsList = Array.isArray(p.tags) ? p.tags.map((t) => String(t || '').replace(/^@/, '').toLowerCase()) : [];
+      const isDirectTag = targetUid && taggedUsersList.some((entry) => {
+        const eid = typeof entry === 'object' ? (entry?.uid || entry?.id || entry?.userId) : entry;
+        return eid === targetUid;
+      });
+      const isUsernameTag = targetUsername && (
+        taggedUsersList.includes(targetUsername) ||
+        mentionsList.includes(targetUsername) ||
+        tagsList.includes(targetUsername) ||
+        (typeof p.content === 'string' && new RegExp(`(^|[^a-zA-Z0-9_.])@${targetUsername.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-zA-Z0-9_])`, 'i').test(p.content))
+      );
+      return Boolean(isDirectTag || isUsernameTag || p.type === 'tagged');
+    });
   } else if (activeTab === 'posts') {
     // Standard posts: exclude dedicated audio tracks and expired vibes to keep categories sharp
     displayItems = displayItems.filter(p => p.type !== 'audio' && p.type !== 'track' && p.type !== 'story' && p.type !== 'vibe');

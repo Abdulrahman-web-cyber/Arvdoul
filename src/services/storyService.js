@@ -12,6 +12,7 @@ import {
   documentId
 } from 'firebase/firestore';
 import { ref as storageRef, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
+import { extractHashtags, resolveHandleToUser } from '../utils/entityParser.js';
 
 import {
   VIBE_AUDIENCES,
@@ -503,7 +504,13 @@ class UltimateStoryService {
       collaborators = storyData.collaborators;
     }
 
-    const hashtags = (storyData.content || '').match(/#\w+/g) || [];
+    const overlayHashtagText = Array.isArray(storyData.textOverlays)
+      ? storyData.textOverlays.map((o) => o?.text || '').join(' ')
+      : '';
+    const hashtags = extractHashtags(
+      `${storyData.content || ''} ${overlayHashtagText}`.trim(),
+      Array.isArray(storyData.hashtags) ? storyData.hashtags : []
+    ).map((t) => `#${t}`);
     const expiresAt = new Date(Date.now() + STORY_CONFIG.EXPIRY_HOURS * 3600000);
     const now = this.fs.serverTimestamp();
 
@@ -1957,7 +1964,10 @@ class UltimateStoryService {
       this.fs.where('expiresAt', '>=', new Date()),
       this.fs.where('moderationStatus', '!=', 'rejected'),
     ];
-    if (hashtag) conditions.push(this.fs.where('hashtags', 'array-contains', `#${hashtag}`));
+    if (hashtag) {
+      const cleanTag = String(hashtag).trim().replace(/^#/, '').toLowerCase();
+      if (cleanTag) conditions.push(this.fs.where('hashtags', 'array-contains', `#${cleanTag}`));
+    }
     if (location) conditions.push(this.fs.where('location', '==', location));
     if (music) conditions.push(this.fs.where('music.id', '==', music));
 
@@ -2487,8 +2497,23 @@ class UltimateStoryService {
   }
 
   async _notifyTaggedUsers(storyId, ownerId, taggedUserIds) {
-    if (!taggedUserIds.length) return;
+    if (!Array.isArray(taggedUserIds) || !taggedUserIds.length) return;
     try {
+      const resolvedIds = new Set();
+      for (const rawEntry of taggedUserIds) {
+        const entry = typeof rawEntry === 'object' ? (rawEntry?.uid || rawEntry?.id || rawEntry?.userId) : rawEntry;
+        if (!entry || typeof entry !== 'string') continue;
+        const trimmed = entry.trim();
+        if (!trimmed) continue;
+        if (trimmed.startsWith('@')) {
+          const userMatch = await resolveHandleToUser(trimmed, { excludeUid: ownerId, firestore: this.firestore }).catch(() => null);
+          if (userMatch?.uid) resolvedIds.add(userMatch.uid);
+        } else if (trimmed !== ownerId) {
+          resolvedIds.add(trimmed);
+        }
+      }
+      if (resolvedIds.size === 0) return;
+
       const notificationsMod = await import('./notificationsService.js');
       const notificationsService = notificationsMod.default || notificationsMod;
       const userMod = await import('./userService.js');
@@ -2497,7 +2522,7 @@ class UltimateStoryService {
       const ownerName = (ownerProfile?.displayName && ownerProfile.displayName !== 'User')
         ? ownerProfile.displayName
         : `user ${String(ownerId).slice(0, 6)}`;
-      for (const userId of taggedUserIds) {
+      for (const userId of resolvedIds) {
         await notificationsService.sendNotification({
           type: notificationsService.TYPES?.MENTION || 'mention',
           recipientId: userId,
@@ -2506,7 +2531,7 @@ class UltimateStoryService {
           title: 'You were tagged in a Vibe',
           message: `${ownerName} tagged you in their Vibe`,
           actionUrl: buildVibeDeepLink(storyId),
-          metadata: { storyId, vibeId: storyId },
+          metadata: { storyId, vibeId: storyId, authorId: ownerId, authorName: ownerName },
           priority: 'high',
         }).catch((e) => logger.warn('Story tag notification failed', { storyId, error: e?.message }));
       }

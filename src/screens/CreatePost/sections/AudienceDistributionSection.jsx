@@ -1,9 +1,12 @@
 // src/screens/CreatePost/sections/AudienceDistributionSection.jsx
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import * as Icons from 'lucide-react';
-import { useCreatePostState } from '../CreatePostContext.jsx';
+import { useAuth } from '../../../context/AuthContext.jsx';
+import { useCreatePostServices, useCreatePostState } from '../CreatePostContext.jsx';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS, VISIBILITY_OPTIONS } from '../createPostConstants.js';
 import { LocationPanel } from '../ComposerPanels.jsx';
+import { LazyImage } from '../../../components/Shared/LazyImage.jsx';
+import { normalizeHandle } from '../../../utils/entityParser.js';
 
 const CATEGORIES = [
   'general',
@@ -19,9 +22,22 @@ const CATEGORIES = [
 ];
 
 export default function AudienceDistributionSection() {
+  const { user } = useAuth();
   const { state, dispatch } = useCreatePostState();
+  const services = useCreatePostServices();
+  const searchUsers = services?.searchUsers;
   const [mentionInput, setMentionInput] = useState('');
+  const [mentionSuggestions, setMentionSuggestions] = useState([]);
+  const [searchingMentions, setSearchingMentions] = useState(false);
+  const searchTimerRef = useRef(null);
+  const searchSeqRef = useRef(0);
   const dist = state.distributionSettings || {};
+
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    };
+  }, []);
 
   const toggleDist = (key) => {
     dispatch({
@@ -30,8 +46,8 @@ export default function AudienceDistributionSection() {
     });
   };
 
-  const addMention = () => {
-    const clean = mentionInput.trim().replace(/^@+/, '').toLowerCase();
+  const addMentionHandle = (rawHandle) => {
+    const clean = normalizeHandle(rawHandle);
     if (!clean) return;
     const current = Array.isArray(dist.mentions) ? dist.mentions : [];
     if (!current.includes(clean)) {
@@ -41,6 +57,41 @@ export default function AudienceDistributionSection() {
       });
     }
     setMentionInput('');
+    setMentionSuggestions([]);
+  };
+
+  const addMention = () => addMentionHandle(mentionInput);
+
+  const handleMentionInputChange = (val) => {
+    setMentionInput(val);
+    const cleaned = val.trim().replace(/^@+/, '');
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    if (!cleaned || cleaned.length < 2 || typeof searchUsers !== 'function') {
+      setMentionSuggestions([]);
+      setSearchingMentions(false);
+      return;
+    }
+    const seq = ++searchSeqRef.current;
+    setSearchingMentions(true);
+    searchTimerRef.current = setTimeout(async () => {
+      try {
+        const users = await searchUsers(cleaned);
+        if (searchSeqRef.current !== seq) return;
+        const current = Array.isArray(dist.mentions) ? dist.mentions : [];
+        const filtered = (Array.isArray(users) ? users : []).filter((u) => {
+          const handle = normalizeHandle(u?.username || '');
+          return Boolean(handle) && u?.uid !== user?.uid && !current.includes(handle);
+        });
+        setMentionSuggestions(filtered.slice(0, 6));
+      } catch (err) {
+        if (searchSeqRef.current === seq) {
+          console.warn('[AudienceDistributionSection] Mention search failed:', err?.message);
+          setMentionSuggestions([]);
+        }
+      } finally {
+        if (searchSeqRef.current === seq) setSearchingMentions(false);
+      }
+    }, 220);
   };
 
   const removeMention = (m) => {
@@ -147,26 +198,30 @@ export default function AudienceDistributionSection() {
           </select>
         </div>
 
-        <div>
+        <div className="relative">
           <label
             htmlFor="dist-mention-input"
             className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
           >
-            Mention Handles
+            Tag / Mention People
           </label>
           <div className="flex gap-2">
             <input
               id="dist-mention-input"
               type="text"
               value={mentionInput}
-              onChange={(e) => setMentionInput(e.target.value)}
+              onChange={(e) => handleMentionInputChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  addMention();
+                  if (mentionSuggestions.length > 0) {
+                    addMentionHandle(mentionSuggestions[0].username);
+                  } else {
+                    addMention();
+                  }
                 }
               }}
-              placeholder="@username"
+              placeholder="Search @username or handle"
               className={INPUT_CLASS}
             />
             <button
@@ -177,6 +232,38 @@ export default function AudienceDistributionSection() {
               Add
             </button>
           </div>
+          {(searchingMentions || mentionSuggestions.length > 0) && (
+            <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0D1330] shadow-lg overflow-hidden z-20">
+              {searchingMentions && mentionSuggestions.length === 0 ? (
+                <div className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
+                  Searching creators...
+                </div>
+              ) : (
+                mentionSuggestions.map((candidate) => (
+                  <button
+                    key={candidate.uid || candidate.id || candidate.username}
+                    type="button"
+                    onClick={() => addMentionHandle(candidate.username)}
+                    className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-white/5 transition-colors"
+                  >
+                    <LazyImage
+                      src={candidate.photoURL || '/assets/default-profile.png'}
+                      alt={candidate.displayName || candidate.username}
+                      className="w-7 h-7 rounded-full object-cover shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                        {candidate.displayName || candidate.username}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        @{candidate.username}
+                      </p>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
           {Array.isArray(dist.mentions) && dist.mentions.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-2">
               {dist.mentions.map((m) => (

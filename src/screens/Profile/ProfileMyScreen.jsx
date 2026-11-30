@@ -204,7 +204,7 @@ const isTaggedUser = (entry, uid) => {
   return id !== null && id === uid;
 };
 
-const buildTabCounts = ({ posts, stories, savedPosts, uid, postsLoaded, postsComplete, lifetimePosts, storiesLoaded, savedLoaded }) => {
+const buildTabCounts = ({ posts, taggedPosts, stories, savedPosts, uid, postsLoaded, postsComplete, lifetimePosts, taggedLoaded, storiesLoaded, savedLoaded }) => {
   const counts = {};
   const ids = new Set();
   let anonymousStories = 0;
@@ -230,15 +230,30 @@ const buildTabCounts = ({ posts, stories, savedPosts, uid, postsLoaded, postsCom
     if (isReel) reels += 1;
     if (isPhoto) photos += 1;
     if (isAudio) audio += 1;
-    if (Array.isArray(p.taggedUsers) && p.taggedUsers.some((entry) => isTaggedUser(entry, uid))) tagged += 1;
   });
+
+  const taggedIds = new Set();
+  let taggedAnon = 0;
+  [...asArray(posts), ...asArray(taggedPosts)].forEach((p) => {
+    if (!isCountablePost(p)) return;
+    const matchesUid = Array.isArray(p.taggedUsers) && p.taggedUsers.some((entry) => isTaggedUser(entry, uid));
+    if (matchesUid) {
+      const id = asId(p.id);
+      if (id) taggedIds.add(id);
+      else taggedAnon += 1;
+    }
+  });
+  tagged = taggedIds.size + taggedAnon;
 
   if (postsLoaded) {
     // Lifetime total when the store supplies one; the loaded page is only a total once every page is loaded.
     if (lifetimePosts !== null) counts.posts = lifetimePosts;
     else if (postsComplete) counts.posts = feed;
     // Category counts come from loaded pages, so they are shown only when nothing is left to load.
-    if (postsComplete) Object.assign(counts, { videos, reels, photos, audio, tagged });
+    if (postsComplete) Object.assign(counts, { videos, reels, photos, audio });
+  }
+  if (taggedLoaded || (postsLoaded && postsComplete)) {
+    counts.tagged = tagged;
   }
 
   if (storiesLoaded) {
@@ -604,6 +619,8 @@ export default function ProfileMyScreen() {
   const postsCursor = useProfileStore((state) => state.postsCursor);
   const savedPosts = useProfileStore((state) => state.savedPosts);
   const savedLoading = useProfileStore((state) => state.savedLoading);
+  const taggedPosts = useProfileStore((state) => state.taggedPosts);
+  const taggedLoading = useProfileStore((state) => state.taggedLoading);
   const highlights = useProfileStore((state) => state.highlights);
   const stories = useProfileStore((state) => state.stories);
   const storiesLoading = useProfileStore((state) => state.storiesLoading);
@@ -691,9 +708,9 @@ export default function ProfileMyScreen() {
       ...(resolvedFriends !== null ? { friendCount: resolvedFriends } : {}),
       ...(hasExplicitReset ? { photoURL: '' } : {}),
       ...(overrideUrl !== null ? { photoURL: overrideUrl } : {}),
-      bio: cleanText(base.bio) || cleanText(ownerFallback.bio),
-      location: cleanText(base.location) || cleanText(ownerFallback.location),
-      website: cleanText(base.website) || cleanText(ownerFallback.website),
+      bio: typeof base.bio === 'string' ? cleanText(base.bio) : cleanText(ownerFallback.bio),
+      location: typeof base.location === 'string' ? cleanText(base.location) : cleanText(ownerFallback.location),
+      website: typeof base.website === 'string' ? cleanText(base.website) : cleanText(ownerFallback.website),
     };
   }, [
     ownedProfile, currentUser, currentUserId, isOwnerView, postsReady, profileReady, levelReady, balanceReady,
@@ -791,6 +808,7 @@ export default function ProfileMyScreen() {
     add('posts', () => (isOwnerCtx
       ? store.loadPosts(uid, refresh ? { force: true } : {})
       : store.loadPosts(uid, { limit: PREVIEW_POST_LIMIT, viewAs: mode })));
+    add('tagged', () => store.loadTaggedPosts(uid, { limit: 24, viewerId: uid, force: refresh }));
     if (isOwnerCtx) {
       add('highlights', () => store.loadHighlights(uid));
       add('stories', () => store.loadStories(uid));
@@ -847,6 +865,7 @@ export default function ProfileMyScreen() {
         slices: {
           profile: 'ok',
           ...(snap.postsCount !== null || (Array.isArray(snap.posts) && snap.posts.length > 0) ? { posts: 'ok' } : {}),
+          ...(Array.isArray(snap.taggedPosts) ? { tagged: 'ok' } : {}),
           ...(Array.isArray(snap.highlights) ? { highlights: 'ok' } : {}),
           ...(Array.isArray(snap.stories) ? { stories: 'ok' } : {}),
           ...(snap.level !== null || snap.profile?.level != null ? { level: 'ok' } : {}),
@@ -1249,21 +1268,24 @@ export default function ProfileMyScreen() {
 
   // --- Scoped content for children ---------------------------------------
   const safePosts = postsReady ? asArray(posts) : EMPTY_ARRAY;
+  const safeTagged = sliceOk('tagged') ? asArray(taggedPosts) : EMPTY_ARRAY;
   const safeStories = storiesReady ? asArray(stories) : EMPTY_ARRAY;
   const safeSaved = isOwnerView && savedStatus === 'ok' ? asArray(savedPosts) : EMPTY_ARRAY;
   const safeHighlights = highlightsReady ? asArray(highlights) : EMPTY_ARRAY;
 
   const tabCounts = useMemo(() => buildTabCounts({
     posts: safePosts,
+    taggedPosts: safeTagged,
     stories: safeStories,
     savedPosts: safeSaved,
     uid: currentUserId,
     postsLoaded: postsReady,
     postsComplete: postsReady && postsHasMore === false,
     lifetimePosts: postsReady ? toCount(postsCount) : null,
+    taggedLoaded: sliceOk('tagged'),
     storiesLoaded: storiesReady,
     savedLoaded: isOwnerView && savedStatus === 'ok',
-  }), [safePosts, safeStories, safeSaved, currentUserId, postsReady, postsHasMore, postsCount, storiesReady, isOwnerView, savedStatus]);
+  }), [safePosts, safeTagged, safeStories, safeSaved, currentUserId, postsReady, postsHasMore, postsCount, sliceMap.tagged, storiesReady, isOwnerView, savedStatus]);
 
   // --- Treasury: owner uses the economy-backed balance; visitors only a projected, permitted value ---
   const treasuryBalance = isOwnerView
@@ -1278,7 +1300,9 @@ export default function ProfileMyScreen() {
   // --- Feed state --------------------------------------------------------
   const feedSliceStatus = activeTab === 'saved' && isOwnerView
     ? savedStatus
-    : (activeTab === 'stories' && isOwnerView ? sliceMap.stories : sliceMap.posts);
+    : (activeTab === 'stories' && isOwnerView
+      ? sliceMap.stories
+      : (activeTab === 'tagged' ? sliceMap.tagged : sliceMap.posts));
   const feedFailed = feedSliceStatus === 'error';
   const feedPending = feedSliceStatus !== 'ok' && !feedFailed;
   const handleFeedRetry = activeTab === 'saved' && isOwnerView ? loadSaved : handleRetryLoad;
@@ -1629,10 +1653,11 @@ export default function ProfileMyScreen() {
                   <ProfileFeedGrid
                     posts={safePosts}
                     savedPosts={safeSaved}
+                    taggedPosts={safeTagged}
                     stories={safeStories}
                     activeTab={activeTab}
                     viewMode={viewMode}
-                    loading={feedPending || postsLoading || (isOwnerView && (savedLoading || (activeTab === 'stories' && storiesLoading)))}
+                    loading={feedPending || postsLoading || (activeTab === 'tagged' && taggedLoading) || (isOwnerView && (savedLoading || (activeTab === 'stories' && storiesLoading)))}
                     theme={theme}
                     profile={displayedProfile}
                     isOwner={isOwnerView}

@@ -29,6 +29,7 @@ import { formatCount } from '../lib/searchUtils';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { LOCAL_COMMENTS_PREFIX } from '../utils/localContentCache.js';
 import { getSocialGraphService } from '../services/socialGraphService.js';
+import RichText from '../components/Shared/RichText.jsx';
 import {
   createMediaRecorderWithBestAudio,
   createRecordedAudioBlobAndFile,
@@ -293,37 +294,18 @@ function rankComments(ids, byId, ranking, pinnedId = null) {
   return roots;
 }
 
-const sanitizeUrl = (url) => {
-  try {
-    const parsed = new URL(url);
-    if (!['http:', 'https:'].includes(parsed.protocol)) return '#';
-    return url;
-  } catch { return '#'; }
-};
-
 const formatCommentText = (text, navigate) => {
   if (!text) return null;
-  const urlRegex = /(https?:\/\/[^\s]+)/g;
-  const mentionRegex = /(^|\s)@([a-zA-Z0-9_.]{3,30})/g;
-  const parts = [];
-  let lastIndex = 0;
-  const allMatches = [];
-  let match;
-  while ((match = urlRegex.exec(text)) !== null) allMatches.push({ index: match.index, end: match.index + match[0].length, type: 'url', value: match[0] });
-  while ((match = mentionRegex.exec(text)) !== null) allMatches.push({ index: match.index + match[1].length, end: match.index + match[0].length, type: 'mention', value: match[2], username: match[2] });
-  allMatches.sort((a, b) => a.index - b.index);
-  for (const m of allMatches) {
-    if (m.index > lastIndex) parts.push({ type: 'text', value: text.slice(lastIndex, m.index) });
-    if (m.type === 'url') parts.push({ type: 'url', value: sanitizeUrl(m.value) });
-    else parts.push({ type: 'mention', value: m.value, username: m.username });
-    lastIndex = m.end;
-  }
-  if (lastIndex < text.length) parts.push({ type: 'text', value: text.slice(lastIndex) });
-  return parts.map((part, i) => {
-    if (part.type === 'url') return <a key={i} href={part.value} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline break-all">{part.value}</a>;
-    if (part.type === 'mention') return <button key={i} onClick={() => navigate(`/profile/${encodeURIComponent(part.username)}`)} className="text-purple-500 font-medium hover:underline">@{part.username}</button>;
-    return <span key={i}>{part.value}</span>;
-  });
+  return (
+    <RichText
+      text={text}
+      onNavigate={navigate}
+      linkClassName="text-blue-500 hover:underline break-all"
+      mentionClassName="text-purple-500 font-medium hover:underline cursor-pointer"
+      hashtagClassName="text-sky-500 font-medium hover:underline cursor-pointer"
+      stopPropagation
+    />
+  );
 };
 
 /* ═══════════════════════════════════════════════════════════

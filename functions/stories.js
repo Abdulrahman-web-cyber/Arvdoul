@@ -1903,12 +1903,21 @@ exports.replyToVibe = functions.https.onCall(async (data, context) => {
         createdAt: nowTs,
         updatedAt: nowTs,
         lastActivity: nowTs,
+        isActive: true,
         isDeleted: false,
+        lastRead: { [participants[0]]: null, [participants[1]]: null },
+        mutedBy: [],
+        silencedBy: [],
+        pinnedBy: [],
+        archivedBy: [],
+        hiddenFor: [],
       });
     } else {
       t.update(convRef, {
         lastActivity: nowTs,
         updatedAt: nowTs,
+        isActive: true,
+        isDeleted: false,
       });
     }
 
@@ -2133,10 +2142,17 @@ exports.shareVibe = functions.https.onCall(async (data, context) => {
           createdAt: nowTs,
           updatedAt: nowTs,
           lastActivity: nowTs,
+          isActive: true,
           isDeleted: false,
+          lastRead: { [target.participants[0]]: null, [target.participants[1]]: null },
+          mutedBy: [],
+          silencedBy: [],
+          pinnedBy: [],
+          archivedBy: [],
+          hiddenFor: [],
         }, { merge: true });
       } else {
-        batch.update(convRef, { lastActivity: nowTs, updatedAt: nowTs });
+        batch.update(convRef, { lastActivity: nowTs, updatedAt: nowTs, isActive: true, isDeleted: false });
       }
 
       batch.set(msgRef, {

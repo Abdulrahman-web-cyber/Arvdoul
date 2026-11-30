@@ -17,6 +17,7 @@ import { getUserService } from '../../services/userService';
 import { useAppStore } from '../../store/appStore';
 import { useProfileStore } from '../../store/profileStore';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { writeWarmProfile } from '../../utils/localContentCache.js';
 
 // Popular curated global cities for 1-tap selection
 const POPULAR_LOCATIONS = [
@@ -198,15 +199,14 @@ const ProfileLocationModal = memo(({
         }
       });
 
-      // Update in localStorage
+      // Sync canonical uid-scoped warm profile cache (never deprecated localStorage 'user')
       try {
-        const localAuth = JSON.parse(localStorage.getItem('user') || '{}');
-        if (localAuth && localAuth.uid === userId) {
-          localAuth.location = finalLocation;
-          localStorage.setItem('user', JSON.stringify(localAuth));
+        const updatedProfile = useProfileStore.getState().profile;
+        if (updatedProfile && (updatedProfile.uid === userId || updatedProfile.id === userId)) {
+          writeWarmProfile(userId, updatedProfile);
         }
       } catch (e) {
-        console.warn('Cached auth-user location sync failed', e?.message);
+        console.warn('Warm profile location sync failed', e?.message);
       }
 
       toast.success(finalLocation ? `Location updated to "${finalLocation}"!` : 'Location set to private');

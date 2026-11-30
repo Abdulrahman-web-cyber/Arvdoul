@@ -90,9 +90,11 @@ export function useSearch() {
 
     try {
       const category = parseCategory(selectedTab);
-      const indices = category === 'all' 
+      const indices = category === 'all'
         ? ['users', 'posts', 'videos']
-        : [category];
+        : category === 'hashtags'
+          ? ['posts', 'videos']
+          : [category];
 
       const response = await searchService.search(normalizedQuery, {
         indices,
@@ -134,9 +136,11 @@ export function useSearch() {
     try {
       const normalizedQuery = normalizeQuery(query);
       const category = parseCategory(selectedTab);
-      const indices = category === 'all' 
+      const indices = category === 'all'
         ? ['users', 'posts', 'videos']
-        : [category];
+        : category === 'hashtags'
+          ? ['posts', 'videos']
+          : [category];
 
       const response = await searchService.search(normalizedQuery, {
         indices,

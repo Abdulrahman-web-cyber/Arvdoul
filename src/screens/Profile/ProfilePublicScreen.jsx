@@ -87,6 +87,8 @@ export default function ProfilePublicScreen() {
   const storeHighlightsLoading = useProfileStore((state) => state.highlightsLoading);
   const storeStories = useProfileStore((state) => state.stories);
   const storeStoriesLoading = useProfileStore((state) => state.storiesLoading);
+  const storeTaggedPosts = useProfileStore((state) => state.taggedPosts);
+  const storeTaggedLoading = useProfileStore((state) => state.taggedLoading);
 
   const [localLoading, setLocalLoading] = useState(() => {
     if (!routeUserId) return false;
@@ -231,17 +233,19 @@ export default function ProfilePublicScreen() {
           if (isMountedRef.current) setFriendshipStatus('friends');
           void Promise.allSettled([
             store.loadPosts(resolvedUid, { limit: 12 }),
+            store.loadTaggedPosts(resolvedUid, { limit: 24, viewerId: currentUserId }),
             store.loadHighlights(resolvedUid),
             store.loadStories(resolvedUid),
           ]);
         } else {
           const secondaryTasks = Promise.allSettled([
             store.loadPosts(resolvedUid, { limit: 12 }),
+            store.loadTaggedPosts(resolvedUid, { limit: 24, viewerId: currentUserId }),
             store.loadHighlights(resolvedUid),
             store.loadStories(resolvedUid),
             userService.getFriendRequestStatus(currentUserId, resolvedUid),
           ]);
-          const [, , , reqResult] = await secondaryTasks;
+          const [, , , , reqResult] = await secondaryTasks;
           if (reqResult?.status === 'fulfilled' && reqResult.value) {
             const requestState = reqResult.value;
             if (isMountedRef.current) {
@@ -267,6 +271,7 @@ export default function ProfilePublicScreen() {
         }
         void Promise.allSettled([
           store.loadPosts(resolvedUid, { limit: 12 }),
+          store.loadTaggedPosts(resolvedUid, { limit: 24, viewerId: currentUserId }),
           store.loadHighlights(resolvedUid),
           store.loadStories(resolvedUid),
         ]);
@@ -308,6 +313,7 @@ export default function ProfilePublicScreen() {
   const mutualFriendsResolved = isMatchingTarget ? storeMutualFriendsResolved : false;
   const highlightsForTarget = isMatchingTarget ? storeHighlights : [];
   const storiesForTarget = isMatchingTarget ? storeStories : [];
+  const taggedPostsForTarget = isMatchingTarget ? storeTaggedPosts : [];
   const loading = localLoading || storeLoading;
   const isSyncingPublic = Boolean(profileData && (loading || storePostsLoading));
 
@@ -1119,7 +1125,20 @@ export default function ProfilePublicScreen() {
                         return t === 'audio' || t === 'track' || t === 'music' || Boolean(p.audioURL || p.audioUrl);
                       }).length,
                       saved: 0,
-                      tagged: list.filter((p) => Array.isArray(p.taggedUsers) && p.taggedUsers.length > 0).length,
+                      tagged: (() => {
+                        const seenTagged = new Set();
+                        let taggedTotal = 0;
+                        [...list, ...(taggedPostsForTarget || [])].forEach((p) => {
+                          if (!p || (p.id && seenTagged.has(p.id))) return;
+                          if (p.id) seenTagged.add(p.id);
+                          const hasTaggedUser = Array.isArray(p.taggedUsers) && (
+                            p.taggedUsers.includes(targetUid) ||
+                            (effectiveProfile?.username && p.taggedUsers.includes(String(effectiveProfile.username).replace(/^@/, '').toLowerCase()))
+                          );
+                          if (hasTaggedUser) taggedTotal += 1;
+                        });
+                        return taggedTotal;
+                      })(),
                     };
                   })()}
                 />
@@ -1154,10 +1173,11 @@ export default function ProfilePublicScreen() {
               ) : (
                 <ProfileFeedGrid
                   posts={posts}
+                  taggedPosts={taggedPostsForTarget}
                   stories={storiesForTarget}
                   activeTab={activeTab}
                   viewMode={viewMode}
-                  loading={storePostsLoading || (activeTab === 'stories' && storeStoriesLoading)}
+                  loading={storePostsLoading || (activeTab === 'stories' && storeStoriesLoading) || (activeTab === 'tagged' && storeTaggedLoading)}
                   theme={theme}
                   profile={effectiveProfile}
                   onPostClick={(post) => navigate(`/post/${post.id}`)}

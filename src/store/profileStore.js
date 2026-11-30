@@ -108,6 +108,11 @@ const initialState = {
   savedLoading: false,
   savedError: null,
 
+  // Tagged Posts
+  taggedPosts: [],
+  taggedLoading: false,
+  taggedError: null,
+
   // Shop Items
   shopItems: [],
   shopLoading: false,
@@ -235,6 +240,9 @@ function applySwrToDraft(state, entry, userId, currentUserId) {
   }
   if (Array.isArray(entry.stories)) {
     state.stories = entry.stories;
+  }
+  if (Array.isArray(entry.taggedPosts)) {
+    state.taggedPosts = entry.taggedPosts;
   }
 }
 
@@ -1095,6 +1103,59 @@ export const useProfileStore = create(
             state.savedLoading = false;
             state.savedError = error.message || 'Failed to load saved posts';
           });
+        } finally {
+          if (_secondaryInflight.get(inflightKey) === task) _secondaryInflight.delete(inflightKey);
+        }
+      })();
+      _secondaryInflight.set(inflightKey, task);
+      return task;
+    },
+
+    /**
+     * Load public posts where the profile owner is tagged or collaborated
+     * @param {string} userId - Profile user ID
+     * @param {Object} [options]
+     */
+    loadTaggedPosts: async (userId, options = {}) => {
+      if (!userId) return [];
+      const limitCount = options.limit || 24;
+      const inflightKey = `tagged::${userId}::${limitCount}`;
+      if (!options.force && _secondaryInflight.has(inflightKey)) {
+        return _secondaryInflight.get(inflightKey);
+      }
+      const __seq = get()._startLoad('tagged');
+      set((state) => {
+        state.taggedLoading = true;
+        state.taggedError = null;
+      });
+      const task = (async () => {
+        try {
+          const { getFirestoreService } = await import('../services/firestoreService.js');
+          const res = await withStoreTimeout(
+            getFirestoreService().getTaggedPostsByUser(userId, {
+              limit: limitCount,
+              viewerId: options.viewerId ?? get().viewerUid ?? useAppStore.getState().currentUser?.uid ?? null,
+              forceRefresh: Boolean(options.force),
+            }),
+            6000,
+            'tagged posts'
+          );
+          const posts = Array.isArray(res) ? res : res?.posts || [];
+          if (!get()._isLoadCurrent('tagged', __seq)) return posts;
+          set((state) => {
+            state.taggedPosts = posts;
+            state.taggedLoading = false;
+          });
+          syncActiveSwrCache(userId, { taggedPosts: posts });
+          return posts;
+        } catch (error) {
+          console.error('❌ Load tagged posts failed:', error);
+          if (!get()._isLoadCurrent('tagged', __seq)) return [];
+          set((state) => {
+            state.taggedLoading = false;
+            state.taggedError = error.message || 'Failed to load tagged posts';
+          });
+          return [];
         } finally {
           if (_secondaryInflight.get(inflightKey) === task) _secondaryInflight.delete(inflightKey);
         }

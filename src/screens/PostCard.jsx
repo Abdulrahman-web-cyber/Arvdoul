@@ -34,6 +34,7 @@ import { VIRTUAL_GIFTS } from '../data/videoData';
 // One count formatter for the whole app (unknown -> '—'); a local copy drifted.
 import { formatCount } from '../lib/searchUtils';
 import { LazyImage } from '../components/Shared/LazyImage';
+import RichText from '../components/Shared/RichText.jsx';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -512,7 +513,9 @@ const InlineComments = React.memo(({ postId, totalComments, onViewAll, isVisible
           <LazyImage src={comment.userAvatar || '/assets/default-profile.png'} className="w-6 h-6 rounded-full" alt="" />
           <div>
             <span className="text-xs font-semibold mr-1" style={{ color: tokens.text }}>{comment.userName}</span>
-            <span className="text-xs" style={{ color: tokens.textSecondary }}>{comment.content}</span>
+            <span className="text-xs" style={{ color: tokens.textSecondary }}>
+              <RichText text={comment.content} stopPropagation />
+            </span>
           </div>
         </div>
       ))}
@@ -843,25 +846,34 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
     };
   }, [post.type, post.id, post.poll?.allowMultiple, post.poll?.options?.length, currentUser?.uid]);
 
-  const pollWithVote = useMemo(
-    () =>
-      post.poll
-        ? {
-            ...post.poll,
-            userVote:
-              userPollVotes.length === 0
-                ? null
-                : post.poll?.allowMultiple
-                  ? userPollVotes
-                  : userPollVotes[0],
-          }
-        : null,
-    [post.poll, userPollVotes]
-  );
+  const [livePoll, setLivePoll] = useState(post.poll || null);
+  useEffect(() => {
+    setLivePoll(post.poll || null);
+  }, [post.poll]);
+
+  const pollWithVote = useMemo(() => {
+    const activePoll = livePoll || post.poll;
+    return activePoll
+      ? {
+          ...activePoll,
+          userVote:
+            userPollVotes.length === 0
+              ? null
+              : activePoll?.allowMultiple
+                ? userPollVotes
+                : userPollVotes[0],
+        }
+      : null;
+  }, [livePoll, post.poll, userPollVotes]);
 
   // Event RSVP hydration & live registration toggle when post.event.id is linked
   const [eventUserStatus, setEventUserStatus] = useState(null);
   const [eventStatsOverride, setEventStatsOverride] = useState(null);
+  const eventUserStatusRef = useRef(eventUserStatus);
+  useEffect(() => {
+    eventUserStatusRef.current = eventUserStatus;
+  }, [eventUserStatus]);
+
   useEffect(() => {
     const linkedId = post.event?.id;
     const uid = currentUser?.uid;
@@ -872,8 +884,21 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
       .then((ev) => {
         if (cancelled || !ev) return;
         const regStatus = uid ? ev.attendees?.[uid]?.status : null;
-        if (regStatus === 'registered' || regStatus === 'waitlist') setEventUserStatus('going');
-        else setEventUserStatus(null);
+        if (regStatus === 'registered' || regStatus === 'checked_in') {
+          setEventUserStatus('going');
+        } else if (regStatus === 'waitlist' || regStatus === 'waitlisted') {
+          setEventUserStatus('waitlisted');
+        } else {
+          let isInterested = false;
+          if (uid && typeof window !== 'undefined') {
+            try {
+              isInterested = localStorage.getItem(`arvdoul_event_interest_${uid}_${linkedId}`) === '1';
+            } catch {
+              isInterested = false;
+            }
+          }
+          setEventUserStatus(isInterested ? 'interested' : null);
+        }
         if (ev.stats) setEventStatsOverride(ev.stats);
       })
       .catch(() => {});
@@ -890,22 +915,50 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
         if (navigate && linkedId) navigate(`/event/${linkedId}`);
         return;
       }
+      const prevStatus = eventUserStatusRef.current;
+      const interestKey = `arvdoul_event_interest_${uid}_${linkedId}`;
       const { getEventService } = await import('../services/eventService.js');
       const eventSvc = getEventService();
+
+      if (newStatus === 'interested') {
+        if (prevStatus === 'going' || prevStatus === 'waitlisted') {
+          await eventSvc.cancelRegistration(linkedId, uid);
+          if (prevStatus === 'going') {
+            setEventStatsOverride((prev) =>
+              prev ? { ...prev, attendeeCount: Math.max(0, (prev.attendeeCount || 1) - 1) } : prev
+            );
+          }
+        }
+        try { localStorage.setItem(interestKey, '1'); } catch { /* noop */ }
+        setEventUserStatus('interested');
+        return;
+      }
+
+      try { localStorage.removeItem(interestKey); } catch { /* noop */ }
+
       if (newStatus === null) {
-        await eventSvc.cancelRegistration(linkedId, uid);
+        if (prevStatus === 'going' || prevStatus === 'waitlisted') {
+          await eventSvc.cancelRegistration(linkedId, uid);
+          if (prevStatus === 'going') {
+            setEventStatsOverride((prev) =>
+              prev ? { ...prev, attendeeCount: Math.max(0, (prev.attendeeCount || 1) - 1) } : prev
+            );
+          }
+        }
         setEventUserStatus(null);
-        setEventStatsOverride((prev) =>
-          prev
-            ? { ...prev, attendeeCount: Math.max(0, (prev.attendeeCount || 1) - 1) }
-            : prev
-        );
       } else {
-        await eventSvc.registerForEvent(linkedId, uid, 'general');
-        setEventUserStatus(newStatus);
-        setEventStatsOverride((prev) =>
-          prev ? { ...prev, attendeeCount: (prev.attendeeCount || 0) + 1 } : prev
-        );
+        const res = await eventSvc.registerForEvent(linkedId, uid, 'general');
+        if (res?.status === 'waitlisted') {
+          setEventUserStatus('waitlisted');
+          toast.info('Event is full — added to waitlist');
+        } else {
+          setEventUserStatus('going');
+          if (prevStatus !== 'going') {
+            setEventStatsOverride((prev) =>
+              prev ? { ...prev, attendeeCount: (prev.attendeeCount || 0) + 1 } : prev
+            );
+          }
+        }
       }
     },
     [currentUser?.uid, post.event?.id, navigate]
@@ -966,7 +1019,17 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
       else delete next[answerId];
       return next;
     });
-  }, [currentUser, post.id]);
+    if (res?.answer) {
+      setLiveQuestion((prev) => {
+        const base = prev || post.question;
+        if (!base || !Array.isArray(base.answers)) return base;
+        return {
+          ...base,
+          answers: base.answers.map((a) => (a.id === answerId ? { ...a, ...res.answer } : a)),
+        };
+      });
+    }
+  }, [currentUser, post.id, post.question]);
 
   const handleEditAnswer = useCallback(async (answerId, answerText) => {
     await firestoreService.editAnswer?.(post.id, answerId, answerText);
@@ -997,7 +1060,10 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
   }, [currentUser, post.id]);
 
   const handleReportAnswer = useCallback(
-    () => handleReportPost('Inappropriate answer', 'Reported from a Q&A answer'),
+    (answerId) => handleReportPost(
+      'Inappropriate answer',
+      answerId ? `Reported answer ${answerId} from a Q&A post` : 'Reported from a Q&A answer'
+    ),
     [handleReportPost]);
 
   const handleReportImage = useCallback(
@@ -1143,16 +1209,25 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
       toast.error('Sign in to vote');
       throw new Error('Sign in to vote');
     }
-    const options = Array.isArray(post.poll?.options) ? post.poll.options : [];
+    const activePoll = livePoll || post.poll;
+    const options = Array.isArray(activePoll?.options) ? activePoll.options : [];
     const index = options.findIndex((o, idx) => {
       const id = typeof o === 'string' ? `opt_${idx}` : (o?.id ?? `opt_${idx}`);
       return id === optionId;
     });
     if (index < 0) throw new Error('Option not found');
 
-    const isMultiple = post.poll?.allowMultiple === true;
-    const votedOptionId = `opt_${index}`;
-    const res = await firestoreService.voteOnPoll?.(postId, userId, index, isMultiple);
+    const isMultiple = activePoll?.allowMultiple === true;
+    const matchedOpt = options[index];
+    const votedOptionId = typeof matchedOpt === 'string' ? `opt_${index}` : (matchedOpt?.id ?? `opt_${index}`);
+    const res = await firestoreService.voteOnPoll?.(postId, userId, index, isMultiple, votedOptionId);
+    if (Array.isArray(res?.options) || typeof res?.totalVotes === 'number') {
+      setLivePoll((prev) => ({
+        ...(prev || post.poll || {}),
+        ...(Array.isArray(res?.options) ? { options: res.options } : {}),
+        ...(typeof res?.totalVotes === 'number' ? { totalVotes: res.totalVotes } : {}),
+      }));
+    }
     if (res?.alreadyVoted) {
       setUserPollVotes((prev) =>
         isMultiple ? Array.from(new Set([...prev, votedOptionId])) : [votedOptionId]
@@ -1166,7 +1241,7 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
     // Vote rewards are not credited: there is no escrow to fund them (see
     // functions/polls.js), so the card promises no coins.
     void idempotencyKey;
-  }, [currentUser, post.poll]);
+  }, [currentUser, livePoll, post.poll]);
 
   const handleSave = useCallback(async () => {
     if (!canSave) return;
@@ -1526,7 +1601,9 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
             <span className="text-xs font-semibold" style={{ color: tokens.text }}>{post.originalAuthorName || resolveActorName([], post.originalAuthorId)}</span>
           </div>
           {post.originalContent && (
-            <p className="text-sm whitespace-pre-line break-words" style={{ color: tokens.text }}>{post.originalContent}</p>
+            <p className="text-sm whitespace-pre-line break-words" style={{ color: tokens.text }}>
+              <RichText text={post.originalContent} onNavigate={navigate} stopPropagation />
+            </p>
           )}
           {post.originalMedia?.length > 0 && (
             <LazyImage src={post.originalMedia[0]?.url || post.originalMedia[0]?.thumbnail} alt="" className="mt-2 rounded-xl w-full max-h-60 object-cover" loading="lazy" />
@@ -1538,13 +1615,32 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
           )}
         </div>
       )}
-      {isTextOnly && <TextCard content={post.content} tokens={tokens} postId={post.id} onAnalytics={handleAnalytics} />}
+      {isTextOnly && <TextCard content={post.content} tokens={tokens} postId={post.id} onAnalytics={handleAnalytics} onNavigate={navigate} />}
       {!isRepost && !isTextOnly && post.content && (
-        <p className="px-3 pb-1 text-sm leading-relaxed whitespace-pre-line break-words" style={{ color: tokens.text }}>{post.content}</p>
+        <p className="px-3 pb-1 text-sm leading-relaxed whitespace-pre-line break-words" style={{ color: tokens.text }}>
+          <RichText text={post.content} onNavigate={navigate} stopPropagation />
+        </p>
       )}
       {post.hashtags?.length > 0 && (
-        <div className="px-3 pb-1 flex flex-wrap gap-1">
-          {post.hashtags.map(tag => <span key={tag} className="text-xs" style={{ color: tokens.primary }}>#{tag}</span>)}
+        <div className="px-3 pb-1 flex flex-wrap gap-1.5">
+          {post.hashtags.map((rawTag) => {
+            const cleanTag = String(rawTag || '').replace(/^#/, '').trim();
+            if (!cleanTag) return null;
+            return (
+              <button
+                key={cleanTag}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate?.(`/search?q=${encodeURIComponent(`#${cleanTag}`)}`);
+                }}
+                className="text-xs font-medium hover:underline cursor-pointer"
+                style={{ color: tokens.primary }}
+              >
+                #{cleanTag}
+              </button>
+            );
+          })}
         </div>
       )}
       <div className="relative">

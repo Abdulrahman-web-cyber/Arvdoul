@@ -289,18 +289,18 @@ const EventCard = React.memo(({
           <div className="flex gap-1.5">
             <button
               type="button"
-              onClick={() => handleRSVP('going')}
+              onClick={() => handleRSVP(optimisticStatus === 'waitlisted' ? 'waitlisted' : 'going')}
               disabled={isLoading || isEnded}
-              aria-pressed={optimisticStatus === 'going'}
-              aria-label="Mark as going"
+              aria-pressed={optimisticStatus === 'going' || optimisticStatus === 'waitlisted'}
+              aria-label={optimisticStatus === 'waitlisted' ? 'On waitlist' : 'Mark as going'}
               aria-busy={isLoading}
               className={`px-2 py-0.5 rounded-full text-[9px] font-semibold transition-all flex items-center gap-1 text-white shadow-md ${
-                optimisticStatus === 'going' ? 'opacity-100 scale-105' : 'opacity-85'
+                optimisticStatus === 'going' || optimisticStatus === 'waitlisted' ? 'opacity-100 scale-105' : 'opacity-85'
               } ${isLoading ? 'opacity-50 cursor-wait' : ''}`}
               style={{ background: neonGradient, boxShadow: buttonGlow }}
             >
-              {optimisticStatus === 'going' ? <CheckCircle className="w-2.5 h-2.5" /> : <UserCheck className="w-2.5 h-2.5" />}
-              Going
+              {optimisticStatus === 'going' || optimisticStatus === 'waitlisted' ? <CheckCircle className="w-2.5 h-2.5" /> : <UserCheck className="w-2.5 h-2.5" />}
+              {optimisticStatus === 'waitlisted' ? 'Waitlisted' : 'Going'}
             </button>
             <button
               type="button"

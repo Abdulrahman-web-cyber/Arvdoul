@@ -259,6 +259,17 @@ const syncUserWithAppStore = (user, userProfile, setCurrentUser) => {
     // The signed-in session is by definition online. Live presence of *other*
     // users is read from the scope-gated user_presence/{uid} (N321); do not
     // fabricate a `lastActive` timestamp on the session object.
+    bio: typeof userProfile?.bio === 'string' ? userProfile.bio : '',
+    tagline: typeof userProfile?.tagline === 'string' ? userProfile.tagline : '',
+    location: typeof userProfile?.location === 'string' ? userProfile.location : '',
+    locationPrivacy: userProfile?.locationPrivacy || 'public',
+    website: typeof userProfile?.website === 'string' ? userProfile.website : '',
+    pronouns: typeof userProfile?.pronouns === 'string' ? userProfile.pronouns : '',
+    profession: typeof userProfile?.profession === 'string' ? userProfile.profession : '',
+    education: typeof userProfile?.education === 'string' ? userProfile.education : '',
+    gender: typeof userProfile?.gender === 'string' ? userProfile.gender : '',
+    links: Array.isArray(userProfile?.links) ? userProfile.links : [],
+    defaultTab: userProfile?.defaultTab || 'posts',
     isOnline: true,
     createdAt: user.metadata?.creationTime || new Date().toISOString(),
     isNewUser: user.isNewUser || false,
@@ -1504,6 +1515,7 @@ export function AuthProvider({ children }) {
           const next = { ...(prev || {}), ...patched };
           prevProfileRef.current = next;
           syncUserWithAppStore(user, next, setCurrentUserRef.current);
+          writeWarmProfile(user.uid, next);
           return next;
         });
       }

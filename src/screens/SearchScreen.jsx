@@ -1,8 +1,8 @@
 // src/screens/SearchScreen.jsx
 
-import { memo, useCallback, useState, useEffect } from "react";
+import { memo, useCallback, useState, useEffect, useRef } from "react";
 import { motion } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   Video, Users, FileText, Image, Radio, Calendar, BarChart2, 
   HelpCircle, Hash, Music, MapPin, Sparkles, Clock, X, Search, SlidersHorizontal, Mic,
@@ -65,6 +65,8 @@ const DISCOVERY_ITEMS = [
  */
 const SearchScreen = memo(() => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const lastHandledUrlQueryRef = useRef(null);
   const { isDark, spring } = useTheme();
   const { user } = useAuth();
   const { hasTopAppBar } = useLayoutChrome();
@@ -97,6 +99,20 @@ const SearchScreen = memo(() => {
     handleBlur,
     voiceSearch,
   } = useSearch();
+
+  // Execute search automatically when arriving via /search?q=... (e.g. clicking a #hashtag)
+  const urlQueryParam = (searchParams.get('q') || '').trim();
+  useEffect(() => {
+    if (!urlQueryParam || lastHandledUrlQueryRef.current === urlQueryParam) return;
+    lastHandledUrlQueryRef.current = urlQueryParam;
+    updateQuery(urlQueryParam);
+    if (urlQueryParam.startsWith('#')) {
+      setTab('hashtags');
+    }
+    search(urlQueryParam);
+    setHasSearched(true);
+    window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: urlQueryParam }));
+  }, [urlQueryParam, updateQuery, setTab, search]);
 
   // Listen for search events from unified TopAppBar
   useEffect(() => {

@@ -25,6 +25,7 @@ import { logger } from '../utils/Logger.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { errorHandler } from '../utils/ErrorHandler.js';
+import { extractHashtags, extractMentions, extractUrls, resolveHandlesToUsers } from '../utils/entityParser.js';
 
 // Moderation states a reader may still see. `pending` is the pre-scan state and
 // `pending_manual_review` is "flagged but shown until a human decides" (written
@@ -1276,14 +1277,9 @@ class UltimateCommentService {
   }
 
   _extractMetadata(content) {
-    const mentionMatches = content.match(/@(\w+)/g) || [];
-    const mentions = [...new Set(mentionMatches.map(m => m.substring(1).toLowerCase()))];
-
-    const hashtagMatches = content.match(/#(\w+)/g) || [];
-    const hashtags = [...new Set(hashtagMatches.map(h => h.substring(1).toLowerCase()))];
-
-    const linkMatches = content.match(/(https?:\/\/[^\s]+)/g) || [];
-    const links = [...new Set(linkMatches)];
+    const mentions = extractMentions(content);
+    const hashtags = extractHashtags(content);
+    const links = extractUrls(content);
 
     return {
       mentions,
@@ -1479,51 +1475,50 @@ class UltimateCommentService {
   }
 
   async _processMentions(mentions, context) {
-    if (!mentions.length) return;
+    if (!Array.isArray(mentions) || !mentions.length) return;
 
     try {
       await this._ensureInitialized();
 
-      const usersRef = this.firestoreMethods.collection(this.firestore, 'users');
+      const resolvedUsers = await resolveHandlesToUsers(mentions, {
+        excludeUid: context.userId,
+        firestore: this.firestore,
+      });
+      if (!resolvedUsers.length) return;
+
       const { getNotificationsService } = await import('./notificationsService.js');
       const notifications = getNotificationsService();
+      const senderLabel = pickDisplayName([context.userName], {
+        fallback: `user ${String(context.userId || '').slice(0, 6)}`,
+      });
+      const actionUrl = context.postId ? `/post/${context.postId}` : null;
+      const snippet = String(context.content || '').slice(0, 120);
 
-      const chunkSize = 10;
-      for (let i = 0; i < mentions.length; i += chunkSize) {
-        const chunk = mentions.slice(i, i + chunkSize);
-        const userQuery = this.firestoreMethods.query(
-          usersRef,
-          this.firestoreMethods.where('username', 'in', chunk)
-        );
-        const userSnapshot = await this.firestoreMethods.getDocs(userQuery);
-
-        // Route through the server `sendNotification` callable. The previous
-        // code wrote a top-level `notifications` document from the client, but
-        // that collection is `allow create: if false` — the write was denied
-        // and the empty catch swallowed it, so mentions notified nobody.
-        for (const docSnap of userSnapshot.docs) {
-          try {
-            await notifications.sendNotification({
-              type: 'mention',
-              recipientId: docSnap.id,
-              senderId: context.userId,
-              title: 'You were mentioned in a comment',
-              message: `${pickDisplayName([context.userName], { fallback: `user ${String(context.userId).slice(0, 6)}` })} mentioned you in a comment`,
-              data: {
-                commentId: context.commentId,
-                postId: context.postId,
-                authorId: context.userId,
-                authorName: context.userName,
-                preview: context.content
-              }
-            });
-          } catch (err) {
-            logger.warn('Mention notification failed', { error: err.message });
-          }
+      for (const recipient of resolvedUsers) {
+        try {
+          await notifications.sendNotification({
+            type: 'mention',
+            recipientId: recipient.uid,
+            senderId: context.userId,
+            title: 'You were mentioned in a comment',
+            message: `${senderLabel} mentioned you in a comment`,
+            actionUrl,
+            metadata: {
+              commentId: context.commentId || null,
+              postId: context.postId || null,
+              authorId: context.userId,
+              authorName: senderLabel,
+              commentQuote: snippet,
+              targetType: context.targetType || 'post',
+              actionUrl,
+            },
+          });
+        } catch (err) {
+          logger.warn('Mention notification failed', { error: err?.message });
         }
       }
     } catch (error) {
-      logger.warn('Mention processing failed', { error: error.message });
+      logger.warn('Mention processing failed', { error: error?.message });
     }
   }
 
@@ -1558,20 +1553,23 @@ class UltimateCommentService {
     try {
       const { getNotificationsService } = await import('./notificationsService.js');
       const notifications = getNotificationsService();
+      const actionUrl = context.postId ? `/post/${context.postId}` : null;
       await notifications.sendNotification({
         type: 'reply',
         recipientId: context.replyToId,
         senderId: context.replyAuthorId,
         title: 'New reply to your comment',
         message: `${context.replyAuthorName} replied to your comment`,
-        data: {
-          commentId: context.commentId,
-          parentCommentId: context.parentCommentId,
-          postId: context.postId,
+        actionUrl,
+        metadata: {
+          commentId: context.commentId || null,
+          parentCommentId: context.parentCommentId || null,
+          postId: context.postId || null,
           authorId: context.replyAuthorId,
           authorName: context.replyAuthorName,
-          preview: context.content
-        }
+          commentQuote: String(context.content || '').slice(0, 120),
+          actionUrl,
+        },
       });
     } catch (err) {
       logger.warn('Reply notification failed', { error: err.message });

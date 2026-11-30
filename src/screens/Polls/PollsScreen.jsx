@@ -67,7 +67,11 @@ export default function PollsScreen() {
 
     try {
       const updated = await pollService.votePoll(poll.id, optionId, 0, 0, user);
-      setPolls(polls.map(p => p.id === poll.id ? { ...updated } : p));
+      setPolls((prev) =>
+        prev.map((p) =>
+          p.id === poll.id ? { ...p, ...updated, hasVoted: updated?.hasVoted || optionId } : p
+        )
+      );
       toast.success('Your vote has been recorded! 🗳️');
     } catch (err) {
       toast.error(err.message);
@@ -191,19 +195,19 @@ export default function PollsScreen() {
                       </div>
                     )}
                     <div>
-                      <span className="text-xs font-bold text-white block">{resolveActorName([poll.creator?.name], poll.creator?.id || poll.creatorId)}</span>
-                      <span className="text-[11px] text-gray-400">{poll.creator?.username ? `${poll.creator.username} • ` : ''}{poll.category}</span>
+                      <span className={`text-xs font-bold block ${isDark ? 'text-white' : 'text-gray-900'}`}>{resolveActorName([poll.creator?.name], poll.creator?.id || poll.creatorId)}</span>
+                      <span className={`text-[11px] ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>{poll.creator?.username ? `${poll.creator.username} • ` : ''}{poll.category}</span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-gray-400 flex items-center gap-1">
+                    <span className={`text-xs flex items-center gap-1 ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
                       <Clock className="w-3.5 h-3.5" /> {formatEndsIn(poll.endsAt)}
                     </span>
                   </div>
                 </div>
 
-                <h3 className="text-base sm:text-lg font-extrabold text-white mb-5">{poll.question}</h3>
+                <h3 className={`text-base sm:text-lg font-extrabold mb-5 ${isDark ? 'text-white' : 'text-gray-900'}`}>{poll.question}</h3>
 
                 {/* Options Bars */}
                 <div className="space-y-3">
@@ -217,7 +221,7 @@ export default function PollsScreen() {
                         className={`relative overflow-hidden p-4 rounded-2xl border cursor-pointer transition-all ${
                           isSelected
                             ? 'border-blue-500 bg-blue-500/10 shadow-lg'
-                            : isDark ? 'border-gray-800 bg-gray-800/40 hover:border-gray-700' : 'border-gray-200 bg-gray-50'
+                            : isDark ? 'border-gray-800 bg-gray-800/40 hover:border-gray-700' : 'border-gray-200 bg-gray-50 hover:border-gray-300'
                         }`}
                       >
                         {/* Fill Percentage Bar */}
@@ -227,21 +231,21 @@ export default function PollsScreen() {
                             animate={{ width: `${opt.percentage}%` }}
                             transition={{ duration: 0.6, ease: 'easeOut' }}
                             className={`absolute inset-y-0 left-0 ${
-                              isSelected ? 'bg-blue-600/30' : 'bg-gray-700/30'
+                              isSelected ? 'bg-blue-600/25' : isDark ? 'bg-gray-700/30' : 'bg-gray-200/70'
                             }`}
                           />
                         )}
 
-                        <div className="relative z-10 flex items-center justify-between gap-3 text-xs sm:text-sm font-bold text-white">
+                        <div className={`relative z-10 flex items-center justify-between gap-3 text-xs sm:text-sm font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
                           <div className="flex items-center gap-2">
-                            {isSelected && <Check className="w-4 h-4 text-blue-400" />}
+                            {isSelected && <Check className={`w-4 h-4 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} />}
                             <span>{opt.text}</span>
                           </div>
 
                           {hasVoted ? (
-                            <span className="font-extrabold text-blue-400">{opt.percentage}% ({opt.votes.toLocaleString()})</span>
+                            <span className={`font-extrabold ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>{opt.percentage}% ({opt.votes.toLocaleString()})</span>
                           ) : (
-                            <span className="text-gray-400 text-xs font-semibold">Tap to Vote →</span>
+                            <span className={`text-xs font-semibold ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>Tap to Vote →</span>
                           )}
                         </div>
                       </div>
@@ -250,9 +254,9 @@ export default function PollsScreen() {
                 </div>
 
                 {/* Footer metadata */}
-                <div className="flex items-center justify-between pt-4 mt-4 border-t border-gray-800 text-xs text-gray-400">
+                <div className={`flex items-center justify-between pt-4 mt-4 border-t text-xs ${isDark ? 'border-gray-800 text-gray-400' : 'border-gray-200 text-gray-600'}`}>
                   <span className="flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-blue-400" /> {poll.totalVotes.toLocaleString()} Total Votes
+                    <Users className={`w-3.5 h-3.5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} /> {poll.totalVotes.toLocaleString()} Total Votes
                   </span>
                 </div>
               </div>
@@ -276,11 +280,11 @@ export default function PollsScreen() {
               exit={{ scale: 0.95 }}
               className={`w-full max-w-md p-6 rounded-3xl border ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-white'} shadow-2xl space-y-4`}
             >
-              <div className="flex items-center justify-between pb-3 border-b border-gray-800">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <Vote className="w-5 h-5 text-blue-400" /> Create Community Poll
+              <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-gray-800' : 'border-gray-200'}`}>
+                <h3 className={`text-lg font-bold flex items-center gap-2 ${isDark ? 'text-white' : 'text-gray-900'}`}>
+                  <Vote className={`w-5 h-5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} /> Create Community Poll
                 </h3>
-                <button onClick={() => setIsCreateOpen(false)} className="text-gray-400 hover:text-white">
+                <button onClick={() => setIsCreateOpen(false)} className={isDark ? 'text-gray-400 hover:text-white' : 'text-gray-500 hover:text-gray-900'}>
                   ✕
                 </button>
               </div>

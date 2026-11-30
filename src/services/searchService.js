@@ -807,12 +807,36 @@ class UltimateSearchService {
 
   async _firestoreSearchPosts(queryStr, limitCount, cursorSnapshot) {
     const postsRef = collection(this.firestore, 'posts');
-    const cleanQ = String(queryStr || '').trim().toLowerCase().replace(/^#/, '');
+    const rawQ = String(queryStr || '').trim();
+    const isHashtagQuery = rawQ.startsWith('#');
+    const cleanQ = rawQ.toLowerCase().replace(/^#/, '');
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     let docs = [];
     let lastSnapshot = null;
 
-    if (tokens.length > 0) {
+    if (isHashtagQuery && tokens.length > 0) {
+      try {
+        let tagQ = firestoreQuery(
+          postsRef,
+          where('authorIsPrivate', '==', false),
+          where('visibility', '==', 'public'),
+          where('status', '==', 'published'),
+          where('isDeleted', '==', false),
+          where('hashtags', 'array-contains', tokens[0]),
+          firestoreLimit(limitCount)
+        );
+        if (cursorSnapshot) tagQ = firestoreQuery(tagQ, startAfter(cursorSnapshot));
+        const tagSnap = await getDocs(firestoreQuery(tagQ, firestoreLimit(limitCount)));
+        if (!tagSnap.empty) {
+          docs = tagSnap.docs;
+          lastSnapshot = docs[docs.length - 1];
+        }
+      } catch (_e) {
+        logger.debug('[Search] hashtag post query failed; falling back to token search', { error: _e?.message });
+      }
+    }
+
+    if (docs.length === 0 && tokens.length > 0) {
       try {
         let tokenQ = firestoreQuery(postsRef, where('authorIsPrivate', '==', false), where('visibility', '==', 'public'), where('status', '==', 'published'), where('isDeleted', '==', false), where('searchTokens', 'array-contains', tokens[0]), firestoreLimit(limitCount));
         if (cursorSnapshot) tokenQ = firestoreQuery(tokenQ, startAfter(cursorSnapshot));
@@ -842,7 +866,9 @@ class UltimateSearchService {
     const hits = docs.map(doc => {
       const data = doc.data();
       let score = 0;
-      const text = `${data.title || ''} ${data.content || ''} ${(data.tags || []).join(' ')}`.toLowerCase();
+      const hashtagsText = (data.hashtags || []).map((t) => String(t || '').replace(/^#/, '')).join(' ');
+      const text = `${data.title || ''} ${data.content || ''} ${(data.tags || []).join(' ')} ${hashtagsText}`.toLowerCase();
+      if (cleanQ && (data.hashtags || []).some((t) => String(t || '').replace(/^#/, '').toLowerCase() === cleanQ)) score += 8;
       if (cleanQ && text.includes(cleanQ)) score += 5;
       for (const token of tokens) {
         if (text.includes(token)) score += 1;
@@ -861,13 +887,38 @@ class UltimateSearchService {
   async _firestoreSearchVideos(queryStr, limitCount, cursorSnapshot) {
     const postsRef = collection(this.firestore, 'posts');
     const videosRef = collection(this.firestore, 'videos');
-    const cleanQ = String(queryStr || '').trim().toLowerCase().replace(/^#/, '');
+    const rawQ = String(queryStr || '').trim();
+    const isHashtagQuery = rawQ.startsWith('#');
+    const cleanQ = rawQ.toLowerCase().replace(/^#/, '');
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     let postDocs = [];
     let legacyDocs = [];
     let lastSnapshot = null;
 
-    if (tokens.length > 0) {
+    if (isHashtagQuery && tokens.length > 0) {
+      try {
+        let tagPostQ = firestoreQuery(
+          postsRef,
+          where('authorIsPrivate', '==', false),
+          where('visibility', '==', 'public'),
+          where('status', '==', 'published'),
+          where('isDeleted', '==', false),
+          where('type', '==', 'video'),
+          where('hashtags', 'array-contains', tokens[0]),
+          firestoreLimit(limitCount)
+        );
+        if (cursorSnapshot) tagPostQ = firestoreQuery(tagPostQ, startAfter(cursorSnapshot));
+        const tagPostSnap = await getDocs(firestoreQuery(tagPostQ, firestoreLimit(limitCount)));
+        if (!tagPostSnap.empty) {
+          postDocs = tagPostSnap.docs;
+          lastSnapshot = postDocs[postDocs.length - 1];
+        }
+      } catch (_e) {
+        logger.debug('[Search] canonical video hashtag query note:', { error: _e?.message });
+      }
+    }
+
+    if (postDocs.length === 0 && tokens.length > 0) {
       try {
         let tokenPostQ = firestoreQuery(
           postsRef,
@@ -942,6 +993,7 @@ class UltimateSearchService {
       const data = d.data();
       let score = 0;
       const text = `${data.title || ''} ${data.description || data.content || ''} ${(data.tags || data.hashtags || []).join(' ')}`.toLowerCase();
+      if (cleanQ && (data.hashtags || []).some((t) => String(t || '').replace(/^#/, '').toLowerCase() === cleanQ)) score += 8;
       if (cleanQ && text.includes(cleanQ)) score += 5;
       for (const token of tokens) {
         if (text.includes(token)) score += 1;

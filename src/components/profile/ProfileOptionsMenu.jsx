@@ -562,13 +562,22 @@ const ProfileOptionsMenu = ({
                   busy={busy === 'call'}
                   disabled={busy === 'call'}
                   onClick={async () => {
-                    if (!userId || busy) return;
+                    if (!userId || !user?.uid || busy) return;
                     setBusy('call');
                     try {
                       const { getMessagingService } = await import('../../services/messagesService.js');
-                      const { conversation } = await getMessagingService().createConversation([userId]);
-                      onClose?.();
-                      navigate(`/call/${conversation.id}?type=audio`);
+                      const result = await getMessagingService().startDirectConversation(userId, user.uid);
+                      if (result?.status === 'conversation' && result.conversationId) {
+                        onClose?.();
+                        navigate(`/call/${result.conversationId}?type=audio`);
+                      } else if (result?.status === 'request') {
+                        onClose?.();
+                        sonnerToast.info('Message request sent — call is available once accepted.');
+                      } else if (result?.status === 'blocked') {
+                        sonnerToast.error('Cannot call a blocked account.');
+                      } else {
+                        sonnerToast.error('Could not start audio call.');
+                      }
                     } catch {
                       sonnerToast.error('Could not start audio call.');
                     } finally {

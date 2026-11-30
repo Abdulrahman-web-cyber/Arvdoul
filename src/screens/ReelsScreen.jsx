@@ -44,6 +44,7 @@ import { SparksSkeleton } from '../components/UI/Skeleton.jsx';
 import SparkModals from '../components/Videos/SparkModals.jsx';
 import { ArvdoulEmblem } from '../components/Shared/ArvdoulLogo';
 import { LazyImage } from '../components/Shared/LazyImage';
+import RichText from '../components/Shared/RichText.jsx';
 
 export default function ReelsScreen() {
   const navigate = useNavigate();
@@ -955,7 +956,14 @@ export default function ReelsScreen() {
           {currentReel.title && (
             <div className="space-y-1">
               <p className={cn("text-[13px] font-medium text-white/95 leading-snug drop-shadow-sm", !captionExpanded && "line-clamp-2")}>
-                {currentReel.title}
+                <RichText
+                  text={currentReel.title}
+                  onNavigate={navigate}
+                  mentionClassName="text-purple-300 font-semibold hover:underline"
+                  hashtagClassName="text-sky-300 font-semibold hover:underline"
+                  linkClassName="text-sky-300 underline break-all"
+                  stopPropagation
+                />
               </p>
               {hasLongCaption && (
                 <button
@@ -972,16 +980,20 @@ export default function ReelsScreen() {
           {/* Hashtags */}
           {currentReel.hashtags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {currentReel.hashtags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => navigate(`/search?q=${encodeURIComponent(tag.replace(/^#/, ''))}`)}
-                  className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 backdrop-blur-md text-[11px] font-bold text-white/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                >
-                  {tag}
-                </button>
-              ))}
+              {currentReel.hashtags.map((tag) => {
+                const cleanTag = String(tag || '').replace(/^#/, '').trim();
+                if (!cleanTag) return null;
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => navigate(`/search?q=${encodeURIComponent(`#${cleanTag}`)}`)}
+                    className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 backdrop-blur-md text-[11px] font-bold text-white/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  >
+                    #{cleanTag}
+                  </button>
+                );
+              })}
             </div>
           )}
 

@@ -12,6 +12,7 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { toast } from 'sonner';
 import PropTypes from 'prop-types';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import RichText from '../../components/Shared/RichText.jsx';
 
 const EMOJI_PRESETS = ['🔥', '❤️', '👏', '😂', '🚀', '💡', '💯', '🙌'];
 const REPORT_REASONS = [
@@ -923,7 +924,7 @@ const CommentItem = memo(({
           </div>
         ) : (
           <p className={`${isDark ? 'text-white/90' : 'text-slate-800'} text-sm mt-1 leading-relaxed break-words font-normal`}>
-            {comment.text}
+            <RichText text={comment.text} stopPropagation />
           </p>
         )}
 
@@ -1138,7 +1139,7 @@ const CommentItem = memo(({
                         </div>
                       ) : (
                         <p className={`${isDark ? 'text-white/80' : 'text-slate-700'} text-xs mt-0.5 leading-relaxed break-words`}>
-                          {reply.text}
+                          <RichText text={reply.text} stopPropagation />
                         </p>
                       )}
 

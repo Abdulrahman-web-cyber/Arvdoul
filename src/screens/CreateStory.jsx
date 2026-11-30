@@ -29,6 +29,7 @@ import GIFPicker from '../components/Shared/GIFPicker';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
+import { extractHashtags, resolveHandleToUser } from '../utils/entityParser.js';
 import {
   VIBE_AUDIENCES,
   VIBE_TEXT_BACKGROUNDS,
@@ -801,7 +802,7 @@ export default function CreateStory() {
     if (selectedOverlayId === id) setSelectedOverlayId(null);
   };
 
-  const buildStickers = () => {
+  const buildStickers = (resolvedMention = null) => {
     const stickers = [];
     if (selectedGif) {
       stickers.push({ type: 'gif', data: { url: selectedGif.url, title: selectedGif.title }, position: { x: 0.5, y: 0.5 } });
@@ -819,7 +820,10 @@ export default function CreateStory() {
     if (mentionHandle.trim()) {
       stickers.push({
         type: 'mention',
-        data: { handle: mentionHandle.trim().replace(/^@/, '') },
+        data: {
+          handle: resolvedMention?.username || mentionHandle.trim().replace(/^@/, ''),
+          ...(resolvedMention?.uid ? { userId: resolvedMention.uid } : {}),
+        },
         position: { x: 0.5, y: 0.62 },
       });
     }
@@ -1133,6 +1137,13 @@ export default function CreateStory() {
             ? VIBE_LIMITS.EVENT_DEFAULT_DURATION_SEC
             : mediaDuration;
 
+      const rawMentionHandle = mentionHandle.trim().replace(/^@/, '');
+      const resolvedMention = rawMentionHandle
+        ? await resolveHandleToUser(rawMentionHandle, { excludeUid: user?.uid }).catch(() => null)
+        : null;
+      const overlayText = (textOverlays || []).map((o) => o?.text || '').join(' ');
+      const extractedHashtags = extractHashtags(`${storyText.trim()} ${overlayText}`.trim());
+
       const storyPayload = {
         type: targetType,
         content: isEventMode ? (validatedEvent?.title || '') : storyText.trim(),
@@ -1148,8 +1159,9 @@ export default function CreateStory() {
         music: selectedMusic || null,
         linkUrl: (isEventMode ? validatedEvent?.ctaUrl : linkUrl.trim()) || null,
         location: (isEventMode ? (validatedEvent?.location || storyLocation.trim()) : storyLocation.trim()) || null,
-        taggedUsers: mentionHandle.trim() ? [mentionHandle.trim().replace(/^@/, '')] : [],
-        stickers: buildStickers(),
+        taggedUsers: resolvedMention?.uid ? [resolvedMention.uid] : [],
+        hashtags: extractedHashtags,
+        stickers: buildStickers(resolvedMention),
         visibility: audience,
         selectedUserIds: audienceCheck.selectedUserIds,
         idempotencyKey,

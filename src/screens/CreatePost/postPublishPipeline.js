@@ -8,6 +8,12 @@ import {
   uploadAudioCoverIfNeeded,
 } from './postMediaPipeline.js';
 import { evaluateContentSafety } from '../../utils/contentSafety.js';
+import {
+  extractHashtags as extractParsedHashtags,
+  extractMentions,
+  resolveHandlesToUsers,
+  mergeTaggedUsers,
+} from '../../utils/entityParser.js';
 
 function buildControlMetadata(current = {}) {
   const commercial = current.commercialSettings || {};
@@ -98,16 +104,87 @@ function buildControlMetadata(current = {}) {
 }
 
 export function extractMergedHashtags(text, explicitHashtags = []) {
-  const fromText =
-    typeof text === 'string'
-      ? (text.match(/#([A-Za-z0-9_]+)/g) || []).map((t) => t.slice(1).toLowerCase())
-      : [];
-  const fromState = Array.isArray(explicitHashtags)
-    ? explicitHashtags
-        .filter((t) => typeof t === 'string' && t.trim())
-        .map((t) => t.replace(/^#/, '').trim().toLowerCase())
-    : [];
-  return Array.from(new Set([...fromState, ...fromText])).slice(0, 30);
+  return extractParsedHashtags(text, explicitHashtags, 30);
+}
+
+async function resolvePostEntityFields({
+  effectiveText = '',
+  distributionSettings = {},
+  identityMeta = {},
+  authorUid = null,
+  services = null,
+} = {}) {
+  const mentions = extractMentions(effectiveText, distributionSettings?.mentions || [], 20);
+  let resolvedUsers = [];
+  if (mentions.length > 0) {
+    try {
+      resolvedUsers = await resolveHandlesToUsers(mentions, {
+        excludeUid: authorUid,
+        userService: services?.user,
+      });
+    } catch (err) {
+      console.warn('[postPublishPipeline] Mention handle resolution skipped:', err?.message);
+    }
+  }
+  const taggedUsers = mergeTaggedUsers(
+    resolvedUsers,
+    identityMeta?.collaborators || [],
+    [],
+    authorUid
+  );
+  return { mentions, taggedUsers, resolvedUsers };
+}
+
+async function notifyTaggedPostUsers({
+  postId,
+  authorUid,
+  authorName,
+  taggedUsers = [],
+  content = '',
+  isScheduled = false,
+  isVideo = false,
+} = {}) {
+  if (!postId || !authorUid || isScheduled || !Array.isArray(taggedUsers) || taggedUsers.length === 0) {
+    return;
+  }
+  const recipients = taggedUsers.filter((uid) => typeof uid === 'string' && uid && uid !== authorUid).slice(0, 20);
+  if (recipients.length === 0) return;
+  try {
+    const mod = await import('../../services/notificationsService.js');
+    const notificationsService = mod.getNotificationsService?.() || mod.default || mod;
+    if (typeof notificationsService?.sendNotification !== 'function') return;
+    const senderLabel = authorName || `user ${String(authorUid).slice(0, 6)}`;
+    const clickAction = isVideo ? `/sparks/${postId}` : `/post/${postId}`;
+    const quote = String(content || '').trim().slice(0, 120);
+
+    await Promise.all(
+      recipients.map((recipientId) =>
+        notificationsService
+          .sendNotification({
+            type: notificationsService.TYPES?.MENTION || 'mention',
+            recipientId,
+            senderId: authorUid,
+            senderName: senderLabel,
+            title: isVideo ? 'You were mentioned in a Spark' : 'You were mentioned in a post',
+            message: `${senderLabel} mentioned you in a ${isVideo ? 'Spark' : 'post'}`,
+            actionUrl: clickAction,
+            metadata: {
+              postId,
+              ...(isVideo ? { videoId: postId } : {}),
+              targetId: postId,
+              targetType: isVideo ? 'video' : 'post',
+              ...(quote ? { commentQuote: quote } : {}),
+              clickAction,
+            },
+          })
+          .catch((err) => {
+            console.warn('[postPublishPipeline] Mention notification failed:', err?.message);
+          })
+      )
+    );
+  } catch (err) {
+    console.warn('[postPublishPipeline] Mention notification dispatch skipped:', err?.message);
+  }
 }
 
 export function extractSanitizedContent(content, contentJSON) {
@@ -331,6 +408,13 @@ export async function executePostPublish({
         : '';
 
     const controlMeta = buildControlMetadata(current);
+    const { mentions: resolvedMentions, taggedUsers: resolvedTaggedUsers } = await resolvePostEntityFields({
+      effectiveText,
+      distributionSettings: controlMeta.distributionSettings,
+      identityMeta: controlMeta.identityMeta,
+      authorUid: userNow.uid,
+      services,
+    });
     const updatePayload = {
       type: effectiveType,
       content: effectiveText,
@@ -341,6 +425,8 @@ export async function executePostPublish({
       thumbnailUrl: uploadedMedia[0]?.thumbnail || uploadedMedia[0]?.url || '',
       visibility: current.visibility || 'public',
       hashtags: extractMergedHashtags(effectiveText, current.hashtags),
+      mentions: resolvedMentions,
+      taggedUsers: resolvedTaggedUsers,
       location: current.location || null,
       scheduledTime: current.scheduledTime || null,
       ...controlMeta,
@@ -417,12 +503,24 @@ export async function executePostPublish({
     }
 
     await firestoreService.updatePost(editPostId, updatePayload);
+    const editScheduled = Boolean(
+      updatePayload.scheduledTime && new Date(updatePayload.scheduledTime) > new Date()
+    );
+    await notifyTaggedPostUsers({
+      postId: editPostId,
+      authorUid: userNow.uid,
+      authorName: pickDisplayName([userNow.displayName, userNow.name, userNow.username]),
+      taggedUsers: resolvedTaggedUsers,
+      content: effectiveText,
+      isScheduled: editScheduled,
+      isVideo: effectiveType === 'video',
+    });
     if (current.draftId) {
       await onDeleteDraft?.(current.draftId).catch((e) => {
         console.warn('[postPublishPipeline] Draft cleanup after edit failed:', e?.message);
       });
     }
-    return { status: 'updated', postId: editPostId, isScheduled: false, communityId };
+    return { status: 'updated', postId: editPostId, isScheduled: editScheduled, communityId };
   }
 
   // New post publish flow with deterministic clientPostId for idempotency
@@ -490,6 +588,13 @@ export async function executePostPublish({
       const sparkDuration =
         Number(firstVideoItem?.duration || current.typeData?.video?.duration || 0) || null;
       const controlMeta = buildControlMetadata(current);
+      const { mentions: resolvedMentions, taggedUsers: resolvedTaggedUsers } = await resolvePostEntityFields({
+        effectiveText,
+        distributionSettings: controlMeta.distributionSettings,
+        identityMeta: controlMeta.identityMeta,
+        authorUid: userNow.uid,
+        services,
+      });
 
       const uploadRes = await videoService.uploadVideo(
         videoFile,
@@ -499,6 +604,8 @@ export async function executePostPublish({
           content: effectiveText || sanitizedContent || '',
           tags: mergedTags,
           hashtags: mergedTags,
+          mentions: resolvedMentions,
+          taggedUsers: resolvedTaggedUsers,
           visibility: current.visibility || 'public',
           subType: sparkSubType,
           type: sparkSubType === 'reel' ? 'reel' : 'video',
@@ -554,6 +661,8 @@ export async function executePostPublish({
           communityId: null,
           location: current.location || null,
           hashtags: mergedTags,
+          mentions: resolvedMentions,
+          taggedUsers: resolvedTaggedUsers,
           scheduledTime: null,
           ...controlMeta,
           video: {
@@ -636,6 +745,13 @@ export async function executePostPublish({
       const rawLink = current.typeData?.link || {};
       const linkMeta = rawLink.metadata || null;
       const controlMeta = buildControlMetadata(current);
+      const { mentions: resolvedMentions, taggedUsers: resolvedTaggedUsers } = await resolvePostEntityFields({
+        effectiveText,
+        distributionSettings: controlMeta.distributionSettings,
+        identityMeta: controlMeta.identityMeta,
+        authorUid: userNow.uid,
+        services,
+      });
       finalPostData = {
         id: clientPostId,
         clientPostId,
@@ -657,6 +773,8 @@ export async function executePostPublish({
         communityId: communityId || null,
         location: current.location || null,
         hashtags: extractMergedHashtags(effectiveText, current.hashtags),
+        mentions: resolvedMentions,
+        taggedUsers: resolvedTaggedUsers,
         scheduledTime: current.scheduledTime || null,
         ...controlMeta,
         poll:
@@ -752,6 +870,16 @@ export async function executePostPublish({
       id: result.postId,
       isOptimistic: false,
     };
+
+    await notifyTaggedPostUsers({
+      postId: result.postId,
+      authorUid: userNow.uid,
+      authorName: finalPostData?.authorName,
+      taggedUsers: finalPostData?.taggedUsers || [],
+      content: effectiveText,
+      isScheduled,
+      isVideo: effectiveType === 'video',
+    });
 
     // Only write to device-local feed cache & emit arvdoul:new_post_published AFTER
     // server confirmation succeeds and ONLY when the post is immediately live.

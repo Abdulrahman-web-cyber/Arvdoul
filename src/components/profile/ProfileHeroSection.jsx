@@ -38,6 +38,7 @@ import {
   memo, forwardRef, useMemo, useState, useCallback, useRef, useEffect, useId,
 } from "react";
 import { useNavigate } from 'react-router-dom';
+import RichText from '../Shared/RichText.jsx';
 import {
   BadgeCheck,
   MapPin,
@@ -82,6 +83,7 @@ import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { BRAND_GRADIENT, brandHexRgba, brandRgba, tokens } from '../../design-system/tokens.js';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
+import { useAuth } from '../../context/AuthContext';
 
 const getLevelInfo = LevelModule.getLevelInfo || (() => null);
 const getIdentityBadge = LevelModule.getIdentityBadge || (() => null);
@@ -914,21 +916,30 @@ export const ProfileHeroSection = memo(({
       : caps.canFollow === true;
   const canFollowAction = Boolean(onFollowToggle) && followPermitted;
 
+  const { user: authUser } = useAuth();
   const handleStartCall = useCallback(async () => {
-    if (!profileUid || callInFlightRef.current) return;
+    if (!profileUid || !authUser?.uid || callInFlightRef.current) return;
     callInFlightRef.current = true;
     setCallPending(true);
     try {
       const { getMessagingService } = await import('../../services/messagesService.js');
-      const { conversation } = await getMessagingService().createConversation([profileUid]);
-      navigate(`/call/${conversation.id}?type=audio`);
+      const result = await getMessagingService().startDirectConversation(profileUid, authUser.uid);
+      if (result?.status === 'conversation' && result.conversationId) {
+        navigate(`/call/${result.conversationId}?type=audio`);
+      } else if (result?.status === 'request') {
+        toast.info('Message request sent — call is available once accepted.');
+      } else if (result?.status === 'blocked') {
+        toast.error('Cannot call a blocked account');
+      } else {
+        toast.error('Could not start call');
+      }
     } catch {
       toast.error('Could not start call');
     } finally {
       callInFlightRef.current = false;
       if (mountedRef.current) setCallPending(false);
     }
-  }, [profileUid, navigate]);
+  }, [profileUid, authUser?.uid, navigate]);
 
   // --- Identity ---
   const displayName = pickDisplayName([profile?.displayName, profile?.name], {
@@ -1294,7 +1305,16 @@ export const ProfileHeroSection = memo(({
         {/* 6. Bio, then distinct tagline / motto */}
         {(bio || tagline || motto) && (
           <div className="phs-bio">
-            {bio && <p data-clamp={isLongBio && !bioExpanded ? 'true' : 'false'}>{bio}</p>}
+            {bio && (
+              <p data-clamp={isLongBio && !bioExpanded ? 'true' : 'false'}>
+                <RichText
+                  text={bio}
+                  mentionClassName="font-semibold text-purple-600 dark:text-sky-400 hover:underline"
+                  hashtagClassName="font-semibold text-purple-600 dark:text-purple-400 hover:underline"
+                  linkClassName="underline text-blue-600 dark:text-sky-400 hover:opacity-85 break-all"
+                />
+              </p>
+            )}
             {bio && isLongBio && (
               <div className="inline-flex items-center justify-center gap-2 flex-wrap">
                 <button type="button" className="phs-more" onClick={() => setBioExpanded((v) => !v)} aria-expanded={bioExpanded}>

@@ -87,11 +87,27 @@ const SearchResults = memo(({
         return type === 'question' || type === 'questions' || type === 'ask' || type === 'qa';
       }
       if (selectedTab === 'hashtags') {
-        return type === 'hashtag' || type === 'hashtags' || type === 'tag' || type === 'tags';
+        const cleanNeedle = String(query || '').trim().replace(/^#/, '').toLowerCase();
+        const rawTags = Array.isArray(result.hashtags)
+          ? result.hashtags
+          : (Array.isArray(result.tags) ? result.tags : []);
+        const normalizedTags = rawTags.map((t) => String(t || '').replace(/^#/, '').toLowerCase());
+        const matchesQueryTag = cleanNeedle && (
+          normalizedTags.includes(cleanNeedle) ||
+          String(result.content || result.title || '').toLowerCase().includes(`#${cleanNeedle}`)
+        );
+        return (
+          type === 'hashtag' ||
+          type === 'hashtags' ||
+          type === 'tag' ||
+          type === 'tags' ||
+          Boolean(matchesQueryTag) ||
+          (!cleanNeedle && normalizedTags.length > 0)
+        );
       }
       return type === selectedTab || type === selectedTab.slice(0, -1);
     });
-  }, [results, selectedTab]);
+  }, [results, selectedTab, query]);
 
   return (
     <div className="space-y-4">

@@ -135,8 +135,12 @@ service cloud.firestore {
         uid() in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
     }
     function dmAllowedTo(senderUid, recipientUid) {
-      let pref = get(/databases/$(database)/documents/users/$(recipientUid)).data
-        .get('settings', {}).get('privacy', {}).get('allowDMs', 'everyone');
+      let userPath = /databases/$(database)/documents/users/$(recipientUid);
+      let userData = exists(userPath) ? get(userPath).data : {};
+      let settings = userData.get('settings', {});
+      let pref = (settings is map && settings.get('privacy', {}) is map)
+        ? userData.get('settings', {}).get('privacy', {}).get('allowDMs', 'everyone')
+        : 'everyone';
       return pref == 'everyone' ||
         (pref == 'friends' &&
           followEdgeExists(senderUid, recipientUid) &&
@@ -1302,7 +1306,14 @@ service cloud.firestore {
         return isConvAdmin() || uid() in
           get(/databases/$(database)/documents/conversations/$(conversationId)).data.moderators;
       }
-      allow read: if isSignedIn() && uid() in resource.data.participants;
+      allow get: if isSignedIn() && (
+        (resource == null && (
+          conversationId.matches('^direct_' + uid() + '_.*$') ||
+          conversationId.matches('^direct_.*_' + uid() + '$')
+        )) ||
+        (resource != null && uid() in resource.data.participants)
+      );
+      allow list: if isSignedIn() && uid() in resource.data.participants;
       // Updates: participants may update their own state (lastRead, mutedBy,
       // archivedBy, pinnedBy...) but CANNOT mutate admins/roles/participants
       // unless they are an admin (prevents self-promotion / member tampering).

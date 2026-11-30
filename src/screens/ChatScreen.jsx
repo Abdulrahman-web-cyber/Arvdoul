@@ -709,6 +709,44 @@ export default function ChatScreen() {
     return (conversation.participants || []).filter((p) => p !== uid);
   }, [conversation, uid]);
 
+  const [participantProfiles, setParticipantProfiles] = useState({});
+  useEffect(() => {
+    if (!otherParticipants.length) {
+      setParticipantProfiles({});
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { getSocialGraphService } = await import('../services/socialGraphService.js');
+        const hydrated = await getSocialGraphService().hydrateProfiles(otherParticipants.slice(0, 30));
+        if (!cancelled && hydrated instanceof Map) {
+          const next = {};
+          for (const [id, prof] of hydrated.entries()) {
+            if (prof) next[id] = prof;
+          }
+          setParticipantProfiles(next);
+        }
+      } catch (err) {
+        console.warn('ChatScreen: participant mention hydration skipped', err?.message);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [otherParticipants]);
+
+  const mentionCandidates = useMemo(() => {
+    return otherParticipants.map((pid) => {
+      const hydrated = participantProfiles[pid] || {};
+      const username = hydrated.username || conversation?.participantUsernames?.[pid] || '';
+      const displayName = hydrated.displayName || conversation?.participantNames?.[pid] || '';
+      return {
+        uid: pid,
+        username: String(username).replace(/^@/, ''),
+        displayName,
+      };
+    }).filter((c) => Boolean(c.username));
+  }, [otherParticipants, participantProfiles, conversation?.participantNames, conversation?.participantUsernames]);
+
   const title = useMemo(() => {
     if (conversation?.title) return conversation.title;
     if (conversation?.name) return conversation.name;
@@ -2259,6 +2297,7 @@ export default function ChatScreen() {
           onSendMedia={handleSendMedia}
           onTyping={handleTyping}
           onOpenGift={otherParticipants.length === 1 ? () => navigate(`/gift/${otherParticipants[0]}`) : undefined}
+          mentionCandidates={mentionCandidates}
           theme={isDark ? 'dark' : 'light'}
           disabled={!conversation}
         />

@@ -682,10 +682,14 @@ export default function StoriesScreen() {
       return Array.isArray(item?.selectedUserIds) && Boolean(user?.uid) && item.selectedUserIds.includes(user.uid);
     }
     if (p === 'followers') {
-      return Boolean(activeCreatorRel?.following ?? currentStory?.user?.isFollowing);
+      return Boolean(activeCreatorRel?.isFollowing ?? currentStory?.user?.isFollowing);
     }
     if (p === 'connections') {
-      return Boolean((activeCreatorRel?.following && activeCreatorRel?.followedBy) || currentStory?.user?.isFriend);
+      return Boolean(
+        activeCreatorRel?.isMutualFriend ||
+        (activeCreatorRel?.isFollowing && activeCreatorRel?.isFollower) ||
+        currentStory?.user?.isFriend
+      );
     }
     if (p === 'close_circle') {
       return item?.visibility === 'close_circle';
@@ -2232,8 +2236,9 @@ export default function StoriesScreen() {
                       <button
                         type="button"
                         onClick={() => {
+                          const target = mentionSticker.data.userId || mentionSticker.data.handle;
                           handleCloseStory();
-                          navigate(`/profile/${mentionSticker.data.handle}`);
+                          navigate(`/profile/${encodeURIComponent(target)}`);
                         }}
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/20 text-xs font-bold text-white cursor-pointer"
                       >
