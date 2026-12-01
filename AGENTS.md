@@ -397,6 +397,34 @@ and that has no default — the whole block can never render (`TextTool`'s "Text
 section). Pass the data, delete the dead block, or give it a real default. All four run in
 the hard-failing `guards` job.
 
+## Mocking a `.js` module from a `.jsx` suite (the mock-reachability trap)
+
+`package.json` declares `"type": "module"` and every test run uses
+`--experimental-vm-modules`, so `src/**/*.js` is evaluated through Jest's **ESM**
+registry. A CJS `jest.mock('../services/x.js', …)` inside a `.jsx` suite is
+therefore **not** applied to the binding a `.js` consumer captured — the store or
+hook keeps the real service, the factory never runs, and the assertions silently
+observe real (offline) behaviour. This is what made six suites red while looking
+like product bugs (N524).
+
+Rules for tests that exercise `.js` code (stores, services, hooks):
+
+- Mock `.js` modules with `jest.unstable_mockModule(spec, factory)` **and** load
+  the consumer with a dynamic `import()` inside `beforeAll`, so the mock is
+  registered before the consumer is evaluated. Keep a matching `jest.mock` for
+  `.jsx` consumers when a component under test needs it too.
+- When a static `.jsx` import (a screen) has already loaded the store before any
+  registration can run, spy on the **real module object** the store holds:
+  `jest.spyOn(realFirestoreService, 'getPostsByUser')`. The spy replaces the
+  method in place, so the real call path still executes.
+- Never "fix" a red suite by loosening the assertion to whatever the code does.
+  Verify what the code is *supposed* to do first (the `getLevelInfo` case in
+  `connectionsAndProgressionFixes.test.jsx` now pins both the cached and the
+  forced path).
+- A mocked service factory must expose every method its consumer calls — a
+  missing export surfaces as `(0, _service.method) is not a function`, not as a
+  mock miss (`callableService.fetchAdminStatus` in `DesktopNavRail`).
+
 ## Conventions
 - Profile privacy is stored on the user profile (`profile.isPrivate` plus
   `profile.privacy.*` scopes) — not in the settings document.

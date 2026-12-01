@@ -131,19 +131,10 @@ jest.mock('../services/userService.js', () => ({
   }),
 }));
 
-jest.mock('../services/firestoreService.js', () => ({
-  __esModule: true,
-  firestoreService: {
-    getPostsByUser: (...args) => mockGetPostsByUser(...args),
-    getUserPostsCount: (...args) => mockGetUserPostsCount(...args),
-    getUserTotalPostLikes: (...args) => mockGetUserTotalPostLikes(...args),
-  },
-  getFirestoreService: () => ({
-    getPostsByUser: (...args) => mockGetPostsByUser(...args),
-    getUserPostsCount: (...args) => mockGetUserPostsCount(...args),
-    getUserTotalPostLikes: (...args) => mockGetUserTotalPostLikes(...args),
-  }),
-}));
+// The store is a `.js` module, so it is evaluated through the ESM registry and a
+// CJS `jest.mock` never reaches it (verified: it held the real 50-key service).
+// Static screen imports load the store before any `unstable_mockModule` could run,
+// so the spies below replace the methods on the module object the store holds.
 
 jest.mock('../services/storyService.js', () => ({
   __esModule: true,
@@ -180,12 +171,20 @@ import ProfileMetricsGrid from '../components/profile/ProfileMetricsGrid.jsx';
 import ProfileHeroSection from '../components/profile/ProfileHeroSection.jsx';
 import ProfilePublicScreen from '../screens/Profile/ProfilePublicScreen.jsx';
 import EditProfileScreen from '../screens/Profile/EditProfileScreen.jsx';
-import { useProfileStore } from '../store/profileStore.js';
+let useProfileStore;
+let realFirestoreService;
+beforeAll(async () => {
+  ({ useProfileStore } = await import('../store/profileStore.js'));
+  ({ firestoreService: realFirestoreService } = await import('../services/firestoreService.js'));
+});
 import { useAppStore } from '../store/appStore.js';
 
 describe('Profile navigation, skeleton isolation, friends-only gate & real likes flow', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(realFirestoreService, 'getPostsByUser').mockImplementation((...args) => mockGetPostsByUser(...args));
+    jest.spyOn(realFirestoreService, 'getUserPostsCount').mockImplementation((...args) => mockGetUserPostsCount(...args));
+    jest.spyOn(realFirestoreService, 'getUserTotalPostLikes').mockImplementation((...args) => mockGetUserTotalPostLikes(...args));
     useAppStore.setState({
       currentUser: {
         uid: 'owner-uid',

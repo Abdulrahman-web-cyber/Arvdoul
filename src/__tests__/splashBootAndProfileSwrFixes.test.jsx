@@ -66,7 +66,7 @@ jest.mock('../services/socialGraphService.js', () => ({
   },
 }));
 
-jest.mock('../services/userService.js', () => ({
+const mockUserServiceFactory = () => ({
   __esModule: true,
   getUserService: () => ({
     getUserProfile: (...args) => mockGetUserProfile(...args),
@@ -74,9 +74,14 @@ jest.mock('../services/userService.js', () => ({
     getRelationshipState: (...args) => mockGetRelationshipState(...args),
     getMutualFriends: jest.fn(async () => ({ mutualFriends: [] })),
   }),
-}));
+});
+jest.mock('../services/userService.js', () => mockUserServiceFactory());
+// `profileStore` reaches `userService` through a dynamic `import()` of a `.js`
+// module, which the CJS `jest.mock` above does not intercept — without this the
+// SWR test drove the real service and observed zero fetches.
+jest.unstable_mockModule('../services/userService.js', () => mockUserServiceFactory());
 
-jest.mock('../services/firestoreService.js', () => ({
+const mockFirestoreServiceFactory = () => ({
   __esModule: true,
   firestoreService: {
     getPostsByUser: (...args) => mockGetPostsByUser(...args),
@@ -88,7 +93,13 @@ jest.mock('../services/firestoreService.js', () => ({
     getUserPostsCount: (...args) => mockGetUserPostsCount(...args),
     getUserTotalPostLikes: (...args) => mockGetUserTotalPostLikes(...args),
   }),
-}));
+});
+jest.mock('../services/firestoreService.js', () => mockFirestoreServiceFactory());
+// `.js` modules are evaluated through a registry the CJS `jest.mock` above does
+// not reach (verified: the store still held the real 50-key service and hit
+// Firestore), so the same factory is registered for the ESM registry and the
+// store is imported dynamically below.
+jest.unstable_mockModule('../services/firestoreService.js', () => mockFirestoreServiceFactory());
 
 jest.mock('../services/monetizationService.js', () => ({
   __esModule: true,
@@ -123,7 +134,11 @@ import AppStateGuard from '../app/AppStateGuard.jsx';
 import { ArvdoulWordmark } from '../components/Shared/ArvdoulLogo.jsx';
 import { WORDMARK } from '../components/Shared/ArvdoulBrandAssets.js';
 import { UnifiedSyncProgressBar } from '../components/Navigation/RouteProgressBar.jsx';
-import { useProfileStore, isSwrFreshForTarget } from '../store/profileStore.js';
+let useProfileStore;
+let isSwrFreshForTarget;
+beforeAll(async () => {
+  ({ useProfileStore, isSwrFreshForTarget } = await import('../store/profileStore.js'));
+});
 
 const root = process.cwd();
 const readFile = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');

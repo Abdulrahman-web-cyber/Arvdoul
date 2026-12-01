@@ -69,6 +69,7 @@ jest.unstable_mockModule('../services/callableService.js', () => ({
     SET_ACTIVE_TITLE: 'setActiveTitle',
   },
   callFunction: (...args) => mockCallFunction(...args),
+  fetchAdminStatus: jest.fn(async () => ({ isAdmin: false })),
   isCallableUnavailableError: (err) => String(err?.code || '').includes('not-found'),
 }));
 
