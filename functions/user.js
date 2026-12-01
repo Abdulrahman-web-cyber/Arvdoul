@@ -462,7 +462,13 @@ exports.getMutualFriends = functions.https.onCall(async (data, context) => {
       });
     }
 
-    return { success: true, mutualFriends: profiles };
+    // The edge scans are capped (200 follows per side) and the profile
+    // hydration is capped at 50, so the client must not present the returned
+    // array length as the total. Report the measured total and whether either
+    // cap was hit, so the UI can say "50+" instead of a wrong number.
+    const truncated =
+      myFollowsSnap.size >= 200 || otherFollowsSnap.size >= 200 || mutualIds.length > profiles.length;
+    return { success: true, mutualFriends: profiles, totalCount: mutualIds.length, truncated };
   } catch (error) {
     if (error instanceof functions.https.HttpsError) throw error;
     log('ERROR', 'getMutualFriends failed', { uid, otherUserId, error: error.message });

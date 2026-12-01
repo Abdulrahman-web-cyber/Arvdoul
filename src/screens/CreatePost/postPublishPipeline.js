@@ -253,6 +253,7 @@ export async function executePostPublish({
   isOfflineReplay = false,
   onMediaItemProgress,
   onMediaBatchProgress,
+  onMediaUploaded,
   onDeleteDraft,
   onEnqueueOffline,
 }) {
@@ -398,6 +399,7 @@ export async function executePostPublish({
       storageService: services?.storage,
       onItemProgress: onMediaItemProgress,
       onBatchProgress: onMediaBatchProgress,
+      onItemUploaded: onMediaUploaded,
     });
     const uploadedAudioCover =
       effectiveType === 'audio'
@@ -647,12 +649,19 @@ export async function executePostPublish({
           contentJSON: sanitizedJSON,
           media: [],
           mediaUrl: '',
+          // Never persist a `blob:` preview: it only resolves in the uploader's
+          // tab. With no playback id the video document is the source of truth.
           videoUrl: uploadRes.playbackId
             ? `https://stream.mux.com/${uploadRes.playbackId}.m3u8`
-            : firstVideoItem?.preview || '',
+            : (typeof uploadRes.videoUrl === 'string' && uploadRes.videoUrl.startsWith('http')
+              ? uploadRes.videoUrl
+              : ''),
           muxPlaybackId: uploadRes.playbackId || null,
           processingState: uploadRes.processingState || 'UPLOAD_RESERVED',
-          thumbnailUrl: uploadRes.thumbnailUrl || firstVideoItem?.thumbnailUrl || '',
+          thumbnailUrl: uploadRes.thumbnailUrl
+            || (typeof firstVideoItem?.thumbnailUrl === 'string' && firstVideoItem.thumbnailUrl.startsWith('http')
+              ? firstVideoItem.thumbnailUrl
+              : ''),
           authorId: userNow.uid,
           authorName: pickDisplayName([userNow.displayName, userNow.name, userNow.username]),
           authorUsername: deriveHandle(userNow.username) || deriveHandle(userNow.email) || '',
@@ -684,6 +693,7 @@ export async function executePostPublish({
         storageService: services?.storage,
         onItemProgress: onMediaItemProgress,
         onBatchProgress: onMediaBatchProgress,
+        onItemUploaded: onMediaUploaded,
       });
 
       const uploadedAudioCover =

@@ -121,7 +121,9 @@ test('every comment read path resolves the hidden-author set', () => {
   for (const method of ['async getReplies(', 'subscribeToPostComments(']) {
     const start = svcSource.indexOf(method);
     expect(start).toBeGreaterThan(-1);
-    const block = svcSource.slice(start, start + 2600);
+    // The window covers the whole setup + first snapshot handler; it grew when
+    // the subscription started tracking emitted ids for removal reconciliation.
+    const block = svcSource.slice(start, start + 3400);
     expect(block).toMatch(/this\._getHiddenAuthors\(/);
     expect(block).toMatch(/hiddenAuthors\.has\(data\.userId\)/);
   }

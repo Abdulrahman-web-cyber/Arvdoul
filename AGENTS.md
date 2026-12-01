@@ -1093,3 +1093,45 @@ blocked author on the cached page for the whole TTL, and a new follow never reac
 Following feed. `_score` is read with a finite check (a real `0` is not `1.0`), and dates go
 through `_toMillis` because `new Date(firestoreTimestamp)` is `Invalid Date` and poisons the
 score to `NaN`.
+
+## Counters and caches that follow visibility (N550-N557)
+
+- **A moderation visibility flip must move the parent's reply counter.**
+  `comments/{parentId}.replies` is a sharded counter the client increments at
+  create, while every reply reader filters `isHidden`. `functions/comments.js`
+  `syncParentReplyCount(before, after)` applies `±1` through the one server shard
+  writer (`functions/analytics.js#incrementShardedCounter`) from **all three**
+  places that flip visibility (`moderateComment`, `moderateCommentOnUpdate`, the
+  >5-mentions rejection). Add the call in the same change that adds a new flip.
+- **One logical share = one record = one increment.** `firestoreService.sharePost`
+  writes the deterministic `shares/{uid}_{postId}` record first and increments
+  only when it is new; `addDoc` there double-counted on the caller's retry.
+- **A query fallback must page like the query it replaces.** The
+  compound-index fallback in `getCommentsByPost` sorts, slices to `pageSize` and
+  reports `hasMore` from what it cut (`usedFallback`), instead of comparing its
+  200-doc cap against a 30-doc page.
+- **Never present a truncated list length as a total.** `getMutualFriends`
+  returns `totalCount`/`truncated`, `profileStore` keeps
+  `mutualFriendsTotal`/`mutualFriendsTruncated`, and the social-context card
+  renders `N`/`N+`. Do not re-add a `.slice(0, 5)` that is then rendered as the
+  count.
+- **A realtime list subscription must report removals.** `subscribeToPostComments`
+  tracks the ids it emitted and returns `removedIds`; `CommentsDrawer` deletes
+  them through the store. An upsert-only handler leaves deleted/moderated
+  comments on screen until the drawer is reopened.
+- **Never delete a queued write you did not publish.** `CreatePost.publishPost`
+  returns `null` (publish lock held) and `{ status: 'queued' }` (still offline);
+  both offline replay paths must treat those as "not published" and keep the
+  entry.
+- **Persist the uploaded URL back into the composer.** `uploadComposerMedia`
+  skips items that already carry an `http(s)` URL, so `onItemUploaded` →
+  `onMediaUploaded` → `updateMediaItem` must write it; otherwise every retry
+  re-uploads (and re-bills) the asset. A Spark payload never falls back to a
+  `blob:` preview for `videoUrl`/`thumbnailUrl`.
+- **Relationship caches are viewer-scoped.** `socialGraphService.listEdges`
+  keys its 30 s page cache by `_viewerScope()` and the account-switch purge calls
+  `clearCache()` — rules authorize a `follows` list per viewer, so a page cached
+  for another viewer must never be replayed.
+
+`src/__tests__/commentAndMediaLifecycleGuards.test.js` (hard-failing `guards`
+job) pins all of the above.

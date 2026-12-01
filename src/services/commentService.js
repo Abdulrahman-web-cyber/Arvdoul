@@ -79,6 +79,7 @@ class UltimateCommentService {
         addDoc: firestoreModule.addDoc,
         getDoc: firestoreModule.getDoc,
         getDocs: firestoreModule.getDocs,
+        setDoc: firestoreModule.setDoc,
         updateDoc: firestoreModule.updateDoc,
         deleteDoc: firestoreModule.deleteDoc,
         query: firestoreModule.query,
@@ -416,6 +417,7 @@ class UltimateCommentService {
       );
 
       let snapshot;
+      let usedFallback = false;
       try {
         const conditions = [
           this.firestoreMethods.where('postId', '==', postId),
@@ -441,6 +443,7 @@ class UltimateCommentService {
         snapshot = await this.firestoreMethods.getDocs(q);
       } catch (indexErr) {
         logger.warn('Compound index query failed, using resilient simple query:', indexErr.message);
+        usedFallback = true;
         try {
           const simpleQ = this.firestoreMethods.query(
             commentsRef,
@@ -510,6 +513,56 @@ class UltimateCommentService {
         }
       }
 
+      // The fallback query has no `parentId` filter, no ordering and a single
+      // wide page, so the visible page must be built here: sort, then slice,
+      // and let `hasMore` reflect what was actually cut (it previously compared
+      // the 200-doc cap against a 30-doc page size and always said "no more",
+      // leaving every root comment past the cap unreadable).
+      let fallbackHasMore = false;
+      if (usedFallback) {
+        comments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        if (comments.length > pageSize) {
+          comments.length = pageSize;
+          fallbackHasMore = true;
+        }
+      }
+
+      // A pinned comment is often older than page 1, and `rankComments` can
+      // only promote a comment it has — so pinning a comment from page 3
+      // toasted success and rendered nothing. One point read on page 1 only.
+      if (!afterId && options.includePinned !== false) {
+        try {
+          const postSnap = await this.firestoreMethods.getDoc(
+            this.firestoreMethods.doc(this.firestore, 'posts', postId)
+          );
+          const pinnedId = postSnap.exists() ? postSnap.data()?.pinnedCommentId : null;
+          if (pinnedId && !commentMap.has(pinnedId)) {
+            const pinnedSnap = await this.firestoreMethods.getDoc(
+              this.firestoreMethods.doc(this.firestore, 'comments', pinnedId)
+            );
+            if (pinnedSnap.exists()) {
+              const data = pinnedSnap.data();
+              const hiddenAuthor = hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId);
+              const visible = !data.isDeleted && !data.isHidden
+                && data.moderationStatus !== 'rejected' && data.moderationStatus !== 'removed'
+                && !hiddenAuthor;
+              if (visible) {
+                const pinned = {
+                  id: pinnedSnap.id,
+                  ...data,
+                  createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
+                  updatedAt: data.updatedAt?.toDate?.() || new Date(),
+                };
+                comments.push(pinned);
+                commentMap.set(pinnedSnap.id, pinned);
+              }
+            }
+          }
+        } catch (pinnedErr) {
+          logger.debug('Pinned comment lookup skipped', { postId, error: pinnedErr?.message });
+        }
+      }
+
       await this._overlayReactionCounts(comments);
       await this._hydrateViewerState(comments, viewerId);
 
@@ -522,8 +575,10 @@ class UltimateCommentService {
         processedComments = this._sortComments(processedComments, options.sortBy);
       }
 
-      const hasMore = snapshot.size === pageSize;
-      const nextCursor = hasMore && snapshot.docs?.length ? snapshot.docs[snapshot.docs.length - 1].id : null;
+      const hasMore = usedFallback ? fallbackHasMore : snapshot.size === pageSize;
+      const nextCursor = hasMore
+        ? (snapshot.docs?.length ? snapshot.docs[snapshot.docs.length - 1].id : (comments[comments.length - 1]?.id || null))
+        : null;
 
       this.cache.set(cacheKey, {
         comments: processedComments,
@@ -740,11 +795,14 @@ class UltimateCommentService {
 
       const hadDislike = Boolean(dislikeSnap?.exists?.());
 
-      await countersManager.increment({ docPath: `comments/${commentId}`, field: 'likes' });
+      // Write the reaction document first: the counter must never move for a
+      // reaction that was not persisted (a missing `likes/{uid}` doc also made
+      // the viewer state report "not liked", so every repeat tap added +1).
       await this.firestoreMethods.setDoc(likeRef, {
         userId,
         likedAt: this.firestoreMethods.serverTimestamp(),
       }, { merge: true });
+      await countersManager.increment({ docPath: `comments/${commentId}`, field: 'likes' });
 
       const updates = {
         likesBy: this.firestoreMethods.arrayUnion(userId),
@@ -789,11 +847,11 @@ class UltimateCommentService {
 
       const hadLike = Boolean(likeSnap?.exists?.());
 
-      await countersManager.increment({ docPath: `comments/${commentId}`, field: 'dislikes' });
       await this.firestoreMethods.setDoc(dislikeRef, {
         userId,
         dislikedAt: this.firestoreMethods.serverTimestamp(),
       }, { merge: true });
+      await countersManager.increment({ docPath: `comments/${commentId}`, field: 'dislikes' });
 
       const updates = {
         dislikesBy: this.firestoreMethods.arrayUnion(userId),
@@ -846,15 +904,15 @@ class UltimateCommentService {
       };
 
       if (hadLike) {
-        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'likes', amount: -1 });
         updates.likesBy = this.firestoreMethods.arrayRemove(userId);
         await this.firestoreMethods.deleteDoc(likeRef);
+        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'likes', amount: -1 });
       }
 
       if (hadDislike) {
-        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'dislikes', amount: -1 });
         updates.dislikesBy = this.firestoreMethods.arrayRemove(userId);
         await this.firestoreMethods.deleteDoc(dislikeRef);
+        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'dislikes', amount: -1 });
       }
 
       await this.firestoreMethods.updateDoc(commentRef, updates);
@@ -1171,6 +1229,10 @@ class UltimateCommentService {
     const subscriptionId = `post_${postId}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     let activeUnsub = () => {};
     let isDisposed = false;
+    // Ids emitted last time, so the consumer can drop a comment that left the
+    // visible set (deleted, hidden by moderation, or by a new block) instead of
+    // keeping it on screen until the drawer is reopened.
+    let lastEmittedIds = new Set();
 
     this.realtimeSubscriptions.set(subscriptionId, {
       unsubscribe: () => {
@@ -1254,9 +1316,13 @@ class UltimateCommentService {
           }
 
           if (isDisposed) return;
+          const nextIds = new Set(processedComments.map((c) => c.id));
+          const removedIds = [...lastEmittedIds].filter((id) => !nextIds.has(id));
+          lastEmittedIds = nextIds;
           callback({
             type: 'update',
             comments: processedComments,
+            removedIds,
             count: processedComments.length,
             subscriptionId,
             timestamp: new Date().toISOString()

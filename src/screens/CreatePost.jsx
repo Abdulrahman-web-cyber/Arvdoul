@@ -685,6 +685,13 @@ function CreatePostProvider({ children }) {
           onMediaItemProgress: (id, percent) =>
             dispatch({ type: 'UPDATE_MEDIA_PROGRESS', payload: { id, updates: { progress: percent } } }),
           onMediaBatchProgress: (pct) => dispatch({ type: 'SET_PROGRESS', payload: pct }),
+          // Keep the durable URL on the item: a failed publish is retried, and
+          // without this the retry re-uploaded (and re-billed) every asset.
+          onMediaUploaded: (id, uploaded) =>
+            dispatch({
+              type: 'UPDATE_MEDIA_PROGRESS',
+              payload: { id, updates: { url: uploaded?.url || undefined, thumbnail: uploaded?.thumbnail || undefined } },
+            }),
           onDeleteDraft: (id) => deleteDraft(id, { silent: true }),
           onEnqueueOffline: addToOfflineQueue,
         });
@@ -738,7 +745,13 @@ function CreatePostProvider({ children }) {
       for (const item of items) {
         const restoredMedia = await hydrateDraftMedia(item.data?.mediaItems, uid);
         try {
-          await publishPost({ ...item.data, mediaItems: restoredMedia }, true);
+          const published = await publishPost({ ...item.data, mediaItems: restoredMedia }, true);
+          // `publishPost` returns null when the publish lock is held and
+          // `{ status: 'queued' }` when the device went offline again. Neither
+          // is a published post, so the queue entry must survive.
+          if (!published || published.status === 'queued') {
+            throw new Error(published ? 'Still offline — post kept in the queue' : 'Publish already in progress');
+          }
           await deleteOfflineQueueItem(dbRef.current, item.id, uid);
         } catch (err) {
           console.warn('[CreatePost] Offline replay failed:', err?.message);
@@ -781,7 +794,10 @@ function CreatePostProvider({ children }) {
       if (!item) return;
       const restoredMedia = await hydrateDraftMedia(item.data?.mediaItems, uid);
       try {
-        await publishPost({ ...item.data, mediaItems: restoredMedia }, true);
+        const published = await publishPost({ ...item.data, mediaItems: restoredMedia }, true);
+        if (!published || published.status === 'queued') {
+          throw new Error(published ? 'Still offline — post kept in the queue' : 'Publish already in progress');
+        }
         await deleteOfflineQueueItem(dbRef.current, item.id, uid);
         await refreshOfflineQueue(uid);
         toast.success('Published queued post');

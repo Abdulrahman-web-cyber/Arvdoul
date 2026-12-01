@@ -1059,6 +1059,11 @@ export function AuthProvider({ children }) {
               import('../services/notificationsService.js')
                 .then(({ getNotificationsService }) => getNotificationsService?.()?.clearCache?.())
                 .catch((err) => console.warn('[Auth] notification cache clear on switch failed', err?.message));
+              // Relationship pages are authorized per viewer; a page cached for
+              // the departing account must not be replayed to the next one.
+              import('../services/socialGraphService.js')
+                .then(({ getSocialGraphService }) => getSocialGraphService?.()?.clearCache?.())
+                .catch((err) => console.warn('[Auth] social graph cache clear on switch failed', err?.message));
             }
             lastProfileUidRef.current = firebaseUser.uid;
             try {

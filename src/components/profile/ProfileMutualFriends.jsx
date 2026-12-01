@@ -11,6 +11,8 @@ import ProfileSocialContext from './ProfileSocialContext';
 const ProfileMutualFriends = memo(({
   mutualFriends = [],
   mutualFriendsResolved = false,
+  mutualFriendsTotal = null,
+  mutualFriendsTruncated = false,
   sharedCommunities = [],
   relationship = null,
   isFollowing = false,
@@ -23,6 +25,8 @@ const ProfileMutualFriends = memo(({
     <ProfileSocialContext
       mutualFriends={mutualFriends}
       mutualFriendsResolved={mutualFriendsResolved}
+      mutualFriendsTotal={mutualFriendsTotal}
+      mutualFriendsTruncated={mutualFriendsTruncated}
       sharedCommunities={sharedCommunities}
       relationship={relationship}
       isFollowing={isFollowing}

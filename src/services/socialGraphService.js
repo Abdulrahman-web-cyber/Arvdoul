@@ -434,6 +434,15 @@ class SocialGraphService {
     return Boolean(edge.isFollowing && edge.isFollower);
   }
 
+  /** Cache-scope token for the signed-in viewer ('anon' before auth). */
+  _viewerScope() {
+    try {
+      return (typeof window !== 'undefined' && window._arvdoul_auth?.currentUser?.uid) || 'anon';
+    } catch {
+      return 'anon';
+    }
+  }
+
   /**
    * Bounded, index-backed, cursor-paged edge id list.
    * @param {string} userId
@@ -445,7 +454,11 @@ class SocialGraphService {
     if (!userId) return { ids: [], hasMore: false, nextCursor: null };
 
     const size = Math.min(Math.max(1, Number(limit) || DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE);
-    const cacheKey = `list_${kind}_${userId}_${size}_${cursor?.id || ''}`;
+    // The viewer is part of the key: rules authorize a list read per viewer, so
+    // a page cached while the owner had "Everyone" visibility (or while a
+    // different account was signed in on this device) must not be replayed to
+    // someone who is no longer allowed to read it.
+    const cacheKey = `list_${kind}_${userId}_${size}_${cursor?.id || ''}_${this._viewerScope()}`;
     const cached = this._readCache(this.listCache, cacheKey, LIST_CACHE_TTL_MS);
     if (cached) return cached;
 

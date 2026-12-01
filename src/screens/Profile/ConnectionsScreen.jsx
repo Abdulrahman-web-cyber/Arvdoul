@@ -818,18 +818,31 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     });
   }, [activeTab, tabVisible, followers, following, friends, suggestions, normalizedRequestItems, searchQuery]);
 
+  // Tab badges are totals, not page sizes. The loaded arrays hold at most one
+  // page (PAGE_SIZE), so `followers.length` told a 1,200-follower account it had
+  // 30. Prefer the profile's aggregate; fall back to the loaded page with a
+  // "+" while more pages exist.
+  const tabCount = (tab, authoritative, loaded) => {
+    const total = Number(authoritative);
+    if (Number.isFinite(total) && total >= 0) return total;
+    return hasMore[tab] ? `${loaded}+` : loaded;
+  };
+
   const tabs = useMemo(() => [
-    tabVisible.followers && { id: 'followers', label: 'Followers', count: followers.length, icon: Users },
-    tabVisible.following && { id: 'following', label: 'Following', count: following.length, icon: UserCheck },
+    tabVisible.followers && { id: 'followers', label: 'Followers', count: tabCount('followers', targetProfile?.followerCount, followers.length), icon: Users },
+    tabVisible.following && { id: 'following', label: 'Following', count: tabCount('following', targetProfile?.followingCount, following.length), icon: UserCheck },
     tabVisible.friends && {
       id: 'friends',
       label: isOwner ? 'Friends' : 'Mutual',
-      count: friends.length,
+      // No aggregate friend total exists server-side, so report the loaded
+      // page with a "+" rather than inventing a number.
+      count: tabCount('friends', undefined, friends.length),
       icon: ShieldCheck,
     },
     tabVisible.requests && { id: 'requests', label: 'Requests', count: combinedRequestsCount, icon: Inbox },
     tabVisible.discover && { id: 'discover', label: 'Discover', count: suggestions.length, icon: UserPlus },
-  ].filter(Boolean), [tabVisible, followers.length, following.length, friends.length, combinedRequestsCount, suggestions.length, isOwner]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ].filter(Boolean), [tabVisible, targetProfile?.followerCount, targetProfile?.followingCount, followers.length, following.length, friends.length, hasMore, combinedRequestsCount, suggestions.length, isOwner]);
 
   const targetDisplayName = targetProfile
     ? resolveActorName([targetProfile.displayName, targetProfile.username], targetUserId)

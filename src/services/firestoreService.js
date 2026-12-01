@@ -1206,10 +1206,17 @@ class EnterpriseFirestoreService {
   async sharePost(postId, userId) {
     await this.ensureInitialized();
     try {
-      const { collection, addDoc, doc, serverTimestamp } = this.firestoreMethods;
-      await countersManager.increment({ docPath: `posts/${postId}`, field: 'shares' });
-      const sharesRef = collection(this.firestore, 'shares');
-      await addDoc(sharesRef, { postId, userId, sharedAt: serverTimestamp() });
+      const { collection, doc, serverTimestamp, getDoc } = this.firestoreMethods;
+      // Deterministic share record: the caller retries this call up to three
+      // times, so a random id (addDoc) turned one share into two or three
+      // records and increments. The counter moves only once the record exists.
+      const shareRef = doc(collection(this.firestore, 'shares'), `${userId}_${postId}`);
+      const existingShare = await getDoc(shareRef);
+      const isNewShare = !existingShare.exists();
+      if (isNewShare) {
+        await this.firestoreMethods.setDoc(shareRef, { postId, userId, sharedAt: serverTimestamp() }, { merge: true });
+        await countersManager.increment({ docPath: `posts/${postId}`, field: 'shares' });
+      }
       const userShareRef = doc(this.firestore, 'users', userId, 'shared_posts', postId);
       await this.firestoreMethods.setDoc(userShareRef, { postId, sharedAt: serverTimestamp() }, { merge: true });
       this.cache.delete(postId);

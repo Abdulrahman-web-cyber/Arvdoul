@@ -463,9 +463,13 @@ describe('profile surfaces consume the canonical read model (N018)', () => {
       // the store read `mutualResult?.users`, so the social-context bar always
       // rendered an empty mutual list.
       const src = read('src/store/profileStore.js');
-      expect(src).toContain('mutualResult?.mutualFriends?.slice(0, 5)');
-      expect(src).toContain('result?.mutualFriends?.slice(0, 5)');
+      expect(src).toContain('mutualResult?.mutualFriends');
       expect(src).not.toContain('mutualResult?.users');
+      // The list must not be truncated to a 5-item window and then rendered as
+      // the total (N553): the server reports `totalCount`/`truncated`.
+      expect(src).not.toMatch(/mutualFriends\?\.slice\(0, 5\)/);
+      expect(src).toContain('mutualFriendsTotal');
+      expect(src).toContain('mutualFriendsTruncated');
     });
 
     it('the social-context card is gated on the capability map', () => {

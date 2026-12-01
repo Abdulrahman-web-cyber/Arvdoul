@@ -174,7 +174,7 @@ export async function uploadSingleMediaAsset({
 
 export async function uploadComposerMedia(
   mediaItems,
-  { uid, storageService, signal, onItemProgress, onBatchProgress } = {}
+  { uid, storageService, signal, onItemProgress, onBatchProgress, onItemUploaded } = {}
 ) {
   if (!uid) throw new Error('You must be signed in to upload media');
   const service = storageService || getStorageService();
@@ -261,6 +261,7 @@ export async function uploadComposerMedia(
           alt: item.alt || '',
           duration: item.duration || 0,
         };
+        onItemUploaded?.(item.id, results[index]);
         completed += 1;
         onBatchProgress?.((completed / total) * 100);
         return;
@@ -346,6 +347,9 @@ export async function uploadComposerMedia(
         alt: item.alt || '',
         duration: item.duration || 0,
       };
+      // Hand the durable URL back to the composer so a failed publish that is
+      // retried does not re-upload (and re-bill) the same asset.
+      onItemUploaded?.(item.id, results[index]);
       completed += 1;
       onBatchProgress?.((completed / total) * 100);
     } catch (err) {

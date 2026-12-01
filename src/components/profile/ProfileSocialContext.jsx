@@ -16,6 +16,8 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 const ProfileSocialContext = memo(({
   mutualFriends = [],
   mutualFriendsResolved = false,
+  mutualFriendsTotal = null,
+  mutualFriendsTruncated = false,
   sharedCommunities = [],
   relationship = null,
   isFollowing = false,
@@ -37,7 +39,12 @@ const ProfileSocialContext = memo(({
     return null;
   }
 
-  const friendsCount = Array.isArray(mutualFriends) ? mutualFriends.length : 0;
+  // The server reports the measured total and whether its scan caps were hit;
+  // the array itself is capped, so its length is not the total.
+  const friendsCount = Number.isFinite(mutualFriendsTotal)
+    ? mutualFriendsTotal
+    : (Array.isArray(mutualFriends) ? mutualFriends.length : 0);
+  const friendsCountLabel = `${friendsCount}${mutualFriendsTruncated ? '+' : ''}`;
   const friendsList = Array.isArray(mutualFriends) ? mutualFriends.slice(0, 3) : [];
   const friendNames = friendsList
     .map(f => f.displayName || f.name || f.username || '')
@@ -100,7 +107,7 @@ const ProfileSocialContext = memo(({
             <div className="min-w-0">
               <div className="text-xs font-semibold truncate group-hover:text-arvdoul-purple dark:group-hover:text-purple-300 transition-colors tabular-nums">
                 {friendsCount > 0
-                  ? `${friendsCount} mutual ${friendsCount === 1 ? 'friend' : 'friends'}`
+                  ? `${friendsCountLabel} mutual ${friendsCount === 1 ? 'friend' : 'friends'}`
                   : 'No mutual friends'}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">

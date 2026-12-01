@@ -83,6 +83,8 @@ export default function ProfilePublicScreen() {
   const storeFollowLoading = useProfileStore((state) => state.followLoading);
   const storeMutualFriends = useProfileStore((state) => state.mutualFriends);
   const storeMutualFriendsResolved = useProfileStore((state) => state.mutualFriendsResolved);
+  const storeMutualFriendsTotal = useProfileStore((state) => state.mutualFriendsTotal);
+  const storeMutualFriendsTruncated = useProfileStore((state) => state.mutualFriendsTruncated);
   const storeHighlights = useProfileStore((state) => state.highlights);
   const storeHighlightsLoading = useProfileStore((state) => state.highlightsLoading);
   const storeStories = useProfileStore((state) => state.stories);
@@ -315,6 +317,8 @@ export default function ProfilePublicScreen() {
   const friendCountForTarget = isMatchingTarget ? storeFriendCount : null;
   const mutualFriends = isMatchingTarget ? storeMutualFriends : [];
   const mutualFriendsResolved = isMatchingTarget ? storeMutualFriendsResolved : false;
+  const mutualFriendsTotal = isMatchingTarget ? storeMutualFriendsTotal : null;
+  const mutualFriendsTruncated = isMatchingTarget ? storeMutualFriendsTruncated : false;
   const highlightsForTarget = isMatchingTarget ? storeHighlights : [];
   const storiesForTarget = isMatchingTarget ? storeStories : [];
   const taggedPostsForTarget = isMatchingTarget ? storeTaggedPosts : [];
@@ -945,6 +949,8 @@ export default function ProfilePublicScreen() {
           <ProfileMutualFriends
             mutualFriends={mutualFriends}
             mutualFriendsResolved={mutualFriendsResolved}
+            mutualFriendsTotal={mutualFriendsTotal}
+            mutualFriendsTruncated={mutualFriendsTruncated}
             relationship={relationship}
             isFollowing={isFollowing}
             targetName={pickDisplayName([effectiveProfile?.displayName, effectiveProfile?.name], { fallback: null }) || ((effectiveProfile?.id || effectiveProfile?.uid || userId) ? `user ${String(effectiveProfile?.id || effectiveProfile?.uid || userId).slice(0, 6)}` : 'this user')}

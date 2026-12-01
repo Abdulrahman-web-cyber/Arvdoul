@@ -1422,6 +1422,11 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     if (!isOpen || !postId) return;
     unsubscribeRef.current = commentService.subscribeToPostComments(postId, (update) => {
       if (update.type === 'update') {
+        // The subscription reports the full visible set, so an id it used to
+        // emit and no longer does was deleted or hidden (moderation/block).
+        for (const goneId of update.removedIds || []) {
+          deleteCommentStore(postId, goneId);
+        }
         for (const fresh of update.comments) {
           const currentState = useCommentsStore.getState().getPostState(postId);
           if (currentState.byId[fresh.id]) {
@@ -1436,7 +1441,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     return () => {
       if (typeof unsubscribeRef.current === 'function') unsubscribeRef.current();
     };
-  }, [isOpen, postId, prependRoot, addReply, updateComment, currentUser?.uid]);
+  }, [isOpen, postId, prependRoot, addReply, updateComment, deleteCommentStore, currentUser?.uid]);
 
   // ── Offline queue ───────────────────────────────────
   useEffect(() => {

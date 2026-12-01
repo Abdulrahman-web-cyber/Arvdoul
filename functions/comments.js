@@ -41,6 +41,28 @@ const FieldValue = admin.firestore.FieldValue;
 // ----------------------------------------------------------------------
 
 // ----------------------------------------------------------------------
+//  Parent reply counter — `comments/{parentId}.replies` is a sharded counter
+//  incremented by the client at create. Moderation can hide a reply
+//  (`isHidden: true`) and the reply reader filters those out, so without a
+//  matching decrement the expander promised replies it would never render.
+//  The shard layout comes from the one server implementation
+//  (`analytics.js#incrementShardedCounter`), which mirrors the client hash.
+// ----------------------------------------------------------------------
+async function syncParentReplyCount(before, after) {
+  const parentId = after?.parentId;
+  if (!parentId) return;
+  const wasHidden = before?.isHidden === true;
+  const isHidden = after?.isHidden === true;
+  if (wasHidden === isHidden) return;
+  try {
+    const { incrementShardedCounter } = require('./analytics.js');
+    await incrementShardedCounter(`comments/${parentId}`, 'replies', isHidden ? -1 : 1);
+  } catch (error) {
+    log('error', 'parent reply counter sync failed', { parentId, error: error.message });
+  }
+}
+
+// ----------------------------------------------------------------------
 // 1. moderateComment (onCreate) – idempotent, per‑user rate limited
 // ----------------------------------------------------------------------
 exports.moderateComment = functions.firestore
@@ -116,6 +138,7 @@ exports.moderateComment = functions.firestore
         moderatedAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
+      await syncParentReplyCount(commentData, { ...commentData, isHidden });
 
       log('info', 'Comment moderated', { commentId, moderationStatus, score: toxicityScore });
     } catch (error) {
@@ -197,6 +220,7 @@ exports.moderateCommentOnUpdate = functions.firestore
         moderatedAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
+      await syncParentReplyCount(change.before.data(), { ...change.after.data(), isHidden });
 
       log('info', 'Comment re‑moderated after edit', { commentId, moderationStatus, score: toxicityScore });
     } catch (error) {
@@ -231,6 +255,7 @@ exports.processMentions = functions.firestore
         moderationNotes: 'Too many mentions (max 5)',
         updatedAt: FieldValue.serverTimestamp(),
       });
+      await syncParentReplyCount(commentData, { ...commentData, isHidden: true });
       return;
     }
 

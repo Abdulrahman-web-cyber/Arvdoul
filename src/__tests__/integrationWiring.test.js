@@ -402,7 +402,10 @@ describe('comment reliability: moderation-visible states stay in the thread', ()
     const method = src.slice(start, src.indexOf('async getComment(', start));
     expect(method).toMatch(/const afterId = options\.startAfter \|\| options\.cursor/);
     expect(method).toMatch(/startAfter\(cursorSnap\)/);
-    expect(method).toMatch(/nextCursor = hasMore && snapshot\.docs\?\.length/);
+    // The cursor now also covers the index-failure fallback page (N552), so the
+    // assertion pins the guarded expression rather than one literal line.
+    expect(method).toMatch(/const hasMore = usedFallback \? fallbackHasMore : snapshot\.size === pageSize/);
+    expect(method).toMatch(/snapshot\.docs\?\.length \? snapshot\.docs\[snapshot\.docs\.length - 1\]\.id/);
   });
 });
 
