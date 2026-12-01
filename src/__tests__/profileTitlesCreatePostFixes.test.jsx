@@ -170,7 +170,15 @@ describe('levelSystemService experience field parity', () => {
 
 describe('passportService title capability projection', () => {
   beforeEach(() => {
-    mockGetDocs.mockResolvedValue({ docs: [], empty: true, size: 0 });
+    // A real `QuerySnapshot` exposes `forEach`/`docs`; the social-graph spine reads
+    // through `forEach`, so a bare `{ docs: [] }` made every relationship read throw
+    // and fail open ("snap.forEach is not a function").
+    mockGetDocs.mockResolvedValue({
+      docs: [],
+      empty: true,
+      size: 0,
+      forEach: (cb) => { for (const d of []) cb(d); },
+    });
     mockGetDoc.mockResolvedValue({ exists: () => false, data: () => ({}) });
   });
 
