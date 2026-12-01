@@ -39,6 +39,7 @@ const firestoreMock = {
   orderBy: () => ({ [QueryConstraintBrand]: true }),
   limit: () => ({ [QueryConstraintBrand]: true }),
   startAfter: () => ({ [QueryConstraintBrand]: true }),
+  startAt: () => ({ [QueryConstraintBrand]: true }),
   setDoc: async () => {},
   updateDoc: async () => {},
   deleteDoc: async () => {},

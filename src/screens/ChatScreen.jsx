@@ -271,6 +271,8 @@ export default function ChatScreen() {
 
         await loadMessages();
 
+        if (cancelled) return;
+
         unsubscribe = svc.subscribeToConversation(conversationId, uid, (event) => {
           if (cancelled) return;
           if (event.type === 'conversation_updated') {
@@ -323,6 +325,10 @@ export default function ChatScreen() {
             setMessages((prev) => prev.filter((m) => m.id !== event.messageId));
           }
         });
+        if (cancelled) {
+          unsubscribe();
+          unsubscribe = () => {};
+        }
       } catch (err) {
         if (!cancelled) {
           removeWarmThread(uid, conversationId);
@@ -1118,12 +1124,16 @@ export default function ChatScreen() {
         // Preserve visual position: remember scroll height before inserting.
         const el = mainRef.current;
         const prevHeight = el ? el.scrollHeight : 0;
+        let added = 0;
         setMessages((prev) => {
           const existing = new Set(prev.map((m) => m.id));
           const older = res.messages.filter((m) => !existing.has(m.id));
+          added = older.length;
           return [...older, ...prev];
         });
-        setHasMoreOlder(Boolean(res.hasMore));
+        // An inclusive cursor re-reads the boundary message; a page with nothing
+        // new means the history is exhausted, so another click must not loop.
+        setHasMoreOlder(Boolean(res.hasMore) && added > 0);
         requestAnimationFrame(() => {
           if (el) el.scrollTop = el.scrollHeight - prevHeight + el.scrollTop;
         });

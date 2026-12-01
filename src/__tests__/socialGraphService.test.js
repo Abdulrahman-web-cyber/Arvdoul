@@ -29,6 +29,7 @@ jest.unstable_mockModule('firebase/firestore', () => ({
   orderBy: (field, order) => ({ __type: 'orderBy', field, order }),
   limit: (n) => ({ __type: 'limit', n }),
   startAfter: (c) => ({ __type: 'startAfter', c }),
+  startAt: (c) => ({ __type: 'startAfter', c }),
   documentId: () => '__name__',
   getDocs: async (q) => {
     if (readError) throw readError;

@@ -52,6 +52,7 @@ function makeFakeFirestore() {
     orderBy: (field, dir) => ({ field, dir }),
     limit: (n) => ({ limit: n }),
     startAfter: (doc) => ({ startAfter: doc }),
+    startAt: (doc) => ({ startAfter: doc }),
     enableIndexedDbPersistence: async () => ({ __persisted: true }),
     arrayUnion: (v) => ({ __arrayUnion: v }),
     arrayRemove: (v) => ({ __arrayRemove: v }),

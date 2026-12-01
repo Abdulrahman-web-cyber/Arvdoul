@@ -1375,13 +1375,13 @@ class UltimateFeedService {
           notInterested: Array.from(notInterestedPosts),
           topicStreaks,
         });
-        this._cachePage(userId, limit, lastDoc, { feed: finalFeed, nextCursor, hasMore: mlFeed.hasMore ?? false }, feedType);
+        this._cachePage(userId, limit, lastDoc, { feed: finalFeed, nextCursor, hasMore: mlFeed.hasMore ?? Boolean(mlFeed.nextCursor) }, feedType);
         setTimeout(() => this._prefetchAds(userId), FEED_CONFIG.MONETISATION.AD_PREFETCH_DELAY);
         return {
           success: true,
           feed: finalFeed,
           nextCursor,
-          hasMore: mlFeed.hasMore ?? false,
+          hasMore: mlFeed.hasMore ?? Boolean(mlFeed.nextCursor),
           metadata: { operationId, experimentGroup: expGroup, mlRanked: true },
           operationId,
           duration: Date.now() - startTime

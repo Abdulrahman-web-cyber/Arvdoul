@@ -13,7 +13,7 @@ import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import {
   collection, collectionGroup, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc,
-  query, where, orderBy, limit, startAfter, serverTimestamp, increment, documentId,
+  query, where, orderBy, limit, startAfter, startAt, serverTimestamp, increment, documentId,
   arrayUnion, arrayRemove, writeBatch, runTransaction, onSnapshot, getCountFromServer,
   Timestamp
 } from 'firebase/firestore';
@@ -550,7 +550,7 @@ class UltimateMessagingService {
 
         this.fs = {
           collection, collectionGroup, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc,
-          query, where, orderBy, limit, startAfter, serverTimestamp, increment, documentId,
+          query, where, orderBy, limit, startAfter, startAt, serverTimestamp, increment, documentId,
           arrayUnion, arrayRemove, writeBatch, runTransaction, onSnapshot, getCountFromServer,
           Timestamp,
         };
@@ -1609,11 +1609,12 @@ class UltimateMessagingService {
     this.metrics.cacheMisses++;
 
     const startAfterDate = options.startAfter ? new Date(options.startAfter) : null;
-    let messages = await this._fetchMessagesFromShards(conversationId, conv.conversation, {
+    const fetched = await this._fetchMessagesFromShards(conversationId, conv.conversation, {
       limit: options.limit || MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE,
       startAfterDate,
       threadId: options.threadId || null,
     });
+    let messages = fetched.messages;
     messages = messages.filter((m) => !Array.isArray(m.deletedFor) || !m.deletedFor.includes(currentUser.uid));
 
     // decryption
@@ -1701,7 +1702,9 @@ class UltimateMessagingService {
     const result = {
       success: true,
       messages: liveMessages,
-      hasMore: liveMessages.length === (options.limit || MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE),
+      // Derived from the raw page, not from the post-filter array: one
+      // deleted-for-me or expired message used to hide all older history.
+      hasMore: fetched.hasMore,
       conversationId,
     };
 
@@ -3812,6 +3815,7 @@ class UltimateMessagingService {
     const messages = [];
     let remaining = limit;
     let currentDate = startAfterDate ? new Date(startAfterDate) : new Date();
+    let hasMore = false;
 
     while (remaining > 0) {
       const shardPath = this._getMessageSubcollectionPath(conversationId, conversation, currentDate);
@@ -3825,8 +3829,10 @@ class UltimateMessagingService {
       );
 
       if (startAfterDate) {
-        const startAfterTimestamp = this.fs.Timestamp.fromDate(startAfterDate);
-        q = this.fs.query(q, this.fs.startAfter(startAfterTimestamp));
+        // Inclusive: several messages can share the boundary millisecond, and an
+        // exclusive `startAfter(ts)` dropped every one of them. The caller dedupes
+        // by id, so re-reading the boundary document is safe.
+        q = this.fs.query(q, this.fs.startAt(this.fs.Timestamp.fromDate(startAfterDate)));
       }
       if (threadId) {
         q = this.fs.query(q, this.fs.where('threadId', '==', threadId));
@@ -3839,18 +3845,21 @@ class UltimateMessagingService {
 
       if (docs.length === 0) break;
 
-      messages.push(...docs.slice(0, remaining));
-      remaining -= docs.slice(0, remaining).length;
+      const page = docs.slice(0, remaining);
+      messages.push(...page);
+      remaining -= page.length;
+      if (docs.length > page.length) hasMore = true;
 
-      if (remaining > 0 && docs.length <= remaining) {
+      if (remaining > 0) {
         currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1);
         startAfterDate = null;
+        if (currentDate.getTime() < 0) break;
       } else {
         break;
       }
     }
 
-    return messages;
+    return { messages, hasMore };
   }
 
   async _shouldSendPushNotification(userId) {

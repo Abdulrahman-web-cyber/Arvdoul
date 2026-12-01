@@ -590,12 +590,31 @@ async function decrementUnreadForDeletedMessage(conversationId, messageData, mes
     const senderId = messageData?.senderId || 'system';
     const deletedBy = messageData?.deletedBy || null;
     const readBy = new Set(Array.isArray(messageData?.readBy) ? messageData.readBy : []);
+    // Read state is the per-participant `lastRead` watermark; `readBy` is only
+    // written by the legacy receipt path, so trusting it alone decremented the
+    // counter of everyone who had already read the message (negative unread).
+    const lastRead = conv.lastRead || {};
+    const toMs = (v) => {
+      if (!v) return null;
+      if (typeof v.toMillis === 'function') return v.toMillis();
+      if (typeof v.seconds === 'number') return v.seconds * 1000;
+      if (typeof v === 'number') return v;
+      if (v instanceof Date) return v.getTime();
+      const parsed = new Date(v).getTime();
+      return Number.isNaN(parsed) ? null : parsed;
+    };
+    const messageMs = toMs(messageData?.createdAt);
+    const hasRead = (uid) => {
+      if (readBy.has(uid)) return true;
+      const readMs = toMs(lastRead[uid]);
+      return messageMs !== null && readMs !== null && readMs >= messageMs;
+    };
 
     const batch = db.batch();
     let ops = 0;
     for (const userId of participants) {
       // Caller's own unread counter is decremented inside the client delete transaction.
-      if (userId === senderId || userId === deletedBy || readBy.has(userId)) continue;
+      if (userId === senderId || userId === deletedBy || hasRead(userId)) continue;
       const counterId = `unread_${conversationId}_${userId}`;
       const shard = Math.floor(Math.random() * UNREAD_SHARD_COUNT);
       const shardRef = db.collection('unread_counters').doc(counterId).collection('shards').doc(String(shard));

@@ -1041,3 +1041,43 @@ subscription per shard is ten persistent listeners per inbox mount. Use
   `service._privateMethod = …` on the facade changes nothing. Resolve the instance first,
   and `await service.initialize()` before injecting, because the lazy init writes
   `firestoreMethods` (N522).
+
+## Lifecycle contracts that silently broke (N536-N547)
+
+Each of these defects was a *contract* between a writer and its only reader, so no
+type check and no mocked test caught them. `src/__tests__/lifecycleIntegrityGuards.test.js`
+(hard-failing `guards` job) pins every one:
+
+- **Message paging.** `_fetchMessagesFromShards` returns `{ messages, hasMore }` and
+  pages with `startAt(Timestamp)` — `startAfter` is exclusive in a `desc` query, so
+  messages sharing the boundary millisecond were skipped. `hasMore` must come from the
+  **raw** page size, never the post-filter array (block filtering can empty a page while
+  history remains). `ChatScreen` keeps `hasMoreOlder = res.hasMore && added > 0` and
+  unsubscribes a listener created after an `await` when the effect was already torn down.
+- **Notifications.** `writeNotification` is one transaction (create-if-absent with a
+  deterministic id + unread bump with declare-vs-increment). A `message` notification
+  requires both parties to be conversation participants. `markAllNotificationsRead`
+  decrements exactly what it marked (`take = min(current, toRemove)`), never an absolute 0.
+  Message deletion decrements a recipient's unread shard only when the message is at or
+  after their `lastRead` watermark.
+- **Scheduled aggregators must sweep.** A cursor left at the highest processed id stalls
+  the job forever: `processBatchWithCursor` (`functions/video.js`) and the story stats
+  aggregator both reset to `null` when a pass ends (`snapshot.size < limit` / `!hasMore`).
+  Any new cursor job must do the same.
+- **Ranking fields must have a writer.** Firestore drops documents missing the `orderBy`
+  field, so ordering on `personalizationScore`/`trendingScore` served only the docs a cron
+  had scored. Feed callables order chronologically (indexed, paged) and rank the page in
+  memory; the client ranks with `?? 0`, never `|| 0.5`, which fabricates a mid score for a
+  real `0` and inverts the order. Never `orderBy` a score field on a collection whose
+  writes do not always carry it.
+- **Page cursors anchor on what was served.** `videoService.getVideoFeed` over-fetches
+  (`pageLimit × multiplier`) and must take `nextCursor` from the last *served* doc, not
+  the last fetched one, or every page skips the unserved half.
+- **Loader identity must not depend on list length.** `useSparksFeed.loadFeed` reads the
+  list through `itemsRef`; depending on `items.length` rebuilt the callback after every
+  append, re-firing the screen effect with `replace: true` and resetting pagination.
+- **Search index predicates must match the feed queries.** `isPostIndexable` requires
+  `authorIsPrivate !== true` and the record stores the flag; `searchService
+  ._filterPrivateAuthors` drops a stale record written before the gate.
+- **Story views are counted once per viewer** — the `viewers/{uid}` claim and the shard
+  bump share one transaction, so concurrent view events cannot double-count.

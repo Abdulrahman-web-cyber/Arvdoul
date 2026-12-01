@@ -1207,7 +1207,10 @@ class UltimateVideoService {
             for (const tag of tags) {
               affinity += Number(interestVector?.[tag] || 0);
             }
-            const score = (Number(item.rankingScore || 0.5) * 0.35) +
+            // `createSpark` writes a real `rankingScore: 0` for a new spark, so
+            // `|| 0.5` fabricated a mid score for every unscored video — it beat
+            // the whole freshness term and inverted the For-You order.
+            const score = (Number(item.rankingScore ?? 0) * 0.35) +
               (Math.log1p(weightedEngagement) * 0.25) +
               (freshness * 0.20) +
               (Math.min(2.5, Math.max(-1.0, affinity)) * 0.35);
@@ -1222,8 +1225,12 @@ class UltimateVideoService {
 
       const pageItems = rankedList.slice(0, pageLimit);
       const hydrated = await this._hydrateViewerVideoState(pageItems, safeUserId);
-      const lastFetchedDoc = postDocs[postDocs.length - 1];
-      const nextCursor = lastFetchedDoc ? lastFetchedDoc.id : (hydrated.length ? hydrated[hydrated.length - 1].id : null);
+      // The cursor must be the last doc actually SERVED: the fetch window is
+      // pageLimit * FEED_FETCH_MULTIPLIER, so anchoring on the last fetched doc
+      // skipped the unserved half of every page.
+      const servedDocs = postDocs.slice(0, pageItems.length);
+      const lastServedDoc = servedDocs[servedDocs.length - 1];
+      const nextCursor = lastServedDoc ? lastServedDoc.id : (hydrated.length ? hydrated[hydrated.length - 1].id : null);
       return {
         success: true,
         feed: hydrated,

@@ -2156,13 +2156,25 @@ async function processBatchWithCursor(collectionName, processDocFn, cursorDocNam
   }
 
   const snapshot = await query.get();
-  if (snapshot.empty) return { processed: 0 };
+  if (snapshot.empty) {
+    // End of a sweep: clear the cursor so the next run starts from the top.
+    // Leaving it at the highest id made every later run read an empty page and
+    // stop — the aggregates froze after the first pass.
+    if (lastProcessedId) {
+      await cursorRef.set({ lastId: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    }
+    return { processed: 0 };
+  }
 
   for (const doc of snapshot.docs) {
     await processDocFn(doc);
     lastProcessedId = doc.id;
   }
-  await cursorRef.set({ lastId: lastProcessedId, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  const swept = snapshot.size < limit;
+  await cursorRef.set({
+    lastId: swept ? null : lastProcessedId,
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
   return { processed: snapshot.size };
 }
 

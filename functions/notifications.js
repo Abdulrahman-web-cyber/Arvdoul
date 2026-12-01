@@ -9,6 +9,7 @@
 const functions = require('firebase-functions');
 const { log } = require('./logger');
 const admin = require('firebase-admin');
+const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const { CloudTasksClient } = require('@google-cloud/tasks');
 const { checkRateLimit } = require('./rateLimit');
@@ -529,6 +530,22 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   const metadata = { ...(notificationData.data || {}), ...(notificationData.metadata || {}) };
   const conversationId = metadata.conversationId || null;
   const isMessageType = type === 'message' || type === 'group_message';
+
+  // A message notification must be about a conversation both parties are in.
+  // Without this a client could raise a `message` notice for any recipient with
+  // an arbitrary `conversationId`, which then tapped through to a dead thread.
+  if (isMessageType) {
+    if (!conversationId || typeof conversationId !== 'string') {
+      throw new functions.https.HttpsError('invalid-argument', 'conversationId is required for message notifications.');
+    }
+    const convSnap = await db.collection('conversations').doc(conversationId).get();
+    const participants = convSnap.exists && Array.isArray(convSnap.data().participants)
+      ? convSnap.data().participants
+      : [];
+    if (!convSnap.exists || !participants.includes(senderId) || !participants.includes(recipientId)) {
+      throw new functions.https.HttpsError('permission-denied', 'Sender and recipient must be participants of the conversation.');
+    }
+  }
   const hidePreview = Boolean(prefs?.hidePreview);
   const pushBody = isMessageType && hidePreview ? 'Sent you a new message' : rawMessage;
   // In-app routing target: same-origin absolute path only. A client cannot use
@@ -548,6 +565,22 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
     priority: notificationData.priority || 'normal',
   };
 
+  // A replayed call (server committed, response lost, client re-queued it) must
+  // not push twice or create a second inbox row: the id is derived from the
+  // event, and an existing row short-circuits before the push is queued.
+  const dedupeTarget = metadata.messageId || metadata.commentId || metadata.postId
+    || conversationId || metadata.eventId || metadata.requestId || null;
+  const deterministicId = dedupeTarget
+    ? crypto.createHash('sha256').update(`${senderId}:${recipientId}:${type}:${dedupeTarget}`).digest('hex').slice(0, 32)
+    : null;
+  if (deterministicId && inAppEnabled) {
+    const existing = await db.collection('users').doc(recipientId)
+      .collection('notifications').doc(deterministicId).get();
+    if (existing.exists) {
+      return { success: true, duplicate: true, notificationId: deterministicId, pushEnabled, inAppEnabled };
+    }
+  }
+
   const pushId = uuidv4();
   if (pushEnabled) {
     const pushQueueRef = db.collection('push_queue').doc(pushId);
@@ -564,6 +597,7 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   if (inAppEnabled) {
     // Canonical writer keeps the record and the unread shard in step.
     const notificationId = await writeNotification(recipientId, {
+      id: deterministicId || undefined,
       type: notificationData.type,
       title: notificationData.title,
       message,
@@ -636,13 +670,26 @@ exports.markAllNotificationsRead = functions.https.onCall(async (data, context) 
   const remainingSnap = await notifsRef.where('read', '==', false).count().get();
   const remaining = remainingSnap.data().count;
 
+  // Remove exactly what was marked, from the shards that hold it, inside one
+  // transaction. Writing absolute values let an increment that landed between the
+  // recount and the write be silently dropped (badge under-reports new mail).
   const shardCount = 10;
-  const promises = [];
+  const shardRefs = [];
   for (let i = 0; i < shardCount; i++) {
-    const counterRef = db.collection('notification_counters').doc(`${userId}_shard_${i}`);
-    promises.push(counterRef.set({ count: i === 0 ? remaining : 0 }, { merge: true }));
+    shardRefs.push(db.collection('notification_counters').doc(`${userId}_shard_${i}`));
   }
-  await Promise.all(promises);
+  await runTransactionWithRetry(async (t) => {
+    const snaps = await t.getAll(...shardRefs);
+    let toRemove = marked;
+    snaps.forEach((snap, i) => {
+      if (toRemove <= 0) return;
+      const current = snap.exists ? (snap.data().count || 0) : 0;
+      if (current <= 0) return;
+      const take = Math.min(current, toRemove);
+      t.set(shardRefs[i], { count: current - take }, { merge: true });
+      toRemove -= take;
+    });
+  });
   return { success: true, markedCount: marked, remaining };
 });
 

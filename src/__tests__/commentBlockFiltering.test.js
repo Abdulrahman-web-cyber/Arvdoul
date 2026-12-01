@@ -71,6 +71,7 @@ function wire(svc, rows) {
     limit: () => ({}),
     query: () => ({}),
     startAfter: () => ({}),
+    startAt: () => ({}),
     doc: () => ({}),
     getDoc: async () => ({ exists: () => false }),
     getDocs: async () => snapshot(rows),

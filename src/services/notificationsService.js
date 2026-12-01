@@ -917,7 +917,13 @@ class UltimateNotificationsService {
           if (change.type === 'added') added.push(notification);
           else if (change.type === 'modified') modified.push(notification);
         });
-        const hidden = await this._getHiddenSenders(userId);
+        // Never hold the batch behind the graph read: use the cached set when it is
+        // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
+        const hidden = this.hiddenSendersCache.get(userId)
+          ?? await Promise.race([
+            this._getHiddenSenders(userId),
+            new Promise((resolve) => setTimeout(() => resolve(new Set()), 500)),
+          ]);
         if (cancelled) return;
         callback({
           type: 'update',

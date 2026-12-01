@@ -40,26 +40,36 @@ async function writeNotification(recipientId, notificationDoc = {}) {
   const db = admin.firestore();
   const FieldValue = admin.firestore.FieldValue;
   const notificationId = notificationDoc.id || uuidv4();
+  const notifRef = db.collection('users').doc(recipientId).collection('notifications').doc(notificationId);
 
-  await db.collection('users').doc(recipientId).collection('notifications').doc(notificationId).set({
-    id: notificationId,
-    type: notificationDoc.type || 'system',
-    title: notificationDoc.title || 'Notification',
-    message: notificationDoc.message || '',
-    read: false,
-    clicked: false,
-    senderId: notificationDoc.senderId || null,
-    senderName: notificationDoc.senderName || null,
-    metadata: notificationDoc.metadata || {},
-    // In-app routing target. Persisted because the inbox screen navigates on
-    // `actionUrl`; dropping it left `event_update` and similar taps inert.
-    actionUrl: notificationDoc.actionUrl || null,
-    createdAt: FieldValue.serverTimestamp(),
+  // Transactional: a retried callable (or an at-least-once trigger) that carries
+  // the same deterministic id must not create a second record or bump the unread
+  // counter twice. Both writes commit together or not at all.
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(notifRef);
+    if (existing.exists) return;
+    tx.set(notifRef, {
+      id: notificationId,
+      type: notificationDoc.type || 'system',
+      title: notificationDoc.title || 'Notification',
+      message: notificationDoc.message || '',
+      read: false,
+      clicked: false,
+      senderId: notificationDoc.senderId || null,
+      senderName: notificationDoc.senderName || null,
+      metadata: notificationDoc.metadata || {},
+      // In-app routing target. Persisted because the inbox screen navigates on
+      // `actionUrl`; dropping it left `event_update` and similar taps inert.
+      actionUrl: notificationDoc.actionUrl || null,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    const shardIndex = Math.floor(Math.random() * NOTIFICATION_SHARDS);
+    tx.set(
+      db.collection('notification_counters').doc(`${recipientId}_shard_${shardIndex}`),
+      { count: FieldValue.increment(1) },
+      { merge: true }
+    );
   });
-
-  const shardIndex = Math.floor(Math.random() * NOTIFICATION_SHARDS);
-  await db.collection('notification_counters').doc(`${recipientId}_shard_${shardIndex}`)
-    .set({ count: FieldValue.increment(1) }, { merge: true });
 
   return notificationId;
 }

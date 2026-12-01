@@ -66,6 +66,7 @@ function wire(svc, pages) {
       calls.startAfter += 1;
       return { __startAfter: true };
     },
+    startAt: () => ({ __startAt: true }),
     doc: (_fs, _coll, id) => {
       calls.docIds.push(id);
       return { __ref: id };

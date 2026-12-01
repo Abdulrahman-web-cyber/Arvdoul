@@ -2238,15 +2238,15 @@ class UltimateStoryService {
     const shardRef = this.fs.doc(this.firestore, 'stories', storyId, 'view_shards', `shard_${shardId}`);
     const viewerDocRef = this.fs.doc(this.firestore, 'stories', storyId, 'viewers', viewerId);
 
-    // Check if already viewed (idempotent)
-    const existingView = await this.fs.getDoc(viewerDocRef);
-    if (existingView.exists()) return;
-
-    await this.fs.setDoc(viewerDocRef, { userId: viewerId, viewedAt: serverTimestamp() });
-    await this.fs.updateDoc(shardRef, { count: increment(1), updatedAt: serverTimestamp() }).catch(async (err) => {
-      if (err.code === 'not-found') {
-        await this.fs.setDoc(shardRef, { count: 1, updatedAt: serverTimestamp() });
-      } else throw err;
+    // Idempotent per viewer, and the claim + counter bump commit together: two
+    // concurrent view events used to both miss the viewer doc and count twice.
+    await this.fs.runTransaction(this.firestore, async (tx) => {
+      const existingView = await tx.get(viewerDocRef);
+      if (existingView.exists()) return;
+      tx.set(viewerDocRef, { userId: viewerId, viewedAt: this.fs.serverTimestamp() });
+      const shardSnap = await tx.get(shardRef);
+      const current = shardSnap.exists() ? Number(shardSnap.data().count || 0) : 0;
+      tx.set(shardRef, { count: current + 1, updatedAt: this.fs.serverTimestamp() }, { merge: true });
     });
     await this._markStorySeen(viewerId, storyId);
     this.metrics.storiesViewed++;

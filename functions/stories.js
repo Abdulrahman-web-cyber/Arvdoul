@@ -703,6 +703,9 @@ exports.aggregateStoryStats = functions.pubsub
 
       lastStoryId = snap.docs[snap.docs.length - 1].id;
       hasMore = snap.size === batchSize;
+      // A completed sweep restarts from the top next run; otherwise the cursor
+      // parks at the highest id and later stories never aggregate.
+      if (!hasMore) lastStoryId = null;
     }
 
     await cursorRef.set({

@@ -360,6 +360,23 @@ class UltimateSearchService {
     return hit.authorId || hit.userId || hit.creatorId || hit.uid || null;
   }
 
+  /**
+   * Drop post/video hits that belong to a private account. The index refuses to
+   * store new private posts, but a record written before that gate (or a stale
+   * one from a privacy flip) must not stay searchable.
+   */
+  _filterPrivateAuthors(resultsByType) {
+    const out = {};
+    for (const [type, hits] of Object.entries(resultsByType)) {
+      if ((type !== 'posts' && type !== 'videos') || !Array.isArray(hits)) {
+        out[type] = hits;
+        continue;
+      }
+      out[type] = hits.filter((hit) => hit && hit.authorIsPrivate !== true);
+    }
+    return out;
+  }
+
   /** Drop hits authored by a blocked pair (either direction). */
   _filterBlockedHits(resultsByType, blocked) {
     if (!blocked || blocked.size === 0) return resultsByType;
@@ -583,6 +600,7 @@ class UltimateSearchService {
       const viewerId = this._resolveViewerId(options);
       const blockedIds = await this._getBlockedUserIds(viewerId);
       resultsByType = this._filterBlockedHits(resultsByType, blockedIds);
+      resultsByType = this._filterPrivateAuthors(resultsByType);
 
       let userProfile = null;
       if (userId && SEARCH_CONFIG.PERSONALIZATION.ENABLED && source === 'algolia') {
