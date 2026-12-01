@@ -651,7 +651,7 @@ class UltimateCommentService {
     }
   }
 
-  async deleteComment(commentId, userId, isAdmin = false) {
+  async deleteComment(commentId, userId, isAdmin = false, options = {}) {
     try {
       await this._ensureInitialized();
 
@@ -666,6 +666,7 @@ class UltimateCommentService {
 
       const commentRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId);
       const postId = comment.comment.postId;
+      const resolvedTargetType = options?.targetType || comment.comment.targetType || 'post';
 
       await this.firestoreMethods.updateDoc(commentRef, {
         isDeleted: true,
@@ -679,7 +680,12 @@ class UltimateCommentService {
         userAvatar: null
       });
 
-      if (postId) {
+      if (
+        postId &&
+        resolvedTargetType !== 'legacy_video' &&
+        resolvedTargetType !== 'video' &&
+        resolvedTargetType !== 'story'
+      ) {
         await countersManager.increment({ docPath: `posts/${postId}`, field: 'comments', amount: -1 });
       }
 
@@ -995,9 +1001,10 @@ class UltimateCommentService {
    * not exist, so the preview silently never rendered.
    */
   async getCommentsByTarget(targetType, targetId, options = {}, extra = {}) {
-    if (targetType !== 'post') return { success: true, comments: [] };
+    const supportedTargets = new Set(['post', 'spark', 'video', 'legacy_video', 'story']);
+    if (!targetId || !supportedTargets.has(targetType)) return { success: true, comments: [] };
     if (extra?.signal?.aborted) return { success: true, comments: [] };
-    return this.getCommentsByPost(targetId, options);
+    return this.getCommentsByPost(targetId, { ...options, targetType });
   }
 
   async replyToComment(parentCommentId, userId, content, options = {}) {

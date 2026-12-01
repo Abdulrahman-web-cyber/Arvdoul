@@ -155,61 +155,38 @@ export const prefetchRoutesIdle = (importFns = []) => {
 let backgroundPrefetchStarted = false;
 
 /**
- * Initiates adaptive background prefetching of primary screens and secondary idle routes.
+ * Initiates adaptive background prefetching of the primary app shell and a
+ * minimal idle set of top-level navigation tabs without competing with boot IO.
  */
 export const initAppBackgroundPrefetch = () => {
   if (typeof window === 'undefined' || backgroundPrefetchStarted) return;
   backgroundPrefetchStarted = true;
 
-  if (isConstrainedEnvironment()) {
-    // On Save-Data, 2G, or Lite Mode, only warm the primary shell and Home chunk.
-    prefetchRoutesIdle([
-      () => import('../layouts/MainLayout.jsx'),
-      () => import('../screens/HomeScreen.jsx'),
-    ]);
-    return;
-  }
-
-  // Tier 1: Core destination & navigation shell chunks
+  // Immediate startup: warm only the active shell + Home screen chunk.
   prefetchRoutesIdle([
     () => import('../layouts/MainLayout.jsx'),
     () => import('../screens/HomeScreen.jsx'),
-    () => import('../screens/IntroScreen.jsx'),
-    () => import('../screens/LoginScreen.jsx'),
-    () => import('../screens/VideosScreen.jsx'),
-    () => import('../screens/ReelsScreen.jsx'),
-    () => import('../screens/MessagingScreen.jsx'),
-    () => import('../screens/ChatScreen.jsx'),
-    () => import('../screens/NotificationsScreen.jsx'),
-    () => import('../screens/StoriesScreen.jsx'),
-    () => import('../screens/Profile/ProfileScreen.jsx'),
-    () => import('../screens/Profile/ProfileMyScreen.jsx'),
-    () => import('../screens/Profile/ConnectionsScreen.jsx'),
-    () => import('../screens/SettingsScreen.jsx'),
   ]);
 
-  // Tier 2: Secondary creator, progression & economy routes warmed during browser idle
-  const loadTier2 = () => {
+  if (isConstrainedEnvironment()) {
+    return;
+  }
+
+  // Secondary idle warm: only high-frequency top-level tabs, deferred after first paint settles.
+  const loadPrimaryTabsIdle = () => {
     if (isConstrainedEnvironment()) return;
     prefetchRoutesIdle([
-      () => prefetchCreatePostAll(),
-      () => import('../screens/CreateStory.jsx'),
-      () => import('../screens/SavedScreen.jsx'),
-      () => import('../screens/PostDetails.jsx'),
-      () => import('../screens/CoinsScreen.jsx'),
-      () => import('../screens/Economy/WalletScreen.jsx'),
-      () => import('../screens/Progression/ProgressScreen.jsx'),
-      () => import('../screens/Citizenship/PassportScreen.jsx'),
-      () => import('../screens/Profile/EditProfileScreen.jsx'),
-      () => import('../screens/SearchScreen.jsx'),
-      () => import('../screens/Profile/HighlightsScreen.jsx'),
+      () => import('../screens/VideosScreen.jsx'),
+      () => import('../screens/MessagingScreen.jsx'),
+      () => import('../screens/NotificationsScreen.jsx'),
+      () => import('../screens/Profile/ProfileMyScreen.jsx'),
     ]);
   };
 
   if ('requestIdleCallback' in window) {
-    window.requestIdleCallback(loadTier2, { timeout: 600 });
+    window.requestIdleCallback(loadPrimaryTabsIdle, { timeout: 3000 });
   } else {
-    setTimeout(loadTier2, 200);
+    setTimeout(loadPrimaryTabsIdle, 2500);
   }
 };
 

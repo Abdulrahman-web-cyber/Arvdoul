@@ -411,12 +411,17 @@ const MessageInput = React.memo(
       if (!recordedVoice?.file || isSending || disabled) return;
       try {
         setIsSending(true);
-        await onSendMedia?.({
+        const res = await onSendMedia?.({
           file: recordedVoice.file,
           isVoice: true,
           durationSec: recordedVoice.duration,
         });
+        if (res?.failed || res?.cancelled) return;
         clearRecordedVoice();
+        setText('');
+        if (uid && conversationId) {
+          clearScopedDraft(uid, conversationId);
+        }
       } catch (error) {
         toast.error(error?.message || 'Failed to send voice note');
       } finally {
@@ -953,12 +958,16 @@ const MessageInput = React.memo(
                     navigator.geolocation.getCurrentPosition(res, rej, { timeout: 10000 })
                   );
                   const { latitude, longitude } = pos.coords;
-                  await onSendMessage?.({
+                  const sendRes = await onSendMessage?.({
                     type: 'location',
                     content: `https://maps.google.com/?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`,
                     media: null,
                     location: { latitude, longitude },
                   });
+                  if (!sendRes?.failed && !sendRes?.cancelled) {
+                    setText('');
+                    if (uid && conversationId) clearScopedDraft(uid, conversationId);
+                  }
                 } catch {
                   toast.error('Could not get your location.');
                 }
@@ -980,11 +989,15 @@ const MessageInput = React.memo(
                     toast.error('Sign in to share your profile.');
                     return;
                   }
-                  await onSendMessage?.({
+                  const sendRes = await onSendMessage?.({
                     type: 'contact',
                     content: `profile:${currentUser.uid}`,
                     media: null,
                   });
+                  if (!sendRes?.failed && !sendRes?.cancelled) {
+                    setText('');
+                    if (uid && conversationId) clearScopedDraft(uid, conversationId);
+                  }
                 } catch {
                   toast.error('Could not share contact.');
                 }
@@ -1035,17 +1048,25 @@ const MessageInput = React.memo(
         {showGIFPicker && (
           <div className="mb-1 w-full max-w-sm">
             <GIFPicker
-              onSelect={(url, gif) => {
+              onSelect={async (url, gif) => {
                 setShowGIFPicker(false);
-                onSendMessage?.({
-                  type: 'gif',
-                  content: url,
-                  media: {
-                    url,
-                    thumb: gif?.thumb || url,
-                    name: gif?.title || 'Reaction GIF',
-                  },
-                });
+                try {
+                  const sendRes = await onSendMessage?.({
+                    type: 'gif',
+                    content: url,
+                    media: {
+                      url,
+                      thumb: gif?.thumb || url,
+                      name: gif?.title || 'Reaction GIF',
+                    },
+                  });
+                  if (!sendRes?.failed && !sendRes?.cancelled) {
+                    setText('');
+                    if (uid && conversationId) clearScopedDraft(uid, conversationId);
+                  }
+                } catch (err) {
+                  toast.error(err?.message || 'Could not send GIF.');
+                }
               }}
               onClose={() => setShowGIFPicker(false)}
             />

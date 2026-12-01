@@ -1737,13 +1737,18 @@ class UltimateMessagingService {
     await this.fs.runTransaction(this.firestore, async (transaction) => {
       const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.SHARD_COUNT;
       const counterId = `unread_${conversationId}_${userId}`;
-      let totalReset = 0;
+      const shardRefs = [];
       for (let shard = 0; shard < shardCount; shard++) {
-        const shardRef = this.fs.doc(this.firestore, 'unread_counters', counterId, 'shards', shard.toString());
-        const snap = await transaction.get(shardRef);
-        if (snap.exists()) totalReset += snap.data().count;
-        transaction.set(shardRef, { count: 0 });
+        shardRefs.push(this.fs.doc(this.firestore, 'unread_counters', counterId, 'shards', shard.toString()));
       }
+      const shardSnaps = await Promise.all(shardRefs.map((ref) => transaction.get(ref)));
+      let totalReset = 0;
+      shardSnaps.forEach((snap) => {
+        if (snap.exists()) totalReset += snap.data().count || 0;
+      });
+      shardRefs.forEach((ref) => {
+        transaction.set(ref, { count: 0 });
+      });
       if (totalReset > 0) {
         await this._decrementTotalUnread(userId, totalReset, transaction);
       }
@@ -1993,13 +1998,13 @@ class UltimateMessagingService {
     };
   }
 
-  async reactToMessage(conversationId, messageId, userId, reaction) {
+  async reactToMessage(conversationId, messageId, userId, reaction, options = {}) {
     if (!MESSAGING_CONFIG.REACTION_TYPES.includes(reaction)) throw new Error('Invalid reaction');
     await this.ensureInitialized();
     const conv = await this.getConversation(conversationId);
     if (!conv.success) throw new Error('Conversation not found');
-    const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, new Date());
-    const msgRef = this.fs.doc(this.firestore, ...messagesSubPath.split('/'), messageId);
+    const resolved = await this._resolveMessageRef(conversationId, conv.conversation, messageId, options?.createdAt || null);
+    const messagesSubPath = resolved.subPath;
 
     // SCALABLE REACTIONS (spec §26): each user owns one reaction doc in the
     // message's reactions subcollection — toggling never rewrites the message
@@ -2097,16 +2102,23 @@ class UltimateMessagingService {
     return this.sendMessage(targetConversationId, messageData, options);
   }
 
-  async deleteMessage(messageId, conversationId, userId, deleteForEveryone = false) {
+  async deleteMessage(messageId, conversationId, userId, deleteOption = false) {
     await this.ensureInitialized();
+    const deleteForEveryone = typeof deleteOption === 'object' && deleteOption !== null
+      ? Boolean(deleteOption.forEveryone ?? deleteOption.deleteForEveryone)
+      : Boolean(deleteOption);
+    const hintDate = typeof deleteOption === 'object' && deleteOption !== null ? deleteOption.createdAt || null : null;
     const conv = await this.getConversation(conversationId);
     if (!conv.success) throw new Error('Conversation not found');
     if (!conv.conversation.participants?.includes(userId)) {
       throw new Error('Not a participant in this conversation');
     }
-    const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, new Date());
-    const msgRef = this.fs.doc(this.firestore, ...messagesSubPath.split('/'), messageId);
-    const msgSnap = await this.fs.getDoc(msgRef);
+    const { ref: msgRef, snap: msgSnap } = await this._resolveMessageRef(
+      conversationId,
+      conv.conversation,
+      messageId,
+      hintDate
+    );
     if (!msgSnap.exists()) throw new Error('Message not found');
     const msg = msgSnap.data();
 
@@ -2172,13 +2184,16 @@ class UltimateMessagingService {
     return { success: true, deleteForEveryone };
   }
 
-  async editMessage(messageId, conversationId, userId, newContent) {
+  async editMessage(messageId, conversationId, userId, newContent, options = {}) {
     await this.ensureInitialized();
     const conv = await this.getConversation(conversationId);
     if (!conv.success) throw new Error('Conversation not found');
-    const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, new Date());
-    const msgRef = this.fs.doc(this.firestore, ...messagesSubPath.split('/'), messageId);
-    const msgSnap = await this.fs.getDoc(msgRef);
+    const { ref: msgRef, snap: msgSnap, subPath: messagesSubPath } = await this._resolveMessageRef(
+      conversationId,
+      conv.conversation,
+      messageId,
+      options?.createdAt || null
+    );
     if (!msgSnap.exists()) throw new Error('Message not found');
     const msgData = msgSnap.data();
     if (msgData.senderId !== userId) throw new Error('Cannot edit others’ messages');
@@ -2261,13 +2276,13 @@ class UltimateMessagingService {
   async viewOnceMessage(messageId, conversationId, userId, options = {}) {
     await this.ensureInitialized();
     const conv = await this.getConversation(conversationId);
-    const messagesSubPath = this._getMessageSubcollectionPath(
+    if (!conv.success) throw new Error('Conversation not found');
+    const { ref: msgRef, snap: msgSnap } = await this._resolveMessageRef(
       conversationId,
       conv.conversation,
-      options?.createdAt || new Date()
+      messageId,
+      options?.createdAt || null
     );
-    const msgRef = this.fs.doc(this.firestore, ...messagesSubPath.split('/'), messageId);
-    const msgSnap = await this.fs.getDoc(msgRef);
     if (!msgSnap.exists() || msgSnap.data().type !== MESSAGING_CONFIG.MESSAGE_TYPES.VIEW_ONCE) {
       throw new Error('Not a view-once message or already expired.');
     }
@@ -2720,9 +2735,16 @@ class UltimateMessagingService {
     await this.ensureInitialized();
     const conv = await this.getConversation(conversationId);
     if (!conv.success) throw new Error('Conversation not found');
-    const isDirectParticipant = conv.conversation.type === 'direct' && conv.conversation.participants?.includes(userId);
-    if (!isDirectParticipant && !conv.conversation.admins?.includes(userId) && !conv.conversation.moderators?.includes(userId)) {
-      throw new Error('Only admins or moderators can pin messages');
+    const c = conv.conversation;
+    const isDirectParticipant = c.type === 'direct' && c.participants?.includes(userId);
+    const whoCanPin = c.groupSettings?.whoCanPin || c.settings?.whoCanPin || 'moderators';
+    const isAdminOrOwner = c.admins?.includes(userId) || c.ownerId === userId || c.createdBy === userId;
+    const isMod = isAdminOrOwner || c.moderators?.includes(userId);
+    const canPin = isDirectParticipant
+      || (c.participants?.includes(userId) && whoCanPin === 'everyone')
+      || (whoCanPin === 'admins' ? isAdminOrOwner : isMod);
+    if (!canPin) {
+      throw new Error('Only authorized members can pin messages');
     }
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
     await this.fs.updateDoc(convRef, { pinnedMessages: arrayUnion(messageId), updatedAt: this.fs.serverTimestamp() });
@@ -2734,9 +2756,16 @@ class UltimateMessagingService {
     await this.ensureInitialized();
     const conv = await this.getConversation(conversationId);
     if (!conv.success) throw new Error('Conversation not found');
-    const isDirectParticipant = conv.conversation.type === 'direct' && conv.conversation.participants?.includes(userId);
-    if (!isDirectParticipant && !conv.conversation.admins?.includes(userId) && !conv.conversation.moderators?.includes(userId)) {
-      throw new Error('Only admins or moderators can unpin messages');
+    const c = conv.conversation;
+    const isDirectParticipant = c.type === 'direct' && c.participants?.includes(userId);
+    const whoCanPin = c.groupSettings?.whoCanPin || c.settings?.whoCanPin || 'moderators';
+    const isAdminOrOwner = c.admins?.includes(userId) || c.ownerId === userId || c.createdBy === userId;
+    const isMod = isAdminOrOwner || c.moderators?.includes(userId);
+    const canUnpin = isDirectParticipant
+      || (c.participants?.includes(userId) && whoCanPin === 'everyone')
+      || (whoCanPin === 'admins' ? isAdminOrOwner : isMod);
+    if (!canUnpin) {
+      throw new Error('Only authorized members can unpin messages');
     }
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
     await this.fs.updateDoc(convRef, { pinnedMessages: arrayRemove(messageId), updatedAt: this.fs.serverTimestamp() });
@@ -2750,22 +2779,30 @@ class UltimateMessagingService {
     return { success: true, pinnedMessageIds: conv.conversation.pinnedMessages || [] };
   }
 
-  async markMessageAsRead(messageId, conversationId, userId) {
+  async markMessageAsRead(messageId, conversationId, userId, options = {}) {
     await this.ensureInitialized();
     const conv = await this.getConversation(conversationId);
     if (conv.success && conv.conversation.disableReadReceipts) return { success: true };
-    const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, new Date());
-    const msgRef = this.fs.doc(this.firestore, ...messagesSubPath.split('/'), messageId);
+    const { ref: msgRef } = await this._resolveMessageRef(
+      conversationId,
+      conv.conversation,
+      messageId,
+      options?.createdAt || null
+    );
     await this.fs.updateDoc(msgRef, { readBy: arrayUnion(userId) });
     return { success: true };
   }
 
-  async markMessageAsDelivered(messageId, conversationId, userId) {
+  async markMessageAsDelivered(messageId, conversationId, userId, options = {}) {
     await this.ensureInitialized();
     const conv = await this.getConversation(conversationId);
     if (conv.success && conv.conversation.disableReadReceipts) return { success: true };
-    const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, new Date());
-    const msgRef = this.fs.doc(this.firestore, ...messagesSubPath.split('/'), messageId);
+    const { ref: msgRef } = await this._resolveMessageRef(
+      conversationId,
+      conv.conversation,
+      messageId,
+      options?.createdAt || null
+    );
     await this.fs.updateDoc(msgRef, { deliveredTo: arrayUnion(userId) });
     return { success: true };
   }
@@ -3365,31 +3402,68 @@ class UltimateMessagingService {
     return result;
   }
 
-  async _getMessage(conversationId, messageId, timestamp = new Date()) {
+  async _resolveMessageRef(conversationId, conversation, messageId, hintDate = null) {
+    const now = hintDate ? new Date(hintDate) : new Date();
+    const validBase = Number.isNaN(now.getTime()) ? new Date() : now;
+    const isSupergroup =
+      conversation?.type === 'group' &&
+      (conversation?.participantCount || 0) >= MESSAGING_CONFIG.SUPERGROUP.THRESHOLD;
+    const offsets = isSupergroup ? [0, 1, 2, 3, 4, 5, 6] : [0];
+    const seenPaths = new Set();
+    let firstCandidate = null;
+
+    for (const offset of offsets) {
+      const candidateDate = offset === 0
+        ? validBase
+        : new Date(validBase.getFullYear(), validBase.getMonth() - offset, 15);
+      const subPath = this._getMessageSubcollectionPath(conversationId, conversation, candidateDate);
+      if (seenPaths.has(subPath)) continue;
+      seenPaths.add(subPath);
+      const ref = this.fs.doc(this.firestore, ...subPath.split('/'), messageId);
+      const snap = await this.fs.getDoc(ref);
+      if (!firstCandidate) firstCandidate = { ref, snap, subPath };
+      if (snap.exists()) return { ref, snap, subPath };
+    }
+    return firstCandidate;
+  }
+
+  async _getMessage(conversationId, messageId, timestamp = null) {
     if (!conversationId) {
       return null;
     }
     const conv = await this.getConversation(conversationId);
-    const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, timestamp);
-    const msgRef = this.fs.doc(this.firestore, ...messagesSubPath.split('/'), messageId);
-    const snap = await this.fs.getDoc(msgRef);
+    const { snap } = await this._resolveMessageRef(conversationId, conv.conversation, messageId, timestamp);
     return snap.exists() ? { id: snap.id, ...snap.data() } : null;
   }
 
   async _getPreviousMessage(conversationId, conversation, afterDate) {
-    const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conversation, afterDate);
-    const messagesRef = this.fs.collection(this.firestore, ...messagesSubPath.split('/'));
-    const q = this.fs.query(
-      messagesRef,
-      this.fs.where('isDeleted', '==', false),
-      this.fs.where('createdAt', '<', this.fs.Timestamp.fromDate(afterDate)),
-      this.fs.orderBy('createdAt', 'desc'),
-      this.fs.limit(1)
-    );
-    const snap = await this.fs.getDocs(q);
-    if (!snap.empty) {
-      const doc = snap.docs[0];
-      return { id: doc.id, ...doc.data() };
+    const baseDate = afterDate instanceof Date && !Number.isNaN(afterDate.getTime()) ? afterDate : new Date();
+    const isSupergroup =
+      conversation?.type === 'group' &&
+      (conversation?.participantCount || 0) >= MESSAGING_CONFIG.SUPERGROUP.THRESHOLD;
+    const offsets = isSupergroup ? [0, 1, 2, 3, 4, 5, 6] : [0];
+    const seenPaths = new Set();
+
+    for (const offset of offsets) {
+      const probeDate = offset === 0
+        ? baseDate
+        : new Date(baseDate.getFullYear(), baseDate.getMonth() - offset, 15);
+      const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conversation, probeDate);
+      if (seenPaths.has(messagesSubPath)) continue;
+      seenPaths.add(messagesSubPath);
+      const messagesRef = this.fs.collection(this.firestore, ...messagesSubPath.split('/'));
+      const q = this.fs.query(
+        messagesRef,
+        this.fs.where('isDeleted', '==', false),
+        this.fs.where('createdAt', '<', this.fs.Timestamp.fromDate(baseDate)),
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(1)
+      );
+      const snap = await this.fs.getDocs(q);
+      if (!snap.empty) {
+        const doc = snap.docs[0];
+        return { id: doc.id, ...doc.data() };
+      }
     }
     return null;
   }

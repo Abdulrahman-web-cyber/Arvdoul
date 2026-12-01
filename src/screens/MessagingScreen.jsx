@@ -47,7 +47,7 @@ import {
 } from 'lucide-react';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { listDraftConversationMap } from '../config/messagingContracts.js';
-import { readWarmConversations, writeWarmConversations } from '../utils/localContentCache.js';
+import { patchWarmConversationPreview, readWarmConversations, writeWarmConversations } from '../utils/localContentCache.js';
 import { ConversationsSkeleton } from '../components/UI/Skeleton.jsx';
 
 const FILTER_TABS = [
@@ -269,8 +269,15 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   useEffect(() => {
     let cancelled = false;
     let unsubscribeLive = null;
+    let fallbackTimer = null;
+    let initialSnapshotReceived = false;
     const applyServerConversations = (rawList, { hasMore: nextHasMore, nextCursor: cursor } = {}) => {
       if (cancelled || !user?.uid) return;
+      initialSnapshotReceived = true;
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
       const mapped = (rawList || []).map((c) => mapServiceConversation(c, user.uid));
       setConversations(mapped);
       if (typeof nextHasMore === 'boolean') {
@@ -314,9 +321,13 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         if (!cancelled) setLoadingConversations(false);
       }
     };
-    load(true);
 
     if (user?.uid) {
+      const warm = readWarmConversations(user.uid);
+      if (warm && conversationsRef.current.length === 0 && Array.isArray(warm.conversations)) {
+        setConversations(warm.conversations);
+        setLoadingConversations(false);
+      }
       import('../services/messagesService.js')
         .then(({ getMessagingService }) => {
           if (cancelled) return;
@@ -333,11 +344,21 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
               },
               { limit: 50 }
             );
+            fallbackTimer = setTimeout(() => {
+              if (!cancelled && !initialSnapshotReceived) {
+                load(true);
+              }
+            }, 1200);
+          } else {
+            load(true);
           }
         })
         .catch((err) => {
           console.warn('Live inbox subscription setup failed:', err?.message || err);
+          if (!cancelled) load(true);
         });
+    } else {
+      setLoadingConversations(false);
     }
 
     const handleFocus = () => {
@@ -351,6 +372,17 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         return;
       }
       setDraftVersion((v) => v + 1);
+      patchWarmConversationPreview(user.uid, detail.conversationId, {
+        preview: detail.preview,
+        type: detail.type,
+        senderId: user.uid,
+        timestamp: detail.timestamp,
+      });
+      const existsInState = conversationsRef.current.some((c) => c.id === detail.conversationId);
+      if (!existsInState) {
+        load(true);
+        return;
+      }
       setConversations((prev) => {
         const idx = prev.findIndex((c) => c.id === detail.conversationId);
         if (idx < 0) return prev;
@@ -387,6 +419,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     document.addEventListener('visibilitychange', handleFocus);
     return () => {
       cancelled = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
       if (typeof unsubscribeLive === 'function') unsubscribeLive();
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('arvdoul:messages-read', handleReadSync);

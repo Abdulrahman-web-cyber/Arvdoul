@@ -42,6 +42,7 @@ class CountersManager {
     this.logger = new Logger({ name: 'counters' });
     this._firestore = null;
     this._methods = null;
+    this._sumCache = new Map();
   }
 
   async _ensure() {
@@ -78,6 +79,7 @@ class CountersManager {
     const ref = this._shardRef(firestore, docPath, field, shardIndex);
     await m.setDoc(ref, { value: m.increment(amount) }, { merge: true });
     cacheManager.delete('counters', `${docPath}:${field}`);
+    this._sumCache.delete(`${docPath}:${field}`);
   }
 
   /**
@@ -92,6 +94,7 @@ class CountersManager {
     const ref = this._shardRef(firestore, docPath, field, shardIndex);
     transaction.set(ref, { value: m.increment(amount) }, { merge: true });
     cacheManager.delete('counters', `${docPath}:${field}`);
+    this._sumCache.delete(`${docPath}:${field}`);
   }
 
   async _withTimeout(promise, ms, onTimeout) {
@@ -186,6 +189,7 @@ class CountersManager {
   /** Drop the cached sum (call after writes if you need immediate reads). */
   invalidate({ docPath, field }) {
     cacheManager.delete('counters', `${docPath}:${field}`);
+    this._sumCache.delete(`${docPath}:${field}`);
   }
 
   /**
@@ -224,36 +228,56 @@ class CountersManager {
       const refsPerItem = fields.length * this.shards;
       const effectiveChunk = chunkSize || Math.max(1, Math.floor(400 / refsPerItem));
 
+      const now = Date.now();
       for (let start = 0; start < items.length; start += effectiveChunk) {
         const chunk = items.slice(start, start + effectiveChunk);
         const refs = [];
         const meta = [];
+        const cachedHits = new Map();
+        const uncachedPairs = [];
         chunk.forEach((item, localIdx) => {
           const id = item && item[idField];
           if (!id) return;
           fields.forEach((field) => {
+            const docKey = `${collection}/${id}:${field}`;
+            const cached = this._sumCache.get(docKey);
+            if (cached && now - cached.ts < SUM_CACHE_TTL_MS) {
+              cachedHits.set(`${localIdx}\u0000${field}`, cached);
+              return;
+            }
+            uncachedPairs.push({ localIdx, field, docKey });
             for (let s = 0; s < this.shards; s++) {
               refs.push(this._shardRef(firestore, `${collection}/${id}`, field, s));
               meta.push({ localIdx, field });
             }
           });
         });
-        if (refs.length === 0) continue;
 
-        // Web SDK v12 has no getAll(); read bounded chunk refs concurrently via getDoc.
-        const snaps = await this._withTimeout(
-          Promise.all(refs.map((r) => m.getDoc(r))),
-          3500,
-          () => null
-        );
         const sums = new Map();
-        if (Array.isArray(snaps)) {
-          snaps.forEach((snap, k) => {
-            if (!snap.exists()) return;
-            const { localIdx, field } = meta[k];
-            const key = `${localIdx}\u0000${field}`;
-            sums.set(key, (sums.get(key) || 0) + (snap.data().value || 0));
-          });
+        if (refs.length > 0) {
+          // Web SDK v12 has no getAll(); read bounded chunk refs concurrently via getDoc.
+          const snaps = await this._withTimeout(
+            Promise.all(refs.map((r) => m.getDoc(r))),
+            3500,
+            () => null
+          );
+          if (Array.isArray(snaps)) {
+            snaps.forEach((snap, k) => {
+              if (!snap.exists()) return;
+              const { localIdx, field } = meta[k];
+              const key = `${localIdx}\u0000${field}`;
+              sums.set(key, (sums.get(key) || 0) + (snap.data().value || 0));
+            });
+            const writeTs = Date.now();
+            uncachedPairs.forEach(({ localIdx, field, docKey }) => {
+              const key = `${localIdx}\u0000${field}`;
+              this._sumCache.set(docKey, {
+                found: sums.has(key),
+                value: sums.get(key) ?? 0,
+                ts: writeTs,
+              });
+            });
+          }
         }
 
         chunk.forEach((item, localIdx) => {
@@ -265,7 +289,13 @@ class CountersManager {
             // Coerce: a non-numeric legacy (e.g. `replies` after a nested build
             // turned it into an array) is not a count and falls back to 0.
             const legacy = Number.isFinite(Number(rawLegacy)) ? Number(rawLegacy) : 0;
-            const value = sums.has(key) ? sums.get(key) : legacy;
+            let value = legacy;
+            const cached = cachedHits.get(key);
+            if (cached) {
+              value = cached.found ? cached.value : legacy;
+            } else if (sums.has(key)) {
+              value = sums.get(key);
+            }
             if (scope === 'stats') {
               item.stats = item.stats || {};
               item.stats[field] = value;

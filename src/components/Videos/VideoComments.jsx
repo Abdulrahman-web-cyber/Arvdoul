@@ -145,10 +145,10 @@ const VideoComments = memo(({
     [comments, blockedUserIds]
   );
 
-  const loadComments = useCallback(async ({ reset = true, cursor = null } = {}) => {
+  const loadComments = useCallback(async ({ reset = true, cursor = null, silent = false } = {}) => {
     if (!canonicalTargetId) return;
     if (reset) {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setLoadError(null);
     } else {
       setLoadingMore(true);
@@ -162,7 +162,7 @@ const VideoComments = memo(({
       const res = await getCommentService().getCommentsByPost(canonicalTargetId, {
         parentId: null,
         limit: 30,
-        cacheFirst: false,
+        cacheFirst: reset && !cursor && !silent,
         viewerId: viewerUid,
         ...(cursor ? { startAfter: cursor } : {}),
       });
@@ -179,8 +179,8 @@ const VideoComments = memo(({
       setNextCursor(res.hasMore ? res.nextCursor : null);
     } catch (err) {
       console.error('Failed to load comments:', err);
-      if (reset) setLoadError(err?.message || 'Failed to load comments');
-      toast.error('Failed to load comments');
+      if (reset && !silent) setLoadError(err?.message || 'Failed to load comments');
+      if (!silent) toast.error('Failed to load comments');
     } finally {
       if (reset) setLoading(false);
       else setLoadingMore(false);
@@ -190,8 +190,53 @@ const VideoComments = memo(({
   useEffect(() => {
     if (!isOpen || !canonicalTargetId) return undefined;
     loadComments({ reset: true });
-    return undefined;
-  }, [isOpen, canonicalTargetId, loadComments]);
+    let cancelled = false;
+    let unsubscribe = null;
+    (async () => {
+      try {
+        const { getAuthInstance } = await import('../../firebase/firebase.js');
+        const auth = await getAuthInstance();
+        const viewerUid = auth?.currentUser?.uid || user?.uid || null;
+        if (cancelled) return;
+        const { getCommentService } = await import('../../services/commentService.js');
+        if (cancelled) return;
+        unsubscribe = getCommentService().subscribeToPostComments(
+          canonicalTargetId,
+          (update) => {
+            if (cancelled || update?.type !== 'update' || !Array.isArray(update.comments)) return;
+            setComments((prev) => {
+              const prevById = new Map(prev.map((item) => [item.id, item]));
+              const incomingIds = new Set();
+              const mergedIncoming = update.comments.map((fresh) => {
+                incomingIds.add(fresh.id);
+                const mapped = mapComment(fresh, viewerUid);
+                const existing = prevById.get(fresh.id);
+                if (existing?.replies?.length) {
+                  return {
+                    ...mapped,
+                    replies: existing.replies,
+                    repliesCount: Math.max(mapped.repliesCount || 0, existing.replies.length),
+                  };
+                }
+                return mapped;
+              });
+              const trailing = prev.filter((item) => !incomingIds.has(item.id) && !String(item.id).startsWith('local_'));
+              const pendingLocal = prev.filter((item) => String(item.id).startsWith('local_'));
+              return [...pendingLocal, ...mergedIncoming, ...trailing];
+            });
+            setLoading(false);
+          },
+          { parentId: null, limit: 30, viewerId: viewerUid }
+        );
+      } catch (err) {
+        console.warn('[VideoComments] live comment subscription skipped', err?.message);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [isOpen, canonicalTargetId, loadComments, mapComment, user?.uid]);
 
   const handleLoadMoreComments = useCallback(() => {
     if (!hasMore || loadingMore || !nextCursor) return;
@@ -574,7 +619,7 @@ const VideoComments = memo(({
       if (!uid) return;
       if (!String(commentId).startsWith('local_')) {
         const { getCommentService } = await import('../../services/commentService.js');
-        await getCommentService().deleteComment(commentId, uid);
+        await getCommentService().deleteComment(commentId, uid, false, { targetType });
       }
       setComments((prev) => {
         if (isReply && parentId) {
@@ -685,7 +730,7 @@ const VideoComments = memo(({
 
           {/* Comments List */}
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-            {loading ? (
+            {loading && sortedComments.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 gap-3">
                 <div className="w-7 h-7 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
                 <span className={`text-xs font-medium ${isDark ? 'text-white/50' : 'text-slate-500'}`}>Loading conversations...</span>
@@ -873,6 +918,7 @@ const CommentItem = memo(({
   const [editDraft, setEditDraft] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [reportingId, setReportingId] = useState(null);
+  const [reactionPickerFor, setReactionPickerFor] = useState(null);
 
   useEffect(() => {
     if (forceExpandReplies) setShowReplies(true);
@@ -1019,17 +1065,44 @@ const CommentItem = memo(({
             );
           })}
 
-          <button
-            type="button"
-            onClick={() => onReact?.(comment.id, '🔥', false, null)}
-            aria-label="React 🔥"
-            title="Quick react 🔥"
-            className={`text-xs transition-transform hover:scale-110 ${
-              comment.userReaction === '🔥' ? 'opacity-100' : 'opacity-60 hover:opacity-100'
-            }`}
-          >
-            <Smile className="w-3.5 h-3.5" />
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setReactionPickerFor((prev) => (prev === comment.id ? null : comment.id))}
+              aria-label="Choose reaction"
+              aria-expanded={reactionPickerFor === comment.id}
+              title="React"
+              className={`text-xs transition-transform hover:scale-110 ${
+                comment.userReaction ? 'opacity-100 text-purple-400' : 'opacity-60 hover:opacity-100'
+              }`}
+            >
+              <Smile className="w-3.5 h-3.5" />
+            </button>
+            {reactionPickerFor === comment.id && (
+              <div
+                className={`absolute left-0 bottom-full mb-1.5 z-20 flex items-center gap-1 px-2 py-1 rounded-full border shadow-lg ${
+                  isDark ? 'bg-[#090F2D] border-white/15' : 'bg-white border-slate-200'
+                }`}
+              >
+                {EMOJI_PRESETS.map((emoji) => (
+                  <button
+                    key={`pick-${emoji}`}
+                    type="button"
+                    onClick={() => {
+                      setReactionPickerFor(null);
+                      onReact?.(comment.id, emoji, false, null);
+                    }}
+                    aria-label={`React ${emoji}`}
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-sm hover:scale-125 transition-transform ${
+                      comment.userReaction === emoji ? 'bg-purple-500/20' : ''
+                    }`}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
@@ -1234,17 +1307,44 @@ const CommentItem = memo(({
                             </button>
                           );
                         })}
-                        <button
-                          type="button"
-                          onClick={() => onReact?.(reply.id, '🔥', true, comment.id)}
-                          aria-label="React 🔥 to reply"
-                          title="Quick react 🔥"
-                          className={`text-xs transition-transform hover:scale-110 ${
-                            reply.userReaction === '🔥' ? 'opacity-100' : 'opacity-60 hover:opacity-100'
-                          }`}
-                        >
-                          <Smile className="w-3 h-3" />
-                        </button>
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setReactionPickerFor((prev) => (prev === reply.id ? null : reply.id))}
+                            aria-label="Choose reaction for reply"
+                            aria-expanded={reactionPickerFor === reply.id}
+                            title="React"
+                            className={`text-xs transition-transform hover:scale-110 ${
+                              reply.userReaction ? 'opacity-100 text-purple-400' : 'opacity-60 hover:opacity-100'
+                            }`}
+                          >
+                            <Smile className="w-3 h-3" />
+                          </button>
+                          {reactionPickerFor === reply.id && (
+                            <div
+                              className={`absolute left-0 bottom-full mb-1.5 z-20 flex items-center gap-1 px-2 py-1 rounded-full border shadow-lg ${
+                                isDark ? 'bg-[#090F2D] border-white/15' : 'bg-white border-slate-200'
+                              }`}
+                            >
+                              {EMOJI_PRESETS.map((emoji) => (
+                                <button
+                                  key={`pick-reply-${emoji}`}
+                                  type="button"
+                                  onClick={() => {
+                                    setReactionPickerFor(null);
+                                    onReact?.(reply.id, emoji, true, comment.id);
+                                  }}
+                                  aria-label={`React ${emoji} to reply`}
+                                  className={`w-6 h-6 rounded-full flex items-center justify-center text-xs hover:scale-125 transition-transform ${
+                                    reply.userReaction === emoji ? 'bg-purple-500/20' : ''
+                                  }`}
+                                >
+                                  {emoji}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                         {isReplyOwner ? (
                           <>
                             <button

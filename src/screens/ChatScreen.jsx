@@ -26,12 +26,12 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { getMessagingService, MESSAGING_CONFIG } from '../services/messagesService.js';
-import { resolveSharedContentRoute, sanitizeExternalUrl } from '../config/messagingContracts.js';
+import { canPinGroupMessage, resolveSharedContentRoute, sanitizeExternalUrl } from '../config/messagingContracts.js';
 import MessageInput from '../components/messaging/MessageInput.jsx';
 import MessageBubble from '../components/messaging/MessageBubble.jsx';
 import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
 import { ChatSkeleton } from '../components/UI/Skeleton.jsx';
-import { readWarmThread, writeWarmThread, removeWarmThread } from '../utils/localContentCache.js';
+import { patchWarmConversationPreview, readWarmThread, writeWarmThread, removeWarmThread } from '../utils/localContentCache.js';
 import EmptyState from '../design-system/EmptyState.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { cn } from '../lib/utils';
@@ -387,7 +387,9 @@ export default function ChatScreen() {
     const goOnline = () => {
       pendingRef.current.clear();
       setMessages((prev) => prev.filter((m) => !m._local || m._failed));
-      getMessagingService().getMessages(conversationId, { limit: 50 }).then((res) => {
+      const svc = getMessagingService();
+      svc.offlineQueue?.sync?.().catch?.(() => {});
+      svc.getMessages(conversationId, { limit: 50 }).then((res) => {
         if (res?.success) setMessages(res.messages || []);
       }).catch((e) => {
         console.warn('Reconnect message reload failed', e?.message);
@@ -500,6 +502,14 @@ export default function ChatScreen() {
           clientId: localId,
         });
         reconcileSentMessage(localId, res);
+        if (!res?.offlineQueued && uid && conversationId) {
+          patchWarmConversationPreview(uid, conversationId, {
+            preview: typeof data.content === 'string' ? data.content : '',
+            type: msgType,
+            senderId: uid,
+            timestamp: new Date(),
+          });
+        }
         setReplyTo(null);
         return { success: true, messageId: res?.messageId || localId, res };
       } catch (err) {
@@ -600,6 +610,14 @@ export default function ChatScreen() {
           },
         });
         reconcileSentMessage(localId, res);
+        if (!res?.offlineQueued && uid && conversationId) {
+          patchWarmConversationPreview(uid, conversationId, {
+            preview: content || '',
+            type,
+            senderId: uid,
+            timestamp: new Date(),
+          });
+        }
         if (replyTo) setReplyTo(null);
         return { success: true, messageId: res?.messageId || localId, res };
       } catch (err) {
@@ -756,29 +774,61 @@ export default function ChatScreen() {
     return () => { cancelled = true; };
   }, [otherParticipants, uid]);
 
+  const resolveParticipantProfile = useCallback(
+    (pid) => {
+      if (!pid) return null;
+      const fromHydrated = participantProfiles?.[pid];
+      const pd = conversation?.participantDetails;
+      const fromDetails = Array.isArray(pd)
+        ? pd.find((entry) => (entry?.uid || entry?.id) === pid)
+        : (pd && typeof pd === 'object' ? pd[pid] : null);
+      const displayName = pickDisplayName(
+        [
+          fromHydrated?.displayName,
+          fromHydrated?.username,
+          fromDetails?.displayName,
+          fromDetails?.username,
+          conversation?.participantNames?.[pid],
+        ],
+        { fallback: null }
+      );
+      const photoURL =
+        fromHydrated?.photoURL ||
+        fromDetails?.photoURL ||
+        fromDetails?.avatar ||
+        conversation?.participantAvatars?.[pid] ||
+        null;
+      const username =
+        fromHydrated?.username ||
+        fromDetails?.username ||
+        conversation?.participantUsernames?.[pid] ||
+        '';
+      return { displayName, photoURL, username };
+    },
+    [participantProfiles, conversation]
+  );
+
   const mentionCandidates = useMemo(() => {
     return otherParticipants.map((pid) => {
-      const hydrated = participantProfiles[pid] || {};
-      const username = hydrated.username || conversation?.participantUsernames?.[pid] || '';
-      const displayName = hydrated.displayName || conversation?.participantNames?.[pid] || '';
+      const resolved = resolveParticipantProfile(pid);
       return {
         uid: pid,
-        username: String(username).replace(/^@/, ''),
-        displayName,
+        username: String(resolved?.username || '').replace(/^@/, ''),
+        displayName: resolved?.displayName || '',
       };
     }).filter((c) => Boolean(c.username));
-  }, [otherParticipants, participantProfiles, conversation?.participantNames, conversation?.participantUsernames]);
+  }, [otherParticipants, resolveParticipantProfile]);
 
   const title = useMemo(() => {
     if (conversation?.title) return conversation.title;
     if (conversation?.name) return conversation.name;
     if (otherParticipants.length === 1) {
-      return conversation.participantNames?.[otherParticipants[0]] || 'Conversation';
+      return resolveParticipantProfile(otherParticipants[0])?.displayName || 'Conversation';
     }
     return conversation?.type === 'group' || conversation?.participantCount > 2
       ? 'Group Chat'
       : 'Conversation';
-  }, [conversation, otherParticipants]);
+  }, [conversation, otherParticipants, resolveParticipantProfile]);
 
   const headerAvatar = useMemo(() => {
     if (!conversation) return null;
@@ -786,17 +836,17 @@ export default function ChatScreen() {
       return getSafeAvatarUrl(conversation.photoURL, title, conversation.id);
     }
     const peerId = otherParticipants[0];
-    const peerPhoto = peerId ? conversation.participantAvatars?.[peerId] : null;
+    const peerPhoto = peerId ? resolveParticipantProfile(peerId)?.photoURL : null;
     return getSafeAvatarUrl(peerPhoto, title, peerId || conversation.id);
-  }, [conversation, otherParticipants, title]);
+  }, [conversation, otherParticipants, title, resolveParticipantProfile]);
 
   const typingText = useMemo(() => {
     const names = Object.entries(typingUsers)
       .filter(([, v]) => v === true || v?.isTyping)
-      .map(([id]) => conversation?.participantNames?.[id] || `user ${String(id).slice(0, 6)}`);
+      .map(([id]) => resolveParticipantProfile(id)?.displayName || `user ${String(id).slice(0, 6)}`);
     if (names.length === 0) return null;
     return names.length === 1 ? `${names[0]} is typing...` : 'Several people are typing...';
-  }, [typingUsers, conversation]);
+  }, [typingUsers, resolveParticipantProfile]);
 
   // Live presence for a 1:1 chat, read from the scope-gated
   // `user_presence/{uid}` (N321). `presence` is the counterpart's
@@ -1138,13 +1188,14 @@ export default function ChatScreen() {
   // longer write a fabricated one), so fall through to the uid.
   const resolveSenderLabel = useCallback((msg, isOwn) => {
     if (isOwn) return 'You';
+    const profile = resolveParticipantProfile(msg.senderId);
     const resolved = pickDisplayName(
-      [conversation?.participantNames?.[msg.senderId], msg.senderName],
+      [profile?.displayName, msg.senderName],
       { fallback: null },
     );
     if (resolved) return resolved;
     return msg.senderId ? `user ${String(msg.senderId).slice(0, 6)}` : '—';
-  }, [conversation]);
+  }, [resolveParticipantProfile]);
 
   // Reply / Edit / Forward / Pin handlers. MessageBubble renders these menu
   // actions unconditionally, so a missing handler was a control that did
@@ -1189,9 +1240,12 @@ export default function ChatScreen() {
     if (!deleteTarget?.id || !conversationId || !uid || deletingMessage) return;
     setDeletingMessage(true);
     try {
-      const res = await getMessagingService().deleteMessage?.(deleteTarget.id, conversationId, uid, {
-        forEveryone: Boolean(forEveryone),
-      });
+      const res = await getMessagingService().deleteMessage?.(
+        deleteTarget.id,
+        conversationId,
+        uid,
+        Boolean(forEveryone)
+      );
       if (res?.success === false) {
         throw new Error(res.error || 'Could not delete the message.');
       }
@@ -1683,7 +1737,7 @@ export default function ChatScreen() {
               peerLastDeliveredAt={peerLastDeliveredAt}
               deletedMessageIds={deletedMessageIds}
               senderName={resolveSenderLabel(msg, isOwn)}
-              senderAvatar={conversation?.participantAvatars?.[msg.senderId]}
+              senderAvatar={resolveParticipantProfile(msg.senderId)?.photoURL || msg.senderPhoto || null}
               onReaction={handleReaction}
               onDelete={(m) => setDeleteTarget(m)}
               onRetry={handleRetryMessage}
@@ -1694,7 +1748,13 @@ export default function ChatScreen() {
               onReply={handleReply}
               onForward={openForwardPicker}
               onEdit={isOwn ? handleEdit : undefined}
-              onPin={isOwn || conversation?.participantCount > 2 ? handleTogglePin : undefined}
+              onPin={
+                (conversation?.type === 'direct'
+                  ? Boolean(uid && conversation?.participants?.includes(uid))
+                  : canPinGroupMessage(conversation, uid))
+                  ? handleTogglePin
+                  : undefined
+              }
               onJumpToMessage={jumpToMessage}
               onOpenViewOnce={handleOpenViewOnce}
               openedViewOnceIds={openedViewOnceIds}

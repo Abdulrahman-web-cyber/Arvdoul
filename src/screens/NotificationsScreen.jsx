@@ -153,6 +153,13 @@ export default function NotificationsScreen() {
   const pendingReqSeqRef = useRef(0);
   const networkSeqRef = useRef(0);
   const initialMainTabRef = useRef(mainTab);
+  const lastNetworkLoadedAtRef = useRef({ uid: null, ts: 0 });
+
+  useEffect(() => {
+    setPendingNetworkAction(null);
+    setPendingFollowRequestAction(null);
+    lastNetworkLoadedAtRef.current = { uid: null, ts: 0 };
+  }, [user?.uid]);
 
   // Preload pending friend + follow request lists on mount so the "Network & Friends"
   // badge count is accurate before switching tabs.
@@ -218,10 +225,21 @@ export default function NotificationsScreen() {
     };
   }, [loadPendingRequestsOnly]);
 
-  const loadNetwork = useCallback(async () => {
-    const seq = ++networkSeqRef.current;
+  const loadNetwork = useCallback(async (force = false) => {
     const targetUid = user?.uid || null;
-    setNetworkLoading(true);
+    const now = Date.now();
+    if (
+      !force &&
+      targetUid &&
+      lastNetworkLoadedAtRef.current.uid === targetUid &&
+      now - lastNetworkLoadedAtRef.current.ts < 30000
+    ) {
+      return;
+    }
+    const seq = ++networkSeqRef.current;
+    if (!lastNetworkLoadedAtRef.current.ts || lastNetworkLoadedAtRef.current.uid !== targetUid) {
+      setNetworkLoading(true);
+    }
     setNetworkError(null);
     try {
       if (!targetUid) {
@@ -293,6 +311,9 @@ export default function NotificationsScreen() {
           }
         }
       }
+      if (seq === networkSeqRef.current && targetUid) {
+        lastNetworkLoadedAtRef.current = { uid: targetUid, ts: Date.now() };
+      }
     } catch (err) {
       if (seq !== networkSeqRef.current) return;
       setNetworkError(err?.message || 'Could not load your network.');
@@ -306,7 +327,7 @@ export default function NotificationsScreen() {
 
   useEffect(() => {
     if (mainTab === 'network') {
-      loadNetwork();
+      loadNetwork(false);
     }
   }, [mainTab, loadNetwork]);
 
@@ -357,7 +378,7 @@ export default function NotificationsScreen() {
       window.dispatchEvent(new CustomEvent('arvdoul:friend-request-changed', {
         detail: { requestId, action: actionLabel },
       }));
-      await loadNetwork();
+      await loadNetwork(true);
     } catch (err) {
       const msg = err?.message || 'Could not update the friend request.';
       if (/already processed/i.test(msg)) {
@@ -386,7 +407,7 @@ export default function NotificationsScreen() {
       setFollowRequests((prev) => prev.filter((r) => r.id !== request.id));
       window.dispatchEvent(new CustomEvent('arvdoul:follow-request-changed'));
       if (accept) {
-        await loadNetwork();
+        await loadNetwork(true);
       }
     } catch (err) {
       toast.error(err?.message || 'Could not process the follow request.');

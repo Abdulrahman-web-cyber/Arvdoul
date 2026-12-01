@@ -671,6 +671,39 @@ export function writeWarmConversations(userId, data) {
   });
 }
 
+export function patchWarmConversationPreview(
+  userId,
+  conversationId,
+  { preview, type = 'text', senderId = null, timestamp = null } = {}
+) {
+  if (!userId || !conversationId) return;
+  const warm = readWarmConversations(userId);
+  if (!warm || !Array.isArray(warm.conversations)) return;
+  const idx = warm.conversations.findIndex((c) => c.id === conversationId);
+  if (idx < 0) return;
+
+  const target = warm.conversations[idx];
+  const tsDate = timestamp ? new Date(timestamp) : new Date();
+  const formattedTime = !Number.isNaN(tsDate.getTime())
+    ? tsDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : target.time;
+  const nextItem = {
+    ...target,
+    preview: typeof preview === 'string' ? preview : target.preview,
+    attachmentType: type && type !== 'text' ? type : (type === 'text' ? null : target.attachmentType),
+    time: formattedTime,
+    lastMessageAt: !Number.isNaN(tsDate.getTime()) ? tsDate.toISOString() : target.lastMessageAt,
+    isOwnLastMessage: senderId ? senderId === userId : true,
+    lastMessageRead: false,
+    lastMessageDelivered: false,
+  };
+  const reordered = [nextItem, ...warm.conversations.slice(0, idx), ...warm.conversations.slice(idx + 1)];
+  writeWarmConversations(userId, {
+    conversations: reordered,
+    messageRequests: Array.isArray(warm.messageRequests) ? warm.messageRequests : [],
+  });
+}
+
 /** Synchronous, uid-scoped warm thread cache (metadata + lightweight last 25 messages) */
 export function readWarmThread(userId, conversationId) {
   if (!userId || !conversationId) return null;
@@ -921,6 +954,7 @@ export default {
   writeWarmStories,
   readWarmConversations,
   writeWarmConversations,
+  patchWarmConversationPreview,
   readWarmThread,
   writeWarmThread,
   removeWarmThread,

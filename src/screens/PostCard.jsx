@@ -468,6 +468,34 @@ const DoubleTapHeart = React.memo(({ position, onFinish, prefersReducedMotion })
 });
 
 // 8. INLINE COMMENT PREVIEW (abort controller only, no mounted flag)
+const SHARED_BLOCKED_IDS_TTL_MS = 15000;
+const sharedBlockedIdsCache = new Map();
+if (typeof window !== 'undefined') {
+  window.addEventListener('arvdoul:auth_changed', () => sharedBlockedIdsCache.clear());
+}
+function getSharedBlockedUserIds(uid) {
+  if (!uid) return Promise.resolve(new Set());
+  const now = Date.now();
+  const entry = sharedBlockedIdsCache.get(uid);
+  if (entry?.ids && now - entry.ts < SHARED_BLOCKED_IDS_TTL_MS) {
+    return Promise.resolve(entry.ids);
+  }
+  if (entry?.promise) return entry.promise;
+  const promise = userService.getBlockedUserIds(uid)
+    .then((res) => {
+      const list = res instanceof Set ? res : (Array.isArray(res) ? res : (res?.ids || []));
+      const ids = list instanceof Set ? list : new Set(list);
+      sharedBlockedIdsCache.set(uid, { ids, ts: Date.now(), promise: null });
+      return ids;
+    })
+    .catch(() => {
+      sharedBlockedIdsCache.delete(uid);
+      return new Set();
+    });
+  sharedBlockedIdsCache.set(uid, { ids: entry?.ids || null, ts: entry?.ts || 0, promise });
+  return promise;
+}
+
 const InlineComments = React.memo(({ postId, totalComments, onViewAll, isVisible, tokens, currentUser }) => {
   const [preview, setPreview] = useState([]);
   const [blockedUserIds, setBlockedUserIds] = useState(new Set());
@@ -476,11 +504,9 @@ const InlineComments = React.memo(({ postId, totalComments, onViewAll, isVisible
     let cancelled = false;
     const uid = currentUser?.uid;
     if (!uid) { setBlockedUserIds(new Set()); return; }
-    userService.getBlockedUserIds(uid)
-      .then((res) => {
-        if (cancelled) return;
-        const list = res instanceof Set ? res : (Array.isArray(res) ? res : (res?.ids || []));
-        setBlockedUserIds(list instanceof Set ? list : new Set(list));
+    getSharedBlockedUserIds(uid)
+      .then((ids) => {
+        if (!cancelled) setBlockedUserIds(ids);
       })
       .catch(() => { if (!cancelled) setBlockedUserIds(new Set()); });
     return () => { cancelled = true; };

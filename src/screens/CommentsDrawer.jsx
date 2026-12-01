@@ -632,16 +632,23 @@ const CommentComposer = memo(({ onSubmit, loading, placeholder = "Write a commen
   const typingTimeoutRef = useRef(null);
   const lastActionTime = useRef(0);
 
+  const scopedDraftKey = draftKey
+    ? `${DRAFT_STORAGE_KEY}_${currentUser?.uid || 'anon'}_${draftKey}`
+    : null;
+
   useEffect(() => {
-    if (!draftKey) return;
-    const draft = localStorage.getItem(`${DRAFT_STORAGE_KEY}_${draftKey}`);
-    if (draft) setContent(draft);
-  }, [draftKey]);
+    if (!scopedDraftKey) {
+      setContent('');
+      return;
+    }
+    const draft = localStorage.getItem(scopedDraftKey);
+    setContent(draft || '');
+  }, [scopedDraftKey]);
 
   const handleChange = (e) => {
     const newContent = e.target.value;
     setContent(newContent);
-    if (draftKey) localStorage.setItem(`${DRAFT_STORAGE_KEY}_${draftKey}`, newContent);
+    if (scopedDraftKey) localStorage.setItem(scopedDraftKey, newContent);
     if (onTyping) {
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       onTyping(true);
@@ -656,8 +663,8 @@ const CommentComposer = memo(({ onSubmit, loading, placeholder = "Write a commen
     lastActionTime.current = now;
     onSubmit(content, parentId, type, blob);
     setContent('');
-    if (draftKey) localStorage.removeItem(`${DRAFT_STORAGE_KEY}_${draftKey}`);
-  }, [content, parentId, draftKey, onSubmit]);
+    if (scopedDraftKey) localStorage.removeItem(scopedDraftKey);
+  }, [content, parentId, scopedDraftKey, onSubmit]);
 
   const handleVoiceComplete = useCallback((blob) => {
     setIsRecording(false);
@@ -1554,21 +1561,25 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           `comments/${activeUser.uid}/voice/${safeRandomUUID()}.${ext}`,
           { userId: activeUser.uid }
         );
-        result = await commentService.createComment(postId, activeUser.uid, '', {
-          parentId,
+        const voiceOptions = {
           type,
           mediaUrl: upload.downloadURL,
           userName: activeUser.displayName,
           userUsername: activeUser.username,
           userAvatar: activeUser.photoURL,
-        });
+        };
+        result = parentId
+          ? await commentService.replyToComment(parentId, activeUser.uid, '', voiceOptions)
+          : await commentService.createComment(postId, activeUser.uid, '', voiceOptions);
       } else {
-        result = await commentService.createComment(postId, activeUser.uid, content, {
-          parentId,
+        const textOptions = {
           userName: activeUser.displayName,
           userUsername: activeUser.username,
           userAvatar: activeUser.photoURL,
-        });
+        };
+        result = parentId
+          ? await commentService.replyToComment(parentId, activeUser.uid, content, textOptions)
+          : await commentService.createComment(postId, activeUser.uid, content, textOptions);
       }
       if (!mountedRef.current) return;
       const real = result?.comment || {
@@ -1583,7 +1594,13 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         likes: 0,
       };
       replaceTempComment(postId, tempId, real);
-      if (parentId && post?.authorId && post.authorId !== currentUser.uid && real.id) {
+      if (
+        parentId &&
+        post?.authorId &&
+        post.authorId !== currentUser.uid &&
+        real?.replyToId !== post.authorId &&
+        real.id
+      ) {
         notificationsService.createCommentNotification?.(
           postId, currentUser.uid, post.authorId, real.id, 'reply'
         ).catch((e) => console.warn('[Comments] comment notification failed', e?.message));
@@ -2040,7 +2057,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
 
             {/* Content area */}
             <div className="flex-1 overflow-hidden">
-              {isLoadingInitial || blockedLoading ? (
+              {(isLoadingInitial || (blockedLoading && displayComments.length === 0)) && displayComments.length === 0 ? (
                 <div className="flex justify-center items-center h-full">
                   <LoadingSpinner size="lg" color="purple" />
                 </div>

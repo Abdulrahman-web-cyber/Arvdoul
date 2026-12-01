@@ -1,0 +1,2424 @@
+### ARVDOUL — Critical platform stabilization directive
+
+Treat these as three connected platform-wide problems, not isolated UI defects:
+
+* Performance failure: Screens across Arvdoul take excessively long to load, including previously visited screens.
+
+* Comments failure: The comment system does not work correctly.
+
+* Messaging failure: The chat interface does not display conversations or received messages correctly.
+
+The priority must change. This is no longer just a performance optimization project. It is a platform reliability and functionality recovery project.
+
+Do not optimize loading indicators while comments and messaging are broken. First establish why the underlying systems are failing, then fix their functionality and the shared performance problems without damaging other features.
+
+### 1\. Change implementation priority
+
+Use this order:
+
+| Priority | System                             | Required outcome                                                        |
+| -------- | ---------------------------------- | ----------------------------------------------------------------------- |
+| P0       | Application-wide loading           | Identify and eliminate shared causes of excessive loading               |
+| P0       | Comments                           | Restore the complete comment lifecycle                                  |
+| P0       | Messaging                          | Restore conversation lists and received messages                        |
+| P0       | Firebase permissions and security  | Ensure legitimate reads and writes work without exposing protected data |
+| P1       | Shared data and cache architecture | Prevent repeated loading, duplicate requests and stale state            |
+| P1       | Navigation and screen lifecycle    | Restore previously visited screens efficiently                          |
+| P1       | Realtime synchronization           | Keep comments, conversations and messages synchronized                  |
+| P2       | Media and rendering                | Improve image, video, list and component performance                    |
+| P2       | Advanced optimization              | Improve resource usage and low-end device performance                   |
+
+Do not postpone comments or messaging until the performance work is finished. They are critical product functionality.
+
+### 2\. Complete comments system investigation and recovery
+
+Inspect the entire comments implementation from the user interface to the backend.
+
+Do not assume the problem is in `CommentSection.jsx` or another visible component. The defect could originate in Firestore rules, query construction, document structure, authentication, service functions, state management, data mapping or realtime subscriptions.
+
+### A. Discover the complete implementation
+
+Search the repository for:
+
+* Comment components.
+
+* Comment screens and drawers.
+
+* Comment hooks.
+
+* Comment services and repositories.
+
+* Firestore collections and subcollections.
+
+* Comment creation functions.
+
+* Comment retrieval functions.
+
+* Comment update functions.
+
+* Comment deletion functions.
+
+* Comment likes and reactions.
+
+* Comment replies.
+
+* Comment counts.
+
+* Comment notifications.
+
+* Comment moderation.
+
+* Comment pagination.
+
+* Comment-related Firestore indexes.
+
+* Comment-related security rules.
+
+* Any Cloud Functions handling comment operations.
+
+Inspect every consumer of the comment service.
+
+Identify duplicate implementations and determine which one is canonical.
+
+### B. Verify the entire comment lifecycle
+
+Every operation must be tested independently.
+
+* Open comments: The correct comments must load for the selected post, without loading comments belonging to another post.
+
+* Create comment: A valid authenticated user must be able to submit a comment successfully.
+
+* Display comment: Newly created comments must appear without requiring a complete application reload.
+
+* Receive comments: Other authorized users must receive new comments through the intended synchronization mechanism.
+
+* Reply: Replies must attach to the correct parent comment and post.
+
+* Edit: Users must be able to edit their own comments according to the platform's permissions.
+
+* Delete: Deletion must correctly update the comment, reply relationships, counts and relevant cached data.
+
+* Like and unlike: Repeated interactions must not produce duplicate likes or incorrect counts.
+
+* Pagination: Older comments must load without duplicating existing comments or resetting the entire list.
+
+* Notifications: Appropriate post owners and participants must receive the correct notifications.
+
+Preserve existing Arvdoul product decisions regarding comment visibility, permissions and moderation.
+
+### C. Investigate comment failures
+
+Specifically check for:
+
+* Incorrect post IDs.
+
+* Incorrect Firestore collection paths.
+
+* Inconsistent comment document schemas.
+
+* Mismatched field names between creation and retrieval.
+
+* Incorrect timestamp formats.
+
+* Missing or invalid author IDs.
+
+* Incorrect user profile references.
+
+* Security rules rejecting legitimate operations.
+
+* Queries requiring missing composite indexes.
+
+* Invalid query ordering.
+
+* Incorrect pagination cursors.
+
+* Firestore permission errors.
+
+* Unhandled promise rejections.
+
+* Writes that succeed but never update the UI.
+
+* Optimistic updates that never reconcile with the backend.
+
+* Realtime listeners that never start.
+
+* Realtime listeners that are registered multiple times.
+
+* Listeners that are immediately cleaned up.
+
+* Stale component closures.
+
+* Incorrect dependency arrays.
+
+* Incorrect loading and empty-state conditions.
+
+* Comment counts that become inconsistent.
+
+* Deleted comments reappearing from stale caches.
+
+* Replies being loaded from the wrong location.
+
+* Duplicate comments after retries.
+
+* Comments being written under a different schema from the one used by readers.
+
+Do not change the Firestore schema just to make one screen work. First establish which schema is actually used throughout the application and whether historical data must remain compatible.
+
+### D. Comment data integrity
+
+Establish one canonical comment contract.
+
+At minimum, verify the actual implementation consistently handles:
+
+* Comment ID.
+
+* Parent post ID.
+
+* Author ID.
+
+* Comment text or supported content.
+
+* Creation timestamp.
+
+* Update timestamp.
+
+* Parent comment ID for replies.
+
+* Like or reaction information.
+
+* Moderation and visibility status where applicable.
+
+Do not introduce a new contract without inspecting existing documents and migration requirements.
+
+### E. Comment performance
+
+Comments should not make an entire post screen wait unnecessarily.
+
+Implement:
+
+* Initial loading of a bounded number of comments.
+
+* Cursor-based pagination.
+
+* Reuse of already loaded comment data.
+
+* Request deduplication.
+
+* Efficient author information retrieval.
+
+* Targeted cache invalidation.
+
+* Appropriate realtime updates.
+
+* Cleanup when the comment interface closes.
+
+* Independent loading for replies.
+
+* Preservation of existing comments during refresh.
+
+Avoid downloading every comment and every reply whenever a user opens a post.
+
+### 3\. Complete messaging system investigation and recovery
+
+The messaging problem is critical because users cannot reliably access conversations or received messages.
+
+Investigate the complete messaging architecture rather than focusing only on the chat screen.
+
+### A. Discover every messaging implementation
+
+Search the entire repository for:
+
+* Messaging screens.
+
+* Conversation list components.
+
+* Individual chat screens.
+
+* Message bubbles.
+
+* Message composers.
+
+* Message input components.
+
+* Messaging hooks.
+
+* Messaging stores.
+
+* Messaging services.
+
+* Conversation repositories.
+
+* Message repositories.
+
+* Firestore conversation collections.
+
+* Firestore message collections.
+
+* Realtime listeners.
+
+* Message notifications.
+
+* Push notification handlers.
+
+* Message delivery and read receipts.
+
+* Typing indicators.
+
+* Online presence.
+
+* Unread counts.
+
+* Attachments and media uploads.
+
+* Block and privacy enforcement.
+
+* Messaging-related Cloud Functions.
+
+* Messaging security rules and indexes.
+
+Inspect the complete data flow, including navigation into a conversation.
+
+Determine whether the platform currently has multiple competing messaging implementations.
+
+If duplicate systems exist, identify the canonical implementation and consolidate only after understanding their data dependencies.
+
+### B. Restore the conversation list
+
+The conversation screen must correctly display:
+
+* Conversations involving the authenticated user.
+
+* The correct other participant or group identity.
+
+* The latest message.
+
+* The correct latest-message timestamp.
+
+* Unread message count.
+
+* Appropriate conversation status.
+
+* Relevant group information.
+
+* Existing conversation ordering.
+
+Investigate why conversations are missing.
+
+Specifically inspect:
+
+* Whether conversation documents are actually created.
+
+* Whether the authenticated user is included in participant membership.
+
+* Whether participant IDs use consistent types and formats.
+
+* Whether the conversation query uses the correct fields.
+
+* Whether the query is compatible with the existing Firestore schema.
+
+* Whether the query requires an index.
+
+* Whether security rules permit the authenticated user to read conversations.
+
+* Whether the list is filtered incorrectly.
+
+* Whether deleted or archived conversations are handled incorrectly.
+
+* Whether pagination excludes existing conversations.
+
+* Whether cache keys are incorrect.
+
+* Whether account switching causes incorrect conversation state.
+
+Do not create new conversations automatically every time a user opens a chat.
+
+Conversation identity and creation must be deterministic and safe against duplicate creation.
+
+### C. Restore received messages
+
+This is a separate requirement from displaying conversations.
+
+A conversation may exist while its messages fail to appear.
+
+Investigate:
+
+* Message document creation.
+
+* Message collection paths.
+
+* Sender and recipient identification.
+
+* Conversation ID association.
+
+* Message ordering.
+
+* Timestamp consistency.
+
+* Message query conditions.
+
+* Pagination cursors.
+
+* Realtime message subscriptions.
+
+* Authentication and read permissions.
+
+* Message mapping and rendering.
+
+* Cache restoration.
+
+* Notification-to-conversation navigation.
+
+Verify that a recipient can actually retrieve messages sent by another user.
+
+Do not assume that successful message submission means successful message delivery or retrieval.
+
+### D. Verify the complete messaging lifecycle
+
+* Open messaging: The conversation list appears and restores cached conversations where safe.
+
+* Open conversation: Selecting a conversation displays the correct participants and message history.
+
+* Send message: A valid message is persisted successfully.
+
+* Receive message: The other participant receives and displays the message without manually reloading.
+
+* Ordering: Messages appear in the correct chronological order, including when multiple arrive rapidly.
+
+* Pagination: Older messages load without losing recent messages or creating duplicates.
+
+* Unread state: Unread counts increase and decrease correctly.
+
+* Read receipts: Read state is updated and presented according to the existing product design.
+
+* Delivery state: Pending, sent, failed and other supported states are represented accurately.
+
+* Realtime updates: Both participants receive updates without reopening the application.
+
+* Navigation: Opening a conversation from a notification reaches the correct conversation.
+
+* Offline recovery: Pending messages are not silently lost or duplicated after reconnection.
+
+Preserve existing messaging capabilities. Do not reduce the system to basic text messages to make it easier to repair.
+
+### E. Messaging reliability risks
+
+Investigate and prevent:
+
+* Messages written to the wrong conversation.
+
+* Messages that appear sent but are not persisted.
+
+* Messages persisted but not displayed.
+
+* Received messages missing from the conversation.
+
+* Duplicate messages after retries.
+
+* Incorrect timestamps.
+
+* Messages displayed in reverse order.
+
+* Messages disappearing after navigation.
+
+* Stale conversation previews.
+
+* Incorrect unread counts.
+
+* Read receipts updating incorrectly.
+
+* Realtime subscriptions failing silently.
+
+* Multiple listeners for the same conversation.
+
+* Listeners remaining active after leaving a conversation.
+
+* Old listeners updating the wrong account's state.
+
+* Message pagination skipping documents.
+
+* Pagination returning duplicates.
+
+* Notification events pointing to invalid conversation IDs.
+
+* Failed attachment uploads leaving incomplete messages.
+
+* Group messages being incorrectly attributed.
+
+* Blocked users bypassing messaging restrictions.
+
+* Deleted or restricted conversations remaining accessible through cache.
+
+### F. Messaging performance
+
+Do not load a user's entire message history when opening a conversation.
+
+Use:
+
+* Bounded initial message history.
+
+* Cursor-based pagination.
+
+* Appropriate realtime subscriptions.
+
+* Cached recent conversations.
+
+* Cached recent messages where safe.
+
+* Efficient conversation previews.
+
+* Targeted unread-count updates.
+
+* Deduplicated requests.
+
+* Proper listener cleanup.
+
+* Media loading on demand.
+
+The conversation list and the individual message screen must have separate loading lifecycles.
+
+Opening the conversation list must not require downloading every message in every conversation.
+
+Opening one conversation must not cause every other conversation to refresh.
+
+### 4\. Investigate Firestore security rules and indexes as first-class dependencies
+
+Comments and messaging may appear to have frontend bugs when the real cause is a backend permission or query problem.
+
+Inspect:
+
+```text
+firestore.rules
+firestore.indexes.json
+```
+
+Also inspect relevant Firebase Functions and repository configuration.
+
+Establish:
+
+* Which paths are used for comments.
+
+* Which paths are used for conversations.
+
+* Which paths are used for messages.
+
+* Which users can read each document.
+
+* Which users can create each document.
+
+* Which users can edit or delete documents.
+
+* How membership is validated.
+
+* How blocked users are handled.
+
+* Whether ownership is checked server-side.
+
+* Whether query constraints match security-rule requirements.
+
+* Whether composite indexes exist for actual queries.
+
+Do not resolve permission errors by granting broad authenticated-user access.
+
+Do not use public read/write permissions to make comments or messaging work.
+
+Do not disable security rules during production testing.
+
+Use the Firebase Emulator Suite where practical to test both permitted and forbidden operations.
+
+### 5\. Investigate the shared causes of slow screens
+
+The comments and messaging failures may be separate defects, but the platform-wide loading problem can share underlying causes with them.
+
+Audit the following as one connected system:
+
+* Application initialization.
+
+* Authentication restoration.
+
+* Profile hydration.
+
+* App-level guards.
+
+* Main layout lifecycle.
+
+* Route loading and prefetching.
+
+* Shared Zustand stores.
+
+* CacheManager.
+
+* localContentCache.
+
+* IndexedDB.
+
+* Firestore persistence.
+
+* Firebase initialization.
+
+* Data repositories.
+
+* Realtime listeners.
+
+* Network request duplication.
+
+* Screen mounting and unmounting.
+
+* Rendering and state subscriptions.
+
+* Image and video loading.
+
+* Service worker behavior.
+
+Revalidate the previously identified startup prefetch behavior, including the reported primary and secondary route prefetch groups. Measure whether it competes with critical application startup on lower-end Android devices.
+
+Do not assume route prefetching is the only problem.
+
+### Specifically investigate these shared failure patterns
+
+* Every screen independently requests the same user profile.
+
+* Every screen waits for an unnecessary authentication or profile request.
+
+* Global loading state is triggered by local operations.
+
+* Global stores reset when navigating.
+
+* Providers remount repeatedly.
+
+* Cached data exists but screens do not read it.
+
+* Cache entries are immediately invalidated.
+
+* Query keys differ between equivalent requests.
+
+* Every route creates new realtime listeners.
+
+* Requests are repeated after every component mount.
+
+* A failed request leaves a loading flag permanently active.
+
+* One slow service blocks unrelated screens.
+
+* Screen transitions trigger unnecessary data synchronization.
+
+* Large modules are downloaded during startup without user intent.
+
+* Background tasks compete with active interactions.
+
+### 6\. Establish one reliable data lifecycle for comments and messaging
+
+Both systems must use the platform's existing data architecture consistently.
+
+Do not independently create separate caching and synchronization frameworks for comments and messaging.
+
+Where existing infrastructure supports them, use shared conventions for:
+
+* Repository ownership.
+
+* Request deduplication.
+
+* User-scoped cache keys.
+
+* Pagination.
+
+* Realtime subscription ownership.
+
+* Listener cleanup.
+
+* Cache invalidation.
+
+* Retry behavior.
+
+* Offline state.
+
+* Loading and error state.
+
+* Data freshness.
+
+However, do not force comments and messaging into an identical data model. They have different security, consistency and realtime requirements.
+
+### Important distinction
+
+Use cached data to improve the initial presentation.
+
+Use the backend to verify authoritative operations.
+
+Use realtime listeners only where realtime behavior is genuinely required.
+
+Use one-time reads for data that does not require realtime updates.
+
+Do not introduce a realtime listener for every piece of data just because the application needs to feel immediate.
+
+### 7\. Enforce correct state transitions
+
+All critical asynchronous operations must have predictable state transitions.
+
+For comments:
+
+```text
+idle
+  → loading
+  → loaded
+  → refreshing
+  → loaded
+
+loading
+  → error
+  → retrying
+  → loaded
+```
+
+For message submission:
+
+```text
+composing
+  → pending
+  → sent
+
+pending
+  → failed
+  → retrying
+  → sent
+```
+
+For received messages:
+
+```text
+conversation opened
+  → cached history restored
+  → initial history synchronized
+  → realtime updates received
+  → history paginated when requested
+```
+
+These are behavioral requirements, not instructions to create arbitrary new state-management systems.
+
+The implementation must prevent:
+
+* Indefinite loading.
+
+* Incorrect success states.
+
+* Lost state during navigation.
+
+* Duplicate submissions.
+
+* Stale responses overwriting newer state.
+
+* Errors disappearing without recovery.
+
+* Unhandled promise rejections.
+
+### 8\. Test comments and messaging with two real test accounts
+
+Do not validate messaging using only one account.
+
+Create two controlled test accounts in the development or emulator environment.
+
+### Comments test
+
+* User A creates a post.
+
+* User B opens the post.
+
+* User B creates a comment.
+
+* User A receives the appropriate update.
+
+* User A replies.
+
+* User B receives the reply.
+
+* User B edits their own comment.
+
+* User B deletes their own comment.
+
+* Both users see consistent results.
+
+* The application is refreshed.
+
+* The correct final state is restored.
+
+### Messaging test
+
+* User A signs in.
+
+* User B signs in separately.
+
+* User A opens messaging.
+
+* User A starts a conversation with User B.
+
+* User A sends a message.
+
+* User B receives the message without refreshing.
+
+* User B replies.
+
+* User A receives the reply.
+
+* Both conversation lists display the correct preview.
+
+* Both users see correct timestamps and ordering.
+
+* Unread counts update correctly.
+
+* Read receipts update correctly where supported.
+
+* Both users navigate away and return.
+
+* Both users refresh the application.
+
+* Message history is restored correctly.
+
+* Older messages are loaded through pagination.
+
+* The application is tested offline and after reconnection.
+
+### Cross-account security test
+
+* User A logs out.
+
+* User B logs in.
+
+* User B must not see User A's private cached conversations.
+
+* User B must not see User A's private messages.
+
+* User B must not be able to read User A's unauthorized comments or private content.
+
+* Pending operations belonging to User A must never execute under User B's identity.
+
+### 9\. Required regression testing across Arvdoul
+
+Fixing comments or messaging must not break:
+
+* Authentication.
+
+* Profile creation.
+
+* Profile viewing.
+
+* Profile editing.
+
+* Friend requests.
+
+* Friends and followers.
+
+* Home feed.
+
+* Post creation.
+
+* Post editing.
+
+* Post deletion.
+
+* Likes and reactions.
+
+* Shares.
+
+* Vibes and Stories.
+
+* Sparks.
+
+* Notifications.
+
+* Search and Explore.
+
+* Coins.
+
+* XP and levels.
+
+* Creator Dashboard.
+
+* Events.
+
+* Communities.
+
+* Settings.
+
+* Media uploads.
+
+* Privacy and blocking.
+
+In particular, comments must integrate with the existing post and notification systems rather than introducing duplicate engagement or notification logic.
+
+Messaging must integrate with existing identity, notifications, privacy, blocking and social graph systems rather than creating a disconnected messaging ecosystem.
+
+### 10\. Required implementation workflow
+
+Do not start editing randomly.
+
+Follow this sequence:
+
+Stage 1 — Audit
+
+* Inspect the latest repository.
+
+* Identify the canonical comment implementation.
+
+* Identify the canonical messaging implementation.
+
+* Trace their complete Firebase data flows.
+
+* Inspect security rules and indexes.
+
+* Audit the shared startup and loading architecture.
+
+* Reproduce the failures.
+
+* Produce a ranked defect report.
+
+Stage 2 — Root-cause confirmation
+
+For each issue, identify the exact failing operation.
+
+Examples:
+
+* Comment retrieval fails because a query uses the wrong collection path.
+
+* Comment creation fails because the security rule rejects the document.
+
+* Conversations are absent because the query excludes the authenticated user.
+
+* Received messages are missing because the realtime listener uses an incorrect conversation ID.
+
+* Screens repeatedly load because cached state is discarded during route remounting.
+
+These are examples of possible causes, not assumptions about the actual repository.
+
+Stage 3 — Correctness restoration
+
+Fix comments and messaging data integrity, authorization, retrieval, creation, synchronization and state management.
+
+Stage 4 — Shared performance recovery
+
+Fix startup, caching, navigation, redundant requests, listener lifecycle and rendering problems.
+
+Stage 5 — Integration
+
+Verify that comments and messaging work with existing Arvdoul systems.
+
+Stage 6 — Validation
+
+Run automated tests, two-account tests, offline tests, account-isolation tests and device-level performance tests.
+
+Stage 7 — Final audit
+
+Inspect the resulting code for duplicate systems, security regressions, memory leaks, race conditions and unexpected Firebase costs.
+
+### 11\. Final acceptance criteria
+
+The work is not complete until all of the following are demonstrated.
+
+Application performance
+
+* Previously visited screens restore usable content promptly.
+
+* Ordinary navigation does not trigger unnecessary full-screen loading.
+
+* Cached data is reused correctly.
+
+* Background refresh does not erase existing content.
+
+* Firebase requests and listeners are controlled.
+
+* Low-memory Android devices remain usable.
+
+Comments
+
+* Comments load for the correct post.
+
+* Creating comments works.
+
+* Received comments appear.
+
+* Replies work.
+
+* Editing and deletion work.
+
+* Likes and counts remain consistent.
+
+* Pagination works.
+
+* Notifications and privacy rules remain correct.
+
+Messaging
+
+* Conversation lists display correctly.
+
+* Received conversations appear.
+
+* Existing message history displays correctly.
+
+* Sending messages works.
+
+* Receiving messages works without refreshing.
+
+* Message ordering is correct.
+
+* Unread counts and read receipts work.
+
+* Pagination works.
+
+* Offline recovery works.
+
+* Account isolation is verified.
+
+Platform integrity
+
+* Existing systems remain integrated.
+
+* No duplicate comment or messaging implementation remains unintentionally.
+
+* No unauthorized access has been introduced.
+
+* No duplicate financial or reward operations have been introduced.
+
+* No unhandled critical errors remain.
+
+* Performance improvements are supported by measurements.
+
+### 12\. Final reporting requirement
+
+Provide a separate report for each critical system:
+
+| System              | Required evidence                                                     |
+| ------------------- | --------------------------------------------------------------------- |
+| Application loading | Before/after launch and navigation measurements                       |
+| Comments            | Successful two-account create, retrieve, reply, edit and delete tests |
+| Messaging           | Successful two-account conversation and message delivery tests        |
+| Firebase            | Query, index, permission and listener audit                           |
+| Cache               | Account isolation, invalidation and stale-data tests                  |
+| Offline             | Draft preservation and synchronization tests                          |
+| Security            | Unauthorized-access and account-switch tests                          |
+
+List every unresolved defect, even if it is outside the immediate implementation scope.
+
+The final standard is straightforward: users must be able to navigate Arvdoul without repeatedly waiting for screens, participate in conversations without broken comments, and communicate without missing chats or received messages. These are foundational requirements, not optional enhancements.### ARVDOUL — MASTER ENGINEERING DIRECTIVE
+
+### Critical messaging system recovery, real-time communication, end-to-end reliability and platform performance
+
+Mission: Investigate, repair and harden Arvdoul's existing messaging system until it works reliably end to end, in real time, across two or more authenticated users, devices, navigation sessions and network conditions.
+
+The current Chats screen is not merely slow or visually incomplete. It is not functioning correctly. Conversation lists and received chats have already been reported as missing, and the messaging experience is not working end to end.
+
+Treat this as a critical production-system failure.
+
+Do not assume that fixing the Chats screen UI, adding a realtime listener or changing a Firestore query will solve the problem. The failure may involve several connected systems: authentication, identity, social graph, conversation creation, Firestore schema, security rules, message persistence, realtime subscriptions, state management, notifications, navigation and caching.
+
+The objective is to restore the complete existing messaging system, not build a simplified replacement.
+
+### 1\. Mandatory operating principles
+
+* Inspect the latest repository before changing anything.
+
+* Revalidate all previously reported messaging and performance findings against the actual current implementation.
+
+* Trace every messaging operation from the UI to its final backend operation and back to the UI.
+
+* Identify the canonical messaging implementation before modifying it.
+
+* Inspect existing data and historical document structures before changing schemas.
+
+* Preserve existing messaging functionality and integrations.
+
+* Do not create a second messaging architecture alongside the existing one.
+
+* Do not create duplicate conversation or message services.
+
+* Do not replace working functionality with mock data.
+
+* Do not simulate message delivery or read receipts.
+
+* Do not make a message appear successfully delivered before the required backend operation succeeds.
+
+* Do not hide Firebase errors.
+
+* Do not weaken Firestore security rules to bypass permission problems.
+
+* Do not create a conversation every time the Chats screen opens.
+
+* Do not register realtime listeners repeatedly.
+
+* Do not keep unnecessary listeners alive after navigation.
+
+* Do not download entire conversation histories when only recent messages are needed.
+
+* Do not make all conversations refresh when one message arrives.
+
+* Do not use global loading states for individual messaging operations.
+
+* Do not compromise privacy, blocking, account isolation or message authorization for performance.
+
+* Do not deploy database rules or backend changes without reviewing their impact.
+
+* Do not claim completion without successful end-to-end testing using separate authenticated accounts.
+
+Every proposed change must be assessed for correctness, security, scalability, maintainability, performance, accessibility and regression risk.
+
+### 2\. Phase zero — Establish what actually exists
+
+Before editing, map the complete current messaging implementation.
+
+Do not assume filenames, collection names, field names or architecture based on conventional chat applications.
+
+Search the repository for every reference to:
+
+* Chats.
+
+* Messaging.
+
+* Conversations.
+
+* Messages.
+
+* Message requests.
+
+* Message delivery.
+
+* Read receipts.
+
+* Typing indicators.
+
+* Presence.
+
+* Online status.
+
+* Unread counts.
+
+* Conversation previews.
+
+* Message attachments.
+
+* Message reactions.
+
+* Message deletion.
+
+* Message editing.
+
+* Message forwarding.
+
+* Group conversations.
+
+* Group membership.
+
+* Conversation participants.
+
+* Message notifications.
+
+* Push notifications.
+
+* Chat navigation.
+
+* Blocked-user messaging restrictions.
+
+Identify:
+
+* All screens.
+
+* All components.
+
+* All hooks.
+
+* All Zustand stores.
+
+* All contexts.
+
+* All services.
+
+* All repositories.
+
+* All Firebase operations.
+
+* All Cloud Functions.
+
+* All Firestore collection paths.
+
+* All security rules.
+
+* All relevant indexes.
+
+* All notification handlers.
+
+* All background synchronization mechanisms.
+
+Trace imports and consumers until the actual execution paths are understood.
+
+### Required architecture map
+
+Produce a diagram similar to the following, but populate it with the actual repository implementation:
+
+```text
+Authenticated User
+       |
+       v
+Chats Screen
+       |
+       v
+Conversation Repository
+       |
+       +------ Conversation Query
+       |
+       +------ Cached Conversation State
+       |
+       v
+Firestore / Backend
+       |
+       v
+Conversation List UI
+       |
+       v
+Selected Conversation
+       |
+       v
+Message Repository
+       |
+       +------ Recent Message History
+       |
+       +------ Realtime Subscription
+       |
+       +------ Message Sending
+       |
+       +------ Read State
+       |
+       v
+Firestore / Backend
+       |
+       v
+Recipient's Messaging System
+       |
+       +------ Conversation Preview
+       |
+       +------ Realtime Message Delivery
+       |
+       +------ Unread State
+       |
+       v
+Recipient UI
+```
+
+Identify which responsibilities already exist, which are incomplete, which are duplicated and which are not connected.
+
+Do not implement the diagram as a new architecture automatically.
+
+### 3\. Phase one — Diagnose the Chats screen failure
+
+The Chats screen must work independently of whether a user already has cached conversations.
+
+Investigate its initial loading path in detail.
+
+### A. Conversation retrieval
+
+Verify:
+
+* The authenticated user ID is available when the query executes.
+
+* The query uses the correct participant identity.
+
+* Participant IDs are stored consistently.
+
+* The conversation collection path is correct.
+
+* The query matches the actual document schema.
+
+* The query filters the correct conversations.
+
+* Sorting uses the intended timestamp.
+
+* Pagination does not exclude valid conversations.
+
+* Security rules permit legitimate reads.
+
+* Required composite indexes exist.
+
+* Document mapping produces the fields expected by the UI.
+
+* The list is not accidentally filtered to zero results.
+
+* The conversation subscription is not terminated prematurely.
+
+### B. User identity resolution
+
+A conversation can be retrieved correctly and still fail to render if participant identities cannot be resolved.
+
+Inspect:
+
+* Current user identity.
+
+* Other participant identity.
+
+* User document references.
+
+* Profile lookup.
+
+* Username and display name mapping.
+
+* Profile picture resolution.
+
+* Deleted or unavailable accounts.
+
+* Group participant resolution.
+
+* Blocked users.
+
+* Privacy restrictions.
+
+Avoid performing one profile request per conversation if the same information can be safely retrieved or reused efficiently.
+
+Do not expose private profile information simply to complete a conversation card.
+
+### C. Conversation ordering and preview
+
+Verify that the Chats screen displays the correct:
+
+* Conversation name.
+
+* Participant identity.
+
+* Avatar.
+
+* Latest message preview.
+
+* Latest message timestamp.
+
+* Unread count.
+
+* Relevant conversation status.
+
+The preview must reflect the actual latest persisted message, not a stale locally cached value.
+
+Ensure that a new message updates the correct conversation without unnecessarily rebuilding the entire list.
+
+### D. Empty and error states
+
+Distinguish these states:
+
+* No conversations exist.
+
+* Conversations are loading.
+
+* Cached conversations are available.
+
+* Fresh conversations are synchronizing.
+
+* The network is unavailable.
+
+* Permission was denied.
+
+* The query failed.
+
+* User identity is unavailable.
+
+* Data is malformed.
+
+* The conversation list is stale.
+
+Never display an empty Chats screen when the actual cause is a failed query.
+
+Never silently convert a Firebase error into an empty array.
+
+### 4\. Phase two — Repair deterministic conversation creation
+
+Conversation creation must be reliable and race-safe.
+
+Investigate the existing direct-message and group-conversation creation processes.
+
+### Direct conversations
+
+For a direct conversation between User A and User B:
+
+* The same pair must resolve to one canonical conversation.
+
+* Opening the conversation repeatedly must not create duplicates.
+
+* Both participants must resolve the same conversation.
+
+* Conversation creation must be safe when both users initiate simultaneously.
+
+* A failed creation attempt must be recoverable.
+
+* Existing historical conversations must remain accessible.
+
+Use an appropriate deterministic identity or backend-enforced uniqueness strategy consistent with the existing architecture.
+
+Do not rely exclusively on client-side checks to prevent duplicate conversations.
+
+If transactions or another atomic backend mechanism are needed, design them around the actual existing schema and security rules.
+
+### Group conversations
+
+If group messaging already exists, inspect:
+
+* Group creation.
+
+* Membership.
+
+* Invitations.
+
+* Member removal.
+
+* Group metadata.
+
+* Administrator permissions.
+
+* Participant visibility.
+
+* Message access after membership changes.
+
+Do not break group conversations while repairing direct messages.
+
+### Conversation creation failure
+
+If a conversation cannot be created:
+
+* Preserve the user's input where appropriate.
+
+* Present a clear recoverable error.
+
+* Do not create phantom conversation cards.
+
+* Do not create duplicate records on retry.
+
+* Do not send a message to an unverified conversation.
+
+### 5\. Phase three — Make message sending and receiving work end to end
+
+This is the most important part of the messaging recovery.
+
+A functioning chat requires more than writing a document to Firestore.
+
+The sender and recipient must independently observe the correct persisted message.
+
+### A. Message sending
+
+Verify the entire operation:
+
+* User enters a message.
+
+* Input is validated.
+
+* Authenticated identity is confirmed.
+
+* Conversation access is verified.
+
+* Message payload is constructed.
+
+* Message is persisted.
+
+* The sender receives the correct operation result.
+
+* The sender's message list updates.
+
+* The conversation preview updates.
+
+* The recipient can retrieve the message.
+
+* The recipient receives the realtime update.
+
+Check for:
+
+* Incorrect conversation IDs.
+
+* Incorrect sender IDs.
+
+* Incorrect message collection paths.
+
+* Incorrect field names.
+
+* Invalid timestamps.
+
+* Unsupported message types.
+
+* Firestore permission failures.
+
+* Invalid payloads.
+
+* Missing required fields.
+
+* Duplicate submissions.
+
+* Stale state.
+
+* Unhandled promise rejections.
+
+* Writes that succeed but never update the sender's interface.
+
+### B. Message identity and idempotency
+
+Every persisted message must have a stable identity.
+
+Retrying a failed operation must not accidentally create multiple copies of the same message.
+
+Use an appropriate idempotency strategy that is compatible with the existing backend and document structure.
+
+Do not assume that a frontend disabled button alone prevents duplicate messages.
+
+Handle:
+
+* Rapid repeated taps.
+
+* Network timeouts after a successful write.
+
+* Retried requests.
+
+* Reconnection.
+
+* Component remounts.
+
+* Concurrent sends.
+
+### C. Message ordering
+
+Messages must appear in the correct chronological order.
+
+Investigate:
+
+* Client timestamps.
+
+* Server timestamps.
+
+* Pending server timestamps.
+
+* Timestamp serialization.
+
+* Sorting.
+
+* Equal timestamps.
+
+* Pagination boundaries.
+
+* Out-of-order listener events.
+
+* Local optimistic messages.
+
+* Messages arriving during pagination.
+
+Do not allow a pending local message to jump unpredictably when the server confirms it.
+
+Use a stable ordering strategy that accounts for pending and persisted messages.
+
+### D. Recipient delivery
+
+A successful sender write is not enough.
+
+Verify that the recipient's system:
+
+* Can read the message.
+
+* Receives the appropriate realtime event.
+
+* Inserts the message into the correct conversation.
+
+* Updates its conversation preview.
+
+* Updates unread state correctly.
+
+* Does not duplicate the message after a refresh.
+
+* Does not require reopening the application to see it.
+
+The recipient must not depend on push notification delivery to receive messages while actively using the application.
+
+Realtime synchronization and push notifications have different responsibilities.
+
+### 6\. Phase four — Implement genuine real-time synchronization
+
+Do not confuse periodic polling, local state updates or push notifications with a functioning realtime messaging system.
+
+Inspect the existing realtime infrastructure and use it if correctly implemented.
+
+For Firestore-based messaging, establish appropriate subscriptions to:
+
+* The authenticated user's conversation list.
+
+* The active conversation's recent message window.
+
+* Relevant unread or delivery state, where the existing design requires it.
+
+Do not subscribe to every conversation's entire message history.
+
+### Conversation listener requirements
+
+The conversation-list subscription must:
+
+* Be scoped to the authenticated user.
+
+* Use the correct query.
+
+* Respect access control.
+
+* Update when relevant conversation metadata changes.
+
+* Handle initial snapshots.
+
+* Handle incremental changes.
+
+* Handle listener errors.
+
+* Clean up correctly.
+
+* Avoid duplicate subscriptions.
+
+### Active message listener requirements
+
+The active conversation subscription must:
+
+* Be scoped to the selected authorized conversation.
+
+* Load a bounded recent history.
+
+* Receive new messages.
+
+* Handle modifications and deletions where supported.
+
+* Deduplicate snapshots and local messages.
+
+* Maintain correct ordering.
+
+* Handle reconnects.
+
+* Clean up when the active conversation changes.
+
+* Prevent late events from updating the wrong conversation.
+
+### Listener lifecycle
+
+This requires special attention.
+
+For each listener, document:
+
+* Owner.
+
+* Creation point.
+
+* Dependency conditions.
+
+* Cleanup function.
+
+* User scope.
+
+* Conversation scope.
+
+* Error handling.
+
+* Expected lifetime.
+
+Explicitly investigate React Strict Mode behavior in development, effect cleanup, rapid route transitions, stale closures and subscription replacement.
+
+Do not disable Strict Mode simply to hide duplicate listener behavior.
+
+### Realtime state consistency
+
+The following must remain consistent:
+
+* Message history.
+
+* Conversation preview.
+
+* Unread count.
+
+* Last message timestamp.
+
+* Message status.
+
+* Read state.
+
+* Local cache.
+
+* Realtime snapshots.
+
+A single message event must not produce multiple duplicate entries or contradictory UI states.
+
+### 7\. Phase five — Build reliable delivery, read and unread semantics
+
+Inspect which delivery and read states already exist. Preserve their established meaning.
+
+Do not invent misleading status indicators.
+
+### Message lifecycle
+
+Where supported by the existing product, distinguish:
+
+* Pending.
+
+* Sent.
+
+* Delivered.
+
+* Read.
+
+* Failed.
+
+Do not mark a message as delivered merely because the sender's Firestore write succeeded.
+
+Do not mark a message as read merely because the recipient's conversation list was displayed.
+
+Define exactly what each status means and which backend event establishes it.
+
+### Unread counts
+
+Verify:
+
+* Sending a message to another user updates the correct recipient's unread state.
+
+* Receiving multiple messages does not produce incorrect counts.
+
+* Opening a conversation updates the appropriate read state.
+
+* Returning to the conversation list shows the correct unread count.
+
+* Reading messages on another device synchronizes appropriately.
+
+* Notifications and unread state do not contradict each other.
+
+Avoid reading and writing every message document simply to calculate unread counts.
+
+Use an efficient and authoritative approach consistent with the existing schema.
+
+### Read receipts
+
+If read receipts exist:
+
+* Update them only when the intended read condition occurs.
+
+* Avoid writing repeatedly on every render.
+
+* Avoid updating the same read state unnecessarily.
+
+* Handle multiple devices.
+
+* Handle rapid incoming messages.
+
+* Preserve privacy preferences if supported.
+
+### 8\. Phase six — Make realtime behavior reliable across devices and sessions
+
+Messaging must work across more than one browser tab or one device.
+
+Test:
+
+* User A on Device 1.
+
+* User B on Device 2.
+
+* User A opening a second session.
+
+* User B opening a second session.
+
+* Both users active simultaneously.
+
+* One user backgrounding the application.
+
+* One user disconnecting.
+
+* One user reconnecting.
+
+* Both users navigating between screens rapidly.
+
+The same authenticated user's conversations must remain consistent across sessions.
+
+Avoid stale state from an old listener overwriting a newer session.
+
+On account change:
+
+* Stop old user-scoped listeners.
+
+* Cancel or invalidate old user-scoped requests.
+
+* Clear or isolate private in-memory state.
+
+* Prevent pending callbacks from updating the new session.
+
+* Establish subscriptions for the new authenticated user.
+
+* Restore only the new user's authorized cache.
+
+Do not assume that changing a React component's `userId` prop automatically makes every asynchronous callback safe.
+
+### 9\. Phase seven — Restore the complete Chats experience
+
+The Chats screen must be a fully functional product experience, not merely a list that eventually loads.
+
+Preserve existing Arvdoul design and capabilities.
+
+### Conversation list
+
+* Fast initial rendering.
+
+* Cached conversation restoration where safe.
+
+* Correct participant identities.
+
+* Latest message previews.
+
+* Correct ordering.
+
+* Unread indicators.
+
+* Appropriate empty state.
+
+* Search and filtering where already supported.
+
+* Pagination where required.
+
+* Realtime conversation updates.
+
+### Individual conversation
+
+* Correct conversation identity.
+
+* Recent message history.
+
+* Older-message pagination.
+
+* Realtime incoming messages.
+
+* Message composer.
+
+* Send status.
+
+* Retry behavior.
+
+* Scroll management.
+
+* Keyboard handling.
+
+* Attachment handling where supported.
+
+* Correct participant information.
+
+* Privacy and blocking enforcement.
+
+### Interaction quality
+
+* Keep the latest message visible when appropriate.
+
+* Do not force-scroll users who are reading older messages.
+
+* Show an indication when new messages arrive while the user is scrolled upward.
+
+* Avoid keyboard-induced layout jumps.
+
+* Preserve the draft when navigating away where appropriate.
+
+* Avoid resetting the entire conversation when one message arrives.
+
+* Maintain responsive behavior on Android.
+
+* Support accessible focus and input behavior.
+
+Do not introduce new features that distract from restoring existing functionality.
+
+### 10\. Phase eight — Notification and messaging integration
+
+Inspect the existing FCM and notification pipeline.
+
+Realtime messaging must not depend on push notifications.
+
+Push notifications must complement the messaging system.
+
+Verify:
+
+* New-message events are generated correctly.
+
+* The recipient is correct.
+
+* Notification events are not duplicated.
+
+* Notification payloads contain the correct conversation reference.
+
+* Notification taps navigate to the correct conversation.
+
+* Notifications do not expose private message content where privacy settings prohibit it.
+
+* Opening a notification updates the appropriate read state.
+
+* A foreground user does not receive unnecessary duplicate alerts.
+
+* Failed push delivery does not affect message persistence.
+
+* Deleted or blocked conversations are handled correctly.
+
+Do not create a second notification pipeline specifically for chats if a canonical event system already exists.
+
+### 11\. Phase nine — Security and privacy audit
+
+Messaging is private user data. Performance fixes must not weaken its security.
+
+Inspect actual Firestore rules and backend authorization for every messaging operation.
+
+Verify:
+
+* Only authorized participants can read a conversation.
+
+* Only authorized participants can read its messages.
+
+* Only permitted users can send messages.
+
+* Sender identity cannot be spoofed.
+
+* A user cannot modify another user's messages without permission.
+
+* Group membership is enforced.
+
+* Removed participants cannot continue accessing protected group content.
+
+* Blocked-user restrictions are respected.
+
+* Deleted or restricted accounts are handled.
+
+* Conversation IDs cannot be used to bypass authorization.
+
+* Query requirements match the security rules.
+
+* Sensitive data is not exposed through notifications or logs.
+
+Use Firebase Emulator Suite tests where practical.
+
+Test both allowed and forbidden operations.
+
+Never solve permission problems with unrestricted authenticated-user reads or writes.
+
+### 12\. Phase ten — Messaging cache and performance architecture
+
+The messaging system must become fast without compromising correctness.
+
+### Conversation cache
+
+Cache the minimum useful conversation-list data:
+
+* Conversation ID.
+
+* Participant identifiers.
+
+* Display information appropriate to the user.
+
+* Last message preview.
+
+* Last message timestamp.
+
+* Unread metadata.
+
+* Relevant status.
+
+### Message cache
+
+Cache recent messages with:
+
+* Conversation ID.
+
+* Message ID.
+
+* Sender ID.
+
+* Message content or supported payload.
+
+* Timestamp.
+
+* Delivery/read state where appropriate.
+
+Use bounded storage and an explicit expiration and invalidation strategy.
+
+### Cache requirements
+
+* User-scoped keys.
+
+* Conversation-scoped keys.
+
+* Stable message identities.
+
+* Deduplication.
+
+* Schema versioning.
+
+* Targeted invalidation.
+
+* Storage limits.
+
+* Account isolation.
+
+* Recovery from corruption.
+
+* Offline behavior.
+
+Never allow messages from one account to appear in another account's session.
+
+Never treat cached data as authorization.
+
+### Loading behavior
+
+When a user opens Chats:
+
+* Render the Chats shell immediately.
+
+* Restore safely cached conversation information.
+
+* Synchronize the conversation list.
+
+* Display new changes as they arrive.
+
+* Avoid blocking the entire screen on optional profile information.
+
+When a user opens an individual conversation:
+
+* Render the conversation layout.
+
+* Restore recent authorized cached messages.
+
+* Retrieve the latest bounded history.
+
+* Establish the appropriate realtime subscription.
+
+* Merge incoming messages without duplication.
+
+* Load older messages only when requested.
+
+The exact order must account for listener/query races and the repository's existing data-fetching model. The final implementation must guarantee that messages arriving during initial history loading are not lost or duplicated.
+
+### 13\. Phase eleven — Fix the platform-wide loading problem
+
+Messaging recovery must be integrated with the existing platform performance project.
+
+Reinvestigate:
+
+```text
+src/main.jsx
+src/app/AppBootstrap.jsx
+src/app/AppStateGuard.jsx
+src/context/AuthContext.jsx
+src/firebase/firebase.js
+src/services/authService.js
+src/routes/AppRoutes.jsx
+src/utils/routePrefetcher.js
+src/utils/CacheManager.js
+src/utils/localContentCache.js
+src/layouts/MainLayout.jsx
+```
+
+Revalidate the earlier findings about startup prefetching, session restoration, cached content and application guards.
+
+Investigate whether the Chats screen's loading failure is caused by:
+
+* A global loading state.
+
+* An authentication dependency.
+
+* Profile hydration.
+
+* A shared store resetting.
+
+* A broken repository call.
+
+* An unresolved Suspense boundary.
+
+* An incorrect route lifecycle.
+
+* A Firebase permission error.
+
+* A missing index.
+
+* A query that never completes.
+
+* A listener that fails silently.
+
+Do not assume the messaging failure and global loading failure have the same root cause.
+
+Fix the shared problems once, in their canonical owners, rather than introducing screen-specific workarounds everywhere.
+
+### 14\. Required failure handling
+
+Every asynchronous messaging operation must have a deliberate failure path.
+
+| Failure                  | Required behavior                                       |
+| ------------------------ | ------------------------------------------------------- |
+| No internet              | Preserve safe cached content and indicate offline state |
+| Authentication expired   | Stop protected operations and recover authentication    |
+| Permission denied        | Show a meaningful access error without exposing data    |
+| Conversation missing     | Handle safely without creating an incorrect replacement |
+| Message write failed     | Preserve the draft and allow a safe retry               |
+| Message listener failed  | Show a recoverable synchronization state                |
+| Network reconnects       | Restore subscriptions and reconcile state               |
+| Duplicate event received | Deduplicate by stable message identity                  |
+| Invalid document         | Handle safely and report diagnostics                    |
+| Attachment upload failed | Preserve the message draft and expose retry             |
+| User blocked             | Enforce messaging restrictions                          |
+| Account changed          | Terminate old listeners and isolate old data            |
+
+Never convert all failures into an empty conversation list.
+
+Never leave the Chats screen permanently loading.
+
+Never silently discard messages or drafts.
+
+### 15\. Performance and reliability testing
+
+Do not validate this system using screenshots or a single account.
+
+Use two separate authenticated test users at minimum, and preferably two devices or isolated browser sessions.
+
+### Test A — First-time conversation
+
+* User A signs in.
+
+* User B signs in separately.
+
+* User A opens Chats.
+
+* User A initiates a direct conversation with User B.
+
+* User A sends a message.
+
+* User B receives the conversation.
+
+* User B opens it.
+
+* User B sees the message.
+
+* User B replies.
+
+* User A sees the reply without refreshing.
+
+* Both users return to Chats.
+
+* Both conversation previews are correct.
+
+### Test B — Existing conversation
+
+* Both users already have a conversation.
+
+* User A opens it.
+
+* User B sends several messages.
+
+* User A receives them in the correct order.
+
+* User A replies.
+
+* User B receives the reply.
+
+* Both users navigate away and return.
+
+* Both see the correct history.
+
+### Test C — Realtime under navigation
+
+* User A opens Chats.
+
+* User B sends a message.
+
+* User A opens another screen.
+
+* User B sends another message.
+
+* User A returns to Chats.
+
+* The conversation preview is correct.
+
+* User A opens the conversation.
+
+* Both messages appear exactly once.
+
+### Test D — Simultaneous messages
+
+* Both users open the same conversation.
+
+* Both send messages at nearly the same time.
+
+* Both receive all messages.
+
+* Ordering is stable and consistent.
+
+* No message disappears.
+
+* No duplicate messages appear.
+
+### Test E — Multiple sessions
+
+* User A signs in on two sessions.
+
+* User B sends a message.
+
+* Both User A sessions synchronize.
+
+* User A reads the message in one session.
+
+* The other session updates the appropriate read state.
+
+### Test F — Network interruption
+
+* Both users establish a conversation.
+
+* One device disconnects.
+
+* The other sends messages.
+
+* The disconnected device reconnects.
+
+* Missing messages synchronize.
+
+* No duplicate messages appear.
+
+* Pending messages are reconciled correctly.
+
+### Test G — Authentication changes
+
+* User A opens Chats.
+
+* User A logs out.
+
+* User B logs in.
+
+* Old subscriptions terminate.
+
+* No User A data appears.
+
+* User B's conversations load correctly.
+
+### Test H — Security
+
+Attempt:
+
+* Reading another user's conversation.
+
+* Reading messages without membership.
+
+* Sending a message under another sender ID.
+
+* Modifying another user's message.
+
+* Accessing a group after removal.
+
+* Sending messages to a blocked user where prohibited.
+
+All unauthorized operations must fail.
+
+### 16\. Regression testing across the platform
+
+The messaging system must remain connected to the rest of Arvdoul.
+
+Test:
+
+* Authentication.
+
+* Profiles.
+
+* Social graph.
+
+* Friends.
+
+* Followers.
+
+* Blocking.
+
+* Home.
+
+* Post creation.
+
+* Comments.
+
+* Notifications.
+
+* Vibes and Stories.
+
+* Sparks.
+
+* Search.
+
+* Coins and XP.
+
+* Creator Dashboard.
+
+* Communities.
+
+* Events.
+
+* Media uploads.
+
+* Settings.
+
+In particular:
+
+* Profile actions must open the correct conversation.
+
+* Notifications must navigate to the correct chat.
+
+* Block and privacy decisions must be enforced consistently.
+
+* Conversation identity must use the canonical user identity system.
+
+* New messages must not generate duplicate notifications.
+
+* Messaging must not create a second social graph or identity implementation.
+
+### 17\. Performance budgets and acceptance criteria
+
+These are targets to validate on representative devices, not fabricated claims about current performance.
+
+| Metric                                      | Target                                    |
+| ------------------------------------------- | ----------------------------------------- |
+| Warm cached Chats screen                    | ≤ 1 second                                |
+| Warm application shell                      | ≤ 2 seconds                               |
+| Cached ordinary navigation                  | ≤ 200 ms                                  |
+| Realtime update after backend commit        | Target ≤ 1 second on a healthy connection |
+| Duplicate message records caused by retries | 0                                         |
+| Lost persisted messages                     | 0                                         |
+| Unintended duplicate conversations          | 0                                         |
+| Uncontrolled realtime listeners             | 0                                         |
+| Cross-account private message leakage       | 0                                         |
+| Unhandled critical messaging errors         | 0                                         |
+
+Measure latency from actual events:
+
+* Message submission initiated.
+
+* Backend write acknowledged.
+
+* Recipient receives the realtime event.
+
+* Recipient UI renders the message.
+
+Report network conditions and distinguish backend latency from client rendering latency.
+
+Do not claim realtime performance based only on the sender's optimistic UI.
+
+### 18\. Implementation order
+
+Do not make all changes simultaneously.
+
+* Stage 1 — Complete messaging audit
+
+    Map the actual implementation, reproduce failures, inspect Firestore data, trace queries and subscriptions, and produce a ranked root-cause report.
+
+* Stage 2 — Restore conversation retrieval
+
+    Make the authenticated user's existing conversations appear correctly, with proper participant resolution and security.
+
+* Stage 3 — Restore conversation creation
+
+    Make direct and existing group conversation creation deterministic, safe and compatible with historical data.
+
+* Stage 4 — Restore message persistence and retrieval
+
+    Ensure sending, storing, retrieving and rendering messages work correctly for both participants.
+
+* Stage 5 — Restore realtime synchronization
+
+    Establish correct subscription ownership, incoming event handling, deduplication and listener cleanup.
+
+* Stage 6 — Restore delivery and unread behavior
+
+    Correct read state, unread counts, previews, notification integration and delivery semantics.
+
+* Stage 7 — Harden reliability
+
+    Handle offline behavior, retries, account switching, multiple sessions, security and data consistency.
+
+* Stage 8 — Integrate performance improvements
+
+    Correct shared loading, cache ownership, navigation and unnecessary Firebase work.
+
+* Stage 9 — End-to-end validation
+
+    Run two-account, multi-session, offline, security and regression tests.
+
+Do not move to the next stage while a critical defect in the previous stage remains unresolved.
+
+### 19\. Final delivery report
+
+Provide evidence for every completed stage.
+
+The final report must include:
+
+* Exact root causes of the Chats screen failure.
+
+* Why existing conversations were missing.
+
+* Why received messages were not appearing.
+
+* Why realtime synchronization was failing.
+
+* Whether conversation creation was defective.
+
+* Whether message persistence was defective.
+
+* Whether Firestore rules or indexes were involved.
+
+* Whether the UI, repository, state management or cache contained defects.
+
+* Every modified file.
+
+* Every new file, with justification.
+
+* Existing messaging functionality preserved.
+
+* Duplicate implementations consolidated.
+
+* Firestore schema changes and migration details, if any.
+
+* Security-rule changes and test results.
+
+* Realtime listener lifecycle and cleanup.
+
+* Two-account test results.
+
+* Multi-session test results.
+
+* Offline and reconnect test results.
+
+* Before-and-after performance measurements.
+
+* Remaining defects and limitations.
+
+Clearly distinguish code changes from verified runtime behavior.
+
+Do not claim that messages work in real time because the code compiles. Do not claim that a conversation works because it appears in one user's list.
+
+### 20\. Definition of completion
+
+### Production-ready Arvdoul messaging
+
+Conversation discovery
+
+Users can find and open their existing conversations reliably.
+
+Conversation creation
+
+Direct and supported group conversations are created without unintended duplicates.
+
+Message persistence
+
+Messages are stored correctly and remain accessible after refresh and navigation.
+
+Real-time communication
+
+Messages travel between independent authenticated users without requiring manual refresh or reopening the Chats screen.
+
+Synchronization
+
+Conversation previews, message history, unread counts and read states remain consistent across sessions.
+
+Resilience
+
+Temporary network failures do not silently destroy messages or corrupt conversation state.
+
+Privacy
+
+Users cannot access unauthorized conversations or messages.
+
+Performance
+
+Chats opens promptly, retrieves bounded data and does not exhaust memory or Firebase resources.
+
+Integration
+
+Profiles, social graph, notifications, blocking and the existing Arvdoul architecture continue to work correctly.
+
+Final instruction to the engineering agent:
+
+Do not treat the Chats screen as a standalone UI bug. Treat messaging as a complete distributed system with independent senders, recipients, persistent storage, realtime event delivery, authorization, synchronization and client-side state.
+
+Find the exact reasons it currently does not work. Repair the existing implementation at the correct architectural layers. Verify every operation with separate authenticated users. Then harden the system against concurrency, network interruption, duplicate events, stale state, account changes, security failures and performance degradation.
+
+The required outcome is not a Chats screen that looks functional. It is an actual, dependable, real-time communication system in which Arvdoul users can start conversations, send messages, receive messages, synchronize across devices and continue communicating reliably.
+
