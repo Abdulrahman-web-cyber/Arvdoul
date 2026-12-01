@@ -729,11 +729,24 @@ class UltimateLiveService {
       }
       
       const snapshot = await getDocs(q);
-      const viewers = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        joinedAt: doc.data().joinedAt?.toDate?.()?.toISOString(),
-      }));
+      // A blocked/muted viewer must not appear in the audience list (the same
+      // hidden-author set every other content surface filters on). `hasMore`
+      // stays computed from the raw page so a filtered page does not stop the
+      // cursor early.
+      let hiddenAuthors = new Set();
+      try {
+        const viewerId = options.viewerId
+          || (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid : null);
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(viewerId);
+      } catch { /* fail open: a graph blip must not empty the list */ }
+      const viewers = snapshot.docs
+        .filter((doc) => !hiddenAuthors.has(doc.data().userId))
+        .map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+          joinedAt: doc.data().joinedAt?.toDate?.()?.toISOString(),
+        }));
       const hasMore = snapshot.docs.length === pageSize;
       viewers.nextCursor = hasMore && snapshot.docs.length ? snapshot.docs[snapshot.docs.length - 1].id : null;
       viewers.hasMore = hasMore;
