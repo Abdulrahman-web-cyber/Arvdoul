@@ -51,8 +51,15 @@ const FEED_CONFIG = {
       likes: 0.3,
       comments: 0.2,
       shares: 0.15,
+      saves: 0.25,
       views: 0.1,
-      recency: 0.25
+      recency: 0.25,
+      // Blend of the three normalised terms (sums to 1).
+      engagementBlend: 0.5,
+      qualityBlend: 0.15,
+      recencyBlend: 0.35,
+      // Interaction rate that counts as "the audience loved it".
+      qualityTargetRate: 0.15,
     },
     PULL_MODEL_FOLLOW_THRESHOLD: 10000,
     ML_ENDPOINT: 'getPersonalizedFeedML',
@@ -1643,7 +1650,8 @@ class UltimateFeedService {
     const hasVector = Object.keys(vec).length > 0;
 
     pool.forEach(({ post: p, source, weight, seen }) => {
-      let baseScore = p._score || 1.0;
+      // `??`, not `||`: a real 0 score must not be inflated to a perfect 1.0.
+      let baseScore = Number.isFinite(p._score) ? p._score : 1.0;
       if (source !== 'sponsored' && p.personalizationScore === undefined) {
         baseScore = this._calculateFallbackScore(p);
       }
@@ -1703,6 +1711,20 @@ class UltimateFeedService {
     return allPosts.slice(0, FEED_CONFIG.ALGORITHM.MAX_TOTAL_FETCH);
   }
 
+  /** Millisecond timestamp from a Date, a Firestore Timestamp, an ISO string or a
+   *  `{seconds}` shape. `new Date(timestamp)` alone yields Invalid Date, which
+   *  turned the whole score into NaN and ranked a real post last. */
+  _toMillis(value) {
+    if (!value) return null;
+    if (typeof value.toMillis === 'function') return value.toMillis();
+    if (typeof value.toDate === 'function') {
+      const date = value.toDate();
+      return date instanceof Date && !Number.isNaN(date.getTime()) ? date.getTime() : null;
+    }
+    const ms = value instanceof Date ? value.getTime() : new Date(value).getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+
   _calculateFallbackScore(post) {
     const w = FEED_CONFIG.ALGORITHM.FALLBACK_SCORE_WEIGHTS;
     // The canonical engagement counters are `posts/{id}.stats.*`, overlaid from
@@ -1715,11 +1737,21 @@ class UltimateFeedService {
     const shares = post.stats?.shares ?? post.shareCount ?? post.shares ?? 0;
     const saves = post.stats?.saves ?? post.saveCount ?? post.saves ?? 0;
     const views = post.stats?.views ?? post.viewCount ?? post.views ?? 0;
-    const ageHours = post.createdAt ? Math.max(0, (Date.now() - new Date(post.createdAt).getTime()) / (1000 * 60 * 60)) : 24;
+    const createdMs = this._toMillis(post.createdAt);
+    const ageHours = createdMs == null ? 24 : Math.max(0, (Date.now() - createdMs) / (1000 * 60 * 60));
     const recencyScore = Math.exp(-ageHours / 24);
-    const weightedEngagement = (likes * w.likes) + (comments * w.comments) + (shares * w.shares) + (saves * 0.25) + (Math.log1p(Math.max(0, views)) * w.views);
+    const weightedEngagement = (likes * w.likes) + (comments * w.comments) + (shares * w.shares) + (saves * w.saves) + (Math.log1p(Math.max(0, views)) * w.views);
     const engagementScore = Math.min(1.0, Math.log1p(Math.max(0, weightedEngagement)) / Math.log1p(120));
-    const final = (engagementScore * 0.65) + (recencyScore * Math.max(0.25, w.recency) * 0.35);
+    // Volume alone let a post with a huge audience and no reactions outrank a
+    // small post the audience actually acted on; rate rewards the second.
+    const interactions = Math.max(0, likes) + Math.max(0, comments) + Math.max(0, shares) + Math.max(0, saves);
+    const audience = Math.max(views, interactions, 1);
+    const qualityScore = Math.min(1.0, (interactions / audience) / Math.max(0.01, w.qualityTargetRate));
+    const final =
+      (engagementScore * w.engagementBlend) +
+      (qualityScore * w.qualityBlend) +
+      (recencyScore * Math.max(0.25, w.recency) * w.recencyBlend);
+    if (!Number.isFinite(final)) return 0.1;
     return Math.min(1.0, Math.max(0.1, final));
   }
 
@@ -1981,6 +2013,23 @@ class UltimateFeedService {
     // key is a no-op that leaves a blocked author in the cached hidden set for
     // the whole TTL.
     this.blockCache.delete(`hidden_${userId}`);
+    // The page cache would keep serving the blocked author's posts until its
+    // TTL, so the viewer sees content they just blocked.
+    this._dropUserPages(userId);
+  }
+
+  /** Drop this viewer's cached pages and affinity, keeping seen-history. */
+  invalidateViewerFeed(userId) {
+    if (!userId) return;
+    this.blockCache.delete(`hidden_${userId}`);
+    this._dropUserPages(userId);
+    this.interestVectorCache.delete(userId);
+    this.mlCache.delete(`ml_${userId}_20`);
+    this.mlCache.delete(`ml_${userId}_10`);
+  }
+
+  _dropUserPages(userId) {
+    for (const [key] of this.cache.entries()) if (key.includes(`_${userId}_`)) this.cache.delete(key);
   }
 
   _getLastAuthor(userId) {
@@ -2431,6 +2480,7 @@ const feedService = {
   boostSimilarContent: (...args) => getFeedService().boostSimilarContent(...args),
   getStats: () => getFeedService().getStats(),
   clearUserCache: (userId) => getFeedService().clearUserCache(userId),
+  invalidateViewerFeed: (userId) => getFeedService().invalidateViewerFeed(userId),
   patchCachedPost: (postId, patchOrUpdater) => getFeedService().patchCachedPost(postId, patchOrUpdater),
   removeCachedPost: (postId, authorId) => getFeedService().removeCachedPost(postId, authorId),
   clearCache: () => getFeedService().clearCache(),

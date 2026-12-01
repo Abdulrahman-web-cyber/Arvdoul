@@ -142,3 +142,22 @@ describe('story views are counted once per viewer (N546)', () => {
     expect(storyService).toMatch(/if \(existingView\.exists\(\)\) return;/);
   });
 });
+
+describe('graph mutations invalidate the viewer feed (N548, N549)', () => {
+  const userService = read('src/services/userService.js');
+
+  test('a block drops the cached pages, not only the hidden-author set', () => {
+    expect(feedService).toMatch(/invalidateBlockCache\(userId\) \{[\s\S]*this\._dropUserPages\(userId\);/);
+  });
+
+  test('every graph mutation routes through the superset invalidation', () => {
+    expect(userService).toMatch(/invalidateViewerFeed\?\.\(userId\)/);
+    expect(feedService).toMatch(/invalidateViewerFeed: \(userId\) =>/);
+  });
+
+  test('the ranking scorer reads a real 0 as 0 and parses Timestamp dates', () => {
+    expect(feedService).toMatch(/Number\.isFinite\(p\._score\) \? p\._score : 1\.0/);
+    expect(feedService).toMatch(/_toMillis\(value\) \{/);
+    expect(feedService).toMatch(/const qualityScore = Math\.min\(1\.0, \(interactions \/ audience\)/);
+  });
+});

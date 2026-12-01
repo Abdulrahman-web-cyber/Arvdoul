@@ -133,6 +133,22 @@ describe('feedService - _calculateFallbackScore', () => {
     const score = svc()._calculateFallbackScore({ id: 'p', likes: 3, comments: 1, shares: 0, views: 10, createdAt: new Date().toISOString() });
     expect(score).toBeGreaterThanOrEqual(0.1);
   });
+
+  test('a Firestore Timestamp scores like the equivalent Date (never NaN)', () => {
+    const now = Date.now();
+    const asDate = svc()._calculateFallbackScore(freshPost({ createdAt: new Date(now) }));
+    const asTimestamp = svc()._calculateFallbackScore(freshPost({ createdAt: { toMillis: () => now } }));
+    const asToDate = svc()._calculateFallbackScore(freshPost({ createdAt: { toDate: () => new Date(now) } }));
+    expect(Number.isFinite(asTimestamp)).toBe(true);
+    expect(asTimestamp).toBeCloseTo(asDate, 5);
+    expect(asToDate).toBeCloseTo(asDate, 5);
+  });
+
+  test('an engagement rate beats raw volume at equal recency', () => {
+    const smallButLoved = svc()._calculateFallbackScore(freshPost({ likeCount: 50, commentCount: 5, shareCount: 2, viewCount: 100 }));
+    const hugeButIgnored = svc()._calculateFallbackScore(freshPost({ likeCount: 10, commentCount: 0, shareCount: 0, viewCount: 1_000_000 }));
+    expect(smallButLoved).toBeGreaterThan(hugeButIgnored);
+  });
 });
 
 describe('feedService - _applyDiversityOptimized', () => {

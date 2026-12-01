@@ -1081,3 +1081,15 @@ type check and no mocked test caught them. `src/__tests__/lifecycleIntegrityGuar
   ._filterPrivateAuthors` drops a stale record written before the gate.
 - **Story views are counted once per viewer** — the `viewers/{uid}` claim and the shard
   bump share one transaction, so concurrent view events cannot double-count.
+
+## Feed cache must be invalidated by graph mutations (N548)
+
+`feedService` caches three viewer-scoped things: the hidden-author set
+(`hidden_{uid}`), the rendered page (`feed_page_{uid}_{feedType}_{limit}_{cursor}`,
+read first by `getSmartFeed`) and the affinity/ML caches. `userService._invalidateUserCache`
+is the single funnel for follow/unfollow/block/mute/restrict/accept and must call
+`feedService.invalidateViewerFeed(uid)` — the superset. Dropping only the hidden set left a
+blocked author on the cached page for the whole TTL, and a new follow never reached the
+Following feed. `_score` is read with a finite check (a real `0` is not `1.0`), and dates go
+through `_toMillis` because `new Date(firestoreTimestamp)` is `Invalid Date` and poisons the
+score to `NaN`.
