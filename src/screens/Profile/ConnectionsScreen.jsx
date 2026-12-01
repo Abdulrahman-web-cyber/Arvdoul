@@ -866,11 +866,17 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     window.addEventListener('arvdoul:network_refresh', onRefresh);
     window.addEventListener('arvdoul:friend-request-changed', onRefresh);
     window.addEventListener('arvdoul:follow-request-changed', onRefresh);
+    // userService._invalidateUserCache broadcasts this after any graph mutation
+    // (follow/unfollow/block/mute/restrict/accept). Without a listener an open
+    // connections list kept the stale count/row after an action taken on the
+    // profile or a row menu.
+    window.addEventListener('arvdoul:connections_mutated', onRefresh);
     return () => {
       window.removeEventListener('arvdoul:network_search_query', onSearchQuery);
       window.removeEventListener('arvdoul:network_refresh', onRefresh);
       window.removeEventListener('arvdoul:friend-request-changed', onRefresh);
       window.removeEventListener('arvdoul:follow-request-changed', onRefresh);
+      window.removeEventListener('arvdoul:connections_mutated', onRefresh);
       window.dispatchEvent(new CustomEvent('arvdoul:network_header_state', { detail: null }));
     };
   }, []);

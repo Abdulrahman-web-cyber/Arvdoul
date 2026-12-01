@@ -104,12 +104,6 @@ const MESSAGING_CONFIG = {
     ENABLED: true,
     REASONS: ['spam', 'harassment', 'inappropriate', 'other'],
   },
-  RATE_LIMITING: {
-    ENABLED: true,
-    MAX_MESSAGES_PER_MINUTE: 10,
-    WINDOW_SECONDS: 60,
-    TTL_ENABLED: true,
-  },
   DEDUPLICATION: {
     ENABLED: true,
     WINDOW_SECONDS: 30,
@@ -136,7 +130,8 @@ const MESSAGING_CONFIG = {
   },
   GROUP_ROLES,
   MESSAGE_TTL_DAYS: 365,
-  INVITE_BASE_URL: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_INVITE_BASE_URL) || window.location.origin,
+  INVITE_BASE_URL: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_INVITE_BASE_URL)
+    || (typeof window !== 'undefined' ? window.location.origin : ''),
   EDIT_HISTORY_LIMIT: 10,
   THREAD_DEPTH_MAX: 3,
   TEXT_MAX_LENGTH: 5000,
@@ -533,10 +528,12 @@ class UltimateMessagingService {
       mediaUploaded: 0,
       dedupeMemoryHits: 0,
     };
-    window.addEventListener('beforeunload', () => {
-      this.typingTimers.forEach(timer => clearTimeout(timer));
-      this.typingTimers.clear();
-    });
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('beforeunload', () => {
+        this.typingTimers.forEach(timer => clearTimeout(timer));
+        this.typingTimers.clear();
+      });
+    }
   }
 
   async ensureInitialized() {
@@ -1801,8 +1798,8 @@ class UltimateMessagingService {
     }
   }
 
-  subscribeToConversation(conversationId, userId, callback, options = {}) {
-    let unsubscribeMessages, unsubscribeConversation, unsubscribeTyping;
+  subscribeToConversation(conversationId, userId, callback) {
+    let unsubscribeMessages, unsubscribeConversation, unsubscribeTyping, monthlyRebindTimer;
     // The async setup below can resolve *after* the caller tears the
     // subscription down (StrictMode double-mount, fast navigation). Without a
     // torn-down flag the listeners registered late are never unsubscribed.
@@ -1814,32 +1811,40 @@ class UltimateMessagingService {
       // Teardown ran while we awaited the conversation — do not register anything.
       if (tornDown) return;
 
-      const useInbox = (conv.conversation.participantCount > MESSAGING_CONFIG.SUPERGROUP.THRESHOLD || conv.conversation.type === 'channel')
-        && options.inboxEnabled !== false;
-
       const listenMessages = (targetQuery, onSnap) =>
         this.fs.onSnapshot(targetQuery, onSnap, (err) => logger.warn('[messagesService] subscription error', err));
 
-      if (useInbox) {
-        const inboxPath = `users/${userId}/inbox/${conversationId}`;
-        const inboxRef = this.fs.collection(this.firestore, inboxPath);
-        const q = this.fs.query(inboxRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(50));
-        unsubscribeMessages = listenMessages(q, (snap) => {
-          snap.docChanges().forEach((change) => {
-            if (change.type === 'added' && !change.doc.metadata.hasPendingWrites) {
-              this.getMessages(conversationId, { limit: 1, cacheFirst: false }).then((result) => {
-                if (result.success && result.messages.length > 0) {
-                  callback({ type: 'new_message', message: result.messages[0], conversationId });
-                }
-              });
-            } else if (change.type === 'removed') {
-              callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
+      const handleSnapshot = (snap) => {
+        snap.docChanges().forEach((change) => {
+          const msg = change.doc.data() || {};
+          const hiddenForViewer = Array.isArray(msg.deletedFor) && msg.deletedFor.includes(userId);
+          if (change.type === 'added' && !change.doc.metadata.hasPendingWrites) {
+            if (!hiddenForViewer) {
+              callback({ type: 'new_message', message: { id: change.doc.id, ...msg }, conversationId });
             }
-          });
+          } else if (change.type === 'modified') {
+            if (hiddenForViewer || msg.isDeleted) {
+              callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
+            } else {
+              callback({ type: 'message_updated', message: { id: change.doc.id, ...msg }, conversationId });
+            }
+          } else if (change.type === 'removed') {
+            callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
+          }
         });
-      } else {
-        const currentDate = new Date();
-        const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, currentDate);
+      };
+
+      // Listen to the collection `sendMessage` actually writes — the
+      // per-conversation message shard. This used to read
+      // `users/{uid}/inbox/{conversationId}` for channels and 1000+ member
+      // groups, which nothing ever wrote, so those threads received no live
+      // messages at all. A month-sharded group is re-bound at the rollover so
+      // the listener keeps tracking the shard new writes land in.
+      const bindMonth = (date) => {
+        unsubscribeMessages?.();
+        unsubscribeMessages = undefined;
+        if (tornDown) return;
+        const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, date);
         const messagesRef = this.fs.collection(this.firestore, ...messagesSubPath.split('/'));
         const q = this.fs.query(
           messagesRef,
@@ -1847,26 +1852,19 @@ class UltimateMessagingService {
           this.fs.orderBy('createdAt', 'desc'),
           this.fs.limit(50)
         );
-        unsubscribeMessages = listenMessages(q, (snap) => {
-          snap.docChanges().forEach((change) => {
-            const msg = change.doc.data() || {};
-            const hiddenForViewer = Array.isArray(msg.deletedFor) && msg.deletedFor.includes(userId);
-            if (change.type === 'added' && !change.doc.metadata.hasPendingWrites) {
-              if (!hiddenForViewer) {
-                callback({ type: 'new_message', message: { id: change.doc.id, ...msg }, conversationId });
-              }
-            } else if (change.type === 'modified') {
-              if (hiddenForViewer || msg.isDeleted) {
-                callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
-              } else {
-                callback({ type: 'message_updated', message: { id: change.doc.id, ...msg }, conversationId });
-              }
-            } else if (change.type === 'removed') {
-              callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
-            }
-          });
-        });
-      }
+        unsubscribeMessages = listenMessages(q, handleSnapshot);
+
+        clearTimeout(monthlyRebindTimer);
+        if (messagesSubPath.startsWith(`conversations/${conversationId}/messages_`)) {
+          const nextMonth = new Date(date.getFullYear(), date.getMonth() + 1, 1);
+          monthlyRebindTimer = setTimeout(
+            () => { if (!tornDown) bindMonth(new Date()); },
+            Math.max(1000, nextMonth.getTime() - Date.now() + 5000)
+          );
+          if (typeof monthlyRebindTimer?.unref === 'function') monthlyRebindTimer.unref();
+        }
+      };
+      bindMonth(new Date());
 
       const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
       unsubscribeConversation = this.fs.onSnapshot(convRef, (snap) => {
@@ -1887,6 +1885,7 @@ class UltimateMessagingService {
 
     return () => {
       tornDown = true;
+      clearTimeout(monthlyRebindTimer);
       unsubscribeMessages?.();
       unsubscribeConversation?.();
       unsubscribeTyping?.();
@@ -3702,29 +3701,6 @@ class UltimateMessagingService {
       // operation and has already succeeded; a missing timeline chip must not
       // roll it back. Log so a persistent rules denial is still visible.
       logger.warn('System message write failed', { conversationId, eventType, error: e?.message });
-    }
-  }
-
-  async _recordRateLimit(userId) {
-    const windowSeconds = MESSAGING_CONFIG.RATE_LIMITING.WINDOW_SECONDS;
-    const now = Date.now();
-    const counterId = `rate_${userId}_${Math.floor(now / (windowSeconds * 1000))}`;
-    const counterRef = this.fs.doc(this.firestore, 'rate_limits', counterId);
-    try {
-      await this.fs.runTransaction(this.firestore, async (transaction) => {
-        const snap = await transaction.get(counterRef);
-        const count = snap.exists() ? snap.data().count : 0;
-        const expiresAt = new Date(now + windowSeconds * 1000 * 2);
-        transaction.set(counterRef, {
-          userId,
-          count: count + 1,
-          expiresAt,
-        }, { merge: true });
-      });
-    } catch (e) {
-      // A failed rate-limit record weakens (not breaks) send throttling; log so
-      // a persistent rules/index failure is visible instead of silent.
-      logger.warn('_recordRateLimit transaction failed', { userId, error: e?.message });
     }
   }
 

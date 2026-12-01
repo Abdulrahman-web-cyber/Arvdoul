@@ -84,6 +84,7 @@ jest.mock('../services/notificationsService.js', () => ({
     markAllAsRead: jest.fn(async () => ({ success: true })),
     markAsRead: jest.fn(async () => ({ success: true })),
     markNotificationAsRead: jest.fn(async () => ({ success: true })),
+    getUnreadTotal: jest.fn(async () => 0),
   },
 }));
 

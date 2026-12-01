@@ -921,3 +921,45 @@ Two deploy-time drift classes that no build error catches:
 web config; `src/firebase/firebase.js` overlays `VITE_FIREBASE_*` on top. Do not
 duplicate the apiKey literal elsewhere.
 
+
+## Client rate limiting is advisory only — never a Firestore collection
+`rate_limits` is `allow read, write: if false` (server-only). Two client paths used to
+read and write it anyway: `commentService._checkSpamRate` (10 shard reads + 1 write per
+comment, every one denied) and the uncalled `messagesService._recordRateLimit` (plus a
+`MESSAGING_CONFIG.RATE_LIMITING` block advertising a limiter that did not exist). Both are
+gone; the comment throttle is now an in-memory sliding window and the real limit is
+server-side. Do not add a client-written limiter and do not widen the `rate_limits` rule —
+`auditFixesRegression.test.js` pins both absences (N519/N520).
+
+## Service singletons initialize lazily
+`commentService` used to call `initialize()` in its constructor: it opened a Firestore
+connection on import, swallowed the error with `.catch(() => {})`, armed a 60 s interval,
+and overwrote an injected `firestoreMethods` when the async init resolved (which is why the
+comment permission tests hung on a real write). Initialization now happens in
+`_ensureInitialized()` on first real use and the cleanup interval is armed inside
+`initialize()`. Keep new services lazy for the same reason: a constructor must not do I/O,
+and anything a test injects after construction must survive (N521).
+
+## Unread badges read the sharded total once, never one listener per shard
+`notification_counters` is sharded 10 ways for write contention, not for reading. A
+subscription per shard is ten persistent listeners per inbox mount. Use
+`notificationsService.getUnreadTotal(uid)` (one batched read) and refresh on
+`arvdoul:notification-read`; `notificationUnreadTotalGuard.test.js` fails if
+`subscribeToNotificationCount` comes back (N523).
+
+## Jest harness facts (get these wrong and the test proves nothing)
+- `.js` test files run as **ESM** (`"type": "module"` + `--experimental-vm-modules`), so
+  CJS `jest.mock(...)` throws `require is not defined`. Use
+  `jest.unstable_mockModule(specifier, factory)` at module scope, then `await import(...)`.
+- `.jsx` test files run as **CJS**, so `jest.mock(...)` works there.
+- A module mock does **not** always reach the module under test. In
+  `profileNavigationAndFriendsFlow.test.jsx` the `firestoreService` factory mock is
+  registered (`jest.mock` is applied to the test's own `require` — `Logger` verifies) but
+  the `profileStore` binding still holds the real service, so `loadPosts` hits Firestore and
+  the assertions observe an empty page (N524). When a service case depends on a mock, assert
+  the mock is live (`jest.isMockFunction(...)`) or inject the dependency.
+- `src/services/*` exports a **facade** (`commentService`, `messagesService`, …) whose methods
+  delegate to an instance from `getXService()`. Assigning `service.firestoreMethods = …` or
+  `service._privateMethod = …` on the facade changes nothing. Resolve the instance first,
+  and `await service.initialize()` before injecting, because the lazy init writes
+  `firestoreMethods` (N522).

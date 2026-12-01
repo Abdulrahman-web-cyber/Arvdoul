@@ -12,6 +12,23 @@ const { v4: uuidv4 } = require('uuid');
 const NOTIFICATION_SHARDS = 10;
 
 /**
+ * Normalize an in-app routing target. Only a same-origin absolute path is
+ * accepted: a client must not be able to hand a recipient an external or
+ * scheme URL (`https://…`, `//host`, `javascript:`), or a value that could be
+ * interpreted as one after navigation.
+ *
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+function normalizeActionUrl(value) {
+  if (typeof value !== 'string') return null;
+  if (!value.startsWith('/')) return null;
+  if (value.startsWith('//')) return null;
+  if (/[\s\\]/.test(value)) return null;
+  return value;
+}
+
+/**
  * Write an in-app notification for `recipientId` and bump their unread shard.
  *
  * @param {string} recipientId
@@ -34,6 +51,9 @@ async function writeNotification(recipientId, notificationDoc = {}) {
     senderId: notificationDoc.senderId || null,
     senderName: notificationDoc.senderName || null,
     metadata: notificationDoc.metadata || {},
+    // In-app routing target. Persisted because the inbox screen navigates on
+    // `actionUrl`; dropping it left `event_update` and similar taps inert.
+    actionUrl: notificationDoc.actionUrl || null,
     createdAt: FieldValue.serverTimestamp(),
   });
 
@@ -44,4 +64,4 @@ async function writeNotification(recipientId, notificationDoc = {}) {
   return notificationId;
 }
 
-module.exports = { writeNotification, NOTIFICATION_SHARDS };
+module.exports = { writeNotification, normalizeActionUrl, NOTIFICATION_SHARDS };

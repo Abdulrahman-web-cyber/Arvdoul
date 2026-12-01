@@ -955,43 +955,12 @@ class UltimateNotificationsService {
     };
   }
 
-  subscribeToNotificationCount(userId, callback) {
-    const subscriptionId = `notif_count_${userId}_${Date.now()}`;
-    let cancelled = false;
-    const setup = async () => {
-      if (cancelled) return;
-      await this.ensureInitialized();
-      if (cancelled) return;
-      // Use sharded unread counter (aggregate directly from shard snapshots — 0 extra getDocs)
-      const shardCount = NOTIFICATIONS_CONFIG.PERFORMANCE.NOTIFICATION_SHARDS;
-      const shardRefs = [];
-      for (let i = 0; i < shardCount; i++) {
-        shardRefs.push(this.fs.doc(this.firestore, 'notification_counters', `${userId}_shard_${i}`));
-      }
-      const shardCounts = new Array(shardCount).fill(0);
-      const shardReady = new Array(shardCount).fill(false);
-      const unsubscribes = shardRefs.map((ref, idx) => {
-        return this.fs.onSnapshot(ref, (snap) => {
-          if (cancelled) return;
-          shardCounts[idx] = snap.exists() ? Number(snap.data()?.count || 0) : 0;
-          shardReady[idx] = true;
-          if (shardReady.every(Boolean)) {
-            const count = shardCounts.reduce((acc, val) => acc + val, 0);
-            callback({ count, subscriptionId });
-          }
-        }, (err) => logger.warn('[notificationsService] subscription error', err));
-      });
-      if (cancelled) {
-        unsubscribes.forEach(unsub => unsub());
-        return;
-      }
-      this.realtimeSubscriptions.set(subscriptionId, () => unsubscribes.forEach(unsub => unsub()));
-    };
-    setup();
-    return () => {
-      cancelled = true;
-      this.unsubscribe(subscriptionId);
-    };
+  // Authoritative unread total from the sharded counter. Deliberately a
+  // one-shot read: ten shard listeners per inbox open cost far more than the
+  // number they display, and the screen re-reads on the read-state events.
+  async getUnreadTotal(userId) {
+    await this.ensureInitialized();
+    return this._getTotalUnreadCount(userId);
   }
 
   async _getTotalUnreadCount(userId) {
@@ -1185,7 +1154,7 @@ const notificationsService = {
   getNotificationStats: (uid) => getNotificationsService().getNotificationStats(uid),
   createBulkNotificationJob: (data) => getNotificationsService().createBulkNotificationJob(data),
   subscribeToUserNotifications: (uid, cb) => getNotificationsService().subscribeToUserNotifications(uid, cb),
-  subscribeToNotificationCount: (uid, cb) => getNotificationsService().subscribeToNotificationCount(uid, cb),
+  getUnreadTotal: (uid) => getNotificationsService().getUnreadTotal(uid),
   unsubscribe: (id) => getNotificationsService().unsubscribe(id),
   requestPushPermission: (uid) => getNotificationsService().requestPushPermission(uid),
   removePushToken: (uid) => getNotificationsService().removePushToken(uid),

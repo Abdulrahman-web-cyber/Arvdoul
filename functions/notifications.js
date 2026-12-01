@@ -14,7 +14,7 @@ const { CloudTasksClient } = require('@google-cloud/tasks');
 const { checkRateLimit } = require('./rateLimit');
 const { checkIsAdmin, getUserEmail, getRuntimeConfig } = require('./auth');
 const { writeAudit } = require('./admin');
-const { writeNotification } = require('./notificationWriter');
+const { writeNotification, normalizeActionUrl } = require('./notificationWriter');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -427,6 +427,9 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   if (notificationData.metadata && typeof notificationData.metadata !== 'object') {
     throw new functions.https.HttpsError('invalid-argument', 'metadata must be an object');
   }
+  if (notificationData.data && typeof notificationData.data !== 'object') {
+    throw new functions.https.HttpsError('invalid-argument', 'data must be an object');
+  }
 
   // SPAM HARDENING: per-sender rate limit.
   await checkRateLimit(senderId, 'sendNotification', 30, 60000);
@@ -521,19 +524,25 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   const senderName = senderSnap.exists ? (senderData.displayName || senderSnap.id) : `user ${String(senderId).slice(0, 6)}`;
   const rawMessage = notificationData.message
     || (senderSnap.exists ? `${senderName} sent you a notification` : 'You have a new notification');
-  const conversationId = notificationData.metadata?.conversationId || null;
+  // `data` (the shape callers like eventService send) and `metadata` (the shape
+  // the inbox reads) are both accepted, merged into the single stored map.
+  const metadata = { ...(notificationData.data || {}), ...(notificationData.metadata || {}) };
+  const conversationId = metadata.conversationId || null;
   const isMessageType = type === 'message' || type === 'group_message';
   const hidePreview = Boolean(prefs?.hidePreview);
   const pushBody = isMessageType && hidePreview ? 'Sent you a new message' : rawMessage;
+  // In-app routing target: same-origin absolute path only. A client cannot use
+  // this to hand a recipient an external/scheme URL.
+  const actionUrl = normalizeActionUrl(notificationData.actionUrl || metadata.actionUrl || null);
   const clickAction = isMessageType && conversationId
-    ? (notificationData.metadata?.kind === 'message_request' ? '/messages?tab=requests' : `/messages/${conversationId}`)
-    : (notificationData.metadata?.clickAction || null);
+    ? (metadata.kind === 'message_request' ? '/messages?tab=requests' : `/messages/${conversationId}`)
+    : (metadata.clickAction || actionUrl);
   const message = rawMessage;
   const payload = {
     title: notificationData.title,
     body: pushBody,
     type: notificationData.type,
-    targetId: notificationData.metadata?.postId || conversationId || null,
+    targetId: metadata.postId || conversationId || null,
     conversationId,
     clickAction,
     priority: notificationData.priority || 'normal',
@@ -560,7 +569,8 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
       message,
       senderId,
       senderName,
-      metadata: notificationData.metadata || {},
+      metadata,
+      actionUrl,
     });
 
     log('INFO', 'Notification created', { pushId, notificationId, recipientId, type: notificationData.type, pushEnabled, inAppEnabled });
