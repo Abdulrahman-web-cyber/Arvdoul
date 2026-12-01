@@ -134,7 +134,6 @@ function buildPostRecord(postId, data) {
     muxPlaybackId: data.muxPlaybackId || null,
     duration: Number(data.duration) || 0,
     aspectRatio: data.aspectRatio || null,
-    authorId: data.authorId || '',
     authorName: data.authorName || '',
     hashtags: data.hashtags || [],
     tags: data.tags || [],

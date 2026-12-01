@@ -89,6 +89,14 @@ describe('comment and media lifecycle contracts (N550-N556)', () => {
     expect(src).not.toMatch(/likedEntries = snap\.docs\.map\(d => d\.data\(\)\.snapshot\)/);
   });
 
+  it('N560 the search index object declares authorId once', () => {
+    // Two `authorId` keys meant the last one silently won, so a post with no
+    // author indexed `''` instead of `null` (and eslint failed the lint job).
+    const src = read('functions/search.js');
+    expect((src.match(/authorId: data\.authorId/g) || []).length).toBe(1);
+    expect(src).toContain('authorId: data.authorId || null');
+  });
+
   it('N556 relationship pages are cached per viewer and dropped on switch', () => {
     const graph = read('src/services/socialGraphService.js');
     expect(graph).toContain('_viewerScope()');
