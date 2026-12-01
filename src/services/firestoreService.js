@@ -994,24 +994,57 @@ class EnterpriseFirestoreService {
     } catch (error) { throw enhanceError(error, 'Failed to unsave post'); }
   }
 
+  /**
+   * Cursor-page a viewer list (`saved_posts` / `liked_posts`) whose entries embed
+   * a post snapshot. An entry whose snapshot is gone (deleted post, legacy row)
+   * used to render as a blank card or a literal `undefined`; it is dropped, and
+   * a page made only of tombstones refills (bounded) instead of showing an empty
+   * screen with "load more" still true.
+   */
+  async _readViewerListPages({ collectionRef, orderField, docRefFor, mapEntry, options }) {
+    const { query, orderBy, limit, startAfter, getDocs, getDoc } = this.firestoreMethods;
+    const size = options.limit || 20;
+    let cursor = options.startAfter || null;
+    const posts = [];
+    let hasMore = false;
+    let nextCursor = null;
+    for (let page = 0; page < 3; page++) {
+      let q = query(collectionRef, orderBy(orderField, 'desc'), limit(size));
+      if (cursor) {
+        const cursorSnap = await getDoc(docRefFor(cursor));
+        if (!cursorSnap.exists()) break;
+        q = query(q, startAfter(cursorSnap));
+      }
+      const snap = await getDocs(q);
+      hasMore = snap.docs.length === size;
+      nextCursor = hasMore ? snap.docs[snap.docs.length - 1].id : null;
+      snap.docs.forEach((d) => {
+        const entry = mapEntry(d);
+        if (entry && (entry.id || entry.postId)) posts.push(entry);
+      });
+      if (!hasMore || posts.length > 0) break;
+      cursor = nextCursor;
+    }
+    return { success: true, posts, hasMore, nextCursor };
+  }
+
   async getSavedPosts(userId, options = {}) {
     await this.ensureInitialized();
-    const { collection, query, orderBy, limit, startAfter, getDocs, doc, getDoc } = this.firestoreMethods;
-    const savedRef = collection(this.firestore, 'users', userId, 'saved_posts');
-    let q = query(savedRef, orderBy('savedAt', 'desc'), limit(options.limit || 20));
-    if (options.startAfter) {
-      const lastDocRef = doc(this.firestore, 'users', userId, 'saved_posts', options.startAfter);
-      const lastDocSnap = await getDoc(lastDocRef);
-      if (lastDocSnap.exists()) q = query(q, startAfter(lastDocSnap));
-    }
-    const snap = await getDocs(q);
-    const savedEntries = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    // Keep the save timestamp alongside the snapshot: it was dropped, so the
-    // saved-items screen could never show when a post was saved.
-    const posts = savedEntries.map(entry => ({ ...(entry.snapshot || {}), savedAt: entry.savedAt || null }));
-    const hasMore = snap.docs.length === (options.limit || 20);
-    const nextCursor = hasMore ? snap.docs[snap.docs.length - 1].id : null;
-    return { success: true, posts, hasMore, nextCursor };
+    const { collection, doc } = this.firestoreMethods;
+    return this._readViewerListPages({
+      collectionRef: collection(this.firestore, 'users', userId, 'saved_posts'),
+      orderField: 'savedAt',
+      docRefFor: (id) => doc(this.firestore, 'users', userId, 'saved_posts', id),
+      // Keep the save timestamp alongside the snapshot: it was dropped, so the
+      // saved-items screen could never show when a post was saved.
+      mapEntry: (d) => {
+        const entry = d.data() || {};
+        const snapshot = entry.snapshot;
+        if (!snapshot || typeof snapshot !== 'object') return null;
+        return { ...snapshot, id: snapshot.id || d.id, savedAt: entry.savedAt || null };
+      },
+      options,
+    });
   }
 
   async likePost(postId, userId) {
@@ -1188,19 +1221,18 @@ class EnterpriseFirestoreService {
 
   async getLikedPosts(userId, options = {}) {
     await this.ensureInitialized();
-    const { collection, query, orderBy, limit, startAfter, getDocs, doc, getDoc } = this.firestoreMethods;
-    const likedRef = collection(this.firestore, 'users', userId, 'liked_posts');
-    let q = query(likedRef, orderBy('likedAt', 'desc'), limit(options.limit || 20));
-    if (options.startAfter) {
-      const lastDocRef = doc(this.firestore, 'users', userId, 'liked_posts', options.startAfter);
-      const lastDocSnap = await getDoc(lastDocRef);
-      if (lastDocSnap.exists()) q = query(q, startAfter(lastDocSnap));
-    }
-    const snap = await getDocs(q);
-    const likedEntries = snap.docs.map(d => d.data().snapshot);
-    const hasMore = snap.docs.length === (options.limit || 20);
-    const nextCursor = hasMore ? snap.docs[snap.docs.length - 1].id : null;
-    return { success: true, posts: likedEntries, hasMore, nextCursor };
+    const { collection, doc } = this.firestoreMethods;
+    return this._readViewerListPages({
+      collectionRef: collection(this.firestore, 'users', userId, 'liked_posts'),
+      orderField: 'likedAt',
+      docRefFor: (id) => doc(this.firestore, 'users', userId, 'liked_posts', id),
+      mapEntry: (d) => {
+        const snapshot = d.data()?.snapshot;
+        if (!snapshot || typeof snapshot !== 'object') return null;
+        return { ...snapshot, id: snapshot.id || d.id };
+      },
+      options,
+    });
   }
 
   async sharePost(postId, userId) {
