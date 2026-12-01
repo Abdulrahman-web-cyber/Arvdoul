@@ -88,9 +88,8 @@ const root = createRoot(rootElement);
 // re-renders once i18n is ready (react-i18next handles the re-render).
 initI18n().catch((err) => console.warn('⚠️ i18n init failed (fallback: English):', err.message));
 
-// Clean up any stray pre-boot node OUTSIDE #root after React commits its first frame.
-// Removing .av-boot synchronously before root.render() creates a blank gap while
-// React schedules its initial render; React replaces #root's children atomically.
+// Remove legacy loading overlays left outside #root by older HTML shells after
+// React commits its first frame. Never mutate #root before React's atomic commit.
 const removeStaleBootNodes = () => {
   const selectors = ['.app-loading', '.av-boot'];
   selectors.forEach((selector) => {

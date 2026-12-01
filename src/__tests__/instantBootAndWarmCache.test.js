@@ -290,14 +290,24 @@ describe('localContentCache warm persistence, messaging field retention, and pur
   });
 });
 
-describe('Source contracts: zero pre-splash BrandBootCanvas, zero blocking skeletons, block purge, vibe redirect', () => {
-  test('AppBootstrap and AppRoutes eliminate duplicate BrandBootCanvas fallbacks', () => {
+describe('Source contracts: one branded splash, non-blocking fallback, block purge, vibe redirect', () => {
+  test('only SplashScreen owns startup branding; auth restoration keeps a neutral fail-closed canvas', () => {
     const bootstrap = read('src/app/AppBootstrap.jsx');
     const routes = read('src/routes/AppRoutes.jsx');
+    const guard = read('src/app/AppStateGuard.jsx');
+    const html = read('index.html');
+    const pending = read('src/components/Shared/AuthPendingCanvas.jsx');
+
     expect(bootstrap).not.toContain('import BrandBootCanvas');
     expect(bootstrap).toContain('<Suspense fallback={null}>');
     expect(routes).not.toContain('<BrandBootCanvas');
     expect(routes).toContain('useDelayedVisibility');
+    expect(html).not.toContain('av-boot');
+    expect(guard).toContain('if (decision.wait)');
+    expect(guard).toContain('return null;');
+    expect(guard).toContain('AuthPendingCanvas');
+    expect(pending).not.toContain('LOGO');
+    expect(pending).toContain('aria-busy="true"');
   });
 
   test('CreatePost redirects ?type=vibe directly to canonical /create-story', () => {

@@ -12,7 +12,7 @@ import {
 } from "../utils/profileCompletion.js";
 import { hasStoredAuthSession } from "../utils/security.js";
 import { useTheme } from "../context/ThemeContext.jsx";
-import BrandBootCanvas from "./BrandBootCanvas.jsx";
+import AuthPendingCanvas from "../components/Shared/AuthPendingCanvas.jsx";
 
 export default function AppStateGuard({ children }) {
   const location = useLocation();
@@ -76,7 +76,7 @@ export default function AppStateGuard({ children }) {
   }, [decision, navigate, user]);
 
   // Warm returning sessions render cached screen content immediately on frame 1
-  // instead of blocking behind another BrandBootCanvas overlay; unauthenticated
+  // instead of blocking behind an auth-pending overlay; unauthenticated
   // or first-time sessions still gate safely until auth state settles.
   if (decision.wait) {
     if (location.pathname === "/") {
@@ -90,7 +90,7 @@ export default function AppStateGuard({ children }) {
       return children;
     }
     return (
-      <BrandBootCanvas
+      <AuthPendingCanvas
         isDark={isDark}
         showProgress={true}
         label="Preparing screen"

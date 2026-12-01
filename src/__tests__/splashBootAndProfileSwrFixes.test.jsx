@@ -328,13 +328,13 @@ describe('Splash boot, anti-blink guard, brand wordmark, unified progress & prof
     expect(isSwrFreshForTarget('u-target', 'viewer-2', 'default')).toBe(false);
   });
 
-  test('index.html pre-splash boot canvas and ProfileMyScreen unified sync/hero alignment are intact', () => {
+  test('index.html has no duplicate pre-React splash and ProfileMyScreen unified sync/hero alignment is intact', () => {
     const html = readFile('index.html');
     const profileMy = readFile('src/screens/Profile/ProfileMyScreen.jsx');
     const topAppBar = readFile('src/components/Shared/TopAppBar.jsx');
 
-    expect(html).toContain('.av-boot');
-    expect(html).toContain('.av-boot-mark');
+    expect(html).not.toContain('.av-boot');
+    expect(html).not.toContain('.av-boot-mark');
     expect(html).toContain('#03071B');
     expect(html).toContain('#F6F8FC');
 

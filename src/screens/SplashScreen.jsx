@@ -63,8 +63,8 @@ const STORAGE_KEY = "arvdoul:splash-seen";
 const FONT_STACK =
   "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 
-// Shared master geometry/gradient live in ArvdoulBrandAssets.js so SplashScreen,
-// pre-React boot HTML, and TopAppBar render the exact same vector artwork.
+// Shared master geometry and gradient live in ArvdoulBrandAssets.js; this component
+// owns the single branded startup presentation.
 
 // Flat surfaces only.
 const PALETTE = Object.freeze({

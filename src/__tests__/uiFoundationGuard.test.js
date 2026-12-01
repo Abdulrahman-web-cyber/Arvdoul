@@ -75,14 +75,28 @@ describe('UI foundation - theme color', () => {
 });
 
 describe('UI foundation - splash + focus', () => {
-  test('the splash loader uses the canonical brand family', () => {
+  test('SplashScreen is the only branded startup renderer; the HTML shell has no duplicate logo', () => {
     const html = read('index.html');
-    const splash = html.match(/<linearGradient\s+id="av-boot-brand"[\s\S]*?<\/linearGradient>/);
-    expect(splash).toBeTruthy();
-    expect(splash[0]).toContain('#BD03F6');
-    expect(splash[0]).toContain('#0074F8');
-    expect(splash[0]).not.toContain('#3B82F6');
-    expect(splash[0]).not.toContain('#EC4899');
+    const splash = read('src/screens/SplashScreen.jsx');
+    const brand = read('src/components/Shared/ArvdoulBrandAssets.js');
+    const manifest = JSON.parse(read('public/manifest.json'));
+
+    expect(html).not.toContain('av-boot');
+    expect(html).not.toContain('av-boot-brand');
+    expect(splash).toContain('LOGO.gradient');
+    expect(splash).toContain('LOGO.orbit.d');
+    expect(brand).toContain('#BD03F6');
+    expect(brand).toContain('#0074F8');
+    expect(manifest.background_color).toBe(tokens.color.bg.dark);
+    expect(manifest.theme_color).toBe(tokens.color.bg.dark);
+  });
+
+  test('the auth pending canvas is neutral and does not render a second brand mark', () => {
+    const pending = read('src/components/Shared/AuthPendingCanvas.jsx');
+    expect(pending).not.toContain('ArvdoulBrandAssets');
+    expect(pending).not.toContain('WORDMARK');
+    expect(pending).toContain('RouteProgressBar');
+    expect(pending).toContain('aria-busy="true"');
   });
 
   test('a global :focus-visible fallback exists in the stylesheet', () => {
