@@ -103,6 +103,13 @@ class ProfessionalUserService {
     socialGraphService.invalidate(userId);
     // Centralized cross-service invalidation (CacheManager + local warm stores).
     cacheManager.invalidateUser(userId);
+    // `feedService` caches the viewer's hidden-author set (blocked + blocked_by +
+    // muted) under `hidden_${uid}`; drop it explicitly so a mute/block hides the
+    // author's posts on the next feed read instead of waiting out the TTL. The
+    // dynamic import keeps the module graph acyclic (feedService reads user data).
+    import('./feedService.js')
+      .then(({ getFeedService }) => getFeedService?.().invalidateBlockCache?.(userId))
+      .catch(() => {});
     invalidateWarmConnections(userId);
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('arvdoul:connections_mutated', { detail: { userId } }));

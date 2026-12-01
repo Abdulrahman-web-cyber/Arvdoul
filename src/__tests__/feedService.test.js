@@ -175,15 +175,17 @@ describe('feedService - _applyDiversityOptimized', () => {
     }
   });
 
-  test('diversity metrics are recorded per user', () => {
+  test('diversity optimisation keeps several authors on the page', () => {
+    // The per-user diversity *metrics* map was write-only once
+    // `getFeedAnalytics` (its only reader) was deleted — the optimisation itself
+    // is what the feed needs, so that is what is asserted.
     svc().clearUserCache('div-user-3');
-    svc()._applyDiversityOptimized(
+    const result = svc()._applyDiversityOptimized(
       [...makePosts(3, 'a', 'video', 'music'), ...makePosts(3, 'b', 'photo', 'art')],
       'div-user-3', 6, 0.5, {}
     );
-    const metrics = svc().diversityMetrics.get('div-user-3');
-    expect(metrics).toBeDefined();
-    expect(metrics.uniqueAuthors).toBeGreaterThanOrEqual(2);
+    expect(new Set(result.map((p) => p.authorId)).size).toBeGreaterThanOrEqual(2);
+    expect(svc().diversityMetrics).toBeUndefined();
   });
 
   test('does not duplicate posts within a page', () => {

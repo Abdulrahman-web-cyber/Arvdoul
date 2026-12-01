@@ -231,15 +231,6 @@ const NOTIFICATIONS_CONFIG = {
     ROYAL_ANNOUNCEMENT: 'royal_announcement',
     CHANNEL_MENTION: 'channel_mention',
   },
-  INTELLIGENCE: {
-    GROUPING: { ENABLED: true, TIME_WINDOW: 300000, MAX_GROUP_SIZE: 10 },
-    RATE_LIMITING: { ENABLED: true, MAX_PER_MINUTE: 10, MAX_PER_HOUR: 50, COOLDOWN_SECONDS: 60 },
-    RANKING: {
-      ENABLED: true,
-      WEIGHTS: { message: 100, mention: 90, vibe_reply: 85, comment: 80, reply: 80, follow: 70, gift: 65, vibe_milestone: 65, coin: 60, vibe_share: 55, like: 50, vibe_reaction: 50, share: 40, system: 30 }
-    },
-    DIGEST: { ENABLED: true, INTERVAL_HOURS: 6, MAX_DIGEST_ITEMS: 10 }
-  },
   PERFORMANCE: {
     CACHE_EXPIRY: 300000,
     PAGE_LIMIT: 50,
@@ -990,19 +981,6 @@ class UltimateNotificationsService {
     return false;
   }
 
-  //  INTELLIGENCE: Ranking & Digest (client side for display)
-  //  Actual ranking is done in Cloud Function, but client can also reorder.
-  async getRankedNotifications(userId, options = {}) {
-    const result = await this.getUserNotifications(userId, options);
-    if (!result.success || !result.notifications) return result;
-    const weights = NOTIFICATIONS_CONFIG.INTELLIGENCE.RANKING.WEIGHTS;
-    const ranked = result.notifications.map(n => ({
-      ...n,
-      _score: weights[n.type] || 30,
-    })).sort((a, b) => b._score - a._score);
-    return { ...result, notifications: ranked };
-  }
-
   //  HELPER NOTIFICATION CREATORS (via event bus)
   async createLikeNotification(postId, likerId, ownerId) {
     if (likerId === ownerId) return;
@@ -1147,7 +1125,6 @@ const notificationsService = {
   ensureInitialized: () => getNotificationsService().ensureInitialized(),
   sendNotification: (data, opts) => getNotificationsService().sendNotification(data, opts),
   getUserNotifications: (uid, opts) => getNotificationsService().getUserNotifications(uid, opts),
-  getRankedNotifications: (uid, opts) => getNotificationsService().getRankedNotifications(uid, opts),
   markNotificationAsRead: (id, uid) => getNotificationsService().markNotificationAsRead(id, uid),
   markAllAsRead: (uid) => getNotificationsService().markAllAsRead(uid),
   deleteNotification: (id, uid) => getNotificationsService().deleteNotification(id, uid),

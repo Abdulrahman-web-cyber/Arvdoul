@@ -169,14 +169,19 @@ function enhanceError(error, defaultMessage) {
 const pendingRequests = new Map();
 // Firestore `in`/`documentId() in` queries accept at most 30 values.
 const IN_CHUNK = 30;
-setInterval(() => {
+// Stale entries are pruned when the map is touched. A permanent `setInterval` used
+// to do this once a minute for the whole session, which is a wake-up we do not need
+// for a map that is only non-empty while requests are in flight.
+const prunePendingRequests = () => {
+  if (pendingRequests.size <= 32) return;
   const now = Date.now();
   for (const [key, entry] of pendingRequests.entries()) {
     if (now - entry.timestamp > VIDEO_CONFIG.PERFORMANCE.DEDUPE_TTL_MS) pendingRequests.delete(key);
   }
-}, 60000);
+};
 
 function dedupeRequest(key, fn) {
+  prunePendingRequests();
   if (pendingRequests.has(key)) {
     const entry = pendingRequests.get(key);
     if (Date.now() - entry.timestamp <= VIDEO_CONFIG.PERFORMANCE.DEDUPE_TTL_MS) {

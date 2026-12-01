@@ -216,7 +216,6 @@ class UltimateFirebaseManager {
       services: {}
     };
     
-    console.log('🔥 Ultimate Firebase Manager created');
   }
 
   async initialize() {
@@ -317,7 +316,6 @@ class UltimateFirebaseManager {
 
       this._messaging = messagingMod.getMessaging(this._app);
 
-      console.log('✅ Messaging service loaded');
       return this._messaging;
 
     } catch (error) {
@@ -368,7 +366,6 @@ class UltimateFirebaseManager {
     this._firestore = null;
     this._storage = null;
     this._messaging = null;
-    console.log('🧹 Firebase cleanup completed');
   }
 }
 

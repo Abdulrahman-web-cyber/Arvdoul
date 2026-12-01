@@ -852,7 +852,7 @@ const InvisibleRecaptcha = React.memo(({ onReady, onError, loading }) => {
         const verifier = await createRecaptchaVerifier('signup-recaptcha-container', {
           size: 'invisible',
           theme: resolvedTheme === 'dark' ? 'dark' : 'light',
-          callback: (response) => console.log('✅ reCAPTCHA solved:', response),
+          callback: () => {}, // the token is submitted with the form; never log it
           expiredCallback: () => {
             cleanupRecaptchaVerifier('signup-recaptcha-container');
             if (mounted) {

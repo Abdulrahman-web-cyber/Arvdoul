@@ -106,7 +106,6 @@ const FEED_CONFIG = {
     SESSION_SAVE_DEBOUNCE: 2000,
     FANOUT_BATCH_SIZE: 400,
     FOLLOW_COUNT_CACHE_TTL: 5 * 60 * 1000,
-    PRELOAD_COUNT: 5,
   },
   DIVERSITY: {
     MAX_SAME_USER: 1,
@@ -176,7 +175,6 @@ class UltimateFeedService {
     this.debounceTimers = new Map();
     this.cursorStore = new Map();
     this.notInterestedPosts = new Map();
-    this.diversityMetrics = new Map();
     this.interestVectorCache = new Map();
     this._pendingVectorFlushes = new Set();
     this._flushBound = false;
@@ -1842,12 +1840,6 @@ class UltimateFeedService {
     state.topicStreaks = topicStreakCounts;
     this.userFeedState.set(userId, state);
 
-    this.diversityMetrics.set(userId, {
-      total: diversified.length,
-      uniqueAuthors: new Set(diversified.map(p => p.authorId)).size,
-      uniqueTypes: new Set(diversified.map(p => p.type || 'unknown')).size,
-      uniqueCategories: new Set(diversified.map(p => p.category || p.type || 'unknown')).size,
-    });
     return diversified;
   }
 
@@ -2210,32 +2202,6 @@ class UltimateFeedService {
     if (unsub) { unsub(); this.realtimeSubscriptions.delete(subscriptionId); }
   }
 
-  async preloadNextFeed(userId, nextCursor) {
-    if (!nextCursor) return;
-    setTimeout(() => this.getSmartFeed(userId, { limit: FEED_CONFIG.PERFORMANCE.PRELOAD_COUNT, lastDoc: nextCursor }).catch((e) => {
-      logger.debug('Next-page feed preload failed', { error: e?.message });
-    }), 2000);
-  }
-
-  async getFeedAnalytics(userId, timeframe = '7d') {
-    const metrics = this.diversityMetrics.get(userId) || {};
-    return {
-      success: true,
-      analytics: [],
-      insights: {
-        message: 'Detailed analytics available in dashboard',
-        diversityScore: metrics.uniqueAuthors ? (metrics.uniqueAuthors / metrics.total) : 0,
-      },
-      timeframe
-    };
-  }
-
-  async triggerRealTimeReRanking(userId, interactionType, postId) {
-    this.clearUserCache(userId);
-    this.mlCache.delete(`ml_${userId}_20`);
-    return { success: true };
-  }
-
   getStats() {
     return {
       cacheSize: this.cache.size,
@@ -2458,8 +2424,6 @@ const feedService = {
   getSmartFeed: (userId, options) => getFeedService().getSmartFeed(userId, options),
   subscribeToFeedUpdates: (userId, callback, options) => getFeedService().subscribeToFeedUpdates(userId, callback, options),
   unsubscribeFromFeed: (subId) => getFeedService().unsubscribeFromFeed(subId),
-  preloadNextFeed: (userId, cursor) => getFeedService().preloadNextFeed(userId, cursor),
-  triggerRealTimeReRanking: (userId, interactionType, postId) => getFeedService().triggerRealTimeReRanking(userId, interactionType, postId),
   getUserInterestVector: (userId) => getFeedService().getUserInterestVector(userId),
   updateUserInterestVector: (userId, topics, action) => getFeedService().updateUserInterestVector(userId, topics, action),
   getFollowSuggestions: (userId, limit) => getFeedService().getFollowSuggestions(userId, limit),

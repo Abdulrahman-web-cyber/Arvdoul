@@ -5,8 +5,8 @@ import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { tokens, BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useAuth } from '../../context/AuthContext';
-import { Trophy, Crown, Medal, ArrowUp, ArrowDown, Minus, Star, Users, Flame, LineChart, Coins, ShieldCheck, Check, ChevronRight } from "lucide-react";
-import { RANKING_CONFIG } from '../../services/rankingService.js';
+import { Trophy, Crown, Medal, ArrowUp, ArrowDown, Minus, Star, Users, Coins, FileText, ShieldCheck, Flame, ChevronRight } from "lucide-react";
+import { RANKING_TIME_RANGE, RANKING_CONFIG } from '../../services/rankingService.js';
 import rankingService from '../../services/rankingService.js';
 import { cn } from '../../lib/utils';
 import { pickDisplayName, pickHandle, deriveHandle, resolveActorName } from '../../services/profileReadModel.js';
@@ -34,36 +34,6 @@ const TabButton = ({ active, onClick, children, icon: Icon }) => (
       />
     )}
   </button>
-);
-
-const TimeRangeSelector = ({ value, onChange, isDark }) => (
-  <div className={cn(
-    "inline-flex items-center p-1 rounded-xl border overflow-x-auto no-scrollbar",
-    isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200"
-  )}>
-    {RANKING_CONFIG.TIME_RANGES.map((range) => {
-      const selected = value === range.id;
-      return (
-        <button
-          key={range.id}
-          type="button"
-          onClick={() => onChange(range.id)}
-          className={cn(
-            "min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0",
-            selected
-              ? "text-white shadow-sm"
-              : isDark
-              ? "text-slate-400 hover:text-white"
-              : "text-slate-600 hover:text-slate-900"
-          )}
-          style={selected ? { background: BRAND_GRADIENT } : undefined}
-          aria-label={`Show ${range.name} rankings`}
-        >
-          {range.name}
-        </button>
-      );
-    })}
-  </div>
 );
 
 const TrendIndicator = ({ trend }) => {
@@ -217,8 +187,7 @@ export default function RankingsScreen() {
   const isDark = theme === 'dark' || theme === 'midnight';
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('creators');
-  const [activeCategory, setActiveCategory] = useState('engagement');
-  const [activeTimeRange, setActiveTimeRange] = useState('month');
+  const [activeCategory, setActiveCategory] = useState('followers');
   const [rankings, setRankings] = useState([]);
   const [loading, setLoading] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -235,19 +204,19 @@ export default function RankingsScreen() {
       
       switch (activeTab) {
         case 'creators':
-          data = await rankingService.getCreatorRankings(activeCategory, activeTimeRange, offset, user?.uid);
+          data = await rankingService.getCreatorRankings(activeCategory, RANKING_TIME_RANGE, offset, user?.uid);
           break;
         case 'wealth':
-          data = await rankingService.getWealthRankings(activeCategory, activeTimeRange, offset, user?.uid);
+          data = await rankingService.getWealthRankings(activeCategory, RANKING_TIME_RANGE, offset, user?.uid);
           break;
         case 'reputation':
-          data = await rankingService.getReputationRankings(activeCategory, activeTimeRange, offset, user?.uid);
+          data = await rankingService.getReputationRankings(activeCategory, RANKING_TIME_RANGE, offset, user?.uid);
           break;
         case 'communities':
-          data = await rankingService.getCommunityRankings(activeCategory, activeTimeRange, offset);
+          data = await rankingService.getCommunityRankings(activeCategory, RANKING_TIME_RANGE, offset);
           break;
         case 'rising':
-          data = await rankingService.getRisingCreators(activeTimeRange, offset, user?.uid);
+          data = await rankingService.getRisingCreators(RANKING_TIME_RANGE, offset, user?.uid);
           break;
         default:
           data = [];
@@ -265,7 +234,7 @@ export default function RankingsScreen() {
     } finally {
       setLoading(false);
     }
-  }, [activeTab, activeCategory, activeTimeRange, offset, user?.uid]);
+  }, [activeTab, activeCategory, offset, user?.uid]);
 
   useEffect(() => {
     fetchRankings();
@@ -274,7 +243,7 @@ export default function RankingsScreen() {
   useEffect(() => {
     setOffset(0);
     setRankings([]);
-  }, [activeTab, activeCategory, activeTimeRange]);
+  }, [activeTab, activeCategory]);
 
   const handleLoadMore = () => {
     setOffset((prev) => prev + RANKING_CONFIG.PAGE_SIZE);
@@ -295,23 +264,16 @@ export default function RankingsScreen() {
     }
   };
 
-  const getCategoryIcon = (category) => {
-    const icons = {
-      engagement: LineChart,
-      views: Users,
-      growth: ArrowUp,
-      revenue: Coins,
-      net_worth: Crown,
-      coins: Coins,
-      earnings: Coins,
-      trust: ShieldCheck,
-      contributions: Star,
-      moderation: ShieldCheck,
-      reliability: Check,
-      activity: Flame,
-    };
-    return icons[category] || Trophy;
+  // Keyed by the board ids `RANKING_CONFIG.CATEGORIES` actually exposes.
+  const CATEGORY_ICONS = {
+    followers: Users,
+    revenue: Coins,
+    coins: Coins,
+    xp: Star,
+    members: Users,
+    posts: FileText,
   };
+  const getCategoryIcon = (category) => CATEGORY_ICONS[category] || Trophy;
 
   return (
     <div className={cn(
@@ -408,15 +370,9 @@ export default function RankingsScreen() {
           </div>
         )}
 
-        {/* Time range selector */}
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <TimeRangeSelector
-            value={activeTimeRange}
-            onChange={setActiveTimeRange}
-            isDark={isDark}
-          />
+        <div className="flex items-center justify-end">
           <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-            {rankings.length} Citizens Ranked
+            {rankings.length} {activeTab === 'communities' ? 'Communities' : 'Citizens'} on this page
           </span>
         </div>
 

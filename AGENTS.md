@@ -17,12 +17,16 @@ as failures.
 ## Single sources of truth
 - **Settings**: `src/services/settingsService.js` owns persisted user settings
   (`DEFAULT_SETTINGS`, `mergeSettings` deep-merge, `updateSetting` with optimistic write +
-  rollback, `subscribeToSettings` realtime sync, `clearApplicationCache`). Always go through
-  this service — do not add parallel local-state settings. Every key here must be *read*
-  somewhere; a toggle that only persists is theatre. `privacy.profilePrivate` and
-  `notifications.spatialAudio` / `playback.streamQuality` were removed for exactly that
-  reason (profile privacy belongs on the profile; there is no spatial-audio graph or
-  bitrate ladder) — do not re-add them.
+  rollback, `clearApplicationCache`). Always go through this service — do not add parallel
+  local-state settings. Every key here must be *read* somewhere; a toggle that only persists
+  is theatre. `privacy.profilePrivate` and `notifications.spatialAudio` /
+  `playback.streamQuality` were removed for exactly that reason (profile privacy belongs on
+  the profile; there is no spatial-audio graph or bitrate ladder) — do not re-add them.
+  Settings are read **once per sign-in** by `useUserSettings` (mounted inside `AuthProvider`),
+  not subscribed: a per-session listener is a billing change the cost guard rejects, and
+  nothing applies a cross-device settings push. The old `subscribeToSettings`/`unsubscribe`
+  pair had no caller and was deleted — do not reintroduce it without a real consumer and a
+  corresponding `firebaseCostBaseline.json` decision.
 - **Settings UI**: `/settings` (`src/screens/SettingsScreen.jsx`) is the canonical settings
   screen. `/profile/settings` redirects there. Do not reintroduce a second settings screen.
 - **Profile field constraints/validation**: `src/config/profileContracts.js`
@@ -424,6 +428,52 @@ Rules for tests that exercise `.js` code (stores, services, hooks):
 - A mocked service factory must expose every method its consumer calls — a
   missing export surfaces as `(0, _service.method) is not a function`, not as a
   mock miss (`callableService.fetchAdminStatus` in `DesktopNavRail`).
+
+## Leaderboards rank real aggregates, not a materializer that does not exist
+`rankings/*` and `trending/*` are `allow write: if false` in `firestore.rules` ("scheduled
+functions compute rankings"), but **no function writes them**, and the client used a dynamic
+collection id (`collection(db, 'rankings', 'creators', category)`), which cannot be indexed at
+all — every board therefore threw `failed-precondition` and returned `[]`. `rankingService`
+derives each board from the aggregates that exist: `users` ordered by `followerCount`
+(creator), `coins` (wealth), `xp` (reputation), `createdAt` (rising) and `communities` by
+`membersCount`. Keep one bounded read per page (`limit(offset + PAGE_SIZE)` + slice), keep the
+viewer's hidden-author filter (`_userRankings` → `_isHidden`), and keep `trend: null` when no
+per-period metric is stored — never sort on, or render, a number nothing computes. If a
+per-category metric is modeled server-side later, map it in `rankingService` instead of
+reintroducing the ranking store.
+
+## Composite indexes are covered by a guard — keep it able to see your query
+`firestore.indexes.json` must cover every multi-field query. A composite is required for
+`where` + `orderBy` on different fields **and** for two equality `where`s on different fields.
+`src/__tests__/firestoreIndexCoverage.test.js` resolves one local `collection(...)` hop
+(`const ref = collection(db, 'x'); query(ref, …)`), because `spacesService`'s live-lounge and
+`userService`'s verification queries were invisible to the inline-only version and shipped
+unindexed (both fail closed to `[]`, so the feature looked merely empty). When you add a
+multi-field query, add the index in the same change; when you bind a collection to a
+variable, do it with `const x = collection(db, 'literal')` so the guard can follow it.
+
+## Console output is not a log sink
+`src/**` ships no `console.log` (`productionConsoleGuard.test.js`, guards job). Diagnosable
+events go through `src/utils/Logger.js` (`logger.debug/info/warn/error`, structured and
+PII-redacted) with no uid in the payload; real telemetry goes to `metricsService`
+(`recordHistogram`/`incrementCounter`), never a console line dressed up as tracking — the
+feed-load timings now reach `feed_ms_to_loaded` / `feed_ms_to_first_post` histograms. Never log
+an auth token or a reCAPTCHA response; the `callback:` of a reCAPTCHA widget must take no
+argument it forwards.
+
+## Module-scope timers are a leak unless something can clear them
+A `setInterval` at module scope keeps running for the whole session and cannot be stopped on
+teardown, sign-out or HMR. Prune small maps on access instead (`prunePendingOperations` in
+`AuthContext.runOnce`, `prunePendingRequests` in `videoService.dedupeRequest`), or keep the
+handle on the instance and clear it in `destroy()` (`storageService._logCleanupTimer`). The
+same rule applies to `addEventListener` outside a component: remove it in the teardown path
+that owns it.
+
+## Cache invalidation is wired, not assumed
+`feedService.invalidateBlockCache(uid)` must be called by `userService._invalidateUserCache`
+(through a dynamic import, to keep the module graph acyclic) — otherwise muting or blocking
+someone leaves the viewer's cached `hidden_${uid}` set in place until the TTL expires and the
+next feed read still includes that author's posts.
 
 ## Conventions
 - Profile privacy is stored on the user profile (`profile.isPrivate` plus

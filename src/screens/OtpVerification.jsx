@@ -983,7 +983,6 @@ export default function OTPVerification() {
         const isSignupFlow = !isExplicitLogin && Boolean(isSignup === true || hasStep1Personal);
         const isNewUser = isSignupFlow && (result.isNewUser === true || result.user?.isProfileComplete === false || result.user?.requiresProfileCompletion === true);
 
-        console.log("✅ OTP verified. isSignupFlow =", isSignupFlow, "isNewUser =", isNewUser, "isExplicitLogin =", isExplicitLogin);
 
         if (isExplicitLogin || (!isSignupFlow && !isNewUser)) {
           clearOnboardingRequired();
