@@ -412,7 +412,7 @@ describe('ProgressScreen live hydration & zero-fabrication guard', () => {
     );
 
     await waitFor(() => {
-      expect(mockGetLevelInfo).toHaveBeenCalledWith('viewer-2');
+      expect(mockGetLevelInfo).toHaveBeenCalledWith('viewer-2', expect.objectContaining({ force: expect.any(Boolean) }));
       expect(mockMonSvc.getBalance).toHaveBeenCalledWith('viewer-2');
       expect(mockUserSvc.getUserProfile).toHaveBeenCalledWith('viewer-2', 'viewer-2');
     });

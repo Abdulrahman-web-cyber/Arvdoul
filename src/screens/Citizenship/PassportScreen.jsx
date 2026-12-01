@@ -1059,14 +1059,14 @@ export default function PassportScreen() {
             aria-modal="true"
             aria-label="Arvdoul Sovereign QR"
             onClick={() => setShowQR(false)}
-            className="fixed inset-0 z-[200] bg-black/75 backdrop-blur-md flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
+            className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-md flex items-center justify-center p-4 pt-16 pb-20 sm:py-8"
           >
             <div
               onClick={(e) => e.stopPropagation()}
               className={cn(
-                'relative max-w-sm w-full p-6 rounded-3xl border text-center shadow-2xl max-h-[90dvh] overflow-y-auto',
+                'relative max-w-sm w-full p-6 rounded-3xl border text-center shadow-2xl max-h-[calc(100dvh-9rem)] sm:max-h-[85dvh] overflow-y-auto',
                 isDark
-                  ? 'bg-[#03071B]/95 backdrop-blur-2xl border-white/[0.12] text-slate-100'
+                  ? 'bg-[#0B1230] border-white/[0.14] text-slate-100'
                   : 'bg-white border-slate-200 text-slate-900'
               )}
             >

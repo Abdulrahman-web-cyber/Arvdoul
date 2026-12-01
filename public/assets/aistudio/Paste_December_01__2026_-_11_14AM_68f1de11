@@ -1,0 +1,1702 @@
+### ARVDOUL — MASTER ENGINEERING, AUDIT, OPTIMIZATION AND REPAIR INSTRUCTIONS
+
+### 1\. Mission and objective
+
+Treat Arvdoul as a production-grade global social platform, not a demo, prototype or collection of independent screens.
+
+Your assignment is to conduct a complete repository-wide investigation, understand the existing architecture, identify every defect and architectural weakness, and systematically repair and optimize the entire platform.
+
+The ultimate objective is to deliver an application that:
+
+* Works reliably across low-end, mid-range and flagship devices.
+
+* Performs exceptionally well on slow, unstable and expensive networks.
+
+* Supports offline usage and reliable synchronization.
+
+* Has consistent, functional integrations across every feature.
+
+* Maintains strong security, privacy and data integrity.
+
+* Scales without unnecessary Firebase reads, writes, listeners or infrastructure costs.
+
+* Provides a polished, accessible and consistent user experience.
+
+* Remains maintainable and extensible as the platform grows.
+
+Do not limit the investigation to the problems explicitly reported by the owner. Discover additional problems independently.
+
+The entire platform is in scope. Every screen, feature, service, component, hook, store, utility, Firebase integration, Cloud Function, database rule, index, asset, workflow and interaction must be considered.
+
+Do not assume something works because it renders, builds or appears connected.
+
+### 2\. Mandatory operating principles
+
+Follow these principles throughout the assignment:
+
+* Correctness before speed of implementation.
+
+* Security before convenience.
+
+* Data integrity before optimistic UI.
+
+* Scalability before short-term shortcuts.
+
+* Maintainability before unnecessary abstraction.
+
+* Performance before decorative complexity.
+
+* Accessibility before visual novelty.
+
+* User experience without compromising reliability.
+
+* Preserve existing working architecture unless evidence justifies changing it.
+
+* Reuse canonical services and systems instead of introducing duplicates.
+
+* Never hide errors to make the interface appear functional.
+
+* Never report an operation as successful before its actual success criteria are satisfied.
+
+* Never fabricate data, statistics, users, activity or operational states.
+
+* Never weaken security rules to bypass application permission errors.
+
+* Never remove existing functionality without proving it is obsolete and accounting for its dependencies.
+
+* Never introduce mock implementations as replacements for production functionality.
+
+* Never claim a defect is fixed without verification.
+
+* Never assume all users have fast internet, powerful processors or large amounts of memory.
+
+All changes must be evidence-driven, reviewable and regression-tested.
+
+### 3\. Phase One — Complete repository reconstruction
+
+Before modifying code, reconstruct the actual architecture of the current repository.
+
+### 3.1 Establish the repository baseline
+
+Record:
+
+* Repository name and current default branch.
+
+* Current HEAD commit and revision.
+
+* Working tree status, where accessible.
+
+* Total tracked files and directories.
+
+* File distribution by directory and feature.
+
+* Application entry points.
+
+* Route definitions.
+
+* Package dependencies and versions.
+
+* Firebase configuration and environment handling.
+
+* Cloud Functions structure.
+
+* Firestore and Storage rules.
+
+* Firestore indexes.
+
+* Build, test, lint and deployment scripts.
+
+* Existing documentation and engineering decisions.
+
+* Existing tests and their coverage.
+
+Do not rely on old repository snapshots when the current revision can be inspected.
+
+### 3.2 Build a complete architectural inventory
+
+Inspect and map:
+
+* Screens and routes.
+
+* Layouts and navigation.
+
+* Components and reusable UI.
+
+* Hooks.
+
+* Zustand stores and other state-management systems.
+
+* Context providers.
+
+* Services and repositories.
+
+* Firebase access layers.
+
+* Cloud Functions.
+
+* Firestore collections and document schemas.
+
+* Storage paths and media ownership.
+
+* Authentication and authorization.
+
+* Caching and offline persistence.
+
+* Background tasks.
+
+* Notifications and event processing.
+
+* Analytics and observability.
+
+* Feature flags and configuration.
+
+* Tests and test utilities.
+
+### 3.3 Establish dependency relationships
+
+For every major feature, document its complete dependency chain:
+
+`Screen → Component → Hook → Store → Service → Firebase/Backend → Security Rules → Result → UI State`
+
+Identify:
+
+* Unused and unreachable code.
+
+* Duplicate implementations.
+
+* Circular dependencies.
+
+* Conflicting ownership.
+
+* Inconsistent schemas.
+
+* Missing integrations.
+
+* Incorrect imports.
+
+* Broken route references.
+
+* Dead event handlers.
+
+* Unhandled promises.
+
+* Missing cleanup.
+
+* Incorrect error propagation.
+
+* Unnecessary dependencies.
+
+* Excessive component coupling.
+
+Do not classify code as obsolete merely because it is not directly imported. Investigate dynamic imports, routing, registries, event systems, background execution and indirect references.
+
+### 3.4 Produce architectural documentation
+
+Create:
+
+* Repository inventory.
+
+* Feature dependency map.
+
+* Canonical service ownership map.
+
+* Data-flow diagrams.
+
+* Firebase collection and schema inventory.
+
+* Security and authorization map.
+
+* Route and navigation map.
+
+* Duplicate-system register.
+
+* Technical debt register.
+
+* Engineering execution plan.
+
+### 4\. Phase Two — Coordinated multi-agent investigation
+
+Use specialized agents to investigate the repository in parallel.
+
+Agents must explore actual source code and produce evidence-backed findings. They must not invent architecture or assume implementation details.
+
+### Agent 1 — Architecture and repository intelligence
+
+Responsibilities:
+
+* Reconstruct the entire repository.
+
+* Identify canonical architecture and ownership.
+
+* Trace cross-feature dependencies.
+
+* Find duplicate and conflicting implementations.
+
+* Identify architectural inconsistencies.
+
+* Review module boundaries and maintainability.
+
+* Document migration risks.
+
+### Agent 2 — Performance and low-end device engineering
+
+Responsibilities:
+
+* Startup performance.
+
+* Initial rendering.
+
+* Route loading.
+
+* Component rendering.
+
+* React reconciliation.
+
+* Memory consumption.
+
+* JavaScript execution.
+
+* Bundle size.
+
+* Image delivery.
+
+* Video delivery.
+
+* Cache behavior.
+
+* Network requests.
+
+* Firebase performance.
+
+* Battery consumption.
+
+* Background activity.
+
+* Device-specific performance.
+
+Investigate actual bottlenecks before optimizing.
+
+### Agent 3 — Authentication, identity and profiles
+
+Responsibilities:
+
+* Signup.
+
+* Login.
+
+* Google authentication.
+
+* Email verification.
+
+* Phone verification.
+
+* Session restoration.
+
+* Account recovery.
+
+* Profile creation.
+
+* Profile editing.
+
+* Profile viewing.
+
+* Profile analytics.
+
+* Profile privacy.
+
+* Friends.
+
+* Followers.
+
+* Following.
+
+* Blocking.
+
+* Presence.
+
+* Account settings.
+
+* Identity consistency.
+
+Preserve the existing Friends-first progression and creator/level access rules.
+
+### Agent 4 — Social graph and relationships
+
+Responsibilities:
+
+* Friend requests.
+
+* Request acceptance and rejection.
+
+* Friendship state.
+
+* Follower relationships.
+
+* Following relationships.
+
+* Mutual relationships.
+
+* Blocking and unblocking.
+
+* Relationship counters.
+
+* Privacy enforcement.
+
+* Notifications.
+
+* Relationship discovery.
+
+* Race conditions and duplicate operations.
+
+### Agent 5 — Home, posts and publishing
+
+Responsibilities:
+
+* Home feed.
+
+* Feed ranking.
+
+* Feed pagination.
+
+* Feed refresh.
+
+* Post creation.
+
+* Post editing.
+
+* Post deletion.
+
+* Post visibility.
+
+* Post distribution.
+
+* Post engagement.
+
+* Post sharing.
+
+* Post reporting.
+
+* Drafts.
+
+* Upload queues.
+
+* Publishing reliability.
+
+* Feed recommendations.
+
+Do not create a second publishing pipeline.
+
+### Agent 6 — Stories, Vibes and Sparks
+
+Responsibilities:
+
+* Story creation.
+
+* Story editing.
+
+* Story uploads.
+
+* Story visibility.
+
+* Story expiration.
+
+* Story viewers.
+
+* Story analytics.
+
+* Vibes discovery.
+
+* Vibes feed integration.
+
+* Sparks video experience.
+
+* Video recommendations.
+
+* Video interactions.
+
+* Video playback.
+
+* Video upload.
+
+* Creator attribution.
+
+* Advertising and promotion integration.
+
+Investigate existing implementations before changing architecture. Consolidate duplicate video systems only when the actual code confirms duplication and the migration plan protects existing functionality.
+
+### Agent 7 — Messaging and communication
+
+Responsibilities:
+
+* Conversation creation.
+
+* Direct messaging.
+
+* Group messaging.
+
+* Message persistence.
+
+* Message delivery.
+
+* Message subscriptions.
+
+* Conversation lists.
+
+* Unread counts.
+
+* Read receipts.
+
+* Typing indicators.
+
+* Presence.
+
+* Message deletion.
+
+* Media attachments.
+
+* Message retry.
+
+* Offline messaging.
+
+* Push notifications.
+
+* Blocking and privacy.
+
+* Message ordering.
+
+* Duplicate prevention.
+
+Verify actual delivery between independent accounts.
+
+### Agent 8 — Comments and engagement
+
+Responsibilities:
+
+* Comment creation.
+
+* Comment retrieval.
+
+* Comment editing.
+
+* Comment deletion.
+
+* Replies.
+
+* Thread hierarchy.
+
+* Comment counts.
+
+* Reactions.
+
+* Engagement counters.
+
+* Notifications.
+
+* Moderation.
+
+* Pagination.
+
+* Permissions.
+
+* Realtime updates.
+
+Ensure counts and displayed content are consistent.
+
+### Agent 9 — Notifications and event infrastructure
+
+Responsibilities:
+
+* Notification creation.
+
+* Event processing.
+
+* Notification persistence.
+
+* Realtime subscriptions.
+
+* Push delivery.
+
+* Unread counts.
+
+* Notification preferences.
+
+* Notification grouping.
+
+* Deep linking.
+
+* Navigation destinations.
+
+* Duplicate event prevention.
+
+* Retry and failure handling.
+
+Preserve one canonical notification event architecture.
+
+### Agent 10 — Coins, XP and creator economy
+
+Responsibilities:
+
+* Coin balances.
+
+* Coin transactions.
+
+* Rewards.
+
+* XP.
+
+* Levels.
+
+* Creator eligibility.
+
+* Earnings.
+
+* Withdrawals.
+
+* Payment verification.
+
+* Wallet history.
+
+* Transaction reversals.
+
+* Fraud detection.
+
+* Analytics.
+
+* Creator dashboard.
+
+* Monetization.
+
+Financial operations must be server-authoritative, transactional, idempotent and auditable.
+
+### Agent 11 — Firebase, backend and security
+
+Responsibilities:
+
+* Firestore rules.
+
+* Storage rules.
+
+* Cloud Functions.
+
+* Authentication enforcement.
+
+* Authorization.
+
+* Data validation.
+
+* Collection schemas.
+
+* Indexes.
+
+* Query efficiency.
+
+* Listener behavior.
+
+* Transaction correctness.
+
+* Rate limiting.
+
+* Abuse prevention.
+
+* Data isolation.
+
+* Secret management.
+
+* Cost optimization.
+
+* Deployment configuration.
+
+Never solve a frontend problem by weakening backend security.
+
+### Agent 12 — UI/UX and accessibility
+
+Responsibilities:
+
+* Every screen.
+
+* Visual hierarchy.
+
+* Layout consistency.
+
+* Responsive behavior.
+
+* Navigation.
+
+* Interaction feedback.
+
+* Loading states.
+
+* Empty states.
+
+* Error states.
+
+* Accessibility.
+
+* Screen-reader behavior.
+
+* Touch targets.
+
+* Keyboard support.
+
+* Theme consistency.
+
+* Motion and animation.
+
+* Media editing interfaces.
+
+* Form validation.
+
+Preserve Arvdoul's visual identity and premium liquid-glass design language without excessive nested cards or unnecessary visual effects.
+
+### Agent 13 — Quality assurance and adversarial testing
+
+Responsibilities:
+
+* Unit tests.
+
+* Integration tests.
+
+* End-to-end tests.
+
+* Multi-account tests.
+
+* Cross-feature tests.
+
+* Race-condition testing.
+
+* Offline testing.
+
+* Slow-network testing.
+
+* Permission-denial testing.
+
+* Regression testing.
+
+* Security testing.
+
+* Performance testing.
+
+* Device compatibility.
+
+* Production configuration validation.
+
+Test failure conditions, not only successful paths.
+
+### 5\. Phase Three — Establish a single defect register
+
+Every agent must submit findings in a standardized format.
+
+For each finding, include:
+
+* Unique finding ID.
+
+* Feature and subsystem.
+
+* Severity: Critical, High, Medium or Low.
+
+* Exact affected files.
+
+* Relevant functions and components.
+
+* Evidence from source code or tests.
+
+* Current behavior.
+
+* Expected behavior.
+
+* Root cause.
+
+* Root-cause confidence.
+
+* Related systems and dependencies.
+
+* Security implications.
+
+* Performance implications.
+
+* Data-integrity implications.
+
+* Proposed correction.
+
+* Required tests.
+
+* Regression risks.
+
+* Verification criteria.
+
+Classify findings as:
+
+* Confirmed defect.
+
+* Confirmed architectural weakness.
+
+* Confirmed performance problem.
+
+* Confirmed security vulnerability.
+
+* Likely defect requiring runtime verification.
+
+* Unverified hypothesis.
+
+* Enhancement opportunity.
+
+Do not present an unverified hypothesis as a confirmed root cause.
+
+Consolidate duplicate findings before implementation.
+
+### 6\. Phase Four — Global performance engineering
+
+Performance must be designed around real device and network constraints.
+
+### 6.1 Device classes
+
+Validate at minimum against:
+
+| Device class       | Target characteristics                                  |
+| ------------------ | ------------------------------------------------------- |
+| Low-end            | Limited RAM, slower CPU, constrained storage            |
+| Entry-level modern | Basic Android hardware and limited background resources |
+| Mid-range          | Typical contemporary Android performance                |
+| Flagship           | High-performance hardware                               |
+
+Do not optimize only for flagship devices.
+
+### 6.2 Network conditions
+
+Test:
+
+* Fast Wi-Fi.
+
+* Ordinary mobile broadband.
+
+* Slow 3G.
+
+* 2G-like throughput.
+
+* High latency.
+
+* Packet loss.
+
+* Intermittent connectivity.
+
+* Complete offline mode.
+
+* Network switching.
+
+* Interrupted uploads.
+
+* Interrupted downloads.
+
+* Reconnection after extended disconnection.
+
+### 6.3 Application startup
+
+Investigate:
+
+* Critical startup dependencies.
+
+* Firebase initialization.
+
+* Authentication restoration.
+
+* Initial route resolution.
+
+* Service initialization.
+
+* Unnecessary preloading.
+
+* Synchronous work.
+
+* Large imports.
+
+* Excessive startup subscriptions.
+
+* Initial rendering blockers.
+
+Render the application shell as early as possible.
+
+Do not block usable screens on nonessential analytics, recommendations or secondary services.
+
+### 6.4 Navigation and code loading
+
+Implement or improve:
+
+* Route-level code splitting.
+
+* Lazy loading.
+
+* Prefetch prioritization.
+
+* Idle-time prefetching.
+
+* Navigation readiness.
+
+* Loading boundaries.
+
+* Error boundaries.
+
+* Cancellation of obsolete requests.
+
+Avoid preloading every major screen indiscriminately.
+
+### 6.5 Rendering and memory
+
+Investigate:
+
+* Unnecessary component rerenders.
+
+* Large component trees.
+
+* Expensive computations.
+
+* Unbounded lists.
+
+* Missing virtualization.
+
+* Excessive state subscriptions.
+
+* Memory leaks.
+
+* Unreleased media resources.
+
+* Animation performance.
+
+* Large DOM trees.
+
+* Event listener cleanup.
+
+Use memoization only where profiling demonstrates value.
+
+### 6.6 Images and media
+
+Establish a unified media delivery strategy:
+
+* Responsive image variants.
+
+* Modern image formats.
+
+* Appropriate compression.
+
+* Lazy loading.
+
+* Correct image dimensions.
+
+* Thumbnail generation.
+
+* Controlled caching.
+
+* Video poster images.
+
+* Adaptive video delivery where supported.
+
+* Upload compression where appropriate.
+
+* Upload progress.
+
+* Retry and resume support where supported.
+
+* Media cleanup.
+
+* Storage limits.
+
+* Efficient playback.
+
+Never download original full-resolution media when a smaller variant is sufficient.
+
+### 6.7 Firebase and network efficiency
+
+Investigate:
+
+* Excessive Firestore reads.
+
+* Repeated identical queries.
+
+* Unbounded subscriptions.
+
+* Duplicate listeners.
+
+* Missing pagination.
+
+* Incorrect query constraints.
+
+* Missing indexes.
+
+* Unnecessary document enrichment.
+
+* Inefficient fan-out.
+
+* Repeated writes.
+
+* Excessive polling.
+
+* Incorrect cache invalidation.
+
+Use appropriate batching, pagination, transactions, local persistence and caching.
+
+Do not add another caching layer without demonstrating why the existing one is insufficient.
+
+### 7\. Phase Five — Offline-first reliability
+
+Offline functionality must be deliberately designed.
+
+Audit and improve:
+
+* Authentication state handling.
+
+* Cached profiles.
+
+* Cached feed content.
+
+* Draft creation.
+
+* Media upload queues.
+
+* Message outboxes.
+
+* Comment queues where appropriate.
+
+* Local interaction state.
+
+* Pending synchronization.
+
+* Retry scheduling.
+
+* Conflict resolution.
+
+* Account switching.
+
+* Data ownership.
+
+* Local storage limits.
+
+* Cache expiration.
+
+* Synchronization recovery.
+
+Every queued operation must have:
+
+* A unique operation identifier.
+
+* User ownership.
+
+* A defined lifecycle.
+
+* Idempotent server processing.
+
+* Retry limits and backoff.
+
+* Error classification.
+
+* Conflict handling.
+
+* Expiration or cancellation behavior where appropriate.
+
+Never expose one account's cached private data to another account on the same device.
+
+Do not claim an offline operation has reached the server when it has only been stored locally.
+
+### 8\. Phase Six — Complete feature-by-feature functional repair
+
+Every major feature must be traced end-to-end.
+
+### 8.1 Profiles
+
+Verify:
+
+* Owner profile.
+
+* Visitor profile.
+
+* Profile editing.
+
+* Profile picture.
+
+* Generated default avatar.
+
+* Identity information.
+
+* Profile metrics.
+
+* Friends.
+
+* Followers and following.
+
+* Privacy.
+
+* Blocking.
+
+* Creator status.
+
+* XP and levels.
+
+* Coins.
+
+* Profile views.
+
+* Posts and media.
+
+* Navigation.
+
+* Loading and error recovery.
+
+Preserve the no-cover-photo decision and existing profile architecture where correct.
+
+### 8.2 Home
+
+Verify:
+
+* Initial feed.
+
+* Cached feed.
+
+* Fresh feed.
+
+* Refresh.
+
+* Pagination.
+
+* Feed ranking.
+
+* Post visibility.
+
+* Blocked-user filtering.
+
+* Private-account filtering.
+
+* Realtime updates.
+
+* Feed deduplication.
+
+* Feed error recovery.
+
+* Offline behavior.
+
+Avoid making the user wait for unrelated background services before displaying safe available content.
+
+### 8.3 Posts and publishing
+
+Verify the entire publishing lifecycle:
+
+* Draft.
+
+* Media selection.
+
+* Media processing.
+
+* Upload.
+
+* Metadata persistence.
+
+* Publication.
+
+* Feed distribution.
+
+* Engagement.
+
+* Editing.
+
+* Deletion.
+
+* Recovery.
+
+* Analytics.
+
+Verify that retries cannot accidentally publish duplicate posts.
+
+### 8.4 Stories and Vibes
+
+Verify:
+
+* Story composer.
+
+* Image selection.
+
+* Video selection.
+
+* Editor behavior.
+
+* Upload progress.
+
+* Publication.
+
+* Audience controls.
+
+* Story playback.
+
+* Viewers.
+
+* Expiration.
+
+* Analytics.
+
+* Navigation.
+
+* Reconnection behavior.
+
+The Story composer and media editors must receive a complete UX and functional audit, not merely cosmetic adjustments.
+
+### 8.5 Sparks
+
+Verify:
+
+* Vertical video playback.
+
+* Gesture navigation.
+
+* Feed loading.
+
+* Recommendations.
+
+* Video buffering.
+
+* Media delivery.
+
+* Likes.
+
+* Comments.
+
+* Sharing.
+
+* Creator attribution.
+
+* Promotions.
+
+* Ads.
+
+* Reporting.
+
+* Playback lifecycle.
+
+* Background and foreground behavior.
+
+Preserve a coherent canonical video architecture.
+
+### 8.6 Messaging
+
+Test actual two-account communication.
+
+Verify:
+
+* Message creation.
+
+* Server persistence.
+
+* Recipient delivery.
+
+* Realtime updates.
+
+* Conversation metadata.
+
+* Unread counters.
+
+* Read receipts.
+
+* Offline sending.
+
+* Retry.
+
+* Duplicate prevention.
+
+* Attachments.
+
+* Blocking.
+
+* Permissions.
+
+* Push delivery.
+
+An optimistic message bubble must not be mistaken for successful server persistence or recipient delivery.
+
+### 8.7 Comments
+
+Verify:
+
+* Creation.
+
+* Retrieval.
+
+* Replies.
+
+* Editing.
+
+* Deletion.
+
+* Counts.
+
+* Sorting.
+
+* Pagination.
+
+* Realtime synchronization.
+
+* Moderation.
+
+* Notifications.
+
+The number of comments must reconcile with the actual accessible comment records.
+
+### 8.8 Notifications
+
+Verify:
+
+* Event creation.
+
+* Server processing.
+
+* Persistence.
+
+* Push delivery.
+
+* Realtime display.
+
+* Unread state.
+
+* Preferences.
+
+* Grouping.
+
+* Deep links.
+
+* Correct destinations.
+
+* Retry and duplicate prevention.
+
+### 8.9 Economy and creator systems
+
+Verify all balances, rewards, eligibility checks, earnings, transactions and creator analytics against authoritative backend records.
+
+No client-side balance manipulation must be possible.
+
+### 8.10 Remaining systems
+
+Audit every other implemented feature, including:
+
+* Search.
+
+* Explore.
+
+* Communities.
+
+* Events.
+
+* Audio.
+
+* Live.
+
+* Settings.
+
+* Account security.
+
+* Moderation.
+
+* Reporting.
+
+* Administration.
+
+* Analytics.
+
+* Ads and promotion.
+
+* Discovery.
+
+* PWA behavior.
+
+* Service workers.
+
+* Background synchronization.
+
+Do not leave systems unaudited simply because they were not mentioned in the original bug report.
+
+### 9\. Phase Seven — UI/UX engineering standards
+
+Inspect every screen in both dark and light themes.
+
+Use Arvdoul's established design system:
+
+* Dark background: `#03071B`.
+
+* Light background: `#F6F8FC`.
+
+* Brand gradient: `#8B1EF3 → #4431F7 → #055BFB`.
+
+* Controlled glass surfaces.
+
+* Consistent typography.
+
+* Clear hierarchy.
+
+* Carefully controlled glow and blur.
+
+* Responsive spacing.
+
+* Mobile-first layouts.
+
+* Consistent iconography.
+
+* Appropriate motion.
+
+* Accessible contrast.
+
+Do not turn every section into a glass card.
+
+Every screen must have intentional states:
+
+* Initial loading.
+
+* Cached content.
+
+* Fresh content.
+
+* Background refresh.
+
+* Empty state.
+
+* Offline state.
+
+* Permission-denied state.
+
+* Recoverable error.
+
+* Retry state.
+
+* Pagination state.
+
+* Success state.
+
+* Partial failure state where applicable.
+
+Loading indicators must correspond to actual operations.
+
+Do not show endless refresh spinners for background work.
+
+Do not replace content with a loading screen when safe cached content can remain visible.
+
+### 10\. Phase Eight — Security, privacy and data integrity
+
+Perform a security review across the complete platform.
+
+Investigate:
+
+* Authentication bypasses.
+
+* Unauthorized document access.
+
+* Unauthorized writes.
+
+* UID isolation.
+
+* Insecure Storage paths.
+
+* Client-trusted financial values.
+
+* Privilege escalation.
+
+* Insecure callable functions.
+
+* Missing validation.
+
+* Injection risks.
+
+* Abuse and spam.
+
+* Rate limiting.
+
+* Data leakage.
+
+* Private profile exposure.
+
+* Blocked-user exposure.
+
+* Cross-account cache leakage.
+
+* Token handling.
+
+* Secrets in source code.
+
+* Insecure redirects.
+
+* Notification authorization.
+
+Ensure server-side enforcement for all sensitive operations.
+
+Preserve fail-closed privacy behavior.
+
+Never trust the client to determine whether an operation is authorized.
+
+### 11\. Phase Nine — Testing and verification
+
+A repair is not complete until its behavior is verified.
+
+### Required test levels
+
+### Unit tests
+
+Test:
+
+* Utility functions.
+
+* State transitions.
+
+* Validation.
+
+* Business logic.
+
+* Data transformations.
+
+* Permission decisions.
+
+* Error handling.
+
+* Retry behavior.
+
+### Integration tests
+
+Test:
+
+* Screen-to-service communication.
+
+* Store-to-service communication.
+
+* Firebase operations.
+
+* Cloud Function behavior.
+
+* Notification propagation.
+
+* Cache invalidation.
+
+* Data consistency.
+
+### End-to-end tests
+
+Test real user journeys:
+
+* Signup → verification → profile setup → Home.
+
+* Login → session restoration → navigation.
+
+* Profile → friend request → acceptance → updated relationship.
+
+* Post creation → publication → Home visibility.
+
+* Post engagement → counter update → notification.
+
+* Story creation → publication → playback → expiration.
+
+* Message sending → recipient delivery → read receipt.
+
+* Comment creation → thread retrieval → counter consistency.
+
+* Reward event → server validation → wallet update.
+
+### Adversarial tests
+
+Test:
+
+* Repeated taps.
+
+* Concurrent operations.
+
+* Duplicate requests.
+
+* Network interruption.
+
+* Offline reconnection.
+
+* Expired sessions.
+
+* Permission denial.
+
+* Deleted documents.
+
+* Missing fields.
+
+* Invalid data.
+
+* Stale cache.
+
+* Account switching.
+
+* Rapid navigation.
+
+* Component unmounting during requests.
+
+* Simultaneous updates from multiple devices.
+
+### Performance tests
+
+Measure:
+
+* Startup time.
+
+* Route transition time.
+
+* First meaningful content.
+
+* Feed rendering.
+
+* Image loading.
+
+* Video startup.
+
+* Memory usage.
+
+* CPU usage.
+
+* Network payload.
+
+* Firestore reads and writes.
+
+* Listener count.
+
+* Battery impact.
+
+Establish measurable budgets and compare results before and after optimization.
+
+### 12\. Phase Ten — Controlled implementation and agent coordination
+
+Agents must not independently modify shared architecture without coordination.
+
+Follow these rules:
+
+* Complete initial investigations before broad implementation.
+
+* Reconcile findings across agents.
+
+* Identify shared root causes.
+
+* Establish canonical service ownership.
+
+* Define dependencies between repair tasks.
+
+* Assign one owner for each shared subsystem.
+
+* Divide work into small, reviewable changes.
+
+* Avoid simultaneous edits to the same files.
+
+* Require implementation agents to explain their changes.
+
+* Require independent review of security-sensitive and cross-feature changes.
+
+* Run regression tests after each meaningful change.
+
+* Recheck downstream integrations after shared-service modifications.
+
+* Keep migrations backward-compatible where possible.
+
+* Document necessary schema changes.
+
+* Use safe branches and reviewable commits.
+
+* Never deploy unverified changes to production.
+
+Do not allow an agent to introduce a new service, store, cache, queue or data model without first checking whether an existing canonical implementation already owns that responsibility.
+
+### 13\. Phase Eleven — Release readiness
+
+Before considering Arvdoul ready for release, verify:
+
+* Production build succeeds.
+
+* No unresolved imports.
+
+* No broken routes.
+
+* No critical console errors.
+
+* No unhandled promise rejections.
+
+* No broken Firebase configuration.
+
+* Firestore rules are validated.
+
+* Storage rules are validated.
+
+* Required indexes are deployed.
+
+* Cloud Functions are deployed and verified.
+
+* Database migrations are complete.
+
+* Authentication works.
+
+* Core user journeys work.
+
+* Multi-account communication works.
+
+* Offline behavior works.
+
+* Low-end device performance is acceptable.
+
+* Slow-network behavior is acceptable.
+
+* Accessibility checks pass.
+
+* Regression tests pass.
+
+* Security checks pass.
+
+* Monitoring is operational.
+
+* Rollback procedures are documented.
+
+Do not confuse a successful local build with production readiness.
+
+### 14\. Required agent deliverables
+
+Every agent must deliver:
+
+* Scope investigated.
+
+* Files inspected.
+
+* Architecture understood.
+
+* Confirmed defects.
+
+* Likely defects.
+
+* Performance problems.
+
+* Security concerns.
+
+* Missing integrations.
+
+* Duplicate implementations.
+
+* Root-cause analysis.
+
+* Proposed corrections.
+
+* Dependencies and risks.
+
+* Tests required.
+
+* Verification results.
+
+* Remaining unresolved issues.
+
+The coordinating agent must consolidate all findings into one authoritative engineering register.
+
+### 15\. Definition of completion
+
+Arvdoul is not complete when:
+
+* The screens look better.
+
+* The build succeeds.
+
+* The loading indicators disappear.
+
+* The agents finish their assigned tasks.
+
+* The repository has fewer errors.
+
+* The application works on one flagship phone.
+
+* The owner can complete only the happy path.
+
+Arvdoul is complete when every implemented feature has been investigated, its dependencies are understood, its critical defects are repaired, its integrations are verified, its security requirements are enforced, its failure states are handled and its performance is measured across realistic devices and network conditions.
+
+Final instruction: Explore the entire existing Arvdoul repository first. Understand before changing. Coordinate all agents. Identify every defect and shared root cause. Establish one authoritative repair plan. Then systematically implement, test, review and verify every subsystem without destroying existing working functionality. Do not stop after the reported problems. Do not leave unexplored areas. Do not fabricate findings or claim unverified success.

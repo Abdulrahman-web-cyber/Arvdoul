@@ -102,7 +102,7 @@ describe('firestore.rules privacy invariants (regression guards)', () => {
     const body = blockBody('last_messages');
     expect(body).toBeTruthy();
     // The old `allow read: if isSignedIn();` leaked every private DM preview.
-    expect(body).toMatch(/allow read: if isSignedIn\(\) && uid\(\) in[\s\S]*participants/);
+    expect(body).toMatch(/allow read: if isSignedIn\(\) &&[\s\S]*uid\(\) in[\s\S]*participants/);
     expect(body).not.toMatch(/allow read: if isSignedIn\(\);/);
   });
 

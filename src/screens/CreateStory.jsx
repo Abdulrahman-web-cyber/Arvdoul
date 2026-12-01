@@ -1342,7 +1342,7 @@ export default function CreateStory() {
         </div>
 
         {/* Center: Studio Canvas */}
-        <div className="relative w-full max-w-[430px] h-[calc(100vh-1.5rem)] max-h-[840px] min-h-[580px] rounded-3xl bg-[#060918] border border-white/15 shadow-2xl overflow-hidden flex flex-col justify-between text-white">
+        <div className="relative w-full max-w-[430px] h-[calc(100dvh-1.5rem)] max-h-[840px] min-h-[520px] rounded-3xl bg-[#060918] border border-white/15 shadow-2xl overflow-hidden flex flex-col justify-between text-white">
 
           {/* Media / Canvas Stage */}
           <div
@@ -1653,7 +1653,8 @@ export default function CreateStory() {
               </div>
             )}
 
-            {/* Sticker Preview Chips on Canvas */}
+            {/* Sticker Preview Chips on Canvas (hidden while top tool popovers are open to avoid collision) */}
+            {!['adjust', 'overlays', 'freehand', 'poll', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool) && (
             <div className="absolute top-20 left-4 right-4 z-10 flex flex-wrap gap-2 pointer-events-none">
               {selectedMusic && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
@@ -1697,6 +1698,7 @@ export default function CreateStory() {
                 </span>
               )}
             </div>
+            )}
 
             {/* Active Tool Popovers */}
             {activeTool === 'adjust' && capturedPreview && !isTextMode && mediaType !== 'audio' && (
@@ -2037,7 +2039,7 @@ export default function CreateStory() {
               </div>
             )}
 
-            {selectedGif && (
+            {selectedGif && !['adjust', 'overlays', 'freehand', 'poll', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool) && (
               <div className="absolute top-20 right-4 z-10 w-24 rounded-2xl overflow-hidden border border-white/40 bg-black/60">
                 <LazyImage src={selectedGif.url} alt={selectedGif.title} className="w-full h-auto" />
                 <button

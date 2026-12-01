@@ -814,27 +814,27 @@ const STYLES = `
 }
 .epf-root *,.epf-root *::before,.epf-root *::after{box-sizing:border-box}
 .epf-root[data-theme='dark'],.epf-theme[data-theme='dark']{
-  --epf-bg:#03071B;--epf-text:#FFFFFF;--epf-text2:rgba(255,255,255,0.74);--epf-text3:rgba(255,255,255,0.56);
-  --epf-border:rgba(255,255,255,0.09);
-  --epf-card-bg:rgba(10,16,44,0.92);
-  --epf-card-shadow:0 12px 28px -18px rgba(0,0,0,0.65),inset 0 1px 0 rgba(255,255,255,0.06);
-  --epf-field:rgba(255,255,255,0.05);--epf-field-border:rgba(255,255,255,0.11);--epf-field-hover:rgba(255,255,255,0.085);
-  --epf-accent:#8B7CFF;--epf-accent-text:#C4B8FF;--epf-accent-soft:rgba(139,124,255,0.14);--epf-accent-edge:rgba(160,150,255,0.34);
-  --epf-ok:#6EE7B7;--epf-warn:#FCD34D;--epf-err:#FB7185;--epf-err-bg:rgba(244,63,94,0.11);--epf-warn-bg:rgba(245,158,11,0.11);--epf-ok-bg:rgba(16,185,129,0.11);
-  --epf-amber:#FCD34D;--epf-amber-soft:rgba(245,158,11,0.12);--epf-amber-edge:rgba(245,158,11,0.28);
-  --epf-bar-bg:rgba(6,11,36,0.94);--epf-bar-edge:rgba(255,255,255,0.09);
+  --epf-bg:#03071B;--epf-text:#FFFFFF;--epf-text2:rgba(255,255,255,0.78);--epf-text3:rgba(255,255,255,0.58);
+  --epf-border:rgba(148,163,184,0.16);
+  --epf-card-bg:#0B1230;
+  --epf-card-shadow:0 12px 28px -18px rgba(0,0,0,0.75),inset 0 1px 0 rgba(255,255,255,0.06);
+  --epf-field:#121B42;--epf-field-border:rgba(148,163,184,0.22);--epf-field-hover:#172352;
+  --epf-accent:#8B7CFF;--epf-accent-text:#C4B8FF;--epf-accent-soft:rgba(139,124,255,0.16);--epf-accent-edge:rgba(160,150,255,0.38);
+  --epf-ok:#6EE7B7;--epf-warn:#FCD34D;--epf-err:#FB7185;--epf-err-bg:rgba(244,63,94,0.14);--epf-warn-bg:rgba(245,158,11,0.12);--epf-ok-bg:rgba(16,185,129,0.12);
+  --epf-amber:#FCD34D;--epf-amber-soft:rgba(245,158,11,0.14);--epf-amber-edge:rgba(245,158,11,0.32);
+  --epf-bar-bg:#070C26;--epf-bar-edge:rgba(148,163,184,0.18);
   --epf-page-glow:radial-gradient(65% 30% at 88% -4%,${brandRgba(0.11)},transparent 70%),radial-gradient(55% 24% at 0% 42%,rgba(5,91,251,0.07),transparent 70%);
 }
 .epf-root[data-theme='light'],.epf-theme[data-theme='light']{
   --epf-bg:#F6F8FC;--epf-text:#0F172A;--epf-text2:#475569;--epf-text3:#64748B;
-  --epf-border:rgba(15,23,42,0.09);
+  --epf-border:rgba(15,23,42,0.11);
   --epf-card-bg:#FFFFFF;
-  --epf-card-shadow:0 8px 24px -16px rgba(15,23,42,0.12),0 1px 2px rgba(15,23,42,0.04);
-  --epf-field:#F8FAFC;--epf-field-border:rgba(15,23,42,0.14);--epf-field-hover:#F1F5F9;
-  --epf-accent:${tokens.color.brand.indigo};--epf-accent-text:${tokens.color.brand.indigo};--epf-accent-soft:rgba(68,49,247,0.09);--epf-accent-edge:rgba(68,49,247,0.34);
-  --epf-ok:#047857;--epf-warn:#92400E;--epf-err:#E11D48;--epf-err-bg:rgba(225,29,72,0.07);--epf-warn-bg:rgba(217,119,6,0.09);--epf-ok-bg:rgba(5,150,105,0.09);
-  --epf-amber:#92400E;--epf-amber-soft:rgba(217,119,6,0.10);--epf-amber-edge:rgba(217,119,6,0.34);
-  --epf-bar-bg:rgba(246,248,252,0.95);--epf-bar-edge:rgba(15,23,42,0.09);
+  --epf-card-shadow:0 8px 24px -16px rgba(15,23,42,0.14),0 1px 2px rgba(15,23,42,0.05);
+  --epf-field:#F1F5F9;--epf-field-border:rgba(15,23,42,0.16);--epf-field-hover:#E2E8F0;
+  --epf-accent:${tokens.color.brand.indigo};--epf-accent-text:${tokens.color.brand.indigo};--epf-accent-soft:rgba(68,49,247,0.10);--epf-accent-edge:rgba(68,49,247,0.36);
+  --epf-ok:#047857;--epf-warn:#92400E;--epf-err:#E11D48;--epf-err-bg:rgba(225,29,72,0.08);--epf-warn-bg:rgba(217,119,6,0.10);--epf-ok-bg:rgba(5,150,105,0.10);
+  --epf-amber:#92400E;--epf-amber-soft:rgba(217,119,6,0.11);--epf-amber-edge:rgba(217,119,6,0.36);
+  --epf-bar-bg:#F6F8FC;--epf-bar-edge:rgba(15,23,42,0.11);
   --epf-page-glow:radial-gradient(65% 28% at 88% -4%,${brandRgba(0.06)},transparent 70%),radial-gradient(55% 24% at 0% 42%,rgba(5,91,251,0.04),transparent 70%);
 }
 .epf-root::before{content:'';position:absolute;inset:0;pointer-events:none;background:var(--epf-page-glow);z-index:0}
@@ -1752,7 +1752,7 @@ const InteractionSection = memo(function InteractionSection({ baseId, settings, 
       </div>
       <hr className="epf-divider" />
       <div className="epf-grid2">
-        <button type="button" className="epf-btn" data-variant="danger-outline" onClick={onOpenBlocked} style={{ justifyContent: 'space-between' }}>
+        <button type="button" className="epf-btn" data-variant="danger" onClick={onOpenBlocked} style={{ justifyContent: 'space-between' }}>
           <span className="epf-row" style={{ gap: 8 }}><UserX aria-hidden="true" focusable="false" /><span>Blocked accounts</span></span>
           <ChevronRight aria-hidden="true" focusable="false" />
         </button>

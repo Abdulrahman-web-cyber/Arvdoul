@@ -173,10 +173,14 @@ export async function testConnection() {
   if (typeof window === 'undefined' || (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test')) {
     return true;
   }
+  // Probe a user-readable document rather than admin-only `system_health/probe`
+  // so non-admin clients do not hit permission-denied noise on startup.
+  const uid = auth?.currentUser?.uid;
+  if (!uid) return true;
   let reachable = true;
   try {
     const { doc, getDocFromServer } = await import('firebase/firestore');
-    await getDocFromServer(doc(db, 'system_health', 'probe'));
+    await getDocFromServer(doc(db, 'users', uid));
   } catch (error) {
     if (isProbeOfflineError(error)) {
       console.error('Please check your Firebase configuration — Firestore client reported offline.');

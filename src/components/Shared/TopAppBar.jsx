@@ -1971,18 +1971,20 @@ export const TopAppBar = ({
                       {contextualTitle}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    disabled={Boolean(composerHeaderState && (!composerHeaderState.canPublish || composerHeaderState.isPublishing))}
-                    onClick={() => {
-                      if (onAction) onAction();
-                      else window.dispatchEvent(new CustomEvent("arvdoul:composer_publish", { detail: { source: "topbar" } }));
-                    }}
-                    className="min-h-[40px] px-4 py-1.5 rounded-full text-white text-xs font-bold shadow-lg hover:brightness-110 active:scale-95 transition-all disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
-                    style={{ backgroundImage: tokens.brandGradient }}
-                  >
-                    {composerHeaderState?.isPublishing ? "Publishing..." : composerHeaderState?.scheduledTime ? "Schedule" : "Publish"}
-                  </button>
+                  {(!composerHeaderState || composerHeaderState.step === 2) && (
+                    <button
+                      type="button"
+                      disabled={Boolean(composerHeaderState && (!composerHeaderState.canPublish || composerHeaderState.isPublishing))}
+                      onClick={() => {
+                        if (onAction) onAction();
+                        else window.dispatchEvent(new CustomEvent("arvdoul:composer_publish", { detail: { source: "topbar" } }));
+                      }}
+                      className="min-h-[40px] px-4 py-1.5 rounded-full text-white text-xs font-bold shadow-lg hover:brightness-110 active:scale-95 transition-all disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
+                      style={{ backgroundImage: tokens.brandGradient }}
+                    >
+                      {composerHeaderState?.isPublishing ? "Publishing..." : composerHeaderState?.scheduledTime ? "Schedule" : "Publish"}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

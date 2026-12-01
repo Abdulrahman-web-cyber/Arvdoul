@@ -14,7 +14,7 @@
  */
 
 import { create } from 'zustand';
-import { LOCAL_POSTS_KEY } from '../utils/localContentCache.js';
+import { LOCAL_POSTS_KEY, invalidateWarmConnections } from '../utils/localContentCache.js';
 import { immer } from 'zustand/middleware/immer';
 import { toast } from 'sonner';
 import { useAppStore } from './appStore.js';
@@ -332,11 +332,34 @@ export const useProfileStore = create(
       );
       if (!hasFirestoreFields) return false;
       const current = get();
-      if (
+      const existingMatches =
         current.profile &&
         (current.profile.uid === userId || current.profile.id === userId) &&
-        !current.error
-      ) {
+        !current.error;
+      if (existingMatches) {
+        const syncedFields = [
+          'bio',
+          'tagline',
+          'displayName',
+          'username',
+          'photoURL',
+          'location',
+          'website',
+          'pronouns',
+          'profession',
+          'education',
+          'isPrivate',
+        ];
+        const hasDiff = syncedFields.some(
+          (k) => k in authProfile && authProfile[k] !== current.profile[k]
+        );
+        if (!hasDiff) {
+          return true;
+        }
+        set((state) => {
+          state.profile = { ...state.profile, ...authProfile, id: userId, uid: userId };
+          state.loading = false;
+        });
         return true;
       }
       set((state) => {
@@ -1467,6 +1490,8 @@ export const useProfileStore = create(
           });
           invalidateProfileCache(followingId);
           invalidateProfileCache(followerId);
+          invalidateWarmConnections(followingId);
+          invalidateWarmConnections(followerId);
           toast.success('Follow request sent');
           return { success: true, requested: true, requestStatus: 'pending' };
         }
@@ -1485,6 +1510,8 @@ export const useProfileStore = create(
         });
         invalidateProfileCache(followingId);
         invalidateProfileCache(followerId);
+        invalidateWarmConnections(followingId);
+        invalidateWarmConnections(followerId);
         
         toast.success('Following!');
         return { success: true, requested: false, requestStatus: null };
@@ -1560,6 +1587,8 @@ export const useProfileStore = create(
         });
         invalidateProfileCache(followingId);
         invalidateProfileCache(followerId);
+        invalidateWarmConnections(followingId);
+        invalidateWarmConnections(followerId);
         
         toast.success('Unfollowed');
         return { success: true };
@@ -1640,6 +1669,8 @@ export const useProfileStore = create(
         });
         invalidateProfileCache(toUserId);
         invalidateProfileCache(fromUserId);
+        invalidateWarmConnections(toUserId);
+        invalidateWarmConnections(fromUserId);
         toast.success('Follow request withdrawn');
         return { success: true };
       } catch (error) {

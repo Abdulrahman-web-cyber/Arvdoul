@@ -131,8 +131,10 @@ service cloud.firestore {
     // (written by the same client path that the exact-path rule gates), so the
     // read is scoped to participants of that conversation.
     function isConvParticipantById(conversationId) {
+      let convPath = /databases/$(database)/documents/conversations/$(conversationId);
       return isSignedIn() && conversationId is string &&
-        uid() in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+        exists(convPath) &&
+        uid() in get(convPath).data.get('participants', []);
     }
     function dmAllowedTo(senderUid, recipientUid) {
       let userPath = /databases/$(database)/documents/users/$(recipientUid);
@@ -227,6 +229,7 @@ service cloud.firestore {
             (resource.data.visibility == 'community' &&
               resource.data.status == 'published' &&
               isSignedIn() &&
+              exists(/databases/$(database)/documents/communities/$(resource.data.communityId)) &&
               (get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.get('privacy', 'public') == 'public' ||
                 isCommunityMember(resource.data.communityId))) ||
             // Otherwise the public/private-account shape.
@@ -265,8 +268,10 @@ service cloud.firestore {
     function isCommunityMember(communityId) {
       // Membership is a MAP field `members: { [uid]: {...} }`, not a
       // subcollection. `uid() in map` is the documented key-membership test.
+      let commPath = /databases/$(database)/documents/communities/$(communityId);
       return isSignedIn() &&
-        uid() in get(/databases/$(database)/documents/communities/$(communityId)).data.get('members', {});
+        exists(commPath) &&
+        uid() in get(commPath).data.get('members', {});
     }
     // A "secret" community is members-only: its document, join requests and
     // member roster must not be readable by a non-member. "public" and
@@ -277,8 +282,9 @@ service cloud.firestore {
     // all-or-nothing list-query check (an unfiltered directory query would then
     // leak secret rows; see firestoreRulesCompile + communityPrivacyRules).
     function communityPrivacyOpen(communityId) {
-      let c = get(/databases/$(database)/documents/communities/$(communityId)).data;
-      return c.privacy != 'secret' || (isSignedIn() && uid() in c.get('members', {})) || isAdmin();
+      let commPath = /databases/$(database)/documents/communities/$(communityId);
+      let c = exists(commPath) ? get(commPath).data : null;
+      return c != null && (c.privacy != 'secret' || (isSignedIn() && uid() in c.get('members', {})) || isAdmin());
     }
 
     // A live viewer presence record (`live_viewers/{streamId}_{viewerId}`) names
@@ -287,7 +293,8 @@ service cloud.firestore {
     // viewer list), so scope the read to the viewer themself, the stream host and
     // admins. Unknown/absent streams fall closed.
     function liveStreamHost(streamId) {
-      return get(/databases/$(database)/documents/live_streams/$(streamId)).data.get('userId', '');
+      let streamPath = /databases/$(database)/documents/live_streams/$(streamId);
+      return exists(streamPath) ? get(streamPath).data.get('userId', '') : '';
     }
 
     // A collaboration project and its `team` roster carry membership + role
@@ -295,9 +302,10 @@ service cloud.firestore {
     // the owner is the first `team/{uid}` entry, so the membership check covers
     // both. Absent project/team docs fall closed.
     function collabProjectAccess(projectId) {
+      let projPath = /databases/$(database)/documents/collaboration_projects/$(projectId);
       return isSignedIn() && (
         isAdmin() ||
-        get(/databases/$(database)/documents/collaboration_projects/$(projectId)).data.ownerId == uid() ||
+        (exists(projPath) && get(projPath).data.get('ownerId', '') == uid()) ||
         exists(/databases/$(database)/documents/collaboration_projects/$(projectId)/team/$(uid()))
       );
     }
@@ -321,6 +329,7 @@ service cloud.firestore {
         (
           (resource.data.visibility == 'community' &&
             isSignedIn() &&
+            exists(/databases/$(database)/documents/communities/$(resource.data.communityId)) &&
             (get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.get('privacy', 'public') == 'public' ||
               isCommunityMember(resource.data.communityId))) ||
           (resource.data.visibility == 'public' &&
@@ -590,6 +599,7 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list: if false;
       allow create: if isSignedIn() && request.resource.data.userId == uid() &&
+        exists(/databases/$(database)/documents/usernames/$(username)) &&
         get(/databases/$(database)/documents/usernames/$(username)).data.userId == uid();
       allow update, delete: if false;
     }
@@ -676,7 +686,8 @@ service cloud.firestore {
       // account (or vice versa) to bypass the read gate.
       allow create: if isSignedIn() && authoredBy('authorId') &&
         request.resource.data.authorIsPrivate ==
-          get(/databases/$(database)/documents/users/$(uid())).data.get('isPrivate', false) &&
+          (exists(/databases/$(database)/documents/users/$(uid())) &&
+            get(/databases/$(database)/documents/users/$(uid())).data.get('isPrivate', false) == true) &&
         // `boostData` is the paid-promotion record, written only by the
         // server-side `boostPost` callable after it debits coins. A create must
         // not seed it (else a client mints a free promotion at post-creation).
@@ -728,7 +739,8 @@ service cloud.firestore {
         // exposed every author's traffic to any client.
         allow read: if isSignedIn() && (
           isAdmin() ||
-          get(/databases/$(database)/documents/posts/$(postId)).data.authorId == uid());
+          (exists(/databases/$(database)/documents/posts/$(postId)) &&
+            get(/databases/$(database)/documents/posts/$(postId)).data.authorId == uid()));
         allow write: if false;
       }
       match /saved_by/{saverId} {
@@ -827,7 +839,8 @@ service cloud.firestore {
       match /history/{historyId} {
         allow read: if isSignedIn() && (
           isAdmin() ||
-          get(/databases/$(database)/documents/comments/$(commentId)).data.userId == uid());
+          (exists(/databases/$(database)/documents/comments/$(commentId)) &&
+            get(/databases/$(database)/documents/comments/$(commentId)).data.userId == uid()));
         allow create: if isSignedIn() && request.resource.data.editedBy == uid();
         allow update, delete: if false;
       }
@@ -996,7 +1009,10 @@ service cloud.firestore {
       // Fetched parent doc — usable from subcollection matches where
       // `resource` refers to the sub-document being written.
       function vibeData() {
-        return get(/databases/$(database)/documents/stories/$(storyId)).data;
+        let storyPath = /databases/$(database)/documents/stories/$(storyId);
+        return exists(storyPath)
+          ? get(storyPath).data
+          : {'userId': '', 'allowReactions': false, 'allowComments': false, 'isDeleted': true};
       }
       function vibeIsActive(s) {
         return s != null &&
@@ -1282,7 +1298,8 @@ service cloud.firestore {
       allow create: if isSignedIn() && request.resource.data.userId == uid();
       allow update, delete: if isSignedIn() && resource.data.userId == uid();
       function highlightOwner() {
-        return get(/databases/$(database)/documents/highlights/$(highlightId)).data.userId;
+        let hPath = /databases/$(database)/documents/highlights/$(highlightId);
+        return exists(hPath) ? get(hPath).data.get('userId', '') : '';
       }
       // An entry carries a COPY of the story's content/media (`storyService
       // .addToHighlight` writes `content`/`media`/`music`), so a followers-only
@@ -1304,15 +1321,18 @@ service cloud.firestore {
     // ==================== MESSAGING (participant-scoped) ====================
     match /conversations/{conversationId} {
       function convParticipants() {
-        return get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+        let convPath = /databases/$(database)/documents/conversations/$(conversationId);
+        return exists(convPath) ? get(convPath).data.get('participants', []) : [];
       }
       function isConvAdmin() {
-        return isSignedIn() && uid() in
-          get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('admins', []);
+        let convPath = /databases/$(database)/documents/conversations/$(conversationId);
+        return isSignedIn() && exists(convPath) &&
+          uid() in get(convPath).data.get('admins', []);
       }
       function isConvModerator() {
-        return isConvAdmin() || (isSignedIn() && uid() in
-          get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('moderators', []));
+        let convPath = /databases/$(database)/documents/conversations/$(conversationId);
+        return isConvAdmin() || (isSignedIn() && exists(convPath) &&
+          uid() in get(convPath).data.get('moderators', []));
       }
       allow get: if isSignedIn() && (
         (resource == null && (
@@ -1475,17 +1495,20 @@ service cloud.firestore {
       // enumerated. (`request.query.get()` cannot read a `where()` filter, so
       // the query clause itself is not a usable authorization input.)
       allow list: if isSignedIn() &&
+        exists(/databases/$(database)/documents/conversations/$(resource.data.conversationId)) &&
         'admins' in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data &&
         uid() in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data.admins;
       // Only a conversation admin may mint an invite, and the create must
       // stamp the caller as `createdBy`.
       allow create: if isSignedIn() &&
         request.resource.data.createdBy == uid() &&
+        exists(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)) &&
         'admins' in get(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)).data &&
         uid() in get(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)).data.admins;
       // Revoke (delete) and use-count bump (update) are admin-only. A joiner's
       // `uses` increment is performed by the server-side join path, not here.
       allow update, delete: if isSignedIn() &&
+        exists(/databases/$(database)/documents/conversations/$(resource.data.conversationId)) &&
         'admins' in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data &&
         uid() in get(/databases/$(database)/documents/conversations/$(resource.data.conversationId)).data.admins;
     }
@@ -1512,12 +1535,14 @@ service cloud.firestore {
       // The preview text is the conversation's own content: readable only by a
       // participant. (It was `isSignedIn()`, so any signed-in user could read
       // every private conversation's last message by id.)
-      allow read: if isSignedIn() && uid() in
-        get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+      allow read: if isSignedIn() &&
+        exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+        uid() in get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('participants', []);
       // Only participants may write the last-message preview (prevents
       // spoofing what a conversation shows in the inbox).
-      allow write: if isSignedIn() && uid() in
-        get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+      allow write: if isSignedIn() &&
+        exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+        uid() in get(/databases/$(database)/documents/conversations/$(conversationId)).data.get('participants', []);
     }
 
     // ==================== UNREAD COUNTERS (owner-scoped shards) ====================
@@ -1833,8 +1858,10 @@ service cloud.firestore {
       // The chat of a private / followers-only broadcast was world-readable
       // (a bare `true` read). Scope it to a signed-in viewer who can see the
       // parent stream — the same parent lookup `live_viewers` already uses.
-      allow read: if isSignedIn() && liveStreamVisible(
-        get(/databases/$(database)/documents/live_streams/$(resource.data.streamId)).data);
+      allow read: if isSignedIn() &&
+        exists(/databases/$(database)/documents/live_streams/$(resource.data.streamId)) &&
+        liveStreamVisible(
+          get(/databases/$(database)/documents/live_streams/$(resource.data.streamId)).data);
       allow create: if isSignedIn() && authoredBy('userId');
       allow delete: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
     }
@@ -1978,11 +2005,16 @@ service cloud.firestore {
         // read follows the parent too — a collection is private to its owner,
         // so a signed-in read of its saved posts leaked another user's saves.
         allow read: if isSignedIn() && (
-          get(/databases/$(database)/documents/collections/$(collectionId)).data.userId == uid() || isAdmin());
+          isAdmin() ||
+          (exists(/databases/$(database)/documents/collections/$(collectionId)) &&
+            get(/databases/$(database)/documents/collections/$(collectionId)).data.userId == uid()));
         allow create: if isSignedIn() &&
+          exists(/databases/$(database)/documents/collections/$(collectionId)) &&
           get(/databases/$(database)/documents/collections/$(collectionId)).data.userId == uid();
-        allow update, delete: if isSignedIn() &&
-          (get(/databases/$(database)/documents/collections/$(collectionId)).data.userId == uid() || isAdmin());
+        allow update, delete: if isSignedIn() && (
+          isAdmin() ||
+          (exists(/databases/$(database)/documents/collections/$(collectionId)) &&
+            get(/databases/$(database)/documents/collections/$(collectionId)).data.userId == uid()));
       }
     }
 
@@ -2120,7 +2152,8 @@ service cloud.firestore {
     }
     match /calls/{callId} {
       function callParticipants() {
-        return get(/databases/$(database)/documents/calls/$(callId)).data.participants;
+        let callPath = /databases/$(database)/documents/calls/$(callId);
+        return exists(callPath) ? get(callPath).data.get('participants', []) : [];
       }
       // Calls are private to participants (prevents reading others' call/SDP data).
       allow read, update, delete: if isSignedIn() && uid() in resource.data.participants;
@@ -2325,7 +2358,8 @@ service cloud.firestore {
       // subcollection path (the subcollection rules do not inherit the parent
       // `get` decision).
       function parentVideo() {
-        return get(/databases/$(database)/documents/videos/$(videoId)).data;
+        let videoPath = /databases/$(database)/documents/videos/$(videoId);
+        return exists(videoPath) ? get(videoPath).data : {'userId': ''};
       }
       // Daily analytics shards are creator-only (the roll-up runs server-side and
       // the creator sees aggregates on the video doc). A world-readable

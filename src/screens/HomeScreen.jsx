@@ -1093,7 +1093,7 @@ export default function HomeScreen() {
     telemetryRef.current.startFeedLoad();
     loadOptimisticQueue();
     const sweepIdleId = scheduleIdleTask(() => {
-      sweepStaleWarmCaches();
+      sweepStaleWarmCaches({ currentUid: user?.uid || initialCacheUid || null });
       pruneExpiredFeedCache();
     });
     if (user?.uid) {

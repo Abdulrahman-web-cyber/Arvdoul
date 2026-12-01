@@ -65,9 +65,11 @@ function isQuotaError(err) {
  * warm cache entries from localStorage so caches stay bounded and never stall.
  */
 export function sweepStaleWarmCaches({
+  currentUid = null,
   maxMessagesThreads = 12,
   maxWarmFeeds = 6,
   maxWarmProfiles = 4,
+  maxTotalBytes = 2_400_000,
   aggressive = false,
 } = {}) {
   if (typeof window === 'undefined' || !window.localStorage) return 0;
@@ -151,8 +153,27 @@ export function sweepStaleWarmCaches({
 
     if (!isWarm) continue;
 
+    // When the signed-in user switches accounts, proactively drop the old
+    // account's user-scoped warm caches while keeping the active user's warm data.
+    if (
+      currentUid &&
+      (key.startsWith(LOCAL_FEED_WARM_PREFIX) ||
+        key.startsWith(LOCAL_SPARKS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_STORIES_WARM_PREFIX) ||
+        key.startsWith(LOCAL_CONVS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_MSGS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_NOTIFS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX)) &&
+      !key.includes(`_${currentUid}`)
+    ) {
+      storage.removeItem(key);
+      removed += 1;
+      continue;
+    }
+
     try {
-      const parsed = JSON.parse(storage.getItem(key) || 'null');
+      const raw = storage.getItem(key) || 'null';
+      const parsed = JSON.parse(raw);
       const ttl = (key.startsWith(LOCAL_PROFILE_WARM_PREFIX) || key.startsWith(LOCAL_FEED_WARM_PREFIX))
         ? WARM_TTL_MS
         : SHORT_WARM_TTL_MS;
@@ -164,10 +185,11 @@ export function sweepStaleWarmCaches({
         continue;
       }
 
-      if (key.startsWith(LOCAL_MSGS_WARM_PREFIX)) msgEntries.push({ key, ts });
-      else if (key.startsWith(LOCAL_FEED_WARM_PREFIX)) feedEntries.push({ key, ts });
-      else if (key.startsWith(LOCAL_PROFILE_WARM_PREFIX)) profileEntries.push({ key, ts });
-      else otherWarmEntries.push({ key, ts });
+      const bytes = raw.length * 2;
+      if (key.startsWith(LOCAL_MSGS_WARM_PREFIX)) msgEntries.push({ key, ts, bytes });
+      else if (key.startsWith(LOCAL_FEED_WARM_PREFIX)) feedEntries.push({ key, ts, bytes });
+      else if (key.startsWith(LOCAL_PROFILE_WARM_PREFIX)) profileEntries.push({ key, ts, bytes });
+      else otherWarmEntries.push({ key, ts, bytes });
     } catch {
       storage.removeItem(key);
       removed += 1;
@@ -180,6 +202,7 @@ export function sweepStaleWarmCaches({
     const dropCount = entries.length - maxKeep;
     for (let i = 0; i < dropCount; i += 1) {
       storage.removeItem(entries[i].key);
+      entries[i].dropped = true;
       removed += 1;
     }
   };
@@ -197,8 +220,24 @@ export function sweepStaleWarmCaches({
         entry.key.startsWith(LOCAL_NOTIFS_WARM_PREFIX)
       ) {
         storage.removeItem(entry.key);
+        entry.dropped = true;
         removed += 1;
       }
+    }
+  }
+
+  // Smart byte-budget cap: if remaining warm cache still exceeds maxTotalBytes,
+  // evict oldest entries first while keeping active user's feeds/profile longest.
+  const remaining = [...msgEntries, ...otherWarmEntries, ...feedEntries, ...profileEntries]
+    .filter((e) => !e.dropped);
+  let totalBytes = remaining.reduce((sum, e) => sum + (e.bytes || 0), 0);
+  if (totalBytes > maxTotalBytes) {
+    remaining.sort((a, b) => a.ts - b.ts);
+    for (const entry of remaining) {
+      if (totalBytes <= maxTotalBytes) break;
+      storage.removeItem(entry.key);
+      totalBytes -= entry.bytes || 0;
+      removed += 1;
     }
   }
 

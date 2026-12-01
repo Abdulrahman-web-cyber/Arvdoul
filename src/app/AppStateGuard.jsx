@@ -6,7 +6,11 @@ import { useAuth } from "../context/AuthContext.jsx";
 import {
   resolvePostAuthDestination,
   safeReturnPath,
+  isGuestRoute,
+  isVerificationRoute,
+  isSetupRoute,
 } from "../utils/profileCompletion.js";
+import { hasStoredAuthSession } from "../utils/security.js";
 import { useTheme } from "../context/ThemeContext.jsx";
 import BrandBootCanvas from "./BrandBootCanvas.jsx";
 
@@ -18,11 +22,9 @@ export default function AppStateGuard({ children }) {
     user,
     loading: authLoading,
     isAuthenticated,
-    isEmailVerified,
     authInitialized,
     profileResolved,
     needsOnboarding,
-    isSignupInProgress,
   } = useAuth();
 
   const needsEmailVerification = useMemo(() => {
@@ -73,11 +75,18 @@ export default function AppStateGuard({ children }) {
     }
   }, [decision, navigate, user]);
 
-  // Never render mismatched children beneath a guard transition: painting
-  // unauthenticated (/intro) or wrong-state children before replace navigation
-  // causes a visible frame blink across cold starts and route switches.
+  // Warm returning sessions render cached screen content immediately on frame 1
+  // instead of blocking behind another BrandBootCanvas overlay; unauthenticated
+  // or first-time sessions still gate safely until auth state settles.
   if (decision.wait) {
     if (location.pathname === "/") {
+      return children;
+    }
+    const onSpecialAuthRoute =
+      isGuestRoute(location.pathname) ||
+      isVerificationRoute(location.pathname) ||
+      isSetupRoute(location.pathname);
+    if (!onSpecialAuthRoute && (isAuthenticated || hasStoredAuthSession())) {
       return children;
     }
     return (
@@ -90,13 +99,7 @@ export default function AppStateGuard({ children }) {
   }
 
   if (decision.destination && !decision.wait) {
-    return (
-      <BrandBootCanvas
-        isDark={isDark}
-        showProgress={true}
-        label="Navigating"
-      />
-    );
+    return null;
   }
 
   return children;

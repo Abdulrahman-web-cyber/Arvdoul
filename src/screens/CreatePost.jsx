@@ -1848,8 +1848,8 @@ function CreatePostShell({ children }) {
   return (
     <div className="flex flex-col flex-1">
       {state.step > 1 && <StepIndicator />}
-      <div className="flex-1 px-3 sm:px-6 pb-6">{children}</div>
-      <div className="sticky bottom-[76px] lg:bottom-0 z-20 flex justify-between items-center gap-3 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC]/92 dark:bg-[#03071B]/92 backdrop-blur-xl border-t border-slate-200/70 dark:border-white/10">
+      <div className="flex-1 px-3 sm:px-6 pb-24 lg:pb-6">{children}</div>
+      <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0 z-20 flex justify-between items-center gap-3 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC]/95 dark:bg-[#03071B]/95 backdrop-blur-xl border-t border-slate-200/70 dark:border-white/10">
         <button
           type="button"
           onClick={() => {

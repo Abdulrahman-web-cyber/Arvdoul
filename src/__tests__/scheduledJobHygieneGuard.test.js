@@ -62,13 +62,12 @@ describe('scheduled job hygiene', () => {
 
   test('cleanupRateLimits queries BOTH field names the writers stamp', () => {
     const body = stripComments(exportBody(read('functions/index.js'), 'cleanupRateLimits'));
-    // functions/rateLimit.js stamps `expireAt`; messagesService._recordRateLimit
-    // stamps `expiresAt`. Filtering on only one leaves the other unbounded.
+    // functions/rateLimit.js stamps `expireAt`; legacy rate_limits docs also carried
+    // `expiresAt`, so cleanupRateLimits must continue draining both fields.
     expect(body).toContain('expireAt');
     expect(body).toContain('expiresAt');
 
     expect(read('functions/rateLimit.js')).toMatch(/expireAt:/);
-    expect(read('src/services/messagesService.js')).toMatch(/expiresAt,/);
   });
 
   test('no cleanup job issues an unbounded .where(...).get()', () => {

@@ -210,7 +210,7 @@ describe('live presence and system health are least-privilege', () => {
     expect(start).toBeGreaterThan(-1);
     const block = rulesSrc.slice(start, start + 900);
     expect(block).not.toMatch(/allow read: if isSignedIn\(\);/);
-    expect(block).toMatch(/allow read: if isSignedIn\(\) && \(\s*get\(/);
+    expect(block).toMatch(/allow read: if isSignedIn\(\) && \([\s\S]*get\(/);
   });
 
   test('reputation read is owner/admin only', () => {
@@ -244,7 +244,7 @@ describe('live presence and system health are least-privilege', () => {
     const rulesSrc = readFile('firestore.rules');
     const start = rulesSrc.indexOf('match /daily_stats/{statId}');
     expect(start).toBeGreaterThan(-1);
-    const block = rulesSrc.slice(start, start + 400);
+    const block = rulesSrc.slice(start, start + 500);
     expect(block).not.toMatch(/allow read: if true;/);
     expect(block).toMatch(/posts\/\$\(postId\)\)\.data\.authorId == uid\(\)/);
   });

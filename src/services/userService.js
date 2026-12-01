@@ -15,6 +15,7 @@ import { AVATAR_PALETTES } from '../utils/avatarUtils.js';
 import { resolveCapabilities, canReadPresence } from './profileCapabilityEngine.js';
 import { projectProfileForViewer, resolveActorName } from './profileReadModel.js';
 import { socialGraphService } from './socialGraphService.js';
+import { invalidateWarmConnections, invalidateWarmFeedsForAuthor } from '../utils/localContentCache.js';
 
 const USER_CONFIG = {
   MAX_USERNAME_ATTEMPTS: 50,
@@ -100,8 +101,12 @@ class ProfessionalUserService {
     // funnels through here, so this is the single point that keeps the spine's
     // edge + list caches from going stale.
     socialGraphService.invalidate(userId);
-    // Centralized cross-service invalidation (CacheManager).
+    // Centralized cross-service invalidation (CacheManager + local warm stores).
     cacheManager.invalidateUser(userId);
+    invalidateWarmConnections(userId);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('arvdoul:connections_mutated', { detail: { userId } }));
+    }
   }
 
   // Broadcast that the pending friend-request set changed so nav badges refresh
@@ -2269,6 +2274,11 @@ class ProfessionalUserService {
     this.cache.delete(`block_${blockedId}_${blockerId}`);
     this._invalidateUserCache(blockerId);
     this._invalidateUserCache(blockedId);
+    invalidateWarmFeedsForAuthor(blockerId, blockedId);
+    invalidateWarmFeedsForAuthor(blockedId, blockerId);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { actorId: blockerId, targetId: blockedId, action: 'block' } }));
+    }
     return result;
   }
 
@@ -2289,6 +2299,11 @@ class ProfessionalUserService {
     this.cache.delete(`block_${blockedId}_${blockerId}`);
     this._invalidateUserCache(blockerId);
     this._invalidateUserCache(blockedId);
+    invalidateWarmFeedsForAuthor(blockerId, blockedId);
+    invalidateWarmFeedsForAuthor(blockedId, blockerId);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { actorId: blockerId, targetId: blockedId, action: 'unblock' } }));
+    }
     return { success: true };
   }
 
@@ -2361,6 +2376,10 @@ class ProfessionalUserService {
     // Drop the spine's cached edge so the mute is visible immediately, then
     // record the local answer for the fast isMuted() path.
     this._invalidateUserCache(muterId);
+    invalidateWarmFeedsForAuthor(muterId, mutedId);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { actorId: muterId, targetId: mutedId, action: 'mute' } }));
+    }
     const cacheKey = `mute_${muterId}_${mutedId}`;
     this.cache.set(cacheKey, { data: { success: true, muted: true }, timestamp: Date.now() });
     return { success: true };
@@ -2381,6 +2400,10 @@ class ProfessionalUserService {
     const ref = doc(this.firestore, 'mutes', `${muterId}_${mutedId}`);
     await deleteDoc(ref);
     this._invalidateUserCache(muterId);
+    invalidateWarmFeedsForAuthor(muterId, mutedId);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { actorId: muterId, targetId: mutedId, action: 'unmute' } }));
+    }
     const cacheKey = `mute_${muterId}_${mutedId}`;
     this.cache.set(cacheKey, { data: { success: true, muted: false }, timestamp: Date.now() });
     return { success: true };

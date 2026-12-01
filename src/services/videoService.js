@@ -192,7 +192,8 @@ function dedupeRequest(key, fn) {
 }
 
 class OfflineVideoQueue {
-  constructor() {
+  constructor(serviceInstance = null) {
+    this.service = serviceInstance;
     this.dbPromise = openDB('arvdoul_video_offline', 2, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('queue')) {
@@ -229,23 +230,26 @@ class OfflineVideoQueue {
     await db.delete('queue', id);
   }
 
-  async sync(serviceInstance) {
+  async sync(serviceInstance = this.service) {
     if (!serviceInstance || this.isSyncing) return;
     this.isSyncing = true;
-    const queue = await this.getAll();
-    for (const item of queue) {
-      try {
-        if (item.operation === 'like') {
-          await serviceInstance.likeVideo(item.params.videoId);
-        } else if (item.operation === 'share') {
-          await serviceInstance.shareVideo(item.params.videoId, item.params.platform);
+    try {
+      const queue = await this.getAll();
+      for (const item of queue) {
+        try {
+          if (item.operation === 'like') {
+            await serviceInstance.likeVideo(item.params.videoId);
+          } else if (item.operation === 'share') {
+            await serviceInstance.shareVideo(item.params.videoId, item.params.platform);
+          }
+          await this.delete(item.id);
+        } catch (err) {
+          if (Date.now() - item.timestamp > 7 * 24 * 60 * 60 * 1000) await this.delete(item.id);
         }
-        await this.delete(item.id);
-      } catch (err) {
-        if (Date.now() - item.timestamp > 7 * 24 * 60 * 60 * 1000) await this.delete(item.id);
       }
+    } finally {
+      this.isSyncing = false;
     }
-    this.isSyncing = false;
   }
 }
 
@@ -263,7 +267,7 @@ class UltimateVideoService {
       this.cache.invalidatePattern(`video_${videoId}_*`);
       this.cache.invalidatePattern(`*${videoId}*`);
     };
-    this.offlineQueue = new OfflineVideoQueue();
+    this.offlineQueue = new OfflineVideoQueue(this);
     this.realtimeUnsubscribes = new Map();
     this.videoListenerCounts = new Map();
     this.userListenerCounts = new Map();
