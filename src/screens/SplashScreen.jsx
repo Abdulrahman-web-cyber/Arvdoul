@@ -55,7 +55,6 @@ import { useAuth } from "@context/AuthContext";
 import { tokens } from "../design-system/tokens.js";
 import { LOGO, WORDMARK } from "../components/Shared/ArvdoulBrandAssets.js";
 import { resolveSplashDestination } from "../utils/profileCompletion.js";
-import { initAppBackgroundPrefetch } from "../utils/routePrefetcher.js";
 
 /* ───────────────────────── Constants ───────────────────────── */
 
@@ -1086,7 +1085,6 @@ export default function SplashScreen({
       import("../screens/IntroScreen.jsx"),
     ]);
     preloadPromiseRef.current = coreTask;
-    initAppBackgroundPrefetch();
     return undefined;
   }, []);
 

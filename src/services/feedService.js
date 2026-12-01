@@ -2152,30 +2152,55 @@ class UltimateFeedService {
 
   subscribeToFeedUpdates(userId, callback, options = {}) {
     const subscriptionId = `sub_${userId}_${Date.now()}`;
+    let cancelled = false;
+    let activeUnsub = null;
+
     const setup = async () => {
       try {
         await this._ensureInitialized();
+        if (cancelled) return () => {};
         const { collection, query, orderBy, limit, onSnapshot } = this.firestoreMethods;
         const feedRef = collection(this.firestore, 'users', userId, 'feeds');
         const unsub = onSnapshot(query(feedRef, orderBy('createdAt', 'desc'), limit(1)), (snap) => {
+          if (cancelled) return;
           if (!snap.empty) {
             this.getSmartFeed(userId, { ...options, forceRefresh: true, limit: 10 }).then(feed => {
-              callback({ type: 'feed_updated', feed: feed.feed, metadata: feed.metadata, subscriptionId });
+              if (!cancelled) {
+                callback({ type: 'feed_updated', feed: feed.feed, metadata: feed.metadata, subscriptionId });
+              }
             });
           }
         }, (err) => {
-          callback({ type: 'error', error: err.message, subscriptionId });
+          if (!cancelled) {
+            callback({ type: 'error', error: err.message, subscriptionId });
+          }
         });
+        if (cancelled) {
+          if (typeof unsub === 'function') unsub();
+          return () => {};
+        }
+        activeUnsub = unsub;
         this.realtimeSubscriptions.set(subscriptionId, unsub);
         return unsub;
       } catch (err) {
-        callback({ type: 'error', error: err.message, subscriptionId });
+        if (!cancelled) {
+          callback({ type: 'error', error: err.message, subscriptionId });
+        }
         return () => {};
       }
     };
+
     const unsubPromise = setup();
     return () => {
-      unsubPromise.then(unsub => unsub());
+      cancelled = true;
+      if (typeof activeUnsub === 'function') {
+        activeUnsub();
+        activeUnsub = null;
+      } else {
+        unsubPromise.then((unsub) => {
+          if (typeof unsub === 'function') unsub();
+        });
+      }
       this.realtimeSubscriptions.delete(subscriptionId);
     };
   }

@@ -69,6 +69,22 @@ describe('CacheManager', () => {
     expect(cache.get('other', 'u456')).toBe('x');
   });
 
+  test('invalidateUser uses boundary matching so substring UIDs do not collide', () => {
+    cache.set('feed', 'home_u12', 'u12-home');
+    cache.set('profile', 'u12:prefs', 'u12-prefs');
+    cache.set('v1', 'u12/feed', 'u12-slash');
+    cache.set('feed', 'home_u123', 'u123-home');
+    cache.set('profile', 'u1234', 'u1234-profile');
+
+    cache.invalidateUser('u12');
+
+    expect(cache.get('feed', 'home_u12')).toBeNull();
+    expect(cache.get('profile', 'u12:prefs')).toBeNull();
+    expect(cache.get('v1', 'u12/feed')).toBeNull();
+    expect(cache.get('feed', 'home_u123')).toBe('u123-home');
+    expect(cache.get('profile', 'u1234')).toBe('u1234-profile');
+  });
+
   test('clearNamespace only clears its own namespace', () => {
     cache.set('a', 'k', 1);
     cache.set('b', 'k', 2);

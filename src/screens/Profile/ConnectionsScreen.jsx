@@ -44,7 +44,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   const location = useLocation();
   const { theme } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
-  const isDark = theme === 'dark';
+  const isDark = theme !== 'light';
 
   const { user: authUser, userProfile, authInitialized } = useAuth();
   // AuthContext is the sole identity authority; persisted store data cannot
@@ -498,34 +498,38 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     };
   }, [targetUserId, currentUserId, routeIsOwner, refreshNonce, authInitialized]);
 
+  const loadMoreSeqRef = useRef(0);
+
   // Cursor-based Load More for active list tab
   const handleLoadMore = useCallback(async () => {
     if (loadingMoreTab || activeTab === 'discover') return;
-    const cursor = cursors[activeTab];
-    if (!cursor || !hasMore[activeTab] || !targetUserId) return;
+    const requestedTab = activeTab;
+    const cursor = cursors[requestedTab];
+    if (!cursor || !hasMore[requestedTab] || !targetUserId) return;
 
+    const seq = ++loadMoreSeqRef.current;
     const requestedTargetId = targetUserId;
     const resolvedUid = targetProfile?.id || targetProfile?.uid || targetUserId;
     const extraTargetOpt = resolvedUid !== targetUserId ? { targetUid: resolvedUid } : {};
-    setLoadingMoreTab(activeTab);
+    setLoadingMoreTab(requestedTab);
     try {
       const userService = getUserService();
 
       let res = null;
       let rawNext = [];
-      if (activeTab === 'followers') {
+      if (requestedTab === 'followers') {
         res = await userService.getFollowers(targetUserId, { viewerId: currentUserId, limit: PAGE_SIZE, startAfter: cursor, ...extraTargetOpt });
         rawNext = res?.followers || [];
-      } else if (activeTab === 'following') {
+      } else if (requestedTab === 'following') {
         res = await userService.getFollowing(targetUserId, { viewerId: currentUserId, limit: PAGE_SIZE, startAfter: cursor, ...extraTargetOpt });
         rawNext = res?.following || res?.friends || [];
-      } else if (activeTab === 'friends') {
+      } else if (requestedTab === 'friends') {
         res = await userService.getFriends(targetUserId, { viewerId: currentUserId, limit: PAGE_SIZE, startAfter: cursor, ...extraTargetOpt });
         rawNext = res?.mutualFriends || res?.friends || [];
       }
 
       const withState = await hydrateFollowStates(userService, [rawNext]);
-      if (targetKeyRef.current !== requestedTargetId) return;
+      if (targetKeyRef.current !== requestedTargetId || seq !== loadMoreSeqRef.current) return;
       const hydrated = withState(rawNext);
 
       const mergeUnique = (prev) => {
@@ -533,16 +537,20 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         return [...prev, ...hydrated.filter((u) => !seen.has(u?.id || u?.uid))];
       };
 
-      if (activeTab === 'followers') setFollowers(mergeUnique);
-      else if (activeTab === 'following') setFollowing(mergeUnique);
-      else if (activeTab === 'friends') setFriends(mergeUnique);
+      if (requestedTab === 'followers') setFollowers(mergeUnique);
+      else if (requestedTab === 'following') setFollowing(mergeUnique);
+      else if (requestedTab === 'friends') setFriends(mergeUnique);
 
-      setCursors((prev) => ({ ...prev, [activeTab]: res?.nextCursor || null }));
-      setHasMore((prev) => ({ ...prev, [activeTab]: Boolean(res?.hasMore && res?.nextCursor) }));
+      setCursors((prev) => ({ ...prev, [requestedTab]: res?.nextCursor || null }));
+      setHasMore((prev) => ({ ...prev, [requestedTab]: Boolean(res?.hasMore && res?.nextCursor) }));
     } catch (err) {
-      toast.error(err?.message || 'Could not load more connections');
+      if (seq === loadMoreSeqRef.current) {
+        toast.error(err?.message || 'Could not load more connections');
+      }
     } finally {
-      setLoadingMoreTab(null);
+      if (seq === loadMoreSeqRef.current) {
+        setLoadingMoreTab(null);
+      }
     }
   }, [loadingMoreTab, activeTab, cursors, hasMore, targetUserId, targetProfile, currentUserId, hydrateFollowStates]);
 

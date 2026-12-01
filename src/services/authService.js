@@ -133,42 +133,50 @@ class ProductionAuthService {
       this.firebase = firebaseApp;
 
       // Resolve a pending OAuth redirect BEFORE AuthContext subscribes to
-      // onAuthStateChanged, bounded tightly when no redirect is pending so
-      // cold boot never stalls offline or on non-HTTPS dev origins.
+      // onAuthStateChanged, but skip waiting when neither our redirect marker
+      // nor OAuth URL parameters are present so normal cold boot is instant.
       this.googleRedirectError = null;
       try {
-        const { getRedirectResult, getAdditionalUserInfo, updateProfile } = await import('firebase/auth');
         const hadPendingGoogleRedirect = hasGoogleRedirectPending();
-        const redirectTimeoutMs = hadPendingGoogleRedirect ? 10000 : 1500;
-        const readRedirectResult = async () => await getRedirectResult(this.auth);
-        const redirectResult = await raceWithTimeout(
-          readRedirectResult(),
-          redirectTimeoutMs,
-          null,
-        );
-        const redirectUser = redirectResult?.user || this.auth.currentUser || null;
-        if (redirectUser) {
-          clearGoogleRedirectPending();
-        } else if (hadPendingGoogleRedirect) {
-          clearGoogleRedirectPending();
-          const missingResult = new Error(
-            'Google account selection returned to Arvdoul without a completed Firebase session. Check the Firebase authorized domains and try again in Chrome.'
+        const urlTokens =
+          typeof window !== 'undefined'
+            ? `${window.location?.search || ''}${window.location?.hash || ''}`
+            : '';
+        const hasOAuthUrlParams = /[?&#](code|state|error|authuser|session_state)=/i.test(urlTokens);
+
+        if (hadPendingGoogleRedirect || hasOAuthUrlParams) {
+          const { getRedirectResult, getAdditionalUserInfo, updateProfile } = await import('firebase/auth');
+          const redirectTimeoutMs = hadPendingGoogleRedirect ? 10000 : 1200;
+          const readRedirectResult = async () => await getRedirectResult(this.auth);
+          const redirectResult = await raceWithTimeout(
+            readRedirectResult(),
+            redirectTimeoutMs,
+            null,
           );
-          missingResult.code = 'auth/redirect-result-missing';
-          this.googleRedirectError = missingResult;
-          logger.error('Google redirect returned without an authenticated user', { code: missingResult.code });
-        }
-        if (redirectResult?.user) {
-          const user = redirectResult.user;
-          const additionalInfo = getAdditionalUserInfo(redirectResult);
-          logger.info('Google redirect sign-in completed', { uid: user.uid });
-          await this._finalizeGoogleAuthUser(user, additionalInfo, { updateProfile }).catch((bootstrapErr) => {
-            logger.warn('Google redirect profile bootstrap failed', {
-              uid: user.uid,
-              code: bootstrapErr?.code || null,
-              error: bootstrapErr?.message,
+          const redirectUser = redirectResult?.user || this.auth.currentUser || null;
+          if (redirectUser) {
+            clearGoogleRedirectPending();
+          } else if (hadPendingGoogleRedirect) {
+            clearGoogleRedirectPending();
+            const missingResult = new Error(
+              'Google account selection returned to Arvdoul without a completed Firebase session. Check the Firebase authorized domains and try again in Chrome.'
+            );
+            missingResult.code = 'auth/redirect-result-missing';
+            this.googleRedirectError = missingResult;
+            logger.error('Google redirect returned without an authenticated user', { code: missingResult.code });
+          }
+          if (redirectResult?.user) {
+            const user = redirectResult.user;
+            const additionalInfo = getAdditionalUserInfo(redirectResult);
+            logger.info('Google redirect sign-in completed', { uid: user.uid });
+            await this._finalizeGoogleAuthUser(user, additionalInfo, { updateProfile }).catch((bootstrapErr) => {
+              logger.warn('Google redirect profile bootstrap failed', {
+                uid: user.uid,
+                code: bootstrapErr?.code || null,
+                error: bootstrapErr?.message,
+              });
             });
-          });
+          }
         }
       } catch (redirectError) {
         // A malformed/expired redirect must not prevent an already-restored

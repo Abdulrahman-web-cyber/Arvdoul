@@ -191,19 +191,22 @@ export default function SettingsScreen() {
     setProfileIsPrivate(Boolean(storeProfile.isPrivate));
   }, [storeProfile]);
 
+  const loadSeqRef = useRef(0);
   useEffect(() => {
     let mounted = true;
+    const reqSeq = ++loadSeqRef.current;
+    const targetUid = uid;
     setLoadError(null);
     (async () => {
       try {
         const [loaded, level, profileDoc] = await Promise.all([
-          settingsService.getSettings(uid),
-          levelSystemService.getLevelInfo(uid),
-          !storeProfile && uid && typeof userServiceDefault?.getUserProfile === 'function'
-            ? userServiceDefault.getUserProfile(uid).catch(() => null)
+          settingsService.getSettings(targetUid),
+          levelSystemService.getLevelInfo(targetUid),
+          !storeProfile && targetUid && typeof userServiceDefault?.getUserProfile === 'function'
+            ? userServiceDefault.getUserProfile(targetUid).catch(() => null)
             : Promise.resolve(null),
         ]);
-        if (!mounted) return;
+        if (!mounted || reqSeq !== loadSeqRef.current) return;
         setSettings(loaded);
         setLevelInfo(level);
         const resolvedProfile = storeProfile || profileDoc;
@@ -220,7 +223,7 @@ export default function SettingsScreen() {
           document.documentElement.classList.add('arvdoul-reduce-motion');
         }
       } catch (err) {
-        if (!mounted) return;
+        if (!mounted || reqSeq !== loadSeqRef.current) return;
         setSettings(null);
         setLoadError(err?.message || 'Could not load your settings.');
       }
@@ -551,7 +554,19 @@ export default function SettingsScreen() {
   }
 
   if (!settings) {
-    return null;
+    return (
+      <div className={cn('min-h-screen pb-24 transition-colors duration-200', isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')}>
+        <main className="max-w-3xl mx-auto px-4 pt-4 sm:pt-6 space-y-5">
+          <div className="space-y-2">
+            <Skeleton className="h-7 w-56 rounded-xl" />
+            <Skeleton className="h-4 w-72 rounded-lg" />
+          </div>
+          <Skeleton className="h-32 w-full rounded-3xl" />
+          <Skeleton className="h-44 w-full rounded-3xl" />
+          <Skeleton className="h-44 w-full rounded-3xl" />
+        </main>
+      </div>
+    );
   }
 
   return (

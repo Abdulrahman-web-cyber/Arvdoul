@@ -471,6 +471,8 @@ export function useSparksFeed({
     backgroundRefreshing,
     cursorRef,
     nextCursor: currentCursor,
+    followStates,
+    setCreatorFollowState,
     loadFeed,
     loadMore,
     patchItem,

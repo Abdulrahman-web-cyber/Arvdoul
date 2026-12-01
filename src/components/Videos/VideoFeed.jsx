@@ -18,6 +18,7 @@ import PropTypes from 'prop-types';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { TopAppLoadingBanner } from '../Navigation/RouteProgressBar';
 import { SparksSkeleton } from '../UI/Skeleton.jsx';
+import { getAdaptiveTuning, getDeviceCapabilities } from '../../utils/deviceCapabilities.js';
 import {
   useSparkViewTracking,
   useSparkCreatorFollowMap,
@@ -43,6 +44,8 @@ const VideoFeed = memo(({
   viewMode = 'feed',
   onToggleViewMode,
   onOpenReels,
+  externalFollowStates = null,
+  onCreatorFollowStateChange = null,
 }) => {
   const containerRef = useRef(null);
   const { isDark } = useTheme();
@@ -88,18 +91,30 @@ const VideoFeed = memo(({
     'VideoFeed'
   );
 
+  const hasExternalFollowStates = externalFollowStates instanceof Map;
   const creatorIds = useMemo(
-    () => videos.map((v) => v.userId || v.authorId || v.creator?.id).filter(Boolean),
-    [videos]
+    () => (hasExternalFollowStates ? [] : videos.map((v) => v.userId || v.authorId || v.creator?.id).filter(Boolean)),
+    [hasExternalFollowStates, videos]
   );
   const loadFollowStates = useCallback(async (uid, ids) => {
     const { getUserService } = await import('../../services/userService.js');
     return getUserService().getFollowStates(uid, ids);
   }, []);
-  const { followStates, setCreatorFollowState } = useSparkCreatorFollowMap(
+  const { followStates: internalFollowStates, setCreatorFollowState: setInternalCreatorFollowState } = useSparkCreatorFollowMap(
     creatorIds,
-    user?.uid,
+    hasExternalFollowStates ? null : user?.uid,
     loadFollowStates
+  );
+  const followStates = hasExternalFollowStates ? externalFollowStates : internalFollowStates;
+  const setCreatorFollowState = useCallback(
+    (creatorId, nextState) => {
+      if (typeof onCreatorFollowStateChange === 'function') {
+        onCreatorFollowStateChange(creatorId, nextState);
+      } else {
+        setInternalCreatorFollowState(creatorId, nextState);
+      }
+    },
+    [onCreatorFollowStateChange, setInternalCreatorFollowState]
   );
 
   const currentVideo = videos[currentIndex] || videos[0] || null;
@@ -107,14 +122,19 @@ const VideoFeed = memo(({
     ? videos.find((v) => v.id === selectedVideo.id) || selectedVideo
     : currentVideo;
 
-  // Preload a small, bounded window of adjacent progressive assets (skipping signed HLS manifests
-  // which are fetched and tokenized on demand by useHlsVideo).
+  // Preload a small, adaptive window of adjacent progressive assets (skipping signed HLS manifests
+  // and skipping prefetch altogether on Save-Data / 2G / Lite Mode devices).
   const preloadRef = useRef(new Map());
 
   useEffect(() => {
-    const wanted = [currentIndex, currentIndex + 1, currentIndex + 2]
-      .map((i) => videos[i])
-      .filter(Boolean);
+    const tuning = getAdaptiveTuning();
+    const caps = getDeviceCapabilities();
+    const skipPreload = tuning.isLiteMode || caps.saveData || caps.networkQuality === 'poor';
+    const maxWindow = skipPreload ? 0 : Math.min(2, tuning.maxCachedVideos || 2);
+    const wanted = [];
+    for (let offset = 0; offset < maxWindow; offset++) {
+      if (videos[currentIndex + offset]) wanted.push(videos[currentIndex + offset]);
+    }
     const wantedIds = new Set(wanted.map((v) => v.id));
 
     for (const [id, el] of preloadRef.current) {
@@ -124,6 +144,7 @@ const VideoFeed = memo(({
         preloadRef.current.delete(id);
       }
     }
+    if (skipPreload) return;
     for (const vid of wanted) {
       if (preloadRef.current.has(vid.id)) continue;
       const candidateUrl = vid.signedUrl || vid.videoUrl || vid.url || '';
@@ -453,6 +474,8 @@ VideoFeed.propTypes = {
   viewMode: PropTypes.string,
   onToggleViewMode: PropTypes.func,
   onOpenReels: PropTypes.func,
+  externalFollowStates: PropTypes.instanceOf(Map),
+  onCreatorFollowStateChange: PropTypes.func,
 };
 
 export default VideoFeed;

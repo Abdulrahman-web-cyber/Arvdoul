@@ -50,6 +50,8 @@ const VideosScreen = () => {
     hasMore,
     error,
     backgroundRefreshing,
+    followStates,
+    setCreatorFollowState,
     loadFeed,
     loadMore,
   } = useSparksFeed({
@@ -156,6 +158,8 @@ const VideosScreen = () => {
           viewMode={viewMode}
           onToggleViewMode={() => setViewMode('grid')}
           onOpenReels={() => navigate('/reels')}
+          externalFollowStates={followStates}
+          onCreatorFollowStateChange={setCreatorFollowState}
         />
       ) : (
         /* Discovery 4K Grid View */

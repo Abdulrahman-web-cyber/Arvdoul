@@ -31,11 +31,19 @@ export const useMessagingStore = create((set, get) => ({
 
   activeSubscriptions: {}, // { [conversationId]: unsubscribe }
 
+  conversationsRequestSeq: 0,
+  messagesRequestSeq: {},
+
   loadConversations: async (userId, options = {}) => {
     const state = get();
-    if (state.conversationsLoading) return;
+    if (state.conversationsLoading && !options.force) return;
 
-    set({ conversationsLoading: true, conversationsError: null });
+    const reqSeq = (state.conversationsRequestSeq || 0) + 1;
+    set({
+      conversationsLoading: true,
+      conversationsError: null,
+      conversationsRequestSeq: reqSeq,
+    });
 
     try {
       // Only continue from a cursor when the caller explicitly asks for the next
@@ -46,6 +54,8 @@ export const useMessagingStore = create((set, get) => ({
         limit: options.limit || 20,
         startAfter: options.startAfter || null,
       });
+
+      if (get().conversationsRequestSeq !== reqSeq) return;
 
       if (result.success) {
         set(
@@ -70,48 +80,59 @@ export const useMessagingStore = create((set, get) => ({
         );
       }
     } catch (error) {
+      if (get().conversationsRequestSeq !== reqSeq) return;
       set({ conversationsError: error });
       console.error('Failed to load conversations:', error);
     } finally {
-      set({ conversationsLoading: false });
+      if (get().conversationsRequestSeq === reqSeq) {
+        set({ conversationsLoading: false });
+      }
     }
   },
 
   loadMessages: async (conversationId, options = {}) => {
     const state = get();
-    if (state.messagesLoading[conversationId]) return;
+    const isLoadMore = Boolean(options.loadMore || options.startAfter);
+    if (state.messagesLoading[conversationId] && !options.force) return;
+
+    const cursor = isLoadMore
+      ? (options.startAfter || state.messagesNextCursor[conversationId] || null)
+      : null;
+    const reqSeq = (state.messagesRequestSeq[conversationId] || 0) + 1;
 
     set(
       produce((draft) => {
         draft.messagesLoading[conversationId] = true;
         draft.messagesError[conversationId] = null;
+        draft.messagesRequestSeq[conversationId] = reqSeq;
       })
     );
 
     try {
       const result = await messagingService.getMessages(conversationId, {
         limit: options.limit || 30,
-        startAfter: options.startAfter || state.messagesNextCursor[conversationId] || null,
+        startAfter: cursor,
       });
+
+      if (get().messagesRequestSeq[conversationId] !== reqSeq) return;
 
       if (result.success) {
         set(
           produce((draft) => {
-            if (options.startAfter || state.messagesNextCursor[conversationId]) {
-              // Append older messages (pagination)
-              draft.messages[conversationId] = [
-                ...(result.messages || []),
-                ...(draft.messages[conversationId] || []),
-              ];
+            if (isLoadMore && cursor) {
+              // Append older messages (pagination) while deduplicating ids
+              const existing = draft.messages[conversationId] || [];
+              const existingIds = new Set(existing.map((m) => m.id));
+              const older = (result.messages || []).filter((m) => m?.id && !existingIds.has(m.id));
+              draft.messages[conversationId] = [...older, ...existing];
             } else {
-              // Replace messages (initial load)
+              // Replace messages (initial load or explicit refresh)
               draft.messages[conversationId] = result.messages || [];
             }
             draft.messagesHasMore[conversationId] = result.hasMore || false;
-            // getMessages now returns chronological (oldest-first) order, so the
-            // oldest message in the page is the FIRST element. The next page is
-            // older, so the cursor is that timestamp (startAfter date).
-            const oldest = result.messages?.[0];
+            // getMessages returns chronological (oldest-first) order, so the
+            // oldest message in the page is the FIRST element.
+            const oldest = (draft.messages[conversationId] || result.messages)?.[0];
             const oldestAt = oldest?.createdAt?.toDate?.() || oldest?.createdAt;
             draft.messagesNextCursor[conversationId] = oldestAt
               ? new Date(oldestAt).toISOString()
@@ -126,6 +147,7 @@ export const useMessagingStore = create((set, get) => ({
         }
       }
     } catch (error) {
+      if (get().messagesRequestSeq[conversationId] !== reqSeq) return;
       set(
         produce((draft) => {
           draft.messagesError[conversationId] = error;
@@ -133,11 +155,13 @@ export const useMessagingStore = create((set, get) => ({
       );
       console.error('Failed to load messages:', error);
     } finally {
-      set(
-        produce((draft) => {
-          draft.messagesLoading[conversationId] = false;
-        })
-      );
+      if (get().messagesRequestSeq[conversationId] === reqSeq) {
+        set(
+          produce((draft) => {
+            draft.messagesLoading[conversationId] = false;
+          })
+        );
+      }
     }
   },
 

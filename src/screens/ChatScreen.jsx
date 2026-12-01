@@ -152,11 +152,16 @@ export default function ChatScreen() {
   const conversationRef = useRef(conversation);
   useEffect(() => { conversationRef.current = conversation; }, [conversation]);
 
-  // Persist warm thread metadata + lightweight messages whenever authorized thread state updates
+  // Debounced warm thread persistence (+ flush on unmount/conversation switch)
   useEffect(() => {
-    if (uid && conversationId && conversation && !loadError) {
+    if (!uid || !conversationId || !conversation || loadError) return undefined;
+    const timer = setTimeout(() => {
       writeWarmThread(uid, conversationId, { conversation, messages });
-    }
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      writeWarmThread(uid, conversationId, { conversation, messages });
+    };
   }, [uid, conversationId, conversation, messages, loadError]);
 
   // Conversation load + realtime subscription
@@ -730,20 +735,26 @@ export default function ChatScreen() {
     (async () => {
       try {
         const { getSocialGraphService } = await import('../services/socialGraphService.js');
-        const hydrated = await getSocialGraphService().hydrateProfiles(otherParticipants.slice(0, 30));
-        if (!cancelled && hydrated instanceof Map) {
-          const next = {};
+        const hydrated = await getSocialGraphService().hydrateProfiles(otherParticipants.slice(0, 30), { viewerId: uid });
+        if (cancelled || !hydrated) return;
+        const next = {};
+        if (hydrated instanceof Map) {
           for (const [id, prof] of hydrated.entries()) {
             if (prof) next[id] = prof;
           }
-          setParticipantProfiles(next);
+        } else if (Array.isArray(hydrated)) {
+          for (const prof of hydrated) {
+            const id = prof?.id || prof?.uid;
+            if (id) next[id] = prof;
+          }
         }
+        setParticipantProfiles(next);
       } catch (err) {
         console.warn('ChatScreen: participant mention hydration skipped', err?.message);
       }
     })();
     return () => { cancelled = true; };
-  }, [otherParticipants]);
+  }, [otherParticipants, uid]);
 
   const mentionCandidates = useMemo(() => {
     return otherParticipants.map((pid) => {

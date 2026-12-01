@@ -3332,20 +3332,35 @@ class UltimateMessagingService {
   async _getParticipantDetailsBatch(userIds) {
     const result = {};
     const uncached = [];
-    for (const uid of userIds) {
+    for (const uid of (userIds || [])) {
+      if (!uid) continue;
       const cached = this.profileCache.get(uid);
       if (cached) { result[uid] = cached; } else { uncached.push(uid); }
     }
     if (uncached.length > 0) {
-      const userService = await this._getUserService();
-      const promises = uncached.map(async (uid) => {
-        const profile = await userService.getUserProfile(uid);
-        if (profile) {
-          this.profileCache.set(uid, profile);
-          result[uid] = profile;
+      try {
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        const viewerId = this.auth?.currentUser?.uid || null;
+        const profiles = await getSocialGraphService().hydrateProfiles(uncached, { viewerId });
+        for (const profile of (profiles || [])) {
+          const pid = profile?.id || profile?.uid;
+          if (pid) {
+            this.profileCache.set(pid, profile);
+            result[pid] = profile;
+          }
         }
-      });
-      await Promise.allSettled(promises);
+      } catch (err) {
+        logger.debug('[messagesService] batched participant hydration fallback', { error: err?.message });
+        const userService = await this._getUserService();
+        const promises = uncached.map(async (uid) => {
+          const profile = await userService.getUserProfile(uid);
+          if (profile) {
+            this.profileCache.set(uid, profile);
+            result[uid] = profile;
+          }
+        });
+        await Promise.allSettled(promises);
+      }
     }
     return result;
   }

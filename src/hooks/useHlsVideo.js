@@ -63,15 +63,22 @@ export function useHlsVideo({
   const [qualityLevels, setQualityLevels] = useState([]);
   const [currentLevel, setCurrentLevel] = useState(-1);
 
+  const videoId = video?.id || null;
+  const canonicalPostId = video?.canonicalPostId || null;
+  const videoSignedUrl = video?.signedUrl || '';
+  const videoThumbnailUrl = video?.thumbnailUrl || video?.thumbnail || video?.poster || '';
+  const videoStoryboardUrl = video?.storyboardUrl || null;
+  const hasVideo = Boolean(video);
+
   const resolvePlaybackSource = useCallback(async ({ forceRefresh = false } = {}) => {
-    if (!enabled || !video) return null;
+    if (!enabled || !hasVideo) return null;
     setError(null);
 
-    if (!forceRefresh && video?.signedUrl && (!isMuxStreamUrl(video.signedUrl) || video.signedUrl.includes('token='))) {
-      setSrc(video.signedUrl);
-      if (video.thumbnailUrl) setThumbnailUrl(video.thumbnailUrl);
-      if (video.storyboardUrl) setStoryboardUrl(video.storyboardUrl);
-      return video.signedUrl;
+    if (!forceRefresh && videoSignedUrl && (!isMuxStreamUrl(videoSignedUrl) || videoSignedUrl.includes('token='))) {
+      setSrc(videoSignedUrl);
+      if (videoThumbnailUrl) setThumbnailUrl(videoThumbnailUrl);
+      if (videoStoryboardUrl) setStoryboardUrl(videoStoryboardUrl);
+      return videoSignedUrl;
     }
 
     if (!forceRefresh && cacheId) {
@@ -89,8 +96,8 @@ export function useHlsVideo({
         setIsBuffering(true);
         const signed = await videoService.getMuxPlaybackUrl({
           playbackId: muxPlaybackId,
-          postId: video?.canonicalPostId || video?.id || null,
-          videoId: video?.id || null,
+          postId: canonicalPostId || videoId || null,
+          videoId,
         });
         if (signed?.url) {
           if (cacheId) {
@@ -129,12 +136,25 @@ export function useHlsVideo({
     }
 
     return null;
-  }, [enabled, video, cacheId, muxPlaybackId, playbackPolicy, rawFallbackUrl, onError]);
+  }, [
+    enabled,
+    hasVideo,
+    videoId,
+    canonicalPostId,
+    videoSignedUrl,
+    videoThumbnailUrl,
+    videoStoryboardUrl,
+    cacheId,
+    muxPlaybackId,
+    playbackPolicy,
+    rawFallbackUrl,
+    onError,
+  ]);
 
-  // Resolve URL whenever the active Spark changes
+  // Resolve URL whenever the active Spark playback identity changes
   useEffect(() => {
     refreshAttemptsRef.current = 0;
-    if (!enabled || !video) {
+    if (!enabled || !hasVideo) {
       setSrc('');
       setQualityLevels([]);
       setCurrentLevel(-1);
@@ -151,7 +171,7 @@ export function useHlsVideo({
     return () => {
       cancelled = true;
     };
-  }, [enabled, cacheId, muxPlaybackId, rawFallbackUrl, resolvePlaybackSource, video]);
+  }, [enabled, hasVideo, cacheId, muxPlaybackId, rawFallbackUrl, resolvePlaybackSource]);
 
   // Attach hls.js or native src to <video>
   useEffect(() => {
@@ -256,6 +276,15 @@ export function useHlsVideo({
           // Ignore cleanup error
         }
         hlsRef.current = null;
+      }
+      if (videoEl) {
+        try {
+          videoEl.pause?.();
+          videoEl.removeAttribute('src');
+          videoEl.load?.();
+        } catch {
+          /* ignore media release error */
+        }
       }
     };
   }, [src, enabled, autoRefresh, videoRef, resolvePlaybackSource, onError]);

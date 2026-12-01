@@ -217,85 +217,47 @@ class UltimateFirebaseManager {
 
   async initialize() {
     if (this._initialized) {
-      console.log('✅ Firebase already initialized');
       return this._app;
     }
-    
+
     if (this._initializing) {
-      console.log('⏳ Firebase initialization in progress');
       return this._initPromise;
     }
-    
+
     this._initializing = true;
-    console.log('🚀 Starting Ultimate Firebase initialization...');
-    
     this._initPromise = (async () => {
       try {
-        // 1. Load Firebase Core
-        const { initializeApp, getApps } = await import('firebase/app');
-        
-        // 2. Check for existing app
-        const existingApps = getApps();
-        if (existingApps.length > 0) {
-          this._app = existingApps.find(app => 
-            app.name === '[DEFAULT]' || 
-            app.options.apiKey === FIREBASE_CONFIG.apiKey
-          ) || existingApps[0];
-          console.log('✅ Using existing Firebase app:', this._app.name);
-        } else {
-          // 3. Initialize new app
-          this._app = initializeApp(FIREBASE_CONFIG);
-          console.log('✅ Created new Firebase app');
-        }
-        
-        // 4. Mark as initialized
+        // Reuse the eager singleton initialized at module load so every caller
+        // shares one app instance and deterministic multi-tab Firestore cache.
+        this._app = _fbApp;
+        this._auth = auth;
+        this._firestore = db;
+        this._storage = storage;
         this._initialized = true;
         this._initializing = false;
         this._health.status = 'healthy';
-        
-        console.log('🎉 Ultimate Firebase initialized successfully');
         return this._app;
-        
       } catch (error) {
         this._initializing = false;
         console.error('❌ Firebase initialization failed:', error);
         throw error;
       }
     })();
-    
+
     return this._initPromise;
   }
 
   async getAuth() {
     if (!this._initialized) await this.initialize();
-    
-    if (this._auth) return this._auth;
-    
-    try {
-      const { getAuth, setPersistence, browserLocalPersistence } = await import('firebase/auth');
-      
-      this._auth = getAuth(this._app);
-      
-      // Immediately guarantee that auth.settings and the required
-      // property exist, so the RecaptchaVerifier constructor does not crash.
-      if (!this._auth.settings) {
-        this._auth.settings = {};
-      }
-      this._auth.settings.appVerificationDisabledForTesting = false;
-      
-      // Configure persistence (safely handle restricted iframe/storage environments)
-      try {
-        await setPersistence(this._auth, browserLocalPersistence);
-      } catch (persistErr) {
-        console.warn('⚠️ Persistence unavailable, continuing with memory persistence:', persistErr?.message);
-      }
-      
-      // Set language
-      this._auth.languageCode = navigator.language || 'en';
-      
-      console.log('✅ Auth service loaded');
+    if (this._auth) {
+      await authPersistenceReady;
       return this._auth;
-      
+    }
+
+    try {
+      await authPersistenceReady;
+      this._auth = auth;
+      return this._auth;
     } catch (error) {
       console.error('❌ Failed to load Auth service:', error);
       throw error;
@@ -304,41 +266,18 @@ class UltimateFirebaseManager {
 
   async getFirestore() {
     if (!this._initialized) await this.initialize();
-    
     if (this._firestore) return this._firestore;
-    
-    try {
-      const { getFirestore } = await import('firebase/firestore');
-      this._firestore = (!FIRESTORE_DATABASE_ID || FIRESTORE_DATABASE_ID === '(default)')
-        ? getFirestore(this._app)
-        : getFirestore(this._app, FIRESTORE_DATABASE_ID);
-      
-      console.log('✅ Firestore service loaded');
-      return this._firestore;
-      
-    } catch (error) {
-      console.error('❌ Failed to load Firestore service:', error);
-      throw error;
-    }
+
+    this._firestore = db;
+    return this._firestore;
   }
 
   async getStorage() {
     if (!this._initialized) await this.initialize();
-    
     if (this._storage) return this._storage;
-    
-    try {
-      const { getStorage } = await import('firebase/storage');
-      
-      this._storage = getStorage(this._app);
-      
-      console.log('✅ Storage service loaded');
-      return this._storage;
-      
-    } catch (error) {
-      console.error('❌ Failed to load Storage service:', error);
-      throw error;
-    }
+
+    this._storage = storage;
+    return this._storage;
   }
 
   async getStorageInstance() {

@@ -1,0 +1,1814 @@
+### ARVDOUL — MASTER ENGINEERING DIRECTIVE
+
+### Platform-wide performance, instant loading, state preservation, offline resilience and reliability
+
+Objective: Bring Arvdoul to a production-grade standard where the application feels consistently immediate, stable, responsive and reliable across its entire experience—not merely make individual screens load faster.
+
+The reported problem is that almost every screen takes time to load, including screens that users have already visited. The objective is to eliminate the underlying causes across application startup, authentication, routing, data access, caching, Firebase, rendering, media delivery and screen lifecycle.
+
+This is not permission to rebuild Arvdoul's architecture. It is an instruction to understand the existing implementation, identify every relevant defect and risk, then improve it while preserving working systems and existing integrations.
+
+### 1\. Non-negotiable engineering rules
+
+* Inspect the current repository and actual implementation before changing anything.
+
+* Revalidate all previously identified observations against the latest `main` branch. Do not assume the repository has remained unchanged.
+
+* Do not replace existing systems merely because a different library or architecture looks cleaner.
+
+* Do not introduce a second cache, data-fetching layer, Firebase initialization path, navigation system or competing source of truth.
+
+* Do not create duplicate services, hooks, repositories, listeners, contexts or utilities.
+
+* Do not remove functionality to improve performance.
+
+* Do not sacrifice security, privacy, data consistency or correctness for speed.
+
+* Do not use mock data to make screens appear faster.
+
+* Do not hide loading indicators without fixing the underlying loading behavior.
+
+* Do not make all screens permanently mounted to preserve their state.
+
+* Do not eagerly download every screen, image, video and dataset during startup.
+
+* Do not use unlimited caching or unlimited prefetching.
+
+* Do not introduce dependencies without demonstrating why the existing stack cannot solve the problem.
+
+* Do not change Firestore schemas, security rules, indexes or Cloud Functions without understanding their dependencies and migration requirements.
+
+* Do not delete `node_modules`.
+
+* Do not silently change business logic, privacy rules, coin calculations, XP calculations, permissions or social relationships.
+
+* Every material change must have a technical reason, an identified problem and a verification method.
+
+* Preserve backward compatibility wherever practical.
+
+* If a change requires migration, provide a safe migration and rollback strategy.
+
+* If a proposed change creates more risk than benefit, do not implement it. Document the issue and recommend a safer alternative.
+
+Critical: The desired result is not the smallest loading indicator or the fastest synthetic benchmark. It is the fastest correct experience for real users on real devices and networks.
+
+### 2\. Begin with a complete repository investigation
+
+Before implementation, inspect the entire performance-critical architecture and its dependencies.
+
+Do not restrict the investigation to the screens where loading is visible. The same underlying problem can originate several layers above or below a screen.
+
+### Previously identified files to revalidate
+
+Inspect at minimum:
+
+```text
+src/main.jsx
+
+src/app/AppBootstrap.jsx
+src/app/AppStateGuard.jsx
+
+src/context/AuthContext.jsx
+
+src/firebase/firebase.js
+
+src/services/authService.js
+
+src/routes/AppRoutes.jsx
+
+src/utils/routePrefetcher.js
+src/utils/CacheManager.js
+src/utils/localContentCache.js
+
+src/layouts/MainLayout.jsx
+```
+
+These are starting points, not the complete scope.
+
+Follow their imports, exports, consumers, initialization paths, subscriptions and dependencies. Inspect the actual implementations of the services they call.
+
+### Investigate all relevant systems
+
+* Application entry point and initialization.
+
+* Firebase initialization and configuration.
+
+* Authentication restoration.
+
+* Profile hydration and permission resolution.
+
+* Application bootstrap and guards.
+
+* Router configuration and route transitions.
+
+* Lazy-loaded screens and layouts.
+
+* Route prefetching.
+
+* Zustand stores and their subscriptions.
+
+* React Query or other data-fetching libraries, if present.
+
+* In-memory cache.
+
+* IndexedDB and local persistent caches.
+
+* Firestore persistence.
+
+* Repositories and service layers.
+
+* Firestore queries and listeners.
+
+* Cloud Functions invoked during screen loading.
+
+* Image and video delivery.
+
+* Media processing and thumbnail generation.
+
+* Global contexts and providers.
+
+* Error boundaries and Suspense boundaries.
+
+* Offline queues and background synchronization.
+
+* PWA service worker and asset caching.
+
+* Notification initialization.
+
+* Analytics and logging.
+
+* Feature flags and remote configuration.
+
+* Third-party scripts and dependencies.
+
+* CSS, font and animation loading.
+
+Inspect the relevant call sites, not just service declarations. A cache can exist and still be ineffective because screens do not consume it correctly.
+
+### Deliver an investigation report before making major changes
+
+For every confirmed issue, document:
+
+| Field               | Required information                            |
+| ------------------- | ----------------------------------------------- |
+| Issue               | Exact defect or risk                            |
+| Location            | File, function, component or service            |
+| Root cause          | Why it happens                                  |
+| Impact              | Screens and users affected                      |
+| Frequency           | Every launch, navigation, refresh or occasional |
+| Severity            | Critical, high, medium or low                   |
+| Dependencies        | Other systems affected                          |
+| Proposed correction | Specific technical change                       |
+| Regression risks    | What could break                                |
+| Verification        | How the correction will be tested               |
+
+Separate:
+
+* Confirmed defects.
+
+* Probable causes requiring runtime verification.
+
+* Architectural weaknesses.
+
+* Potential future scalability problems.
+
+* Improvements that are useful but not necessary for this objective.
+
+Do not label an unverified hypothesis as a confirmed bug.
+
+### 3\. Establish performance baselines before changing code
+
+Measure the current application first. Otherwise, there is no reliable way to determine whether the work improves or damages performance.
+
+### Test conditions
+
+Use the following scenarios:
+
+* First installation.
+
+* First launch after installation.
+
+* Cold launch with an existing authenticated session.
+
+* Warm launch after backgrounding the app.
+
+* Navigation to a previously visited screen.
+
+* Navigation to a screen never visited before.
+
+* Navigation after cached data has become stale.
+
+* Launch with a slow connection.
+
+* Launch without an internet connection.
+
+* Reconnection after offline use.
+
+* Account logout followed by another account login.
+
+* Browser refresh while authenticated.
+
+* Browser refresh while a screen has pending data.
+
+* Returning from a media-heavy screen.
+
+* Returning after the app has been backgrounded for an extended period.
+
+Test on representative Android devices, especially lower-memory devices, not only powerful desktop browsers.
+
+### Measure these metrics
+
+* Time to first visible content.
+
+* Time to usable application shell.
+
+* Time to authenticated shell.
+
+* Time to first meaningful screen content.
+
+* Route transition duration.
+
+* Time to cached content.
+
+* Time to fresh server data.
+
+* JavaScript download and execution time.
+
+* Number of network requests.
+
+* Firestore document reads.
+
+* Cloud Function invocation count.
+
+* Listener creation and cleanup.
+
+* Image loading duration.
+
+* Video startup duration.
+
+* Memory usage.
+
+* CPU usage.
+
+* Long main-thread tasks.
+
+* JavaScript errors.
+
+* Failed requests.
+
+* Cache hit and miss rates.
+
+Use browser performance APIs, React profiling, Firebase instrumentation and appropriate logging where available.
+
+Do not add expensive production instrumentation that creates a new performance problem. Use sampling, aggregation and development-only profiling where appropriate.
+
+### 4\. Establish one coherent application architecture
+
+Arvdoul should operate as an instant-first, cache-aware, offline-capable, backend-authoritative application.
+
+The guiding principle is:
+
+> Render what is safely available. Fetch what is missing. Refresh what is stale. Synchronize what changed. Never block the entire application unnecessarily.
+
+Use the existing architecture wherever possible to establish these responsibilities.
+
+### Layer A — Application shell
+
+Owns:
+
+* Persistent authenticated layout.
+
+* Main navigation.
+
+* Theme.
+
+* Global overlays.
+
+* Shared UI infrastructure.
+
+* Route-level error handling.
+
+* Stable application-level state.
+
+The application shell should not repeatedly remount whenever the user navigates between ordinary authenticated screens.
+
+It must not wait for unrelated content to finish loading before becoming usable.
+
+### Layer B — Session and identity
+
+Owns:
+
+* Authentication state.
+
+* Session restoration.
+
+* Current user identity.
+
+* Profile hydration.
+
+* Account permissions.
+
+* Privacy and access checks.
+
+Separate authentication from profile enrichment.
+
+A successfully authenticated user should not necessarily wait for every optional profile field, social statistic or personalization feature before the authenticated shell can render.
+
+However, do not expose protected content before the necessary authorization and privacy checks have completed.
+
+### Layer C — Application state
+
+Use existing state-management systems consistently.
+
+Responsibilities:
+
+* Current user state.
+
+* Shared screen data.
+
+* UI state.
+
+* Navigation state.
+
+* Pending mutations.
+
+* Relevant media/viewer state.
+
+* Data freshness metadata.
+
+Avoid maintaining the same information independently in multiple stores, contexts, query caches and component state.
+
+### Layer D — Persistent data
+
+Use existing facilities:
+
+* IndexedDB.
+
+* Firestore persistence.
+
+* `localContentCache`.
+
+* `CacheManager`.
+
+* Existing media caches.
+
+Define their responsibilities explicitly.
+
+Do not automatically introduce another persistence layer.
+
+### Layer E — Data access and synchronization
+
+Owns:
+
+* Repository operations.
+
+* Firebase service access.
+
+* Background refresh.
+
+* Realtime listeners.
+
+* Pagination.
+
+* Offline queues.
+
+* Retry behavior.
+
+* Cache invalidation.
+
+* Synchronization conflicts.
+
+Components should not independently invent their own data-access behavior.
+
+### Layer F — Backend
+
+Firebase remains authoritative for:
+
+* Authentication.
+
+* Protected data.
+
+* Permissions.
+
+* Financial transactions.
+
+* Coin balances.
+
+* XP and level rewards.
+
+* Moderation decisions.
+
+* Other security-sensitive operations.
+
+Cached data can improve presentation but cannot grant authorization or establish financial truth.
+
+### 5\. Fix application startup without creating new problems
+
+Investigate the complete startup dependency graph.
+
+The objective is to make the application shell available as early as safely possible.
+
+### Required startup sequence
+
+The implementation should distinguish:
+
+* JavaScript application initialization.
+
+* Firebase initialization.
+
+* Session restoration.
+
+* Minimum identity and authorization resolution.
+
+* Authenticated shell rendering.
+
+* Cached screen restoration.
+
+* Background data refresh.
+
+* Optional personalization and secondary services.
+
+Do not make all eight stages a single blocking operation.
+
+### Inspect for
+
+* Firebase initialized more than once.
+
+* Providers recreated unnecessarily.
+
+* Authentication listeners registered multiple times.
+
+* Profile requests duplicated during bootstrap.
+
+* Blocking asynchronous initialization.
+
+* Unnecessary sequential requests.
+
+* Requests that could safely run in parallel.
+
+* Optional services blocking core application rendering.
+
+* Startup tasks executing on every route transition.
+
+* Multiple competing loading flags.
+
+* State resets during initialization.
+
+* Failed warm-session restoration.
+
+* Unnecessary initialization after authentication has already been restored.
+
+### Authentication and security requirements
+
+Do not weaken authentication or profile authorization to make startup faster.
+
+A cached session marker is not proof of a valid authenticated session.
+
+A cached profile is not proof that the account still has access to protected data.
+
+Handle:
+
+* Expired sessions.
+
+* Revoked access.
+
+* Disabled accounts.
+
+* Deleted accounts.
+
+* Incomplete profiles.
+
+* Changed permissions.
+
+* Account switching.
+
+* Token refresh failures.
+
+* Network failures during verification.
+
+Where safe, show the authenticated shell while non-sensitive optional information loads. Do not expose private content before authorization is established.
+
+### Startup failure behavior
+
+If an optional service fails, the application should remain usable where possible.
+
+If authentication or essential authorization fails, show the correct recovery flow.
+
+Never leave users trapped in an indefinite boot screen.
+
+### 6\. Correct cache architecture across the entire platform
+
+Caching is one of the most important parts of this project. It is also one of the easiest ways to introduce serious bugs.
+
+Do not simply increase cache duration or cache everything.
+
+Establish an explicit cache policy for each data category.
+
+### Cache policy requirements
+
+Every cache must define:
+
+* Cache owner.
+
+* Data type.
+
+* Cache key.
+
+* User scope.
+
+* Freshness policy.
+
+* Expiration policy.
+
+* Invalidation triggers.
+
+* Maximum storage usage.
+
+* Serialization format.
+
+* Schema version.
+
+* Error handling.
+
+* Recovery behavior.
+
+* Offline behavior.
+
+* Privacy requirements.
+
+### Cache key isolation
+
+Private data must never leak between accounts.
+
+Keys must be appropriately scoped to the authenticated user and relevant query parameters.
+
+For example, a feed cache should distinguish between:
+
+* User identity.
+
+* Feed type.
+
+* Relevant filters.
+
+* Pagination position.
+
+* Data version where necessary.
+
+Do not use a global key for user-specific content.
+
+### Cache invalidation
+
+Invalidate or update affected cached data after:
+
+* Creating a post.
+
+* Editing a post.
+
+* Deleting a post.
+
+* Liking or unliking.
+
+* Commenting.
+
+* Sending or accepting a friend request.
+
+* Blocking or unblocking.
+
+* Changing privacy settings.
+
+* Updating a profile.
+
+* Following or unfollowing.
+
+* Sending a message.
+
+* Marking a notification as read.
+
+* Completing a coin transaction.
+
+* Receiving an XP event.
+
+* Changing account permissions.
+
+Use targeted invalidation or safe cache updates rather than clearing the entire application cache after every mutation.
+
+### Avoid cache-related defects
+
+Explicitly investigate and prevent:
+
+* Stale data displayed indefinitely.
+
+* Cache entries that never expire.
+
+* Excessive cache eviction.
+
+* Duplicate cache entries.
+
+* Inconsistent data between caches.
+
+* Cache stampedes.
+
+* Concurrent writes overwriting newer values.
+
+* Out-of-order server responses.
+
+* Stale requests updating newer screen state.
+
+* Cache corruption.
+
+* Failed IndexedDB transactions.
+
+* Quota exhaustion.
+
+* Serialization errors.
+
+* Schema migration failures.
+
+* Cache invalidation loops.
+
+* User A data appearing in User B's session.
+
+* Private data surviving logout improperly.
+
+* Offline mutations being lost.
+
+* Old data being restored after a newer mutation.
+
+### Stale-while-revalidate behavior
+
+For suitable non-sensitive content:
+
+* Read cached data.
+
+* Render it immediately.
+
+* Determine whether it is stale.
+
+* Fetch updated data in the background.
+
+* Update the UI when fresh data arrives.
+
+* Preserve existing content if refresh fails.
+
+* Expose freshness or offline status where relevant.
+
+Do not apply this indiscriminately to financial balances, authorization, private account information or other sensitive information.
+
+Firestore persistence is a separate caching mechanism from application-managed caches. Understand their interaction before changing either. Firebase documents that web persistence can retain cached data across sessions, which makes account and sensitive-data isolation especially important. firebase.google.com +1
+
+### 7\. Establish consistent screen lifecycle behavior
+
+Every screen should follow the same lifecycle principles while retaining its own data requirements.
+
+### Screen lifecycle
+
+A screen should distinguish:
+
+* Initial loading with no usable data.
+
+* Cached content available.
+
+* Fresh content available.
+
+* Background refresh.
+
+* Pull-to-refresh.
+
+* Pagination.
+
+* Empty state.
+
+* Offline state.
+
+* Recoverable failure.
+
+* Permission failure.
+
+* Permanent failure.
+
+Do not use one boolean such as `loading` to represent every possible state.
+
+### Required behavior
+
+If cached content exists, render it without waiting for a new network request.
+
+If a refresh is running, retain the existing content.
+
+If the refresh fails, preserve usable content and provide a retry mechanism.
+
+If one section is loading, do not block the entire screen.
+
+If a screen has no cached content, use a properly sized skeleton or focused loading indicator.
+
+Do not flash a full-screen loader every time a user revisits a screen.
+
+### Navigation and state preservation
+
+Preserve appropriate state when navigating away and returning:
+
+* Scroll position.
+
+* Active tab.
+
+* Selected filters.
+
+* Pagination position.
+
+* Loaded content.
+
+* Search query.
+
+* Relevant viewer position.
+
+* Drafts.
+
+* Relevant interaction state.
+
+Do not keep every screen mounted indefinitely.
+
+This is particularly important for video-heavy experiences. Preserve lightweight state and restore media deliberately; release expensive resources when appropriate.
+
+### Suspense and lazy loading
+
+Audit every Suspense boundary.
+
+A lazy-loaded screen may need a route-level fallback, but a small component update should not replace the entire application with a loading screen.
+
+Use boundaries according to actual independent UI regions.
+
+React documents that Suspense boundaries can replace their entire enclosed region with a fallback, and that data fetched inside ordinary Effects does not automatically activate Suspense. Therefore, do not assume that adding Suspense alone fixes data-loading problems. React +1
+
+### 8\. Audit and correct route prefetching
+
+Previously identified repository behavior included:
+
+* Prefetching 14 primary screen/layout modules.
+
+* Prefetching another 11 secondary modules shortly after startup.
+
+* Additional Create Post editor/support module prefetching.
+
+Revalidate this behavior and measure its actual impact.
+
+Do not assume that downloading more code earlier makes the application faster.
+
+### Required improvements
+
+* Prioritize the current route.
+
+* Prioritize the most likely next navigation.
+
+* Prefetch on user intent where appropriate.
+
+* Use idle time only when the device has sufficient resources.
+
+* Avoid competing with critical startup work.
+
+* Respect network conditions and data-saving preferences where available.
+
+* Avoid prefetching large media unnecessarily.
+
+* Prevent duplicate prefetch requests.
+
+* Cancel or deprioritize unnecessary work.
+
+* Avoid prefetching every route on low-memory devices.
+
+Lazy loading should remain in place where it benefits the application.
+
+The goal is to balance navigation responsiveness against startup time, memory use, bandwidth and CPU consumption.
+
+### 9\. Optimize Firebase and backend access
+
+A major source of recurring screen loading can be unnecessary backend activity.
+
+Audit all Firebase access paths, not just the most visible screens.
+
+### Firestore
+
+Investigate:
+
+* Duplicate reads.
+
+* Repeated document retrieval.
+
+* N+1 query patterns.
+
+* Unbounded collection queries.
+
+* Missing pagination.
+
+* Excessive document payloads.
+
+* Queries without appropriate indexes.
+
+* Repeated requests from multiple components.
+
+* Listeners that should be one-time reads.
+
+* One-time reads that should be realtime listeners.
+
+* Listeners registered repeatedly.
+
+* Listeners not cleaned up.
+
+* Broad listeners returning unnecessary data.
+
+* Multiple screens subscribing to the same information independently.
+
+* Repeated profile lookups for the same users.
+
+* Excessive collection counts and aggregation work.
+
+### Realtime listeners
+
+For every listener, establish:
+
+* Why it exists.
+
+* Which component or service owns it.
+
+* When it starts.
+
+* When it stops.
+
+* Whether it is duplicated.
+
+* Whether it is scoped to the required document or query.
+
+* Whether the data needs realtime updates.
+
+Never leave unnecessary listeners running after a user leaves a screen.
+
+Do not subscribe to an entire collection when only a small subset is required.
+
+### Cloud Functions
+
+Audit:
+
+* Functions called during screen rendering.
+
+* Repeated function invocations.
+
+* Functions that duplicate client-side reads.
+
+* Functions that return excessive data.
+
+* Functions with expensive sequential operations.
+
+* Functions that could safely use batching.
+
+* Functions with missing idempotency.
+
+* Functions that fail without recoverable handling.
+
+Do not move logic from the backend to the client merely to make screens appear faster.
+
+### Cost and scalability
+
+Performance improvements must not create a Firestore billing problem.
+
+Track reads per:
+
+* Application launch.
+
+* Screen visit.
+
+* Feed refresh.
+
+* Pagination event.
+
+* User interaction.
+
+* Realtime session.
+
+Optimize listener scope, query size and lifecycle. Firebase's guidance also emphasizes keeping listeners close to the data they need and removing listeners when they are no longer necessary. firebase.google.com
+
+### 10\. Optimize data fetching and prevent network waterfalls
+
+Inspect all components and services that fetch data during mounting.
+
+Identify cases where:
+
+* A parent loads.
+
+* The parent requests data.
+
+* A child mounts after the parent request.
+
+* The child starts another request.
+
+* A nested component starts another request.
+
+This can turn several independent requests into a slow sequential chain.
+
+### Required corrections
+
+* Fetch independent data concurrently where safe.
+
+* Deduplicate identical requests.
+
+* Reuse already available data.
+
+* Avoid fetching the same profile repeatedly.
+
+* Use pagination for large collections.
+
+* Request only required fields where the API supports it.
+
+* Avoid loading secondary data before it is needed.
+
+* Cancel or ignore obsolete requests.
+
+* Prevent older responses from overwriting newer state.
+
+* Avoid fetching data during render.
+
+* Avoid unnecessary refetching after every component remount.
+
+Do not introduce a new data-fetching library if an existing system already handles these responsibilities adequately.
+
+If React Query is installed and used, audit its configuration, query keys, stale times, cache times, retries, refetch behavior, invalidation and mutations. Do not assume its existence or usage without repository evidence.
+
+### 11\. Optimize rendering and state management
+
+Performance problems can persist even after network requests have been optimized.
+
+Audit:
+
+* Unnecessary component rerenders.
+
+* Context values recreated on every render.
+
+* Broad Zustand subscriptions.
+
+* Selectors returning new objects unnecessarily.
+
+* State duplicated between components and stores.
+
+* Effects that trigger repeated updates.
+
+* State update loops.
+
+* Expensive calculations during render.
+
+* Large lists rendered without virtualization.
+
+* Unstable keys.
+
+* Excessive DOM nodes.
+
+* Unnecessary animation work.
+
+* Components mounted before they are needed.
+
+### Required standards
+
+* Use memoization only where profiling demonstrates value.
+
+* Keep state close to the component that owns it.
+
+* Use narrow subscriptions.
+
+* Stabilize provider values where appropriate.
+
+* Separate expensive components from frequently changing UI.
+
+* Virtualize genuinely large lists.
+
+* Use stable item identities.
+
+* Avoid repeated filtering and sorting of large datasets.
+
+* Avoid unnecessary layout measurements.
+
+* Respect reduced-motion settings.
+
+* Avoid expensive animation effects on lower-end devices.
+
+Do not blanket-wrap every component in `React.memo`, `useMemo` or `useCallback`. Unnecessary memoization increases complexity and can make code harder to maintain without improving actual performance.
+
+### 12\. Optimize images and media without damaging quality
+
+Arvdoul includes image-heavy and video-heavy experiences. Media performance must be treated as a platform concern.
+
+### Images
+
+Audit:
+
+* Original image dimensions.
+
+* Compression.
+
+* Responsive image sizes.
+
+* Thumbnail generation.
+
+* Modern image formats where supported.
+
+* Lazy loading.
+
+* Priority loading for visible content.
+
+* Duplicate downloads.
+
+* Cache headers.
+
+* Storage download URLs.
+
+* Image transformations.
+
+* Broken image recovery.
+
+* Placeholder behavior.
+
+Never download full-resolution originals when a smaller representation is sufficient.
+
+Avoid lazy-loading the primary visible image if doing so delays meaningful content.
+
+### Video and Sparks
+
+Audit:
+
+* Video preloading.
+
+* Poster images.
+
+* Adaptive delivery where available.
+
+* Autoplay behavior.
+
+* Buffering.
+
+* Memory pressure.
+
+* Decoder limits.
+
+* Playback cleanup.
+
+* Scroll and gesture responsiveness.
+
+* Background playback.
+
+* Network transitions.
+
+Only load the active video and a carefully limited number of nearby candidates.
+
+Release media resources when they are no longer required.
+
+Do not let a video feed retain dozens of active video elements after navigation.
+
+### Critical media failure states
+
+Handle:
+
+* Unsupported formats.
+
+* Failed downloads.
+
+* Expired URLs.
+
+* Slow connections.
+
+* Corrupted media.
+
+* Interrupted uploads.
+
+* Retry behavior.
+
+* Missing thumbnails.
+
+Media failures must not crash an entire screen.
+
+### 13\. Offline-first behavior and synchronization
+
+Arvdoul should remain useful when connectivity is poor or temporarily unavailable.
+
+However, offline-first must not become an excuse for inconsistent or unsafe data.
+
+### Offline behavior
+
+Where appropriate, users should be able to:
+
+* Open previously visited screens.
+
+* Read cached public content.
+
+* View cached profile information.
+
+* Read previously loaded messages.
+
+* Continue editing drafts.
+
+* Prepare posts.
+
+* Preserve pending interactions.
+
+* Resume interrupted work.
+
+### Synchronization requirements
+
+Create or harden a consistent synchronization mechanism for supported offline operations.
+
+Each queued operation should have:
+
+* Unique operation ID.
+
+* Authenticated user scope.
+
+* Operation type.
+
+* Payload validation.
+
+* Creation timestamp.
+
+* Retry count.
+
+* Retry policy.
+
+* Idempotency strategy.
+
+* Status.
+
+* Failure reason.
+
+* Conflict handling.
+
+### Prevent synchronization defects
+
+Explicitly test:
+
+* Duplicate submissions.
+
+* Lost writes.
+
+* Out-of-order writes.
+
+* Conflicting edits.
+
+* Expired authentication.
+
+* Account switching while operations are queued.
+
+* Logout with pending operations.
+
+* Reconnection after prolonged offline use.
+
+* Failed retry loops.
+
+* Queue growth.
+
+* Storage exhaustion.
+
+* Partial synchronization.
+
+Do not automatically retry permanent failures forever.
+
+Do not silently discard pending user-created content.
+
+Do not replay one user's queued operations under another user's account.
+
+### 14\. Apply screen-specific performance requirements
+
+The following are product requirements. Preserve each screen's existing business logic and integrations.
+
+| Screen/system        | Required experience                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Home                 | Restore cached feed immediately; refresh in the background; preserve scroll and pagination                                   |
+| Profile              | Show safely cached identity and profile information immediately; refresh optional statistics separately                      |
+| Sparks               | Restore viewer state; prioritize the active video; tightly control preloading and memory                                     |
+| Vibes/Stories        | Restore the tray quickly; load selected story media on demand                                                                |
+| Explore/Search       | Render the interface immediately; fetch results based on actual queries                                                      |
+| Messaging            | Restore cached conversations; paginate messages; manage realtime listeners carefully                                         |
+| Individual chats     | Restore recent messages; load older history on demand; preserve drafts                                                       |
+| Notifications        | Display cached notifications; update read state and refresh without blocking                                                 |
+| Create Post          | Open the editor immediately; restore drafts; prepare media asynchronously                                                    |
+| Edit Profile         | Restore existing profile fields; handle save and upload operations independently                                             |
+| Friends/Social Graph | Restore relevant cached relationships; validate sensitive relationship operations on the backend                             |
+| Coins/Wallet         | Show a clearly identified cached snapshot when appropriate; verify balances and transactions with authoritative backend data |
+| Settings             | Render local preferences immediately; load protected account settings separately                                             |
+| Creator Dashboard    | Reuse existing dashboard infrastructure; avoid repeated analytics aggregation during navigation                              |
+| Events/Communities   | Preserve relevant list and detail state; paginate large datasets                                                             |
+| Other screens        | Follow the same loading, caching, error and lifecycle standards                                                              |
+
+Do not make all screens share one identical cache policy. Different data categories have different freshness, privacy and consistency requirements.
+
+### 15\. Treat sensitive and financial data differently
+
+Speed must never override correctness in these systems.
+
+### Authentication and authorization
+
+* Server-side access remains authoritative.
+
+* Cached permissions cannot authorize protected operations.
+
+* Profile visibility must respect current privacy settings.
+
+* Blocked users must not regain access through stale cached data.
+
+* Account changes must invalidate or isolate private cached information.
+
+### Coins and wallet
+
+* Do not treat a cached balance as proof of funds.
+
+* Do not optimistically confirm financial transactions as completed.
+
+* Do not allow duplicate coin rewards.
+
+* Do not allow offline financial operations to bypass backend validation.
+
+* Maintain transaction IDs and idempotency.
+
+* Preserve pending, successful, failed and reversed transaction states.
+
+* Never make a cached transaction appear authoritative.
+
+### XP and rewards
+
+* Ensure events cannot be awarded twice.
+
+* Do not let retry mechanisms duplicate rewards.
+
+* Keep reward calculations authoritative.
+
+* Preserve existing level and eligibility requirements.
+
+### Messaging and private content
+
+* Do not expose private messages from a previous account.
+
+* Revalidate access where necessary.
+
+* Ensure cached content is scoped correctly.
+
+* Respect block, deletion and privacy changes.
+
+### 16\. Improve loading UX without disguising technical failures
+
+Arvdoul should feel responsive even when some operations take time.
+
+### Loading hierarchy
+
+Use:
+
+* Immediate application shell.
+
+* Cached content where safe.
+
+* Local skeletons for missing content.
+
+* Subtle background-refresh indicators.
+
+* Focused progress indicators for individual operations.
+
+* Clear error and retry states.
+
+### Avoid
+
+* Full-screen spinners during ordinary navigation.
+
+* Repeated screen flashes.
+
+* Blank pages.
+
+* Layout shifts.
+
+* Skeletons that remain after failed requests.
+
+* Infinite loading states.
+
+* Blocking the whole page for one secondary component.
+
+* Disappearing content during refresh.
+
+* Fake progress indicators.
+
+* Hiding errors to make the interface look successful.
+
+### Accessibility
+
+* Maintain meaningful loading announcements.
+
+* Keep controls usable during background refresh.
+
+* Preserve keyboard and screen-reader navigation.
+
+* Maintain sufficient contrast.
+
+* Avoid excessive motion.
+
+* Respect reduced-motion preferences.
+
+### 17\. Prevent new architectural and operational problems
+
+Every proposed optimization must undergo a regression-risk review.
+
+Specifically investigate the following failure classes.
+
+### Startup and initialization risks
+
+* Firebase initialization races.
+
+* Providers initialized in the wrong order.
+
+* Auth state flicker.
+
+* Incorrect session restoration.
+
+* Profile hydration deadlocks.
+
+* Boot screens that never disappear.
+
+* Startup requests duplicated after remounts.
+
+* Optional services blocking core startup.
+
+### Cache and data risks
+
+* Cross-account cache leakage.
+
+* Stale private information.
+
+* Incorrect cache invalidation.
+
+* Cache corruption.
+
+* Storage quota exhaustion.
+
+* Incompatible cache schema changes.
+
+* Conflicting data between cache layers.
+
+* Incorrect optimistic updates.
+
+* Data loss after failed refresh.
+
+* Stale requests overwriting current data.
+
+### Navigation risks
+
+* Scroll restoration to the wrong position.
+
+* Duplicate screen mounts.
+
+* Lost editor drafts.
+
+* Broken browser back behavior.
+
+* State leaking between different users.
+
+* Retained video players consuming memory.
+
+* Incorrect tab restoration.
+
+* Route transition loops.
+
+* Broken deep links.
+
+### Network and backend risks
+
+* Duplicate Firestore reads.
+
+* Excessive listener subscriptions.
+
+* Listener leaks.
+
+* Unbounded queries.
+
+* Failed retries.
+
+* Infinite retry loops.
+
+* Excessive Cloud Function calls.
+
+* Unexpected Firebase billing increases.
+
+* Rate-limit failures.
+
+* Offline synchronization conflicts.
+
+### Rendering risks
+
+* Stale closures.
+
+* Effects firing repeatedly.
+
+* Infinite rerender loops.
+
+* Unstable component identities.
+
+* Memory leaks.
+
+* Unnecessary rerenders.
+
+* Main-thread blocking.
+
+* Excessive animation work.
+
+* Virtualization breaking accessibility or interaction.
+
+### Media risks
+
+* Excessive preloading.
+
+* Broken image priority.
+
+* Video decoder exhaustion.
+
+* Memory leaks from media elements.
+
+* Expired media URLs.
+
+* Incorrect cache headers.
+
+* Poor performance on low-memory Android devices.
+
+### Security risks
+
+* Protected data rendered before authorization.
+
+* Private cache leakage.
+
+* Incorrect account isolation.
+
+* Client-side permission assumptions.
+
+* Financial data treated as authoritative from cache.
+
+* Offline operations replayed under the wrong account.
+
+Do not consider the work complete until these risks have been evaluated and the applicable ones have been tested.
+
+### 18\. Establish performance budgets and acceptance criteria
+
+These are initial engineering targets, not claims about current performance or guarantees for every device.
+
+| Metric                                            | Target      |
+| ------------------------------------------------- | ----------- |
+| Warm cached screen content                        | ≤ 1 second  |
+| Warm launch to usable shell                       | ≤ 2 seconds |
+| Cached ordinary route transition                  | ≤ 200 ms    |
+| Unnecessary full-screen loading on cached screens | 0           |
+| Duplicate Firebase initialization                 | 0           |
+| Uncontrolled realtime listeners                   | 0           |
+| Cross-account private cache leakage               | 0           |
+| Lost user drafts caused by navigation             | 0           |
+| Duplicate financial operations                    | 0           |
+
+Measure performance on actual supported devices and network conditions. Record median and 95th-percentile values where enough samples are available.
+
+Do not manipulate metrics by:
+
+* Displaying placeholders as completed content.
+
+* Measuring before the screen becomes usable.
+
+* Excluding slow devices.
+
+* Hiding failed requests.
+
+* Disabling important features.
+
+* Reducing image quality below acceptable product standards.
+
+* Treating cached stale data as fresh data.
+
+A screen is usable only when its primary interaction is ready, not simply when its component has mounted.
+
+### 19\. Required automated and manual testing
+
+Create or extend tests around the actual architecture.
+
+### Unit tests
+
+Test:
+
+* Cache keys.
+
+* Cache expiration.
+
+* Cache invalidation.
+
+* Account isolation.
+
+* Retry policies.
+
+* Request deduplication.
+
+* Pagination.
+
+* State restoration.
+
+* Synchronization logic.
+
+* Error handling.
+
+### Integration tests
+
+Test:
+
+* Auth restoration.
+
+* Profile hydration.
+
+* Route navigation.
+
+* Cached screen restoration.
+
+* Firebase request deduplication.
+
+* Listener registration and cleanup.
+
+* Offline queue behavior.
+
+* Mutation invalidation.
+
+* Account switching.
+
+### End-to-end tests
+
+At minimum:
+
+Scenario A — Warm navigation
+
+* Launch Arvdoul.
+
+* Open Home.
+
+* Open Profile.
+
+* Open Messaging.
+
+* Return to Home.
+
+* Verify content restores without an unnecessary full-screen reload.
+
+Scenario B — Cold launch
+
+* Close the application.
+
+* Reopen it with an existing valid session.
+
+* Verify the shell appears promptly.
+
+* Verify cached content appears where available.
+
+* Verify background synchronization completes.
+
+Scenario C — Offline
+
+* Open several screens while online.
+
+* Disconnect the network.
+
+* Navigate between previously visited screens.
+
+* Verify available cached information remains usable.
+
+* Create a draft.
+
+* Reconnect.
+
+* Verify synchronization without duplicate operations.
+
+Scenario D — Account isolation
+
+* Sign in as User A.
+
+* Load private content.
+
+* Log out.
+
+* Sign in as User B.
+
+* Verify no private information from User A appears.
+
+* Verify pending operations cannot be replayed under User B.
+
+Scenario E — Failed refresh
+
+* Load a screen successfully.
+
+* Force the refresh request to fail.
+
+* Verify existing usable content remains visible.
+
+* Verify a recoverable error appears.
+
+* Retry successfully.
+
+Scenario F — Media stress
+
+* Navigate through Sparks.
+
+* Play multiple videos.
+
+* Navigate away.
+
+* Return.
+
+* Verify resources are released and memory remains controlled.
+
+Scenario G — Rapid navigation
+
+* Navigate rapidly between screens.
+
+* Trigger multiple requests.
+
+* Return to the original screen.
+
+* Verify old responses cannot overwrite newer state.
+
+* Verify no duplicate listeners remain.
+
+Scenario H — Permission changes
+
+* Load content with valid access.
+
+* Change or revoke the relevant permission.
+
+* Refresh or navigate.
+
+* Verify stale cache cannot expose protected content.
+
+### 20\. Implement in controlled phases
+
+Do not attempt a massive simultaneous rewrite.
+
+Complete each phase, validate it and then continue.
+
+* Phase 0 — Repository and performance audit
+
+    Establish the current architecture, dependencies, call graphs, confirmed defects, baseline metrics and regression risks. No broad implementation changes.
+
+* Phase 1 — Startup and authentication
+
+    Correct initialization, session restoration, profile hydration, blocking guards and duplicate startup work.
+
+* Phase 2 — Cache ownership and data consistency
+
+    Establish one coherent cache policy, account isolation, invalidation, freshness and persistence behavior.
+
+* Phase 3 — Navigation and screen lifecycle
+
+    Correct route transitions, state preservation, Suspense boundaries, loading behavior and route prefetching.
+
+* Phase 4 — Firebase and data fetching
+
+    Optimize queries, listeners, request deduplication, pagination, Cloud Functions and network waterfalls.
+
+* Phase 5 — Rendering and media
+
+    Optimize rerenders, large lists, images, video, animations and memory consumption.
+
+* Phase 6 — Offline and synchronization
+
+    Harden persistent data, drafts, queues, retries, conflicts and account-scoped synchronization.
+
+* Phase 7 — Platform-wide screen integration
+
+    Verify Home, Profiles, Sparks, Vibes, Messaging, Notifications, Search, Create Post, Wallet and the remaining screens follow the correct lifecycle.
+
+* Phase 8 — Regression and performance validation
+
+    Run the full test matrix, compare before-and-after metrics, inspect Firebase costs and resolve regressions.
+
+A phase is not complete because code has been edited. It is complete when the changes have been tested and the evidence has been recorded.
+
+### 21\. Git, deployment and rollback requirements
+
+Before implementation:
+
+* Record the current branch and commit.
+
+* Confirm the working tree state.
+
+* Identify existing uncommitted user changes.
+
+* Establish a recoverable baseline.
+
+* Avoid overwriting unrelated work.
+
+For every implementation phase:
+
+* Keep changes focused.
+
+* Review the diff.
+
+* Run relevant tests.
+
+* Run linting and production build checks.
+
+* Inspect generated bundle changes.
+
+* Review Firebase configuration and rules if affected.
+
+* Check for unintended dependency changes.
+
+* Record the commit or recovery point.
+
+Do not deploy automatically.
+
+Do not deploy Firebase rules, indexes, functions or hosting changes without explicitly reviewing their impact and deployment requirements.
+
+If a change causes regressions, revert or correct it rather than layering another unverified workaround on top.
+
+### 22\. Final completion report
+
+At the end, provide a complete report containing:
+
+* Original performance baseline.
+
+* Root causes discovered.
+
+* Confirmed defects.
+
+* Architectural weaknesses corrected.
+
+* Files modified.
+
+* New files, if genuinely necessary.
+
+* Existing systems preserved.
+
+* Duplicate implementations removed or consolidated.
+
+* Cache architecture and invalidation behavior.
+
+* Authentication and account-isolation results.
+
+* Firebase reads and listener changes.
+
+* Route-prefetching changes.
+
+* Media and rendering improvements.
+
+* Offline and synchronization results.
+
+* Tests executed and their actual outcomes.
+
+* Performance measurements before and after.
+
+* Remaining issues.
+
+* Known limitations.
+
+* Security and regression risks.
+
+* Deployment and rollback instructions.
+
+For every test, report whether it passed, failed, was skipped or could not be run. Never report a test as passed merely because its code was written.
+
+For every claimed performance improvement, provide measurable evidence.
+
+If an issue cannot be resolved safely within the current phase, document it explicitly rather than hiding it.
+
+### 23\. Definition of perfect for this objective
+
+Arvdoul should meet the following standard:
+
+* The application shell does not unnecessarily restart during navigation.
+
+* Existing authenticated sessions restore reliably.
+
+* Previously visited screens restore usable content immediately when safe cached data exists.
+
+* Network refreshes do not repeatedly replace usable screens with full-screen loaders.
+
+* Screens without cached content load progressively and predictably.
+
+* Navigation preserves the appropriate state without retaining every screen in memory.
+
+* Firebase is initialized once and its listeners have clear ownership and cleanup.
+
+* Requests are deduplicated where appropriate.
+
+* Queries are bounded and paginated.
+
+* Caches are consistent, scoped, bounded and invalidated correctly.
+
+* Offline use does not silently destroy user work.
+
+* Synchronization does not duplicate operations.
+
+* Sensitive information never leaks between accounts.
+
+* Financial operations remain backend-authoritative.
+
+* Media does not exhaust device memory.
+
+* Low-end Android devices remain usable.
+
+* Failure states are recoverable.
+
+* Accessibility is preserved.
+
+* Performance improvements do not increase backend costs unnecessarily.
+
+* Existing Arvdoul features and business rules continue to work.
+
+* No new architectural duplication is introduced.
+
+Final instruction: Treat this as a platform-wide engineering reliability project, not a loading-spinner redesign. Investigate first, prove the root causes, map every proposed change to its dependencies and possible failure modes, implement in controlled phases, and validate the entire application after each phase. Do not stop at making screens appear faster. Make the underlying platform genuinely faster, safer, more predictable and more resilient without compromising any existing Arvdoul system.

@@ -84,34 +84,67 @@ const SystemInitializer = ({ onReady = () => {} }) => {
         };
         rumInit();
 
-        // Wire the global offline-queue drain. The op-type → service map lives
-        // in the canonical sync engine (`src/offline/syncEngine.js`); this call
-        // only starts the startup drain — the engine already drains on
-        // reconnect. A previous inline switch here was a SECOND, divergent copy:
-        // it called methods that do not exist (messagesService.getMessagesService,
-        // feedService.addReaction, videoService.createReel) and competed with the
-        // engine's own drain, so queued ops failed and retried forever.
+        // Wire the global offline-queue drain. Wait for auth persistence + initial
+        // session restoration so cold-start signed-in reloads still drain queued ops.
+        let unsubDrainAuth = null;
         const wireOfflineDrain = async () => {
           try {
-            const { syncQueue } = await import('../offline/syncEngine.js');
-            const uid =
-              typeof window !== 'undefined'
-                ? window._arvdoul_auth?.currentUser?.uid || null
-                : null;
-            if (uid) syncQueue({ ownerUid: uid }).catch((e) => {
-              console.warn('Startup queue drain failed', e?.message);
-            });
+            const [{ authPersistenceReady, getAuthInstance }, { onAuthStateChanged }] = await Promise.all([
+              import('../firebase/firebase.js'),
+              import('firebase/auth'),
+            ]);
+            await Promise.race([
+              authPersistenceReady,
+              new Promise((r) => setTimeout(r, 1500)),
+            ]);
+            const authInst = await getAuthInstance().catch(() =>
+              typeof window !== 'undefined' ? window._arvdoul_auth : null
+            );
+            const triggerDrain = async (uid) => {
+              if (!uid) return;
+              const { syncQueue } = await import('../offline/syncEngine.js');
+              syncQueue({ ownerUid: uid }).catch((e) => {
+                console.warn('Startup queue drain failed', e?.message);
+              });
+            };
+            if (authInst?.currentUser?.uid) {
+              await triggerDrain(authInst.currentUser.uid);
+            } else if (authInst) {
+              unsubDrainAuth = onAuthStateChanged(authInst, (resolvedUser) => {
+                if (unsubDrainAuth) {
+                  unsubDrainAuth();
+                  unsubDrainAuth = null;
+                }
+                if (resolvedUser?.uid) {
+                  triggerDrain(resolvedUser.uid);
+                }
+              });
+            }
           } catch (err) {
             console.warn('Offline drain wiring skipped:', err.message);
           }
         };
         wireOfflineDrain();
-        
+
+        // Schedule proactive warm-cache sweeping & adaptive background prefetch once idle
+        const runIdleWarmMaintenance = () => {
+          initAppBackgroundPrefetch();
+          import('../utils/localContentCache.js')
+            .then(({ sweepStaleWarmCaches }) => sweepStaleWarmCaches?.())
+            .catch(() => {});
+        };
+        if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+          window.requestIdleCallback(runIdleWarmMaintenance, { timeout: 600 });
+        } else {
+          setTimeout(runIdleWarmMaintenance, 120);
+        }
+
         // Stage 3: Complete
-        
         console.info('✅ System initialization complete');
-        initAppBackgroundPrefetch();
         onReady();
+        return () => {
+          if (typeof unsubDrainAuth === 'function') unsubDrainAuth();
+        };
         
       } catch (error) {
         console.error('❌ System initialization error:', error);
@@ -120,7 +153,13 @@ const SystemInitializer = ({ onReady = () => {} }) => {
     };
     
     // Start initialization immediately
-    initialize();
+    let cleanupDrain = null;
+    initialize().then((cleanup) => {
+      if (typeof cleanup === 'function') cleanupDrain = cleanup;
+    });
+    return () => {
+      if (typeof cleanupDrain === 'function') cleanupDrain();
+    };
   }, [onReady]);
   
   return null;
@@ -130,9 +169,6 @@ const SystemInitializer = ({ onReady = () => {} }) => {
  * Main App Bootstrap Component
  */
 export default function AppBootstrap() {
-  useEffect(() => {
-    initAppBackgroundPrefetch();
-  }, []);
 
   return (
     <HelmetProvider>

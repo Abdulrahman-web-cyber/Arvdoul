@@ -218,15 +218,34 @@ export default function StoriesScreen() {
   }, [storiesLoading]);
 
   useEffect(() => {
-    const handleScroll = () => {
+    let lastWrite = 0;
+    let trailingTimer = null;
+    const writeScroll = () => {
       try {
         sessionStorage.setItem(GRID_SCROLL_KEY, String(window.scrollY || 0));
       } catch {
         // Ignore storage quota errors
       }
     };
+    const handleScroll = () => {
+      const now = Date.now();
+      if (now - lastWrite >= 180) {
+        lastWrite = now;
+        writeScroll();
+      } else {
+        if (trailingTimer) clearTimeout(trailingTimer);
+        trailingTimer = setTimeout(() => {
+          lastWrite = Date.now();
+          writeScroll();
+        }, 180);
+      }
+    };
     window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (trailingTimer) clearTimeout(trailingTimer);
+      writeScroll();
+    };
   }, []);
 
   const hydrateCreatorGroups = useCallback(async (groups = []) => {

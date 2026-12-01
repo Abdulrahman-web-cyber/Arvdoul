@@ -910,17 +910,22 @@ export default function HomeScreen() {
     };
   }, []);
 
-  // Coins balance sync with 5-minute client cache to prevent excessive Firestore billing
+  // Coins balance sync with 5-minute client cache + live arvdoul:balance_updated listener
   useEffect(() => {
-    if (!user?.uid) return;
+    if (!user?.uid) {
+      setUserCoins(null);
+      return undefined;
+    }
     let isMounted = true;
-    const fetchBalance = async () => {
+    const fetchBalance = async ({ force = false } = {}) => {
       try {
-        const cached = localStorage.getItem(`arvdoul_coins_${user.uid}`);
-        const lastFetch = localStorage.getItem(`arvdoul_coins_ts_${user.uid}`);
-        if (cached && lastFetch && (Date.now() - parseInt(lastFetch, 10) < 5 * 60 * 1000)) {
-          setUserCoins(parseInt(cached, 10));
-          return;
+        if (!force) {
+          const cached = localStorage.getItem(`arvdoul_coins_${user.uid}`);
+          const lastFetch = localStorage.getItem(`arvdoul_coins_ts_${user.uid}`);
+          if (cached && lastFetch && (Date.now() - parseInt(lastFetch, 10) < 5 * 60 * 1000)) {
+            setUserCoins(parseInt(cached, 10));
+            return;
+          }
         }
         const bal = await getBalance(user.uid);
         if (isMounted && typeof bal === 'number') {
@@ -933,8 +938,27 @@ export default function HomeScreen() {
         console.warn('[Home] coin balance refresh failed; showing cached value', { error: err?.message });
       }
     };
+    const onBalanceUpdated = (evt) => {
+      const detail = evt?.detail;
+      if (detail?.userId && detail.userId !== user.uid) return;
+      if (typeof detail?.balance === 'number' && isMounted) {
+        setUserCoins(detail.balance);
+        try {
+          localStorage.setItem(`arvdoul_coins_${user.uid}`, String(detail.balance));
+          localStorage.setItem(`arvdoul_coins_ts_${user.uid}`, String(Date.now()));
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+      fetchBalance({ force: true });
+    };
     fetchBalance();
-    return () => { isMounted = false; };
+    window.addEventListener('arvdoul:balance_updated', onBalanceUpdated);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('arvdoul:balance_updated', onBalanceUpdated);
+    };
   }, [user?.uid]);
 
   const handleOpenRewardAd = useCallback(async () => {
@@ -1485,12 +1509,35 @@ export default function HomeScreen() {
     return () => window.removeEventListener('arvdoul:scroll_top', handleScrollTop);
   }, [scrollerRootEl]);
 
+  const persistTimerRef = useRef(null);
+  const pendingFeedToPersistRef = useRef(null);
+  useEffect(() => () => {
+    if (persistTimerRef.current) {
+      clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+      const pending = pendingFeedToPersistRef.current;
+      if (pending?.uid && Array.isArray(pending.feed)) {
+        setCachedFeed(pending.uid, pending.feed);
+        saveFeedSnapshot(pending.uid, pending.feed);
+        writeWarmFeed(pending.uid, pending.feed, pending.tab);
+      }
+    }
+  }, []);
+
   const persistFeedCaches = useCallback((nextFeed) => {
     const cacheUid = user?.uid || initialCacheUid;
     if (!cacheUid || cacheUid === 'guest_user' || !Array.isArray(nextFeed)) return;
-    setCachedFeed(cacheUid, nextFeed);
-    saveFeedSnapshot(cacheUid, nextFeed);
-    writeWarmFeed(cacheUid, nextFeed, activeFeedTabRef.current);
+    pendingFeedToPersistRef.current = { uid: cacheUid, feed: nextFeed, tab: activeFeedTabRef.current };
+    if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+    persistTimerRef.current = setTimeout(() => {
+      persistTimerRef.current = null;
+      const pending = pendingFeedToPersistRef.current;
+      if (!pending) return;
+      pendingFeedToPersistRef.current = null;
+      setCachedFeed(pending.uid, pending.feed);
+      saveFeedSnapshot(pending.uid, pending.feed);
+      writeWarmFeed(pending.uid, pending.feed, pending.tab);
+    }, 250);
   }, [user?.uid, initialCacheUid]);
 
   // Cross-surface live mutation & author-hidden sync (updates UI, IDB, warm cache & feedService)

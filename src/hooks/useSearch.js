@@ -7,6 +7,7 @@ import { debounce, normalizeQuery, isValidQuery, parseCategory } from '../lib/se
 
 export function useSearch() {
   const abortControllerRef = useRef(null);
+  const requestSeqRef = useRef(0);
   
   const {
     query,
@@ -71,16 +72,20 @@ export function useSearch() {
 
   // Main search function
   const search = useCallback(async (searchQuery = query, options = {}) => {
-    // Cancel previous request
+    // Cancel previous request and bump sequence token
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
-    abortControllerRef.current = new AbortController();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const reqSeq = ++requestSeqRef.current;
 
     const normalizedQuery = normalizeQuery(searchQuery);
     
     if (!isValidQuery(normalizedQuery)) {
       setResults([]);
+      setLoading(false);
+      setIsSearching(false);
       return;
     }
 
@@ -99,9 +104,12 @@ export function useSearch() {
       const response = await searchService.search(normalizedQuery, {
         indices,
         hitsPerPage: 20,
+        signal: controller.signal,
         ...options,
         facetFilters: options.facetFilters || buildFacetFilters(filters),
       });
+
+      if (controller.signal.aborted || reqSeq !== requestSeqRef.current) return;
 
       if (response.success) {
         setResults(response.items || []);
@@ -117,13 +125,16 @@ export function useSearch() {
         setHasMore(false);
       }
     } catch (error) {
+      if (controller.signal.aborted || reqSeq !== requestSeqRef.current) return;
       if (error.name !== 'AbortError') {
         console.error('[useSearch] Search error:', error);
         setResults([]);
       }
     } finally {
-      setLoading(false);
-      setIsSearching(false);
+      if (reqSeq === requestSeqRef.current) {
+        setLoading(false);
+        setIsSearching(false);
+      }
     }
   }, [query, selectedTab, filters, setResults, setLoading, setIsSearching, setHasMore, setCursor, addRecent, setShowSuggestions]);
 
@@ -131,6 +142,8 @@ export function useSearch() {
   const loadMore = useCallback(async () => {
     if (loading || !hasMore) return;
 
+    const reqSeq = ++requestSeqRef.current;
+    const signal = abortControllerRef.current?.signal;
     setLoading(true);
 
     try {
@@ -145,9 +158,12 @@ export function useSearch() {
       const response = await searchService.search(normalizedQuery, {
         indices,
         hitsPerPage: 20,
+        signal,
         cursor: useSearchStore.getState().cursor,
         facetFilters: buildFacetFilters(filters),
       });
+
+      if (signal?.aborted || reqSeq !== requestSeqRef.current) return;
 
       if (response.success) {
         appendResults(response.items || []);
@@ -157,11 +173,14 @@ export function useSearch() {
         setHasMore(false);
       }
     } catch (error) {
+      if (signal?.aborted || reqSeq !== requestSeqRef.current) return;
       if (error.name !== 'AbortError') {
         console.error('[useSearch] Load more error:', error);
       }
     } finally {
-      setLoading(false);
+      if (reqSeq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [loading, hasMore, query, selectedTab, filters, appendResults, setHasMore, setCursor, setLoading]);
 
@@ -221,16 +240,21 @@ export function useSearch() {
   // Cleanup on unmount
   useEffect(() => {
     return () => {
+      requestSeqRef.current += 1;
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
     };
   }, []);
 
-  // Load trending on mount
+  // Load trending on mount only when trending store has no cached data yet
   useEffect(() => {
-    loadTrending();
-  }, []);
+    const cur = useSearchStore.getState().trending;
+    const hasTrending = Boolean(cur?.hashtags?.length || cur?.creators?.length);
+    if (!hasTrending) {
+      loadTrending();
+    }
+  }, [loadTrending]);
 
   return {
     // State

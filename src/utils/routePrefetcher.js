@@ -57,6 +57,26 @@ const CREATE_POST_EDITOR_LOADERS = [
   () => import('../screens/CreatePost/postPublishPipeline.js'),
 ];
 
+import { getAdaptiveTuning } from './deviceCapabilities.js';
+
+function isConstrainedEnvironment() {
+  if (typeof navigator === 'undefined') return false;
+  try {
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn?.saveData) return true;
+    const effectiveType = String(conn?.effectiveType || '').toLowerCase();
+    if (effectiveType === 'slow-2g' || effectiveType === '2g') return true;
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (getAdaptiveTuning().isLiteMode) return true;
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
 /**
  * Eagerly prefetch the CreatePost screen chunk on user intent (hover/touch/focus)
  */
@@ -73,10 +93,13 @@ export const prefetchCreatePost = () => {
 
 /**
  * Prefetch CreatePost along with all post type editors, Step 3 Control Center,
- * and publish pipeline so launcher -> editor -> settings swaps are instant.
+ * and publish pipeline unless the device/network is constrained (Save-Data / 2G / Lite).
  */
 export const prefetchCreatePostAll = () => {
   if (typeof window === 'undefined') return Promise.resolve();
+  if (isConstrainedEnvironment()) {
+    return prefetchCreatePost();
+  }
   if (!createPostAllPrefetchPromise) {
     createPostAllPrefetchPromise = prefetchCreatePost().then(() => {
       Promise.allSettled(CREATE_POST_EDITOR_LOADERS.map((loader) => loader())).catch(() => {});
@@ -132,13 +155,22 @@ export const prefetchRoutesIdle = (importFns = []) => {
 let backgroundPrefetchStarted = false;
 
 /**
- * Initiates immediate parallel prefetching of primary screens and secondary idle prefetch.
+ * Initiates adaptive background prefetching of primary screens and secondary idle routes.
  */
 export const initAppBackgroundPrefetch = () => {
   if (typeof window === 'undefined' || backgroundPrefetchStarted) return;
   backgroundPrefetchStarted = true;
 
-  // Tier 1: Core destination & navigation shell chunks loaded immediately in parallel
+  if (isConstrainedEnvironment()) {
+    // On Save-Data, 2G, or Lite Mode, only warm the primary shell and Home chunk.
+    prefetchRoutesIdle([
+      () => import('../layouts/MainLayout.jsx'),
+      () => import('../screens/HomeScreen.jsx'),
+    ]);
+    return;
+  }
+
+  // Tier 1: Core destination & navigation shell chunks
   prefetchRoutesIdle([
     () => import('../layouts/MainLayout.jsx'),
     () => import('../screens/HomeScreen.jsx'),
@@ -156,8 +188,9 @@ export const initAppBackgroundPrefetch = () => {
     () => import('../screens/SettingsScreen.jsx'),
   ]);
 
-  // Tier 2: Secondary creator, progression & economy routes warmed shortly after
+  // Tier 2: Secondary creator, progression & economy routes warmed during browser idle
   const loadTier2 = () => {
+    if (isConstrainedEnvironment()) return;
     prefetchRoutesIdle([
       () => prefetchCreatePostAll(),
       () => import('../screens/CreateStory.jsx'),
@@ -174,9 +207,9 @@ export const initAppBackgroundPrefetch = () => {
   };
 
   if ('requestIdleCallback' in window) {
-    window.requestIdleCallback(loadTier2, { timeout: 350 });
+    window.requestIdleCallback(loadTier2, { timeout: 600 });
   } else {
-    setTimeout(loadTier2, 80);
+    setTimeout(loadTier2, 200);
   }
 };
 

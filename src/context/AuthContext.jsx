@@ -196,6 +196,21 @@ const AuthState = {
   ERROR: 'error',
 };
 
+async function purgeDepartingAccountQueues(departingUid) {
+  if (!departingUid) return;
+  await Promise.allSettled([
+    import('../offline/syncEngine.js').then(({ purgeQueueForOwner }) => purgeQueueForOwner(departingUid)),
+    import('../services/monetizationService.js').then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(departingUid)),
+    import('../services/notificationsService.js').then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(departingUid)),
+    import('../services/messagesService.js').then(({ purgeMessageQueueForOwner, getMessagingService }) => {
+      purgeMessageQueueForOwner(departingUid);
+      getMessagingService?.()?.clearCache?.();
+    }),
+    import('../config/messagingContracts.js').then(({ purgeMessageDraftsForOwner }) => purgeMessageDraftsForOwner(departingUid)),
+    import('../utils/localContentCache.js').then(({ purgeCreatePostStorageForOwner }) => purgeCreatePostStorageForOwner(departingUid)),
+  ]);
+}
+
 const syncUserWithAppStore = (user, userProfile, setCurrentUser) => {
   if (!user) {
     setCurrentUser(null);
@@ -1017,30 +1032,18 @@ export function AuthProvider({ children }) {
               }
               // Drop the departing account's queued offline writes so they
               // cannot drain into this session.
-              import('../offline/syncEngine.js')
-                .then(({ purgeQueueForOwner }) => purgeQueueForOwner(lastProfileUidRef.current))
-                .catch((err) => console.warn('[Auth] offline-queue purge on switch failed', err?.message));
-              // The monetization queue is a separate store; a queued purchase or
-              // ad reward must not replay under the incoming account.
-              import('../services/monetizationService.js')
-                .then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(lastProfileUidRef.current))
-                .catch((err) => console.warn('[Auth] monetization-queue purge on switch failed', err?.message));
-              // The notifications queue is a third store; a queued send/mark-read
-              // must not replay under the incoming account.
-              import('../services/notificationsService.js')
-                .then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(lastProfileUidRef.current))
-                .catch((err) => console.warn('[Auth] notification-queue purge on switch failed', err?.message));
-              // The messaging queue is a fourth store; a queued offline message
-              // must not replay (send from) the incoming account.
-              import('../services/messagesService.js')
-                .then(({ purgeMessageQueueForOwner, getMessagingService }) => {
-                  purgeMessageQueueForOwner(lastProfileUidRef.current);
+              const departingSwitchUid = lastProfileUidRef.current;
+              Promise.allSettled([
+                import('../offline/syncEngine.js').then(({ purgeQueueForOwner }) => purgeQueueForOwner(departingSwitchUid)),
+                import('../services/monetizationService.js').then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(departingSwitchUid)),
+                import('../services/notificationsService.js').then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(departingSwitchUid)),
+                import('../services/messagesService.js').then(({ purgeMessageQueueForOwner, getMessagingService }) => {
+                  purgeMessageQueueForOwner(departingSwitchUid);
                   getMessagingService?.()?.clearCache?.();
-                })
-                .catch((err) => console.warn('[Auth] message-queue purge on switch failed', err?.message));
-              import('../config/messagingContracts.js')
-                .then(({ purgeMessageDraftsForOwner }) => purgeMessageDraftsForOwner(lastProfileUidRef.current))
-                .catch((err) => console.warn('[Auth] message-draft purge on switch failed', err?.message));
+                }),
+                import('../config/messagingContracts.js').then(({ purgeMessageDraftsForOwner }) => purgeMessageDraftsForOwner(departingSwitchUid)),
+                import('../utils/localContentCache.js').then(({ purgeCreatePostStorageForOwner }) => purgeCreatePostStorageForOwner(departingSwitchUid)),
+              ]).catch(() => {});
               useMessagingStore.getState().reset();
               import('../services/settingsService.js')
                 .then(({ settingsService }) => settingsService?.invalidate?.(lastProfileUidRef.current))
@@ -1051,9 +1054,6 @@ export function AuthProvider({ children }) {
               import('../services/notificationsService.js')
                 .then(({ getNotificationsService }) => getNotificationsService?.()?.clearCache?.())
                 .catch((err) => console.warn('[Auth] notification cache clear on switch failed', err?.message));
-              import('../utils/localContentCache.js')
-                .then(({ purgeCreatePostStorageForOwner }) => purgeCreatePostStorageForOwner(lastProfileUidRef.current))
-                .catch((err) => console.warn('[Auth] create-post storage purge on switch failed', err?.message));
             }
             lastProfileUidRef.current = firebaseUser.uid;
             try {
@@ -1120,27 +1120,7 @@ export function AuthProvider({ children }) {
             // Clear the signed-out account's queued offline writes.
             const departingUid = lastProfileUidRef.current;
             if (departingUid) {
-              import('../offline/syncEngine.js')
-                .then(({ purgeQueueForOwner }) => purgeQueueForOwner(departingUid))
-                .catch((err) => console.warn('[Auth] offline-queue purge on logout failed', err?.message));
-              import('../services/monetizationService.js')
-                .then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(departingUid))
-                .catch((err) => console.warn('[Auth] monetization-queue purge on logout failed', err?.message));
-              import('../services/notificationsService.js')
-                .then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(departingUid))
-                .catch((err) => console.warn('[Auth] notification-queue purge on logout failed', err?.message));
-              import('../services/messagesService.js')
-                .then(({ purgeMessageQueueForOwner, getMessagingService }) => {
-                  purgeMessageQueueForOwner(departingUid);
-                  getMessagingService?.()?.clearCache?.();
-                })
-                .catch((err) => console.warn('[Auth] message-queue purge on logout failed', err?.message));
-              import('../config/messagingContracts.js')
-                .then(({ purgeMessageDraftsForOwner }) => purgeMessageDraftsForOwner(departingUid))
-                .catch((err) => console.warn('[Auth] message-draft purge on logout failed', err?.message));
-              import('../utils/localContentCache.js')
-                .then(({ purgeCreatePostStorageForOwner }) => purgeCreatePostStorageForOwner(departingUid))
-                .catch((err) => console.warn('[Auth] create-post storage purge on logout failed', err?.message));
+              purgeDepartingAccountQueues(departingUid).catch(() => {});
             }
             lastProfileUidRef.current = null;
             try {
@@ -1634,7 +1614,10 @@ export function AuthProvider({ children }) {
         setUserProfile(null);
         setIsSignupInProgress(false);
       }
-      clearUserDataRef.current();
+      clearSessionStores();
+      if (uidForToken) {
+        purgeDepartingAccountQueues(uidForToken).catch(() => {});
+      }
       try {
         localStorage.removeItem('arvdoul_has_session');
         localStorage.removeItem('arvdoul_uid');
@@ -1658,7 +1641,7 @@ export function AuthProvider({ children }) {
       navigationLock.current = false;
       isLoggingOutRef.current = false;
     }
-  }, [authService, navigate, user?.uid]);
+  }, [authService, clearSessionStores, navigate, user?.uid]);
 
   const getCurrentUser = useCallback(() => user, [user]);
   const clearError = useCallback(() => setError(null), []);

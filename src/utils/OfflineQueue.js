@@ -25,6 +25,27 @@ const MAX_QUEUE_SIZE = 1000;
 const DRAIN_CONCURRENCY = 5;
 const CLAIM_TTL_MS = 30000;
 const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
+const PERMANENT_ERROR_CODES = new Set([
+  'permission-denied',
+  'functions/permission-denied',
+  'invalid-argument',
+  'functions/invalid-argument',
+  'not-found',
+  'functions/not-found',
+  'unauthenticated',
+  'functions/unauthenticated',
+  'failed-precondition',
+  'functions/failed-precondition',
+  'already-exists',
+  'functions/already-exists',
+]);
+
+export function isPermanentQueueError(err) {
+  if (!err) return false;
+  if (err.permanent === true) return true;
+  const code = typeof err.code === 'string' ? err.code.toLowerCase() : '';
+  return Boolean(code && PERMANENT_ERROR_CODES.has(code));
+}
 
 class OfflineQueue {
   /**
@@ -167,7 +188,10 @@ class OfflineQueue {
     const db = await this._db();
     if (!(await this._tryClaim(db))) return { processed: 0, failed: 0, skipped: 0 };
 
-    const belongsToSession = (op) => !ownerUid || !op.ownerUid || op.ownerUid === ownerUid;
+    // Strict partition: when an authenticated ownerUid drains, only replay ops
+    // belonging to that exact ownerUid; when ownerUid is null (signed out /
+    // anonymous queue flush), only unowned ops may drain.
+    const belongsToSession = (op) => (ownerUid ? op.ownerUid === ownerUid : !op.ownerUid);
 
     this._draining = true;
     let processed = 0;
@@ -198,8 +222,9 @@ class OfflineQueue {
               processed++;
             } catch (err) {
               op.attempts = (op.attempts || 0) + 1;
-              if (op.attempts >= this.maxAttempts) {
+              if (isPermanentQueueError(err) || op.attempts >= this.maxAttempts) {
                 op.status = 'failed';
+                op.lastError = err?.code || err?.message || 'failed';
                 if (db) await db.put(QUEUE_STORE, op);
                 else this._memory = this._memory.filter((o) => o !== op);
                 failed++;

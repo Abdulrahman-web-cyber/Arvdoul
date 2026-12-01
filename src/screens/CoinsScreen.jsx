@@ -100,40 +100,66 @@ export default function CoinsScreen() {
     secondary: isDark ? 'text-slate-400' : 'text-slate-600',
   };
 
+  const balanceSeqRef = useRef(0);
+  const txSeqRef = useRef(0);
+  const subSeqRef = useRef(0);
+
   const loadBalance = useCallback(async () => {
-    if (!user?.uid) return;
+    const seq = ++balanceSeqRef.current;
+    const targetUid = user?.uid || null;
+    if (!targetUid) {
+      setBalance(null);
+      setBalanceLoading(false);
+      return;
+    }
     try {
       const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
-      if (!monetization) setMonetization(svc);
-      const bal = await svc.getBalance(user.uid);
+      if (!monetization && seq === balanceSeqRef.current) setMonetization(svc);
+      const bal = await svc.getBalance(targetUid);
+      if (seq !== balanceSeqRef.current) return;
       // An unknown balance stays null (renders —); coercing it to 0 would
       // claim an empty wallet the read never confirmed.
       const value = typeof bal === 'number' ? bal : (bal?.coins ?? bal?.balance ?? null);
       setBalance(value === null ? null : Number(value));
     } catch (err) {
-      toast.error('Could not load your coin balance.');
+      if (seq === balanceSeqRef.current) {
+        toast.error('Could not load your coin balance.');
+      }
     } finally {
-      setBalanceLoading(false);
+      if (seq === balanceSeqRef.current) {
+        setBalanceLoading(false);
+      }
     }
   }, [user?.uid, monetization]);
 
   const loadTransactions = useCallback(async () => {
-    if (!user?.uid) return;
+    const seq = ++txSeqRef.current;
+    const targetUid = user?.uid || null;
+    if (!targetUid) {
+      setTransactions([]);
+      setTransactionsCursor(null);
+      setTransactionsLoading(false);
+      return;
+    }
     try {
       setTransactionsLoading(true);
       setTransactionsError(null);
       const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
-      const page = await svc.getTransactionHistory(user.uid, 15);
+      const page = await svc.getTransactionHistory(targetUid, 15);
+      if (seq !== txSeqRef.current) return;
       setTransactions(Array.isArray(page?.items) ? page.items : []);
       setTransactionsCursor(page?.nextCursor ?? null);
     } catch (err) {
+      if (seq !== txSeqRef.current) return;
       // A failed history read must not render "No transactions yet" — that
       // tells the user their wallet history is empty when the read failed.
       setTransactionsError(err?.message || 'Could not load your transaction history.');
       setTransactions([]);
       setTransactionsCursor(null);
     } finally {
-      setTransactionsLoading(false);
+      if (seq === txSeqRef.current) {
+        setTransactionsLoading(false);
+      }
     }
   }, [user?.uid, monetization]);
 
@@ -205,17 +231,24 @@ export default function CoinsScreen() {
   };
 
   const loadSubscriptionStatus = useCallback(async () => {
-    if (!user?.uid) return;
+    const seq = ++subSeqRef.current;
+    if (!user?.uid) {
+      setCurrentSub(null);
+      return;
+    }
     try {
       const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
       const status = await svc.getSubscriptionStatus();
+      if (seq !== subSeqRef.current) return;
       if (status?.success && status.active) {
         setCurrentSub(status.subscription || (status.tier ? { tier: status.tier, status: 'active' } : null));
       } else {
         setCurrentSub(null);
       }
     } catch (err) {
-      console.warn('[Coins] subscription status unavailable', err);
+      if (seq === subSeqRef.current) {
+        console.warn('[Coins] subscription status unavailable', err);
+      }
     }
   }, [user?.uid, monetization]);
 

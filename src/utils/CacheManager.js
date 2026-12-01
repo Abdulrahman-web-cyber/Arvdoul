@@ -156,9 +156,11 @@ export class CacheManager {
 
   /** Invalidate everything cached for a user (cross-namespace). */
   invalidateUser(userId) {
-    const patterns = [`:${userId}`, `_${userId}`, `/${userId}`];
+    if (!userId) return;
+    const idStr = String(userId);
+    const exactBoundary = new RegExp(`(?:^|[:_/])${escapeRegExp(idStr)}(?:$|[:_/])`);
     for (const k of this._store.keys()) {
-      if (k === userId || k.endsWith(`:${userId}`) || patterns.some((p) => k.includes(p))) {
+      if (k === idStr || exactBoundary.test(k)) {
         this._store.delete(k);
       }
     }

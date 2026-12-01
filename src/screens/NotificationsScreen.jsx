@@ -150,10 +150,16 @@ export default function NotificationsScreen() {
   const [requestingPush, setRequestingPush] = useState(false);
   const [dismissPushBanner, setDismissPushBanner] = useState(false);
 
+  const pendingReqSeqRef = useRef(0);
+  const networkSeqRef = useRef(0);
+  const initialMainTabRef = useRef(mainTab);
+
   // Preload pending friend + follow request lists on mount so the "Network & Friends"
   // badge count is accurate before switching tabs.
   const loadPendingRequestsOnly = useCallback(async () => {
-    if (!user?.uid) {
+    const seq = ++pendingReqSeqRef.current;
+    const targetUid = user?.uid || null;
+    if (!targetUid) {
       setRequests([]);
       setFollowRequests([]);
       return;
@@ -161,9 +167,10 @@ export default function NotificationsScreen() {
     try {
       const svc = getUserService();
       const [r, fr] = await Promise.allSettled([
-        svc.getFriendRequests(user.uid, 'received'),
-        typeof svc.getFollowRequests === 'function' ? svc.getFollowRequests(user.uid) : Promise.resolve({ requests: [] }),
+        svc.getFriendRequests(targetUid, 'received'),
+        typeof svc.getFollowRequests === 'function' ? svc.getFollowRequests(targetUid) : Promise.resolve({ requests: [] }),
       ]);
+      if (seq !== pendingReqSeqRef.current) return;
       if (r.status === 'fulfilled') {
         setRequests(Array.isArray(r.value) ? r.value : r.value?.requests || []);
         setRequestsLoaded(true);
@@ -177,7 +184,11 @@ export default function NotificationsScreen() {
   }, [user?.uid]);
 
   useEffect(() => {
-    loadPendingRequestsOnly();
+    if (initialMainTabRef.current !== 'network') {
+      loadPendingRequestsOnly();
+    } else {
+      initialMainTabRef.current = null;
+    }
     const onReqChange = (event) => {
       const detail = event?.detail;
       if (detail?.requestId && detail?.action) {
@@ -208,10 +219,12 @@ export default function NotificationsScreen() {
   }, [loadPendingRequestsOnly]);
 
   const loadNetwork = useCallback(async () => {
+    const seq = ++networkSeqRef.current;
+    const targetUid = user?.uid || null;
     setNetworkLoading(true);
     setNetworkError(null);
     try {
-      if (!user?.uid) {
+      if (!targetUid) {
         setRecommended([]);
         setFollowers([]);
         setFollowing([]);
@@ -223,12 +236,14 @@ export default function NotificationsScreen() {
 
       const svc = getUserService();
       const [f, g, r, fr] = await Promise.allSettled([
-        svc.getFollowers(user.uid, { limit: 50 }),
-        svc.getFollowing(user.uid, { limit: 50 }),
-        svc.getFriendRequests(user.uid, 'received'),
-        svc.getFollowRequests(user.uid),
+        svc.getFollowers(targetUid, { limit: 50 }),
+        svc.getFollowing(targetUid, { limit: 50 }),
+        svc.getFriendRequests(targetUid, 'received'),
+        svc.getFollowRequests(targetUid),
       ]);
-      const recResult = await svc.getFriendRecommendations(user.uid, 6).catch(() => ({ success: false, recommendations: [] }));
+      if (seq !== networkSeqRef.current) return;
+      const recResult = await svc.getFriendRecommendations(targetUid, 6).catch(() => ({ success: false, recommendations: [] }));
+      if (seq !== networkSeqRef.current) return;
       const recList = recResult.recommendations || [];
       setRecommended(recList);
       const followerList = f.status === 'fulfilled' ? f.value.followers || [] : [];
@@ -242,11 +257,14 @@ export default function NotificationsScreen() {
       if (stateIds.length) {
         try {
           const states = await svc.getFollowStates(user.uid, stateIds);
+          if (seq !== networkSeqRef.current) return;
           const asObject = {};
           states.forEach((v, k) => { asObject[k] = v; });
           setFollowStates(asObject);
         } catch (e) {
-          console.warn('[Notifications] follow-state hydration failed', e?.message);
+          if (seq === networkSeqRef.current) {
+            console.warn('[Notifications] follow-state hydration failed', e?.message);
+          }
         }
       } else {
         setFollowStates({});
@@ -264,19 +282,25 @@ export default function NotificationsScreen() {
         try {
           const profiles = await socialGraphService.hydrateProfiles(
             rawFollowRequests.map((item) => item.fromUserId),
-            { viewerId: user.uid }
+            { viewerId: targetUid }
           );
+          if (seq !== networkSeqRef.current) return;
           const byId = new Map(profiles.map((p) => [p.uid || p.id, p]));
           setFollowRequests(rawFollowRequests.map((item) => ({ ...item, fromUser: byId.get(item.fromUserId) || null })));
         } catch (err) {
-          console.warn('[Notifications] follow-request profile hydration failed', err?.message);
+          if (seq === networkSeqRef.current) {
+            console.warn('[Notifications] follow-request profile hydration failed', err?.message);
+          }
         }
       }
     } catch (err) {
+      if (seq !== networkSeqRef.current) return;
       setNetworkError(err?.message || 'Could not load your network.');
       setRecommended([]);
     } finally {
-      setNetworkLoading(false);
+      if (seq === networkSeqRef.current) {
+        setNetworkLoading(false);
+      }
     }
   }, [user?.uid]);
 

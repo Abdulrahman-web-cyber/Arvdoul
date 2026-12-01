@@ -724,7 +724,6 @@ class UltimateStoryService {
       .filter(e => !hiddenAuthors.has(e.ownerId));
 
     const storyIds = feedEntries.map(e => e.storyId).filter(s => s);
-    const batchSize = STORY_CONFIG.BATCH_SIZE.STORY_FETCH;
     const stories = [];
     const seenStoryIds = new Set();
 
@@ -739,16 +738,12 @@ class UltimateStoryService {
       });
     }
 
-    for (let i = 0; i < storyIds.length; i += batchSize) {
-      const chunk = storyIds.slice(i, i + batchSize);
-      const storyPromises = chunk.map(sid => this.getStory(sid, userId).catch(() => null));
-      const storyResults = await Promise.all(storyPromises);
-      storyResults.forEach(res => {
-        if (res?.success && res.story && !res.story.isDeleted && res.story.moderationStatus !== 'rejected' && !seenStoryIds.has(res.story.id)) {
-          seenStoryIds.add(res.story.id);
-          stories.push(res.story);
-        }
-      });
+    const batchedStories = await this._fetchStoriesBatch(storyIds, userId);
+    for (const s of batchedStories) {
+      if (s?.id && !seenStoryIds.has(s.id)) {
+        seenStoryIds.add(s.id);
+        stories.push(s);
+      }
     }
 
     const scored = await this._applyFeedScoring(stories, userId);
@@ -772,33 +767,103 @@ class UltimateStoryService {
     return result;
   }
 
+  async _fetchStoriesBatch(storyIds, userId) {
+    if (!Array.isArray(storyIds) || storyIds.length === 0) return [];
+    const uniqueIds = [...new Set(storyIds.filter(Boolean))];
+    const resultsMap = new Map();
+    const uncachedIds = [];
+    const now = Date.now();
+
+    for (const sid of uniqueIds) {
+      const cached = this.storyCache.get(sid);
+      if (cached && now - cached.timestamp < 30000) {
+        this.metrics.cacheHits++;
+        resultsMap.set(sid, cached.data);
+      } else {
+        uncachedIds.push(sid);
+      }
+    }
+
+    const chunkSize = Math.min(30, STORY_CONFIG.BATCH_SIZE.STORY_FETCH || 30);
+    for (let i = 0; i < uncachedIds.length; i += chunkSize) {
+      const chunk = uncachedIds.slice(i, i + chunkSize);
+      try {
+        const snap = await this.fs.getDocs(
+          this.fs.query(
+            this.fs.collection(this.firestore, 'stories'),
+            this.fs.where(this.fs.documentId(), 'in', chunk),
+            this.fs.limit(chunk.length)
+          )
+        );
+        snap.docs.forEach((docSnap) => {
+          const data = { id: docSnap.id, ...docSnap.data() };
+          resultsMap.set(docSnap.id, data);
+          if (data.visibility === STORY_CONFIG.VISIBILITY.PUBLIC) {
+            this.storyCache.set(docSnap.id, { data, timestamp: Date.now() });
+          }
+        });
+      } catch {
+        // Fallback when one story in a chunk triggers a per-doc rule denial.
+        const singleResults = await Promise.allSettled(
+          chunk.map((sid) => this.getStory(sid, userId))
+        );
+        singleResults.forEach((res) => {
+          if (res.status === 'fulfilled' && res.value?.success && res.value.story) {
+            resultsMap.set(res.value.story.id, res.value.story);
+          }
+        });
+      }
+    }
+
+    const candidates = uniqueIds.map((sid) => resultsMap.get(sid)).filter(Boolean);
+    const otherOwnerIds = [...new Set(
+      candidates.map((s) => s.userId).filter((uid) => uid && uid !== userId)
+    )];
+
+    let edgeMap = null;
+    if (otherOwnerIds.length > 0 && userId) {
+      try {
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        edgeMap = await getSocialGraphService().getEdgeSet(userId, otherOwnerIds);
+      } catch {
+        edgeMap = null;
+      }
+    }
+
+    const visibleStories = [];
+    for (const story of candidates) {
+      if (story.isDeleted || story.moderationStatus === 'rejected') continue;
+      const prefetchedEdge = edgeMap ? edgeMap.get(story.userId) : undefined;
+      if (await this._canViewStory(story, userId, prefetchedEdge)) {
+        visibleStories.push(story);
+      }
+    }
+    return visibleStories;
+  }
+
   subscribeToFeed(userId, callback) {
     if (this.feedListeners.has(userId)) this.feedListeners.get(userId)();
     const feedRef = this.fs.collection(this.firestore, 'users', userId, 'feeds');
     const q = this.fs.query(feedRef,
       this.fs.orderBy('createdAt', 'desc'),
       this.fs.limit(50));
-    const unsubscribe = this.fs.onSnapshot(q, async (snapshot) => {
+    let active = true;
+    let snapshotSeq = 0;
+    const rawUnsub = this.fs.onSnapshot(q, async (snapshot) => {
+      const seq = ++snapshotSeq;
       const hiddenAuthors = await this._getHiddenAuthors(userId);
+      if (!active || seq !== snapshotSeq) return;
       const feedEntries = snapshot.docs
         .map(d => ({ id: d.id, ...d.data() }))
         .filter(e => !hiddenAuthors.has(e.ownerId));
       const storyIds = feedEntries.map(e => e.storyId).filter(s => s);
-      const batchSize = STORY_CONFIG.BATCH_SIZE.STORY_FETCH;
-      const stories = [];
-      for (let i = 0; i < storyIds.length; i += batchSize) {
-        const chunk = storyIds.slice(i, i + batchSize);
-        const storyPromises = chunk.map(sid => this.getStory(sid, userId).catch(() => null));
-        const storyResults = await Promise.all(storyPromises);
-        storyResults.forEach(res => {
-          if (res?.success && res.story && !res.story.isDeleted && res.story.moderationStatus !== 'rejected') {
-            stories.push(res.story);
-          }
-        });
-      }
+      const stories = await this._fetchStoriesBatch(storyIds, userId);
+      if (!active || seq !== snapshotSeq) return;
       const scored = await this._applyFeedScoring(stories, userId);
+      if (!active || seq !== snapshotSeq) return;
       const grouped = this._groupStoriesByUser(scored);
       const seenStatus = await this._getSeenStatus(userId, scored.map(s => s.id));
+      if (!active || seq !== snapshotSeq) return;
       callback({
         success: true,
         groups: grouped.map(g => ({
@@ -806,7 +871,11 @@ class UltimateStoryService {
           stories: g.stories.map(s => ({ ...s, seen: seenStatus[s.id] || false })),
         })),
       });
-    }, (error) => { callback({ success: false, error: error.message }); });
+    }, (error) => { if (active) callback({ success: false, error: error.message }); });
+    const unsubscribe = () => {
+      active = false;
+      rawUnsub();
+    };
     this.feedListeners.set(userId, unsubscribe);
     return unsubscribe;
   }
@@ -2270,15 +2339,24 @@ class UltimateStoryService {
   }
 
   preloadStories(stories) {
+    if (typeof document === 'undefined' || !Array.isArray(stories) || stories.length === 0) return;
+    if (!this._preloadedMediaUrls) this._preloadedMediaUrls = new Set();
     const toPreload = stories.slice(0, STORY_CONFIG.FEED.PRELOAD_COUNT);
     toPreload.forEach(story => {
-      if (story.media?.url) {
-        const link = document.createElement('link');
-        link.rel = 'preload';
-        link.as = story.type === 'image' ? 'image' : 'video';
-        link.href = story.media.url;
-        document.head.appendChild(link);
+      const url = story?.media?.url;
+      if (!url || this._preloadedMediaUrls.has(url)) return;
+      if (this._preloadedMediaUrls.size >= 24) return;
+      const existing = document.head.querySelector(`link[rel="preload"][href="${CSS.escape ? CSS.escape(url) : url.replace(/"/g, '\\"')}"]`);
+      if (existing) {
+        this._preloadedMediaUrls.add(url);
+        return;
       }
+      this._preloadedMediaUrls.add(url);
+      const link = document.createElement('link');
+      link.rel = 'preload';
+      link.as = story.type === 'image' ? 'image' : 'video';
+      link.href = url;
+      document.head.appendChild(link);
     });
   }
 
@@ -2578,7 +2656,7 @@ class UltimateStoryService {
     if (this.crossTabChannel) this.crossTabChannel.postMessage({ action, userId, storyId });
   }
 
-  async _canViewStory(story, viewerId) {
+  async _canViewStory(story, viewerId, prefetchedEdge = undefined) {
     if (!story || story.isDeleted) return false;
     if (story.status === 'expired' || story.status === 'removed') return false;
     if (story.moderationStatus === 'rejected' || story.moderationStatus === 'removed') return false;
@@ -2587,14 +2665,16 @@ class UltimateStoryService {
     if (this._isStoryExpired(story)) return false;
     if (story.userId === viewerId) return true;
     // Blocked in either direction = no access (spec §28).
-    let edge = null;
-    try {
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      edge = await getSocialGraphService().getRelationship(viewerId, story.userId);
-      if (edge.isBlocking || edge.isBlockedBy) return false;
-    } catch {
-      return false;
+    let edge = prefetchedEdge ?? null;
+    if (!edge) {
+      try {
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        edge = await getSocialGraphService().getRelationship(viewerId, story.userId);
+      } catch {
+        return false;
+      }
     }
+    if (edge.isBlocking || edge.isBlockedBy) return false;
     if (story.visibility === STORY_CONFIG.VISIBILITY.PUBLIC) return true;
     if (story.visibility === STORY_CONFIG.VISIBILITY.FOLLOWERS) {
       return Boolean(edge?.isFollowing);
