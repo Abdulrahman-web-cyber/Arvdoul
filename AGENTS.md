@@ -711,6 +711,22 @@ reputation/contribution/influence model, `friendsCount`,
 `lifetimeCoinsEarned`, `hasPassport`, `isPioneer`/`isFounder`) stay BLOCKED in the
 N432 ledger row until the product defines them.
 
+## Messages live in exactly one collection
+`conversations/{id}/messages` is the only message collection. Supergroups used to
+write `messages_YYYY_MM` shards, but a Firestore composite index is bound to a
+collection **id**: the shard's own query (`isDeleted == false` + orderBy
+`createdAt`) could never be indexed for the next month, so every supergroup chat
+failed with "The query requires an index" from the first rollover on (N634).
+There is no supergroup-specific write path any more — do not reintroduce one, and
+do not add a fourth "supergroup threshold" (client `SUPERGROUP.THRESHOLD`,
+`functions/messaging.js` and `functions/stories.js` had drifted to three values).
+Legacy shard documents are folded into `messages` by the admin-only
+`migrateMessageShards` callable (one bounded page per call, `writeAudit`ed,
+reachable from *Legacy message shards* on `/admin/access`); the copy carries
+`_migratedFromShard: true` so `onMessageCreated` does not re-increment unread
+counters for messages that already counted. `messageShardIndexGuard.test.js`
+(guards job) pins the canonical path, the index and the migration.
+
 ## Post engagement counters have one source of truth
 `posts/{postId}.stats.{likes,comments,shares,saves}` are seeded `0` at create and
 are **not** the live count — every like/save/share/comment mutation increments a

@@ -69,7 +69,7 @@ describe('messaging live subscription path', () => {
     }
   });
 
-  test('a 1000+ member group subscribes to the month shard the writer targets', async () => {
+  test('a 1000+ member group subscribes to the canonical collection the writer targets', async () => {
     const { getMessagesService } = await import('../services/messagesService.js');
     const subscribed = [];
     const svc = getMessagesService();
@@ -92,10 +92,10 @@ describe('messaging live subscription path', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       teardown();
 
-      const now = new Date();
-      const shard = `messages_${now.getFullYear()}_${String(now.getMonth() + 1).padStart(2, '0')}`;
       const paths = subscribed.map((s) => s.target?.path);
-      expect(paths).toContain(`conversations/grp_1/${shard}`);
+      // N634: a supergroup writes and reads the same canonical collection.
+      expect(paths).toContain('conversations/grp_1/messages');
+      expect(paths.some((p) => /messages_\d{4}_\d{2}/.test(String(p)))).toBe(false);
       expect(paths.some((p) => String(p).includes('/inbox/'))).toBe(false);
     } finally {
       svc.fs = origFs;

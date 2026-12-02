@@ -262,6 +262,7 @@ jobs:
           src/__tests__/serviceSurfaceGuard.test.js
           src/__tests__/eventAttendeeNotifyGuard.test.js
           src/__tests__/communityAndMonetizationGuard.test.js
+          src/__tests__/messageShardIndexGuard.test.js
           src/__tests__/securityServices.test.js
           src/__tests__/statusDocHonestyGuard.test.js
           src/__tests__/pullToRefresh.test.js

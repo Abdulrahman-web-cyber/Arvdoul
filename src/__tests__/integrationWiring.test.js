@@ -164,7 +164,8 @@ describe('PostCard analytics panel', () => {
     const fn = read('functions/analytics.js');
     expect(fn).toContain('exports.recordPostView');
     expect(fn).toContain('db.runTransaction');
-    expect(fn).toContain("incrementShardedCounter(`posts/${postId}`, 'views')");
+    // The counter write may pass an amount and the surrounding transaction.
+    expect(fn).toMatch(/incrementShardedCounter\(`posts\/\$\{postId\}`, 'views'/);
   });
 
   test('post view subcollections are server-write-only in the rules', () => {

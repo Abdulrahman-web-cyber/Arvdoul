@@ -79,7 +79,8 @@ describe('offline queues are owner-scoped', () => {
   const videoService = read('src/services/videoService.js');
 
   it('video queue stamps the owner and never replays another account', () => {
-    expect(videoService).toMatch(/const ownerUid = this\._ownerUid\(\);[\s\S]{0,400}ownerUid,/);
+    expect(videoService).toMatch(/const ownerUid = this\._ownerUid\(\);/);
+    expect(videoService).toMatch(/await db\.add\('queue', \{[\s\S]{0,200}ownerUid,/);
     expect(videoService).toMatch(/if \(!liveUid \|\| item\.ownerUid !== liveUid\) continue;/);
     expect(videoService).toMatch(/async purgeOwner\(uid\)/);
   });

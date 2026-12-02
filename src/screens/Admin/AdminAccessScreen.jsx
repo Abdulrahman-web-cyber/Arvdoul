@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useConfirm } from '../../components/Shared/ConfirmProvider.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import MessageShardRepair from '../../components/Admin/MessageShardRepair.jsx';
 import {
   fetchAdminStatus,
   bootstrapOwner,
@@ -227,6 +228,8 @@ export default function AdminAccessScreen() {
                 </div>
               )}
             </div>
+
+            <MessageShardRepair />
           </>
         )}
 

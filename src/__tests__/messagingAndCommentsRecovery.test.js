@@ -213,18 +213,16 @@ describe('Messaging recovery regressions', () => {
     expect(globalThis.__testTx.writes).toHaveLength(0);
   });
 
-  test('deleteMessage locates supergroup messages stored in a prior month shard', async () => {
+  test('deleteMessage locates a supergroup message in the canonical collection', async () => {
     const svc = primeMessagingService();
-    const now = new Date();
-    const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 15);
-    const prevShardName = `messages_${prevMonth.getFullYear()}_${String(prevMonth.getMonth() + 1).padStart(2, '0')}`;
+    const prevMonth = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 15);
 
     docsStore.set('conversations/super_1', {
       type: 'group',
       participants: ['viewer_1', 'peer_2'],
       participantCount: 1500,
     });
-    docsStore.set(`conversations/super_1/${prevShardName}/old_msg`, {
+    docsStore.set('conversations/super_1/messages/old_msg', {
       senderId: 'viewer_1',
       readBy: ['viewer_1'],
       isDeleted: false,
@@ -235,7 +233,7 @@ describe('Messaging recovery regressions', () => {
     expect(res.success).toBe(true);
     expect(res.deleteForEveryone).toBe(true);
     const deletedUpdate = globalThis.__testTx.writes.find(
-      (w) => w.op === 'update' && w.path === `conversations/super_1/${prevShardName}/old_msg`
+      (w) => w.op === 'update' && w.path === 'conversations/super_1/messages/old_msg'
     );
     expect(deletedUpdate?.data?.isDeleted).toBe(true);
   });
