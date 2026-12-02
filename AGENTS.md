@@ -711,6 +711,17 @@ reputation/contribution/influence model, `friendsCount`,
 `lifetimeCoinsEarned`, `hasPassport`, `isPioneer`/`isFounder`) stay BLOCKED in the
 N432 ledger row until the product defines them.
 
+## Profile privacy scopes are not a data boundary yet
+`users/{uid}` is readable by any signed-in client, and the scoped identity
+fields (`bio`, `tagline`, `location`, `website`, `links`) live on that document.
+`profile.privacy.<section>` is applied only by
+`profileReadModel.projectProfileForViewer`, so a direct `getDoc` reads a
+FOLLOWERS-scoped bio that the UI would have masked (N640). Do not describe the
+scope as a security boundary in docs or UI copy until the fields move to a
+subcollection guarded by `profileSectionReadable` and every reader
+(`AboutScreen`, `passportService`, search hydration) is migrated. The graph
+*list* scopes (`followersList`, `followingList`) are already enforced in rules.
+
 ## Two-account verification runs on the real rules
 `src/__tests__/twoAccountJourneys.test.js` drives the Firestore emulator with
 three authenticated contexts (alice/bob/carol) and asserts the invariants that

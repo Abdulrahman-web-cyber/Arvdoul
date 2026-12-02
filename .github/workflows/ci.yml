@@ -470,6 +470,7 @@ jobs:
           --project demo-arvdoul
           "npm run test -- --watchAll=false
           src/__tests__/twoAccountJourneys.test.js
+          src/__tests__/platformSystemsJourneys.test.js
           src/__tests__/socialGraphEdgeReadRules.test.js
           src/__tests__/counterShardForgeryGuard.test.js
           src/__tests__/messageDedupeGuard.test.js
