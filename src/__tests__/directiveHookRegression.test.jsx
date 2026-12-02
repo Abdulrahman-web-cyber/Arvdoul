@@ -33,9 +33,36 @@ jest.mock('../services/videoService.js', () => ({
   },
 }));
 
-import { useSearch } from '../hooks/useSearch.js';
+// The hooks under test are `.js` modules, so they resolve their services through
+// the ESM registry; the CJS `jest.mock` calls above never reach them (verified:
+// the hooks called the real service and the spies recorded zero calls).
+const mockSearchServiceFactory = () => ({
+  __esModule: true,
+  default: {
+    search: (...args) => mockSearch(...args),
+    getTrending: (...args) => mockGetTrending(...args),
+    getSuggestions: jest.fn(async () => ({ success: true, suggestions: [] })),
+    trackSearchAnalytics: jest.fn(async () => {}),
+  },
+});
+const mockVideoServiceFactory = () => ({
+  __esModule: true,
+  default: {
+    getMuxPlaybackUrl: (...args) => mockGetMuxPlaybackUrl(...args),
+  },
+});
+jest.mock('../services/searchService', () => mockSearchServiceFactory());
+jest.unstable_mockModule('../services/searchService', () => mockSearchServiceFactory());
+jest.unstable_mockModule('../services/videoService.js', () => mockVideoServiceFactory());
+
 import { useSearchStore } from '../store/searchStore.js';
-import { useHlsVideo } from '../hooks/useHlsVideo.js';
+
+let useSearch;
+let useHlsVideo;
+beforeAll(async () => {
+  ({ useSearch } = await import('../hooks/useSearch.js'));
+  ({ useHlsVideo } = await import('../hooks/useHlsVideo.js'));
+});
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 

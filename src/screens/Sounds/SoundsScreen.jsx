@@ -11,7 +11,6 @@ import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import soundService from '../../services/soundService';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
-import { unknownNumber } from '../../lib/unknownNumber.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
 
@@ -262,7 +261,6 @@ export default function SoundsScreen() {
                     <div className="flex items-center gap-3 text-[11px] text-gray-500 mt-1">
                       <span>⏱️ {snd.duration || '—'}</span>
                       {snd.bpm != null && <span>⚡️ {snd.bpm} BPM</span>}
-                      <span>🎬 {unknownNumber(snd.reelsCount) ?? '—'} Reels</span>
                     </div>
                   </div>
                 </div>

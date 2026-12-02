@@ -11,7 +11,6 @@ const COMMENTS_CONFIG = {
   SPAM_CHECK_THRESHOLD: 3,
   MENTION_LIMIT: 10,
   REPLY_DEPTH_LIMIT: 4,
-  SPAM_COUNTER_SHARDS: 10,
   REACTION_ARRAY_CAP: 200,
 };
 
@@ -53,15 +52,9 @@ class UltimateCommentService {
     this.batchOperations = [];
     this.lastCleanup = Date.now();
     this.cleanupInterval = null;
+    this._spamWindow = new Map();
 
     logger.warn('// Ultimate Comment Service V10 - Billion‑User Scale');
-
-    // Auto-initialize
-    this.initialize().catch(err => {
-    });
-
-    // Periodic cleanup
-    this.cleanupInterval = setInterval(() => this.cleanupStaleData(), 60 * 1000);
   }
 
   async initialize() {
@@ -86,6 +79,7 @@ class UltimateCommentService {
         addDoc: firestoreModule.addDoc,
         getDoc: firestoreModule.getDoc,
         getDocs: firestoreModule.getDocs,
+        setDoc: firestoreModule.setDoc,
         updateDoc: firestoreModule.updateDoc,
         deleteDoc: firestoreModule.deleteDoc,
         query: firestoreModule.query,
@@ -112,6 +106,14 @@ class UltimateCommentService {
       };
 
       this.initialized = true;
+
+      // Initialization is lazy: constructing the service must not open a
+      // Firestore connection, so the periodic cache cleanup is armed on first
+      // real use instead.
+      if (!this.cleanupInterval) {
+        this.cleanupInterval = setInterval(() => this.cleanupStaleData(), 60 * 1000);
+      }
+
       logger.warn('// Comment service initialized successfully');
       return this.firestore;
 
@@ -415,6 +417,7 @@ class UltimateCommentService {
       );
 
       let snapshot;
+      let usedFallback = false;
       try {
         const conditions = [
           this.firestoreMethods.where('postId', '==', postId),
@@ -440,6 +443,7 @@ class UltimateCommentService {
         snapshot = await this.firestoreMethods.getDocs(q);
       } catch (indexErr) {
         logger.warn('Compound index query failed, using resilient simple query:', indexErr.message);
+        usedFallback = true;
         try {
           const simpleQ = this.firestoreMethods.query(
             commentsRef,
@@ -509,6 +513,56 @@ class UltimateCommentService {
         }
       }
 
+      // The fallback query has no `parentId` filter, no ordering and a single
+      // wide page, so the visible page must be built here: sort, then slice,
+      // and let `hasMore` reflect what was actually cut (it previously compared
+      // the 200-doc cap against a 30-doc page size and always said "no more",
+      // leaving every root comment past the cap unreadable).
+      let fallbackHasMore = false;
+      if (usedFallback) {
+        comments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        if (comments.length > pageSize) {
+          comments.length = pageSize;
+          fallbackHasMore = true;
+        }
+      }
+
+      // A pinned comment is often older than page 1, and `rankComments` can
+      // only promote a comment it has — so pinning a comment from page 3
+      // toasted success and rendered nothing. One point read on page 1 only.
+      if (!afterId && options.includePinned !== false) {
+        try {
+          const postSnap = await this.firestoreMethods.getDoc(
+            this.firestoreMethods.doc(this.firestore, 'posts', postId)
+          );
+          const pinnedId = postSnap.exists() ? postSnap.data()?.pinnedCommentId : null;
+          if (pinnedId && !commentMap.has(pinnedId)) {
+            const pinnedSnap = await this.firestoreMethods.getDoc(
+              this.firestoreMethods.doc(this.firestore, 'comments', pinnedId)
+            );
+            if (pinnedSnap.exists()) {
+              const data = pinnedSnap.data();
+              const hiddenAuthor = hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId);
+              const visible = !data.isDeleted && !data.isHidden
+                && data.moderationStatus !== 'rejected' && data.moderationStatus !== 'removed'
+                && !hiddenAuthor;
+              if (visible) {
+                const pinned = {
+                  id: pinnedSnap.id,
+                  ...data,
+                  createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
+                  updatedAt: data.updatedAt?.toDate?.() || new Date(),
+                };
+                comments.push(pinned);
+                commentMap.set(pinnedSnap.id, pinned);
+              }
+            }
+          }
+        } catch (pinnedErr) {
+          logger.debug('Pinned comment lookup skipped', { postId, error: pinnedErr?.message });
+        }
+      }
+
       await this._overlayReactionCounts(comments);
       await this._hydrateViewerState(comments, viewerId);
 
@@ -521,8 +575,10 @@ class UltimateCommentService {
         processedComments = this._sortComments(processedComments, options.sortBy);
       }
 
-      const hasMore = snapshot.size === pageSize;
-      const nextCursor = hasMore && snapshot.docs?.length ? snapshot.docs[snapshot.docs.length - 1].id : null;
+      const hasMore = usedFallback ? fallbackHasMore : snapshot.size === pageSize;
+      const nextCursor = hasMore
+        ? (snapshot.docs?.length ? snapshot.docs[snapshot.docs.length - 1].id : (comments[comments.length - 1]?.id || null))
+        : null;
 
       this.cache.set(cacheKey, {
         comments: processedComments,
@@ -739,11 +795,14 @@ class UltimateCommentService {
 
       const hadDislike = Boolean(dislikeSnap?.exists?.());
 
-      await countersManager.increment({ docPath: `comments/${commentId}`, field: 'likes' });
+      // Write the reaction document first: the counter must never move for a
+      // reaction that was not persisted (a missing `likes/{uid}` doc also made
+      // the viewer state report "not liked", so every repeat tap added +1).
       await this.firestoreMethods.setDoc(likeRef, {
         userId,
         likedAt: this.firestoreMethods.serverTimestamp(),
       }, { merge: true });
+      await countersManager.increment({ docPath: `comments/${commentId}`, field: 'likes' });
 
       const updates = {
         likesBy: this.firestoreMethods.arrayUnion(userId),
@@ -788,11 +847,11 @@ class UltimateCommentService {
 
       const hadLike = Boolean(likeSnap?.exists?.());
 
-      await countersManager.increment({ docPath: `comments/${commentId}`, field: 'dislikes' });
       await this.firestoreMethods.setDoc(dislikeRef, {
         userId,
         dislikedAt: this.firestoreMethods.serverTimestamp(),
       }, { merge: true });
+      await countersManager.increment({ docPath: `comments/${commentId}`, field: 'dislikes' });
 
       const updates = {
         dislikesBy: this.firestoreMethods.arrayUnion(userId),
@@ -845,15 +904,15 @@ class UltimateCommentService {
       };
 
       if (hadLike) {
-        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'likes', amount: -1 });
         updates.likesBy = this.firestoreMethods.arrayRemove(userId);
         await this.firestoreMethods.deleteDoc(likeRef);
+        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'likes', amount: -1 });
       }
 
       if (hadDislike) {
-        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'dislikes', amount: -1 });
         updates.dislikesBy = this.firestoreMethods.arrayRemove(userId);
         await this.firestoreMethods.deleteDoc(dislikeRef);
+        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'dislikes', amount: -1 });
       }
 
       await this.firestoreMethods.updateDoc(commentRef, updates);
@@ -1170,6 +1229,10 @@ class UltimateCommentService {
     const subscriptionId = `post_${postId}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     let activeUnsub = () => {};
     let isDisposed = false;
+    // Ids emitted last time, so the consumer can drop a comment that left the
+    // visible set (deleted, hidden by moderation, or by a new block) instead of
+    // keeping it on screen until the drawer is reopened.
+    let lastEmittedIds = new Set();
 
     this.realtimeSubscriptions.set(subscriptionId, {
       unsubscribe: () => {
@@ -1253,9 +1316,13 @@ class UltimateCommentService {
           }
 
           if (isDisposed) return;
+          const nextIds = new Set(processedComments.map((c) => c.id));
+          const removedIds = [...lastEmittedIds].filter((id) => !nextIds.has(id));
+          lastEmittedIds = nextIds;
           callback({
             type: 'update',
             comments: processedComments,
+            removedIds,
             count: processedComments.length,
             subscriptionId,
             timestamp: new Date().toISOString()
@@ -1549,57 +1616,37 @@ class UltimateCommentService {
     return sorted;
   }
 
+  // Advisory, in-memory per-user throttle. This used to read and write the
+  // server-only `rate_limits` collection (10 shard reads + 1 write per
+  // comment); the rules deny every one of them, so it cost 11 failed rule
+  // evaluations per comment and could never enforce anything. The real limit
+  // is server-side; this only smooths a burst from an honest client.
   async _checkSpamRate(userId) {
-    await this._ensureInitialized();
-    const minuteTimestamp = Math.floor(Date.now() / 60000);
+    const now = Date.now();
+    const windowMs = 60 * 1000;
     const threshold = COMMENTS_CONFIG.SPAM_CHECK_THRESHOLD;
-    const shards = COMMENTS_CONFIG.SPAM_COUNTER_SHARDS;
+    const key = String(userId || 'anonymous');
+    const hits = (this._spamWindow.get(key) || []).filter((at) => now - at < windowMs);
 
-    const shardIndex = Math.floor(Math.random() * shards);
-    const shardId = `comment_${userId}_${minuteTimestamp}_shard_${shardIndex}`;
-    const shardRef = this.firestoreMethods.doc(this.firestore, 'rate_limits', shardId);
-
-    const shardReads = [];
-    for (let i = 0; i < shards; i++) {
-      const readId = `comment_${userId}_${minuteTimestamp}_shard_${i}`;
-      const ref = this.firestoreMethods.doc(this.firestore, 'rate_limits', readId);
-      shardReads.push(this.firestoreMethods.getDoc(ref).then(snap => snap.exists() ? snap.data().count : 0));
+    if (hits.length >= threshold) {
+      this._spamWindow.set(key, hits);
+      return {
+        allowed: false,
+        count: hits.length,
+        waitTime: Math.max(1, Math.ceil((windowMs - (now - hits[0])) / 1000)),
+      };
     }
 
-    try {
-      const shardCounts = await Promise.all(shardReads);
-      const totalCount = shardCounts.reduce((sum, c) => sum + c, 0);
-
-      if (totalCount >= threshold) {
-        const waitTime = 60 - Math.floor((Date.now() % 60000) / 1000);
-        return { allowed: false, count: totalCount, waitTime };
-      }
-
-      await this.firestoreMethods.updateDoc(shardRef, {
-        count: this.firestoreMethods.increment(1),
-        updatedAt: this.firestoreMethods.serverTimestamp()
-      }).catch(async (err) => {
-        if (err.code === 'not-found') {
-          await this.firestoreMethods.setDoc(shardRef, {
-            userId,
-            minute: minuteTimestamp,
-            shard: shardIndex,
-            count: 1,
-            updatedAt: this.firestoreMethods.serverTimestamp()
-          });
-        } else {
-          throw err;
+    hits.push(now);
+    this._spamWindow.set(key, hits);
+    if (this._spamWindow.size > 1000) {
+      this._spamWindow.forEach((timestamps, id) => {
+        if (!timestamps.length || now - timestamps[timestamps.length - 1] >= windowMs) {
+          this._spamWindow.delete(id);
         }
       });
-
-      return { allowed: true, count: totalCount + 1, waitTime: 0 };
-    } catch (error) {
-      // Client-side spam counting is advisory (the server enforces the real
-      // limit); never block a comment on a counter-write failure — but log it so
-      // a persistent rules/index failure is observable instead of silent.
-      logger.warn('_checkSpamRate counter update failed; allowing comment', { userId, error: error?.message });
-      return { allowed: true, count: 0, waitTime: 0 };
     }
+    return { allowed: true, count: hits.length, waitTime: 0 };
   }
 
   async _processMentions(mentions, context) {

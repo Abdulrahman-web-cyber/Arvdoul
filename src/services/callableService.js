@@ -159,7 +159,9 @@ export const FUNCTIONS = {
   UPDATE_GROUP_SETTINGS: 'updateGroupSettings',
   CREATE_GROUP_INVITE: 'createGroupInvite',
   REVOKE_GROUP_INVITE: 'revokeGroupInvite',
+  REQUEST_GROUP_JOIN: 'requestGroupJoin',
   RESPOND_GROUP_JOIN_REQUEST: 'respondGroupJoinRequest',
+  NOTIFY_EVENT_ATTENDEES: 'notifyEventAttendees',
   SEND_MENTION_NOTIFICATIONS: 'sendMentionNotifications',
 
   // Voice & video calls (see functions/calls.js)

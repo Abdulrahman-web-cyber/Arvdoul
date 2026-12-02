@@ -17,6 +17,7 @@
 const { CloudTasksClient } = require('@google-cloud/tasks');
 const admin = require('firebase-admin');
 const { logger } = require('./logger');
+const { shouldDeliver } = require('./notificationWriter');
 
 const PUSH_QUEUE_COLLECTION = 'push_queue';
 
@@ -54,6 +55,12 @@ async function persistPushTask(userId, payload) {
  */
 async function enqueuePush(userId, payload) {
   if (!userId) throw new Error('enqueuePush requires a userId');
+
+  // The recipient's category / DND settings gate push too, not just the in-app
+  // record: a gift push that ignored `giftNotifications` reached the phone of a
+  // user who had switched it off.
+  const gate = await shouldDeliver(userId, payload?.type || payload?.data?.type || 'system');
+  if (!gate.deliver) return { queued: 'skipped', reason: gate.reason };
 
   const { projectId, location, queueName, workerUrl } = getPushQueueConfig();
 

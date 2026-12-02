@@ -1,0 +1,163 @@
+/**
+ * Lifecycle integrity guards (N536-N547).
+ *
+ * Each test pins a defect that was invisible at runtime: a cursor that stops a
+ * scheduled aggregator after one pass, a page cursor that skips messages, an
+ * unread counter that can go negative, a notification a client can forge, a
+ * private post that stays searchable, or a feed that silently resets.
+ */
+import { jest } from '@jest/globals';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+const messages = read('src/services/messagesService.js');
+const chat = read('src/screens/ChatScreen.jsx');
+const notifWriter = read('functions/notificationWriter.js');
+const notifications = read('functions/notifications.js');
+const messagingFn = read('functions/messaging.js');
+const videoFn = read('functions/video.js');
+const storyFn = read('functions/stories.js');
+const searchFn = read('functions/search.js');
+const searchService = read('src/services/searchService.js');
+const videoService = read('src/services/videoService.js');
+const feedFn = read('functions/feed.js');
+const feedService = read('src/services/feedService.js');
+const sparksHook = read('src/hooks/useSparksFeed.js');
+const storyService = read('src/services/storyService.js');
+
+describe('message pagination (N536)', () => {
+  test('the shard fetch reports whether more rows exist', () => {
+    expect(messages).toMatch(/let hasMore = false;/);
+    expect(messages).toMatch(/return \{ messages, hasMore \};/);
+  });
+
+  test('the page boundary is inclusive so same-millisecond messages are not skipped', () => {
+    expect(messages).toMatch(/this\.fs\.startAt\(this\.fs\.Timestamp\.fromDate\(startAfterDate\)\)/);
+  });
+
+  test('hasMore comes from the raw page, not the post-filter array', () => {
+    expect(messages).toMatch(/hasMore:\s*fetched\.hasMore/);
+    expect(messages).not.toMatch(/hasMore:\s*liveMessages\.length ===/);
+  });
+
+  test('the chat screen stops paging when a page carried nothing new', () => {
+    expect(chat).toMatch(/setHasMoreOlder\(Boolean\(res\.hasMore\) && added > 0\)/);
+  });
+});
+
+describe('chat realtime subscription teardown (N537)', () => {
+  test('a listener created after the await is released when the effect was torn down', () => {
+    expect(chat).toMatch(/if \(cancelled\) \{\s*unsubscribe\(\);\s*unsubscribe = \(\) => \{\};/);
+  });
+});
+
+describe('notification writes are idempotent (N538)', () => {
+  test('the record and the unread bump commit in one transaction and skip a replay', () => {
+    expect(notifWriter).toMatch(/runTransaction/);
+    expect(notifWriter).toMatch(/if \(existing\.exists\) return;/);
+  });
+
+  test('a message notification requires both parties to be conversation participants', () => {
+    expect(notifications).toMatch(/Sender and recipient must be participants of the conversation/);
+    expect(notifications).toMatch(/participants\.includes\(senderId\)/);
+  });
+
+  test('the send is deduped on the event id before the push is queued', () => {
+    expect(notifications).toMatch(/const deterministicId = dedupeTarget/);
+    expect(notifications).toMatch(/duplicate: true/);
+  });
+
+  test('mark-all removes exactly what it marked, inside a transaction', () => {
+    expect(notifications).toMatch(/const take = Math\.min\(current, toRemove\)/);
+    expect(notifications).not.toMatch(/count:\s*i === 0 \? remaining : 0/);
+  });
+});
+
+describe('unread counters cannot go negative (N539)', () => {
+  test('the delete path compares the message time against the lastRead watermark', () => {
+    expect(messagingFn).toMatch(/const lastRead = conv\.lastRead \|\| \{\};/);
+    expect(messagingFn).toMatch(/readMs >= messageMs/);
+  });
+});
+
+describe('scheduled aggregators sweep (N540)', () => {
+  test('the video cursor clears at the end of a pass', () => {
+    expect(videoFn).toMatch(/lastId: swept \? null : lastProcessedId/);
+    expect(videoFn).toMatch(/if \(lastProcessedId\) \{\s*await cursorRef\.set\(\{ lastId: null/);
+  });
+
+  test('the story stats cursor clears at the end of a pass', () => {
+    expect(storyFn).toMatch(/if \(!hasMore\) lastStoryId = null;/);
+  });
+});
+
+describe('private content is not searchable (N541)', () => {
+  test('the index predicate rejects private authors and stores the flag', () => {
+    expect(searchFn).toMatch(/data\.authorIsPrivate !== true/);
+    expect(searchFn).toMatch(/authorIsPrivate: data\.authorIsPrivate === true/);
+  });
+
+  test('stale records are filtered out of client results too', () => {
+    expect(searchService).toMatch(/_filterPrivateAuthors\(resultsByType\)/);
+  });
+});
+
+describe('video ranking and pagination (N542, N543)', () => {
+  test('an unscored spark is not given a fabricated mid score', () => {
+    expect(videoService).toMatch(/Number\(item\.rankingScore \?\? 0\)/);
+    expect(videoService).not.toMatch(/rankingScore \|\| 0\.5/);
+  });
+
+  test('the next cursor is the last doc actually served', () => {
+    expect(videoService).toMatch(/const lastServedDoc = servedDocs\[servedDocs\.length - 1\]/);
+  });
+});
+
+describe('Sparks feed keeps a stable loader (N544)', () => {
+  test('loadFeed does not depend on the item count', () => {
+    expect(sparksHook).toMatch(/const itemsRef = useRef\(items\)/);
+    expect(sparksHook).not.toMatch(/\}, \[feedType, items\.length,/);
+  });
+});
+
+describe('ML feed serves real posts and pages (N545)', () => {
+  test('it does not order on a field ordinary posts never store', () => {
+    expect(feedFn).not.toMatch(/orderBy\('personalizationScore'/);
+    expect(feedFn).toMatch(/orderBy\('createdAt', 'desc'\)/);
+  });
+
+  test('it reports hasMore so the client can page', () => {
+    expect(feedFn).toMatch(/hasMore,\s*personalized: true/);
+    expect(feedService).toMatch(/mlFeed\.hasMore \?\? Boolean\(mlFeed\.nextCursor\)/);
+  });
+});
+
+describe('story views are counted once per viewer (N546)', () => {
+  test('the viewer claim and the shard bump share a transaction', () => {
+    expect(storyService).toMatch(/await this\.fs\.runTransaction\(this\.firestore, async \(tx\) => \{/);
+    expect(storyService).toMatch(/if \(existingView\.exists\(\)\) return;/);
+  });
+});
+
+describe('graph mutations invalidate the viewer feed (N548, N549)', () => {
+  const userService = read('src/services/userService.js');
+
+  test('a block drops the cached pages, not only the hidden-author set', () => {
+    expect(feedService).toMatch(/invalidateBlockCache\(userId\) \{[\s\S]*this\._dropUserPages\(userId\);/);
+  });
+
+  test('every graph mutation routes through the superset invalidation', () => {
+    expect(userService).toMatch(/invalidateViewerFeed\?\.\(userId\)/);
+    expect(feedService).toMatch(/invalidateViewerFeed: \(userId\) =>/);
+  });
+
+  test('the ranking scorer reads a real 0 as 0 and parses Timestamp dates', () => {
+    expect(feedService).toMatch(/Number\.isFinite\(p\._score\) \? p\._score : 1\.0/);
+    expect(feedService).toMatch(/_toMillis\(value\) \{/);
+    expect(feedService).toMatch(/const qualityScore = Math\.min\(1\.0, \(interactions \/ audience\)/);
+  });
+});

@@ -818,18 +818,31 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     });
   }, [activeTab, tabVisible, followers, following, friends, suggestions, normalizedRequestItems, searchQuery]);
 
+  // Tab badges are totals, not page sizes. The loaded arrays hold at most one
+  // page (PAGE_SIZE), so `followers.length` told a 1,200-follower account it had
+  // 30. Prefer the profile's aggregate; fall back to the loaded page with a
+  // "+" while more pages exist.
+  const tabCount = (tab, authoritative, loaded) => {
+    const total = Number(authoritative);
+    if (Number.isFinite(total) && total >= 0) return total;
+    return hasMore[tab] ? `${loaded}+` : loaded;
+  };
+
   const tabs = useMemo(() => [
-    tabVisible.followers && { id: 'followers', label: 'Followers', count: followers.length, icon: Users },
-    tabVisible.following && { id: 'following', label: 'Following', count: following.length, icon: UserCheck },
+    tabVisible.followers && { id: 'followers', label: 'Followers', count: tabCount('followers', targetProfile?.followerCount, followers.length), icon: Users },
+    tabVisible.following && { id: 'following', label: 'Following', count: tabCount('following', targetProfile?.followingCount, following.length), icon: UserCheck },
     tabVisible.friends && {
       id: 'friends',
       label: isOwner ? 'Friends' : 'Mutual',
-      count: friends.length,
+      // No aggregate friend total exists server-side, so report the loaded
+      // page with a "+" rather than inventing a number.
+      count: tabCount('friends', undefined, friends.length),
       icon: ShieldCheck,
     },
     tabVisible.requests && { id: 'requests', label: 'Requests', count: combinedRequestsCount, icon: Inbox },
     tabVisible.discover && { id: 'discover', label: 'Discover', count: suggestions.length, icon: UserPlus },
-  ].filter(Boolean), [tabVisible, followers.length, following.length, friends.length, combinedRequestsCount, suggestions.length, isOwner]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ].filter(Boolean), [tabVisible, targetProfile?.followerCount, targetProfile?.followingCount, followers.length, following.length, friends.length, hasMore, combinedRequestsCount, suggestions.length, isOwner]);
 
   const targetDisplayName = targetProfile
     ? resolveActorName([targetProfile.displayName, targetProfile.username], targetUserId)
@@ -866,11 +879,17 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     window.addEventListener('arvdoul:network_refresh', onRefresh);
     window.addEventListener('arvdoul:friend-request-changed', onRefresh);
     window.addEventListener('arvdoul:follow-request-changed', onRefresh);
+    // userService._invalidateUserCache broadcasts this after any graph mutation
+    // (follow/unfollow/block/mute/restrict/accept). Without a listener an open
+    // connections list kept the stale count/row after an action taken on the
+    // profile or a row menu.
+    window.addEventListener('arvdoul:connections_mutated', onRefresh);
     return () => {
       window.removeEventListener('arvdoul:network_search_query', onSearchQuery);
       window.removeEventListener('arvdoul:network_refresh', onRefresh);
       window.removeEventListener('arvdoul:friend-request-changed', onRefresh);
       window.removeEventListener('arvdoul:follow-request-changed', onRefresh);
+      window.removeEventListener('arvdoul:connections_mutated', onRefresh);
       window.dispatchEvent(new CustomEvent('arvdoul:network_header_state', { detail: null }));
     };
   }, []);

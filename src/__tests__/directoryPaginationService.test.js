@@ -54,6 +54,7 @@ jest.unstable_mockModule('firebase/firestore', () => ({
   orderBy: () => ({ [QueryConstraintBrand]: true }),
   limit: (n) => ({ [QueryConstraintBrand]: true, __limit: n }),
   startAfter: (snap) => ({ [QueryConstraintBrand]: true, __startAfter: true, __cursorId: snap.id }),
+  startAt: (snap) => ({ [QueryConstraintBrand]: true, __startAfter: true, __cursorId: snap.id }),
   setDoc: async () => {},
   updateDoc: async (ref, patch) => { globalThis.__updates = globalThis.__updates || []; globalThis.__updates.push({ ref, patch }); },
   serverTimestamp: () => null,

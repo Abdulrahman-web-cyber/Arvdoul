@@ -133,6 +133,22 @@ describe('feedService - _calculateFallbackScore', () => {
     const score = svc()._calculateFallbackScore({ id: 'p', likes: 3, comments: 1, shares: 0, views: 10, createdAt: new Date().toISOString() });
     expect(score).toBeGreaterThanOrEqual(0.1);
   });
+
+  test('a Firestore Timestamp scores like the equivalent Date (never NaN)', () => {
+    const now = Date.now();
+    const asDate = svc()._calculateFallbackScore(freshPost({ createdAt: new Date(now) }));
+    const asTimestamp = svc()._calculateFallbackScore(freshPost({ createdAt: { toMillis: () => now } }));
+    const asToDate = svc()._calculateFallbackScore(freshPost({ createdAt: { toDate: () => new Date(now) } }));
+    expect(Number.isFinite(asTimestamp)).toBe(true);
+    expect(asTimestamp).toBeCloseTo(asDate, 5);
+    expect(asToDate).toBeCloseTo(asDate, 5);
+  });
+
+  test('an engagement rate beats raw volume at equal recency', () => {
+    const smallButLoved = svc()._calculateFallbackScore(freshPost({ likeCount: 50, commentCount: 5, shareCount: 2, viewCount: 100 }));
+    const hugeButIgnored = svc()._calculateFallbackScore(freshPost({ likeCount: 10, commentCount: 0, shareCount: 0, viewCount: 1_000_000 }));
+    expect(smallButLoved).toBeGreaterThan(hugeButIgnored);
+  });
 });
 
 describe('feedService - _applyDiversityOptimized', () => {
@@ -175,15 +191,17 @@ describe('feedService - _applyDiversityOptimized', () => {
     }
   });
 
-  test('diversity metrics are recorded per user', () => {
+  test('diversity optimisation keeps several authors on the page', () => {
+    // The per-user diversity *metrics* map was write-only once
+    // `getFeedAnalytics` (its only reader) was deleted — the optimisation itself
+    // is what the feed needs, so that is what is asserted.
     svc().clearUserCache('div-user-3');
-    svc()._applyDiversityOptimized(
+    const result = svc()._applyDiversityOptimized(
       [...makePosts(3, 'a', 'video', 'music'), ...makePosts(3, 'b', 'photo', 'art')],
       'div-user-3', 6, 0.5, {}
     );
-    const metrics = svc().diversityMetrics.get('div-user-3');
-    expect(metrics).toBeDefined();
-    expect(metrics.uniqueAuthors).toBeGreaterThanOrEqual(2);
+    expect(new Set(result.map((p) => p.authorId)).size).toBeGreaterThanOrEqual(2);
+    expect(svc().diversityMetrics).toBeUndefined();
   });
 
   test('does not duplicate posts within a page', () => {

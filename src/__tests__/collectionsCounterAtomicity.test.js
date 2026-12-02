@@ -108,6 +108,7 @@ jest.unstable_mockModule('firebase/firestore', () => ({
   orderBy: (...a) => ({ a }),
   limit: (...a) => ({ a }),
   startAfter: (...a) => ({ a }),
+  startAt: (...a) => ({ a }),
   serverTimestamp_: null,
 }));
 

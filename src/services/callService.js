@@ -15,6 +15,8 @@ import { pickDisplayName } from './profileReadModel.js';
 import { callFunction, FUNCTIONS } from './callableService.js';
 import { CALL_STATES, CALL_TERMINAL_STATES } from '../config/messagingContracts.js';
 
+const RING_TIMEOUT_MS = 45000;
+
 const CALL_STATUS = {
   INITIATED: 'initiated',
   RINGING: 'ringing',
@@ -84,9 +86,16 @@ class CallService {
    * whichever peer opens the call screen first creates the doc and the other
    * joins it.
    */
+  /**
+   * The deterministic 1:1 call id. It must be byte-identical to
+   * `functions/calls.js#initiateCall`'s `call_${participants.sort().join('_')}`:
+   * the old `call_a__b` produced a *different* document, so a call the server
+   * created and the call the client joined (and the id in the incoming-call
+   * notification) were three different docs, and the two peers never converged.
+   */
   deriveCallId(uidA, uidB) {
     const [a, b] = [String(uidA), String(uidB)].sort();
-    return `call_${a}__${b}`;
+    return `call_${a}_${b}`;
   }
 
   /**
@@ -97,33 +106,31 @@ class CallService {
    *    clobber the in-flight offer/answer
    * @returns {Promise<string>} callId
    */
-  async ensureCall({ conversationId, selfUid, peerId, participants }) {
+  async ensureCall({ conversationId, selfUid, peerId, participants, callId: explicitCallId = null }) {
     const db = await this._firestore();
-    const { doc, getDoc, setDoc, updateDoc, serverTimestamp } = await this._fs();
-    const callId = this.deriveCallId(selfUid, peerId);
+    const { doc, getDoc, setDoc, updateDoc, serverTimestamp, Timestamp } = await this._fs();
+    const callId = explicitCallId || this.deriveCallId(selfUid, peerId);
     const ref = doc(db, 'calls', callId);
     const memberList = Array.from(new Set([...(participants || []), selfUid, peerId]));
 
+    // Same document shape the server `initiateCall` writes: `calleeIds` (the
+    // array the read rules and the ring watcher resolve), a ring deadline the
+    // `expireStaleCalls` sweeper can act on, and `calleeId` kept for older
+    // readers. A call written without `expiresAt` never timed out.
+    const ringFields = {
+      participants: memberList,
+      callerId: selfUid,
+      calleeId: peerId,
+      calleeIds: [peerId],
+      status: CALL_STATUS.RINGING,
+      ringTimeoutMs: RING_TIMEOUT_MS,
+      expiresAt: Timestamp.fromMillis(Date.now() + RING_TIMEOUT_MS),
+    };
     const snap = await getDoc(ref);
     if (!snap.exists()) {
-      await setDoc(ref, {
-        conversationId,
-        participants: memberList,
-        callerId: selfUid,
-        calleeId: peerId,
-        status: CALL_STATUS.RINGING,
-        createdAt: serverTimestamp(),
-      });
+      await setDoc(ref, { conversationId, ...ringFields, createdAt: serverTimestamp() });
     } else if (snap.data().status === CALL_STATUS.ENDED) {
-      await updateDoc(ref, {
-        participants: memberList,
-        callerId: selfUid,
-        calleeId: peerId,
-        status: CALL_STATUS.RINGING,
-        offer: null,
-        answer: null,
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(ref, { ...ringFields, offer: null, answer: null, updatedAt: serverTimestamp() });
     }
     return callId;
   }
@@ -159,14 +166,26 @@ class CallService {
         const live = new Set(snap.docs.map((d) => d.id));
         snap.docs.forEach((d) => {
           const data = d.data();
-          if (data.calleeId !== selfUid) return; // this is our own outgoing call
+          // `initiateCall` (server) stores `calleeIds` as an array while the
+          // legacy client writer stored `calleeId`; checking only the singular
+          // field made every server-created call look like the caller's own,
+          // so the banner never rang.
+          const callees = Array.isArray(data.calleeIds)
+            ? data.calleeIds
+            : (data.calleeId ? [data.calleeId] : []);
+          if (!callees.includes(selfUid)) return; // our own outgoing call
           if (seen.has(d.id)) return;
+          const expiresAtMs = data.expiresAt?.toMillis?.() || null;
+          // A call past its ring deadline is over even before the sweeper
+          // rewrites it; never ring a dead call.
+          if (expiresAtMs && expiresAtMs < Date.now()) return;
           seen.add(d.id);
           onRing({
             callId: d.id,
             conversationId: data.conversationId,
             callerId: data.callerId,
             participants: data.participants || [],
+            expiresAtMs,
           });
         });
         // Forget calls that stopped ringing so a later re-ring surfaces again.
@@ -276,6 +295,56 @@ class CallService {
       callType,
       callId,
     });
+  }
+
+  /**
+   * Start a 1:1 call. The server callable is authoritative: it enforces the
+   * recipient's `whoCanCall` privacy, mutual blocks, the group cap and the
+   * initiation rate limit, then writes the signaling document (participants,
+   * calleeIds, expiresAt) and notifies the callee.
+   *
+   * Calling `ensureCall` alone — which is what the call screen used to do —
+   * wrote a participant-visible document straight from the client, so every
+   * one of those server checks was bypassed: a user whose privacy said
+   * "nobody" was still callable by anyone who opened a chat with them.
+   *
+   * @returns {Promise<{ callId: string, reused: boolean, call: object|null, iceServers: Array }>}
+   */
+  async startCall({ conversationId, selfUid, peerId, callType = 'audio' }) {
+    if (!selfUid || !peerId) throw new Error('startCall requires both participants');
+    const result = await this.initiateCall({
+      conversationId,
+      recipientIds: [peerId],
+      callType,
+      callId: this.deriveCallId(selfUid, peerId),
+    });
+    const callId = result?.call?.id || this.deriveCallId(selfUid, peerId);
+    return {
+      callId,
+      reused: Boolean(result?.reused),
+      call: result?.call || null,
+      iceServers: Array.isArray(result?.iceServers) ? result.iceServers : null,
+    };
+  }
+
+  /**
+   * Tear a call down through the server so the document reflects what actually
+   * happened: a ringing call is `cancelled` (caller) or `rejected` (callee) and
+   * a connected one is `ended` with the server-computed duration. Without this
+   * every call stayed `ringing` until `expireStaleCalls` marked a *connected*
+   * conversation `timed_out` and wrote a false "missed call" notification.
+   */
+  async finishCall(callId, selfUid, { connected = false, isCaller = true } = {}) {
+    if (!callId) return;
+    try {
+      if (connected) await this.updateCallSessionState(callId, 'ended', 'hangup');
+      else await this.respondToCall(callId, isCaller ? 'cancel' : 'reject');
+    } catch (err) {
+      logger.warn('[callService] server call teardown failed; keeping the local end write', {
+        callId, error: err?.message,
+      });
+    }
+    await this.endCall(callId, selfUid);
   }
 
   async respondToCall(callId, action) {

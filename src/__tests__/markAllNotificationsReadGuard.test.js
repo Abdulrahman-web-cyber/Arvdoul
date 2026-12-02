@@ -43,8 +43,10 @@ describe('markAllNotificationsRead marks every unread, never fabricates empty (N
     const body = markAllBlock();
     // A server-side count of what is still unread.
     expect(body).toMatch(/where\('read',\s*'==',\s*false\)\.count\(\)\.get\(\)/);
-    // The shard write uses the computed `remaining`, never a bare 0 literal.
-    expect(body).toMatch(/count:\s*i\s*===\s*0\s*\?\s*remaining\s*:\s*0/);
+    // The shards are reduced by exactly what was marked, inside a transaction, so
+    // an increment that lands concurrently is not clobbered by an absolute write.
+    expect(body).toMatch(/runTransactionWithRetry\(/);
+    expect(body).toMatch(/const take = Math\.min\(current, toRemove\)/);
     expect(body).not.toMatch(/count:\s*0\s*\}/);
   });
 

@@ -143,8 +143,10 @@ class EventService {
       updatedAt: serverTimestamp()
     });
 
-    // Notify attendees
-    await this.notifyAttendees(eventId, 'Event Cancelled', 'This event has been cancelled by the organizer.');
+    // The cancellation is already committed; a failed announcement must not
+    // turn a successful cancellation into a reported error.
+    await this.notifyAttendees(eventId, 'Event Cancelled', 'This event has been cancelled by the organizer.')
+      .catch((err) => logger.warn('Event cancellation notice failed', { eventId, error: err?.message }));
 
     return true;
   }
@@ -442,40 +444,18 @@ class EventService {
   }
 
   /**
-   * Notify all attendees
-   * @param {string} eventId - Event ID
-   * @param {string} title - Notification title
-   * @param {string} message - Notification message
-   * @returns {Promise<void>}
+   * Announce something to the people holding a spot. Server-authoritative: the
+   * organizer is verified server-side, the roster is capped, and the in-app
+   * records are written in-process instead of one callable per attendee.
+   * @param {string} eventId
+   * @param {string} title
+   * @param {string} message
+   * @returns {Promise<{ notified: number, capped: boolean }>}
    */
   async notifyAttendees(eventId, title, message) {
-    const event = await this.getEvent(eventId);
-    if (!event) return;
-
-    const notifications = Object.keys(event.attendees || {});
-
-    if (notifications.length === 0) return;
-    const { getNotificationsService } = await import('./notificationsService.js');
-    const notificationsService = getNotificationsService();
-    const senderId = event.organizerId || event.userId;
-
-    for (const userId of notifications) {
-      try {
-        // Server `sendNotification` callable: the top-level `notifications`
-        // collection is `allow create: if false`, so the old direct setDoc was
-        // denied and swallowed — attendees were never notified.
-        await notificationsService.sendNotification({
-          type: 'event_update',
-          recipientId: userId,
-          senderId,
-          title,
-          message,
-          data: { eventId, actionUrl: `/event/${eventId}` },
-        });
-      } catch (err) {
-        logger.warn(`Failed to notify user ${userId}:`, err);
-      }
-    }
+    const { callFunction, FUNCTIONS } = await import('./callableService.js');
+    const res = await callFunction(FUNCTIONS.NOTIFY_EVENT_ATTENDEES, { eventId, title, message });
+    return { notified: res?.notified || 0, capped: Boolean(res?.capped) };
   }
 
   getEventShareReference(event) {

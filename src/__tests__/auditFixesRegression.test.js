@@ -3,7 +3,9 @@
  * video offline queue, profile bio hydration, composer chrome, QR modals,
  * EditProfile surfaces, Firebase boot connection probe, and firestore.rules.
  *
- * @jest-environment node
+ * jsdom: several cases construct real service singletons (video offline
+ * queue opens IndexedDB, messaging/profile read browser globals), so the
+ * suite runs in the app's real environment.
  */
 
 import fs from 'node:fs';
@@ -16,7 +18,8 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 describe('Audit fixes regression suite', () => {
   test('messagesService.markConversationAsRead executes all shard reads before any write', async () => {
-    const { messagesService } = await import('../services/messagesService.js');
+    const { getMessagesService } = await import('../services/messagesService.js');
+    const messagesService = getMessagesService();
     const order = [];
     const shardData = new Map([
       ['0', { count: 2 }],
@@ -80,7 +83,8 @@ describe('Audit fixes regression suite', () => {
   });
 
   test('messagesService._fetchLastMessages chunks documentId() in queries to <= 10 ids', async () => {
-    const { messagesService } = await import('../services/messagesService.js');
+    const { getMessagesService } = await import('../services/messagesService.js');
+    const messagesService = getMessagesService();
     const origFs = messagesService.fs;
     const chunkSizes = [];
 
@@ -107,41 +111,27 @@ describe('Audit fixes regression suite', () => {
     }
   });
 
-  test('messagesService._recordRateLimit and commentService._checkSpamRate never touch Firestore rate_limits', async () => {
-    const { messagesService } = await import('../services/messagesService.js');
-    const { commentService } = await import('../services/commentService.js');
+  test('commentService._checkSpamRate never touches the server-only rate_limits collection', async () => {
+    const { getMessagesService } = await import('../services/messagesService.js');
 
-    const msgFsDocSpy = jest.fn(() => {
-      throw new Error('Must not query Firestore rate_limits');
-    });
-    const origMsgFs = messagesService.fs;
-    messagesService.fs = { ...origMsgFs, doc: msgFsDocSpy };
+    // A client-written limiter cannot bound an attacker: `rate_limits` is
+    // `allow read, write: if false`, so the old shard read/write cost 11 denied
+    // rule evaluations per comment and enforced nothing. It must not come back.
+    expect(typeof getMessagesService()._recordRateLimit).toBe('undefined');
 
-    const origCommentMethods = commentService.firestoreMethods;
-    commentService.firestoreMethods = {
-      ...origCommentMethods,
-      doc: () => {
-        throw new Error('Must not query Firestore rate_limits');
-      },
-    };
-
-    try {
-      const mRes = await messagesService._recordRateLimit('u_rate_1');
-      expect(mRes.allowed).toBe(true);
-      expect(msgFsDocSpy).not.toHaveBeenCalled();
-
-      const cRes = await commentService._checkSpamRate('u_rate_1');
-      expect(cRes.allowed).toBe(true);
-    } finally {
-      messagesService.fs = origMsgFs;
-      commentService.firestoreMethods = origCommentMethods;
-    }
+    const commentSrc = read('src/services/commentService.js');
+    expect(commentSrc).not.toContain("'rate_limits'");
+    const spamCheck = commentSrc.slice(commentSrc.indexOf('async _checkSpamRate('));
+    const body = spamCheck.slice(0, spamCheck.indexOf('async _processMentions'));
+    expect(body).not.toMatch(/firestoreMethods|this\.fs\b|getDoc|updateDoc|setDoc/);
   });
 
   test('videoService binds OfflineVideoQueue to itself with sync(serviceInstance = this.service)', async () => {
-    const { videoService } = await import('../services/videoService.js');
-    expect(videoService.offlineQueue).toBeDefined();
-    expect(videoService.offlineQueue.service).toBe(videoService);
+    const { getVideoService } = await import('../services/videoService.js');
+    // `videoService` is the stateless facade; the queue lives on the instance.
+    const instance = getVideoService();
+    expect(instance.offlineQueue).toBeDefined();
+    expect(instance.offlineQueue.service).toBe(instance);
     const src = read('src/services/videoService.js');
     expect(src).toContain('async sync(serviceInstance = this.service)');
     expect(src).toContain('new OfflineVideoQueue(this)');

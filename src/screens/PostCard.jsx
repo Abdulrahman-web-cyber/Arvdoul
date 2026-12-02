@@ -1232,7 +1232,7 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
   // tap showed "Voting not configured" — the card was display-only. This routes
   // the tap to the real transactional writer (normalises string options, records
   // the per-(post,voter) dedupe doc) and reflects the viewer's vote back.
-  const handlePollVote = useCallback(async (postId, optionId, idempotencyKey) => {
+  const handlePollVote = useCallback(async (postId, optionId) => {
     const userId = currentUser?.uid || null;
     if (!userId) {
       toast.error('Sign in to vote');
@@ -1269,7 +1269,6 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
     );
     // Vote rewards are not credited: there is no escrow to fund them (see
     // functions/polls.js), so the card promises no coins.
-    void idempotencyKey;
   }, [currentUser, livePoll, post.poll]);
 
   const handleSave = useCallback(async () => {

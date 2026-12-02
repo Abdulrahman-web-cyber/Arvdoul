@@ -35,10 +35,13 @@ class SoundService {
 
       const hiddenAuthors = await this._getHiddenAuthors(viewerId);
       const colRef = collection(firestore, 'sounds');
-      let q = query(colRef, orderBy('reelsCountNum', 'desc'), limit(40));
+      // `reelsCountNum` had no writer (no publish path links a `soundId`), so
+      // ordering by it returned an arbitrary set and every card rendered
+      // "0 Reels". Order by the real creation timestamp instead.
+      let q = query(colRef, orderBy('createdAtTS', 'desc'), limit(40));
 
       if (genre && genre !== 'All') {
-        q = query(colRef, where('genre', '==', genre), limit(40));
+        q = query(colRef, where('genre', '==', genre), orderBy('createdAtTS', 'desc'), limit(40));
       }
 
       const snap = await getDocs(q);
@@ -171,8 +174,6 @@ class SoundService {
       durationSec,
       bpm: null,
       key: null,
-      reelsCount: '0',
-      reelsCountNum: 0,
       isTrending: false,
       genre: genre || 'Original Audio',
       audioUrl,

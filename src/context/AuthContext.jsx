@@ -1,5 +1,6 @@
 // src/context/AuthContext.jsx
 
+import { logger } from '../utils/Logger.js';
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
@@ -73,7 +74,7 @@ const AuthStorageManager = {
     // key is written by profile screens and would otherwise resolve to the
     // previous account on a shared browser.
     ['user', 'arvdoul_uid', 'uid', 'arvdoul_has_session'].forEach(key => localStorage.removeItem(key));
-    console.log('🧹 Auth storage cleared completely');
+    logger.debug('auth storage cleared');
   },
   
   set(key, value) {
@@ -202,6 +203,7 @@ async function purgeDepartingAccountQueues(departingUid) {
     import('../offline/syncEngine.js').then(({ purgeQueueForOwner }) => purgeQueueForOwner(departingUid)),
     import('../services/monetizationService.js').then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(departingUid)),
     import('../services/notificationsService.js').then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(departingUid)),
+    import('../services/videoService.js').then(({ purgeVideoQueueForOwner }) => purgeVideoQueueForOwner(departingUid)),
     import('../services/messagesService.js').then(({ purgeMessageQueueForOwner, getMessagingService }) => {
       purgeMessageQueueForOwner(departingUid);
       getMessagingService?.()?.clearCache?.();
@@ -297,16 +299,20 @@ const syncUserWithAppStore = (user, userProfile, setCurrentUser) => {
 
 const pendingOperations = new Map();
 const CLEANUP_INTERVAL = 60000;
-if (typeof window !== 'undefined') {
-  setInterval(() => {
-    const now = Date.now();
-    for (const [key, timestamp] of pendingOperations.entries()) {
-      if (now - timestamp > CLEANUP_INTERVAL) pendingOperations.delete(key);
-    }
-  }, CLEANUP_INTERVAL);
-}
+
+// Pruned on access rather than by a module-level setInterval: the timer was a
+// permanent 60 s wake-up for the whole session to garbage-collect a map that only
+// grows when an operation hangs, and nothing could ever clear it.
+const prunePendingOperations = (keepKey) => {
+  if (pendingOperations.size === 0) return;
+  const now = Date.now();
+  for (const [key, startedAt] of pendingOperations.entries()) {
+    if (key !== keepKey && now - startedAt > CLEANUP_INTERVAL) pendingOperations.delete(key);
+  }
+};
 
 const runOnce = async (key, fn) => {
+  prunePendingOperations(key);
   if (pendingOperations.has(key)) return { alreadyRunning: true };
   pendingOperations.set(key, Date.now());
   try {
@@ -518,7 +524,7 @@ export function AuthProvider({ children }) {
       if (unsubscribeProfileRef.current) unsubscribeProfileRef.current();
       useProfileStore.getState().clear();
       useAnalyticsStore.getState().clear();
-      console.log('🧹 AuthContext cleanup completed');
+      logger.debug('auth context cleanup completed');
     };
   }, []);
 
@@ -529,7 +535,7 @@ export function AuthProvider({ children }) {
     const initServices = async () => {
       if (!mounted || abortController.signal.aborted) return;
       try {
-        console.log('🚀 Initializing auth services...');
+        logger.debug('initializing auth services');
         const authModule = await import('../services/authService.js');
         const userModule = await import('../services/userService.js');
         if (!mounted || abortController.signal.aborted) return;
@@ -545,7 +551,7 @@ export function AuthProvider({ children }) {
         setAuthService(resolvedAuthService);
         setUserService(resolvedUserService);
         setSecurityChecks(prev => ({ ...prev, servicesLoaded: true }));
-        console.log('✅ Auth services initialized successfully');
+        logger.debug('auth services initialized');
       } catch (error) {
         if (!mounted || abortController.signal.aborted) return;
         console.error('❌ Service initialization failed:', error);
@@ -1005,7 +1011,7 @@ export function AuthProvider({ children }) {
           clearTimeout(authReadyTimer);
           if (!isMounted.current) return;
           
-          console.log('👤 Auth state changed:', firebaseUser ? `User logged in (${firebaseUser.uid})` : 'No user');
+          logger.debug('auth state changed', { signedIn: Boolean(firebaseUser) });
           navigationLock.current = true;
           
           if (firebaseUser) {
@@ -1054,6 +1060,11 @@ export function AuthProvider({ children }) {
               import('../services/notificationsService.js')
                 .then(({ getNotificationsService }) => getNotificationsService?.()?.clearCache?.())
                 .catch((err) => console.warn('[Auth] notification cache clear on switch failed', err?.message));
+              // Relationship pages are authorized per viewer; a page cached for
+              // the departing account must not be replayed to the next one.
+              import('../services/socialGraphService.js')
+                .then(({ getSocialGraphService }) => getSocialGraphService?.()?.clearCache?.())
+                .catch((err) => console.warn('[Auth] social graph cache clear on switch failed', err?.message));
             }
             lastProfileUidRef.current = firebaseUser.uid;
             try {
@@ -1144,7 +1155,7 @@ export function AuthProvider({ children }) {
             setLoading(false);
             setProfileResolved(true);
             setAuthInitialized(true);
-            console.log('👤 User logged out');
+            logger.debug('auth state: signed out');
           }
           navigationLock.current = false;
         });
@@ -1157,13 +1168,13 @@ export function AuthProvider({ children }) {
               const { getAuth } = firebaseAuth;
               const currentAuth = getAuth();
               await currentAuth.currentUser?.getIdToken(true);
-              console.log('🔄 Token refreshed successfully');
+              logger.debug('auth token refreshed');
               return;
             } catch (refreshError) {
               console.warn('Token refresh failed, signing out', refreshError);
             }
             
-            console.log('🔄 Token expired or user disabled, signing out');
+            logger.warn('auth token expired or account disabled; signing out');
             isLoggingOutRef.current = true;
             initialProfileLoaded.current = false;
             setUser(null);
@@ -1186,7 +1197,7 @@ export function AuthProvider({ children }) {
         
         setSecurityChecks(prev => ({ ...prev, firebaseReady: true, authListenerActive: true }));
         listenerSetUp.current = true;
-        console.log('✅ Auth listener setup complete');
+        logger.debug('auth listener attached');
         
       } catch (error) {
         if (!isMounted.current || abortController.signal.aborted) return;

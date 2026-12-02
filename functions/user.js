@@ -447,9 +447,9 @@ exports.getMutualFriends = functions.https.onCall(async (data, context) => {
 
     const profiles = [];
     if (mutualIds.length > 0) {
-      const userSnaps = await Promise.all(
-        mutualIds.slice(0, 50).map(id => db.collection('users').doc(id).get())
-      );
+      // One batched read (was up to 50 sequential `get`s per profile view).
+      const ids = mutualIds.slice(0, 50);
+      const userSnaps = ids.length ? await db.getAll(...ids.map((id) => db.collection('users').doc(id))) : [];
       userSnaps.forEach(snap => {
         if (snap.exists) {
           const u = snap.data();
@@ -462,7 +462,13 @@ exports.getMutualFriends = functions.https.onCall(async (data, context) => {
       });
     }
 
-    return { success: true, mutualFriends: profiles };
+    // The edge scans are capped (200 follows per side) and the profile
+    // hydration is capped at 50, so the client must not present the returned
+    // array length as the total. Report the measured total and whether either
+    // cap was hit, so the UI can say "50+" instead of a wrong number.
+    const truncated =
+      myFollowsSnap.size >= 200 || otherFollowsSnap.size >= 200 || mutualIds.length > profiles.length;
+    return { success: true, mutualFriends: profiles, totalCount: mutualIds.length, truncated };
   } catch (error) {
     if (error instanceof functions.https.HttpsError) throw error;
     log('ERROR', 'getMutualFriends failed', { uid, otherUserId, error: error.message });

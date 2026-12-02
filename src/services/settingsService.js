@@ -105,7 +105,6 @@ const CACHE_TTL = 60_000;
 class SettingsService {
   constructor() {
     this._cache = new Map(); // userId -> { settings, at }
-    this._unsubscribers = new Map(); // userId -> unsubscribe fn
   }
 
   _cacheKey(userId) {
@@ -228,42 +227,6 @@ class SettingsService {
     }
   }
 
-  /** Realtime sync: keeps the local cache in line with other devices. */
-  async subscribeToSettings(userId, callback) {
-    if (!userId) return () => {};
-    if (this._unsubscribers.has(userId)) return this._unsubscribers.get(userId);
-    try {
-      const { fstore, ref } = await this._settingsRef(userId);
-      const unsub = fstore.onSnapshot(
-        ref,
-        (snap) => {
-          const stored = snap.exists() ? snap.data().settings : null;
-          const settings = mergeSettings(stored);
-          this._cache.set(this._cacheKey(userId), { settings, at: Date.now() });
-          writeWarmSettings(userId, settings);
-          callback?.(settings);
-        },
-        (err) => logger.warn('[Settings] Realtime sync error:', { error: err.message })
-      );
-      this._unsubscribers.set(userId, unsub);
-      return unsub;
-    } catch (err) {
-      logger.warn('[Settings] Realtime sync unavailable:', { error: err.message });
-      return () => {};
-    }
-  }
-
-  unsubscribe(userId) {
-    const unsub = this._unsubscribers.get(userId);
-    if (typeof unsub === 'function') {
-      try {
-        unsub();
-      } catch {
-        /* noop */
-      }
-    }
-    this._unsubscribers.delete(userId);
-  }
 
   /**
    * REAL application cache clearing:

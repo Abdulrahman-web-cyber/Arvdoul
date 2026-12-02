@@ -7,12 +7,14 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { getMessagingService } from '../services/messagesService';
 import userService from '../services/userService';
+import { getSocialGraphService } from '../services/socialGraphService';
+import logger from '../utils/Logger.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils';
 import { resolveActorName } from '../services/profileReadModel.js';
 import { cn } from '../lib/utils';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { toast } from 'sonner';
-import { ArrowLeft, Plus, UserMinus, Shield, Edit2, Trash2, Link as LinkIcon, Loader2, CheckCircle2, Search, X } from "lucide-react";
+import { ArrowLeft, Plus, UserMinus, UserPlus, Shield, Edit2, Trash2, Link as LinkIcon, Loader2, CheckCircle2, Search, X } from "lucide-react";
 import { LazyImage } from '../components/Shared/LazyImage';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 
@@ -41,6 +43,9 @@ export default function GroupInfoScreen() {
   const [memberSearchError, setMemberSearchError] = useState(null);
   const [searchingMembers, setSearchingMembers] = useState(false);
   const [addingMemberId, setAddingMemberId] = useState(null);
+  const [canReviewJoins, setCanReviewJoins] = useState(false);
+  const [joinRequests, setJoinRequests] = useState([]);
+  const [respondingJoinId, setRespondingJoinId] = useState(null);
 
   // Load conversation details directly from service
   const loadGroupDetails = useCallback(async () => {
@@ -63,6 +68,29 @@ export default function GroupInfoScreen() {
           conv.owner === user.uid
         );
         setIsAdmin(isUserAdmin);
+        setCanReviewJoins(Boolean(
+          isUserAdmin ||
+          conv.moderators?.includes(user.uid) ||
+          conv.ownerId === user.uid
+        ));
+        const pending = conv.joinRequests && typeof conv.joinRequests === 'object'
+          ? Object.values(conv.joinRequests).filter((r) => r && (r.status || 'pending') === 'pending')
+          : [];
+        // Resolve requester names in one batched read; a requester is not a
+        // participant, so their profile is not in `participantDetails`.
+        if (pending.length > 0) {
+          try {
+            const profiles = await getSocialGraphService().hydrateProfiles(pending.map((r) => r.userId));
+            const byId = new Map((profiles || []).map((p) => [p.id || p.uid, p]));
+            pending.forEach((r) => {
+              const p = byId.get(r.userId);
+              r.displayName = p?.displayName || p?.username || null;
+            });
+          } catch (err) {
+            logger.warn('GroupInfoScreen: join request profile hydration failed', { error: err?.message });
+          }
+        }
+        setJoinRequests(pending);
 
         // Build details map from participantDetails or fetch
         const detailsMap = {};
@@ -100,6 +128,21 @@ export default function GroupInfoScreen() {
       setLoading(false);
     }
   }, [conversationId, user?.uid, navigate]);
+
+  const handleRespondJoinRequest = useCallback(async (requesterId, decision) => {
+    if (!conversationId || !requesterId) return;
+    setRespondingJoinId(requesterId);
+    try {
+      const svc = getMessagingService();
+      await svc.respondGroupJoinRequest(conversationId, requesterId, decision);
+      setJoinRequests((prev) => prev.filter((r) => r.userId !== requesterId));
+      toast.success(decision === 'approve' ? 'Request approved' : 'Request declined');
+    } catch (err) {
+      toast.error(err?.message || 'Could not review the request');
+    } finally {
+      setRespondingJoinId(null);
+    }
+  }, [conversationId]);
 
   useEffect(() => {
     loadGroupDetails();
@@ -434,6 +477,48 @@ export default function GroupInfoScreen() {
             </div>
           )}
         </div>
+
+        {/* Join requests (moderators and admins review pending members) */}
+        {canReviewJoins && joinRequests.length > 0 && (
+          <div className={cn(
+            'p-4 rounded-2xl border space-y-3',
+            isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-white border-slate-200'
+          )}>
+            <div className="flex items-center gap-2">
+              <UserPlus className="w-4 h-4 text-purple-500" aria-hidden="true" />
+              <span className="text-xs font-bold uppercase tracking-wider">
+                Join requests ({joinRequests.length})
+              </span>
+            </div>
+            <ul className="space-y-2">
+              {joinRequests.map((req) => (
+                <li key={req.userId} className="flex items-center justify-between gap-2">
+                  <span className={cn('text-sm truncate', isDark ? 'text-gray-200' : 'text-slate-700')}>
+                    {req.displayName || 'Member request'}
+                  </span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleRespondJoinRequest(req.userId, 'approve')}
+                      disabled={respondingJoinId === req.userId}
+                      className="text-xs font-semibold text-emerald-500 hover:underline disabled:opacity-50"
+                    >
+                      {respondingJoinId === req.userId ? 'Working…' : 'Approve'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRespondJoinRequest(req.userId, 'reject')}
+                      disabled={respondingJoinId === req.userId}
+                      className="text-xs font-semibold text-rose-500 hover:underline disabled:opacity-50"
+                    >
+                      Decline
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* Quick Actions (Invite link & Share) */}
         {isAdmin && (

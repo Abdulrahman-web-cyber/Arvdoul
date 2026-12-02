@@ -43,7 +43,6 @@ function setupServiceWorker() {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js').then(
         (registration) => {
-          console.log('✅ ServiceWorker registered (production)');
           // Keep the SW fresh: check for updates when the tab regains focus.
           document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
@@ -102,7 +101,6 @@ const removeStaleBootNodes = () => {
 };
 
 try {
-  console.log('🚀 Arvdoul starting...');
 
   // Render app
   root.render(
@@ -117,7 +115,6 @@ try {
     removeStaleBootNodes();
   }
 
-  console.log('✅ Application rendered');
   
 } catch (error) {
   console.error('❌ Fatal error:', error);

@@ -167,6 +167,28 @@ describe('firestoreService post types & settings enforcement', () => {
   });
 });
 
+jest.unstable_mockModule('../firebase/firebase.js', () => ({
+  getFirestoreInstance: async () => ({ __fakeDb: true }),
+  getAuthInstance: async () => ({ currentUser: null }),
+  getStorage: () => ({}),
+  getDatabase: () => ({}),
+}));
+
+const rel = { current: { isFollowing: false, isFollower: false } };
+jest.unstable_mockModule('../services/socialGraphService.js', () => ({
+  getSocialGraphService: () => ({
+    getRelationship: jest.fn(async () => rel.current),
+    getHiddenAuthorIds: jest.fn(async () => new Set()),
+  }),
+}));
+jest.unstable_mockModule('../utils/CountersManager.js', () => ({
+  countersManager: {
+    increment: jest.fn(async () => {}),
+    apply: jest.fn(async () => {}),
+    invalidate: jest.fn(),
+  },
+}));
+
 describe('commentService comment controls & voice comments', () => {
   let commentService;
   let storeMap;
@@ -174,29 +196,22 @@ describe('commentService comment controls & voice comments', () => {
   let mockRel;
 
   beforeEach(async () => {
-    jest.resetModules();
     storeMap = new Map();
     addCalls = [];
-    mockRel = { isFollowing: false, isFollower: false };
+    mockRel = { isFollowing: false, isFollower: false }; rel.current = mockRel;
 
-    jest.unstable_mockModule('../services/socialGraphService.js', () => ({
-      getSocialGraphService: () => ({
-        getRelationship: jest.fn(async () => mockRel),
-        getHiddenAuthorIds: jest.fn(async () => new Set()),
-      }),
-    }));
-    jest.unstable_mockModule('../utils/CountersManager.js', () => ({
-      countersManager: {
-        increment: jest.fn(async () => {}),
-        apply: jest.fn(async () => {}),
-        invalidate: jest.fn(),
-      },
-    }));
 
+    const counterMod = await import('../utils/CountersManager.js');
+    expect(jest.isMockFunction(counterMod.countersManager.increment)).toBe(true);
     const mod = await import('../services/commentService.js');
+    // `commentService` is the facade; stubbing the facade never reached the
+    // instance that runs the code, so these cases ran against real Firebase.
     commentService = mod.getCommentService();
-    commentService.initialized = true;
-    commentService.firestore = { fake: true };
+    // The constructor kicks off `initialize()`, which overwrites
+    // `firestoreMethods` with the real SDK bindings when it resolves. Let it
+    // finish first, otherwise the stubs below are clobbered mid-test and the
+    // write goes to the network instead of the fake store.
+    await commentService.initialize();
     commentService.firestoreMethods = {
       collection: (_db, ...segments) => ({ path: segments.join('/') }),
       doc: (_db, ...segments) => ({ path: segments.join('/') }),
@@ -243,7 +258,7 @@ describe('commentService comment controls & voice comments', () => {
       authorId: 'author_1',
       engagementControls: { enableComments: true, commentMode: 'followers' },
     });
-    mockRel = { isFollowing: false, isFollower: false };
+    mockRel = { isFollowing: false, isFollower: false }; rel.current = mockRel;
     await expect(
       commentService.createComment('p_followers', 'u2', 'Hello')
     ).rejects.toThrow(/Only followers/i);
@@ -252,12 +267,12 @@ describe('commentService comment controls & voice comments', () => {
       authorId: 'author_1',
       engagementControls: { enableComments: true, commentMode: 'friends' },
     });
-    mockRel = { isFollowing: true, isFollower: false };
+    mockRel = { isFollowing: true, isFollower: false }; rel.current = mockRel;
     await expect(
       commentService.createComment('p_friends', 'u2', 'Hello')
     ).rejects.toThrow(/Only friends/i);
 
-    mockRel = { isFollowing: true, isFollower: true };
+    mockRel = { isFollowing: true, isFollower: true }; rel.current = mockRel;
     const allowed = await commentService.createComment('p_friends', 'u2', 'Friend reply!');
     expect(allowed.success).toBe(true);
     expect(addCalls).toHaveLength(1);

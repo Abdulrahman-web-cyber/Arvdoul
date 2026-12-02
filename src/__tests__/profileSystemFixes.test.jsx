@@ -18,7 +18,7 @@ jest.mock('../hooks/useFeatureFlag.js', () => ({
   useFeatureFlag: () => true,
 }));
 
-jest.mock('../services/firestoreService.js', () => ({
+const mockFirestoreServiceFactory = () => ({
   __esModule: true,
   firestoreService: {
     getPostsByUser: (...args) => mockGetPostsByUser(...args),
@@ -28,7 +28,13 @@ jest.mock('../services/firestoreService.js', () => ({
     getPostsByUser: (...args) => mockGetPostsByUser(...args),
     getUserPostsCount: (...args) => mockGetUserPostsCount(...args),
   }),
-}));
+});
+jest.mock('../services/firestoreService.js', () => mockFirestoreServiceFactory());
+// `.js` modules are evaluated through a registry the CJS `jest.mock` above does
+// not reach (verified: the store still held the real 50-key service and hit
+// Firestore), so the same factory is registered for the ESM registry and the
+// store is imported dynamically below.
+jest.unstable_mockModule('../services/firestoreService.js', () => mockFirestoreServiceFactory());
 
 jest.mock('../services/userService.js', () => ({
   __esModule: true,
@@ -41,7 +47,10 @@ jest.mock('../services/userService.js', () => ({
 
 import LevelNumeralBadge from '../components/profile/LevelNumeralBadge.jsx';
 import ProfileOptionsMenu from '../components/profile/ProfileOptionsMenu.jsx';
-import { useProfileStore } from '../store/profileStore.js';
+let useProfileStore;
+beforeAll(async () => {
+  ({ useProfileStore } = await import('../store/profileStore.js'));
+});
 
 describe('Profile system fixes', () => {
   beforeEach(() => {

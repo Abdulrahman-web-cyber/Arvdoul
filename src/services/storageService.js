@@ -779,8 +779,10 @@ class EnterpriseStorageService {
     
     this.logger.info('Enterprise Storage Service initialized');
     
-    // Auto-cleanup old logs
-    setInterval(() => {
+    // Auto-cleanup old logs. The handle is kept so `destroy()` can stop it — an
+    // interval that nothing can clear keeps firing after teardown (HMR, tests,
+    // account switch).
+    this._logCleanupTimer = setInterval(() => {
       this.logger.clearOldLogs();
     }, 60 * 60 * 1000); // Every hour
   }
@@ -1986,6 +1988,11 @@ class EnterpriseStorageService {
   }
 
   destroy() {
+    if (this._logCleanupTimer) {
+      clearInterval(this._logCleanupTimer);
+      this._logCleanupTimer = null;
+    }
+
     // Cancel all active operations
     this.cancelAllUploads();
     

@@ -11,6 +11,83 @@ const { v4: uuidv4 } = require('uuid');
 
 const NOTIFICATION_SHARDS = 10;
 
+// Preference-controlled notification categories. A type outside this map is a
+// transactional notice (security alert, payout, verification) and must never be
+// silenced by a preference.
+const CATEGORY_PREF_MAP = {
+  message: 'directMessages',
+  group_message: 'groupMessages',
+  group_join_request: 'groupMessages',
+  mention: 'mentions',
+  channel_mention: 'mentions',
+  community_announcement: 'communityAnnouncements',
+  community_activity: 'communityActivity',
+  incoming_call: 'callNotifications',
+  missed_call: 'callNotifications',
+  gift_received: 'giftNotifications',
+  creator_request: 'creatorRequests',
+  royal_announcement: 'royalAnnouncements',
+  event_update: 'eventNotifications',
+};
+
+function isDNDActive(dnd, now = new Date()) {
+  if (!dnd?.enabled) return false;
+  if (dnd.until) {
+    const until = new Date(dnd.until);
+    if (now < until) return true;
+  }
+  const timezone = dnd.timezone || 'UTC';
+  const formatter = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: timezone });
+  const hour = parseInt(formatter.format(now));
+  const start = dnd.start;
+  const end = dnd.end;
+  if (start <= end) return hour >= start && hour < end;
+  return hour >= start || hour < end;
+}
+
+/**
+ * Single delivery gate for every in-app notification, whoever writes it.
+ *
+ * The category/DND checks used to live only inside the `sendNotification`
+ * callable, so every server producer (missed calls, gifts, join approvals)
+ * bypassed the recipient's settings — the toggles were theatre for exactly the
+ * notifications users most want to silence.
+ *
+ * @param {string} recipientId
+ * @param {string} type
+ * @returns {Promise<{ deliver: boolean, reason?: string }>}
+ */
+async function shouldDeliver(recipientId, type) {
+  const prefKey = CATEGORY_PREF_MAP[type];
+  if (!prefKey) return { deliver: true }; // transactional notice — never gated
+  const db = admin.firestore();
+  const snap = await db.collection('user_settings').doc(recipientId).get();
+  const prefs = snap.exists ? snap.data().notificationPreferences : null;
+  if (!prefs) return { deliver: true };
+  if (prefs[prefKey] === false) return { deliver: false, reason: `category_${prefKey}_disabled` };
+  if (prefs.doNotDisturb?.enabled && isDNDActive(prefs.doNotDisturb)) {
+    return { deliver: false, reason: 'DND active' };
+  }
+  return { deliver: true };
+}
+
+/**
+ * Normalize an in-app routing target. Only a same-origin absolute path is
+ * accepted: a client must not be able to hand a recipient an external or
+ * scheme URL (`https://…`, `//host`, `javascript:`), or a value that could be
+ * interpreted as one after navigation.
+ *
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+function normalizeActionUrl(value) {
+  if (typeof value !== 'string') return null;
+  if (!value.startsWith('/')) return null;
+  if (value.startsWith('//')) return null;
+  if (/[\s\\]/.test(value)) return null;
+  return value;
+}
+
 /**
  * Write an in-app notification for `recipientId` and bump their unread shard.
  *
@@ -20,28 +97,50 @@ const NOTIFICATION_SHARDS = 10;
  */
 async function writeNotification(recipientId, notificationDoc = {}) {
   if (!recipientId) throw new Error('writeNotification requires a recipientId');
+  const gate = await shouldDeliver(recipientId, notificationDoc.type || 'system');
+  if (!gate.deliver) return null;
   const db = admin.firestore();
   const FieldValue = admin.firestore.FieldValue;
   const notificationId = notificationDoc.id || uuidv4();
+  const notifRef = db.collection('users').doc(recipientId).collection('notifications').doc(notificationId);
 
-  await db.collection('users').doc(recipientId).collection('notifications').doc(notificationId).set({
-    id: notificationId,
-    type: notificationDoc.type || 'system',
-    title: notificationDoc.title || 'Notification',
-    message: notificationDoc.message || '',
-    read: false,
-    clicked: false,
-    senderId: notificationDoc.senderId || null,
-    senderName: notificationDoc.senderName || null,
-    metadata: notificationDoc.metadata || {},
-    createdAt: FieldValue.serverTimestamp(),
+  // Transactional: a retried callable (or an at-least-once trigger) that carries
+  // the same deterministic id must not create a second record or bump the unread
+  // counter twice. Both writes commit together or not at all.
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(notifRef);
+    if (existing.exists) return;
+    tx.set(notifRef, {
+      id: notificationId,
+      type: notificationDoc.type || 'system',
+      title: notificationDoc.title || 'Notification',
+      message: notificationDoc.message || '',
+      read: false,
+      clicked: false,
+      senderId: notificationDoc.senderId || null,
+      senderName: notificationDoc.senderName || null,
+      metadata: notificationDoc.metadata || {},
+      // In-app routing target. Persisted because the inbox screen navigates on
+      // `actionUrl`; dropping it left `event_update` and similar taps inert.
+      actionUrl: notificationDoc.actionUrl || null,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    const shardIndex = Math.floor(Math.random() * NOTIFICATION_SHARDS);
+    tx.set(
+      db.collection('notification_counters').doc(`${recipientId}_shard_${shardIndex}`),
+      { count: FieldValue.increment(1) },
+      { merge: true }
+    );
   });
-
-  const shardIndex = Math.floor(Math.random() * NOTIFICATION_SHARDS);
-  await db.collection('notification_counters').doc(`${recipientId}_shard_${shardIndex}`)
-    .set({ count: FieldValue.increment(1) }, { merge: true });
 
   return notificationId;
 }
 
-module.exports = { writeNotification, NOTIFICATION_SHARDS };
+module.exports = {
+  writeNotification,
+  normalizeActionUrl,
+  NOTIFICATION_SHARDS,
+  shouldDeliver,
+  isDNDActive,
+  CATEGORY_PREF_MAP,
+};

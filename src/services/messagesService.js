@@ -13,7 +13,7 @@ import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import {
   collection, collectionGroup, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc,
-  query, where, orderBy, limit, startAfter, serverTimestamp, increment, documentId,
+  query, where, orderBy, limit, startAfter, startAt, serverTimestamp, increment, documentId,
   arrayUnion, arrayRemove, writeBatch, runTransaction, onSnapshot, getCountFromServer,
   Timestamp
 } from 'firebase/firestore';
@@ -104,12 +104,6 @@ const MESSAGING_CONFIG = {
     ENABLED: true,
     REASONS: ['spam', 'harassment', 'inappropriate', 'other'],
   },
-  RATE_LIMITING: {
-    ENABLED: true,
-    MAX_MESSAGES_PER_MINUTE: 10,
-    WINDOW_SECONDS: 60,
-    TTL_ENABLED: true,
-  },
   DEDUPLICATION: {
     ENABLED: true,
     WINDOW_SECONDS: 30,
@@ -136,7 +130,8 @@ const MESSAGING_CONFIG = {
   },
   GROUP_ROLES,
   MESSAGE_TTL_DAYS: 365,
-  INVITE_BASE_URL: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_INVITE_BASE_URL) || window.location.origin,
+  INVITE_BASE_URL: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_INVITE_BASE_URL)
+    || (typeof window !== 'undefined' ? window.location.origin : ''),
   EDIT_HISTORY_LIMIT: 10,
   THREAD_DEPTH_MAX: 3,
   TEXT_MAX_LENGTH: 5000,
@@ -533,10 +528,12 @@ class UltimateMessagingService {
       mediaUploaded: 0,
       dedupeMemoryHits: 0,
     };
-    window.addEventListener('beforeunload', () => {
-      this.typingTimers.forEach(timer => clearTimeout(timer));
-      this.typingTimers.clear();
-    });
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('beforeunload', () => {
+        this.typingTimers.forEach(timer => clearTimeout(timer));
+        this.typingTimers.clear();
+      });
+    }
   }
 
   async ensureInitialized() {
@@ -553,7 +550,7 @@ class UltimateMessagingService {
 
         this.fs = {
           collection, collectionGroup, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc,
-          query, where, orderBy, limit, startAfter, serverTimestamp, increment, documentId,
+          query, where, orderBy, limit, startAfter, startAt, serverTimestamp, increment, documentId,
           arrayUnion, arrayRemove, writeBatch, runTransaction, onSnapshot, getCountFromServer,
           Timestamp,
         };
@@ -1489,9 +1486,13 @@ class UltimateMessagingService {
             .then((notificationsService) => notificationsService.sendNotification({
               recipientId: uid,
               senderId: currentUser.uid,
-              type: 'message',
+              // Group chats belong to the `groupMessages` preference; emitting
+              // `message` made "Direct messages" silence every group and left
+              // "Group messages" inert.
+              type: conv.conversation.type === 'group' ? 'group_message' : 'message',
               title: `Message from ${senderName}`,
               message: preview,
+              actionUrl: `/messages/${conversationId}`,
               metadata: { conversationId, messageId: idempotencyKey, kind: 'message' },
             }))
             .catch((err) => { logger.debug('[messagesService] message push skipped', { error: err?.message }); });
@@ -1612,11 +1613,12 @@ class UltimateMessagingService {
     this.metrics.cacheMisses++;
 
     const startAfterDate = options.startAfter ? new Date(options.startAfter) : null;
-    let messages = await this._fetchMessagesFromShards(conversationId, conv.conversation, {
+    const fetched = await this._fetchMessagesFromShards(conversationId, conv.conversation, {
       limit: options.limit || MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE,
       startAfterDate,
       threadId: options.threadId || null,
     });
+    let messages = fetched.messages;
     messages = messages.filter((m) => !Array.isArray(m.deletedFor) || !m.deletedFor.includes(currentUser.uid));
 
     // decryption
@@ -1704,7 +1706,9 @@ class UltimateMessagingService {
     const result = {
       success: true,
       messages: liveMessages,
-      hasMore: liveMessages.length === (options.limit || MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE),
+      // Derived from the raw page, not from the post-filter array: one
+      // deleted-for-me or expired message used to hide all older history.
+      hasMore: fetched.hasMore,
       conversationId,
     };
 
@@ -1730,7 +1734,11 @@ class UltimateMessagingService {
   async markConversationAsRead(conversationId, userId) {
     await this.ensureInitialized();
     const conv = await this.getConversation(conversationId);
-    if (!conv.success || conv.conversation.disableReadReceipts) return;
+    if (!conv.success) return;
+    // `disableReadReceipts` hides MY read state from the other members; it must
+    // not stop me from clearing my own unread counter, which is the only writer
+    // that zeroes it (the badge stayed stuck forever otherwise).
+    const receiptsDisabled = Boolean(conv.conversation.disableReadReceipts);
 
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
 
@@ -1752,10 +1760,12 @@ class UltimateMessagingService {
       if (totalReset > 0) {
         await this._decrementTotalUnread(userId, totalReset, transaction);
       }
-      transaction.update(convRef, {
-        [`lastRead.${userId}`]: this.fs.serverTimestamp(),
-        updatedAt: this.fs.serverTimestamp(),
-      });
+      if (!receiptsDisabled) {
+        transaction.update(convRef, {
+          [`lastRead.${userId}`]: this.fs.serverTimestamp(),
+          updatedAt: this.fs.serverTimestamp(),
+        });
+      }
     });
     this.conversationsCache.delete(conversationId);
     this._notifyUnreadChanged();
@@ -1801,8 +1811,8 @@ class UltimateMessagingService {
     }
   }
 
-  subscribeToConversation(conversationId, userId, callback, options = {}) {
-    let unsubscribeMessages, unsubscribeConversation, unsubscribeTyping;
+  subscribeToConversation(conversationId, userId, callback) {
+    let unsubscribeMessages, unsubscribeConversation, unsubscribeTyping, monthlyRebindTimer;
     // The async setup below can resolve *after* the caller tears the
     // subscription down (StrictMode double-mount, fast navigation). Without a
     // torn-down flag the listeners registered late are never unsubscribed.
@@ -1814,32 +1824,40 @@ class UltimateMessagingService {
       // Teardown ran while we awaited the conversation — do not register anything.
       if (tornDown) return;
 
-      const useInbox = (conv.conversation.participantCount > MESSAGING_CONFIG.SUPERGROUP.THRESHOLD || conv.conversation.type === 'channel')
-        && options.inboxEnabled !== false;
-
       const listenMessages = (targetQuery, onSnap) =>
         this.fs.onSnapshot(targetQuery, onSnap, (err) => logger.warn('[messagesService] subscription error', err));
 
-      if (useInbox) {
-        const inboxPath = `users/${userId}/inbox/${conversationId}`;
-        const inboxRef = this.fs.collection(this.firestore, inboxPath);
-        const q = this.fs.query(inboxRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(50));
-        unsubscribeMessages = listenMessages(q, (snap) => {
-          snap.docChanges().forEach((change) => {
-            if (change.type === 'added' && !change.doc.metadata.hasPendingWrites) {
-              this.getMessages(conversationId, { limit: 1, cacheFirst: false }).then((result) => {
-                if (result.success && result.messages.length > 0) {
-                  callback({ type: 'new_message', message: result.messages[0], conversationId });
-                }
-              });
-            } else if (change.type === 'removed') {
-              callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
+      const handleSnapshot = (snap) => {
+        snap.docChanges().forEach((change) => {
+          const msg = change.doc.data() || {};
+          const hiddenForViewer = Array.isArray(msg.deletedFor) && msg.deletedFor.includes(userId);
+          if (change.type === 'added' && !change.doc.metadata.hasPendingWrites) {
+            if (!hiddenForViewer) {
+              callback({ type: 'new_message', message: { id: change.doc.id, ...msg }, conversationId });
             }
-          });
+          } else if (change.type === 'modified') {
+            if (hiddenForViewer || msg.isDeleted) {
+              callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
+            } else {
+              callback({ type: 'message_updated', message: { id: change.doc.id, ...msg }, conversationId });
+            }
+          } else if (change.type === 'removed') {
+            callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
+          }
         });
-      } else {
-        const currentDate = new Date();
-        const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, currentDate);
+      };
+
+      // Listen to the collection `sendMessage` actually writes — the
+      // per-conversation message shard. This used to read
+      // `users/{uid}/inbox/{conversationId}` for channels and 1000+ member
+      // groups, which nothing ever wrote, so those threads received no live
+      // messages at all. A month-sharded group is re-bound at the rollover so
+      // the listener keeps tracking the shard new writes land in.
+      const bindMonth = (date) => {
+        unsubscribeMessages?.();
+        unsubscribeMessages = undefined;
+        if (tornDown) return;
+        const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, date);
         const messagesRef = this.fs.collection(this.firestore, ...messagesSubPath.split('/'));
         const q = this.fs.query(
           messagesRef,
@@ -1847,26 +1865,19 @@ class UltimateMessagingService {
           this.fs.orderBy('createdAt', 'desc'),
           this.fs.limit(50)
         );
-        unsubscribeMessages = listenMessages(q, (snap) => {
-          snap.docChanges().forEach((change) => {
-            const msg = change.doc.data() || {};
-            const hiddenForViewer = Array.isArray(msg.deletedFor) && msg.deletedFor.includes(userId);
-            if (change.type === 'added' && !change.doc.metadata.hasPendingWrites) {
-              if (!hiddenForViewer) {
-                callback({ type: 'new_message', message: { id: change.doc.id, ...msg }, conversationId });
-              }
-            } else if (change.type === 'modified') {
-              if (hiddenForViewer || msg.isDeleted) {
-                callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
-              } else {
-                callback({ type: 'message_updated', message: { id: change.doc.id, ...msg }, conversationId });
-              }
-            } else if (change.type === 'removed') {
-              callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
-            }
-          });
-        });
-      }
+        unsubscribeMessages = listenMessages(q, handleSnapshot);
+
+        clearTimeout(monthlyRebindTimer);
+        if (messagesSubPath.startsWith(`conversations/${conversationId}/messages_`)) {
+          const nextMonth = new Date(date.getFullYear(), date.getMonth() + 1, 1);
+          monthlyRebindTimer = setTimeout(
+            () => { if (!tornDown) bindMonth(new Date()); },
+            Math.max(1000, nextMonth.getTime() - Date.now() + 5000)
+          );
+          if (typeof monthlyRebindTimer?.unref === 'function') monthlyRebindTimer.unref();
+        }
+      };
+      bindMonth(new Date());
 
       const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
       unsubscribeConversation = this.fs.onSnapshot(convRef, (snap) => {
@@ -1887,6 +1898,7 @@ class UltimateMessagingService {
 
     return () => {
       tornDown = true;
+      clearTimeout(monthlyRebindTimer);
       unsubscribeMessages?.();
       unsubscribeConversation?.();
       unsubscribeTyping?.();
@@ -2459,8 +2471,16 @@ class UltimateMessagingService {
     if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
     if (!conv.conversation.admins?.includes(adminId)) throw new Error('Admin required');
 
-    const allowed = ['name', 'photoURL', 'description', 'rules', 'groupSettings'];
+    const allowed = ['name', 'photoURL', 'description', 'rules', 'settings', 'groupSettings'];
     const safeUpdates = Object.keys(updates).filter(k => allowed.includes(k)).reduce((obj, k) => ({ ...obj, [k]: updates[k] }), {});
+    // Group policy lives in `settings` (written by the create-group callable and
+    // read by every server check). Writing a parallel `groupSettings` map made
+    // the edit persist while changing nothing the server enforces.
+    const settingsPatch = updates.settings || updates.groupSettings;
+    if (settingsPatch && typeof settingsPatch === 'object') {
+      safeUpdates.settings = { ...(conv.conversation.settings || {}), ...settingsPatch };
+      delete safeUpdates.groupSettings;
+    }
     if (Object.keys(safeUpdates).length === 0) return { success: true, noChanges: true };
 
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
@@ -2578,19 +2598,29 @@ class UltimateMessagingService {
     return { success: true };
   }
 
+  /**
+   * Join a group, or ask to. Server-authoritative: the `conversations` update
+   * rule refuses a write from a non-participant, so the previous client-side
+   * write of `groupSettings.joinRequests` was always denied — and it targeted a
+   * field the server never reads (the canonical shape is the top-level
+   * `joinRequests` map gated by `settings.approvalRequired`). The callable
+   * adds the member directly, or records the pending request and notifies the
+   * group's reviewers.
+   */
   async requestToJoinGroup(conversationId, userId) {
     await this.ensureInitialized();
-    const conv = await this.getConversation(conversationId);
-    if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
-    if (!conv.conversation.groupSettings?.approvalRequired) {
-      return this.addParticipants(conversationId, [userId], conv.conversation.admins[0]);
-    }
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, {
-      'groupSettings.joinRequests': arrayUnion(userId),
-      updatedAt: this.fs.serverTimestamp(),
-    });
-    return { success: true, message: 'Join request sent' };
+    if (!conversationId) throw new Error('conversationId is required');
+    const { callFunction, FUNCTIONS } = await import('./callableService.js');
+    const res = await callFunction(FUNCTIONS.REQUEST_GROUP_JOIN, { conversationId });
+    this.conversationsCache.delete(conversationId);
+    return {
+      success: true,
+      alreadyMember: Boolean(res?.alreadyMember),
+      pendingApproval: Boolean(res?.pendingApproval),
+      alreadyRequested: Boolean(res?.alreadyRequested),
+      message: res?.pendingApproval ? 'Join request sent' : 'Joined the group',
+      userId: userId || null,
+    };
   }
 
   async createGroupConversation(payload) {
@@ -3705,29 +3735,6 @@ class UltimateMessagingService {
     }
   }
 
-  async _recordRateLimit(userId) {
-    const windowSeconds = MESSAGING_CONFIG.RATE_LIMITING.WINDOW_SECONDS;
-    const now = Date.now();
-    const counterId = `rate_${userId}_${Math.floor(now / (windowSeconds * 1000))}`;
-    const counterRef = this.fs.doc(this.firestore, 'rate_limits', counterId);
-    try {
-      await this.fs.runTransaction(this.firestore, async (transaction) => {
-        const snap = await transaction.get(counterRef);
-        const count = snap.exists() ? snap.data().count : 0;
-        const expiresAt = new Date(now + windowSeconds * 1000 * 2);
-        transaction.set(counterRef, {
-          userId,
-          count: count + 1,
-          expiresAt,
-        }, { merge: true });
-      });
-    } catch (e) {
-      // A failed rate-limit record weakens (not breaks) send throttling; log so
-      // a persistent rules/index failure is visible instead of silent.
-      logger.warn('_recordRateLimit transaction failed', { userId, error: e?.message });
-    }
-  }
-
   async _generateIdempotencyKey(_messageData, senderId, conversationId) {
     const prefix = senderId ? String(senderId).slice(0, 6) : 'msg';
     const convHint = conversationId ? String(conversationId).slice(0, 6) : 'conv';
@@ -3832,49 +3839,93 @@ class UltimateMessagingService {
     }
   }
 
+  _buildMessageQuery(messagesRef, take, startAfterDate, threadId) {
+    let q = this.fs.query(
+      messagesRef,
+      this.fs.where('isDeleted', '==', false),
+      this.fs.orderBy('createdAt', 'desc'),
+      this.fs.limit(take)
+    );
+    if (startAfterDate) {
+      // Inclusive: several messages can share the boundary millisecond, and an
+      // exclusive `startAfter(ts)` dropped every one of them. The result is
+      // deduped by id, so re-reading the boundary document is safe.
+      q = this.fs.query(q, this.fs.startAt(this.fs.Timestamp.fromDate(startAfterDate)));
+    }
+    if (threadId) q = this.fs.query(q, this.fs.where('threadId', '==', threadId));
+    else if (threadId === undefined) q = this.fs.query(q, this.fs.where('threadId', '==', null));
+    return q;
+  }
+
+  /**
+   * Read up to `limit` messages, newest first.
+   *
+   * A flat conversation is ONE query. The month-sharded (supergroup) path walks
+   * back a month at a time, because a single month may hold fewer messages than
+   * the page. The loop previously ran for *every* conversation: a flat DM
+   * re-queried the same collection with no cursor on each iteration (once per
+   * month back to 1970), so a 30-message page returned each message dozens of
+   * times and cost dozens of reads. Bounded now: flat = 1 query, sharded = at
+   * most 36 month reads, stopping after 24 consecutive empty months.
+   */
   async _fetchMessagesFromShards(conversationId, conversation, { limit, startAfterDate, threadId }) {
     const messages = [];
-    let remaining = limit;
-    let currentDate = startAfterDate ? new Date(startAfterDate) : new Date();
+    const seen = new Set();
+    const push = (doc) => {
+      if (!seen.has(doc.id)) {
+        seen.add(doc.id);
+        messages.push(doc);
+      }
+    };
 
-    while (remaining > 0) {
-      const shardPath = this._getMessageSubcollectionPath(conversationId, conversation, currentDate);
-      const messagesRef = this.fs.collection(this.firestore, ...shardPath.split('/'));
+    const isMonthSharded =
+      conversation.type === 'group' &&
+      conversation.participantCount >= MESSAGING_CONFIG.SUPERGROUP.THRESHOLD;
 
-      let q = this.fs.query(
-        messagesRef,
-        this.fs.where('isDeleted', '==', false),
-        this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(remaining + 1)
+    if (!isMonthSharded) {
+      const path = `conversations/${conversationId}/messages`;
+      const ref = this.fs.collection(this.firestore, ...path.split('/'));
+      // The page size is applied at this call site (not only inside the helper)
+      // so the bounded-read contract is visible to the cost analyzer.
+      const pageQuery = this.fs.query(
+        this._buildMessageQuery(ref, limit + 1, startAfterDate, threadId),
+        this.fs.limit(limit + 1)
       );
-
-      if (startAfterDate) {
-        const startAfterTimestamp = this.fs.Timestamp.fromDate(startAfterDate);
-        q = this.fs.query(q, this.fs.startAfter(startAfterTimestamp));
-      }
-      if (threadId) {
-        q = this.fs.query(q, this.fs.where('threadId', '==', threadId));
-      } else if (threadId === undefined) {
-        q = this.fs.query(q, this.fs.where('threadId', '==', null));
-      }
-
-      const snapshot = await this.fs.getDocs(q);
-      const docs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-
-      if (docs.length === 0) break;
-
-      messages.push(...docs.slice(0, remaining));
-      remaining -= docs.slice(0, remaining).length;
-
-      if (remaining > 0 && docs.length <= remaining) {
-        currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1);
-        startAfterDate = null;
-      } else {
-        break;
-      }
+      const snapshot = await this.fs.getDocs(pageQuery);
+      snapshot.docs.forEach((d) => push({ id: d.id, ...d.data() }));
+      return { messages: messages.slice(0, limit), hasMore: snapshot.docs.length > limit };
     }
 
-    return messages;
+    let remaining = limit;
+    let currentDate = startAfterDate ? new Date(startAfterDate) : new Date();
+    let hasMore = false;
+    let emptyMonths = 0;
+
+    for (let pass = 0; pass < 36 && remaining > 0; pass++) {
+      const path = this._getMessageSubcollectionPath(conversationId, conversation, currentDate);
+      const ref = this.fs.collection(this.firestore, ...path.split('/'));
+      const cursor = pass === 0 ? startAfterDate : null;
+      const monthQuery = this.fs.query(this._buildMessageQuery(ref, remaining + 1, cursor, threadId), this.fs.limit(remaining + 1));
+      const snapshot = await this.fs.getDocs(monthQuery);
+      const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+      if (docs.length === 0) {
+        emptyMonths += 1;
+        if (emptyMonths >= 24) break;
+      } else {
+        emptyMonths = 0;
+        const page = docs.slice(0, remaining);
+        page.forEach(push);
+        remaining -= page.length;
+        if (docs.length > page.length) hasMore = true;
+      }
+
+      if (remaining <= 0) break;
+      currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1);
+      if (currentDate.getFullYear() < 2015) break;
+    }
+
+    return { messages, hasMore };
   }
 
   async _shouldSendPushNotification(userId) {
@@ -3886,22 +3937,6 @@ class UltimateMessagingService {
     const enabled = settings.pushEnabled !== false;
     this.notificationSettingsCache.set(cacheKey, enabled);
     return enabled;
-  }
-
-  async _notifyAdmins(conversationId, event, data) {
-    const conv = await this.getConversation(conversationId);
-    const adminIds = conv.conversation.admins || [];
-    const notificationsService = await this._getNotificationsService();
-    for (const adminId of adminIds) {
-      await notificationsService.sendNotification({
-        type: 'group_join_request',
-        recipientId: adminId,
-        senderId: data.userId,
-        title: 'New join request',
-        message: 'A user wants to join the group',
-        metadata: { conversationId, ...data },
-      }).catch((e) => logger.warn('Group join-request notification failed', { adminId, conversationId, error: e?.message }));
-    }
   }
 
   _invalidateConversationMessagesCache(conversationId) {

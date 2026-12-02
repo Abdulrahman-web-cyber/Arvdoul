@@ -98,7 +98,16 @@ function toUnixTimestamp(timestamp) {
 //  the two can never drift)
 // ----------------------------------------------------------------------
 function isPostIndexable(data) {
-  return Boolean(data && data.status === 'published' && data.visibility === 'public' && data.isDeleted !== true);
+  // A private account's post is readable only by approved followers, and every
+  // feed query requires `authorIsPrivate === false`. Omitting the flag here left
+  // those posts searchable by anyone.
+  return Boolean(
+    data
+    && data.status === 'published'
+    && data.visibility === 'public'
+    && data.isDeleted !== true
+    && data.authorIsPrivate !== true
+  );
 }
 
 function buildPostRecord(postId, data) {
@@ -118,12 +127,13 @@ function buildPostRecord(postId, data) {
     title: data.title || null,
     type: data.type || 'post',
     subType: data.subType || null,
+    authorId: data.authorId || null,
+    authorIsPrivate: data.authorIsPrivate === true,
     mediaThumbnail: thumbnail,
     thumbnailUrl: thumbnail,
     muxPlaybackId: data.muxPlaybackId || null,
     duration: Number(data.duration) || 0,
     aspectRatio: data.aspectRatio || null,
-    authorId: data.authorId || '',
     authorName: data.authorName || '',
     hashtags: data.hashtags || [],
     tags: data.tags || [],

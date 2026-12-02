@@ -936,11 +936,25 @@ exports.sendChannelMessage = functions.https.onCall(async (data, context) => {
   // Broadcast announcement notifications (respecting recipient communityAnnouncements opt-out & mutes)
   if (channel.type === 'announcements') {
     const memberIds = Object.keys(community.members || {}).filter((id) => id !== uid).slice(0, 100);
+    // One batched read for the recipients' preferences instead of one `get`
+    // per member (100 sequential round trips inside a single message write).
+    const settingsById = new Map();
+    try {
+      const snaps = await db.getAll(...memberIds.map((id) => db.collection('user_settings').doc(id)));
+      snaps.forEach((snap) => { if (snap?.exists) settingsById.set(snap.id, snap.data() || {}); });
+    } catch (err) {
+      logger.warn('community announcement preference batch read failed', { error: err.message });
+    }
     await Promise.allSettled(
       memberIds.map(async (memberId) => {
-        const settingsSnap = await db.collection('user_settings').doc(memberId).get();
-        const prefs = settingsSnap.exists ? settingsSnap.data()?.notificationPreferences : null;
+        const settings = settingsById.get(memberId) || {};
+        const prefs = settings.notificationPreferences || null;
         if (prefs?.communityAnnouncements === false) return;
+        // A community/channel mute is a real control: it must stop delivery,
+        // not just persist a flag nothing reads.
+        const mutes = settings.communityMutes?.[communityId] || null;
+        if (mutes?.muted === true) return;
+        if (Array.isArray(mutes?.mutedChannels) && mutes.mutedChannels.includes(channelId)) return;
         await writeNotification(memberId, {
           type: 'community_announcement',
           title: `${community.name} · #${channel.name}`,

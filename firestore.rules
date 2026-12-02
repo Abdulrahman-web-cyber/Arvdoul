@@ -72,7 +72,11 @@ service cloud.firestore {
         'lockedCoins',
         // Live presence moved to the scope-gated user_presence/{uid} (N321); a
         // client write of these on users/{uid} would re-open the leak.
-        'isOnline', 'lastActive'
+        'isOnline', 'lastActive',
+        // Engagement metrics computed by `functions/userMetrics.js` and
+        // persisted by `evaluateAchievementsForUser`. A client write would let
+        // an owner mint likes/views they never received.
+        'metrics', 'metricsUpdatedAt'
       ]);
     }
 

@@ -46,6 +46,7 @@ const mockFs = {
   orderBy: () => ({}),
   limit: () => ({}),
   startAfter: () => ({}),
+  startAt: () => ({}),
   setDoc: async () => {},
   updateDoc: async () => {},
   deleteDoc: async () => {},

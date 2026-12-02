@@ -62,6 +62,8 @@ const initialState = {
   
   // Mutual friends
   mutualFriends: [],
+  mutualFriendsTotal: 0,
+  mutualFriendsTruncated: false,
   // Distinguishes a resolved empty list ("No mutual friends") from an
   // unresolved/failed read. Without it the card rendered a failed fetch as a
   // measured "No mutual friends".
@@ -222,6 +224,10 @@ function applySwrToDraft(state, entry, userId, currentUserId) {
   state.followStatusTargetId = entry.followStatusTargetId ?? resolvedId ?? null;
   state.mutualFriends = Array.isArray(entry.mutualFriends) ? entry.mutualFriends : [];
   state.mutualFriendsResolved = Boolean(entry.mutualFriendsResolved);
+  state.mutualFriendsTotal = Number.isFinite(entry.mutualFriendsTotal)
+    ? entry.mutualFriendsTotal
+    : state.mutualFriends.length;
+  state.mutualFriendsTruncated = entry.mutualFriendsTruncated === true;
   state.friendCount = entry.friendCount ?? null;
   state.level = entry.level ?? cachedProfile?.level ?? null;
   state.experience = entry.experience ?? null;
@@ -473,6 +479,8 @@ export const useProfileStore = create(
           // A new profile load invalidates any prior mutual-friends result.
           state.mutualFriends = [];
           state.mutualFriendsResolved = false;
+          state.mutualFriendsTotal = 0;
+          state.mutualFriendsTruncated = false;
         }
         if (isSwitchingTarget) {
           state.profile = null;
@@ -606,11 +614,17 @@ export const useProfileStore = create(
 
         let mutualFriends = [];
         let mutualFriendsResolved = false;
+        let mutualFriendsTotal = 0;
+        let mutualFriendsTruncated = false;
         if (!isOwner && currentUserId) {
           if (mutualSettled.status === 'fulfilled') {
             const mutualResult = mutualSettled.value;
-            mutualFriends = mutualResult?.mutualFriends?.slice(0, 5) || [];
+            mutualFriends = Array.isArray(mutualResult?.mutualFriends) ? mutualResult.mutualFriends : [];
             mutualFriendsResolved = true;
+            mutualFriendsTotal = Number.isFinite(mutualResult?.totalCount)
+              ? mutualResult.totalCount
+              : mutualFriends.length;
+            mutualFriendsTruncated = mutualResult?.truncated === true;
           } else {
             console.warn('Could not fetch mutual friends:', mutualSettled.reason);
           }
@@ -673,6 +687,8 @@ export const useProfileStore = create(
           followStatusTargetId: resolvedUid || userId,
           mutualFriends,
           mutualFriendsResolved,
+          mutualFriendsTotal,
+          mutualFriendsTruncated,
           friendCount,
           level: resolvedProfile.level ?? level ?? null,
           experience:
@@ -1419,7 +1435,11 @@ export const useProfileStore = create(
         const result = await userService.getMutualFriends(userId, otherUserId);
         if (!get()._isLoadCurrent('mutualFriends', __seq)) return;
         set((state) => {
-          state.mutualFriends = result?.mutualFriends?.slice(0, 5) || [];
+          state.mutualFriends = Array.isArray(result?.mutualFriends) ? result.mutualFriends : [];
+          state.mutualFriendsTotal = Number.isFinite(result?.totalCount)
+            ? result.totalCount
+            : state.mutualFriends.length;
+          state.mutualFriendsTruncated = result?.truncated === true;
           state.mutualFriendsResolved = true;
           state.mutualFriendsLoading = false;
         });

@@ -292,6 +292,10 @@ const QuestionCard = React.memo(({
   const [showAnswers, setShowAnswers] = useState(false);  // answers hidden by default
   const [showComposer, setShowComposer] = useState(true);
   const submitLock = useRef(false);
+  // Retry-stable idempotency: `functions/questions.js#addAnswer` replays a stored
+  // answer for a repeated (uid, post, key), so the key must survive a retry of the
+  // same logical submit and only rotate once that submit succeeded.
+  const submitKeyRef = useRef(null);
 
   // Compute actualClosed using useMemo
   const actualClosed = useMemo(
@@ -325,9 +329,12 @@ const QuestionCard = React.memo(({
 
     submitLock.current = true;
     setIsSubmitting(true);
-    const idempotencyKey = `${currentUser.uid}_${postId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    if (!submitKeyRef.current) {
+      submitKeyRef.current = `${currentUser.uid}_${postId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    }
     try {
-      await onSubmitAnswer(answerText.trim(), idempotencyKey);
+      await onSubmitAnswer(answerText.trim(), submitKeyRef.current);
+      submitKeyRef.current = null;
       setAnswerText('');
       toast.success('Answer posted!');
     } catch (err) {

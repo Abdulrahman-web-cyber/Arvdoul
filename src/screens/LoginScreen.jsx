@@ -1051,7 +1051,7 @@ export default function LoginScreen() {
       try {
         const verifier = await createRecaptchaVerifier("login-recaptcha-container", {
           size: 'invisible',
-          callback: () => console.log('✅ reCAPTCHA verified'),
+          callback: () => {}, // token is consumed by the sign-in call
           'expired-callback': () => {
             cleanupRecaptchaVerifier("login-recaptcha-container");
             if (mounted) setRecaptchaVerifier(null);

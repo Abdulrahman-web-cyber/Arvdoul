@@ -45,6 +45,7 @@ jest.unstable_mockModule('firebase/firestore', () => ({
   limit: (n) => ({ n }),
   orderBy: (...args) => ({ args }),
   startAfter: (c) => ({ c }),
+  startAt: (c) => ({ c }),
   documentId: () => '__name__',
   serverTimestamp: jest.fn(() => 'MOCK_TS'),
   increment: jest.fn((n) => n),
@@ -69,6 +70,7 @@ jest.unstable_mockModule('../services/callableService.js', () => ({
     SET_ACTIVE_TITLE: 'setActiveTitle',
   },
   callFunction: (...args) => mockCallFunction(...args),
+  fetchAdminStatus: jest.fn(async () => ({ isAdmin: false })),
   isCallableUnavailableError: (err) => String(err?.code || '').includes('not-found'),
 }));
 
@@ -169,7 +171,15 @@ describe('levelSystemService experience field parity', () => {
 
 describe('passportService title capability projection', () => {
   beforeEach(() => {
-    mockGetDocs.mockResolvedValue({ docs: [], empty: true, size: 0 });
+    // A real `QuerySnapshot` exposes `forEach`/`docs`; the social-graph spine reads
+    // through `forEach`, so a bare `{ docs: [] }` made every relationship read throw
+    // and fail open ("snap.forEach is not a function").
+    mockGetDocs.mockResolvedValue({
+      docs: [],
+      empty: true,
+      size: 0,
+      forEach: (cb) => { for (const d of []) cb(d); },
+    });
     mockGetDoc.mockResolvedValue({ exists: () => false, data: () => ({}) });
   });
 

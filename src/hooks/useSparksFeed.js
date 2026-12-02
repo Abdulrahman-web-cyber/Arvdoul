@@ -216,7 +216,14 @@ export function useSparksFeed({
     });
   }, [items, followStates]);
 
+  // Read the list through a ref so `loadFeed` keeps a stable identity: depending
+  // on `items.length` made every appended page rebuild the callback, which made
+  // the screen's load effect re-run with `replace: true` and reset pagination.
+  const itemsRef = useRef(items);
+  useEffect(() => { itemsRef.current = items; }, [items]);
+
   const loadFeed = useCallback(async (overrideFeedType = feedType, { replace = false } = {}) => {
+    const hasItems = itemsRef.current.length > 0;
     const warmReplacement = !targetId ? readWarmSparks(viewerUid, overrideFeedType) : null;
     const warmNormalized = Array.isArray(warmReplacement) && warmReplacement.length > 0
       ? warmReplacement.map(normalize).filter(Boolean)
@@ -230,9 +237,9 @@ export function useSparksFeed({
       }
       setLoading(false);
       setBackgroundRefreshing(true);
-    } else if (!replace && items.length > 0) {
+    } else if (!replace && hasItems) {
       setBackgroundRefreshing(true);
-    } else if (replace || items.length === 0) {
+    } else if (replace || !hasItems) {
       setLoading(true);
       if (replace) {
         if (mode === 'store') store.setVideos([]);
@@ -288,7 +295,7 @@ export function useSparksFeed({
       return { success: true, items: mapped, initialIndex: resolvedIndex };
     } catch (err) {
       const msg = err?.message || 'Could not load Sparks.';
-      if ((replace && !warmNormalized?.length) || items.length === 0) {
+      if ((replace && !warmNormalized?.length) || !hasItems) {
         setError(msg);
       }
       setHasMore(false);
@@ -298,7 +305,7 @@ export function useSparksFeed({
       setLoading(false);
       setBackgroundRefreshing(false);
     }
-  }, [feedType, items.length, viewerUid, limit, targetId, mode, store, fetchFeedFn, normalize, setLoading, setHasMore, setNextCursor]);
+  }, [feedType, viewerUid, limit, targetId, mode, store, fetchFeedFn, normalize, setLoading, setHasMore, setNextCursor]);
 
   const loadMore = useCallback(async ({ overrideFeedType = feedType, cursor, cursorOverride } = {}) => {
     const activeCursor = cursorOverride !== undefined

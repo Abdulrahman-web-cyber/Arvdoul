@@ -246,7 +246,9 @@ describe('soundService', () => {
     expect(uploaded.creatorId).toBe('usr-tester');
     expect(uploaded.bpm).toBeNull(); // honest: no invented BPM
     expect(uploaded.key).toBeNull();
-    expect(uploaded.reelsCountNum).toBe(0);
+    // No writer ever increments a sound's reel count, so the record must not
+    // carry a seeded 0 that reads as a measured total.
+    expect(uploaded).not.toHaveProperty('reelsCountNum');
     expect(uploaded.durationSec).toBeNull(); // no fake 30s
     expect(soundsCollection.has(uploaded.id)).toBe(true);
   });

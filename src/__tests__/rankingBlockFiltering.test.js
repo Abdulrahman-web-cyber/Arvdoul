@@ -2,10 +2,14 @@
  * src/__tests__/rankingBlockFiltering.test.js
  *
  * Moderation enforcement in the leaderboards. `RankingsScreen` lists users
- * (creator/wealth/reputation/rising) from the `rankings` collections with no
- * block filter, so a blocked/blocked-by/muted user could still be ranked and
- * shown. `rankingService` now resolves the viewer's hidden-author set through
- * the graph spine and drops those rows (the viewer's own row always survives).
+ * (creator/wealth/reputation/rising) with no block filter, so a blocked /
+ * blocked-by / muted user could still be ranked and shown. `rankingService`
+ * resolves the viewer's hidden-author set through the graph spine and drops those
+ * rows (the viewer's own row always survives).
+ *
+ * The boards are derived from the `users` aggregate document — the `rankings/*`
+ * collections they used to read are never written by any function and their
+ * dynamic collection ids cannot be indexed, so every board was empty.
  *
  * @jest-environment node
  */
@@ -21,8 +25,14 @@ jest.unstable_mockModule('../firebase/firebase.js', () => ({
   storage: {},
 }));
 
-// Fake Firestore: every `rankings` read returns a fixed set of rows; the
-// batched `users` read returns minimal profiles.
+// Fake Firestore: `users` is the ranking source, so the three profiles below are
+// what every user board ranks. Any other collection reads back empty.
+const USERS = [
+  { id: 'blocked-1', data: () => ({ followerCount: 900, coins: 90, xp: 900 }) },
+  { id: 'me', data: () => ({ followerCount: 800, coins: 80, xp: 800 }) },
+  { id: 'blocker-1', data: () => ({ followerCount: 700, coins: 70, xp: 700 }) },
+];
+
 jest.unstable_mockModule('firebase/firestore', () => ({
   collection: (_db, ...path) => ({ __type: 'collection', path: path.join('/') }),
   doc: (_db, ...path) => ({ __type: 'doc', path: path.join('/') }),
@@ -31,17 +41,8 @@ jest.unstable_mockModule('firebase/firestore', () => ({
   orderBy: (field, dir) => ({ __type: 'orderBy', field, dir }),
   limit: (n) => ({ __type: 'limit', n }),
   getDocs: async (q) => {
-    if (q.path === 'users') {
-      return { docs: [], forEach: () => {}, size: 0 };
-    }
-    return {
-      docs: [
-        { id: 'r1', data: () => ({ userId: 'blocked-1', score: 900 }) },
-        { id: 'r2', data: () => ({ userId: 'me', score: 800 }) },
-        { id: 'r3', data: () => ({ userId: 'blocker-1', score: 700 }) },
-      ],
-      size: 3,
-    };
+    if (q.path === 'users') return { docs: USERS, forEach: () => {}, size: USERS.length };
+    return { docs: [], forEach: () => {}, size: 0 };
   },
   getDoc: async () => ({ exists: () => false, data: () => ({}) }),
 }));

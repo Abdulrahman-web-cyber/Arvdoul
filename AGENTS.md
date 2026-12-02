@@ -17,12 +17,16 @@ as failures.
 ## Single sources of truth
 - **Settings**: `src/services/settingsService.js` owns persisted user settings
   (`DEFAULT_SETTINGS`, `mergeSettings` deep-merge, `updateSetting` with optimistic write +
-  rollback, `subscribeToSettings` realtime sync, `clearApplicationCache`). Always go through
-  this service — do not add parallel local-state settings. Every key here must be *read*
-  somewhere; a toggle that only persists is theatre. `privacy.profilePrivate` and
-  `notifications.spatialAudio` / `playback.streamQuality` were removed for exactly that
-  reason (profile privacy belongs on the profile; there is no spatial-audio graph or
-  bitrate ladder) — do not re-add them.
+  rollback, `clearApplicationCache`). Always go through this service — do not add parallel
+  local-state settings. Every key here must be *read* somewhere; a toggle that only persists
+  is theatre. `privacy.profilePrivate` and `notifications.spatialAudio` /
+  `playback.streamQuality` were removed for exactly that reason (profile privacy belongs on
+  the profile; there is no spatial-audio graph or bitrate ladder) — do not re-add them.
+  Settings are read **once per sign-in** by `useUserSettings` (mounted inside `AuthProvider`),
+  not subscribed: a per-session listener is a billing change the cost guard rejects, and
+  nothing applies a cross-device settings push. The old `subscribeToSettings`/`unsubscribe`
+  pair had no caller and was deleted — do not reintroduce it without a real consumer and a
+  corresponding `firebaseCostBaseline.json` decision.
 - **Settings UI**: `/settings` (`src/screens/SettingsScreen.jsx`) is the canonical settings
   screen. `/profile/settings` redirects there. Do not reintroduce a second settings screen.
 - **Profile field constraints/validation**: `src/config/profileContracts.js`
@@ -246,6 +250,35 @@ as failures.
   `messagesService` must not re-implement `startCall`/`acceptCall`/`endCall`;
   the `/call/:conversationId` route takes a **conversationId**, not a uid — a
   caller with only a uid must resolve the direct conversation first.
+- **One call-document shape, one ring clock.** Every writer of `calls/{id}`
+  (`functions/calls.js#initiateCall`, `callService.ensureCall`,
+  `functions/messaging.js#callSignaling`) writes `participants` (the full member
+  list — the read rule proves `uid() in participants`, so a caller-only list
+  makes the call unreadable to the callee), `calleeIds` (array),
+  `ringTimeoutMs` and `expiresAt`. The ring watcher resolves `calleeIds`
+  (never the singular `calleeId` alone) and skips a call past its deadline.
+  `functions/calls.js#expireStaleCalls` (pubsub, 1 min, `limit(200)`) is the
+  only writer of `timed_out` and the only producer of `missed_call`; a ringing
+  call with no sweeper rings forever. Backed by the `calls(status, expiresAt)`
+  composite index.
+- **Offline queues are owner-scoped.** Every per-service queue
+  (`OfflineVideoQueue`, `OfflineMessageQueue`, `OfflineMonetizationQueue`,
+  `OfflineNotificationQueue`, the shared `offlineQueue`) stamps the live session
+  uid on each record, refuses to replay a record owned by another account, and
+  exposes a `purge*ForOwner(uid)` that `purgeDepartingAccountQueues` calls on
+  sign-out. A queue row without an owner replays under whoever is signed in when
+  it drains — that is one account performing another account's writes.
+- **Notification delivery is gated once.** `functions/notificationWriter.js
+  #shouldDeliver` (category preference + DND, transactional types exempt) is
+  called by `writeNotification` **and** `pushQueue.enqueuePush`, so a server
+  producer (missed call, gift, join approval) cannot bypass the recipient's
+  settings on either channel. The category map lives there and nowhere else.
+- **`users/{uid}.metrics` is a server aggregate.** `functions/userMetrics.js`
+  computes it, `evaluateAchievementsForUser` persists it on every evaluation
+  (not only when an achievement is earned), and it is in
+  `SERVER_AUTHORITATIVE_FIELDS` + the rules' server-authoritative list, so a
+  client cannot mint engagement. Read it instead of summing a bounded sample of
+  recent posts — a truncated sample reported as a total is a fabricated number.
 - **Audit trail**: `functions/admin.js#writeAudit` appends to `moderation_logs`
   (admin-readable, server-write-only). `AdminAuditLogsScreen` reads that
   collection. `src/utils/AuditLogger.js` is a local IndexedDB queue and is not
@@ -316,6 +349,35 @@ transport, meters, spectrum and EQ curve all read from it. The project starts
 empty — it only has clips once a decoded source is passed in route state. Do not
 seed demo tracks, animate meters with `Math.random`, or claim an export succeeded
 before `MediaRecorder` produced a blob.
+
+## A service method is not a feature until a surface calls it
+Server callables plus matching `communityService` methods sat unused for
+channels (`getCommunityChannels`/`getChannelMessages`/`sendChannelMessage`),
+paid-Spark unlocks (`payPerView`/`purchaseVideoAccess`) and live analytics
+(`getUserLiveAnalytics`). Two of the four were also broken on inspection: the
+community mute wrote one field over the other (`merge: true` merges top-level
+keys, so `{ muted }` erased `mutedChannels` and vice versa) and nothing honoured
+the flag, and `getUserLiveAnalytics` swallowed every error into zeroed totals —
+a fabricated measurement. When wiring a dormant surface, read the handler
+first: an unreachable path has usually never run once.
+
+- **Channels** live in `src/components/Community/CommunityChannels.jsx` (mounted
+  as the member-only *Channels* tab on the community screen). Message history is
+  cursor-paged (`beforeId` + `hasMore`); announcement channels are read-only for
+  non-staff, matching `sendChannelMessage`.
+- **Community mutes** are a preference in `user_settings/{uid}.communityMutes`
+  and must be honoured by the server fan-out (`functions/communities.js`
+  `sendChannelMessage` skips a member muted at community or channel level) — a
+  mute that only persists is a dead control.
+- **Paid Sparks** show a paywall instead of an error: `getVideo` refuses a PPV
+  document (`video/access-denied`), so the screen reads
+  `videoService.getVideoPaywallInfo` for the real price and unlocks through
+  `purchaseVideoAccess`, which is the only coin-moving path.
+- **Live analytics** must propagate read failures; the dashboard renders
+  "unavailable" rather than zeros, and the query needs the
+  `live_streams(userId, status, createdAt)` composite index.
+
+`communityAndMonetizationGuard.test.js` (guards job) pins all four.
 
 ## Owner / admin bootstrap
 `admins/{uid}` is server-write-only, so the first admin must be claimed:
@@ -396,6 +458,80 @@ as a JSX truthiness gate (`{items.length > 0 && …}`, `{overlay && …}`) that 
 and that has no default — the whole block can never render (`TextTool`'s "Text Layers"
 section). Pass the data, delete the dead block, or give it a real default. All four run in
 the hard-failing `guards` job.
+
+## Mocking a `.js` module from a `.jsx` suite (the mock-reachability trap)
+
+`package.json` declares `"type": "module"` and every test run uses
+`--experimental-vm-modules`, so `src/**/*.js` is evaluated through Jest's **ESM**
+registry. A CJS `jest.mock('../services/x.js', …)` inside a `.jsx` suite is
+therefore **not** applied to the binding a `.js` consumer captured — the store or
+hook keeps the real service, the factory never runs, and the assertions silently
+observe real (offline) behaviour. This is what made six suites red while looking
+like product bugs (N524).
+
+Rules for tests that exercise `.js` code (stores, services, hooks):
+
+- Mock `.js` modules with `jest.unstable_mockModule(spec, factory)` **and** load
+  the consumer with a dynamic `import()` inside `beforeAll`, so the mock is
+  registered before the consumer is evaluated. Keep a matching `jest.mock` for
+  `.jsx` consumers when a component under test needs it too.
+- When a static `.jsx` import (a screen) has already loaded the store before any
+  registration can run, spy on the **real module object** the store holds:
+  `jest.spyOn(realFirestoreService, 'getPostsByUser')`. The spy replaces the
+  method in place, so the real call path still executes.
+- Never "fix" a red suite by loosening the assertion to whatever the code does.
+  Verify what the code is *supposed* to do first (the `getLevelInfo` case in
+  `connectionsAndProgressionFixes.test.jsx` now pins both the cached and the
+  forced path).
+- A mocked service factory must expose every method its consumer calls — a
+  missing export surfaces as `(0, _service.method) is not a function`, not as a
+  mock miss (`callableService.fetchAdminStatus` in `DesktopNavRail`).
+
+## Leaderboards rank real aggregates, not a materializer that does not exist
+`rankings/*` and `trending/*` are `allow write: if false` in `firestore.rules` ("scheduled
+functions compute rankings"), but **no function writes them**, and the client used a dynamic
+collection id (`collection(db, 'rankings', 'creators', category)`), which cannot be indexed at
+all — every board therefore threw `failed-precondition` and returned `[]`. `rankingService`
+derives each board from the aggregates that exist: `users` ordered by `followerCount`
+(creator), `coins` (wealth), `xp` (reputation), `createdAt` (rising) and `communities` by
+`membersCount`. Keep one bounded read per page (`limit(offset + PAGE_SIZE)` + slice), keep the
+viewer's hidden-author filter (`_userRankings` → `_isHidden`), and keep `trend: null` when no
+per-period metric is stored — never sort on, or render, a number nothing computes. If a
+per-category metric is modeled server-side later, map it in `rankingService` instead of
+reintroducing the ranking store.
+
+## Composite indexes are covered by a guard — keep it able to see your query
+`firestore.indexes.json` must cover every multi-field query. A composite is required for
+`where` + `orderBy` on different fields **and** for two equality `where`s on different fields.
+`src/__tests__/firestoreIndexCoverage.test.js` resolves one local `collection(...)` hop
+(`const ref = collection(db, 'x'); query(ref, …)`), because `spacesService`'s live-lounge and
+`userService`'s verification queries were invisible to the inline-only version and shipped
+unindexed (both fail closed to `[]`, so the feature looked merely empty). When you add a
+multi-field query, add the index in the same change; when you bind a collection to a
+variable, do it with `const x = collection(db, 'literal')` so the guard can follow it.
+
+## Console output is not a log sink
+`src/**` ships no `console.log` (`productionConsoleGuard.test.js`, guards job). Diagnosable
+events go through `src/utils/Logger.js` (`logger.debug/info/warn/error`, structured and
+PII-redacted) with no uid in the payload; real telemetry goes to `metricsService`
+(`recordHistogram`/`incrementCounter`), never a console line dressed up as tracking — the
+feed-load timings now reach `feed_ms_to_loaded` / `feed_ms_to_first_post` histograms. Never log
+an auth token or a reCAPTCHA response; the `callback:` of a reCAPTCHA widget must take no
+argument it forwards.
+
+## Module-scope timers are a leak unless something can clear them
+A `setInterval` at module scope keeps running for the whole session and cannot be stopped on
+teardown, sign-out or HMR. Prune small maps on access instead (`prunePendingOperations` in
+`AuthContext.runOnce`, `prunePendingRequests` in `videoService.dedupeRequest`), or keep the
+handle on the instance and clear it in `destroy()` (`storageService._logCleanupTimer`). The
+same rule applies to `addEventListener` outside a component: remove it in the teardown path
+that owns it.
+
+## Cache invalidation is wired, not assumed
+`feedService.invalidateBlockCache(uid)` must be called by `userService._invalidateUserCache`
+(through a dynamic import, to keep the module graph acyclic) — otherwise muting or blocking
+someone leaves the viewer's cached `hidden_${uid}` set in place until the TTL expires and the
+next feed read still includes that author's posts.
 
 ## Conventions
 - Profile privacy is stored on the user profile (`profile.isPrivate` plus
@@ -921,3 +1057,210 @@ Two deploy-time drift classes that no build error catches:
 web config; `src/firebase/firebase.js` overlays `VITE_FIREBASE_*` on top. Do not
 duplicate the apiKey literal elsewhere.
 
+
+## Client rate limiting is advisory only — never a Firestore collection
+`rate_limits` is `allow read, write: if false` (server-only). Two client paths used to
+read and write it anyway: `commentService._checkSpamRate` (10 shard reads + 1 write per
+comment, every one denied) and the uncalled `messagesService._recordRateLimit` (plus a
+`MESSAGING_CONFIG.RATE_LIMITING` block advertising a limiter that did not exist). Both are
+gone; the comment throttle is now an in-memory sliding window and the real limit is
+server-side. Do not add a client-written limiter and do not widen the `rate_limits` rule —
+`auditFixesRegression.test.js` pins both absences (N519/N520).
+
+## Service singletons initialize lazily
+`commentService` used to call `initialize()` in its constructor: it opened a Firestore
+connection on import, swallowed the error with `.catch(() => {})`, armed a 60 s interval,
+and overwrote an injected `firestoreMethods` when the async init resolved (which is why the
+comment permission tests hung on a real write). Initialization now happens in
+`_ensureInitialized()` on first real use and the cleanup interval is armed inside
+`initialize()`. Keep new services lazy for the same reason: a constructor must not do I/O,
+and anything a test injects after construction must survive (N521).
+
+## Unread badges read the sharded total once, never one listener per shard
+`notification_counters` is sharded 10 ways for write contention, not for reading. A
+subscription per shard is ten persistent listeners per inbox mount. Use
+`notificationsService.getUnreadTotal(uid)` (one batched read) and refresh on
+`arvdoul:notification-read`; `notificationUnreadTotalGuard.test.js` fails if
+`subscribeToNotificationCount` comes back (N523).
+
+## Jest harness facts (get these wrong and the test proves nothing)
+- `.js` test files run as **ESM** (`"type": "module"` + `--experimental-vm-modules`), so
+  CJS `jest.mock(...)` throws `require is not defined`. Use
+  `jest.unstable_mockModule(specifier, factory)` at module scope, then `await import(...)`.
+- `.jsx` test files run as **CJS**, so `jest.mock(...)` works there.
+- A module mock does **not** always reach the module under test. In
+  `profileNavigationAndFriendsFlow.test.jsx` the `firestoreService` factory mock is
+  registered (`jest.mock` is applied to the test's own `require` — `Logger` verifies) but
+  the `profileStore` binding still holds the real service, so `loadPosts` hits Firestore and
+  the assertions observe an empty page (N524). When a service case depends on a mock, assert
+  the mock is live (`jest.isMockFunction(...)`) or inject the dependency.
+- `src/services/*` exports a **facade** (`commentService`, `messagesService`, …) whose methods
+  delegate to an instance from `getXService()`. Assigning `service.firestoreMethods = …` or
+  `service._privateMethod = …` on the facade changes nothing. Resolve the instance first,
+  and `await service.initialize()` before injecting, because the lazy init writes
+  `firestoreMethods` (N522).
+
+## Lifecycle contracts that silently broke (N536-N547)
+
+Each of these defects was a *contract* between a writer and its only reader, so no
+type check and no mocked test caught them. `src/__tests__/lifecycleIntegrityGuards.test.js`
+(hard-failing `guards` job) pins every one:
+
+- **Message paging.** `_fetchMessagesFromShards` returns `{ messages, hasMore }` and
+  pages with `startAt(Timestamp)` — `startAfter` is exclusive in a `desc` query, so
+  messages sharing the boundary millisecond were skipped. `hasMore` must come from the
+  **raw** page size, never the post-filter array (block filtering can empty a page while
+  history remains). `ChatScreen` keeps `hasMoreOlder = res.hasMore && added > 0` and
+  unsubscribes a listener created after an `await` when the effect was already torn down.
+- **Notifications.** `writeNotification` is one transaction (create-if-absent with a
+  deterministic id + unread bump with declare-vs-increment). A `message` notification
+  requires both parties to be conversation participants. `markAllNotificationsRead`
+  decrements exactly what it marked (`take = min(current, toRemove)`), never an absolute 0.
+  Message deletion decrements a recipient's unread shard only when the message is at or
+  after their `lastRead` watermark.
+- **Scheduled aggregators must sweep.** A cursor left at the highest processed id stalls
+  the job forever: `processBatchWithCursor` (`functions/video.js`) and the story stats
+  aggregator both reset to `null` when a pass ends (`snapshot.size < limit` / `!hasMore`).
+  Any new cursor job must do the same.
+- **Ranking fields must have a writer.** Firestore drops documents missing the `orderBy`
+  field, so ordering on `personalizationScore`/`trendingScore` served only the docs a cron
+  had scored. Feed callables order chronologically (indexed, paged) and rank the page in
+  memory; the client ranks with `?? 0`, never `|| 0.5`, which fabricates a mid score for a
+  real `0` and inverts the order. Never `orderBy` a score field on a collection whose
+  writes do not always carry it.
+- **Page cursors anchor on what was served.** `videoService.getVideoFeed` over-fetches
+  (`pageLimit × multiplier`) and must take `nextCursor` from the last *served* doc, not
+  the last fetched one, or every page skips the unserved half.
+- **Loader identity must not depend on list length.** `useSparksFeed.loadFeed` reads the
+  list through `itemsRef`; depending on `items.length` rebuilt the callback after every
+  append, re-firing the screen effect with `replace: true` and resetting pagination.
+- **Search index predicates must match the feed queries.** `isPostIndexable` requires
+  `authorIsPrivate !== true` and the record stores the flag; `searchService
+  ._filterPrivateAuthors` drops a stale record written before the gate.
+- **Story views are counted once per viewer** — the `viewers/{uid}` claim and the shard
+  bump share one transaction, so concurrent view events cannot double-count.
+
+## Feed cache must be invalidated by graph mutations (N548)
+
+`feedService` caches three viewer-scoped things: the hidden-author set
+(`hidden_{uid}`), the rendered page (`feed_page_{uid}_{feedType}_{limit}_{cursor}`,
+read first by `getSmartFeed`) and the affinity/ML caches. `userService._invalidateUserCache`
+is the single funnel for follow/unfollow/block/mute/restrict/accept and must call
+`feedService.invalidateViewerFeed(uid)` — the superset. Dropping only the hidden set left a
+blocked author on the cached page for the whole TTL, and a new follow never reached the
+Following feed. `_score` is read with a finite check (a real `0` is not `1.0`), and dates go
+through `_toMillis` because `new Date(firestoreTimestamp)` is `Invalid Date` and poisons the
+score to `NaN`.
+
+## Counters and caches that follow visibility (N550-N557)
+
+- **A moderation visibility flip must move the parent's reply counter.**
+  `comments/{parentId}.replies` is a sharded counter the client increments at
+  create, while every reply reader filters `isHidden`. `functions/comments.js`
+  `syncParentReplyCount(before, after)` applies `±1` through the one server shard
+  writer (`functions/analytics.js#incrementShardedCounter`) from **all three**
+  places that flip visibility (`moderateComment`, `moderateCommentOnUpdate`, the
+  >5-mentions rejection). Add the call in the same change that adds a new flip.
+- **One logical share = one record = one increment.** `firestoreService.sharePost`
+  writes the deterministic `shares/{uid}_{postId}` record first and increments
+  only when it is new; `addDoc` there double-counted on the caller's retry.
+- **A query fallback must page like the query it replaces.** The
+  compound-index fallback in `getCommentsByPost` sorts, slices to `pageSize` and
+  reports `hasMore` from what it cut (`usedFallback`), instead of comparing its
+  200-doc cap against a 30-doc page.
+- **Never present a truncated list length as a total.** `getMutualFriends`
+  returns `totalCount`/`truncated`, `profileStore` keeps
+  `mutualFriendsTotal`/`mutualFriendsTruncated`, and the social-context card
+  renders `N`/`N+`. Do not re-add a `.slice(0, 5)` that is then rendered as the
+  count.
+- **A realtime list subscription must report removals.** `subscribeToPostComments`
+  tracks the ids it emitted and returns `removedIds`; `CommentsDrawer` deletes
+  them through the store. An upsert-only handler leaves deleted/moderated
+  comments on screen until the drawer is reopened.
+- **Never delete a queued write you did not publish.** `CreatePost.publishPost`
+  returns `null` (publish lock held) and `{ status: 'queued' }` (still offline);
+  both offline replay paths must treat those as "not published" and keep the
+  entry.
+- **Persist the uploaded URL back into the composer.** `uploadComposerMedia`
+  skips items that already carry an `http(s)` URL, so `onItemUploaded` →
+  `onMediaUploaded` → `updateMediaItem` must write it; otherwise every retry
+  re-uploads (and re-bills) the asset. A Spark payload never falls back to a
+  `blob:` preview for `videoUrl`/`thumbnailUrl`.
+- **Relationship caches are viewer-scoped.** `socialGraphService.listEdges`
+  keys its 30 s page cache by `_viewerScope()` and the account-switch purge calls
+  `clearCache()` — rules authorize a `follows` list per viewer, so a page cached
+  for another viewer must never be replayed.
+
+`src/__tests__/commentAndMediaLifecycleGuards.test.js` (hard-failing `guards`
+job) pins all of the above.
+
+## Read cost is a guard, not a review note (N591-N620)
+`scripts/firebaseCostAnalyzer.cjs` is the measurement, so its accuracy *is* the guard.
+`declOf` must slice the whole statement (balanced parens), resolve the declaration that
+precedes the call site (position, not first match), follow `q = query(q, …)`
+reassignments, treat any `*limit(`/`*Query(` alias as the same call, and continue across
+a multi-line ternary. When it under-reported, 78 phantom rows sat in
+`firebaseCostBaseline.json` and a real regression was invisible among them; the baseline
+is now empty and `firebaseCostGuard` requires it to *equal* the measurement (it may only
+shrink). `analyzeSource(text)` exists so the guard keeps a negative control — an empty
+baseline is only trustworthy while the analyzer can still flag an unbounded read.
+`auditBatchN591N620.test.js` pins all of it.
+
+**A per-item `get` inside a loop is the recurring server-side cost bug.** `admin.listUsers`
+(200 sequential reads for one page), the community announcement fan-out, mutual-friend
+hydration, Vibe conversation targets, group-call callee preferences and bulk-notification
+recipients all read one document per item. Use one `db.getAll(...refs)` (chunked at ~300
+for a fan-out) and a `Map` keyed by id; log the batch failure and degrade, never fall back
+to the loop. Sharded-counter fan-in (`*_shards`) is bounded (`SHARD_COUNT_MAX`), and a
+single-row lookup by a unique field (`stripeCustomerId`) is `.limit(1)`.
+
+## Calls are server-authoritative end to end (N599-N604)
+`callService.startCall` → the `initiateCall` callable is the only way a call begins:
+`ensureCall` writes a participant-visible `calls/{id}` from the client and bypasses
+`whoCanCall`, blocks, the participant cap and the rate limit. The call id is
+`call_${participants.sort().join('_')}` on both sides — a different client derivation
+creates a second document the caller never listens to. The callee joins the ringing
+document with the `callId` the banner passes (never creates one), accept is recorded with
+`respondToCall`, decline writes the `rejected` transition, and teardown goes through
+`finishCall` with the real `connected` flag — a bare client `ended` write is not a legal
+transition from `ringing` and leaves the caller ringing until the timeout.
+
+## A join request must reach an admin (N619)
+`requestToJoinGroup` writes `groupSettings.joinRequests`; that alone is invisible unless an
+admin opens group settings. It calls `_notifyAdmins` (one `group_join_request` per admin,
+allowlisted client social type). Never fabricate a display name when the requester's
+profile cannot be resolved — `noFabricatedData.test.js` bans the `'Someone'` fallback.
+
+## A folder you cannot open is not a collection (N611)
+`CollectionsScreen` sent a folder card to `/saved` (all saved items, folder ignored) while
+`getCollectionItems`/`removeFromCollection` had no caller, so items added from
+`VideoBottomSheet` were write-only. A collection surface must list its own bounded
+contents and let the owner remove an item.
+
+## Group joins are server-authoritative, and approval is a real state (N621-N625)
+
+A non-member cannot write `conversations/{id}` — the update rule requires
+`uid() in resource.data.participants`. So "request to join" cannot be a client
+`updateDoc`; it is the `requestGroupJoin` callable, which either adds the member
+(open group) or writes the **canonical** `joinRequests.{uid}` map entry and
+notifies every admin **and moderator**. The canonical approval flag is
+`conversation.settings.approvalRequired`, and the canonical queue is the
+top-level `joinRequests` map — `groupSettings.*` is a legacy shape the server
+never reads (`updateGroupInfo` now merges onto `settings`). `joinGroupViaInvite`
+returns `pendingApproval`; a screen must render a pending state, never
+"Joined the group" plus a navigation into a conversation the user cannot read.
+Reviewers act from `GroupInfoScreen` (approve/decline → `respondGroupJoinRequest`);
+a notification that leads to no review surface is a dead end, not a feature.
+`groupJoinLifecycleGuard.test.js` pins the whole path.
+
+## A class method is not a service method until the singleton exposes it (N626)
+
+`firestoreService` (and other services) are classes wrapped by a hand-built
+singleton literal. A method defined on the class but omitted from that literal
+is `undefined` at every call site — and `service.method?.(...)` swallows it, so
+`subscribeToPostStats` silently never subscribed. Two rules: do not call a
+service method with `?.` (the service is always present; if it is not, that is a
+bug worth failing on), and keep `serviceSurfaceGuard.test.js` green — it fails
+when a public class method is missing from the singleton. `serviceContract`'s
+scan now matches `service.method?.(` too, so a deleted method cannot hide behind
+the optional-call form.

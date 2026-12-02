@@ -84,6 +84,7 @@ jest.mock('../services/notificationsService.js', () => ({
     markAllAsRead: jest.fn(async () => ({ success: true })),
     markAsRead: jest.fn(async () => ({ success: true })),
     markNotificationAsRead: jest.fn(async () => ({ success: true })),
+    getUnreadTotal: jest.fn(async () => 0),
   },
 }));
 
@@ -412,12 +413,55 @@ describe('ProgressScreen live hydration & zero-fabrication guard', () => {
     );
 
     await waitFor(() => {
-      expect(mockGetLevelInfo).toHaveBeenCalledWith('viewer-2', expect.objectContaining({ force: expect.any(Boolean) }));
+      // No `experience` on the auth profile, so the 60s level cache is honoured and
+      // no forced read is issued on mount.
+      expect(mockGetLevelInfo).toHaveBeenCalledWith('viewer-2');
       expect(mockMonSvc.getBalance).toHaveBeenCalledWith('viewer-2');
       expect(mockUserSvc.getUserProfile).toHaveBeenCalledWith('viewer-2', 'viewer-2');
     });
 
     expect(screen.getByText('Level unavailable')).toBeInTheDocument();
     expect(screen.queryByText(/Total XP: 0/i)).not.toBeInTheDocument();
+  });
+
+  test('forces a level refresh when the auth profile carries experience', async () => {
+    mockAuthValue = {
+      user: { uid: 'viewer-3', email: 'leveled@arvdoul.test' },
+      currentUser: { uid: 'viewer-3', email: 'leveled@arvdoul.test' },
+      userProfile: {
+        uid: 'viewer-3',
+        id: 'viewer-3',
+        username: 'leveled_user',
+        displayName: 'Leveled User',
+        experience: 420,
+      },
+      authInitialized: true,
+    };
+    mockGetLevelInfo.mockResolvedValue({
+      level: 4,
+      xp: 420,
+      progressPercent: 40,
+      xpToNext: 580,
+      nextLevel: 5,
+    });
+    mockMonSvc.getBalance.mockReset().mockResolvedValue(120);
+    mockUserSvc.getUserProfile.mockReset().mockResolvedValue({
+      uid: 'viewer-3',
+      id: 'viewer-3',
+      displayName: 'Leveled User',
+      experience: 420,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/progress']}>
+        <Routes>
+          <Route path="/progress" element={<ProgressScreen />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(mockGetLevelInfo).toHaveBeenCalledWith('viewer-3', { force: true });
+    });
   });
 });

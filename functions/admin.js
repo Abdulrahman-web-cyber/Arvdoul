@@ -10,6 +10,7 @@
 
 const admin = require('firebase-admin');
 const functions = require('firebase-functions');
+const { log } = require('./logger');
 const { checkRateLimit } = require('./rateLimit');
 const { assertAdmin, isAdmin, getUserIdFromContext } = require('./auth');
 const { settleWithdrawal } = require('./withdrawalSettlement');
@@ -153,16 +154,24 @@ exports.listUsers = functions.https.onCall(async (data, context) => {
 
   // Contact email lives on users_private; admins need it for the directory
   // search, so merge it here (the callable already asserted admin).
-  const privateSnaps = await Promise.all(
-    snap.docs.map((d) => db.collection('users_private').doc(d.id).get().catch(() => null))
-  );
+  // One batched `getAll` for the page's private docs instead of one `get` per
+  // user: a 200-row page cost 200 sequential round trips inside a callable that
+  // already has a timeout budget.
+  let privateDocs = [];
+  try {
+    const refs = snap.docs.map((d) => db.collection('users_private').doc(d.id));
+    privateDocs = refs.length ? await db.getAll(...refs) : [];
+  } catch (err) {
+    log.warn('listUsers private batch read failed', { error: err.message });
+  }
+  const privateById = new Map(privateDocs.filter(Boolean).map((d) => [d.id, d.data()]));
 
   return {
     success: true,
-    users: snap.docs.map((d, i) => ({
+    users: snap.docs.map((d) => ({
       id: d.id,
       ...d.data(),
-      email: privateSnaps[i]?.data()?.email || d.data().email || '',
+      email: privateById.get(d.id)?.email || d.data().email || '',
     })),
   };
 });
@@ -470,7 +479,9 @@ exports.revokeAdmin = functions.https.onCall(async (data, context) => {
 
 exports.listAdmins = functions.https.onCall(async (data, context) => {
   await assertAdmin(context);
-  const snap = await db.collection('admins').get();
+  // Bounded: the admin roster is small, but an unbounded read is still a read
+  // of every grant document on every call.
+  const snap = await db.collection('admins').limit(500).get();
   return {
     success: true,
     admins: snap.docs.map((d) => ({ uid: d.id, ...d.data() })),

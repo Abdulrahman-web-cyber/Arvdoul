@@ -26,6 +26,11 @@ export default function CallScreen() {
   const isDark = theme === 'dark';
   const [searchParams] = useSearchParams();
   const isAudioCall = searchParams.get('type') === 'audio';
+  // The callee arrives from the incoming-call banner with the ringing call's id.
+  // They must *join* that document; only the caller may create one (through the
+  // server callable, which enforces whoCanCall / blocks / rate limits).
+  const incomingCallId = searchParams.get('callId');
+  const isIncoming = searchParams.get('incoming') === '1' || Boolean(incomingCallId);
 
   const [peer, setPeer] = useState(null); // { id, name, avatar }
   const [status, setStatus] = useState('connecting'); // connecting|ringing|active|ended
@@ -43,6 +48,8 @@ export default function CallScreen() {
   const iceUnsubRef = useRef(null);
   const timerRef = useRef(null);
   const endedRef = useRef(false);
+  const connectedRef = useRef(false);
+  const isCallerRef = useRef(false);
 
   const colors = {
     text: isDark ? 'text-white' : 'text-gray-900',
@@ -61,7 +68,14 @@ export default function CallScreen() {
     if (iceUnsubRef.current) iceUnsubRef.current();
     if (timerRef.current) clearInterval(timerRef.current);
     if (callIdRef.current && user?.uid) {
-      await getCallService().endCall(callIdRef.current, user.uid);
+      // Server-authoritative teardown: a ringing call becomes cancelled /
+      // rejected and a connected one becomes ended with the real duration.
+      // The plain client write left every call `ringing` until the sweeper
+      // recorded it as a missed call.
+      await getCallService().finishCall(callIdRef.current, user.uid, {
+        connected: connectedRef.current,
+        isCaller: isCallerRef.current,
+      });
     }
     pcRef.current?.close();
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -109,11 +123,32 @@ export default function CallScreen() {
 
         // Deterministic role split: lower uid creates the offer.
         const isCaller = user.uid < peerId;
+        isCallerRef.current = isCaller;
 
-        // Shared signaling doc: both peers derive the same id, so the second to
-        // open the screen joins the first's offer/answer instead of creating a
-        // second doc neither side can see.
-        const callId = await svc.ensureCall({ conversationId, selfUid: user.uid, peerId, participants });
+        // The caller opens the call through the server callable so the
+        // recipient's call privacy, blocks and the rate limit are enforced and
+        // the callee is actually notified. The callee joins the existing
+        // ringing document (the banner passes its id) instead of creating a
+        // second one under a different id.
+        let callId;
+        if (isIncoming) {
+          const joined = await svc.ensureCall({
+            conversationId,
+            selfUid: user.uid,
+            peerId,
+            participants,
+            callId: incomingCallId,
+          });
+          callId = joined;
+        } else {
+          const started = await svc.startCall({
+            conversationId,
+            selfUid: user.uid,
+            peerId,
+            callType: isAudioCall ? 'audio' : 'video',
+          });
+          callId = started.callId;
+        }
         callIdRef.current = callId;
         setStatus(CALL_STATUS.RINGING);
 
@@ -140,10 +175,16 @@ export default function CallScreen() {
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             await svc.setAnswer(callId, answer);
+            // The server owns the accepted transition (and the ring deadline).
+            await svc.respondToCall(callId, 'accept').catch((err) => {
+              console.warn('Call accept could not be recorded', err?.message);
+            });
+            connectedRef.current = true;
             setStatus(CALL_STATUS.ACTIVE);
             startTimer();
           } else if (data.answer && isCaller && !pc.currentRemoteDescription) {
             await pc.setRemoteDescription(data.answer);
+            connectedRef.current = true;
             setStatus(CALL_STATUS.ACTIVE);
             startTimer();
           }
@@ -161,7 +202,7 @@ export default function CallScreen() {
     };
     init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationId, user?.uid, isAudioCall]);
+  }, [conversationId, user?.uid, isAudioCall, isIncoming, incomingCallId]);
 
   const toggleMute = () => {
     const audio = localStreamRef.current?.getAudioTracks()[0];

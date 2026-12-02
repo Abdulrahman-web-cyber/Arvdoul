@@ -231,15 +231,6 @@ const NOTIFICATIONS_CONFIG = {
     ROYAL_ANNOUNCEMENT: 'royal_announcement',
     CHANNEL_MENTION: 'channel_mention',
   },
-  INTELLIGENCE: {
-    GROUPING: { ENABLED: true, TIME_WINDOW: 300000, MAX_GROUP_SIZE: 10 },
-    RATE_LIMITING: { ENABLED: true, MAX_PER_MINUTE: 10, MAX_PER_HOUR: 50, COOLDOWN_SECONDS: 60 },
-    RANKING: {
-      ENABLED: true,
-      WEIGHTS: { message: 100, mention: 90, vibe_reply: 85, comment: 80, reply: 80, follow: 70, gift: 65, vibe_milestone: 65, coin: 60, vibe_share: 55, like: 50, vibe_reaction: 50, share: 40, system: 30 }
-    },
-    DIGEST: { ENABLED: true, INTERVAL_HOURS: 6, MAX_DIGEST_ITEMS: 10 }
-  },
   PERFORMANCE: {
     CACHE_EXPIRY: 300000,
     PAGE_LIMIT: 50,
@@ -616,7 +607,8 @@ class UltimateNotificationsService {
         const unread = await this._getTotalUnreadCount(userId).catch(() => 0);
         return {
           success: true,
-          stats: { total: null, read: null, unread, openRate: 0 },
+          // `openRate` is unknown without the totals; 0 would read as a real rate.
+          stats: { total: null, read: null, unread, openRate: null },
           fromShards: true,
         };
       }
@@ -926,7 +918,13 @@ class UltimateNotificationsService {
           if (change.type === 'added') added.push(notification);
           else if (change.type === 'modified') modified.push(notification);
         });
-        const hidden = await this._getHiddenSenders(userId);
+        // Never hold the batch behind the graph read: use the cached set when it is
+        // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
+        const hidden = this.hiddenSendersCache.get(userId)
+          ?? await Promise.race([
+            this._getHiddenSenders(userId),
+            new Promise((resolve) => setTimeout(() => resolve(new Set()), 500)),
+          ]);
         if (cancelled) return;
         callback({
           type: 'update',
@@ -955,43 +953,12 @@ class UltimateNotificationsService {
     };
   }
 
-  subscribeToNotificationCount(userId, callback) {
-    const subscriptionId = `notif_count_${userId}_${Date.now()}`;
-    let cancelled = false;
-    const setup = async () => {
-      if (cancelled) return;
-      await this.ensureInitialized();
-      if (cancelled) return;
-      // Use sharded unread counter (aggregate directly from shard snapshots — 0 extra getDocs)
-      const shardCount = NOTIFICATIONS_CONFIG.PERFORMANCE.NOTIFICATION_SHARDS;
-      const shardRefs = [];
-      for (let i = 0; i < shardCount; i++) {
-        shardRefs.push(this.fs.doc(this.firestore, 'notification_counters', `${userId}_shard_${i}`));
-      }
-      const shardCounts = new Array(shardCount).fill(0);
-      const shardReady = new Array(shardCount).fill(false);
-      const unsubscribes = shardRefs.map((ref, idx) => {
-        return this.fs.onSnapshot(ref, (snap) => {
-          if (cancelled) return;
-          shardCounts[idx] = snap.exists() ? Number(snap.data()?.count || 0) : 0;
-          shardReady[idx] = true;
-          if (shardReady.every(Boolean)) {
-            const count = shardCounts.reduce((acc, val) => acc + val, 0);
-            callback({ count, subscriptionId });
-          }
-        }, (err) => logger.warn('[notificationsService] subscription error', err));
-      });
-      if (cancelled) {
-        unsubscribes.forEach(unsub => unsub());
-        return;
-      }
-      this.realtimeSubscriptions.set(subscriptionId, () => unsubscribes.forEach(unsub => unsub()));
-    };
-    setup();
-    return () => {
-      cancelled = true;
-      this.unsubscribe(subscriptionId);
-    };
+  // Authoritative unread total from the sharded counter. Deliberately a
+  // one-shot read: ten shard listeners per inbox open cost far more than the
+  // number they display, and the screen re-reads on the read-state events.
+  async getUnreadTotal(userId) {
+    await this.ensureInitialized();
+    return this._getTotalUnreadCount(userId);
   }
 
   async _getTotalUnreadCount(userId) {
@@ -1019,19 +986,6 @@ class UltimateNotificationsService {
       return true;
     }
     return false;
-  }
-
-  //  INTELLIGENCE: Ranking & Digest (client side for display)
-  //  Actual ranking is done in Cloud Function, but client can also reorder.
-  async getRankedNotifications(userId, options = {}) {
-    const result = await this.getUserNotifications(userId, options);
-    if (!result.success || !result.notifications) return result;
-    const weights = NOTIFICATIONS_CONFIG.INTELLIGENCE.RANKING.WEIGHTS;
-    const ranked = result.notifications.map(n => ({
-      ...n,
-      _score: weights[n.type] || 30,
-    })).sort((a, b) => b._score - a._score);
-    return { ...result, notifications: ranked };
   }
 
   //  HELPER NOTIFICATION CREATORS (via event bus)
@@ -1091,19 +1045,27 @@ class UltimateNotificationsService {
 
   //  PRIVATE HELPERS
   /**
-   * Senders whose notifications the viewer must not see: users the viewer
-   * blocked, users who blocked the viewer (either direction — a blocker must
-   * not keep surfacing in the viewer's inbox), and users the viewer muted.
-   * Delegates to the graph spine's shared, bounded reader; fails open (empty
-   * set) only when the graph read itself errors.
+   * Senders whose notifications the viewer must not see. Resolved through the
+   * graph spine's shared hidden set (blocked + blocked-by + muted), the same
+   * set every other content surface filters — a mute that only hid feed posts
+   * still let the muted author's alerts through.
+   *
+   * The sharded unread total is a delivery count, not a count of rendered rows,
+   * so a muted sender's delivered rows can leave the badge one or two higher
+   * than the visible list; the user clears it with "mark all read" and unmuting
+   * restores the rows. Suppressing delivery instead would need a per-write
+   * safety-edge read on every notification, which the cost baseline forbids.
    */
   async _getHiddenSenders(userId) {
     if (!userId) return new Set();
     const cached = this.hiddenSendersCache.get(userId);
     if (cached) return cached;
     try {
+      // Blocks only would leave a muted sender's notifications in the inbox;
+      // the spine's hidden set is blocked + blocked_by + muted.
       const { getSocialGraphService } = await import('./socialGraphService.js');
-      const hidden = await getSocialGraphService().getHiddenAuthorIds(userId);
+      const resolved = await getSocialGraphService().getHiddenAuthorIds(userId);
+      const hidden = resolved instanceof Set ? resolved : new Set(resolved || []);
       this.hiddenSendersCache.set(userId, hidden);
       return hidden;
     } catch (err) {
@@ -1178,14 +1140,13 @@ const notificationsService = {
   ensureInitialized: () => getNotificationsService().ensureInitialized(),
   sendNotification: (data, opts) => getNotificationsService().sendNotification(data, opts),
   getUserNotifications: (uid, opts) => getNotificationsService().getUserNotifications(uid, opts),
-  getRankedNotifications: (uid, opts) => getNotificationsService().getRankedNotifications(uid, opts),
   markNotificationAsRead: (id, uid) => getNotificationsService().markNotificationAsRead(id, uid),
   markAllAsRead: (uid) => getNotificationsService().markAllAsRead(uid),
   deleteNotification: (id, uid) => getNotificationsService().deleteNotification(id, uid),
   getNotificationStats: (uid) => getNotificationsService().getNotificationStats(uid),
   createBulkNotificationJob: (data) => getNotificationsService().createBulkNotificationJob(data),
   subscribeToUserNotifications: (uid, cb) => getNotificationsService().subscribeToUserNotifications(uid, cb),
-  subscribeToNotificationCount: (uid, cb) => getNotificationsService().subscribeToNotificationCount(uid, cb),
+  getUnreadTotal: (uid) => getNotificationsService().getUnreadTotal(uid),
   unsubscribe: (id) => getNotificationsService().unsubscribe(id),
   requestPushPermission: (uid) => getNotificationsService().requestPushPermission(uid),
   removePushToken: (uid) => getNotificationsService().removePushToken(uid),

@@ -57,6 +57,7 @@ jest.unstable_mockModule('firebase/firestore', () => ({
   orderBy: (...args) => mockOrderBy(...args),
   limit: (...args) => mockLimit(...args),
   startAfter: (...args) => mockStartAfter(...args),
+  startAt: (...args) => mockStartAfter(...args),
   documentId: (...args) => mockDocumentId(...args),
   serverTimestamp: jest.fn(() => 'MOCK_TS'),
   increment: jest.fn((n) => n),

@@ -78,7 +78,7 @@ const PollCard = React.memo(({
   postId,
   currentUser,
   tokens,
-  onVote,             // async (postId, optionId, idempotencyKey) => void
+  onVote,             // async (postId, optionId) => void
   onAnalytics,
   isPollClosed = false,
 }) => {
@@ -160,7 +160,6 @@ const PollCard = React.memo(({
     setErrorMsg(null);
 
     const version = ++voteVersionRef.current;
-    const idempotencyKey = `${currentUser.uid}_${postId}_${optionId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
     const prevOptions = optimisticOptions.map(opt => ({ ...opt }));
     const prevTotal = optimisticTotal;
@@ -205,7 +204,7 @@ const PollCard = React.memo(({
     onAnalytics?.('poll_vote_optimistic', { postId, optionId, isMulti });
 
     try {
-      await onVote(postId, optionId, idempotencyKey);
+      await onVote(postId, optionId);
       if (version !== voteVersionRef.current) return; // stale response
       onAnalytics?.('poll_vote_success', { postId, optionId });
       toast.success('Vote recorded');

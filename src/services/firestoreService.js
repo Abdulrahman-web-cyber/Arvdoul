@@ -715,7 +715,7 @@ class EnterpriseFirestoreService {
     }
     try {
       await this.ensureInitialized();
-      const { collection, query, where, orderBy, limit, getDocs } = this.firestoreMethods || {};
+      const { collection, query, where, orderBy, limit, getDocs, doc, getDoc } = this.firestoreMethods || {};
       if (typeof getDocs !== 'function') return null;
 
       const postsRef = collection(this.firestore, 'posts');
@@ -733,6 +733,16 @@ class EnterpriseFirestoreService {
         conditions.push(where('isDeleted', '==', false));
         conditions.push(where('visibility', '==', 'public'));
       }
+      // A server-maintained aggregate is authoritative when present: one doc
+      // read instead of a 250-post scan, and it covers the author's whole
+      // history rather than a recent sample.
+      const profileSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
+      const serverTotal = Number(profileSnap?.exists?.() ? profileSnap.data()?.metrics?.likesCount : NaN);
+      if (Number.isFinite(serverTotal) && serverTotal >= 0) {
+        this.cache.set(cacheKey, serverTotal);
+        return serverTotal;
+      }
+
       const effectiveLimit = Math.min(250, Math.max(1, Number(options.limit) || 250));
       const snap = await getDocs(query(postsRef, ...conditions, limit(effectiveLimit)));
       const posts = snap.docs
@@ -758,6 +768,13 @@ class EnterpriseFirestoreService {
         }
       }
 
+      // A truncated sample is not a total. Reporting it as one undercounted
+      // every prolific author's lifetime likes (the historical bug this method
+      // was supposed to fix), so an unknown total stays unknown.
+      if (snap.size >= effectiveLimit) {
+        logger.debug('getUserTotalPostLikes: sample truncated, total unavailable', { userId });
+        return null;
+      }
       this.cache.set(cacheKey, totalLikes);
       return totalLikes;
     } catch (error) {
@@ -994,24 +1011,57 @@ class EnterpriseFirestoreService {
     } catch (error) { throw enhanceError(error, 'Failed to unsave post'); }
   }
 
+  /**
+   * Cursor-page a viewer list (`saved_posts` / `liked_posts`) whose entries embed
+   * a post snapshot. An entry whose snapshot is gone (deleted post, legacy row)
+   * used to render as a blank card or a literal `undefined`; it is dropped, and
+   * a page made only of tombstones refills (bounded) instead of showing an empty
+   * screen with "load more" still true.
+   */
+  async _readViewerListPages({ collectionRef, orderField, docRefFor, mapEntry, options }) {
+    const { query, orderBy, limit, startAfter, getDocs, getDoc } = this.firestoreMethods;
+    const size = options.limit || 20;
+    let cursor = options.startAfter || null;
+    const posts = [];
+    let hasMore = false;
+    let nextCursor = null;
+    for (let page = 0; page < 3; page++) {
+      let q = query(collectionRef, orderBy(orderField, 'desc'), limit(size));
+      if (cursor) {
+        const cursorSnap = await getDoc(docRefFor(cursor));
+        if (!cursorSnap.exists()) break;
+        q = query(q, startAfter(cursorSnap));
+      }
+      const snap = await getDocs(q);
+      hasMore = snap.docs.length === size;
+      nextCursor = hasMore ? snap.docs[snap.docs.length - 1].id : null;
+      snap.docs.forEach((d) => {
+        const entry = mapEntry(d);
+        if (entry && (entry.id || entry.postId)) posts.push(entry);
+      });
+      if (!hasMore || posts.length > 0) break;
+      cursor = nextCursor;
+    }
+    return { success: true, posts, hasMore, nextCursor };
+  }
+
   async getSavedPosts(userId, options = {}) {
     await this.ensureInitialized();
-    const { collection, query, orderBy, limit, startAfter, getDocs, doc, getDoc } = this.firestoreMethods;
-    const savedRef = collection(this.firestore, 'users', userId, 'saved_posts');
-    let q = query(savedRef, orderBy('savedAt', 'desc'), limit(options.limit || 20));
-    if (options.startAfter) {
-      const lastDocRef = doc(this.firestore, 'users', userId, 'saved_posts', options.startAfter);
-      const lastDocSnap = await getDoc(lastDocRef);
-      if (lastDocSnap.exists()) q = query(q, startAfter(lastDocSnap));
-    }
-    const snap = await getDocs(q);
-    const savedEntries = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    // Keep the save timestamp alongside the snapshot: it was dropped, so the
-    // saved-items screen could never show when a post was saved.
-    const posts = savedEntries.map(entry => ({ ...(entry.snapshot || {}), savedAt: entry.savedAt || null }));
-    const hasMore = snap.docs.length === (options.limit || 20);
-    const nextCursor = hasMore ? snap.docs[snap.docs.length - 1].id : null;
-    return { success: true, posts, hasMore, nextCursor };
+    const { collection, doc } = this.firestoreMethods;
+    return this._readViewerListPages({
+      collectionRef: collection(this.firestore, 'users', userId, 'saved_posts'),
+      orderField: 'savedAt',
+      docRefFor: (id) => doc(this.firestore, 'users', userId, 'saved_posts', id),
+      // Keep the save timestamp alongside the snapshot: it was dropped, so the
+      // saved-items screen could never show when a post was saved.
+      mapEntry: (d) => {
+        const entry = d.data() || {};
+        const snapshot = entry.snapshot;
+        if (!snapshot || typeof snapshot !== 'object') return null;
+        return { ...snapshot, id: snapshot.id || d.id, savedAt: entry.savedAt || null };
+      },
+      options,
+    });
   }
 
   async likePost(postId, userId) {
@@ -1188,28 +1238,34 @@ class EnterpriseFirestoreService {
 
   async getLikedPosts(userId, options = {}) {
     await this.ensureInitialized();
-    const { collection, query, orderBy, limit, startAfter, getDocs, doc, getDoc } = this.firestoreMethods;
-    const likedRef = collection(this.firestore, 'users', userId, 'liked_posts');
-    let q = query(likedRef, orderBy('likedAt', 'desc'), limit(options.limit || 20));
-    if (options.startAfter) {
-      const lastDocRef = doc(this.firestore, 'users', userId, 'liked_posts', options.startAfter);
-      const lastDocSnap = await getDoc(lastDocRef);
-      if (lastDocSnap.exists()) q = query(q, startAfter(lastDocSnap));
-    }
-    const snap = await getDocs(q);
-    const likedEntries = snap.docs.map(d => d.data().snapshot);
-    const hasMore = snap.docs.length === (options.limit || 20);
-    const nextCursor = hasMore ? snap.docs[snap.docs.length - 1].id : null;
-    return { success: true, posts: likedEntries, hasMore, nextCursor };
+    const { collection, doc } = this.firestoreMethods;
+    return this._readViewerListPages({
+      collectionRef: collection(this.firestore, 'users', userId, 'liked_posts'),
+      orderField: 'likedAt',
+      docRefFor: (id) => doc(this.firestore, 'users', userId, 'liked_posts', id),
+      mapEntry: (d) => {
+        const snapshot = d.data()?.snapshot;
+        if (!snapshot || typeof snapshot !== 'object') return null;
+        return { ...snapshot, id: snapshot.id || d.id };
+      },
+      options,
+    });
   }
 
   async sharePost(postId, userId) {
     await this.ensureInitialized();
     try {
-      const { collection, addDoc, doc, serverTimestamp } = this.firestoreMethods;
-      await countersManager.increment({ docPath: `posts/${postId}`, field: 'shares' });
-      const sharesRef = collection(this.firestore, 'shares');
-      await addDoc(sharesRef, { postId, userId, sharedAt: serverTimestamp() });
+      const { collection, doc, serverTimestamp, getDoc } = this.firestoreMethods;
+      // Deterministic share record: the caller retries this call up to three
+      // times, so a random id (addDoc) turned one share into two or three
+      // records and increments. The counter moves only once the record exists.
+      const shareRef = doc(collection(this.firestore, 'shares'), `${userId}_${postId}`);
+      const existingShare = await getDoc(shareRef);
+      const isNewShare = !existingShare.exists();
+      if (isNewShare) {
+        await this.firestoreMethods.setDoc(shareRef, { postId, userId, sharedAt: serverTimestamp() }, { merge: true });
+        await countersManager.increment({ docPath: `posts/${postId}`, field: 'shares' });
+      }
       const userShareRef = doc(this.firestore, 'users', userId, 'shared_posts', postId);
       await this.firestoreMethods.setDoc(userShareRef, { postId, sharedAt: serverTimestamp() }, { merge: true });
       this.cache.delete(postId);
@@ -1324,8 +1380,10 @@ class EnterpriseFirestoreService {
       } catch (e) { logger.warn('Repost share-counter update failed:', e?.message); }
       try {
         const { levelSystemService } = await import('./levelSystemService.js');
+        // A repost is a share, not a creation: crediting `post_created` (10 XP,
+        // 100/day) let a user farm creation XP by reposting other people's posts.
         levelSystemService
-          .awardExperience({ userId: uid, action: 'post_created', source: repostId })
+          .awardExperience({ userId: uid, action: 'post_shared', source: repostId })
           .catch((err) => logger.warn('Repost XP award failed', { repostId, error: err?.message }));
       } catch (e) {
         logger.warn('Repost XP award failed', { repostId, error: e?.message });
@@ -1891,6 +1949,7 @@ const firestoreService = {
   getPostDailyViews: (pid, days) => getFirestoreService().getPostDailyViews(pid, days),
   getPostAnalytics: (pid, days) => getFirestoreService().getPostAnalytics(pid, days),
   subscribeToPost: (pid, cb) => getFirestoreService().subscribeToPost(pid, cb),
+  subscribeToPostStats: (pid, cb) => getFirestoreService().subscribeToPostStats(pid, cb),
   saveDraft: (did, uid, data) => getFirestoreService().saveDraft(did, uid, data),
   getDraft: (did) => getFirestoreService().getDraft(did),
   deleteDraft: (did) => getFirestoreService().deleteDraft(did),

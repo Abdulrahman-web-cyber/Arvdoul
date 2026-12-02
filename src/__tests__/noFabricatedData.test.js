@@ -850,12 +850,18 @@ describe('firebase.json - global CDN caching', () => {
 });
 
 describe('Ranking service - N+1 killed', () => {
-  test('rankings loops use batched userMap, not per-user getDoc', () => {
+  test('every board is one bounded read over its source collection', () => {
+    // Boards used to read `rankings/creators/{category}` and then hydrate each row
+    // with a per-user read. They now rank the `users` / `communities` documents
+    // directly (the `rankings` collections have no writer and their dynamic
+    // collection ids cannot be indexed), so one bounded query per page replaces
+    // both the materialized read and the hydration fan-out.
     const src = fs.readFileSync(path.join(root, 'src/services/rankingService.js'), 'utf8');
-    expect(src).toContain('_fetchUsersByIds');
-    expect(src).toContain("where('__name__', 'in', chunk)");
-    // The four leaderboard loops must not contain the old per-user getDoc block
     expect(src).not.toContain("const userSnap = await getDoc(userRef);");
+    expect(src).not.toContain('_fetchUsersByIds');
+    expect(src).not.toMatch(/collection\(\s*this\.firestore,\s*'rankings'/);
+    expect(src).toContain('async _readRankedUsers(orderField, offset)');
+    expect(src).toContain("collection(this.firestore, 'communities')");
   });
 });
 
@@ -1016,16 +1022,31 @@ describe('Unbounded queries bounded', () => {
     expect(spacesScreen).toContain('getActiveSpaces(selectedCategory, user?.uid)');
   });
 
+  test('the leaderboards expose no per-period control and only real metrics (N533)', () => {
+    // A "Today / This week / This month / This year" selector sat above every
+    // board while nothing computed a per-period aggregate — switching it changed
+    // no result. The boards now rank all-time aggregates and the selector is gone.
+    const cfg = fs.readFileSync(path.join(root, 'src/services/rankingService.js'), 'utf8');
+    expect(cfg).not.toContain('TIME_RANGES');
+    expect(cfg).toContain('export const RANKING_TIME_RANGE');
+    // Every exposed board must map to a field the service orders by.
+    expect(cfg).toContain("FOLLOWERS: { id: 'followers'");
+    expect(cfg).toContain("POSTS: { id: 'posts'");
+    expect(cfg).toContain("const orderField = category === 'posts' ? 'postsCount' : 'membersCount';");
+    const screen = fs.readFileSync(path.join(root, 'src/screens/Rankings/RankingsScreen.jsx'), 'utf8');
+    expect(screen).not.toContain('TimeRangeSelector');
+  });
+
   test('the leaderboards hide blocked/blocked-by/muted users (N239)', () => {
-    // `RankingsScreen` lists users from the `rankings` collections with no block
-    // filter, so a blocked user could still be ranked and shown.
+    // `RankingsScreen` lists ranked users with no block filter, so a blocked user
+    // could still be ranked and shown.
     const svc = fs.readFileSync(path.join(root, 'src/services/rankingService.js'), 'utf8');
-    expect(svc).toContain('getHiddenAuthorIds(userId)');
-    expect(svc).toContain('this._isHidden(hidden, r.userId, viewerId)');
+    expect(svc).toContain('const hidden = await this._getHiddenAuthors(viewerId)');
+    expect(svc).toContain('this._isHidden(hidden, u.id, viewerId)');
     // The facade must forward the viewer id, or the screen's argument is dropped.
     expect(svc).toContain('getCreatorRankings: (c, t, o, v) => getRankingService().getCreatorRankings(c, t, o, v)');
     const screen = fs.readFileSync(path.join(root, 'src/screens/Rankings/RankingsScreen.jsx'), 'utf8');
-    expect(screen).toContain('getCreatorRankings(activeCategory, activeTimeRange, offset, user?.uid)');
+    expect(screen).toContain('getCreatorRankings(activeCategory, RANKING_TIME_RANGE, offset, user?.uid)');
   });
 
   test('the feed block-cache invalidators target the key the writer uses (N238)', () => {
@@ -3793,7 +3814,9 @@ describe('Ranking pagination and trend honesty (N178)', () => {
   test('an unmeasured ranking trend stays null, never a fabricated 0', () => {
     const svc = read('src/services/rankingService.js');
     expect(svc).not.toMatch(/trend: data\.trend \|\| 0/);
-    expect(svc).toContain('trend: data.trend ?? null');
+    // No stored per-period trend exists yet, so every row reports `trend: null`
+    // (the screen renders "no data") instead of a fabricated 0 or "−".
+    expect(svc).toContain('trend: null');
     const screen = read('src/screens/Rankings/RankingsScreen.jsx');
     expect(screen).toContain('if (trend == null)');
   });
@@ -3879,7 +3902,6 @@ describe('N184 — no fabricated counts sweep (round 2)', () => {
   test('highlights, sounds, collections, community and progress counts render unknown, not 0', () => {
     const cases = [
       ['src/screens/Profile/HighlightsScreen.jsx', 'highlight.storyCount || 0'],
-      ['src/screens/Sounds/SoundsScreen.jsx', 'snd.reelsCount || 0'],
       ['src/components/Videos/VideoBottomSheet.jsx', 'col.itemCount || 0'],
       ['src/screens/Community/CommunityDetailScreen.jsx', 'bannedUsers?.length || 0'],
       ['src/screens/Admin/AdminCommunityManagementScreen.jsx', 'Number(comm.strikesCount) || 0'],
@@ -3895,6 +3917,17 @@ describe('N184 — no fabricated counts sweep (round 2)', () => {
       expect(src).not.toContain(literal);
       expect(src).toContain('unknownNumber');
     }
+  });
+
+  test('the sound card claims no reel usage, because no writer records it', () => {
+    // `sounds/{id}.reelsCountNum` had no writer (nothing links a published reel
+    // back to its sound), so a card that rendered "N Reels" always showed a
+    // fabricated 0. The field and the label are gone; a count must not return
+    // without a real server aggregate behind it.
+    const src = read('src/screens/Sounds/SoundsScreen.jsx');
+    expect(src).not.toContain('reelsCount');
+    const svc = read('src/services/soundService.js');
+    expect(svc).not.toContain('reelsCountNum:');
   });
 });
 

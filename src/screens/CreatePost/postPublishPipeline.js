@@ -2,6 +2,7 @@
 import DOMPurify from 'dompurify';
 import { v4 as uuidv4 } from 'uuid';
 import { LOCAL_POSTS_KEY } from '../../utils/localContentCache.js';
+import logger from '../../utils/Logger.js';
 import { pickDisplayName, deriveHandle } from '../../services/profileReadModel.js';
 import {
   uploadComposerMedia,
@@ -253,9 +254,11 @@ export async function executePostPublish({
   isOfflineReplay = false,
   onMediaItemProgress,
   onMediaBatchProgress,
+  onMediaUploaded,
   onDeleteDraft,
   onEnqueueOffline,
 }) {
+  let eventPublishError = null;
   const userNow = await resolveLiveAuthenticatedAuthor(userSnapshot);
 
   if (!current?.postType) {
@@ -398,6 +401,7 @@ export async function executePostPublish({
       storageService: services?.storage,
       onItemProgress: onMediaItemProgress,
       onBatchProgress: onMediaBatchProgress,
+      onItemUploaded: onMediaUploaded,
     });
     const uploadedAudioCover =
       effectiveType === 'audio'
@@ -647,12 +651,19 @@ export async function executePostPublish({
           contentJSON: sanitizedJSON,
           media: [],
           mediaUrl: '',
+          // Never persist a `blob:` preview: it only resolves in the uploader's
+          // tab. With no playback id the video document is the source of truth.
           videoUrl: uploadRes.playbackId
             ? `https://stream.mux.com/${uploadRes.playbackId}.m3u8`
-            : firstVideoItem?.preview || '',
+            : (typeof uploadRes.videoUrl === 'string' && uploadRes.videoUrl.startsWith('http')
+              ? uploadRes.videoUrl
+              : ''),
           muxPlaybackId: uploadRes.playbackId || null,
           processingState: uploadRes.processingState || 'UPLOAD_RESERVED',
-          thumbnailUrl: uploadRes.thumbnailUrl || firstVideoItem?.thumbnailUrl || '',
+          thumbnailUrl: uploadRes.thumbnailUrl
+            || (typeof firstVideoItem?.thumbnailUrl === 'string' && firstVideoItem.thumbnailUrl.startsWith('http')
+              ? firstVideoItem.thumbnailUrl
+              : ''),
           authorId: userNow.uid,
           authorName: pickDisplayName([userNow.displayName, userNow.name, userNow.username]),
           authorUsername: deriveHandle(userNow.username) || deriveHandle(userNow.email) || '',
@@ -684,6 +695,7 @@ export async function executePostPublish({
         storageService: services?.storage,
         onItemProgress: onMediaItemProgress,
         onBatchProgress: onMediaBatchProgress,
+        onItemUploaded: onMediaUploaded,
       });
 
       const uploadedAudioCover =
@@ -735,7 +747,14 @@ export async function executePostPublish({
           });
           if (createdEvent?.id) {
             linkedEventId = createdEvent.id;
-            await eventService.publishEvent(createdEvent.id, userNow.uid).catch(() => {});
+            try {
+              await eventService.publishEvent(createdEvent.id, userNow.uid);
+            } catch (publishErr) {
+              // The post goes live and links this event; leaving it in draft
+              // without telling anyone made a published event silently invisible.
+              eventPublishError = publishErr?.message || 'Could not publish the linked event';
+              logger.warn('[postPublishPipeline] Linked event publish failed', { eventId: createdEvent.id, error: publishErr?.message });
+            }
           }
         } catch (eventCreateErr) {
           console.warn('[postPublishPipeline] Linked event creation skipped:', eventCreateErr?.message);
@@ -1000,6 +1019,7 @@ export async function executePostPublish({
       communityId,
       linkedCampaignId,
       promotionError,
+      eventPublishError,
     };
   } catch (err) {
     // On transient network failure during live interactive publish, queue cleanly

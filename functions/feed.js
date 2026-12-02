@@ -570,9 +570,10 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
     if (allowedType) {
       query = query.where('type', '==', allowedType);
     }
-    query = query
-      .orderBy('personalizationScore', 'desc')
-      .orderBy('createdAt', 'desc');
+    // Chronological, ranked in memory: Firestore excludes documents that lack the
+    // sort field, and an ordinary post never stores `personalizationScore`, so
+    // ordering on it served only sparks.
+    query = query.orderBy('createdAt', 'desc');
 
     if (lastPostId) {
       const lastDoc = await db.collection('posts').doc(lastPostId).get();
@@ -588,11 +589,20 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
       .map(doc => ({ id: doc.id, ...doc.data() }))
       .filter(p => !blockedIds.has(p.authorId));
 
+    const toMs = (v) => {
+      if (!v) return null;
+      if (typeof v.toDate === 'function') return v.toDate().getTime();
+      if (typeof v.toMillis === 'function') return v.toMillis();
+      const parsed = v instanceof Date ? v.getTime() : new Date(v).getTime();
+      return Number.isNaN(parsed) ? null : parsed;
+    };
+
     posts = posts.map(p => {
       if (p.personalizationScore == null) {
         const s = p.stats || {};
         const engagement = (s.likes || 0) + (s.comments || 0) * 2 + (s.shares || 0) * 3;
-        const ageHours = p.createdAt ? (Date.now() - p.createdAt.toDate().getTime()) / 3600000 : 0;
+        const createdMs = toMs(p.createdAt);
+        const ageHours = createdMs ? Math.max(0, (Date.now() - createdMs) / 3600000) : 0;
         p.personalizationScore = engagement * Math.exp(-ageHours / 48);
       }
       if (userTopics.size > 0 && p.topics) {
@@ -601,6 +611,8 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
       }
       return p;
     });
+
+    posts.sort((a, b) => (b.personalizationScore || 0) - (a.personalizationScore || 0));
 
     if (experimentGroup === 'exploration_boost') {
       let exploreQ = db.collection('posts')
@@ -692,11 +704,14 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
 
     const blockedIds = await resolveHiddenAuthorIds(userId);
 
+    // Ordered by createdAt, not personalizationScore: Firestore drops documents
+    // that lack the sort field, and an ordinary post never stores
+    // `personalizationScore` (only `createSpark` and the scorer cron do), so
+    // ordering on it served sparks only and hid every normal post.
     let query = db.collection('posts')
       .where('status', '==', 'published')
       .where('visibility', '==', 'public')
       .where('isDeleted', '==', false)
-      .orderBy('personalizationScore', 'desc')
       .orderBy('createdAt', 'desc');
 
     if (lastPostId) {
@@ -708,6 +723,13 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
     }
 
     const snapshot = await query.limit(pageSize).get();
+    const toMs = (v) => {
+      if (!v) return null;
+      if (typeof v.toDate === 'function') return v.toDate().getTime();
+      if (typeof v.toMillis === 'function') return v.toMillis();
+      const parsed = v instanceof Date ? v.getTime() : new Date(v).getTime();
+      return Number.isNaN(parsed) ? null : parsed;
+    };
     const feed = snapshot.docs
       .map((doc) => {
         const p = { id: doc.id, ...doc.data() };
@@ -716,7 +738,8 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
           // written (same defect class as N433/N444).
           const s = p.stats || {};
           const engagement = (s.likes || 0) + (s.comments || 0) * 2 + (s.shares || 0) * 3;
-          const ageHours = p.createdAt ? (Date.now() - p.createdAt.toDate().getTime()) / 3600000 : 0;
+          const createdMs = toMs(p.createdAt);
+          const ageHours = createdMs ? Math.max(0, (Date.now() - createdMs) / 3600000) : 0;
           p.personalizationScore = engagement * Math.exp(-ageHours / 48);
         }
         // Topic affinity boost, only when the caller has a real signal.
@@ -727,11 +750,13 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
       })
       .filter((p) => !blockedIds.has(p.authorId));
 
-    const nextCursor = snapshot.docs.length === pageSize
-      ? snapshot.docs[snapshot.docs.length - 1].id
-      : null;
+    // Rank the page in memory (the query is chronological so pagination stays
+    // sound) instead of relying on a stored score as the sort key.
+    const rankedFeed = [...feed].sort((a, b) => (b.personalizationScore || 0) - (a.personalizationScore || 0));
+    const hasMore = snapshot.docs.length === pageSize;
+    const nextCursor = hasMore ? snapshot.docs[snapshot.docs.length - 1].id : null;
 
-    return { feed, nextCursor, personalized: true, generatedAt: new Date().toISOString() };
+    return { feed: rankedFeed, nextCursor, hasMore, personalized: true, generatedAt: new Date().toISOString() };
   } catch (error) {
     if (error instanceof functions.https.HttpsError) throw error;
     logger.error('getPersonalizedFeedML failed', { error: error.message });
@@ -742,6 +767,10 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
 // ----------------------------------------------------------------------
 // 9. GET FOLLOWING FEED (Callable) – FIXED: batched IN queries, O(1) reads
 // ----------------------------------------------------------------------
+// A following-feed request reads at most this many follow edges (10 batches of
+// 30 `in` queries). Beyond it the newest follows win.
+const FOLLOWING_FEED_MAX_FOLLOWS = 300;
+
 exports.getFollowingFeed = functions.https.onCall(async (data, context) => {
   if (!context.auth || !context.auth.uid) {
     throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
@@ -753,12 +782,17 @@ exports.getFollowingFeed = functions.https.onCall(async (data, context) => {
 
   try {
     // 1. Get list of followed users
+    // Bounded: this callable used to read *every* follow edge and then run one
+    // posts query per 30 followed accounts, so a user following 3,000 accounts
+    // issued 100+ queries per feed load. Newest follows first keeps the most
+    // relevant authors when the set is larger than the cap.
     const followsSnap = await db.collection('follows')
       .where('followerId', '==', userId)
-      .orderBy('__name__')
+      .orderBy('createdAt', 'desc')
       .select('followingId')
+      .limit(FOLLOWING_FEED_MAX_FOLLOWS)
       .get();
-    const followedIds = followsSnap.docs.map(doc => doc.data().followingId);
+    const followedIds = followsSnap.docs.map(doc => doc.data().followingId).filter(Boolean);
     if (followedIds.length === 0) return { feed: [], hasMore: false };
 
     // 2. Blocked users filter (both directions)

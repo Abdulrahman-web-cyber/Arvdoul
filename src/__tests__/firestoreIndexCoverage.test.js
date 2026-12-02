@@ -1,10 +1,15 @@
 // Guards that every composite Firestore query in src has a declared index.
 //
 // Firestore only reveals a missing index at runtime, as a FAILED_PRECONDITION
-// error in production. This statically extracts `query(...)` calls that combine
-// a `where` filter with an `orderBy`, then checks `firestore.indexes.json`
-// covers them. Single-field and equality-only queries use automatic indexes and
-// are skipped.
+// error in production. This statically extracts `query(...)` calls that need a
+// composite index, then checks `firestore.indexes.json` covers them. A composite
+// is needed for `where` + `orderBy` on different fields AND for two equality
+// `where`s on different fields (equality-only multis are not auto-indexed).
+//
+// The collection is resolved through one local hop (`const ref = collection(db,
+// 'spaces'); query(ref, ...)`) — without that, `spacesService`'s two live-lounge
+// queries and `userService`'s pending-verification check were skipped entirely and
+// stayed unindexed, so both silently failed at runtime.
 
 import fs from 'fs';
 import path from 'path';
@@ -36,16 +41,27 @@ function sliceCall(source, openParen) {
   return '';
 }
 
+function collectionVars(source) {
+  const vars = new Map();
+  const re = /(?:const|let|var)\s+(\w+)\s*=\s*collection\(\s*[^,]+,\s*['"]([A-Za-z_]+)['"]/g;
+  let match;
+  while ((match = re.exec(source))) vars.set(match[1], match[2]);
+  return vars;
+}
+
 function extractQueries(source) {
   const found = [];
+  const vars = collectionVars(source);
   const re = /query\(/g;
   let match;
   while ((match = re.exec(source))) {
     const body = sliceCall(source, match.index + match[0].length - 1);
-    if (!body || !body.includes('orderBy')) continue;
+    if (!body) continue;
 
-    const collectionMatch = body.match(/collection\(\s*[^,]+,\s*['"]([A-Za-z_]+)['"]/);
-    if (!collectionMatch) continue;
+    const inline = body.match(/collection\(\s*[^,]+,\s*['"]([A-Za-z_]+)['"]/);
+    const viaVar = inline ? null : body.match(/^\(\s*(\w+)/);
+    const collection = inline ? inline[1] : (viaVar ? vars.get(viaVar[1]) : undefined);
+    if (!collection) continue;
 
     const wheres = [...body.matchAll(/where\(\s*['"]([A-Za-z_][\w.]*)['"]\s*,/g)].map(m => m[1]);
     const orders = [...body.matchAll(/orderBy\(\s*['"]([A-Za-z_][\w.]*)['"]/g)].map(m => m[1]);
@@ -53,10 +69,13 @@ function extractQueries(source) {
     // requires a composite index of its own.
     const effectiveOrders = orders.filter(o => o !== '__name__');
 
-    const fields = new Set([...wheres, ...effectiveOrders]);
-    if (fields.size <= 1) continue;
+    const distinctWheres = new Set(wheres);
+    const needsComposite = distinctWheres.size >= 2
+      || (distinctWheres.size >= 1 && effectiveOrders.some(o => !distinctWheres.has(o)))
+      || new Set(effectiveOrders).size >= 2;
+    if (!needsComposite) continue;
 
-    found.push({ collection: collectionMatch[1], fields });
+    found.push({ collection, fields: new Set([...wheres, ...effectiveOrders]) });
   }
   return found;
 }

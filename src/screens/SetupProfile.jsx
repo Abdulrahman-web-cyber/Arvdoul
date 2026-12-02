@@ -957,7 +957,6 @@ export default function SetupProfile() {
   useEffect(() => {
     if (!user || !profileResolved) return;
     if (!needsOnboarding) {
-      console.log("Profile already complete, redirecting to /home");
       navigate("/home", { replace: true });
     }
   }, [user, needsOnboarding, profileResolved, navigate]);

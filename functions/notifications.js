@@ -9,12 +9,18 @@
 const functions = require('firebase-functions');
 const { log } = require('./logger');
 const admin = require('firebase-admin');
+const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const { CloudTasksClient } = require('@google-cloud/tasks');
 const { checkRateLimit } = require('./rateLimit');
 const { checkIsAdmin, getUserEmail, getRuntimeConfig } = require('./auth');
 const { writeAudit } = require('./admin');
-const { writeNotification } = require('./notificationWriter');
+const {
+  writeNotification,
+  normalizeActionUrl,
+  CATEGORY_PREF_MAP,
+  isDNDActive,
+} = require('./notificationWriter');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -107,20 +113,6 @@ async function checkGlobalPushRate(priority = 'normal') {
 // ----------------------------------------------------------------------
 // DND TIMEZONE UTILITY (same as client)
 // ----------------------------------------------------------------------
-function isDNDActive(dnd, now = new Date()) {
-  if (!dnd?.enabled) return false;
-  if (dnd.until) {
-    const until = new Date(dnd.until);
-    if (now < until) return true;
-  }
-  const timezone = dnd.timezone || 'UTC';
-  const formatter = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: timezone });
-  const hour = parseInt(formatter.format(now));
-  const start = dnd.start;
-  const end = dnd.end;
-  if (start <= end) return hour >= start && hour < end;
-  else return hour >= start || hour < end;
-}
 
 // ----------------------------------------------------------------------
 // CORE PUSH PROCESSING (idempotent, with deliveredAt check)
@@ -183,7 +175,9 @@ async function processPushTask(docRef, taskData, pushId) {
   }
 
   try {
-    const tokensSnap = await db.collection('push_tokens').doc(userId).collection('devices').get();
+    // Bounded: a user has a handful of devices. An unbounded read of the
+    // device subcollection is still a read of every token on every push.
+    const tokensSnap = await db.collection('push_tokens').doc(userId).collection('devices').limit(50).get();
     if (tokensSnap.empty) { await docRef.delete(); return; }
 
     const tokens = [];
@@ -427,6 +421,9 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   if (notificationData.metadata && typeof notificationData.metadata !== 'object') {
     throw new functions.https.HttpsError('invalid-argument', 'metadata must be an object');
   }
+  if (notificationData.data && typeof notificationData.data !== 'object') {
+    throw new functions.https.HttpsError('invalid-argument', 'data must be an object');
+  }
 
   // SPAM HARDENING: per-sender rate limit.
   await checkRateLimit(senderId, 'sendNotification', 30, 60000);
@@ -469,22 +466,8 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
     }
   }
 
-  // Enforce granular notification category opt-outs
-  const CATEGORY_PREF_MAP = {
-    message: 'directMessages',
-    group_message: 'groupMessages',
-    group_join_request: 'groupMessages',
-    mention: 'mentions',
-    channel_mention: 'mentions',
-    community_announcement: 'communityAnnouncements',
-    community_activity: 'communityActivity',
-    incoming_call: 'callNotifications',
-    missed_call: 'callNotifications',
-    gift_received: 'giftNotifications',
-    creator_request: 'creatorRequests',
-    royal_announcement: 'royalAnnouncements',
-    event_update: 'eventNotifications',
-  };
+  // Enforce granular notification category opt-outs (the map lives with the
+  // writer so every producer and this callable share one definition).
   const prefKey = CATEGORY_PREF_MAP[type];
   if (prefs && prefKey && prefs[prefKey] === false) {
     return { success: false, skipped: true, reason: `category_${prefKey}_disabled` };
@@ -521,23 +504,61 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   const senderName = senderSnap.exists ? (senderData.displayName || senderSnap.id) : `user ${String(senderId).slice(0, 6)}`;
   const rawMessage = notificationData.message
     || (senderSnap.exists ? `${senderName} sent you a notification` : 'You have a new notification');
-  const conversationId = notificationData.metadata?.conversationId || null;
+  // `data` (the shape callers like eventService send) and `metadata` (the shape
+  // the inbox reads) are both accepted, merged into the single stored map.
+  const metadata = { ...(notificationData.data || {}), ...(notificationData.metadata || {}) };
+  const conversationId = metadata.conversationId || null;
   const isMessageType = type === 'message' || type === 'group_message';
+
+  // A message notification must be about a conversation both parties are in.
+  // Without this a client could raise a `message` notice for any recipient with
+  // an arbitrary `conversationId`, which then tapped through to a dead thread.
+  if (isMessageType) {
+    if (!conversationId || typeof conversationId !== 'string') {
+      throw new functions.https.HttpsError('invalid-argument', 'conversationId is required for message notifications.');
+    }
+    const convSnap = await db.collection('conversations').doc(conversationId).get();
+    const participants = convSnap.exists && Array.isArray(convSnap.data().participants)
+      ? convSnap.data().participants
+      : [];
+    if (!convSnap.exists || !participants.includes(senderId) || !participants.includes(recipientId)) {
+      throw new functions.https.HttpsError('permission-denied', 'Sender and recipient must be participants of the conversation.');
+    }
+  }
   const hidePreview = Boolean(prefs?.hidePreview);
   const pushBody = isMessageType && hidePreview ? 'Sent you a new message' : rawMessage;
+  // In-app routing target: same-origin absolute path only. A client cannot use
+  // this to hand a recipient an external/scheme URL.
+  const actionUrl = normalizeActionUrl(notificationData.actionUrl || metadata.actionUrl || null);
   const clickAction = isMessageType && conversationId
-    ? (notificationData.metadata?.kind === 'message_request' ? '/messages?tab=requests' : `/messages/${conversationId}`)
-    : (notificationData.metadata?.clickAction || null);
+    ? (metadata.kind === 'message_request' ? '/messages?tab=requests' : `/messages/${conversationId}`)
+    : (metadata.clickAction || actionUrl);
   const message = rawMessage;
   const payload = {
     title: notificationData.title,
     body: pushBody,
     type: notificationData.type,
-    targetId: notificationData.metadata?.postId || conversationId || null,
+    targetId: metadata.postId || conversationId || null,
     conversationId,
     clickAction,
     priority: notificationData.priority || 'normal',
   };
+
+  // A replayed call (server committed, response lost, client re-queued it) must
+  // not push twice or create a second inbox row: the id is derived from the
+  // event, and an existing row short-circuits before the push is queued.
+  const dedupeTarget = metadata.messageId || metadata.commentId || metadata.postId
+    || conversationId || metadata.eventId || metadata.requestId || null;
+  const deterministicId = dedupeTarget
+    ? crypto.createHash('sha256').update(`${senderId}:${recipientId}:${type}:${dedupeTarget}`).digest('hex').slice(0, 32)
+    : null;
+  if (deterministicId && inAppEnabled) {
+    const existing = await db.collection('users').doc(recipientId)
+      .collection('notifications').doc(deterministicId).get();
+    if (existing.exists) {
+      return { success: true, duplicate: true, notificationId: deterministicId, pushEnabled, inAppEnabled };
+    }
+  }
 
   const pushId = uuidv4();
   if (pushEnabled) {
@@ -555,12 +576,14 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   if (inAppEnabled) {
     // Canonical writer keeps the record and the unread shard in step.
     const notificationId = await writeNotification(recipientId, {
+      id: deterministicId || undefined,
       type: notificationData.type,
       title: notificationData.title,
       message,
       senderId,
       senderName,
-      metadata: notificationData.metadata || {},
+      metadata,
+      actionUrl,
     });
 
     log('INFO', 'Notification created', { pushId, notificationId, recipientId, type: notificationData.type, pushEnabled, inAppEnabled });
@@ -626,13 +649,26 @@ exports.markAllNotificationsRead = functions.https.onCall(async (data, context) 
   const remainingSnap = await notifsRef.where('read', '==', false).count().get();
   const remaining = remainingSnap.data().count;
 
+  // Remove exactly what was marked, from the shards that hold it, inside one
+  // transaction. Writing absolute values let an increment that landed between the
+  // recount and the write be silently dropped (badge under-reports new mail).
   const shardCount = 10;
-  const promises = [];
+  const shardRefs = [];
   for (let i = 0; i < shardCount; i++) {
-    const counterRef = db.collection('notification_counters').doc(`${userId}_shard_${i}`);
-    promises.push(counterRef.set({ count: i === 0 ? remaining : 0 }, { merge: true }));
+    shardRefs.push(db.collection('notification_counters').doc(`${userId}_shard_${i}`));
   }
-  await Promise.all(promises);
+  await runTransactionWithRetry(async (t) => {
+    const snaps = await t.getAll(...shardRefs);
+    let toRemove = marked;
+    snaps.forEach((snap, i) => {
+      if (toRemove <= 0) return;
+      const current = snap.exists ? (snap.data().count || 0) : 0;
+      if (current <= 0) return;
+      const take = Math.min(current, toRemove);
+      t.set(shardRefs[i], { count: current - take }, { merge: true });
+      toRemove -= take;
+    });
+  });
   return { success: true, markedCount: marked, remaining };
 });
 
@@ -774,9 +810,25 @@ exports.processBulkNotifications = functions.firestore
     const recipients = [...new Set(await resolveBulkAudience(job))];
     const template = job.template || {};
     let delivered = 0;
+
+    // One batched preference read per chunk of recipients. The loop used to
+    // issue a `get` per recipient before writing anything, so a 500-recipient
+    // announcement spent 500 sequential reads before the first delivery.
+    const prefsByRecipient = new Map();
+    for (let i = 0; i < recipients.length; i += 300) {
+      const chunk = recipients.slice(i, i + 300);
+      try {
+        const snaps = await db.getAll(...chunk.map((id) => db.collection('user_settings').doc(id)));
+        snaps.forEach((snap) => {
+          if (snap?.exists) prefsByRecipient.set(snap.id, snap.data()?.notificationPreferences || null);
+        });
+      } catch (err) {
+        log.warn('bulk notification preference batch read failed', { error: err.message });
+      }
+    }
+
     for (const recipientId of recipients) {
-      const prefsSnap = await db.collection('user_settings').doc(recipientId).get();
-      const prefs = prefsSnap.exists ? prefsSnap.data().notificationPreferences : null;
+      const prefs = prefsByRecipient.get(recipientId) || null;
       if (prefs && prefs.inApp === false && prefs.push === false) continue;
       const notificationId = uuidv4();
       // Route through the canonical writer so the unread shard is bumped too;

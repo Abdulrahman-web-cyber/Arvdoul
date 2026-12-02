@@ -4,38 +4,31 @@ import { unknownNumber } from '../lib/unknownNumber.js';
 import { getFirestoreInstance } from '../firebase/firebase.js';
 import { collection, doc, getDoc, getDocs, query, where, orderBy, limit } from "firebase/firestore";
 
+// Every board reads an all-time aggregate, so there is exactly one bucket.
+// Per-period boards need per-period aggregates, which the platform does not store.
+export const RANKING_TIME_RANGE = 'all';
+
 export const RANKING_CONFIG = {
+  // Only metrics Arvdoul actually stores are exposed as a board. The earlier
+  // taxonomy (views / growth rate / earnings breakdown per period) has no
+  // server-side aggregate, so each of those tabs ranked the same follower list
+  // under a different label — a control that lied about what it showed.
   CATEGORIES: {
     CREATORS: {
-      ENGAGEMENT: { id: 'engagement', name: 'Engagement', icon: '📊' },
-      VIEWS: { id: 'views', name: 'Views', icon: '👁️' },
-      GROWTH: { id: 'growth', name: 'Growth', icon: '📈' },
-      REVENUE: { id: 'revenue', name: 'Revenue', icon: '💰' },
+      FOLLOWERS: { id: 'followers', name: 'Followers', icon: '👥' },
+      REVENUE: { id: 'revenue', name: 'Coins', icon: '💰' },
     },
     WEALTH: {
-      NET_WORTH: { id: 'net_worth', name: 'Net Worth', icon: '💎' },
       COINS: { id: 'coins', name: 'Coins', icon: '🪙' },
-      EARNINGS: { id: 'earnings', name: 'Earnings', icon: '💵' },
     },
     REPUTATION: {
-      TRUST: { id: 'trust', name: 'Trust Score', icon: '✅' },
-      CONTRIBUTIONS: { id: 'contributions', name: 'Contributions', icon: '🏅' },
-      MODERATION: { id: 'moderation', name: 'Moderation', icon: '🛡️' },
-      RELIABILITY: { id: 'reliability', name: 'Reliability', icon: '⭐' },
+      XP: { id: 'xp', name: 'XP', icon: '⭐' },
     },
     COMMUNITIES: {
-      ACTIVITY: { id: 'activity', name: 'Activity', icon: '🔥' },
-      GROWTH: { id: 'growth', name: 'Growth', icon: '📈' },
-      ENGAGEMENT: { id: 'engagement', name: 'Engagement', icon: '💬' },
+      MEMBERS: { id: 'members', name: 'Members', icon: '👥' },
+      POSTS: { id: 'posts', name: 'Posts', icon: '📝' },
     },
   },
-  TIME_RANGES: [
-    { id: 'day', name: 'Today' },
-    { id: 'week', name: 'This Week' },
-    { id: 'month', name: 'This Month' },
-    { id: 'year', name: 'This Year' },
-    { id: 'all', name: 'All Time' },
-  ],
   TIERS: [
     { id: 'bronze', name: 'Bronze', min: 0, max: 99, color: '#cd7f32' },
     { id: 'silver', name: 'Silver', min: 100, max: 499, color: '#c0c0c0' },
@@ -142,232 +135,101 @@ class RankingService {
     return hidden.has(id);
   }
 
-  async getCreatorRankings(category = 'engagement', timeRange = 'month', offset = 0, viewerId = null) {
+  // Leaderboards are derived from the aggregates Arvdoul actually stores.
+  //
+  // The `rankings/*` and `trending/*` collections are server-write-only in
+  // `firestore.rules` ("scheduled functions compute rankings"), but no function
+  // writes them, and the old client queries addressed a *dynamic* collection id
+  // (`rankings/creators/{category}`), which cannot have an index at all. Every
+  // board threw `failed-precondition`, the catch returned `[]`, and the screen
+  // rendered "no rankings" forever. Deriving from `users`/`communities` keeps the
+  // boards real without depending on a materializer that does not exist.
+  //
+  // Each board sorts by the closest stored aggregate: creator boards by
+  // `followerCount`, wealth by `coins`, reputation by `xp`. The finer
+  // per-category metrics (per-period views, growth rate, earnings breakdown) are
+  // not modeled server-side yet; when they are, map them here instead of adding
+  // a second ranking store.
+  async _readRankedUsers(orderField, offset) {
+    const snap = await getDocs(
+      query(
+        collection(this.firestore, 'users'),
+        orderBy(orderField, 'desc'),
+        limit(offset + RANKING_CONFIG.PAGE_SIZE)
+      )
+    );
+    return snap.docs.slice(offset, offset + RANKING_CONFIG.PAGE_SIZE).map((d) => ({ id: d.id, ...d.data() }));
+  }
+
+  _userRankingRow(user, offset, index, { withBadges = false } = {}) {
+    const score = Number(user.followerCount ?? user.coins ?? user.xp ?? 0);
+    const row = {
+      rank: offset + index + 1,
+      userId: user.id,
+      user,
+      score,
+      trend: null,
+      badge: this._getTier(score),
+    };
+    if (withBadges) row.badges = this._getBadges(user.badges || []);
+    return row;
+  }
+
+  async _userRankings({ cacheKey, orderField, offset, viewerId, withBadges = false, decorate = null }) {
     await this.ensureInitialized();
 
     const hidden = await this._getHiddenAuthors(viewerId);
-    const cacheKey = this._getCacheKey(`creator_${category}`, timeRange, offset) + (viewerId ? `_v_${viewerId}` : '');
-    const cached = this._getFromCache(cacheKey);
+    const key = cacheKey + (viewerId ? `_v_${viewerId}` : '');
+    const cached = this._getFromCache(key);
     if (cached) return cached;
 
     try {
-      const rankingsRef = collection(this.firestore, 'rankings', 'creators', category);
-      const q = query(
-        rankingsRef,
-        where('timeRange', '==', timeRange),
-        orderBy('score', 'desc'),
-        // Offset paging via a bounded read + slice: the modular SDK has no
-        // offset(), and passing a raw number to startAfter() compares it to
-        // `score` (which silently broke page 2+).
-        limit(offset + RANKING_CONFIG.PAGE_SIZE)
-      );
-
-      const snapshot = await getDocs(q);
-      const pageDocs = snapshot.docs.slice(offset);
-      const rankings = [];
-
-      if (pageDocs.length > 0) {
-        const userMap = await this._fetchUsersByIds(pageDocs.map((d) => d.data().userId));
-        for (let i = 0; i < pageDocs.length; i++) {
-          const data = pageDocs[i].data();
-          const user = data.userId && userMap.has(data.userId) ? userMap.get(data.userId) : null;
-          rankings.push({
-            rank: offset + i + 1,
-            userId: data.userId,
-            user,
-            score: data.score,
-            trend: data.trend ?? null,
-            badge: this._getTier(data.score),
-          });
-        }
-      } else {
-        const orderField = category === 'revenue' ? 'coins' : 'followerCount';
-        const fallbackSnap = await getDocs(
-          query(collection(this.firestore, 'users'), orderBy(orderField, 'desc'), limit(offset + RANKING_CONFIG.PAGE_SIZE + 10))
-        );
-        const fallbackDocs = fallbackSnap.docs.slice(offset, offset + RANKING_CONFIG.PAGE_SIZE);
-        for (let i = 0; i < fallbackDocs.length; i++) {
-          const d = fallbackDocs[i];
-          const u = { id: d.id, ...d.data() };
-          const score = Number(u[orderField] ?? u.xp ?? u.stats?.followers ?? 0);
-          rankings.push({
-            rank: offset + i + 1,
-            userId: d.id,
-            user: u,
-            score,
-            trend: null,
-            badge: this._getTier(score),
-          });
-        }
-      }
-
-      const visible = rankings.filter((r) => !this._isHidden(hidden, r.userId, viewerId));
-      visible.forEach((r, i) => { r.rank = offset + i + 1; });
-      this._setCache(cacheKey, visible);
-      return visible;
+      const users = await this._readRankedUsers(orderField, offset);
+      const rows = users
+        .filter((u) => !this._isHidden(hidden, u.id, viewerId))
+        .map((u, i) => {
+          const row = this._userRankingRow(u, offset, i, { withBadges });
+          return decorate ? decorate(row, u) : row;
+        });
+      rows.forEach((r, i) => { r.rank = offset + i + 1; });
+      this._setCache(key, rows);
+      return rows;
     } catch (error) {
-      logger.error('[RankingService] Creator rankings unavailable (no fabricated data):', error);
+      logger.error('[RankingService] Rankings unavailable:', error);
       return [];
     }
   }
 
-  async getCreatorRank(userId, category = 'engagement') {
-    await this.ensureInitialized();
-
-    try {
-      const rankRef = doc(this.firestore, 'rankings', 'creators', category, 'ranks', userId);
-      const snap = await getDoc(rankRef);
-      
-      if (snap.exists()) {
-        return snap.data();
-      }
-      
-      return null;
-    } catch (error) {
-      logger.error('[RankingService] Failed to get creator rank:', error);
-      return null;
-    }
+  getCreatorRankings(category = 'followers', timeRange = 'month', offset = 0, viewerId = null) {
+    const orderField = category === 'revenue' ? 'coins' : 'followerCount';
+    return this._userRankings({
+      cacheKey: this._getCacheKey(`creator_${category}`, timeRange, offset),
+      orderField,
+      offset,
+      viewerId,
+    });
   }
 
-  async getWealthRankings(category = 'net_worth', timeRange = 'month', offset = 0, viewerId = null) {
-    await this.ensureInitialized();
-
-    const hidden = await this._getHiddenAuthors(viewerId);
-    const cacheKey = this._getCacheKey(`wealth_${category}`, timeRange, offset) + (viewerId ? `_v_${viewerId}` : '');
-    const cached = this._getFromCache(cacheKey);
-    if (cached) return cached;
-
-    try {
-      const rankingsRef = collection(this.firestore, 'rankings', 'wealth', category);
-      const q = query(
-        rankingsRef,
-        where('timeRange', '==', timeRange),
-        orderBy('score', 'desc'),
-        // Offset paging via a bounded read + slice: the modular SDK has no
-        // offset(), and passing a raw number to startAfter() compares it to
-        // `score` (which silently broke page 2+).
-        limit(offset + RANKING_CONFIG.PAGE_SIZE)
-      );
-
-      const snapshot = await getDocs(q);
-      const pageDocs = snapshot.docs.slice(offset);
-      const rankings = [];
-
-      if (pageDocs.length > 0) {
-        const userMap = await this._fetchUsersByIds(pageDocs.map((d) => d.data().userId));
-        for (let i = 0; i < pageDocs.length; i++) {
-          const data = pageDocs[i].data();
-          const user = data.userId && userMap.has(data.userId) ? userMap.get(data.userId) : null;
-          rankings.push({
-            rank: offset + i + 1,
-            userId: data.userId,
-            user,
-            score: data.score,
-            trend: data.trend ?? null,
-            badge: this._getTier(data.score),
-          });
-        }
-      } else {
-        const fallbackSnap = await getDocs(
-          query(collection(this.firestore, 'users'), orderBy('coins', 'desc'), limit(offset + RANKING_CONFIG.PAGE_SIZE + 10))
-        );
-        const fallbackDocs = fallbackSnap.docs.slice(offset, offset + RANKING_CONFIG.PAGE_SIZE);
-        for (let i = 0; i < fallbackDocs.length; i++) {
-          const d = fallbackDocs[i];
-          const u = { id: d.id, ...d.data() };
-          const score = Number(u.coins ?? u.walletBalance ?? 0);
-          rankings.push({
-            rank: offset + i + 1,
-            userId: d.id,
-            user: u,
-            score,
-            trend: null,
-            badge: this._getTier(score),
-          });
-        }
-      }
-
-      const visible = rankings.filter((r) => !this._isHidden(hidden, r.userId, viewerId));
-      visible.forEach((r, i) => { r.rank = offset + i + 1; });
-      this._setCache(cacheKey, visible);
-      return visible;
-    } catch (error) {
-      logger.error('[RankingService] Failed to get wealth rankings:', error);
-      return [];
-    }
+  getWealthRankings(category = 'coins', timeRange = 'month', offset = 0, viewerId = null) {
+    return this._userRankings({
+      cacheKey: this._getCacheKey(`wealth_${category}`, timeRange, offset),
+      orderField: 'coins',
+      offset,
+      viewerId,
+    });
   }
 
-  async getReputationRankings(category = 'trust', timeRange = 'month', offset = 0, viewerId = null) {
-    await this.ensureInitialized();
-
-    const hidden = await this._getHiddenAuthors(viewerId);
-    const cacheKey = this._getCacheKey(`reputation_${category}`, timeRange, offset) + (viewerId ? `_v_${viewerId}` : '');
-    const cached = this._getFromCache(cacheKey);
-    if (cached) return cached;
-
-    try {
-      const rankingsRef = collection(this.firestore, 'rankings', 'reputation', category);
-      const q = query(
-        rankingsRef,
-        where('timeRange', '==', timeRange),
-        orderBy('score', 'desc'),
-        // Offset paging via a bounded read + slice: the modular SDK has no
-        // offset(), and passing a raw number to startAfter() compares it to
-        // `score` (which silently broke page 2+).
-        limit(offset + RANKING_CONFIG.PAGE_SIZE)
-      );
-
-      const snapshot = await getDocs(q);
-      const pageDocs = snapshot.docs.slice(offset);
-      const rankings = [];
-
-      if (pageDocs.length > 0) {
-        const userMap = await this._fetchUsersByIds(pageDocs.map((d) => d.data().userId));
-        for (let i = 0; i < pageDocs.length; i++) {
-          const data = pageDocs[i].data();
-          const user = data.userId && userMap.has(data.userId) ? userMap.get(data.userId) : null;
-          rankings.push({
-            rank: offset + i + 1,
-            userId: data.userId,
-            user,
-            score: data.score,
-            trend: data.trend ?? null,
-            badge: this._getTier(data.score),
-            badges: this._getBadges(data.badges || []),
-          });
-        }
-      } else {
-        const fallbackSnap = await getDocs(
-          query(collection(this.firestore, 'users'), orderBy('xp', 'desc'), limit(offset + RANKING_CONFIG.PAGE_SIZE + 10))
-        );
-        const fallbackDocs = fallbackSnap.docs.slice(offset, offset + RANKING_CONFIG.PAGE_SIZE);
-        for (let i = 0; i < fallbackDocs.length; i++) {
-          const d = fallbackDocs[i];
-          const u = { id: d.id, ...d.data() };
-          const score = Number(u.xp ?? u.level ?? 0);
-          rankings.push({
-            rank: offset + i + 1,
-            userId: d.id,
-            user: u,
-            score,
-            trend: null,
-            badge: this._getTier(score),
-            badges: this._getBadges(u.badges || []),
-          });
-        }
-      }
-
-      const visible = rankings.filter((r) => !this._isHidden(hidden, r.userId, viewerId));
-      visible.forEach((r, i) => { r.rank = offset + i + 1; });
-      this._setCache(cacheKey, visible);
-      return visible;
-    } catch (error) {
-      logger.error('[RankingService] Failed to get reputation rankings:', error);
-      return [];
-    }
+  getReputationRankings(category = 'xp', timeRange = 'month', offset = 0, viewerId = null) {
+    return this._userRankings({
+      cacheKey: this._getCacheKey(`reputation_${category}`, timeRange, offset),
+      orderField: 'xp',
+      offset,
+      viewerId,
+      withBadges: true,
+    });
   }
 
-  async getCommunityRankings(category = 'activity', timeRange = 'month', offset = 0) {
+  async getCommunityRankings(category = 'members', timeRange = 'month', offset = 0) {
     await this.ensureInitialized();
 
     const cacheKey = this._getCacheKey(`community_${category}`, timeRange, offset);
@@ -375,159 +237,47 @@ class RankingService {
     if (cached) return cached;
 
     try {
-      const rankingsRef = collection(this.firestore, 'rankings', 'communities', category);
-      const q = query(
-        rankingsRef,
-        where('timeRange', '==', timeRange),
-        orderBy('score', 'desc'),
-        // Offset paging via a bounded read + slice: the modular SDK has no
-        // offset(), and passing a raw number to startAfter() compares it to
-        // `score` (which silently broke page 2+).
-        limit(offset + RANKING_CONFIG.PAGE_SIZE)
+      const orderField = category === 'posts' ? 'postsCount' : 'membersCount';
+      const snap = await getDocs(
+        query(
+          collection(this.firestore, 'communities'),
+          orderBy(orderField, 'desc'),
+          limit(offset + RANKING_CONFIG.PAGE_SIZE)
+        )
       );
-
-      const snapshot = await getDocs(q);
-      const pageDocs = snapshot.docs.slice(offset);
-      const rankings = [];
-
-      if (pageDocs.length > 0) {
-        for (let i = 0; i < pageDocs.length; i++) {
-          const d = pageDocs[i];
-          const data = d.data();
-          rankings.push({
-            rank: offset + i + 1,
-            communityId: d.id,
-            community: data,
-            score: data.score,
-            trend: data.trend ?? null,
-          });
-        }
-      } else {
-        const commSnap = await getDocs(
-          query(collection(this.firestore, 'communities'), orderBy('membersCount', 'desc'), limit(offset + RANKING_CONFIG.PAGE_SIZE))
-        );
-        const commDocs = commSnap.docs.slice(offset);
-        for (let i = 0; i < commDocs.length; i++) {
-          const d = commDocs[i];
-          const data = d.data();
-          rankings.push({
-            rank: offset + i + 1,
-            communityId: d.id,
-            community: { id: d.id, ...data },
-            score: Number(data.membersCount ?? data.postsCount ?? 0),
-            trend: null,
-          });
-        }
-      }
-
-      this._setCache(cacheKey, rankings);
-      return rankings;
+      const rows = snap.docs.slice(offset, offset + RANKING_CONFIG.PAGE_SIZE).map((d, i) => {
+        const data = d.data();
+        return {
+          rank: offset + i + 1,
+          communityId: d.id,
+          community: { id: d.id, ...data },
+          score: Number(data[orderField] ?? data.membersCount ?? data.postsCount ?? 0),
+          trend: null,
+        };
+      });
+      this._setCache(cacheKey, rows);
+      return rows;
     } catch (error) {
-      logger.error('[RankingService] Failed to get community rankings:', error);
+      logger.error('[RankingService] Community rankings unavailable:', error);
       return [];
     }
   }
 
-  async getTrendingContent(type = 'videos', timeRange = 'day', offset = 0) {
-    await this.ensureInitialized();
-
-    const cacheKey = this._getCacheKey(`trending_${type}`, timeRange, offset);
-    const cached = this._getFromCache(cacheKey);
-    if (cached) return cached;
-
-    try {
-      const trendingRef = collection(this.firestore, 'trending', type);
-      const q = query(
-        trendingRef,
-        where('timeRange', '==', timeRange),
-        orderBy('score', 'desc'),
-        // Offset paging via a bounded read + slice: the modular SDK has no
-        // offset(), and passing a raw number to startAfter() compares it to
-        // `score` (which silently broke page 2+).
-        limit(offset + RANKING_CONFIG.PAGE_SIZE)
-      );
-
-      const snapshot = await getDocs(q);
-      const pageDocs = snapshot.docs.slice(offset);
-      const trending = pageDocs.map((doc, i) => ({
-        rank: offset + i + 1,
-        id: doc.id,
-        ...doc.data(),
-      }));
-
-      this._setCache(cacheKey, trending);
-      return trending;
-    } catch (error) {
-      logger.error('[RankingService] Failed to get trending content:', error);
-      return [];
-    }
-  }
-
-  async getRisingCreators(timeRange = 'week', offset = 0, viewerId = null) {
-    await this.ensureInitialized();
-
-    const hidden = await this._getHiddenAuthors(viewerId);
-    const cacheKey = this._getCacheKey('rising_creators', timeRange, offset) + (viewerId ? `_v_${viewerId}` : '');
-    const cached = this._getFromCache(cacheKey);
-    if (cached) return cached;
-
-    try {
-      const risingRef = collection(this.firestore, 'rankings', 'rising', 'creators');
-      const q = query(
-        risingRef,
-        where('timeRange', '==', timeRange),
-        orderBy('growthRate', 'desc'),
-        // Offset paging via a bounded read + slice: the modular SDK has no
-        // offset(), and passing a raw number to startAfter() compares it to
-        // `score` (which silently broke page 2+).
-        limit(offset + RANKING_CONFIG.PAGE_SIZE)
-      );
-
-      const snapshot = await getDocs(q);
-      const pageDocs = snapshot.docs.slice(offset);
-      const rising = [];
-
-      if (pageDocs.length > 0) {
-        const userMap = await this._fetchUsersByIds(pageDocs.map((d) => d.data().userId));
-        for (let i = 0; i < pageDocs.length; i++) {
-          const data = pageDocs[i].data();
-          const user = data.userId && userMap.has(data.userId) ? userMap.get(data.userId) : null;
-          rising.push({
-            rank: offset + i + 1,
-            userId: data.userId,
-            user,
-            growthRate: data.growthRate,
-            previousRank: data.previousRank,
-            currentRank: data.currentRank,
-          });
-        }
-      } else {
-        const fallbackSnap = await getDocs(
-          query(collection(this.firestore, 'users'), orderBy('createdAt', 'desc'), limit(offset + RANKING_CONFIG.PAGE_SIZE))
-        );
-        const fallbackDocs = fallbackSnap.docs.slice(offset);
-        for (let i = 0; i < fallbackDocs.length; i++) {
-          const d = fallbackDocs[i];
-          const u = { id: d.id, ...d.data() };
-          rising.push({
-            rank: offset + i + 1,
-            userId: d.id,
-            user: u,
-            growthRate: null,
-            previousRank: null,
-            currentRank: offset + i + 1,
-          });
-        }
-      }
-
-      const visible = rising.filter((r) => !this._isHidden(hidden, r.userId, viewerId));
-      visible.forEach((r, i) => { r.rank = offset + i + 1; });
-      this._setCache(cacheKey, visible);
-      return visible;
-    } catch (error) {
-      logger.error('[RankingService] Failed to get rising creators:', error);
-      return [];
-    }
+  getRisingCreators(timeRange = 'week', offset = 0, viewerId = null) {
+    // "Rising" ranks the newest accounts: there is no server-side growth-rate
+    // aggregate, and inventing one would sort on a number nobody computes.
+    return this._userRankings({
+      cacheKey: this._getCacheKey('rising_creators', timeRange, offset),
+      orderField: 'createdAt',
+      offset,
+      viewerId,
+      decorate: (row) => ({
+        ...row,
+        growthRate: null,
+        previousRank: null,
+        currentRank: row.rank,
+      }),
+    });
   }
 
   async getUserReputation(userId) {
@@ -679,26 +429,6 @@ class RankingService {
     }
   }
 
-  // Fetches user docs for many ids with `where('__name__', 'in', chunk)` in
-  // chunks of 30 (Firestore limit) — 1-2 round trips instead of one per user.
-  async _fetchUsersByIds(userIds) {
-    const unique = [...new Set((userIds || []).filter(Boolean))];
-    const users = new Map();
-    if (unique.length === 0) return users;
-    for (let i = 0; i < unique.length; i += 30) {
-      const chunk = unique.slice(i, i + 30);
-      try {
-        const snap = await getDocs(
-          query(collection(this.firestore, 'users'), where('__name__', 'in', chunk), limit(chunk.length))
-        );
-        snap.forEach((d) => users.set(d.id, { id: d.id, ...d.data() }));
-      } catch (err) {
-        logger.warn('[RankingService] batched user fetch failed (chunk skipped):', err.message);
-      }
-    }
-    return users;
-  }
-
   _getTier(score) {
     for (const tier of RANKING_CONFIG.TIERS) {
       if (score >= tier.min && score <= tier.max) {
@@ -737,11 +467,9 @@ const rankingService = {
   initialize: () => getRankingService().initialize(),
   ensureInitialized: () => getRankingService().ensureInitialized(),
   getCreatorRankings: (c, t, o, v) => getRankingService().getCreatorRankings(c, t, o, v),
-  getCreatorRank: (uid, c) => getRankingService().getCreatorRank(uid, c),
   getWealthRankings: (c, t, o, v) => getRankingService().getWealthRankings(c, t, o, v),
   getReputationRankings: (c, t, o, v) => getRankingService().getReputationRankings(c, t, o, v),
   getCommunityRankings: (c, t, o) => getRankingService().getCommunityRankings(c, t, o),
-  getTrendingContent: (t, r, o) => getRankingService().getTrendingContent(t, r, o),
   getRisingCreators: (t, o, v) => getRankingService().getRisingCreators(t, o, v),
   getUserReputation: (uid) => getRankingService().getUserReputation(uid),
   getUserBadges: (uid) => getRankingService().getUserBadges(uid),

@@ -257,6 +257,11 @@ jobs:
           npm run test -- --watchAll=false
           src/__tests__/architectureBoundaries.test.js
           src/__tests__/firebaseCostGuard.test.js
+          src/__tests__/auditBatchN591N620.test.js
+          src/__tests__/groupJoinLifecycleGuard.test.js
+          src/__tests__/serviceSurfaceGuard.test.js
+          src/__tests__/eventAttendeeNotifyGuard.test.js
+          src/__tests__/communityAndMonetizationGuard.test.js
           src/__tests__/securityServices.test.js
           src/__tests__/statusDocHonestyGuard.test.js
           src/__tests__/pullToRefresh.test.js
@@ -309,6 +314,8 @@ jobs:
           src/__tests__/commentPaginationWiring.test.js
           src/__tests__/directoryPaginationService.test.js
           src/__tests__/conversationPaginationService.test.js
+          src/__tests__/lifecycleIntegrityGuards.test.js
+          src/__tests__/commentAndMediaLifecycleGuards.test.js
           src/__tests__/messagingInboxBlockFiltering.test.js
           src/__tests__/messagingThreadBlockGate.test.js
           src/__tests__/requestInboxBlockFiltering.test.js

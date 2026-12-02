@@ -158,6 +158,11 @@ function serviceImports(file, source) {
   return map;
 }
 
+// `service.method(` and `service.method?.(` are both calls. The optional-call
+// form used to be invisible here, so a deleted method behind `?.` silently
+// resolved to undefined at runtime instead of failing this guard.
+const SERVICE_CALL_RE = /\b([A-Za-z_$][\w$]*)\??\.([A-Za-z_$][\w$]*)\s*(?:\?\.)?\s*\(/g;
+
 const IGNORED = new Set(['then', 'catch', 'finally', 'map', 'filter', 'forEach', 'bind', 'call', 'apply', 'js', 'toJSON']);
 
 describe('service contract (no dead method calls on service singletons)', () => {
@@ -171,7 +176,7 @@ describe('service contract (no dead method calls on service singletons)', () => 
       const source = readFileSync(file, 'utf8');
       const imports = serviceImports(file, source);
       if (!Object.keys(imports).length) continue;
-      for (const m of source.matchAll(/\b([A-Za-z_$][\w$]*)\??\.([A-Za-z_$][\w$]*)\s*\(/g)) {
+      for (const m of source.matchAll(SERVICE_CALL_RE)) {
         const [, obj, method] = m;
         const target = imports[obj];
         if (!target || IGNORED.has(method)) continue;
@@ -182,5 +187,11 @@ describe('service contract (no dead method calls on service singletons)', () => 
       }
     }
     expect([...missing].sort()).toEqual([]);
+  });
+
+  test('the scan sees optional-call sites (`service.method?.(...)`)', () => {
+    const sample = 'const r = firestoreService.addAnswer?.(postId, text);';
+    const calls = [...sample.matchAll(SERVICE_CALL_RE)].map((m) => `${m[1]}.${m[2]}`);
+    expect(calls).toContain('firestoreService.addAnswer');
   });
 });

@@ -27,6 +27,7 @@ import CommentsDrawer from './CommentsDrawer';
 import PostOptionsDrawer from './PostOptionsDrawer';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { triggerHaptic } from '../utils/haptics';
+import { metricsService } from '../services/metricsService.js';
 import LoadingSpinner from '../components/Shared/LoadingSpinner';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { openDB } from 'idb';
@@ -577,6 +578,10 @@ class MediaPreloader {
   }
 }
 
+// Feed-load timing already existed but only reached `console.log`, so the numbers
+// were unreadable in production. `report()` pushes them to `metricsService`
+// (recordHistogram), which the admin metrics surface exports; the local copy is
+// reset afterwards so a second feed load does not reuse stale timestamps.
 class FeedTelemetry {
   constructor() {
     this.metrics = { feedLoadStart: 0, feedLoadEnd: 0, firstPostRender: 0 };
@@ -584,11 +589,16 @@ class FeedTelemetry {
   startFeedLoad() { this.metrics.feedLoadStart = performance.now(); }
   endFeedLoad() { this.metrics.feedLoadEnd = performance.now(); }
   recordFirstPost() { this.metrics.firstPostRender = performance.now(); }
-  log() {
-    console.log('[Telemetry]', {
-      loadTime: this.metrics.feedLoadEnd - this.metrics.feedLoadStart,
-      firstPostDelay: this.metrics.firstPostRender - this.metrics.feedLoadStart,
-    });
+  report() {
+    const { feedLoadStart, feedLoadEnd, firstPostRender } = this.metrics;
+    this.metrics = { feedLoadStart: 0, feedLoadEnd: 0, firstPostRender: 0 };
+    if (!feedLoadStart) return;
+    if (feedLoadEnd >= feedLoadStart) {
+      metricsService.recordHistogram('feed_ms_to_loaded', Math.round(feedLoadEnd - feedLoadStart));
+    }
+    if (firstPostRender >= feedLoadStart) {
+      metricsService.recordHistogram('feed_ms_to_first_post', Math.round(firstPostRender - feedLoadStart));
+    }
   }
 }
 
@@ -1725,7 +1735,7 @@ export default function HomeScreen() {
   useEffect(() => {
     if (feed.length > 0 && telemetryRef.current.metrics.firstPostRender === 0) {
       telemetryRef.current.recordFirstPost();
-      telemetryRef.current.log();
+      telemetryRef.current.report();
     }
   }, [feed.length]);
 

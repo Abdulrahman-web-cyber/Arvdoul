@@ -54,6 +54,7 @@ jest.unstable_mockModule('firebase/firestore', () => ({
   documentId: () => '__name__',
   orderBy: (f, d) => ({ __type: 'orderBy', f, d }),
   startAfter: (c) => ({ __type: 'startAfter', c }),
+  startAt: (c) => ({ __type: 'startAfter', c }),
   onSnapshot: () => () => {},
 }));
 

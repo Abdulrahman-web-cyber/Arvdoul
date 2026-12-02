@@ -18,6 +18,10 @@ if (!admin.apps.length) {
 }
 
 const db = admin.firestore();
+// A sharded counter has a fixed, small shard count; bound the fan-in read so a
+// corrupted document with thousands of shard ids cannot make one story read
+// cost an unbounded number of document reads.
+const SHARD_COUNT_MAX = 20;
 const FieldValue = admin.firestore.FieldValue;
 const Timestamp = admin.firestore.Timestamp;
 
@@ -637,11 +641,11 @@ exports.aggregateStoryStats = functions.pubsub
       for (const doc of snap.docs) {
         try {
           let totalViews = 0;
-          const viewShardsSnap = await doc.ref.collection('view_shards').get();
+          const viewShardsSnap = await doc.ref.collection('view_shards').limit(SHARD_COUNT_MAX).get();
           viewShardsSnap.forEach(s => totalViews += s.data().count || 0);
 
           const reactionCounts = {};
-          const reactionShardsSnap = await doc.ref.collection('reaction_shards').get();
+          const reactionShardsSnap = await doc.ref.collection('reaction_shards').limit(SHARD_COUNT_MAX).get();
           reactionShardsSnap.forEach(s => {
             const data = s.data();
             Object.entries(data).forEach(([reaction, count]) => {
@@ -657,7 +661,7 @@ exports.aggregateStoryStats = functions.pubsub
           let backTaps = 0;
           let replies = 0;
           let comments = 0;
-          const analyticsShardsSnap = await doc.ref.collection('analytics_shards').get();
+          const analyticsShardsSnap = await doc.ref.collection('analytics_shards').limit(SHARD_COUNT_MAX).get();
           analyticsShardsSnap.forEach((s) => {
             const d = s.data() || {};
             completions += d.completions || 0;
@@ -703,6 +707,9 @@ exports.aggregateStoryStats = functions.pubsub
 
       lastStoryId = snap.docs[snap.docs.length - 1].id;
       hasMore = snap.size === batchSize;
+      // A completed sweep restarts from the top next run; otherwise the cursor
+      // parks at the highest id and later stories never aggregate.
+      if (!hasMore) lastStoryId = null;
     }
 
     await cursorRef.set({
@@ -2091,10 +2098,17 @@ exports.shareVibe = functions.https.onCall(async (data, context) => {
       directTargets.push({ conversationId: `direct_${sorted.join('_')}`, participants: sorted, createIfMissing: true });
     }
 
+    // Batched conversation read: a Vibe sent to many conversations used to
+    // issue one `get` per target inside the send path.
+    const convById = new Map();
+    if (targetConversationIds.length) {
+      const convSnaps = await db.getAll(...targetConversationIds.map((cid) => db.collection('conversations').doc(cid)));
+      convSnaps.forEach((snap) => { if (snap?.exists) convById.set(snap.id, snap.data() || {}); });
+    }
+
     for (const cid of targetConversationIds) {
-      const convSnap = await db.collection('conversations').doc(cid).get();
-      if (!convSnap.exists) continue;
-      const conv = convSnap.data() || {};
+      const conv = convById.get(cid);
+      if (!conv) continue;
       const parts = Array.isArray(conv.participants) ? conv.participants : [];
       if (!parts.includes(uid) || conv.isDeleted) continue;
 

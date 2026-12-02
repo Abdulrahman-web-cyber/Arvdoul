@@ -218,10 +218,19 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
   await callRef.set(callDoc);
 
   // Dispatch incoming call alerts (honoring user notification category opt-outs inside notifications/prefs)
+  // One batched read for the callees' notification preferences (a group call
+  // used to issue one `get` per participant before ringing anyone).
+  const prefsByCallee = new Map();
+  try {
+    const snaps = await db.getAll(...callees.map((id) => db.collection('user_settings').doc(id)));
+    snaps.forEach((snap) => { if (snap?.exists) prefsByCallee.set(snap.id, snap.data()?.notificationPreferences || null); });
+  } catch (err) {
+    logger.warn('call preference batch read failed', { error: err.message });
+  }
+
   await Promise.allSettled(
     callees.map(async (calleeId) => {
-      const settingsSnap = await db.collection('user_settings').doc(calleeId).get();
-      const prefs = settingsSnap.exists ? settingsSnap.data()?.notificationPreferences : null;
+      const prefs = prefsByCallee.get(calleeId) || null;
       if (prefs?.callNotifications === false) return;
 
       await writeNotification(calleeId, {
@@ -230,6 +239,7 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
         message: `${callerName} is calling you`,
         senderId: uid,
         senderName: callerName,
+        actionUrl: `/call/${conversationId || callRef.id}`,
         metadata: {
           callId: callRef.id,
           conversationId: conversationId || callRef.id,
@@ -332,6 +342,7 @@ exports.respondToCall = functions.https.onCall(async (data, context) => {
           message: `You missed a ${outcome.call.callType || 'voice'} call from ${outcome.call.callerName || 'a citizen'}`,
           senderId: outcome.call.callerId,
           senderName: outcome.call.callerName || 'Citizen',
+          actionUrl: `/messages/${outcome.call.conversationId || callId}`,
           metadata: {
             callId,
             conversationId: outcome.call.conversationId || callId,
@@ -343,6 +354,72 @@ exports.respondToCall = functions.https.onCall(async (data, context) => {
   }
 
   return { success: true, callId, status: nextStatus, ...getIceConfiguration() };
+});
+
+/**
+ * Ring timeout sweeper. `initiateCall` stamps `expiresAt` (45 s) and the
+ * `timeout` action exists on `respondToCall`, but nothing ever fired it: a
+ * call nobody answered stayed `ringing` forever, so the callee's incoming-call
+ * banner kept ringing on every app open, no `missed_call` record was written,
+ * and dead `calls` documents accumulated. Bounded (200/minute) so a backlog
+ * drains over successive runs instead of one unbounded scan.
+ */
+exports.expireStaleCalls = functions.pubsub.schedule('every 1 minutes').onRun(async () => {
+  const now = admin.firestore.Timestamp.now();
+  const stale = await db.collection('calls')
+    .where('status', 'in', ['initiated', 'ringing'])
+    .where('expiresAt', '<=', now)
+    .limit(200)
+    .get();
+
+  if (stale.empty) return { expired: 0 };
+
+  let expired = 0;
+  for (const docSnap of stale.docs) {
+    const call = docSnap.data();
+    try {
+      const transitioned = await db.runTransaction(async (tx) => {
+        const fresh = await tx.get(docSnap.ref);
+        if (!fresh.exists) return null;
+        const current = fresh.data();
+        if (current.status !== 'initiated' && current.status !== 'ringing') return null;
+        tx.update(docSnap.ref, {
+          status: 'timed_out',
+          endedAt: FieldValue.serverTimestamp(),
+          endedBy: 'system',
+          endReason: 'ring_timeout',
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return current;
+      });
+      if (!transitioned) continue;
+      expired += 1;
+
+      const callees = Array.isArray(call.calleeIds) ? call.calleeIds : [];
+      await Promise.allSettled(
+        callees.map((calleeId) =>
+          writeNotification(calleeId, {
+            type: 'missed_call',
+            title: 'Missed call',
+            message: `You missed a ${call.callType || 'voice'} call from ${call.callerName || 'a citizen'}`,
+            senderId: call.callerId,
+            senderName: call.callerName || 'Citizen',
+            actionUrl: `/messages/${call.conversationId || docSnap.id}`,
+            metadata: {
+              callId: docSnap.id,
+              conversationId: call.conversationId || docSnap.id,
+              callType: call.callType || 'audio',
+            },
+          }).catch((err) => logger.warn('missed_call notification failed', { calleeId, error: err.message }))
+        )
+      );
+    } catch (err) {
+      logger.warn('expireStaleCalls transition failed', { callId: docSnap.id, error: err.message });
+    }
+  }
+
+  logger.info('expireStaleCalls swept', { expired });
+  return { expired };
 });
 
 exports.updateCallSessionState = functions.https.onCall(async (data, context) => {
