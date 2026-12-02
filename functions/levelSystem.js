@@ -311,11 +311,29 @@ async function evaluateAchievementsForUser(uid) {
     }
   }
 
+  // Persist the resolved metrics so the client can read a real aggregate
+  // instead of summing a bounded sample of recent posts. Server-write only:
+  // `metrics` is in SERVER_AUTHORITATIVE_FIELDS.
+  const persistableMetrics = {};
+  for (const [key, value] of Object.entries(computed)) {
+    if (typeof value === 'number' && Number.isFinite(value)) persistableMetrics[key] = value;
+    else if (typeof value === 'boolean') persistableMetrics[key] = value;
+  }
+  if (Object.keys(persistableMetrics).length > 0) {
+    batch.set(userRef, {
+      metrics: persistableMetrics,
+      metricsUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+  }
+
   if (newlyEarned.length > 0) {
     batch.set(userRef, {
       achievementsCount: admin.firestore.FieldValue.increment(newlyEarned.length),
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
+  }
+
+  if (newlyEarned.length > 0 || Object.keys(persistableMetrics).length > 0) {
     await batch.commit();
 
     try {

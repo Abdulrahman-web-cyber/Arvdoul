@@ -4,7 +4,6 @@
  */
 
 import { useState, useEffect } from "react";
-import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FolderOpen, Plus, Trash2, Folder, Lock, X, FolderPlus } from "lucide-react";
 import { toast } from 'sonner';
@@ -18,7 +17,6 @@ import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { LazyImage } from '../components/Shared/LazyImage';
 
 export default function CollectionsScreen() {
-  const navigate = useNavigate();
   const { theme } = useTheme();
   const isDark = theme !== 'light';
   const { user } = useAuth();
@@ -31,6 +29,10 @@ export default function CollectionsScreen() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [openFolder, setOpenFolder] = useState(null);
+  const [folderItems, setFolderItems] = useState([]);
+  const [folderLoading, setFolderLoading] = useState(false);
+  const [folderError, setFolderError] = useState(null);
 
   // Load collections from collectionsService (Firestore-backed)
   useEffect(() => {
@@ -104,6 +106,47 @@ export default function CollectionsScreen() {
     } catch (err) {
       console.error(err);
       toast.error(err.message || 'Failed to create collection');
+    }
+  };
+
+  // A folder's contents. The card used to navigate to `/saved`, which lists
+  // every saved item and ignores the folder — so a collection's items could be
+  // added (VideoBottomSheet) but never seen or removed. `getCollectionItems`
+  // and `removeFromCollection` existed with no caller.
+  const openCollection = async (collection) => {
+    setOpenFolder(collection);
+    setFolderItems([]);
+    setFolderLoading(true);
+    setFolderError(null);
+    try {
+      const { default: collectionsService } = await import('../services/collectionsService.js');
+      const res = await collectionsService.getCollectionItems(user?.uid, collection.id, { limit: 50 });
+      if (res?.success === false) throw new Error(res.error || 'Could not load folder contents.');
+      setFolderItems(Array.isArray(res?.items) ? res.items : []);
+    } catch (err) {
+      console.error(err);
+      setFolderError(err.message || 'Could not load folder contents.');
+    } finally {
+      setFolderLoading(false);
+    }
+  };
+
+  const handleRemoveItem = async (item) => {
+    if (!openFolder) return;
+    const previous = folderItems;
+    setFolderItems((prev) => prev.filter((i) => i.id !== item.id));
+    try {
+      const { default: collectionsService } = await import('../services/collectionsService.js');
+      await collectionsService.removeFromCollection(user?.uid, openFolder.id, item.id);
+      setCollections((prev) => prev.map((c) => (
+        c.id === openFolder.id && typeof c.itemCount === 'number'
+          ? { ...c, itemCount: Math.max(0, c.itemCount - 1) }
+          : c
+      )));
+    } catch (err) {
+      console.error(err);
+      setFolderItems(previous);
+      toast.error(err.message || 'Could not remove item');
     }
   };
 
@@ -183,7 +226,7 @@ export default function CollectionsScreen() {
           {!loading && collections.map((c) => (
             <div
               key={c.id}
-              onClick={() => navigate('/saved')}
+              onClick={() => openCollection(c)}
               className={cn(
                 "group relative aspect-[4/3] rounded-3xl overflow-hidden cursor-pointer border transition-all duration-300 shadow-lg flex flex-col justify-end p-5",
                 isDark ? "bg-gray-900 border-white/10" : "bg-white border-gray-200"
@@ -234,6 +277,74 @@ export default function CollectionsScreen() {
             </div>
           ))}
         </div>
+
+        <AnimatePresence>
+          {openFolder && (
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 24 }}
+              className={cn(
+                'mt-6 rounded-3xl border p-4',
+                isDark ? 'bg-white/[0.03] border-white/10' : 'bg-white border-gray-200'
+              )}
+              role="region"
+              aria-label={`Contents of ${openFolder.title}`}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="font-bold text-sm flex items-center gap-2">
+                  <Folder className="w-4 h-4 text-purple-400" />
+                  {openFolder.title}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setOpenFolder(null)}
+                  aria-label="Close folder"
+                  className="p-1.5 rounded-full hover:bg-white/10"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {folderLoading && (
+                <p className="text-xs text-gray-400">Loading folder contents…</p>
+              )}
+              {!folderLoading && folderError && (
+                <p className="text-xs text-rose-400">{folderError}</p>
+              )}
+              {!folderLoading && !folderError && folderItems.length === 0 && (
+                <p className="text-xs text-gray-400">
+                  Nothing saved in this folder yet. Save a post or Spark into it to see it here.
+                </p>
+              )}
+              <ul className="space-y-2">
+                {folderItems.map((item) => {
+                  const snap = item.snapshot || {};
+                  const label = snap.title || snap.caption || snap.content || 'Saved item';
+                  return (
+                    <li
+                      key={item.id}
+                      className={cn(
+                        'flex items-center gap-3 rounded-2xl px-3 py-2',
+                        isDark ? 'bg-white/[0.04]' : 'bg-gray-50'
+                      )}
+                    >
+                      <span className="flex-1 min-w-0 truncate text-xs font-medium">{label}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(item)}
+                        aria-label={`Remove ${label} from ${openFolder.title}`}
+                        className="p-1.5 rounded-full text-gray-400 hover:text-rose-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {!loading && loadError && (
           <div className="mt-4">

@@ -15,7 +15,12 @@ const { CloudTasksClient } = require('@google-cloud/tasks');
 const { checkRateLimit } = require('./rateLimit');
 const { checkIsAdmin, getUserEmail, getRuntimeConfig } = require('./auth');
 const { writeAudit } = require('./admin');
-const { writeNotification, normalizeActionUrl } = require('./notificationWriter');
+const {
+  writeNotification,
+  normalizeActionUrl,
+  CATEGORY_PREF_MAP,
+  isDNDActive,
+} = require('./notificationWriter');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -108,20 +113,6 @@ async function checkGlobalPushRate(priority = 'normal') {
 // ----------------------------------------------------------------------
 // DND TIMEZONE UTILITY (same as client)
 // ----------------------------------------------------------------------
-function isDNDActive(dnd, now = new Date()) {
-  if (!dnd?.enabled) return false;
-  if (dnd.until) {
-    const until = new Date(dnd.until);
-    if (now < until) return true;
-  }
-  const timezone = dnd.timezone || 'UTC';
-  const formatter = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: timezone });
-  const hour = parseInt(formatter.format(now));
-  const start = dnd.start;
-  const end = dnd.end;
-  if (start <= end) return hour >= start && hour < end;
-  else return hour >= start || hour < end;
-}
 
 // ----------------------------------------------------------------------
 // CORE PUSH PROCESSING (idempotent, with deliveredAt check)
@@ -184,7 +175,9 @@ async function processPushTask(docRef, taskData, pushId) {
   }
 
   try {
-    const tokensSnap = await db.collection('push_tokens').doc(userId).collection('devices').get();
+    // Bounded: a user has a handful of devices. An unbounded read of the
+    // device subcollection is still a read of every token on every push.
+    const tokensSnap = await db.collection('push_tokens').doc(userId).collection('devices').limit(50).get();
     if (tokensSnap.empty) { await docRef.delete(); return; }
 
     const tokens = [];
@@ -473,22 +466,8 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
     }
   }
 
-  // Enforce granular notification category opt-outs
-  const CATEGORY_PREF_MAP = {
-    message: 'directMessages',
-    group_message: 'groupMessages',
-    group_join_request: 'groupMessages',
-    mention: 'mentions',
-    channel_mention: 'mentions',
-    community_announcement: 'communityAnnouncements',
-    community_activity: 'communityActivity',
-    incoming_call: 'callNotifications',
-    missed_call: 'callNotifications',
-    gift_received: 'giftNotifications',
-    creator_request: 'creatorRequests',
-    royal_announcement: 'royalAnnouncements',
-    event_update: 'eventNotifications',
-  };
+  // Enforce granular notification category opt-outs (the map lives with the
+  // writer so every producer and this callable share one definition).
   const prefKey = CATEGORY_PREF_MAP[type];
   if (prefs && prefKey && prefs[prefKey] === false) {
     return { success: false, skipped: true, reason: `category_${prefKey}_disabled` };
@@ -831,9 +810,25 @@ exports.processBulkNotifications = functions.firestore
     const recipients = [...new Set(await resolveBulkAudience(job))];
     const template = job.template || {};
     let delivered = 0;
+
+    // One batched preference read per chunk of recipients. The loop used to
+    // issue a `get` per recipient before writing anything, so a 500-recipient
+    // announcement spent 500 sequential reads before the first delivery.
+    const prefsByRecipient = new Map();
+    for (let i = 0; i < recipients.length; i += 300) {
+      const chunk = recipients.slice(i, i + 300);
+      try {
+        const snaps = await db.getAll(...chunk.map((id) => db.collection('user_settings').doc(id)));
+        snaps.forEach((snap) => {
+          if (snap?.exists) prefsByRecipient.set(snap.id, snap.data()?.notificationPreferences || null);
+        });
+      } catch (err) {
+        log.warn('bulk notification preference batch read failed', { error: err.message });
+      }
+    }
+
     for (const recipientId of recipients) {
-      const prefsSnap = await db.collection('user_settings').doc(recipientId).get();
-      const prefs = prefsSnap.exists ? prefsSnap.data().notificationPreferences : null;
+      const prefs = prefsByRecipient.get(recipientId) || null;
       if (prefs && prefs.inApp === false && prefs.push === false) continue;
       const notificationId = uuidv4();
       // Route through the canonical writer so the unread shard is bumped too;

@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import costAnalyzer from '../../scripts/firebaseCostAnalyzer.cjs';
 
-const { analyze } = costAnalyzer;
+const { analyze, analyzeSource } = costAnalyzer;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const baseline = JSON.parse(
   fs.readFileSync(path.join(root, 'scripts', 'firebaseCostBaseline.json'), 'utf8'),
@@ -46,10 +46,43 @@ describe('Firebase cost guard (§83)', () => {
     expect(offenders).toEqual([]);
   });
 
-  test('the guard is actually measuring the app (baseline not empty)', () => {
-    const totalReads = Object.values(baseline.unboundedReads).reduce((a, b) => a + b, 0);
+  // The unbounded-read baseline is now empty: every `getDocs` in `src` is
+  // provably limited. An empty baseline is only meaningful if the analyzer can
+  // still *detect* an unbounded read, so prove that with a negative control.
+  // (The old "baseline not empty" assertion was the opposite: it kept 78
+  // phantom reads in the baseline and so hid any real regression among them.)
+  test('the analyzer still detects an unbounded read (negative control)', () => {
+    const unbounded = [
+      "const q = query(collection(db, 'posts'));",
+      'const snap = await getDocs(q);',
+    ].join('\n');
+    const bounded = [
+      "const q = query(collection(db, 'posts'), limit(20));",
+      'const snap = await getDocs(q);',
+    ].join('\n');
+    const chained = [
+      "const base = query(collection(db, 'posts'), limit(20));",
+      'const q = query(base, startAfter(cursor));',
+      'const snap = await getDocs(q);',
+    ].join('\n');
+    const spread = [
+      "const clauses = [where('a', '==', 1)];",
+      'clauses.push(limit(10));',
+      "const snap = await getDocs(query(collection(db, 'posts'), ...clauses));",
+    ].join('\n');
+    expect(analyzeSource(unbounded).unboundedReads).toBe(1);
+    expect(analyzeSource(bounded).unboundedReads).toBe(0);
+    expect(analyzeSource(chained).unboundedReads).toBe(0);
+    expect(analyzeSource(spread).unboundedReads).toBe(0);
+  });
+
+  test('the baseline matches the measurement exactly (it may only shrink)', () => {
+    expect(current.unboundedReads).toEqual(baseline.unboundedReads);
+    expect(current.listeners).toEqual(baseline.listeners);
+  });
+
+  test('the guard is actually measuring the app (listeners are counted)', () => {
     const totalListeners = Object.values(baseline.listeners).reduce((a, b) => a + b, 0);
-    expect(totalReads).toBeGreaterThan(0);
     expect(totalListeners).toBeGreaterThan(0);
   });
 

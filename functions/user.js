@@ -447,9 +447,9 @@ exports.getMutualFriends = functions.https.onCall(async (data, context) => {
 
     const profiles = [];
     if (mutualIds.length > 0) {
-      const userSnaps = await Promise.all(
-        mutualIds.slice(0, 50).map(id => db.collection('users').doc(id).get())
-      );
+      // One batched read (was up to 50 sequential `get`s per profile view).
+      const ids = mutualIds.slice(0, 50);
+      const userSnaps = ids.length ? await db.getAll(...ids.map((id) => db.collection('users').doc(id))) : [];
       userSnaps.forEach(snap => {
         if (snap.exists) {
           const u = snap.data();

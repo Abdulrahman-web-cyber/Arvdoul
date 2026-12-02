@@ -22,6 +22,8 @@ const { checkRateLimit } = require('./rateLimit');
 const { getUserIdFromContext } = require('./auth');
 const { writeAudit } = require('./admin');
 const { awardXpSafe } = require('./xpAward');
+const { writeNotification } = require('./notificationWriter');
+const { log } = require('./logger');
 
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
@@ -230,6 +232,56 @@ const isPlaceholder = (value) => {
  * Non-attendees receive an empty roster; statuses/counters stay visible to any
  * signed-in viewer (they are event metadata, not personal data).
  */
+// Organizer broadcast to the people who actually hold a spot. The client used
+// to fan out one `sendNotification` callable per attendee (N callables for one
+// action, and a non-organizer could do it too); the roster is capped at the same
+// 200 the roster read uses.
+const EVENT_NOTIFY_MAX = 200;
+
+exports.notifyEventAttendees = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'notifyEventAttendees', 3, 3600000);
+
+  const { eventId } = data || {};
+  const title = typeof data?.title === 'string' ? data.title.trim().slice(0, 120) : '';
+  const message = typeof data?.message === 'string' ? data.message.trim().slice(0, 500) : '';
+  if (!title || !message) throw httpError('invalid-argument', 'A title and a message are required.');
+
+  const { data: event } = await requireEvent(eventId);
+  if (event.organizerId !== uid) {
+    throw httpError('permission-denied', 'Only the organizer can notify attendees.');
+  }
+  const attendees = event.attendees || {};
+  const recipientIds = Object.entries(attendees)
+    .filter(([, a]) => a && a.status !== 'waitlisted' && a.status !== 'cancelled')
+    .map(([id]) => id)
+    .slice(0, EVENT_NOTIFY_MAX);
+
+  let notified = 0;
+  for (let i = 0; i < recipientIds.length; i += 20) {
+    const chunk = recipientIds.slice(i, i + 20);
+    const results = await Promise.all(chunk.map((recipientId) => writeNotification(recipientId, {
+      type: 'event_update',
+      title,
+      message,
+      senderId: uid,
+      senderName: event.organizerName || 'Event organizer',
+      actionUrl: `/event/${eventId}`,
+      metadata: { eventId },
+    }).then(() => true).catch((err) => {
+      log('WARN', 'event attendee notification failed', { recipientId, eventId, error: err.message });
+      return false;
+    })));
+    notified += results.filter(Boolean).length;
+  }
+
+  return {
+    success: true,
+    notified,
+    capped: Object.keys(attendees).length > EVENT_NOTIFY_MAX,
+  };
+});
+
 exports.getEventAttendees = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'getEventAttendees', 60, 60000);

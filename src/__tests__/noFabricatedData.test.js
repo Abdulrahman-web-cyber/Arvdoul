@@ -3902,7 +3902,6 @@ describe('N184 — no fabricated counts sweep (round 2)', () => {
   test('highlights, sounds, collections, community and progress counts render unknown, not 0', () => {
     const cases = [
       ['src/screens/Profile/HighlightsScreen.jsx', 'highlight.storyCount || 0'],
-      ['src/screens/Sounds/SoundsScreen.jsx', 'snd.reelsCount || 0'],
       ['src/components/Videos/VideoBottomSheet.jsx', 'col.itemCount || 0'],
       ['src/screens/Community/CommunityDetailScreen.jsx', 'bannedUsers?.length || 0'],
       ['src/screens/Admin/AdminCommunityManagementScreen.jsx', 'Number(comm.strikesCount) || 0'],
@@ -3918,6 +3917,17 @@ describe('N184 — no fabricated counts sweep (round 2)', () => {
       expect(src).not.toContain(literal);
       expect(src).toContain('unknownNumber');
     }
+  });
+
+  test('the sound card claims no reel usage, because no writer records it', () => {
+    // `sounds/{id}.reelsCountNum` had no writer (nothing links a published reel
+    // back to its sound), so a card that rendered "N Reels" always showed a
+    // fabricated 0. The field and the label are gone; a count must not return
+    // without a real server aggregate behind it.
+    const src = read('src/screens/Sounds/SoundsScreen.jsx');
+    expect(src).not.toContain('reelsCount');
+    const svc = read('src/services/soundService.js');
+    expect(svc).not.toContain('reelsCountNum:');
   });
 });
 

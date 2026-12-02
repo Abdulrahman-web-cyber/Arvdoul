@@ -250,6 +250,35 @@ as failures.
   `messagesService` must not re-implement `startCall`/`acceptCall`/`endCall`;
   the `/call/:conversationId` route takes a **conversationId**, not a uid — a
   caller with only a uid must resolve the direct conversation first.
+- **One call-document shape, one ring clock.** Every writer of `calls/{id}`
+  (`functions/calls.js#initiateCall`, `callService.ensureCall`,
+  `functions/messaging.js#callSignaling`) writes `participants` (the full member
+  list — the read rule proves `uid() in participants`, so a caller-only list
+  makes the call unreadable to the callee), `calleeIds` (array),
+  `ringTimeoutMs` and `expiresAt`. The ring watcher resolves `calleeIds`
+  (never the singular `calleeId` alone) and skips a call past its deadline.
+  `functions/calls.js#expireStaleCalls` (pubsub, 1 min, `limit(200)`) is the
+  only writer of `timed_out` and the only producer of `missed_call`; a ringing
+  call with no sweeper rings forever. Backed by the `calls(status, expiresAt)`
+  composite index.
+- **Offline queues are owner-scoped.** Every per-service queue
+  (`OfflineVideoQueue`, `OfflineMessageQueue`, `OfflineMonetizationQueue`,
+  `OfflineNotificationQueue`, the shared `offlineQueue`) stamps the live session
+  uid on each record, refuses to replay a record owned by another account, and
+  exposes a `purge*ForOwner(uid)` that `purgeDepartingAccountQueues` calls on
+  sign-out. A queue row without an owner replays under whoever is signed in when
+  it drains — that is one account performing another account's writes.
+- **Notification delivery is gated once.** `functions/notificationWriter.js
+  #shouldDeliver` (category preference + DND, transactional types exempt) is
+  called by `writeNotification` **and** `pushQueue.enqueuePush`, so a server
+  producer (missed call, gift, join approval) cannot bypass the recipient's
+  settings on either channel. The category map lives there and nowhere else.
+- **`users/{uid}.metrics` is a server aggregate.** `functions/userMetrics.js`
+  computes it, `evaluateAchievementsForUser` persists it on every evaluation
+  (not only when an achievement is earned), and it is in
+  `SERVER_AUTHORITATIVE_FIELDS` + the rules' server-authoritative list, so a
+  client cannot mint engagement. Read it instead of summing a bounded sample of
+  recent posts — a truncated sample reported as a total is a fabricated number.
 - **Audit trail**: `functions/admin.js#writeAudit` appends to `moderation_logs`
   (admin-readable, server-write-only). `AdminAuditLogsScreen` reads that
   collection. `src/utils/AuditLogger.js` is a local IndexedDB queue and is not
@@ -320,6 +349,35 @@ transport, meters, spectrum and EQ curve all read from it. The project starts
 empty — it only has clips once a decoded source is passed in route state. Do not
 seed demo tracks, animate meters with `Math.random`, or claim an export succeeded
 before `MediaRecorder` produced a blob.
+
+## A service method is not a feature until a surface calls it
+Server callables plus matching `communityService` methods sat unused for
+channels (`getCommunityChannels`/`getChannelMessages`/`sendChannelMessage`),
+paid-Spark unlocks (`payPerView`/`purchaseVideoAccess`) and live analytics
+(`getUserLiveAnalytics`). Two of the four were also broken on inspection: the
+community mute wrote one field over the other (`merge: true` merges top-level
+keys, so `{ muted }` erased `mutedChannels` and vice versa) and nothing honoured
+the flag, and `getUserLiveAnalytics` swallowed every error into zeroed totals —
+a fabricated measurement. When wiring a dormant surface, read the handler
+first: an unreachable path has usually never run once.
+
+- **Channels** live in `src/components/Community/CommunityChannels.jsx` (mounted
+  as the member-only *Channels* tab on the community screen). Message history is
+  cursor-paged (`beforeId` + `hasMore`); announcement channels are read-only for
+  non-staff, matching `sendChannelMessage`.
+- **Community mutes** are a preference in `user_settings/{uid}.communityMutes`
+  and must be honoured by the server fan-out (`functions/communities.js`
+  `sendChannelMessage` skips a member muted at community or channel level) — a
+  mute that only persists is a dead control.
+- **Paid Sparks** show a paywall instead of an error: `getVideo` refuses a PPV
+  document (`video/access-denied`), so the screen reads
+  `videoService.getVideoPaywallInfo` for the real price and unlocks through
+  `purchaseVideoAccess`, which is the only coin-moving path.
+- **Live analytics** must propagate read failures; the dashboard renders
+  "unavailable" rather than zeros, and the query needs the
+  `live_streams(userId, status, createdAt)` composite index.
+
+`communityAndMonetizationGuard.test.js` (guards job) pins all four.
 
 ## Owner / admin bootstrap
 `admins/{uid}` is server-write-only, so the first admin must be claimed:
@@ -1135,3 +1193,74 @@ score to `NaN`.
 
 `src/__tests__/commentAndMediaLifecycleGuards.test.js` (hard-failing `guards`
 job) pins all of the above.
+
+## Read cost is a guard, not a review note (N591-N620)
+`scripts/firebaseCostAnalyzer.cjs` is the measurement, so its accuracy *is* the guard.
+`declOf` must slice the whole statement (balanced parens), resolve the declaration that
+precedes the call site (position, not first match), follow `q = query(q, …)`
+reassignments, treat any `*limit(`/`*Query(` alias as the same call, and continue across
+a multi-line ternary. When it under-reported, 78 phantom rows sat in
+`firebaseCostBaseline.json` and a real regression was invisible among them; the baseline
+is now empty and `firebaseCostGuard` requires it to *equal* the measurement (it may only
+shrink). `analyzeSource(text)` exists so the guard keeps a negative control — an empty
+baseline is only trustworthy while the analyzer can still flag an unbounded read.
+`auditBatchN591N620.test.js` pins all of it.
+
+**A per-item `get` inside a loop is the recurring server-side cost bug.** `admin.listUsers`
+(200 sequential reads for one page), the community announcement fan-out, mutual-friend
+hydration, Vibe conversation targets, group-call callee preferences and bulk-notification
+recipients all read one document per item. Use one `db.getAll(...refs)` (chunked at ~300
+for a fan-out) and a `Map` keyed by id; log the batch failure and degrade, never fall back
+to the loop. Sharded-counter fan-in (`*_shards`) is bounded (`SHARD_COUNT_MAX`), and a
+single-row lookup by a unique field (`stripeCustomerId`) is `.limit(1)`.
+
+## Calls are server-authoritative end to end (N599-N604)
+`callService.startCall` → the `initiateCall` callable is the only way a call begins:
+`ensureCall` writes a participant-visible `calls/{id}` from the client and bypasses
+`whoCanCall`, blocks, the participant cap and the rate limit. The call id is
+`call_${participants.sort().join('_')}` on both sides — a different client derivation
+creates a second document the caller never listens to. The callee joins the ringing
+document with the `callId` the banner passes (never creates one), accept is recorded with
+`respondToCall`, decline writes the `rejected` transition, and teardown goes through
+`finishCall` with the real `connected` flag — a bare client `ended` write is not a legal
+transition from `ringing` and leaves the caller ringing until the timeout.
+
+## A join request must reach an admin (N619)
+`requestToJoinGroup` writes `groupSettings.joinRequests`; that alone is invisible unless an
+admin opens group settings. It calls `_notifyAdmins` (one `group_join_request` per admin,
+allowlisted client social type). Never fabricate a display name when the requester's
+profile cannot be resolved — `noFabricatedData.test.js` bans the `'Someone'` fallback.
+
+## A folder you cannot open is not a collection (N611)
+`CollectionsScreen` sent a folder card to `/saved` (all saved items, folder ignored) while
+`getCollectionItems`/`removeFromCollection` had no caller, so items added from
+`VideoBottomSheet` were write-only. A collection surface must list its own bounded
+contents and let the owner remove an item.
+
+## Group joins are server-authoritative, and approval is a real state (N621-N625)
+
+A non-member cannot write `conversations/{id}` — the update rule requires
+`uid() in resource.data.participants`. So "request to join" cannot be a client
+`updateDoc`; it is the `requestGroupJoin` callable, which either adds the member
+(open group) or writes the **canonical** `joinRequests.{uid}` map entry and
+notifies every admin **and moderator**. The canonical approval flag is
+`conversation.settings.approvalRequired`, and the canonical queue is the
+top-level `joinRequests` map — `groupSettings.*` is a legacy shape the server
+never reads (`updateGroupInfo` now merges onto `settings`). `joinGroupViaInvite`
+returns `pendingApproval`; a screen must render a pending state, never
+"Joined the group" plus a navigation into a conversation the user cannot read.
+Reviewers act from `GroupInfoScreen` (approve/decline → `respondGroupJoinRequest`);
+a notification that leads to no review surface is a dead end, not a feature.
+`groupJoinLifecycleGuard.test.js` pins the whole path.
+
+## A class method is not a service method until the singleton exposes it (N626)
+
+`firestoreService` (and other services) are classes wrapped by a hand-built
+singleton literal. A method defined on the class but omitted from that literal
+is `undefined` at every call site — and `service.method?.(...)` swallows it, so
+`subscribeToPostStats` silently never subscribed. Two rules: do not call a
+service method with `?.` (the service is always present; if it is not, that is a
+bug worth failing on), and keep `serviceSurfaceGuard.test.js` green — it fails
+when a public class method is missing from the singleton. `serviceContract`'s
+scan now matches `service.method?.(` too, so a deleted method cannot hide behind
+the optional-call form.

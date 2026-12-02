@@ -819,7 +819,12 @@ class UltimateSearchService {
     if (tokens.length > 0) {
       hits.sort((a, b) => b._score - a._score);
     }
-    const limited = hits.slice(0, limitCount);
+    // The unfiltered fallback page exists only because the token query can fail
+    // (a missing index, an offline blip). Returning every document on that page
+    // meant a search for a term nobody matches still listed arbitrary accounts,
+    // so a real "no results" state was unreachable.
+    const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0) : hits;
+    const limited = matched.slice(0, limitCount);
     return { hits: limited, lastSnapshot };
   }
 
@@ -898,7 +903,8 @@ class UltimateSearchService {
     if (tokens.length > 0) {
       hits.sort((a, b) => b._score - a._score);
     }
-    const limited = hits.slice(0, limitCount);
+    const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0) : hits;
+    const limited = matched.slice(0, limitCount);
     return { hits: limited, lastSnapshot };
   }
 

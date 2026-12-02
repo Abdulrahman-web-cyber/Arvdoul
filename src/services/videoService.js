@@ -215,10 +215,31 @@ class OfflineVideoQueue {
     }
   }
 
+  _ownerUid() {
+    return (typeof window !== 'undefined' && window._arvdoul_auth?.currentUser?.uid) || null;
+  }
+
   async add(operation, params) {
     const db = await this.dbPromise;
-    await db.add('queue', { operation, params, timestamp: Date.now() });
+    // Stamp the owner: an unowned op replays under whoever is signed in when
+    // the queue drains, so account A's offline like could be recorded as B's.
+    await db.add('queue', { operation, params, ownerUid: this._ownerUid(), timestamp: Date.now() });
     this.sync();
+  }
+
+  /** Drop every queued op owned by `uid` (sign-out / account switch). */
+  async purgeOwner(uid) {
+    if (!uid) return 0;
+    const db = await this.dbPromise;
+    const items = await this.getAll();
+    let removed = 0;
+    for (const item of items) {
+      if (item.ownerUid === uid) {
+        await this.delete(item.id);
+        removed += 1;
+      }
+    }
+    return removed;
   }
 
   async getAll() {
@@ -240,7 +261,12 @@ class OfflineVideoQueue {
     this.isSyncing = true;
     try {
       const queue = await this.getAll();
+      const liveUid = this._ownerUid();
       for (const item of queue) {
+        // Never replay another account's queued write: leave it queued for its
+        // owner (it is purged on sign-out) instead of applying it as the
+        // current user.
+        if (item.ownerUid && item.ownerUid !== liveUid) continue;
         try {
           if (item.operation === 'like') {
             await serviceInstance.likeVideo(item.params.videoId);
@@ -1295,6 +1321,34 @@ class UltimateVideoService {
     return res.data;
   }
 
+  /**
+   * Public metadata for a paid Spark the viewer has not unlocked. `getVideo`
+   * refuses the document at that point, so the paywall needs its own bounded
+   * read to show a real price instead of a bare "Payment required" error.
+   */
+  async getVideoPaywallInfo(videoId) {
+    await this.ensureInitialized();
+    const currentUser = this.auth?.currentUser || null;
+    const raw = await this._resolvePostOrVideoDoc(videoId);
+    if (!raw) return null;
+    const video = this._formatVideoItem(raw);
+    const ownerId = video.authorId || video.userId || null;
+    const isOwner = Boolean(currentUser?.uid && ownerId === currentUser.uid);
+    const price = Number(video.monetization?.price || 0);
+    const hasAccess = isOwner || (currentUser?.uid
+      ? await this._checkPayPerViewAccess(video.id, currentUser.uid)
+      : false);
+    return {
+      id: video.id,
+      title: video.title || video.caption || null,
+      ownerId,
+      price,
+      hasAccess,
+      thumbnailUrl: video.thumbnailUrl || video.thumbnails?.[0] || null,
+      monetizationType: video.monetization?.type || null,
+    };
+  }
+
   async purchaseVideoAccess(videoId) {
     await this.ensureInitialized();
     return dedupeRequest(`ppv_${videoId}`, async () => {
@@ -1447,6 +1501,12 @@ class UltimateVideoService {
     await this.ensureInitialized();
     if (!userId) throw new Error('userId is required to unsave a video');
     const savedRef = doc(this.firestore, 'users', userId, 'saved_videos', videoId);
+    // Only the *first* unsave may decrement: deleting an absent doc and calling
+    // the counter anyway drove `stats.saves` below the real number of saves.
+    const existing = await getDoc(savedRef);
+    if (!existing.exists()) {
+      return { success: true, alreadyUnsaved: true };
+    }
     await deleteDoc(savedRef);
     try {
       await this.fns.toggleVideoSave({ videoId, save: false });
@@ -1694,6 +1754,7 @@ const videoService = {
   recordVideoView: (vid, wd) => getVideoService().recordVideoView(vid, wd),
   shareVideo: (vid, p) => getVideoService().shareVideo(vid, p),
   purchaseVideoAccess: (vid) => getVideoService().purchaseVideoAccess(vid),
+  getVideoPaywallInfo: (vid) => getVideoService().getVideoPaywallInfo(vid),
   sendTip: (vid, amt, msg) => getVideoService().sendTip(vid, amt, msg),
   setVideoChapters: (vid, uid, ch) => getVideoService().setVideoChapters(vid, uid, ch),
   getAudioLibrary: (o) => getVideoService().getAudioLibrary(o),
@@ -1708,6 +1769,7 @@ const videoService = {
   getWatchNext: (vid) => getVideoService().getWatchNext(vid),
   getWatermarkedDownloadUrl: (vid) => getVideoService().getWatermarkedDownloadUrl(vid),
   getService: getVideoService,
+  purgeVideoQueueForOwner: (uid) => getVideoService().offlineQueue.purgeOwner(uid),
   getStats: () => getVideoService().getStats(),
   clearCache: () => getVideoService().clearCache(),
   destroy: () => getVideoService().destroy(),

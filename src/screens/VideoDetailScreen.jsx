@@ -17,7 +17,7 @@ import VideoActionRail from '../components/Videos/VideoActionRail';
 import SparkModals from '../components/Videos/SparkModals.jsx';
 import { cn } from '../lib/utils';
 import { formatDuration } from '../utils/videoUtils';
-import { ArrowLeft, Volume2, VolumeX, Loader2, Play, Trash2, Clock } from 'lucide-react';
+import { ArrowLeft, Volume2, VolumeX, Loader2, Play, Trash2, Clock, Lock } from 'lucide-react';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import {
@@ -42,6 +42,8 @@ export default function VideoDetailScreen() {
   const [creator, setCreator] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [paywall, setPaywall] = useState(null);
+  const [unlocking, setUnlocking] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
   const [showComments, setShowComments] = useState(false);
@@ -130,7 +132,23 @@ export default function VideoDetailScreen() {
           }
         }
       } catch (err) {
-        setError(err?.message || 'Could not load this Spark.');
+        if (err?.code === 'video/access-denied' && videoId) {
+          // A paid Spark is refused by `getVideo` until it is unlocked; show the
+          // real price and a purchase control instead of a dead-end error.
+          try {
+            const info = await videoService.getVideoPaywallInfo(videoId);
+            if (info) {
+              setPaywall(info);
+              setError(null);
+            } else {
+              setError(err?.message || 'Could not load this Spark.');
+            }
+          } catch {
+            setError(err?.message || 'Could not load this Spark.');
+          }
+        } else {
+          setError(err?.message || 'Could not load this Spark.');
+        }
       } finally {
         setLoading(false);
       }
@@ -270,6 +288,25 @@ export default function VideoDetailScreen() {
     return () => { cancelled = true; };
   }, [video?.id]);
 
+  const handleUnlock = async () => {
+    if (!paywall?.id) return;
+    setUnlocking(true);
+    try {
+      await videoService.purchaseVideoAccess(paywall.id);
+      toast.success('Spark unlocked');
+      setPaywall(null);
+      setLoading(true);
+      const res = await videoService.getVideo(paywall.id, { cacheFirst: false });
+      if (res?.success && res.video) setVideo(res.video);
+      else setError('The Spark could not be opened after unlocking.');
+    } catch (err) {
+      toast.error(err?.message || 'Could not unlock this Spark');
+    } finally {
+      setUnlocking(false);
+      setLoading(false);
+    }
+  };
+
   const togglePlay = () => {
     const el = videoRef.current;
     if (!el) return;
@@ -335,6 +372,27 @@ export default function VideoDetailScreen() {
         )}
         {loading ? (
           <div className="flex justify-center py-24"><Loader2 className="w-8 h-8 text-arvdoul-purple animate-spin" /></div>
+        ) : paywall ? (
+          <div className={cn('rounded-2xl border p-8 text-center', colors.card)}>
+            <Lock className="w-10 h-10 mx-auto mb-3 text-arvdoul-purple" aria-hidden="true" />
+            <h2 className={cn('text-lg font-bold mb-1', colors.text)}>
+              {paywall.title || 'Paid Spark'}
+            </h2>
+            <p className={cn('text-sm mb-5', colors.secondary)}>
+              {paywall.price > 0
+                ? `Unlock this Spark for ${paywall.price} coins.`
+                : 'This Spark requires access.'}
+            </p>
+            <button
+              type="button"
+              onClick={handleUnlock}
+              disabled={unlocking}
+              className="px-5 py-2.5 min-h-[44px] rounded-xl text-white font-semibold disabled:opacity-60"
+              style={{ background: BRAND_GRADIENT }}
+            >
+              {unlocking ? 'Unlocking…' : (paywall.price > 0 ? `Unlock for ${paywall.price} coins` : 'Unlock Spark')}
+            </button>
+          </div>
         ) : error ? (
           <div className="text-center py-24">
             <p className={cn('font-semibold mb-4', colors.text)}>{error}</p>

@@ -711,6 +711,8 @@ function CreatePostProvider({ children }) {
               toast.success('Post published and linked Ad Campaign drafted in Advertising Center.');
             } else if (result.promotionError) {
               toast.warning(`Post published, but ad campaign setup failed: ${result.promotionError}`);
+            } else if (result.eventPublishError) {
+              toast.warning(`Post published, but the linked event is still a draft: ${result.eventPublishError}`);
             } else {
               toast.success('Post published');
             }

@@ -661,6 +661,7 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
         message: `You received a ${giftType} gift worth ${giftValue} coins`,
         senderId: senderUid,
         senderName,
+        actionUrl: `/post/${postId}`,
         metadata: { postId, giftType, cost: giftValue },
       }).catch((err) => logger.warn('Gift notification failed', { error: err.message }));
     }
@@ -887,6 +888,7 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
           message: `${safeSenderName} sent you a ${giftType} gift (${giftValue} coins)`,
           senderId: senderUid,
           senderName: safeSenderName,
+          actionUrl: conversationId ? `/messages/${conversationId}` : null,
           metadata: { conversationId, giftType, coins: giftValue, giftTxId: result.giftTxId },
         }).catch((err) => logger.warn('Chat gift notification failed', { error: err.message }));
 
@@ -1371,7 +1373,7 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
       const invoice = event.data.object;
       const customerId = invoice.customer;
       // Find user by stripeCustomerId (stored on the private doc)
-      const userQuery = await db.collection('users_private').where('stripeCustomerId', '==', customerId).get();
+      const userQuery = await db.collection('users_private').where('stripeCustomerId', '==', customerId).limit(1).get();
       if (!userQuery.empty) {
         const userId = userQuery.docs[0].id;
         const subscriptionId = invoice.subscription;
@@ -1450,7 +1452,7 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
       const subscription = event.data.object;
       // Resolve the uid-keyed doc (see the invoice case above).
       const delQuery = await db.collection('users_private')
-        .where('stripeCustomerId', '==', subscription.customer).get();
+        .where('stripeCustomerId', '==', subscription.customer).limit(1).get();
       if (!delQuery.empty) {
         await db.collection('subscriptions').doc(delQuery.docs[0].id).set({
           status: 'canceled',
@@ -2844,6 +2846,7 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
           message: `${senderName} sent a ${giftType} gift (${giftValue} coins) on your Vibe.`,
           senderId: senderUid,
           senderName,
+          actionUrl: '/stories',
           metadata: {
             vibeId,
             storyId: vibeId,

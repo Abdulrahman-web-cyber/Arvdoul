@@ -715,7 +715,7 @@ class EnterpriseFirestoreService {
     }
     try {
       await this.ensureInitialized();
-      const { collection, query, where, orderBy, limit, getDocs } = this.firestoreMethods || {};
+      const { collection, query, where, orderBy, limit, getDocs, doc, getDoc } = this.firestoreMethods || {};
       if (typeof getDocs !== 'function') return null;
 
       const postsRef = collection(this.firestore, 'posts');
@@ -733,6 +733,16 @@ class EnterpriseFirestoreService {
         conditions.push(where('isDeleted', '==', false));
         conditions.push(where('visibility', '==', 'public'));
       }
+      // A server-maintained aggregate is authoritative when present: one doc
+      // read instead of a 250-post scan, and it covers the author's whole
+      // history rather than a recent sample.
+      const profileSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
+      const serverTotal = Number(profileSnap?.exists?.() ? profileSnap.data()?.metrics?.likesCount : NaN);
+      if (Number.isFinite(serverTotal) && serverTotal >= 0) {
+        this.cache.set(cacheKey, serverTotal);
+        return serverTotal;
+      }
+
       const effectiveLimit = Math.min(250, Math.max(1, Number(options.limit) || 250));
       const snap = await getDocs(query(postsRef, ...conditions, limit(effectiveLimit)));
       const posts = snap.docs
@@ -758,6 +768,13 @@ class EnterpriseFirestoreService {
         }
       }
 
+      // A truncated sample is not a total. Reporting it as one undercounted
+      // every prolific author's lifetime likes (the historical bug this method
+      // was supposed to fix), so an unknown total stays unknown.
+      if (snap.size >= effectiveLimit) {
+        logger.debug('getUserTotalPostLikes: sample truncated, total unavailable', { userId });
+        return null;
+      }
       this.cache.set(cacheKey, totalLikes);
       return totalLikes;
     } catch (error) {
@@ -1363,8 +1380,10 @@ class EnterpriseFirestoreService {
       } catch (e) { logger.warn('Repost share-counter update failed:', e?.message); }
       try {
         const { levelSystemService } = await import('./levelSystemService.js');
+        // A repost is a share, not a creation: crediting `post_created` (10 XP,
+        // 100/day) let a user farm creation XP by reposting other people's posts.
         levelSystemService
-          .awardExperience({ userId: uid, action: 'post_created', source: repostId })
+          .awardExperience({ userId: uid, action: 'post_shared', source: repostId })
           .catch((err) => logger.warn('Repost XP award failed', { repostId, error: err?.message }));
       } catch (e) {
         logger.warn('Repost XP award failed', { repostId, error: e?.message });
@@ -1930,6 +1949,7 @@ const firestoreService = {
   getPostDailyViews: (pid, days) => getFirestoreService().getPostDailyViews(pid, days),
   getPostAnalytics: (pid, days) => getFirestoreService().getPostAnalytics(pid, days),
   subscribeToPost: (pid, cb) => getFirestoreService().subscribeToPost(pid, cb),
+  subscribeToPostStats: (pid, cb) => getFirestoreService().subscribeToPostStats(pid, cb),
   saveDraft: (did, uid, data) => getFirestoreService().saveDraft(did, uid, data),
   getDraft: (did) => getFirestoreService().getDraft(did),
   deleteDraft: (did) => getFirestoreService().deleteDraft(did),

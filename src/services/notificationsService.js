@@ -607,7 +607,8 @@ class UltimateNotificationsService {
         const unread = await this._getTotalUnreadCount(userId).catch(() => 0);
         return {
           success: true,
-          stats: { total: null, read: null, unread, openRate: 0 },
+          // `openRate` is unknown without the totals; 0 would read as a real rate.
+          stats: { total: null, read: null, unread, openRate: null },
           fromShards: true,
         };
       }
@@ -1044,19 +1045,27 @@ class UltimateNotificationsService {
 
   //  PRIVATE HELPERS
   /**
-   * Senders whose notifications the viewer must not see: users the viewer
-   * blocked, users who blocked the viewer (either direction — a blocker must
-   * not keep surfacing in the viewer's inbox), and users the viewer muted.
-   * Delegates to the graph spine's shared, bounded reader; fails open (empty
-   * set) only when the graph read itself errors.
+   * Senders whose notifications the viewer must not see. Resolved through the
+   * graph spine's shared hidden set (blocked + blocked-by + muted), the same
+   * set every other content surface filters — a mute that only hid feed posts
+   * still let the muted author's alerts through.
+   *
+   * The sharded unread total is a delivery count, not a count of rendered rows,
+   * so a muted sender's delivered rows can leave the badge one or two higher
+   * than the visible list; the user clears it with "mark all read" and unmuting
+   * restores the rows. Suppressing delivery instead would need a per-write
+   * safety-edge read on every notification, which the cost baseline forbids.
    */
   async _getHiddenSenders(userId) {
     if (!userId) return new Set();
     const cached = this.hiddenSendersCache.get(userId);
     if (cached) return cached;
     try {
+      // Blocks only would leave a muted sender's notifications in the inbox;
+      // the spine's hidden set is blocked + blocked_by + muted.
       const { getSocialGraphService } = await import('./socialGraphService.js');
-      const hidden = await getSocialGraphService().getHiddenAuthorIds(userId);
+      const resolved = await getSocialGraphService().getHiddenAuthorIds(userId);
+      const hidden = resolved instanceof Set ? resolved : new Set(resolved || []);
       this.hiddenSendersCache.set(userId, hidden);
       return hidden;
     } catch (err) {

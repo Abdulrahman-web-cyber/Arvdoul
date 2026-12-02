@@ -767,6 +767,10 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
 // ----------------------------------------------------------------------
 // 9. GET FOLLOWING FEED (Callable) – FIXED: batched IN queries, O(1) reads
 // ----------------------------------------------------------------------
+// A following-feed request reads at most this many follow edges (10 batches of
+// 30 `in` queries). Beyond it the newest follows win.
+const FOLLOWING_FEED_MAX_FOLLOWS = 300;
+
 exports.getFollowingFeed = functions.https.onCall(async (data, context) => {
   if (!context.auth || !context.auth.uid) {
     throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
@@ -778,12 +782,17 @@ exports.getFollowingFeed = functions.https.onCall(async (data, context) => {
 
   try {
     // 1. Get list of followed users
+    // Bounded: this callable used to read *every* follow edge and then run one
+    // posts query per 30 followed accounts, so a user following 3,000 accounts
+    // issued 100+ queries per feed load. Newest follows first keeps the most
+    // relevant authors when the set is larger than the cap.
     const followsSnap = await db.collection('follows')
       .where('followerId', '==', userId)
-      .orderBy('__name__')
+      .orderBy('createdAt', 'desc')
       .select('followingId')
+      .limit(FOLLOWING_FEED_MAX_FOLLOWS)
       .get();
-    const followedIds = followsSnap.docs.map(doc => doc.data().followingId);
+    const followedIds = followsSnap.docs.map(doc => doc.data().followingId).filter(Boolean);
     if (followedIds.length === 0) return { feed: [], hasMore: false };
 
     // 2. Blocked users filter (both directions)

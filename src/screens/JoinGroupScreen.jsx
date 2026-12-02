@@ -9,7 +9,7 @@
 
 import { useCallback, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Users, Loader2, AlertTriangle, LogIn } from 'lucide-react';
+import { Users, Loader2, AlertTriangle, LogIn, Clock } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
@@ -26,7 +26,7 @@ export default function JoinGroupScreen() {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const [status, setStatus] = useState('idle'); // idle | joining | error
+  const [status, setStatus] = useState('idle'); // idle | joining | pending | error
   const [error, setError] = useState(null);
 
   const join = useCallback(async () => {
@@ -38,6 +38,14 @@ export default function JoinGroupScreen() {
       const res = await svc.joinGroupViaInvite(inviteId, user.uid);
       if (res?.success === false || !res?.conversationId) {
         throw new Error(res?.error || 'This invite could not be used.');
+      }
+      // An approval-required group records a pending request instead of adding
+      // the caller: navigating into the conversation would then hit a rules
+      // denial, and "Joined the group" would be a success that did not happen.
+      if (res.pendingApproval) {
+        setStatus('pending');
+        toast.success('Request sent. A group admin will review it.');
+        return;
       }
       toast.success(res.alreadyMember ? 'You are already in this group.' : 'Joined the group.');
       navigate(`/messages/${res.conversationId}`, { replace: true });
@@ -67,6 +75,17 @@ export default function JoinGroupScreen() {
           <div className="flex flex-col items-center gap-3 py-6" aria-busy="true" aria-label="Joining group">
             <Loader2 className="w-8 h-8 animate-spin text-violet-500" aria-hidden="true" />
             <p className={cn('text-sm', muted)}>Joining the group…</p>
+          </div>
+        ) : status === 'pending' ? (
+          <div className="space-y-3">
+            <Clock className="w-8 h-8 mx-auto text-violet-500" aria-hidden="true" />
+            <h1 className={cn('text-lg font-bold', text)}>Request sent</h1>
+            <p className={cn('text-sm', muted)}>
+              This group requires approval. A group admin will review your request; you will be notified when it is decided.
+            </p>
+            <Button variant="secondary" onClick={() => navigate('/messages', { replace: true })} className="w-full">
+              Back to messages
+            </Button>
           </div>
         ) : status === 'error' ? (
           <div className="space-y-3">

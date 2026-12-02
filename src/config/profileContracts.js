@@ -158,6 +158,10 @@ export const SERVER_AUTHORITATIVE_FIELDS = [
   // client-writable field on users/{uid}.
   'isOnline',
   'lastActive',
+  // Engagement metrics computed by functions/userMetrics.js and persisted by
+  // evaluateAchievementsForUser; server-write only.
+  'metrics',
+  'metricsUpdatedAt',
 ];
 
 /**

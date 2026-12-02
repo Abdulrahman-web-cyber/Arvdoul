@@ -10,6 +10,8 @@ const COMMUNITIES_PER_PAGE = 20;
 // Hard ceiling for any single community read; a per-user membership list is
 // bounded so a user in thousands of communities cannot pull them all at once.
 const MAX_COMMUNITY_READ = 200;
+// Pages of 20 scanned per search request (100 docs); "Load More" continues.
+const COMMUNITIES_SEARCH_MAX_PAGES = 5;
 
 class CommunityService {
   constructor() {
@@ -114,37 +116,53 @@ class CommunityService {
     // (`(page - 1) * COMMUNITIES_PER_PAGE`) into the constraint list, which
     // `query()` rejects — every "Load More" (page > 1) threw and the screen
     // toasted "Failed to load communities".
+    let cursorSnap = null;
     if (startAfterId) {
-      const cursorSnap = await getDoc(doc(this.db, 'communities', startAfterId));
-      if (cursorSnap.exists()) constraints.push(startAfter(cursorSnap));
+      const snap = await getDoc(doc(this.db, 'communities', startAfterId));
+      if (snap.exists()) cursorSnap = snap;
     } else if (page > 1) {
       const offsetSnap = await getDocs(query(q, ...constraints, limit((page - 1) * COMMUNITIES_PER_PAGE)));
-      if (offsetSnap.docs.length) constraints.push(startAfter(offsetSnap.docs[offsetSnap.docs.length - 1]));
+      if (offsetSnap.docs.length) cursorSnap = offsetSnap.docs[offsetSnap.docs.length - 1];
     }
 
-    constraints.push(limit(COMMUNITIES_PER_PAGE));
+    // A search used to filter only the *first* page, so a community outside the
+    // 20 most recent results was reported as "not found". Scan a bounded number
+    // of pages per request and hand back a cursor so "Load More" continues the
+    // same search instead of restarting it.
+    const lowerQuery = searchQuery ? String(searchQuery).toLowerCase() : '';
+    const maxPages = lowerQuery ? COMMUNITIES_SEARCH_MAX_PAGES : 1;
+    const communities = [];
+    let lastScanned = null;
+    let exhausted = false;
 
-    const querySnapshot = await getDocs(query(q, ...constraints));
-    
-    let communities = querySnapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
-
-    if (searchQuery) {
-      const lowerQuery = searchQuery.toLowerCase();
-      communities = communities.filter(c =>
-        c.name.toLowerCase().includes(lowerQuery) ||
-        c.description?.toLowerCase().includes(lowerQuery)
-      );
+    for (let scanned = 0; scanned < maxPages; scanned += 1) {
+      const pageConstraints = [...constraints, limit(COMMUNITIES_PER_PAGE)];
+      if (cursorSnap) pageConstraints.push(startAfter(cursorSnap));
+      const querySnapshot = await getDocs(query(q, ...pageConstraints));
+      const docs = querySnapshot.docs;
+      if (!docs.length) { exhausted = true; break; }
+      for (const docSnap of docs) {
+        const data = docSnap.data();
+        if (lowerQuery) {
+          const name = String(data.name || '').toLowerCase();
+          const description = String(data.description || '').toLowerCase();
+          if (!name.includes(lowerQuery) && !description.includes(lowerQuery)) continue;
+        }
+        communities.push({ id: docSnap.id, ...data });
+        if (!lowerQuery && communities.length >= COMMUNITIES_PER_PAGE) break;
+      }
+      lastScanned = docs[docs.length - 1];
+      if (docs.length < COMMUNITIES_PER_PAGE) { exhausted = true; break; }
+      cursorSnap = lastScanned;
+      if (communities.length >= COMMUNITIES_PER_PAGE) break;
     }
 
-    const hasMore = querySnapshot.docs.length === COMMUNITIES_PER_PAGE;
+    const hasMore = !exhausted && Boolean(lastScanned);
     return {
       communities,
       hasMore,
       page,
-      nextCursor: hasMore && querySnapshot.docs.length ? querySnapshot.docs[querySnapshot.docs.length - 1].id : null
+      nextCursor: hasMore ? lastScanned.id : null
     };
   }
 
@@ -360,20 +378,6 @@ class CommunityService {
     return { success: false, reason: 'server_authoritative' };
   }
 
-  async getModerationLogs(communityId, limitNum = 50) {
-    await this.initialize();
-    
-    const q = query(
-      collection(this.db, 'moderation_logs'),
-      where('communityId', '==', communityId),
-      orderBy('createdAt', 'desc'),
-      limit(limitNum)
-    );
-
-    const snapshot = await getDocs(q);
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-  }
-
   async getCommunityStats(communityId) {
     await this.initialize();
     
@@ -524,9 +528,12 @@ class CommunityService {
   async toggleMuteCommunity(userId, communityId, muted) {
     await this.initialize();
     if (!userId || !communityId) return { communityMuted: false };
+    // `merge: true` merges top-level keys only, so writing the community entry
+    // wholesale dropped the channel-level mutes stored beside `muted`.
+    const current = await this.getCommunityMuteState(userId, communityId);
     await setDoc(
       doc(this.db, 'user_settings', userId),
-      { communityMutes: { [communityId]: { muted: Boolean(muted) } } },
+      { communityMutes: { [communityId]: { muted: Boolean(muted), mutedChannels: current.mutedChannels } } },
       { merge: true }
     );
     return { communityMuted: Boolean(muted) };
@@ -542,7 +549,7 @@ class CommunityService {
     const mutedChannels = Array.from(set);
     await setDoc(
       doc(this.db, 'user_settings', userId),
-      { communityMutes: { [communityId]: { mutedChannels } } },
+      { communityMutes: { [communityId]: { muted: state.communityMuted, mutedChannels } } },
       { merge: true }
     );
     return { mutedChannels };

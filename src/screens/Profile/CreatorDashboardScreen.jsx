@@ -4,7 +4,7 @@
  * @component
  */
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -15,6 +15,7 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { Download, TrendingUp, TrendingDown, Eye, Heart, Coins, Users, Calendar, RefreshCw, Loader2, Wallet, ArrowUpRight, Video } from "lucide-react";
 import { formatCoinsAsUsd, MIN_WITHDRAWAL_COINS } from '../../shared/levelConfig.cjs';
 import { resolveCreatorFlag } from '../../services/profileReadModel.js';
+import { getLiveService } from '../../services/liveService';
 
 /**
  * Format number with K, M suffix
@@ -73,6 +74,23 @@ export default function CreatorDashboardScreen() {
     }
   }, [currentUserId, timeframe, loadAnalytics]);
   
+  // Live totals come from the creator's own ended streams (bounded query).
+  const [liveStats, setLiveStats] = useState(null);
+  const [liveError, setLiveError] = useState(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+
+  useEffect(() => {
+    if (!currentUserId) return undefined;
+    let cancelled = false;
+    setLiveLoading(true);
+    setLiveError(null);
+    getLiveService().getUserLiveAnalytics(currentUserId, 30)
+      .then((stats) => { if (!cancelled) setLiveStats(stats); })
+      .catch((err) => { if (!cancelled) setLiveError(err?.message || 'Live stats are unavailable.'); })
+      .finally(() => { if (!cancelled) setLiveLoading(false); });
+    return () => { cancelled = true; };
+  }, [currentUserId]);
+
   const handleRefresh = useCallback(() => {
     if (currentUserId) refresh(currentUserId);
   }, [currentUserId, refresh]);
@@ -214,6 +232,53 @@ export default function CreatorDashboardScreen() {
           </div>
         ) : (
           <>
+            {/* Live — real ended-stream totals for this creator. A failed read
+                is shown as unavailable, never as measured zeros. */}
+            <div className={cn(
+              'p-4 rounded-2xl border',
+              'bg-slate-50 dark:bg-white/[0.03] border-slate-200 dark:border-white/[0.08]'
+            )}>
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Video className="w-4 h-4 text-rose-500" aria-hidden="true" />
+                  <p className="text-sm font-semibold text-gray-900 dark:text-white">Live · last 30 days</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/live')}
+                  className="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline"
+                >
+                  Go live
+                </button>
+              </div>
+              {liveLoading ? (
+                <div className="flex items-center gap-2 text-sm text-gray-500" role="status" aria-label="Loading live stats">
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  Loading live stats…
+                </div>
+              ) : liveError ? (
+                <p className="text-sm text-red-500">{liveError}</p>
+              ) : !liveStats || liveStats.totalStreams === 0 ? (
+                <p className="text-sm text-gray-500 dark:text-gray-400">
+                  No ended live streams in the last 30 days.
+                </p>
+              ) : (
+                <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[
+                    { label: 'Streams', value: liveStats.totalStreams },
+                    { label: 'Viewers', value: liveStats.totalViewers },
+                    { label: 'Coins earned', value: liveStats.totalCoins },
+                    { label: 'Avg viewers', value: liveStats.averageViewers },
+                  ].map((item) => (
+                    <div key={item.label}>
+                      <dt className="text-[11px] uppercase tracking-wide text-gray-500">{item.label}</dt>
+                      <dd className="text-lg font-bold text-gray-900 dark:text-white">{formatNumber(item.value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
+
             {/* Ranking — only when a real rank exists; an unranked creator is
                 not dressed up as "New Creator". */}
             {(ranking?.label || ranking?.percentile || ranking?.position) && (

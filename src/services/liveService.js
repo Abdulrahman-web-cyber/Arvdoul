@@ -994,65 +994,52 @@ class UltimateLiveService {
     }
   }
 
+  /**
+   * Aggregate stats for the creator's own ended streams. A failed read must
+   * surface as an error — returning zeroed totals would render "0 streams,
+   * 0 coins" as a measurement (fabricated data).
+   */
   async getUserLiveAnalytics(userId, days = 30) {
-    try {
-      await this._ensureInitialized();
-      const { collection, query, where, getDocs, limit } = await import('firebase/firestore');
-      
-      const streamsRef = collection(this.firestore, 'live_streams');
-      const startDate = new Date();
-      startDate.setDate(startDate.getDate() - days);
-      
-      const q = query(
-        streamsRef,
-        where('userId', '==', userId),
-        where('status', '==', 'ended'),
-        where('createdAt', '>=', startDate),
-        limit(LIVE_CONFIG.MAX_STREAM_READ)
-      );
-      
-      const snapshot = await getDocs(q);
-      const streams = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
-      
-      const totalStreams = streams.length;
-      const totalViewers = streams.reduce((sum, s) => sum + (s.stats?.totalViewers || 0), 0);
-      const totalCoins = streams.reduce((sum, s) => sum + (s.stats?.coinsEarned || 0), 0);
-      const totalDuration = streams.reduce((sum, s) => sum + (s.duration || 0), 0);
-      const totalGifts = streams.reduce((sum, s) => sum + (s.stats?.totalGifts || 0), 0);
-      const totalTips = streams.reduce((sum, s) => sum + (s.stats?.totalTips || 0), 0);
-      
-      return {
-        userId,
-        period: `${days} days`,
-        totalStreams,
-        totalViewers,
-        totalCoins,
-        totalDuration,
-        totalGifts,
-        totalTips,
-        averageViewers: totalStreams > 0 ? Math.round(totalViewers / totalStreams) : 0,
-        averageCoins: totalStreams > 0 ? Math.round(totalCoins / totalStreams) : 0,
-        averageDuration: totalStreams > 0 ? Math.round(totalDuration / totalStreams) : 0,
-      };
-    } catch (error) {
-      logger.error('❌ Get user live analytics failed:', error);
-      return {
-        userId,
-        period: `${days} days`,
-        totalStreams: 0,
-        totalViewers: 0,
-        totalCoins: 0,
-        totalDuration: 0,
-        totalGifts: 0,
-        totalTips: 0,
-        averageViewers: 0,
-        averageCoins: 0,
-        averageDuration: 0,
-      };
-    }
+    if (!userId) return null;
+    await this._ensureInitialized();
+    const { collection, query, where, getDocs, limit } = await import('firebase/firestore');
+
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+
+    const q = query(
+      collection(this.firestore, 'live_streams'),
+      where('userId', '==', userId),
+      where('status', '==', 'ended'),
+      where('createdAt', '>=', startDate),
+      limit(LIVE_CONFIG.MAX_STREAM_READ)
+    );
+
+    const snapshot = await getDocs(q);
+    const streams = snapshot.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((s) => s.isDeleted !== true);
+
+    const totalStreams = streams.length;
+    const totalViewers = streams.reduce((sum, s) => sum + (Number(s.stats?.totalViewers) || 0), 0);
+    const totalCoins = streams.reduce((sum, s) => sum + (Number(s.stats?.coinsEarned) || 0), 0);
+    const totalDuration = streams.reduce((sum, s) => sum + (Number(s.duration) || 0), 0);
+    const totalGifts = streams.reduce((sum, s) => sum + (Number(s.stats?.totalGifts) || 0), 0);
+    const totalTips = streams.reduce((sum, s) => sum + (Number(s.stats?.totalTips) || 0), 0);
+
+    return {
+      userId,
+      period: `${days} days`,
+      totalStreams,
+      totalViewers,
+      totalCoins,
+      totalDuration,
+      totalGifts,
+      totalTips,
+      averageViewers: totalStreams > 0 ? Math.round(totalViewers / totalStreams) : 0,
+      averageCoins: totalStreams > 0 ? Math.round(totalCoins / totalStreams) : 0,
+      averageDuration: totalStreams > 0 ? Math.round(totalDuration / totalStreams) : 0,
+    };
   }
 
   clearCache(streamId = null) {

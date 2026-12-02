@@ -53,6 +53,17 @@ export default function IncomingCallBanner() {
     };
   }, [user?.uid]);
 
+  // A ringing call past its deadline must not linger: the sweeper marks the
+  // document `timed_out`, but the banner holds the last payload it saw, so it
+  // dismisses itself on the same clock.
+  useEffect(() => {
+    if (!incoming) return undefined;
+    const deadline = incoming.expiresAtMs || null;
+    const remaining = deadline ? Math.max(0, deadline - Date.now()) : 45000;
+    const timer = setTimeout(() => setIncoming(null), remaining + 1000);
+    return () => clearTimeout(timer);
+  }, [incoming]);
+
   // Resolve the caller's name/avatar for the ring.
   useEffect(() => {
     if (!incoming?.callerId) {
@@ -79,14 +90,22 @@ export default function IncomingCallBanner() {
   const accept = () => {
     const call = incoming;
     setIncoming(null);
-    if (call?.conversationId) navigate(`/call/${call.conversationId}`);
+    // Carry the ringing call's id: the callee must join that document, not
+    // create a second one under a client-derived id.
+    if (call?.conversationId) {
+      const qs = new URLSearchParams({ incoming: '1' });
+      if (call.callId) qs.set('callId', call.callId);
+      navigate(`/call/${call.conversationId}?${qs.toString()}`);
+    }
   };
 
   const decline = () => {
     const call = incoming;
     setIncoming(null);
     if (call?.callId && user?.uid) {
-      getCallService().endCall(call.callId, user.uid).catch((e) => {
+      // Declining is a server transition (`rejected`); a bare client `ended`
+      // write skipped the transition check and the caller was never told.
+      getCallService().finishCall(call.callId, user.uid, { connected: false, isCaller: false }).catch((e) => {
         console.warn('Decline call failed', e?.message);
       });
     }

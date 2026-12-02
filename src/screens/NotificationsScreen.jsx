@@ -38,6 +38,7 @@ import { getUserService } from '../services/userService.js';
 import { socialGraphService } from '../services/socialGraphService.js';
 import { pickDisplayName, resolveActorName } from '../services/profileReadModel';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
+import logger from '../utils/Logger.js';
 import EmptyState from '../design-system/EmptyState.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
 import Button from '../design-system/Button.jsx';
@@ -373,7 +374,12 @@ export default function NotificationsScreen() {
         return next;
       });
       matchedUnreadIds.forEach((nid) => {
-        notificationsService.markNotificationAsRead(nid, user.uid).catch(() => {});
+        // A swallowed failure left the row visually read while the sharded
+        // unread counter never moved, so the badge stayed one higher forever.
+        notificationsService.markNotificationAsRead(nid, user.uid).catch((err) => {
+          logger.warn('[Notifications] mark-read after friend request failed', { nid, error: err?.message });
+          setNotifications((prev) => prev.map((n) => (n.id === nid ? { ...n, unread: true } : n)));
+        });
       });
       window.dispatchEvent(new CustomEvent('arvdoul:friend-request-changed', {
         detail: { requestId, action: actionLabel },

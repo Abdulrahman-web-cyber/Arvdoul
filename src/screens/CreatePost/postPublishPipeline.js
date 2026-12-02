@@ -2,6 +2,7 @@
 import DOMPurify from 'dompurify';
 import { v4 as uuidv4 } from 'uuid';
 import { LOCAL_POSTS_KEY } from '../../utils/localContentCache.js';
+import logger from '../../utils/Logger.js';
 import { pickDisplayName, deriveHandle } from '../../services/profileReadModel.js';
 import {
   uploadComposerMedia,
@@ -257,6 +258,7 @@ export async function executePostPublish({
   onDeleteDraft,
   onEnqueueOffline,
 }) {
+  let eventPublishError = null;
   const userNow = await resolveLiveAuthenticatedAuthor(userSnapshot);
 
   if (!current?.postType) {
@@ -745,7 +747,14 @@ export async function executePostPublish({
           });
           if (createdEvent?.id) {
             linkedEventId = createdEvent.id;
-            await eventService.publishEvent(createdEvent.id, userNow.uid).catch(() => {});
+            try {
+              await eventService.publishEvent(createdEvent.id, userNow.uid);
+            } catch (publishErr) {
+              // The post goes live and links this event; leaving it in draft
+              // without telling anyone made a published event silently invisible.
+              eventPublishError = publishErr?.message || 'Could not publish the linked event';
+              logger.warn('[postPublishPipeline] Linked event publish failed', { eventId: createdEvent.id, error: publishErr?.message });
+            }
           }
         } catch (eventCreateErr) {
           console.warn('[postPublishPipeline] Linked event creation skipped:', eventCreateErr?.message);
@@ -1010,6 +1019,7 @@ export async function executePostPublish({
       communityId,
       linkedCampaignId,
       promotionError,
+      eventPublishError,
     };
   } catch (err) {
     // On transient network failure during live interactive publish, queue cleanly

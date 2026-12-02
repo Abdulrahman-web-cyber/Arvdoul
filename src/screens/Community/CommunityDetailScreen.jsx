@@ -11,6 +11,7 @@ import { copyToClipboard } from '../../utils/shareUtils';
 import { unknownNumber } from '../../lib/unknownNumber.js';
 import { resolveActorName } from '../../services/profileReadModel.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import CommunityChannels from '../../components/Community/CommunityChannels';
 
 const CommunityDetailScreen = () => {
   const { communityId } = useParams();
@@ -299,7 +300,7 @@ const CommunityDetailScreen = () => {
         {/* Tabs */}
         <div className="max-w-4xl mx-auto px-4">
           <div className="flex gap-6 border-t border-gray-200 dark:border-gray-700">
-            {['feed', 'about', 'members'].map((tab) => (
+            {['feed', 'channels', 'about', 'members'].filter((tab) => tab !== 'channels' || isMember).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -419,6 +420,18 @@ const CommunityDetailScreen = () => {
           )}
 
           {/* About Tab */}
+          {/* Channels Tab */}
+          {activeTab === 'channels' && isMember && (
+            <motion.div
+              key="channels"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+            >
+              <CommunityChannels communityId={communityId} canManage={isAdmin} />
+            </motion.div>
+          )}
+
           {activeTab === 'about' && (
             <motion.div
               key="about"

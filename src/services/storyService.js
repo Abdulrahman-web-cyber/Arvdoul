@@ -1675,7 +1675,12 @@ class UltimateStoryService {
     const highlight = highlightSnap.data();
     if (highlight.userId !== currentUser.uid) throw enhanceError({ code: 'permission-denied' }, 'You can only remove from your own highlights');
 
-    await this.fs.deleteDoc(this.fs.doc(this.firestore, 'highlights', highlightId, 'highlightStories', storyId));
+    const storyRef = this.fs.doc(this.firestore, 'highlights', highlightId, 'highlightStories', storyId);
+    // Removing a story that was never in the highlight used to decrement anyway,
+    // so `storyCount` drifted below the number of children the carousel shows.
+    const storySnap = await this.fs.getDoc(storyRef);
+    if (!storySnap.exists()) return { success: true, alreadyRemoved: true };
+    await this.fs.deleteDoc(storyRef);
     await this.fs.updateDoc(highlightRef, {
       storyCount: increment(-1),
       updatedAt: serverTimestamp(),
@@ -2264,37 +2269,26 @@ class UltimateStoryService {
     return total;
   }
 
-  async _recordReactionShard(storyId, reactionType, delta) {
-    const shardId = Math.floor(Math.random() * STORY_CONFIG.SHARDED_COUNTERS.REACTION_SHARDS);
-    const shardRef = this.fs.doc(this.firestore, 'stories', storyId, 'reaction_shards', `shard_${shardId}`);
-    try {
-      await this.fs.updateDoc(shardRef, {
-        [reactionType]: increment(delta),
-        updatedAt: serverTimestamp()
-      });
-    } catch (err) {
-      if (err.code === 'not-found') {
-        await this.fs.setDoc(shardRef, {
-          [reactionType]: delta,
-          updatedAt: serverTimestamp()
-        });
-      } else throw err;
-    }
+  /**
+   * Reaction totals per type, read from the document the `reactToVibe` callable
+   * actually writes (`stories/{id}.stats.reactionBreakdown`). This used to sum a
+   * `reaction_shards` subcollection that had no writer at all, so every insight
+   * reported 0 reactions for Vibes that had hundreds.
+   */
+  _getReactionCountsFromStats(stats) {
+    const counts = {};
+    STORY_CONFIG.REACTION_TYPES.forEach((r) => { counts[r] = 0; });
+    const raw = stats?.reactionBreakdown || stats?.reactions || {};
+    Object.entries(raw).forEach(([key, value]) => {
+      const normalized = normalizeVibeReactionKey(key) || key;
+      counts[normalized] = (counts[normalized] || 0) + Math.max(0, Number(value) || 0);
+    });
+    return counts;
   }
 
   async _getShardedReactionCounts(storyId) {
-    const shardsSnap = await this.fs.getDocs(
-      this.fs.query(
-        this.fs.collection(this.firestore, 'stories', storyId, 'reaction_shards'),
-        this.fs.limit(STORY_CONFIG.SHARDED_COUNTERS.REACTION_SHARDS)
-      )
-    );
-    const counts = {};
-    shardsSnap.docs.forEach(d => {
-      const data = d.data();
-      STORY_CONFIG.REACTION_TYPES.forEach(r => { counts[r] = (counts[r] || 0) + (data[r] || 0); });
-    });
-    return counts;
+    const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId));
+    return this._getReactionCountsFromStats(snap.exists() ? snap.data().stats : null);
   }
 
   async _getSeenStatus(userId, storyIds) {

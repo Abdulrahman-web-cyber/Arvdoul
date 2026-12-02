@@ -203,6 +203,7 @@ async function purgeDepartingAccountQueues(departingUid) {
     import('../offline/syncEngine.js').then(({ purgeQueueForOwner }) => purgeQueueForOwner(departingUid)),
     import('../services/monetizationService.js').then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(departingUid)),
     import('../services/notificationsService.js').then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(departingUid)),
+    import('../services/videoService.js').then(({ purgeVideoQueueForOwner }) => purgeVideoQueueForOwner(departingUid)),
     import('../services/messagesService.js').then(({ purgeMessageQueueForOwner, getMessagingService }) => {
       purgeMessageQueueForOwner(departingUid);
       getMessagingService?.()?.clearCache?.();

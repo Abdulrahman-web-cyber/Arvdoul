@@ -396,11 +396,22 @@ exports.callSignaling = functions.https.onCall(async (data, context) => {
         throw new functions.https.HttpsError('permission-denied',
           'You are not a participant of this conversation.');
       }
+      // Same shape `calls.js#initiateCall` writes. Creating the doc with only
+      // the caller in `participants` left every other member unable to read it
+      // (the rule proves `uid() in participants`), so the callee never rang,
+      // and without `expiresAt` the ring never timed out.
+      const memberIds = Array.from(new Set([...(convSnap.data().participants || []), userId]));
+      const calleeIds = memberIds.filter((memberId) => memberId !== userId);
       await callRef.set({
         id: callId,
         conversationId,
-        participants: [userId],
+        callerId: userId,
+        calleeId: calleeIds[0] || null,
+        calleeIds,
+        participants: memberIds,
         status: 'ringing',
+        ringTimeoutMs: 45000,
+        expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 45000),
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -1150,6 +1161,101 @@ exports.revokeGroupInvite = functions.https.onCall(async (data, context) => {
   return { success: true, inviteId };
 });
 
+// Requesting to join a group. The client cannot write `participants` or a
+// `joinRequests` entry itself (the `conversations` update rule requires the
+// caller to already be a participant), so an approval-required group could not
+// be joined at all. The canonical shape is the top-level `joinRequests` map and
+// `settings.approvalRequired`, written by the group creation callable.
+exports.requestGroupJoin = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'requestGroupJoin', 20, 60000);
+
+  const { conversationId } = data || {};
+  if (!conversationId || typeof conversationId !== 'string') {
+    throw new functions.https.HttpsError('invalid-argument', 'conversationId is required.');
+  }
+
+  const convRef = db.collection('conversations').doc(conversationId);
+  let outcome = null;
+  let reviewers = [];
+
+  await db.runTransaction(async (tx) => {
+    const convSnap = await tx.get(convRef);
+    if (!convSnap.exists) throw new functions.https.HttpsError('not-found', 'Conversation not found.');
+    const conv = convSnap.data();
+    if (conv.type !== 'group') {
+      throw new functions.https.HttpsError('failed-precondition', 'Not a group conversation.');
+    }
+    if (conv.isActive === false) {
+      throw new functions.https.HttpsError('failed-precondition', 'This group is no longer active.');
+    }
+
+    const participants = Array.isArray(conv.participants) ? conv.participants : [];
+    if (participants.includes(uid)) {
+      outcome = { alreadyMember: true, pendingApproval: false, alreadyRequested: false };
+      return;
+    }
+    if (conv.joinRequests?.[uid]?.status === 'pending') {
+      outcome = { alreadyMember: false, pendingApproval: true, alreadyRequested: true };
+      return;
+    }
+
+    const ownerUid = conv.ownerId || conv.createdBy;
+    if (ownerUid && ownerUid !== uid) {
+      const [b1, b2] = await Promise.all([
+        tx.get(db.collection('blocks').doc(`${uid}_${ownerUid}`)),
+        tx.get(db.collection('blocks').doc(`${ownerUid}_${uid}`)),
+      ]);
+      if (b1.exists || b2.exists) {
+        throw new functions.https.HttpsError('permission-denied', 'Cannot join a group hosted by a blocked account.');
+      }
+    }
+
+    const now = FieldValue.serverTimestamp();
+    if (conv.settings?.approvalRequired === true) {
+      tx.update(convRef, {
+        [`joinRequests.${uid}`]: { userId: uid, status: 'pending', requestedAt: now },
+        updatedAt: now,
+      });
+      reviewers = [...new Set([
+        ...(Array.isArray(conv.admins) ? conv.admins : []),
+        ...(Array.isArray(conv.moderators) ? conv.moderators : []),
+      ])].filter((id) => id && id !== uid);
+      outcome = { alreadyMember: false, pendingApproval: true, alreadyRequested: false };
+      return;
+    }
+
+    tx.update(convRef, {
+      participants: FieldValue.arrayUnion(uid),
+      [`roles.${uid}`]: 'member',
+      participantCount: FieldValue.increment(1),
+      updatedAt: now,
+    });
+    outcome = { alreadyMember: false, pendingApproval: false, alreadyRequested: false };
+  });
+
+  if (outcome?.pendingApproval && !outcome.alreadyRequested && reviewers.length) {
+    let senderName = 'A member';
+    try {
+      const profile = await db.collection('users').doc(uid).get();
+      senderName = profile.data()?.displayName || profile.data()?.username || senderName;
+    } catch (err) {
+      log('WARN', 'requestGroupJoin sender name lookup failed', { error: err.message });
+    }
+    await Promise.all(reviewers.map((reviewerId) => writeNotification(reviewerId, {
+      type: 'group_join_request',
+      title: 'New request to join a group',
+      message: `${senderName} wants to join the group`,
+      senderId: uid,
+      senderName,
+      actionUrl: `/messages/${conversationId}`,
+      metadata: { conversationId, event: 'join_request' },
+    }).catch((err) => log('WARN', 'join request notification failed', { reviewerId, error: err.message }))));
+  }
+
+  return { success: true, conversationId, ...outcome };
+});
+
 exports.respondGroupJoinRequest = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'respondGroupJoinRequest', 30, 60000);
@@ -1190,6 +1296,7 @@ exports.respondGroupJoinRequest = functions.https.onCall(async (data, context) =
       message: 'Your request to join the group has been approved.',
       senderId: uid,
       senderName: 'Group Admin',
+      actionUrl: `/messages/${conversationId}`,
       metadata: { conversationId },
     }).catch((err) => log('WARN', 'Join approval notification failed', { requesterId, error: err.message }));
   }
@@ -1234,6 +1341,7 @@ exports.sendMentionNotifications = functions.https.onCall(async (data, context) 
         message: String(snippet || 'Mentioned you in a group chat').slice(0, 120),
         senderId: uid,
         senderName: senderInfo.displayName,
+        actionUrl: `/messages/${conversationId}`,
         metadata: { conversationId, messageId: messageId || null },
       });
       notified += 1;

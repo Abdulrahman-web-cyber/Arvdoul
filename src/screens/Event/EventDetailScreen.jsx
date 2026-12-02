@@ -5,7 +5,7 @@ import { useConfirm } from '../../components/Shared/ConfirmProvider.jsx';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from "framer-motion";
 import { toast } from 'sonner';
-import { ArrowLeft, Calendar, MapPin, Clock, Share2, Ticket, Video, Globe, Settings, Check, X, ExternalLink } from "lucide-react";
+import { ArrowLeft, Calendar, MapPin, Clock, Share2, Ticket, Video, Globe, Settings, Check, X, ExternalLink, Megaphone } from "lucide-react";
 import { getEventService } from '../../services/eventService';
 import { useAuth } from '../../context/AuthContext';
 import { copyToClipboard } from '../../utils/shareUtils';
@@ -34,6 +34,10 @@ const EventDetailScreen = () => {
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [attendeeRoster, setAttendeeRoster] = useState(null);
   const [rosterLoading, setRosterLoading] = useState(false);
+  const [notifyOpen, setNotifyOpen] = useState(false);
+  const [notifyTitle, setNotifyTitle] = useState('');
+  const [notifyMessage, setNotifyMessage] = useState('');
+  const [notifying, setNotifying] = useState(false);
 
   // Load event
   const loadEvent = useCallback(async () => {
@@ -249,6 +253,30 @@ const EventDetailScreen = () => {
   // Check registration status
   const isRegistered = ['registered', 'checked_in'].includes(event?.attendees?.[user?.uid]?.status);
   const isWaitlisted = ['waitlist', 'waitlisted'].includes(event?.attendees?.[user?.uid]?.status);
+  const handleNotifyAttendees = useCallback(async () => {
+    const title = notifyTitle.trim();
+    const message = notifyMessage.trim();
+    if (!title || !message) {
+      toast.error('Add a title and a message');
+      return;
+    }
+    setNotifying(true);
+    try {
+      const result = await eventService.notifyAttendees(eventId, title, message);
+      toast.success(result.notified === 1
+        ? 'Notified 1 attendee'
+        : `Notified ${result.notified} attendees`);
+      if (result.capped) toast.message('Large event: the first 200 attendees were notified.');
+      setNotifyOpen(false);
+      setNotifyTitle('');
+      setNotifyMessage('');
+    } catch (err) {
+      toast.error(err?.message || 'Could not notify attendees');
+    } finally {
+      setNotifying(false);
+    }
+  }, [eventId, notifyTitle, notifyMessage]);
+
   const isOrganizer = event?.organizerId === user?.uid;
 
   // Get event status
@@ -630,6 +658,58 @@ const EventDetailScreen = () => {
                       Copy Event Link
                     </button>
                   </div>
+                  {event.status !== 'cancelled' && (
+                    <div className="space-y-2">
+                      {notifyOpen ? (
+                        <div className="space-y-2">
+                          <input
+                            type="text"
+                            value={notifyTitle}
+                            onChange={(e) => setNotifyTitle(e.target.value)}
+                            maxLength={120}
+                            aria-label="Announcement title"
+                            placeholder="Announcement title"
+                            className="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                          />
+                          <textarea
+                            value={notifyMessage}
+                            onChange={(e) => setNotifyMessage(e.target.value)}
+                            maxLength={500}
+                            rows={3}
+                            aria-label="Announcement message"
+                            placeholder="What should attendees know?"
+                            className="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={handleNotifyAttendees}
+                              disabled={notifying}
+                              className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-medium disabled:opacity-50"
+                            >
+                              {notifying ? 'Sending...' : 'Send to attendees'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setNotifyOpen(false)}
+                              className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm text-gray-700 dark:text-gray-300"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setNotifyOpen(true)}
+                          className="w-full py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 text-sm flex items-center justify-center gap-2 hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
+                        >
+                          <Megaphone className="w-4 h-4" />
+                          Notify attendees
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {event.status !== 'cancelled' && (
                     <button
                       onClick={handleCancelEvent}
