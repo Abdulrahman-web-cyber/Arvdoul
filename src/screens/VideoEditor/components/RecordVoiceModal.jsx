@@ -1,3 +1,4 @@
+import { logIgnored } from '../../../utils/logIgnored.js';
 // src/screens/VideoEditor/components/RecordVoiceModal.jsx
 
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -58,7 +59,7 @@ export default function RecordVoiceModal({
     }
     mediaRecorderRef.current = null;
     if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current.close().catch(logIgnored('src/screens/VideoEditor/components/RecordVoiceModal.jsx:62'));
       audioCtxRef.current = null;
       analyserRef.current = null;
     }

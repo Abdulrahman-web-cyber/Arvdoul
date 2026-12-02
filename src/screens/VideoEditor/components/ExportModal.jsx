@@ -1,3 +1,4 @@
+import { logIgnored } from '../../../utils/logIgnored.js';
 // src/screens/VideoEditor/components/ExportModal.jsx
 //
 // client-side renderer: seeks every clip frame-by-frame onto an
@@ -353,7 +354,7 @@ export default function ExportModal({
 
     const totalFrames = Math.max(1, Math.round(total * fps));
     const step = 1 / fps;
-    if (audioCtx) await audioCtx.resume().catch(() => {});
+    if (audioCtx) await audioCtx.resume().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:357'));
 
     for (let frame = 0; frame < totalFrames; frame++) {
       if (cancelRef.current) break;
@@ -371,7 +372,7 @@ export default function ExportModal({
           if (Math.abs(entry.el.currentTime - targetAudioTime) > 0.25) {
             try { entry.el.currentTime = targetAudioTime; } catch { /* noop */ }
           }
-          if (entry.el.paused) entry.el.play().catch(() => {});
+          if (entry.el.paused) entry.el.play().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:375'));
         } else {
           entry.gain.gain.setValueAtTime(0, audioCtx.currentTime);
           if (!entry.el.paused) entry.el.pause();
@@ -418,7 +419,7 @@ export default function ExportModal({
     audioEntries.forEach(({ el }) => {
       try { el.pause(); el.removeAttribute('src'); el.load(); } catch { /* noop */ }
     });
-    if (audioCtx) audioCtx.close().catch(() => {});
+    if (audioCtx) audioCtx.close().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:422'));
 
     if (cancelRef.current || blob.size === 0) {
       setIsExporting(false);

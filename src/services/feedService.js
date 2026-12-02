@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/feedService.js
 
 import { cacheManager } from '../utils/CacheManager.js';
@@ -279,7 +280,7 @@ class UltimateFeedService {
       addDoc: fstore.addDoc
     };
     // Keep BASE_WEIGHTS active on startup so initial feed queries do not block on config/feed_weights.
-    this._loadWeightsFromConfig().catch(() => {});
+    this._loadWeightsFromConfig().catch(logIgnored('src/services/feedService.js:283'));
   }
 
   _dummyCollectionRef() { return { id: 'dummy', path: 'dummy' }; }
@@ -335,7 +336,7 @@ class UltimateFeedService {
     this._flushBound = true;
     const flushAll = () => {
       for (const uid of Array.from(this._pendingVectorFlushes)) {
-        this._flushInterestVectorNow(uid).catch(() => {});
+        this._flushInterestVectorNow(uid).catch(logIgnored('src/services/feedService.js:339'));
       }
     };
     window.addEventListener('pagehide', flushAll);
@@ -499,7 +500,7 @@ class UltimateFeedService {
     const delayMs = action === 'not_interested' || action === 'demote' ? 2000 : 12000;
     const timer = setTimeout(() => {
       this.debounceTimers.delete(timerKey);
-      this._flushInterestVectorNow(userId).catch(() => {});
+      this._flushInterestVectorNow(userId).catch(logIgnored('src/services/feedService.js:503'));
     }, delayMs);
     this.debounceTimers.set(timerKey, timer);
     return pruned;
@@ -1021,7 +1022,7 @@ class UltimateFeedService {
         collection: 'posts',
         fields: ['likes', 'comments', 'shares', 'saves', 'views'],
         scope: 'stats',
-      }).catch(() => {});
+      }).catch(logIgnored('src/services/feedService.js:1025'));
 
       const now = Date.now();
       posts.forEach((p) => {
@@ -2205,7 +2206,7 @@ class UltimateFeedService {
         sessionState.notInterested = Array.from(notInterestedSet);
         await this._saveSessionState(userId, sessionState, true);
       }
-      await this.updateUserInterestVector(userId, postDetails, 'not_interested').catch(() => {});
+      await this.updateUserInterestVector(userId, postDetails, 'not_interested').catch(logIgnored('src/services/feedService.js:2209'));
     }
 
     const { collection, addDoc, serverTimestamp } = this.firestoreMethods;

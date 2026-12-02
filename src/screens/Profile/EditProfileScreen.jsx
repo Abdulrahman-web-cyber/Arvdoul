@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 /**
  * Production-grade Arvdoul Edit Profile screen (single-file replacement).
  *
@@ -2470,7 +2471,7 @@ export default function EditProfileScreen() {
   const back = useCallback(() => navigate(-1), [navigate]);
   const retry = useCallback(() => {
     if (authUid && typeof loadStoreProfile === 'function') {
-      try { Promise.resolve(loadStoreProfile(authUid, authUid, { force: true })).catch(() => {}); } catch { /* ignore */ }
+      try { Promise.resolve(loadStoreProfile(authUid, authUid, { force: true })).catch(logIgnored('src/screens/Profile/EditProfileScreen.jsx:2474')); } catch { /* ignore */ }
     }
   }, [authUid, loadStoreProfile]);
 

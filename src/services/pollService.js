@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/pollService.js
 //
 // Real-time community voting and creator opinion analytics in Firestore.
@@ -120,7 +121,7 @@ class PollService {
       });
 
       if (viewerId && Object.keys(remoteVotes).length > 0) {
-        this._saveVotes().catch(() => {});
+        this._saveVotes().catch(logIgnored('src/services/pollService.js:124'));
       }
 
       items.sort((a, b) => {

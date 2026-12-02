@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/context/AuthContext.jsx
 
 import { logger } from '../utils/Logger.js';
@@ -1064,7 +1065,7 @@ export function AuthProvider({ children }) {
                 }),
                 import('../config/messagingContracts.js').then(({ purgeMessageDraftsForOwner }) => purgeMessageDraftsForOwner(departingSwitchUid)),
                 import('../utils/localContentCache.js').then(({ purgeCreatePostStorageForOwner }) => purgeCreatePostStorageForOwner(departingSwitchUid)),
-              ]).catch(() => {});
+              ]).catch(logIgnored('src/context/AuthContext.jsx:1068'));
               useMessagingStore.getState().reset();
               import('../services/settingsService.js')
                 .then(({ settingsService }) => settingsService?.invalidate?.(lastProfileUidRef.current))
@@ -1146,7 +1147,7 @@ export function AuthProvider({ children }) {
             // Clear the signed-out account's queued offline writes.
             const departingUid = lastProfileUidRef.current;
             if (departingUid) {
-              purgeDepartingAccountQueues(departingUid).catch(() => {});
+              purgeDepartingAccountQueues(departingUid).catch(logIgnored('src/context/AuthContext.jsx:1150'));
             }
             lastProfileUidRef.current = null;
             try {
@@ -1194,7 +1195,7 @@ export function AuthProvider({ children }) {
             const expiredUid = lastProfileUidRef.current;
             lastProfileUidRef.current = null;
             if (expiredUid) {
-              purgeDepartingAccountQueues(expiredUid).catch(() => {});
+              purgeDepartingAccountQueues(expiredUid).catch(logIgnored('src/context/AuthContext.jsx:1198'));
             }
             initialProfileLoaded.current = false;
             setUser(null);
@@ -1647,7 +1648,7 @@ export function AuthProvider({ children }) {
       }
       clearSessionStores();
       if (uidForToken) {
-        purgeDepartingAccountQueues(uidForToken).catch(() => {});
+        purgeDepartingAccountQueues(uidForToken).catch(logIgnored('src/context/AuthContext.jsx:1651'));
       }
       try {
         localStorage.removeItem('arvdoul_has_session');

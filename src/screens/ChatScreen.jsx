@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/ChatScreen.jsx
 
 /**
@@ -2728,9 +2729,9 @@ export default function ChatScreen() {
 /** Tiny local toast helper (avoids importing sonner at module top for tree-shaking). */
 function toastError(message) {
   // Deferred import keeps the initial bundle lean.
-  import('sonner').then(({ toast }) => toast.error(message)).catch(() => {});
+  import('sonner').then(({ toast }) => toast.error(message)).catch(logIgnored('src/screens/ChatScreen.jsx:2732'));
 }
 
 function toastSuccess(message) {
-  import('sonner').then(({ toast }) => toast.success(message)).catch(() => {});
+  import('sonner').then(({ toast }) => toast.success(message)).catch(logIgnored('src/screens/ChatScreen.jsx:2736'));
 }

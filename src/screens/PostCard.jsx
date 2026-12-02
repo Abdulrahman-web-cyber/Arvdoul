@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/PostCard.jsx
 //
 // Perfect rounded edges, compact height, larger avatar, bubble counts, all bugs fixed.
@@ -930,7 +931,7 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
         }
         if (ev.stats) setEventStatsOverride(ev.stats);
       })
-      .catch(() => {});
+      .catch(logIgnored('src/screens/PostCard.jsx:934'));
     return () => {
       cancelled = true;
     };

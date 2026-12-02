@@ -1,3 +1,4 @@
+import { logIgnored } from '../../../utils/logIgnored.js';
 // src/screens/VideoEditor/components/PreviewCanvas.jsx
 
 import { useRef, useEffect, useState, useMemo } from "react";
@@ -27,7 +28,7 @@ function AudioClipPlayer({ clip, currentTime, isPlaying, isFreezeFrame, volume, 
     a.muted = Boolean(isMuted || clip.muted);
     a.volume = a.muted ? 0 : Math.max(0, Math.min(1, volume * clipVol));
     if (isPlaying && !isFreezeFrame) {
-      if (a.paused) a.play().catch(() => {});
+      if (a.paused) a.play().catch(logIgnored('src/screens/VideoEditor/components/PreviewCanvas.jsx:31'));
     } else if (!a.paused) {
       a.pause();
     }
@@ -149,7 +150,7 @@ export default function PreviewCanvas({
       v.currentTime = clipLocalTime;
     }
     if (isPlaying && activeVideoClip && !isFreezeFrame) {
-      if (v.paused) v.play().catch(() => {});
+      if (v.paused) v.play().catch(logIgnored('src/screens/VideoEditor/components/PreviewCanvas.jsx:153'));
     } else if (!v.paused) {
       v.pause();
     }
@@ -201,9 +202,9 @@ export default function PreviewCanvas({
   const handleToggleFullscreen = () => {
     if (!containerRef.current) return;
     if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
+      containerRef.current.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(logIgnored('src/screens/VideoEditor/components/PreviewCanvas.jsx:205'));
     } else {
-      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(logIgnored('src/screens/VideoEditor/components/PreviewCanvas.jsx:207'));
     }
   };
 

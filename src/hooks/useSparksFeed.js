@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/hooks/useSparksFeed.js
 //
 // Single source of truth for Sparks / Videos / Reels feed loading, normalization,
@@ -92,7 +93,7 @@ export function recordSparkSignal(viewerUid, spark, action = 'view') {
   if (!viewerUid || !spark) return;
   const signals = extractSparkSignals(spark);
   if (signals.length === 0) return;
-  feedService.updateUserInterestVector(viewerUid, signals, action).catch(() => {});
+  feedService.updateUserInterestVector(viewerUid, signals, action).catch(logIgnored('src/hooks/useSparksFeed.js:96'));
 }
 
 /**

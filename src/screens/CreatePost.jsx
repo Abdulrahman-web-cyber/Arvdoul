@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/CreatePost.jsx
 
 import React, {
@@ -133,7 +134,7 @@ function CreatePostProvider({ children }) {
   useEffect(() => {
     import('../utils/routePrefetcher.js')
       .then((m) => m.prefetchCreatePostAll?.())
-      .catch(() => {});
+      .catch(logIgnored('src/screens/CreatePost.jsx:137'));
   }, []);
   const navigate = useNavigate();
   const location = useLocation();

@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/messagesService.js
 
 // 1. Firestore Security Rules (template at end of file).
@@ -1129,7 +1130,7 @@ class UltimateMessagingService {
           const rawExisting = typeof existingSnap.data === 'function' ? existingSnap.data() : {};
           const existingData = { id: existingSnap.id, ...rawExisting };
           if (Array.isArray(existingData.hiddenFor) && existingData.hiddenFor.includes(currentUser.uid)) {
-            await this.unhideConversation(conversationId, currentUser.uid).catch(() => {});
+            await this.unhideConversation(conversationId, currentUser.uid).catch(logIgnored('src/services/messagesService.js:1133'));
             existingData.hiddenFor = existingData.hiddenFor.filter((id) => id !== currentUser.uid);
           }
           this.conversationsCache.set(conversationId, existingData);
@@ -1787,7 +1788,7 @@ class UltimateMessagingService {
               options.onReactionsLoaded(reactionsMap);
             }
           })
-          .catch(() => {});
+          .catch(logIgnored('src/services/messagesService.js:1791'));
       } else {
         await this.loadMessageReactions(conversationId, liveMessages);
       }
@@ -2438,7 +2439,7 @@ class UltimateMessagingService {
     const data = msgSnap.data() || {};
     await this.fs.updateDoc(msgRef, { readBy: this.fs.arrayUnion(userId) });
     if (data.senderId === userId) {
-      await this.fs.updateDoc(msgRef, { deletedFor: this.fs.arrayUnion(userId) }).catch(() => {});
+      await this.fs.updateDoc(msgRef, { deletedFor: this.fs.arrayUnion(userId) }).catch(logIgnored('src/services/messagesService.js:2442'));
     }
     this._invalidateConversationMessagesCache(conversationId);
     return { success: true };
@@ -3286,7 +3287,7 @@ class UltimateMessagingService {
           metadata: { senderId, requestId: `${recipientId}_${senderId}` },
           priority: 'normal',
         }))
-        .catch(() => {});
+        .catch(logIgnored('src/services/messagesService.js:3290'));
     }
     return { success: true, status: 'pending' };
   }
@@ -3308,7 +3309,7 @@ class UltimateMessagingService {
       if (existing.exists()) {
         const hiddenFor = typeof existing.data === 'function' ? existing.data()?.hiddenFor : null;
         if (Array.isArray(hiddenFor) && hiddenFor.includes(senderId)) {
-          await this.unhideConversation(directId, senderId).catch(() => {});
+          await this.unhideConversation(directId, senderId).catch(logIgnored('src/services/messagesService.js:3312'));
         }
         return { status: 'conversation', conversationId: directId };
       }

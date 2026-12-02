@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/userService.js
 
 import { addCoins as monetizationAddCoins } from './monetizationService.js';
@@ -113,7 +114,7 @@ class ProfessionalUserService {
     // author, and a new follow did not appear in the Following feed).
     import('./feedService.js')
       .then(({ getFeedService }) => getFeedService?.().invalidateViewerFeed?.(userId))
-      .catch(() => {});
+      .catch(logIgnored('src/services/userService.js:117'));
     invalidateWarmConnections(userId);
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('arvdoul:connections_mutated', { detail: { userId } }));
@@ -904,7 +905,7 @@ class ProfessionalUserService {
       const auth = await firebase.getAuthInstance();
       if (auth?.currentUser && auth.currentUser.uid === userId) {
         liveAuthUser = auth.currentUser;
-        await liveAuthUser.reload?.().catch(() => {});
+        await liveAuthUser.reload?.().catch(logIgnored('src/services/userService.js:908'));
         if (typeof liveAuthUser.getIdToken === 'function') {
           await liveAuthUser.getIdToken(true);
         }
@@ -1054,7 +1055,7 @@ class ProfessionalUserService {
         throw txErr;
       }
       logger.warn('Retrying createUserProfile transaction after fresh ID token refresh', { userId });
-      await refreshLiveAuthClaims().catch(() => {});
+      await refreshLiveAuthClaims().catch(logIgnored('src/services/userService.js:1058'));
       await runCreateTransaction();
     }
 

@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/CreateStory.jsx
 //
 // Arvdoul Vibes Studio (Part 1 Core Experience):
@@ -321,7 +322,7 @@ export default function CreateStory() {
       }
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => {});
+        await videoRef.current.play().catch(logIgnored('src/screens/CreateStory.jsx:325'));
       }
       const track = stream.getVideoTracks?.()[0];
       const caps = track?.getCapabilities?.();
@@ -1273,7 +1274,7 @@ export default function CreateStory() {
       const res = await storyService.createStory(storyPayload, publishOptions);
       if (res?.success) {
         if (activeDraftId) {
-          await vibeDraftService.deleteDraft(user.uid, activeDraftId).catch(() => {});
+          await vibeDraftService.deleteDraft(user.uid, activeDraftId).catch(logIgnored('src/screens/CreateStory.jsx:1277'));
         }
         toast.success('Vibe published!');
         setUploadState(VIBE_UPLOAD_STATES.IDLE);

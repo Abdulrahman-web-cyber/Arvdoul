@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/app/AppBootstrap.jsx
 
 import { Suspense, useEffect } from "react";
@@ -131,7 +132,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
           initAppBackgroundPrefetch();
           import('../utils/localContentCache.js')
             .then(({ sweepStaleWarmCaches }) => sweepStaleWarmCaches?.())
-            .catch(() => {});
+            .catch(logIgnored('src/app/AppBootstrap.jsx:135'));
         };
         if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
           window.requestIdleCallback(runIdleWarmMaintenance, { timeout: 600 });

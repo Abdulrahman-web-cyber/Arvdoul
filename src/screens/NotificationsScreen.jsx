@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/NotificationsScreen.jsx
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
@@ -444,7 +445,7 @@ export default function NotificationsScreen() {
       window.dispatchEvent(new CustomEvent('arvdoul:follow-request-changed'));
       handleMarkRead(notifId);
       if (accept) {
-        loadNetwork(true).catch(() => {});
+        loadNetwork(true).catch(logIgnored('src/screens/NotificationsScreen.jsx:448'));
       }
     } catch (err) {
       const msg = err?.message || 'Could not process the follow request.';

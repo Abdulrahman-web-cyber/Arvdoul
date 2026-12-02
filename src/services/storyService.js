@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/storyService.js
 
 import { cacheManager } from '../utils/CacheManager.js';
@@ -2798,9 +2799,9 @@ class UltimateStoryService {
                 attempts,
                 status: 'failed',
                 lastError: err?.code || err?.message || 'failed',
-              }).catch(() => {});
+              }).catch(logIgnored('src/services/storyService.js:2802'));
             } else {
-              await this.uploadQueue.put({ ...item, attempts }).catch(() => {});
+              await this.uploadQueue.put({ ...item, attempts }).catch(logIgnored('src/services/storyService.js:2804'));
             }
             logger.error('[Story] Failed to upload queued story', err);
           }

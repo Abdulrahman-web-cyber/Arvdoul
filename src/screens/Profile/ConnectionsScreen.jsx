@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/Profile/ConnectionsScreen.jsx
 //
 // Unified Connections Screen for Arvdoul Digital Nation.
@@ -515,7 +516,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
               const arr = Array.isArray(sentRes) ? sentRes : sentRes?.requests || [];
               setSentFriendIds(new Set(arr.map((r) => r.toUserId).filter(Boolean)));
             })
-            .catch(() => {});
+            .catch(logIgnored('src/screens/Profile/ConnectionsScreen.jsx:519'));
         }
 
         if (initialFetchTab === 'followers') {

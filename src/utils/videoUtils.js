@@ -1,3 +1,4 @@
+import { logIgnored } from './logIgnored.js';
 // src/utils/videoUtils.js
 //
 // Comprehensive utilities for video formatting, validation, and manipulation
@@ -360,7 +361,7 @@ export const extractAudio = async (file) => {
     video.src = URL.createObjectURL(file);
     video.muted = true;
     await new Promise((res, rej) => { video.onloadedmetadata = res; video.onerror = rej; });
-    await video.play().catch(() => {});
+    await video.play().catch(logIgnored('src/utils/videoUtils.js:364'));
     const stream = video.captureStream();
     const audioTracks = stream.getAudioTracks();
     if (!audioTracks.length) { URL.revokeObjectURL(video.src); return null; }
