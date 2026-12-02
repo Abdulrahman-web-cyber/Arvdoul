@@ -254,7 +254,10 @@ async function evaluateAchievementsForUser(uid) {
   // stored doc; a metric that cannot be resolved stays absent (unmet).
   const computed = await computeUserMetrics(uid);
   const expInfo = computeLevelInfo(Number(userData.experience) || 0);
-  const effectiveLevel = Math.max(Number(userData.level) || 1, expInfo.level);
+  // An absent stored level is 0, never a fabricated 1: the level implied by
+  // the XP curve is the real value and wins the max.
+  const storedLevel = Number(userData.level);
+  const effectiveLevel = Math.max(Number.isFinite(storedLevel) ? storedLevel : 0, expInfo.level);
   const stats = { ...userData, ...computed, level: effectiveLevel };
 
   const newlyEarned = [];

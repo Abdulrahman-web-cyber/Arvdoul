@@ -19,7 +19,7 @@ function formatTime(value) {
   return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-const CommunityChannels = ({ communityId, canManage = false }) => {
+const CommunityChannels = ({ communityId, canManage = false, initialChannelId = null }) => {
   const { user } = useAuth();
   const communityService = getCommunityService();
 
@@ -46,15 +46,18 @@ const CommunityChannels = ({ communityId, canManage = false }) => {
     try {
       const list = await communityService.getCommunityChannels(communityId);
       setChannels(list);
-      setActiveChannelId((current) => (
-        current && list.some((c) => c.id === current) ? current : (list[0]?.id || null)
-      ));
+      setActiveChannelId((current) => {
+        if (current && list.some((c) => c.id === current)) return current;
+        // A notification deep link (`?channel=`) wins over the first channel.
+        if (initialChannelId && list.some((c) => c.id === initialChannelId)) return initialChannelId;
+        return list[0]?.id || null;
+      });
     } catch (err) {
       toast.error(err?.message || 'Could not load channels');
     } finally {
       setLoadingChannels(false);
     }
-  }, [communityId, communityService]);
+  }, [communityId, communityService, initialChannelId]);
 
   const loadMuteState = useCallback(async () => {
     if (!user?.uid || !communityId) return;

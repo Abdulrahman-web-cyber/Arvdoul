@@ -1739,12 +1739,10 @@ async function notifyVibeEventSafely({
   return { sent: true };
 }
 
-function getConversationShardPath(conversationId, convData = {}, date = new Date()) {
-  if (convData?.type === 'group' && (Number(convData?.participantCount) || 0) >= 500) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    return `conversations/${conversationId}/messages_${year}_${month}`;
-  }
+// One canonical message collection for every conversation (N634): a Firestore
+// composite index is bound to a collection id, so month-sharded names could
+// never be indexed and every supergroup read failed once the month rolled over.
+function getConversationShardPath(conversationId) {
   return `conversations/${conversationId}/messages`;
 }
 

@@ -22,7 +22,8 @@ describe('N628 · community channels are reachable from the app', () => {
 
   test('the community screen renders the channels surface for members', () => {
     const screen = read('src/screens/Community/CommunityDetailScreen.jsx');
-    expect(screen).toMatch(/<CommunityChannels communityId=\{communityId\} canManage=\{isAdmin\} \/>/);
+    expect(screen).toMatch(/<CommunityChannels[\s\S]{0,160}communityId=\{communityId\}/);
+    expect(screen).toMatch(/canManage=\{isAdmin\}/);
     expect(screen).toMatch(/activeTab === 'channels'/);
   });
 
@@ -114,5 +115,29 @@ describe('N631 · live analytics are measured, bounded and surfaced', () => {
       && JSON.stringify(idx.fields.map((f) => f.fieldPath)) === JSON.stringify(['userId', 'status', 'createdAt'])
     ));
     expect(found).toBe(true);
+  });
+});
+
+describe('N638 · a community announcement opens the channel it came from', () => {
+  const readFile = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+  test('the server stamps a deep link on the announcement notification', () => {
+    const communities = readFile('functions/communities.js');
+    expect(communities).toMatch(/actionUrl: `\/community\/\$\{communityId\}\?tab=channels&channel=\$\{channelId\}`/);
+  });
+
+  test('the inbox routes a community notification instead of ignoring the tap', () => {
+    const screen = readFile('src/screens/NotificationsScreen.jsx');
+    expect(screen).toMatch(/communityId: fn\.metadata\?\.communityId \|\| null/);
+    expect(screen).toMatch(/notif\.communityId \|\| notif\.type\?\.startsWith\('community_'\)/);
+  });
+
+  test('the community screen honours the tab and channel query parameters', () => {
+    const screen = readFile('src/screens/Community/CommunityDetailScreen.jsx');
+    expect(screen).toMatch(/searchParams\.get\('tab'\)/);
+    expect(screen).toMatch(/searchParams\.get\('channel'\)/);
+    expect(screen).toMatch(/initialChannelId=\{deepLinkChannelId\}/);
+    const channels = readFile('src/components/Community/CommunityChannels.jsx');
+    expect(channels).toMatch(/if \(initialChannelId && list\.some\(\(c\) => c\.id === initialChannelId\)\) return initialChannelId;/);
   });
 });

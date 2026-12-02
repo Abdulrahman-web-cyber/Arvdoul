@@ -23,7 +23,7 @@ try {
   logger.warn('algoliasearch package not installed; search will fall back to Firestore');
 }
 
-const { getRuntimeConfig } = require('./auth');
+const { getRuntimeConfig, assertAdmin } = require('./auth');
 const ALGOLIA_APP_ID = getRuntimeConfig('ALGOLIA_APP_ID', 'algolia.app_id');
 const ALGOLIA_ADMIN_KEY = getRuntimeConfig('ALGOLIA_ADMIN_KEY', 'algolia.admin_key');
 const ALGOLIA_MESSAGES_INDEX = getRuntimeConfig('ALGOLIA_MESSAGES_INDEX', 'algolia.messages_index', 'messages');
@@ -135,6 +135,92 @@ async function canSendPushToRecipient(senderId, recipientId) {
 // ======================================================================
 //  1. searchMessages (Callable) – IMPLEMENTED
 // ======================================================================
+// ---------------------------------------------------------------------------
+// N634 · legacy supergroup message shards -> canonical `messages`
+//
+// Supergroups wrote `conversations/{id}/messages_YYYY_MM`. A composite index is
+// bound to a collection id, so a shard's own query (`isDeleted == false` +
+// orderBy createdAt) could never be indexed once the month rolled over, and the
+// chat stopped loading. Writes now always target `messages`; this callable
+// folds the legacy shard documents into it, id-preserving and idempotent.
+// Admin-only, one bounded page per invocation.
+// ---------------------------------------------------------------------------
+const MESSAGE_SHARD_PATTERN = /^messages_\d{4}_\d{2}$/;
+
+exports.migrateMessageShards = functions.https.onCall(async (data, context) => {
+  const actorUid = await assertAdmin(context);
+  const { conversationId = null, shardId = null, afterId = null, pageSize: rawPage = 100 } = data || {};
+  const pageSize = Math.min(Math.max(1, Number(rawPage) || 100), 200);
+
+  if (!conversationId) {
+    // Discovery is bounded to groups that could have been sharded.
+    const snap = await db.collection('conversations')
+      .where('type', '==', 'group')
+      .where('participantCount', '>=', 500)
+      .limit(50)
+      .get();
+    return { success: true, conversationIds: snap.docs.map((d) => d.id) };
+  }
+
+  const convRef = db.collection('conversations').doc(conversationId);
+  const convSnap = await convRef.get();
+  if (!convSnap.exists) throw new functions.https.HttpsError('not-found', 'Conversation not found.');
+
+  if (!shardId) {
+    const collections = await convRef.listCollections();
+    return {
+      success: true,
+      shardIds: collections.map((c) => c.id).filter((id) => MESSAGE_SHARD_PATTERN.test(id)),
+    };
+  }
+  if (!MESSAGE_SHARD_PATTERN.test(shardId)) {
+    throw new functions.https.HttpsError('invalid-argument', 'Not a message shard collection.');
+  }
+
+  const canonical = convRef.collection('messages');
+  let q = convRef.collection(shardId)
+    .orderBy(admin.firestore.FieldPath.documentId())
+    .limit(pageSize);
+  if (afterId) q = q.startAfter(afterId);
+
+  const page = await q.get();
+  if (page.empty) {
+    return { success: true, scanned: 0, copied: 0, alreadyPresent: 0, nextAfterId: null };
+  }
+
+  const existing = await db.getAll(...page.docs.map((doc) => canonical.doc(doc.id)));
+  const existingIds = new Set(existing.filter((snap) => snap.exists).map((snap) => snap.id));
+
+  const batch = db.batch();
+  let copied = 0;
+  let alreadyPresent = 0;
+  page.docs.forEach((doc) => {
+    if (existingIds.has(doc.id)) {
+      alreadyPresent += 1;
+      return;
+    }
+    // `_migratedFromShard` makes `onMessageCreated` skip the unread-counter
+    // increment: the original message already counted once when it was sent.
+    batch.set(canonical.doc(doc.id), {
+      ...doc.data(),
+      _migratedFromShard: true,
+      _migratedAt: FieldValue.serverTimestamp(),
+    });
+    copied += 1;
+  });
+  if (copied > 0) await batch.commit();
+
+  const nextAfterId = page.size === pageSize ? page.docs[page.docs.length - 1].id : null;
+  const { writeAudit } = require('./admin');
+  await writeAudit(actorUid, 'migrate_message_shards', `${conversationId}/${shardId}`, {
+    scanned: page.size,
+    copied,
+    alreadyPresent,
+  }, 'conversation');
+  log('INFO', 'Message shard page migrated', { conversationId, shardId, scanned: page.size, copied, alreadyPresent });
+  return { success: true, scanned: page.size, copied, alreadyPresent, nextAfterId };
+});
+
 exports.searchMessages = functions.https.onCall(async (data, context) => {
   if (!context.auth || !context.auth.uid) {
     throw new functions.https.HttpsError('unauthenticated', 'You must be logged in.');
@@ -170,14 +256,9 @@ exports.searchMessages = functions.https.onCall(async (data, context) => {
 
   // 2. Firestore fallback prefix search
   try {
-    const conversation = convSnap.data();
-    let shardPath = `conversations/${conversationId}/messages`;
-    if (conversation.type === 'group' && conversation.participantCount >= 1000) {
-      const now = new Date();
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      shardPath = `conversations/${conversationId}/messages_${year}_${month}`;
-    }
+    // One canonical collection (N634): month shards could never carry the
+    // composite index their own query needs.
+    const shardPath = `conversations/${conversationId}/messages`;
     const [coll, docId, subColl] = shardPath.split('/');
     const messagesRef = db.collection(coll).doc(docId).collection(subColl);
 
@@ -577,6 +658,8 @@ exports.onMessageCreated = functions.firestore
   .document('conversations/{conversationId}/messages/{messageId}')
   .onCreate(async (snap, context) => {
     const data = snap.data() || {};
+    // A shard-migration copy is an old message: it already counted once.
+    if (data._migratedFromShard === true) return;
     const createdAt = data.createdAt || FieldValue.serverTimestamp();
     await incrementUnreadForMessage(context.params.conversationId, data.senderId || 'system', context.params.messageId, createdAt);
   });

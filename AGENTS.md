@@ -711,6 +711,63 @@ reputation/contribution/influence model, `friendsCount`,
 `lifetimeCoinsEarned`, `hasPassport`, `isPioneer`/`isFounder`) stay BLOCKED in the
 N432 ledger row until the product defines them.
 
+## Profile privacy scopes are not a data boundary yet
+`users/{uid}` is readable by any signed-in client, and the scoped identity
+fields (`bio`, `tagline`, `location`, `website`, `links`) live on that document.
+`profile.privacy.<section>` is applied only by
+`profileReadModel.projectProfileForViewer`, so a direct `getDoc` reads a
+FOLLOWERS-scoped bio that the UI would have masked (N640). Do not describe the
+scope as a security boundary in docs or UI copy until the fields move to a
+subcollection guarded by `profileSectionReadable` and every reader
+(`AboutScreen`, `passportService`, search hydration) is migrated. The graph
+*list* scopes (`followersList`, `followingList`) are already enforced in rules.
+
+## Two-account verification runs on the real rules
+`src/__tests__/twoAccountJourneys.test.js` drives the Firestore emulator with
+three authenticated contexts (alice/bob/carol) and asserts the invariants that
+only a second identity can prove: follow/block/list visibility, viewer-scoped
+like markers, participant-only threads, inbox non-forgeability, XP/coin/ledger
+immutability, private-account gating on an approved follow, and report
+moderation. It runs in the `guards` CI job under
+`emulators:exec --only firestore`. Locally:
+
+```
+JAVA_HOME=<jdk21> npx firebase emulators:start --only firestore --project demo-arvdoul
+NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false src/__tests__/twoAccountJourneys.test.js
+```
+
+`firebase-tools` 15 needs Java 21+ (a Java 17 runtime is rejected outright), and
+the suite skips itself with a warning when `FIRESTORE_EMULATOR_HOST` is
+unreachable — so a green local run without the emulator proves nothing. Do not
+mark a rules/journey claim verified on a skipped run.
+
+## A notification must carry its own destination
+The inbox (`NotificationsScreen.handleNotificationClick`) routes on
+`postId`, `videoId`, `storyId`, the conversation id, or a `/`-prefixed
+`actionUrl`. A notification type with none of those is a **dead tap**: it marks
+itself read and navigates nowhere. `community_announcement` shipped exactly that
+way — `metadata.communityId` was present but nothing read it (N638). Every
+server `writeNotification`/`enqueuePush` that is not one of the routed types
+must stamp `actionUrl`, and a new routed surface must be added to the switch and
+to the guard. Deep links are real routes: `/community/{id}?tab=channels&channel={cid}`
+is honoured by `CommunityDetailScreen` (tab + channel preselection).
+
+## Messages live in exactly one collection
+`conversations/{id}/messages` is the only message collection. Supergroups used to
+write `messages_YYYY_MM` shards, but a Firestore composite index is bound to a
+collection **id**: the shard's own query (`isDeleted == false` + orderBy
+`createdAt`) could never be indexed for the next month, so every supergroup chat
+failed with "The query requires an index" from the first rollover on (N634).
+There is no supergroup-specific write path any more — do not reintroduce one, and
+do not add a fourth "supergroup threshold" (client `SUPERGROUP.THRESHOLD`,
+`functions/messaging.js` and `functions/stories.js` had drifted to three values).
+Legacy shard documents are folded into `messages` by the admin-only
+`migrateMessageShards` callable (one bounded page per call, `writeAudit`ed,
+reachable from *Legacy message shards* on `/admin/access`); the copy carries
+`_migratedFromShard: true` so `onMessageCreated` does not re-increment unread
+counters for messages that already counted. `messageShardIndexGuard.test.js`
+(guards job) pins the canonical path, the index and the migration.
+
 ## Post engagement counters have one source of truth
 `posts/{postId}.stats.{likes,comments,shares,saves}` are seeded `0` at create and
 are **not** the live count — every like/save/share/comment mutation increments a

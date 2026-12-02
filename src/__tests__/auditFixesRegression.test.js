@@ -329,12 +329,15 @@ describe('Audit fixes regression suite', () => {
 
     const xpAwardSrc = read('functions/xpAward.js');
     expect(xpAwardSrc).toContain("db.collection('idempotency_ledger').doc(safeLedgerId)");
-    expect(xpAwardSrc).toContain('Math.max(Number(dataDoc.level) || 1, after.level)');
+    // Level never downgrades and never floors an absent level to a fabricated 1.
+    expect(xpAwardSrc).toMatch(/Math\.max\(Number\.isFinite\(storedLevel\) \? storedLevel : 0, after\.level\)/);
+    expect(xpAwardSrc).not.toContain('Number(dataDoc.level) || 1');
     expect(xpAwardSrc).toContain('const nextCoins = privBal.coins + coinReward;');
     expect(xpAwardSrc).toContain('ledger_entries');
 
     const levelSysSrc = read('functions/levelSystem.js');
-    expect(levelSysSrc).toContain('Math.max(Number(userData.level) || 1, expInfo.level)');
+    expect(levelSysSrc).toMatch(/Math\.max\(Number\.isFinite\(storedLevel\) \? storedLevel : 0, expInfo\.level\)/);
+    expect(levelSysSrc).not.toContain('Number(userData.level) || 1');
 
     const settlementSrc = read('functions/withdrawalSettlement.js');
     expect(settlementSrc).toContain('readCoinBalance');

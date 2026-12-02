@@ -30,9 +30,9 @@ const sparksHook = read('src/hooks/useSparksFeed.js');
 const storyService = read('src/services/storyService.js');
 
 describe('message pagination (N536)', () => {
-  test('the shard fetch reports whether more rows exist', () => {
-    expect(messages).toMatch(/let hasMore = false;/);
-    expect(messages).toMatch(/return \{ messages, hasMore \};/);
+  test('the message fetch reports whether more rows exist', () => {
+    // One bounded page on the canonical collection (N634 removed month shards).
+    expect(messages).toMatch(/return \{ messages, hasMore: snapshot\.docs\.length > limit \};/);
   });
 
   test('the page boundary is inclusive so same-millisecond messages are not skipped', () => {

@@ -15,6 +15,7 @@ import { cn } from '../../../lib/utils';
 import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
 import { VIBE_UPLOAD_STATES, getAudienceMeta } from '../../../config/vibeContracts.js';
 import VibeRenderer from '../VibeRenderer.jsx';
+import LazyImage from '../../Shared/LazyImage.jsx';
 
 export function VibePreviewModal({
   open,
@@ -97,7 +98,7 @@ export function VibePreviewModal({
               >
                 {gifSticker?.data?.url && (
                   <div className="absolute top-20 right-4 z-20 w-24 rounded-2xl overflow-hidden border border-white/30 shadow-xl pointer-events-none">
-                    <img src={gifSticker.data.url} alt={gifSticker.data.title || 'GIF sticker'} className="w-full h-auto" />
+                    <LazyImage src={gifSticker.data.url} alt={gifSticker.data.title || 'GIF sticker'} className="w-full h-auto" />
                   </div>
                 )}
 

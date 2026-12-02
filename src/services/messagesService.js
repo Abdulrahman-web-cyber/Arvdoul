@@ -3988,14 +3988,18 @@ class UltimateMessagingService {
     return total;
   }
 
-  _getMessageSubcollectionPath(conversationId, conversation, date) {
-    if (conversation.type !== 'group' || conversation.participantCount < MESSAGING_CONFIG.SUPERGROUP.THRESHOLD) {
-      return `conversations/${conversationId}/messages`;
-    } else {
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      return `conversations/${conversationId}/messages_${year}_${month}`;
-    }
+  /**
+   * One canonical message collection for every conversation.
+   *
+   * Supergroups used to write `messages_YYYY_MM` shards. A Firestore composite
+   * index is bound to a collection *id*, so the next month's shard could never
+   * be indexed — from the first new month on, every supergroup read failed with
+   * "The query requires an index" (N634). Shard documents are folded back into
+   * `messages` by `functions/messaging.js#migrateMessageShards`; the rules still
+   * accept the legacy shard names so the migration can read them.
+   */
+  _getMessageSubcollectionPath(conversationId) {
+    return `conversations/${conversationId}/messages`;
   }
 
   _buildMessageQuery(messagesRef, take, startAfterDate, threadId) {
@@ -4017,74 +4021,23 @@ class UltimateMessagingService {
   }
 
   /**
-   * Read up to `limit` messages, newest first.
-   *
-   * A flat conversation is ONE query. The month-sharded (supergroup) path walks
-   * back a month at a time, because a single month may hold fewer messages than
-   * the page. The loop previously ran for *every* conversation: a flat DM
-   * re-queried the same collection with no cursor on each iteration (once per
-   * month back to 1970), so a 30-message page returned each message dozens of
-   * times and cost dozens of reads. Bounded now: flat = 1 query, sharded = at
-   * most 36 month reads, stopping after 24 consecutive empty months.
+   * Read up to `limit` messages, newest first — one bounded, cursor-paged query
+   * on the canonical `messages` collection (see `_getMessageSubcollectionPath`).
    */
   async _fetchMessagesFromShards(conversationId, conversation, { limit, startAfterDate, threadId }) {
-    const messages = [];
-    const seen = new Set();
-    const push = (doc) => {
-      if (!seen.has(doc.id)) {
-        seen.add(doc.id);
-        messages.push(doc);
-      }
-    };
-
-    const isMonthSharded =
-      conversation.type === 'group' &&
-      conversation.participantCount >= MESSAGING_CONFIG.SUPERGROUP.THRESHOLD;
-
-    if (!isMonthSharded) {
-      const path = `conversations/${conversationId}/messages`;
-      const ref = this.fs.collection(this.firestore, ...path.split('/'));
-      // The page size is applied at this call site (not only inside the helper)
-      // so the bounded-read contract is visible to the cost analyzer.
-      const pageQuery = this.fs.query(
-        this._buildMessageQuery(ref, limit + 1, startAfterDate, threadId),
-        this.fs.limit(limit + 1)
-      );
-      const snapshot = await this.fs.getDocs(pageQuery);
-      snapshot.docs.forEach((d) => push({ id: d.id, ...d.data() }));
-      return { messages: messages.slice(0, limit), hasMore: snapshot.docs.length > limit };
-    }
-
-    let remaining = limit;
-    let currentDate = startAfterDate ? new Date(startAfterDate) : new Date();
-    let hasMore = false;
-    let emptyMonths = 0;
-
-    for (let pass = 0; pass < 36 && remaining > 0; pass++) {
-      const path = this._getMessageSubcollectionPath(conversationId, conversation, currentDate);
-      const ref = this.fs.collection(this.firestore, ...path.split('/'));
-      const cursor = pass === 0 ? startAfterDate : null;
-      const monthQuery = this.fs.query(this._buildMessageQuery(ref, remaining + 1, cursor, threadId), this.fs.limit(remaining + 1));
-      const snapshot = await this.fs.getDocs(monthQuery);
-      const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-
-      if (docs.length === 0) {
-        emptyMonths += 1;
-        if (emptyMonths >= 24) break;
-      } else {
-        emptyMonths = 0;
-        const page = docs.slice(0, remaining);
-        page.forEach(push);
-        remaining -= page.length;
-        if (docs.length > page.length) hasMore = true;
-      }
-
-      if (remaining <= 0) break;
-      currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1);
-      if (currentDate.getFullYear() < 2015) break;
-    }
-
-    return { messages, hasMore };
+    const path = `conversations/${conversationId}/messages`;
+    const ref = this.fs.collection(this.firestore, ...path.split('/'));
+    // The page size is applied at this call site (not only inside the helper)
+    // so the bounded-read contract is visible to the cost analyzer.
+    const pageQuery = this.fs.query(
+      this._buildMessageQuery(ref, limit + 1, startAfterDate, threadId),
+      this.fs.limit(limit + 1)
+    );
+    const snapshot = await this.fs.getDocs(pageQuery);
+    const messages = snapshot.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .slice(0, limit);
+    return { messages, hasMore: snapshot.docs.length > limit };
   }
 
   async _shouldSendPushNotification(userId) {

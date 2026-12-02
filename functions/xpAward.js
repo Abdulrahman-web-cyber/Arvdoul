@@ -76,9 +76,12 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
       ? await readCoinBalance(tx, uid, { fallbackToPublic: true })
       : null;
 
+    // Never downgrade, never fabricate: an absent stored level counts as 0 and
+    // the XP-implied level is the real value.
+    const storedLevel = Number(dataDoc.level);
     const patch = {
       experience,
-      level: Math.max(Number(dataDoc.level) || 1, after.level),
+      level: Math.max(Number.isFinite(storedLevel) ? storedLevel : 0, after.level),
       experienceToNextLevel: after.nextLevelXp === null ? null : Math.max(0, after.nextLevelXp - experience),
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
