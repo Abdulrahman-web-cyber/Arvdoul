@@ -711,6 +711,25 @@ reputation/contribution/influence model, `friendsCount`,
 `lifetimeCoinsEarned`, `hasPassport`, `isPioneer`/`isFounder`) stay BLOCKED in the
 N432 ledger row until the product defines them.
 
+## Two-account verification runs on the real rules
+`src/__tests__/twoAccountJourneys.test.js` drives the Firestore emulator with
+three authenticated contexts (alice/bob/carol) and asserts the invariants that
+only a second identity can prove: follow/block/list visibility, viewer-scoped
+like markers, participant-only threads, inbox non-forgeability, XP/coin/ledger
+immutability, private-account gating on an approved follow, and report
+moderation. It runs in the `guards` CI job under
+`emulators:exec --only firestore`. Locally:
+
+```
+JAVA_HOME=<jdk21> npx firebase emulators:start --only firestore --project demo-arvdoul
+NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false src/__tests__/twoAccountJourneys.test.js
+```
+
+`firebase-tools` 15 needs Java 21+ (a Java 17 runtime is rejected outright), and
+the suite skips itself with a warning when `FIRESTORE_EMULATOR_HOST` is
+unreachable — so a green local run without the emulator proves nothing. Do not
+mark a rules/journey claim verified on a skipped run.
+
 ## A notification must carry its own destination
 The inbox (`NotificationsScreen.handleNotificationClick`) routes on
 `postId`, `videoId`, `storyId`, the conversation id, or a `/`-prefixed
