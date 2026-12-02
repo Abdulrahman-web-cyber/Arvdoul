@@ -11,17 +11,30 @@ const mockGetFollowStatus = jest.fn();
 const mockGetFriendshipStatus = jest.fn();
 const mockGetRelationshipState = jest.fn();
 
-jest.mock('../utils/Logger.js', () => ({
-  logger: {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    fatal: jest.fn(),
-  },
-  setCorrelationId: jest.fn(),
-  getCorrelationId: jest.fn(),
-}));
+jest.mock('../utils/Logger.js', () => {
+  class Logger {
+    constructor() {}
+    child() { return this; }
+    withCorrelationId() { return this; }
+    debug() {}
+    info() {}
+    warn() {}
+    error() {}
+    fatal() {}
+  }
+  return {
+    Logger,
+    logger: {
+      debug: jest.fn(),
+      info: jest.fn(),
+      warn: jest.fn(),
+      error: jest.fn(),
+      fatal: jest.fn(),
+    },
+    setCorrelationId: jest.fn(),
+    getCorrelationId: jest.fn(),
+  };
+});
 
 jest.mock('../context/ThemeContext.jsx', () => ({
   useTheme: () => ({ theme: 'dark', toggleTheme: jest.fn() }),

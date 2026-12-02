@@ -119,11 +119,15 @@ export default function SubscriptionScreen() {
 
     setLoading('cancel');
     try {
-      await cancelSubscription();
-      setCurrentSubscription(null);
-      setSubDetails(null);
+      const res = await cancelSubscription();
+      if (res?.status === 'active' || res?.cancelAtPeriodEnd) {
+        setSubDetails((prev) => ({ ...(prev || {}), cancelAtPeriodEnd: true, status: res?.status || 'active' }));
+      } else {
+        setCurrentSubscription(null);
+        setSubDetails(null);
+      }
       setShowManage(false);
-      toast.success('Subscription cancelled');
+      toast.success('Subscription will end at the end of your billing period');
     } catch (error) {
       toast.error(error?.message || 'Failed to cancel subscription');
     } finally {
@@ -186,7 +190,8 @@ export default function SubscriptionScreen() {
               </p>
               {subDetails?.currentPeriodEnd && (
                 <p className={cn('text-xs mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                  Renews {new Date(subDetails.currentPeriodEnd).toLocaleDateString()}
+                  {subDetails?.cancelAtPeriodEnd ? 'Ends ' : 'Renews '}
+                  {new Date(subDetails.currentPeriodEnd).toLocaleDateString()}
                 </p>
               )}
             </div>
@@ -206,15 +211,19 @@ export default function SubscriptionScreen() {
                 : 'bg-white border-slate-200 text-slate-700 shadow-sm'
             )}>
               <p className={cn('text-xs', isDark ? 'text-slate-400' : 'text-slate-600')}>
-                Your plan renews automatically. Cancel anytime.
+                {subDetails?.cancelAtPeriodEnd
+                  ? 'Cancellation scheduled. Your benefits remain active until the end of this period.'
+                  : 'Your plan renews automatically. Cancel anytime.'}
               </p>
               <button
                 type="button"
                 onClick={handleCancel}
-                disabled={loading === 'cancel'}
+                disabled={loading === 'cancel' || Boolean(subDetails?.cancelAtPeriodEnd)}
                 className="px-3 py-1.5 rounded-lg bg-red-500/10 text-red-500 text-xs font-semibold border border-red-500/30 hover:bg-red-500/20 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
               >
-                {loading === 'cancel' ? 'Cancelling…' : 'Cancel subscription'}
+                {subDetails?.cancelAtPeriodEnd
+                  ? 'Cancellation scheduled'
+                  : (loading === 'cancel' ? 'Cancelling…' : 'Cancel subscription')}
               </button>
             </div>
           )}

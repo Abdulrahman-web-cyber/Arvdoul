@@ -67,10 +67,10 @@ export default function CreatorDashboardScreen() {
   const setTimeframe = analyticsState.setTimeframe;
   const refresh = analyticsState.refresh;
   
-  // Load analytics
+  // Load analytics (cache-first with 5m TTL; explicit Refresh button bypasses cache)
   useEffect(() => {
     if (currentUserId) {
-      loadAnalytics(currentUserId, timeframe, { forceRefresh: true });
+      loadAnalytics(currentUserId, timeframe);
     }
   }, [currentUserId, timeframe, loadAnalytics]);
   

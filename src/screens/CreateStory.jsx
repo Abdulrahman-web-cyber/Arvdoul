@@ -22,7 +22,8 @@ import {
   X, Zap, RefreshCw, Sliders, Type, Smile, Music, BarChart2, HelpCircle,
   AtSign, MapPin, Link2, Timer, ChevronRight, Sparkles, Send, Check,
   Video, Square, Image as ImageIcon, Mic, Camera, Eye, Scissors,
-  Brush, Shield, Save, FolderOpen, Trash2, AlignLeft, AlignCenter, AlignRight, Calendar
+  Brush, Shield, Save, FolderOpen, Trash2, AlignLeft, AlignCenter, AlignRight, Calendar,
+  Award, SlidersHorizontal
 } from 'lucide-react';
 import { getStoryService } from '../services/storyService';
 import GIFPicker from '../components/Shared/GIFPicker';
@@ -63,6 +64,8 @@ const CREATIVE_TOOLS = [
   { id: 'music', label: 'Music', icon: Music },
   { id: 'gif', label: 'GIF', icon: Sparkles },
   { id: 'poll', label: 'Poll', icon: BarChart2 },
+  { id: 'quiz', label: 'Quiz', icon: Award },
+  { id: 'emoji_slider', label: 'Slider', icon: SlidersHorizontal },
   { id: 'question', label: 'Q&A', icon: HelpCircle },
   { id: 'mention', label: 'Mention', icon: AtSign },
   { id: 'location', label: 'Location', icon: MapPin },
@@ -156,6 +159,11 @@ export default function CreateStory() {
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOption1, setPollOption1] = useState('Yes');
   const [pollOption2, setPollOption2] = useState('No');
+  const [quizQuestion, setQuizQuestion] = useState('');
+  const [quizOptions, setQuizOptions] = useState(['', '']);
+  const [quizCorrectOption, setQuizCorrectOption] = useState(0);
+  const [sliderPrompt, setSliderPrompt] = useState('');
+  const [sliderEmoji, setSliderEmoji] = useState('🔥');
   const [questionPrompt, setQuestionPrompt] = useState('');
   const [selectedMusic, setSelectedMusic] = useState(null);
   const musicLibraryEnabled = useFeatureFlag('stories.music_library');
@@ -167,6 +175,7 @@ export default function CreateStory() {
   const [storyLocation, setStoryLocation] = useState('');
   const [mentionHandle, setMentionHandle] = useState('');
   const [storyTimer, setStoryTimer] = useState(0);
+  const [countdownTitle, setCountdownTitle] = useState('');
 
   // Event Vibe State
   const [eventTitle, setEventTitle] = useState('');
@@ -802,17 +811,41 @@ export default function CreateStory() {
     if (selectedOverlayId === id) setSelectedOverlayId(null);
   };
 
-  const buildStickers = (resolvedMention = null) => {
+  const buildStickers = useCallback((resolvedMention = null, includePreviewInteractive = false) => {
     const stickers = [];
     if (selectedGif) {
       stickers.push({ type: 'gif', data: { url: selectedGif.url, title: selectedGif.title }, position: { x: 0.5, y: 0.5 } });
     }
-    if (storyTimer > 0) {
-      stickers.push({
-        type: 'countdown',
-        data: { seconds: storyTimer, endsAt: Date.now() + storyTimer * 1000 },
-        position: { x: 0.5, y: 0.35 },
-      });
+    if (includePreviewInteractive) {
+      if (pollQuestion.trim() && pollOption1.trim() && pollOption2.trim()) {
+        stickers.push({
+          type: 'poll',
+          data: { question: pollQuestion.trim(), options: [pollOption1.trim(), pollOption2.trim()] },
+          position: { x: 0.5, y: 0.7 },
+        });
+      }
+      const cleanQuizOpts = quizOptions.map((o) => o.trim()).filter(Boolean);
+      if (quizQuestion.trim() && cleanQuizOpts.length >= 2) {
+        stickers.push({
+          type: 'quiz',
+          data: { question: quizQuestion.trim(), options: cleanQuizOpts, correctOption: Math.min(quizCorrectOption, cleanQuizOpts.length - 1) },
+          position: { x: 0.5, y: 0.65 },
+        });
+      }
+      if (sliderPrompt.trim()) {
+        stickers.push({
+          type: 'emoji_slider',
+          data: { prompt: sliderPrompt.trim(), emoji: sliderEmoji || '🔥' },
+          position: { x: 0.5, y: 0.58 },
+        });
+      }
+      if (storyTimer > 0) {
+        stickers.push({
+          type: 'countdown',
+          data: { title: countdownTitle.trim() || 'Countdown', seconds: storyTimer, endsAt: Date.now() + storyTimer * 1000 },
+          position: { x: 0.5, y: 0.35 },
+        });
+      }
     }
     if (questionPrompt.trim()) {
       stickers.push({ type: 'question', data: { prompt: questionPrompt.trim() }, position: { x: 0.5, y: 0.48 } });
@@ -834,7 +867,7 @@ export default function CreateStory() {
       stickers.push({ type: 'link', data: { url: linkUrl.trim() }, position: { x: 0.5, y: 0.78 } });
     }
     return stickers.length ? stickers : null;
-  };
+  }, [selectedGif, pollQuestion, pollOption1, pollOption2, quizQuestion, quizOptions, quizCorrectOption, sliderPrompt, sliderEmoji, storyTimer, countdownTitle, questionPrompt, mentionHandle, storyLocation, linkUrl]);
 
   const isTextMode = activeMode === 'TEXT';
   const isEventMode = activeMode === 'EVENT';
@@ -873,6 +906,9 @@ export default function CreateStory() {
     textOverlays: sanitizeTextOverlays(textOverlays),
     drawingPaths: sanitizeDrawingPaths(drawingPaths),
     music: selectedMusic,
+    location: (isEventMode ? (normalizedEventDraft.location || storyLocation.trim()) : storyLocation.trim()) || null,
+    linkUrl: (isEventMode ? normalizedEventDraft.ctaUrl : linkUrl.trim()) || null,
+    stickers: buildStickers(null, true),
     eventData: isEventMode ? normalizedEventDraft : null,
     ctaText: isEventMode ? normalizedEventDraft.ctaText : '',
     ctaUrl: isEventMode ? normalizedEventDraft.ctaUrl : '',
@@ -893,6 +929,9 @@ export default function CreateStory() {
     textOverlays,
     drawingPaths,
     selectedMusic,
+    storyLocation,
+    linkUrl,
+    buildStickers,
   ]);
 
   // Save draft to IndexedDB (never stores large Blobs in Firestore)
@@ -934,10 +973,16 @@ export default function CreateStory() {
         pollQuestion,
         pollOption1,
         pollOption2,
+        quizQuestion,
+        quizOptions,
+        quizCorrectOption,
+        sliderPrompt,
+        sliderEmoji,
         questionPrompt,
         mentionHandle,
         selectedGif: selectedGif || null,
         storyTimer: Number(storyTimer) || 0,
+        countdownTitle,
       });
       setActiveDraftId(saved.id);
       setIdempotencyKey(saved.idempotencyKey);
@@ -970,10 +1015,16 @@ export default function CreateStory() {
     setPollQuestion(draft.pollQuestion || '');
     setPollOption1(draft.pollOption1 || '');
     setPollOption2(draft.pollOption2 || '');
+    setQuizQuestion(draft.quizQuestion || '');
+    setQuizOptions(Array.isArray(draft.quizOptions) && draft.quizOptions.length >= 2 ? draft.quizOptions : ['', '']);
+    setQuizCorrectOption(Number(draft.quizCorrectOption) || 0);
+    setSliderPrompt(draft.sliderPrompt || '');
+    setSliderEmoji(draft.sliderEmoji || '🔥');
     setQuestionPrompt(draft.questionPrompt || '');
     setMentionHandle(draft.mentionHandle || '');
     setSelectedGif(draft.selectedGif || null);
     setStoryTimer(Number(draft.storyTimer) || 0);
+    setCountdownTitle(draft.countdownTitle || '');
 
     if (draft.type === 'event') {
       const ev = draft.eventData || {};
@@ -1086,6 +1137,10 @@ export default function CreateStory() {
         pollQuestion,
         pollOption1,
         pollOption2,
+        quizQuestion,
+        ...quizOptions,
+        sliderPrompt,
+        countdownTitle,
         questionPrompt,
         storyLocation,
         linkUrl,
@@ -1114,6 +1169,20 @@ export default function CreateStory() {
       const targetType = isTextMode ? 'text' : isEventMode ? 'event' : mediaType;
       const cleanPoll = pollQuestion.trim() && pollOption1.trim() && pollOption2.trim()
         ? { question: pollQuestion.trim(), options: [pollOption1.trim(), pollOption2.trim()] }
+        : null;
+      const cleanQuizOptions = quizOptions.map((o) => o.trim()).filter(Boolean).slice(0, 4);
+      const cleanQuiz = quizQuestion.trim() && cleanQuizOptions.length >= 2
+        ? {
+            question: quizQuestion.trim(),
+            options: cleanQuizOptions,
+            correctOption: Math.max(0, Math.min(cleanQuizOptions.length - 1, quizCorrectOption)),
+          }
+        : null;
+      const cleanEmojiSlider = sliderPrompt.trim()
+        ? { prompt: sliderPrompt.trim(), emoji: sliderEmoji || '🔥' }
+        : null;
+      const cleanCountdown = storyTimer > 0
+        ? { title: countdownTitle.trim() || 'Countdown', seconds: storyTimer, endsAt: Date.now() + storyTimer * 1000 }
         : null;
 
       let uploadFile = isTextMode ? null : mediaFile;
@@ -1156,12 +1225,15 @@ export default function CreateStory() {
         textOverlays: sanitizeTextOverlays(textOverlays),
         drawingPaths: sanitizeDrawingPaths(drawingPaths),
         poll: cleanPoll,
+        quiz: cleanQuiz,
+        emojiSlider: cleanEmojiSlider,
+        countdown: cleanCountdown,
         music: selectedMusic || null,
         linkUrl: (isEventMode ? validatedEvent?.ctaUrl : linkUrl.trim()) || null,
         location: (isEventMode ? (validatedEvent?.location || storyLocation.trim()) : storyLocation.trim()) || null,
         taggedUsers: resolvedMention?.uid ? [resolvedMention.uid] : [],
         hashtags: extractedHashtags,
-        stickers: buildStickers(resolvedMention),
+        stickers: buildStickers(resolvedMention, false),
         visibility: audience,
         selectedUserIds: audienceCheck.selectedUserIds,
         idempotencyKey,
@@ -1654,7 +1726,7 @@ export default function CreateStory() {
             )}
 
             {/* Sticker Preview Chips on Canvas (hidden while top tool popovers are open to avoid collision) */}
-            {!['adjust', 'overlays', 'freehand', 'poll', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool) && (
+            {!['adjust', 'overlays', 'freehand', 'poll', 'quiz', 'emoji_slider', 'stickers', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool) && (
             <div className="absolute top-20 left-4 right-4 z-10 flex flex-wrap gap-2 pointer-events-none">
               {selectedMusic && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
@@ -1679,6 +1751,18 @@ export default function CreateStory() {
                   <span className="truncate max-w-[160px]">{pollQuestion.trim()}</span>
                 </span>
               )}
+              {quizQuestion.trim() && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                  <Award className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                  <span className="truncate max-w-[160px]">{quizQuestion.trim()}</span>
+                </span>
+              )}
+              {sliderPrompt.trim() && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                  <span>{sliderEmoji || '🔥'}</span>
+                  <span className="truncate max-w-[160px]">{sliderPrompt.trim()}</span>
+                </span>
+              )}
               {questionPrompt.trim() && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
                   <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1688,7 +1772,9 @@ export default function CreateStory() {
               {storyTimer > 0 && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
                   <Timer className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{storyTimer}s</span>
+                  <span className="truncate max-w-[140px]">
+                    {countdownTitle.trim() ? `${countdownTitle.trim()} • ${storyTimer}s` : `${storyTimer}s`}
+                  </span>
                 </span>
               )}
               {linkUrl.trim() && (
@@ -1786,6 +1872,127 @@ export default function CreateStory() {
                   aria-label="Poll option 2"
                   className="w-full p-2.5 rounded-xl bg-white/10 text-xs font-semibold text-center border border-white/10 outline-none focus:border-white/40"
                 />
+              </div>
+            )}
+
+            {activeTool === 'quiz' && (
+              <div className="absolute top-20 inset-x-5 z-30 p-4 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5 max-h-[65%] overflow-y-auto">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-white/70">Quiz Sticker</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool(null)}
+                    aria-label="Close quiz editor"
+                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <input
+                  aria-label="Quiz question"
+                  type="text"
+                  value={quizQuestion}
+                  onChange={(e) => setQuizQuestion(e.target.value)}
+                  placeholder="Ask a trivia question…"
+                  className="w-full text-sm font-bold bg-transparent border-b border-white/20 pb-2 outline-none text-center"
+                />
+                <div className="space-y-2">
+                  {quizOptions.map((opt, idx) => {
+                    const isCorrect = quizCorrectOption === idx;
+                    return (
+                      <div key={idx} className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setQuizCorrectOption(idx)}
+                          aria-label={`Mark option ${idx + 1} as correct answer`}
+                          aria-pressed={isCorrect}
+                          className={cn(
+                            'w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                            isCorrect ? 'bg-emerald-500 border-emerald-400 text-white' : 'bg-white/10 border-white/15 text-white/60 hover:bg-white/20'
+                          )}
+                        >
+                          <Check className="w-4 h-4" />
+                        </button>
+                        <input
+                          type="text"
+                          value={opt}
+                          onChange={(e) => {
+                            const next = [...quizOptions];
+                            next[idx] = e.target.value;
+                            setQuizOptions(next);
+                          }}
+                          placeholder={`Option ${String.fromCharCode(65 + idx)}`}
+                          aria-label={`Quiz option ${idx + 1}`}
+                          className="flex-1 p-2 rounded-xl bg-white/10 text-xs font-semibold border border-white/10 outline-none focus:border-white/40"
+                        />
+                        {quizOptions.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = quizOptions.filter((_, i) => i !== idx);
+                              setQuizOptions(next);
+                              if (quizCorrectOption >= next.length) setQuizCorrectOption(0);
+                            }}
+                            aria-label={`Remove quiz option ${idx + 1}`}
+                            className="w-8 h-8 rounded-xl hover:bg-white/10 text-white/60 flex items-center justify-center shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {quizOptions.length < 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setQuizOptions((prev) => [...prev, ''])}
+                    className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white/85"
+                  >
+                    + Add option ({quizOptions.length}/4)
+                  </button>
+                )}
+              </div>
+            )}
+
+            {activeTool === 'emoji_slider' && (
+              <div className="absolute top-20 inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-white/70">Emoji Slider</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool(null)}
+                    aria-label="Close emoji slider editor"
+                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <input
+                  aria-label="Emoji slider prompt"
+                  type="text"
+                  value={sliderPrompt}
+                  onChange={(e) => setSliderPrompt(e.target.value)}
+                  placeholder="How hype is this?"
+                  className="w-full text-sm font-bold bg-transparent border-b border-white/20 pb-2 outline-none text-center"
+                />
+                <div className="flex items-center justify-center gap-2">
+                  {['🔥', '❤️', '🤩', '😂', '👏', '✨'].map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => setSliderEmoji(em)}
+                      aria-label={`Select ${em} slider emoji`}
+                      aria-pressed={sliderEmoji === em}
+                      className={cn(
+                        'w-9 h-9 rounded-xl text-xl flex items-center justify-center transition-transform cursor-pointer',
+                        sliderEmoji === em ? 'bg-white/25 ring-1 ring-white scale-110' : 'bg-white/10 hover:bg-white/20'
+                      )}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -1890,6 +2097,9 @@ export default function CreateStory() {
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {[
+                    { id: 'poll', label: 'Poll', icon: BarChart2 },
+                    { id: 'quiz', label: 'Quiz', icon: Award },
+                    { id: 'emoji_slider', label: 'Emoji Slider', icon: SlidersHorizontal },
                     { id: 'question', label: 'Q&A Prompt', icon: HelpCircle },
                     { id: 'mention', label: 'Mention @', icon: AtSign },
                     { id: 'location', label: 'Location', icon: MapPin },
@@ -2023,6 +2233,14 @@ export default function CreateStory() {
                     <X className="w-4 h-4" />
                   </button>
                 </div>
+                <input
+                  aria-label="Countdown title"
+                  type="text"
+                  value={countdownTitle}
+                  onChange={(e) => setCountdownTitle(e.target.value)}
+                  placeholder="Event / Drop title (optional)"
+                  className="w-full text-xs font-semibold bg-transparent border-b border-white/20 pb-2 outline-none text-center"
+                />
                 <div className="flex items-center justify-center gap-2">
                   <Timer className="w-4 h-4 text-white/70" aria-hidden="true" />
                   <input
@@ -2039,7 +2257,7 @@ export default function CreateStory() {
               </div>
             )}
 
-            {selectedGif && !['adjust', 'overlays', 'freehand', 'poll', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool) && (
+            {selectedGif && !['adjust', 'overlays', 'freehand', 'poll', 'quiz', 'emoji_slider', 'stickers', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool) && (
               <div className="absolute top-20 right-4 z-10 w-24 rounded-2xl overflow-hidden border border-white/40 bg-black/60">
                 <LazyImage src={selectedGif.url} alt={selectedGif.title} className="w-full h-auto" />
                 <button

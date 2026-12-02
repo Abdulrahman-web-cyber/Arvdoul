@@ -7,7 +7,10 @@
 
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Volume2, VolumeX, Send, Loader2, CheckCircle2, AlertCircle, RotateCcw, Shield } from 'lucide-react';
+import {
+  X, Volume2, VolumeX, Send, Loader2, CheckCircle2, AlertCircle, RotateCcw, Shield,
+  Timer, MapPin, AtSign, Link2, BarChart2, Award, HelpCircle
+} from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
 import { VIBE_UPLOAD_STATES, getAudienceMeta } from '../../../config/vibeContracts.js';
@@ -23,6 +26,16 @@ export function VibePreviewModal({
 }) {
   const [muted, setMuted] = useState(false);
   const audienceMeta = getAudienceMeta(audience);
+  const stickers = Array.isArray(previewVibe?.stickers) ? previewVibe.stickers : [];
+  const pollSticker = stickers.find((s) => s.type === 'poll');
+  const quizSticker = stickers.find((s) => s.type === 'quiz');
+  const sliderSticker = stickers.find((s) => s.type === 'emoji_slider' || s.type === 'slider');
+  const questionSticker = stickers.find((s) => s.type === 'question');
+  const countdownSticker = stickers.find((s) => s.type === 'countdown');
+  const gifSticker = stickers.find((s) => s.type === 'gif');
+  const mentionSticker = stickers.find((s) => s.type === 'mention');
+  const locationText = previewVibe?.location || stickers.find((s) => s.type === 'location')?.data?.name;
+  const linkUrl = previewVibe?.linkUrl || stickers.find((s) => s.type === 'link')?.data?.url;
 
   return (
     <AnimatePresence>
@@ -81,7 +94,119 @@ export function VibePreviewModal({
                 interactiveMode="preview"
                 isPaused={false}
                 isMuted={muted}
-              />
+              >
+                {gifSticker?.data?.url && (
+                  <div className="absolute top-20 right-4 z-20 w-24 rounded-2xl overflow-hidden border border-white/30 shadow-xl pointer-events-none">
+                    <img src={gifSticker.data.url} alt={gifSticker.data.title || 'GIF sticker'} className="w-full h-auto" />
+                  </div>
+                )}
+
+                {countdownSticker && (
+                  <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-2xl bg-black/75 backdrop-blur-md border border-white/20 text-white text-center shadow-xl pointer-events-none">
+                    <div className="flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-wider text-white/75 font-bold">
+                      <Timer className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{countdownSticker.data?.title || 'Countdown'}</span>
+                    </div>
+                    <p className="text-base font-black tabular-nums mt-0.5">{countdownSticker.data?.seconds || 0}s</p>
+                  </div>
+                )}
+
+                {pollSticker && (
+                  <div className="absolute bottom-36 left-4 right-4 z-20 pointer-events-none">
+                    <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-2">
+                      <p className="text-xs font-bold flex items-center justify-center gap-1.5">
+                        <BarChart2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{pollSticker.data?.question}</span>
+                      </p>
+                      <div className="space-y-1.5">
+                        {(pollSticker.data?.options || []).map((opt, idx) => (
+                          <div key={idx} className="rounded-xl px-3 py-1.5 text-xs font-semibold bg-white/10 border border-white/15">
+                            {opt}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {quizSticker && !pollSticker && (
+                  <div className="absolute bottom-36 left-4 right-4 z-20 pointer-events-none">
+                    <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-2">
+                      <p className="text-xs font-bold flex items-center justify-center gap-1.5">
+                        <Award className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                        <span>{quizSticker.data?.question}</span>
+                      </p>
+                      <div className="space-y-1.5">
+                        {(quizSticker.data?.options || []).map((opt, idx) => (
+                          <div
+                            key={idx}
+                            className={cn(
+                              'rounded-xl px-3 py-1.5 text-xs font-semibold border flex items-center gap-2',
+                              idx === quizSticker.data?.correctOption
+                                ? 'bg-emerald-500/20 border-emerald-400/60'
+                                : 'bg-white/10 border-white/15'
+                            )}
+                          >
+                            <span className="text-[10px] font-bold opacity-75">{String.fromCharCode(65 + idx)}</span>
+                            <span>{opt}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {sliderSticker && !pollSticker && !quizSticker && (
+                  <div className="absolute bottom-36 left-4 right-4 z-20 pointer-events-none">
+                    <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-2">
+                      <p className="text-xs font-bold flex items-center gap-1.5">
+                        <span>{sliderSticker.data?.emoji || '🔥'}</span>
+                        <span>{sliderSticker.data?.prompt}</span>
+                      </p>
+                      <div className="h-2 rounded-full bg-white/20 overflow-hidden">
+                        <div className="h-full w-2/3" style={{ background: BRAND_GRADIENT }} />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {questionSticker && !pollSticker && !quizSticker && !sliderSticker && (
+                  <div className="absolute bottom-36 left-4 right-4 z-20 pointer-events-none">
+                    <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-1.5">
+                      <p className="text-xs font-bold flex items-center gap-1.5">
+                        <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{questionSticker.data?.prompt}</span>
+                      </p>
+                      <div className="rounded-xl px-3 py-1.5 text-xs text-white/60 bg-white/10 border border-white/15">
+                        Type your answer…
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {(mentionSticker || locationText || linkUrl) && (
+                  <div className="absolute bottom-20 left-4 right-4 z-20 flex flex-wrap gap-1.5 pointer-events-none">
+                    {mentionSticker?.data?.handle && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-black/65 border border-white/20 text-xs font-bold text-white">
+                        <AtSign className="w-3 h-3" aria-hidden="true" />
+                        <span>{mentionSticker.data.handle}</span>
+                      </span>
+                    )}
+                    {locationText && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-black/65 border border-white/20 text-xs font-semibold text-white">
+                        <MapPin className="w-3 h-3 text-rose-300" aria-hidden="true" />
+                        <span>{locationText}</span>
+                      </span>
+                    )}
+                    {linkUrl && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white text-slate-950 text-xs font-bold">
+                        <Link2 className="w-3 h-3" aria-hidden="true" />
+                        <span>Link</span>
+                      </span>
+                    )}
+                  </div>
+                )}
+              </VibeRenderer>
             </div>
 
             {/* Bottom Actions */}

@@ -373,6 +373,9 @@ const CLIENT_SOCIAL_NOTIFICATION_TYPES = new Set([
   'comment',
   'reply',
   'mention',
+  'share',
+  'repost',
+  'quote',
   'follow',
   'follow_request',
   'follow_accepted',
@@ -380,8 +383,19 @@ const CLIENT_SOCIAL_NOTIFICATION_TYPES = new Set([
   'friend_accepted',
   'message',
   'group_message',
+  'message_request',
+  'voice_call',
+  'video_call',
   'group_join_request',
+  'event_invite',
+  'event_rsvp',
   'event_update',
+  'poll_ending',
+  'vibe_reaction',
+  'vibe_reply',
+  'vibe_share',
+  'vibe_milestone',
+  'story_reply',
   'story_collaboration',
   'community_announcement',
   'community_activity',
@@ -572,6 +586,10 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
     });
   }
 
+  const senderAvatar = senderSnap.exists ? (senderData.photoURL || senderData.avatar || null) : null;
+  const senderUsername = senderSnap.exists ? (senderData.username || null) : null;
+  const senderVerified = Boolean(senderSnap.exists && senderData.isVerified);
+
   // Store in‑app notification (only when the in-app channel is on)
   if (inAppEnabled) {
     // Canonical writer keeps the record and the unread shard in step.
@@ -582,6 +600,9 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
       message,
       senderId,
       senderName,
+      senderUsername,
+      senderAvatar,
+      senderVerified,
       metadata,
       actionUrl,
     });

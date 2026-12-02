@@ -76,14 +76,6 @@ const STORAGE_CONFIG = {
     TIMEOUT: 30000 // 30 seconds
   },
 
-  // Compliance Settings. Only the audit-trail switch is read (by
-  // sendToAuditTrail); the former DATA_RETENTION_POLICY / BACKUP_ENABLED /
-  // MULTI_REGION keys were never read and described storage guarantees this
-  // project does not configure, so they were removed rather than advertised.
-  COMPLIANCE: {
-    AUDIT_LOG_ENABLED: true,
-  },
-
   // Storage Structure
   PATHS: {
     USER_PROFILES: 'profiles/{userId}',
@@ -150,9 +142,6 @@ class StorageLogger {
     if (this.logs.length > this.maxLogs) {
       this.logs = this.logs.slice(-this.maxLogs);
     }
-
-    // Send to audit trail
-    this.sendToAuditTrail(logEntry);
 
     return logEntry;
   }
@@ -227,29 +216,6 @@ class StorageLogger {
         fileName: log.fileName,
         error: error.message
       }, log.userId);
-    }
-  }
-
-  sendToAuditTrail(logEntry) {
-    if (STORAGE_CONFIG.COMPLIANCE.AUDIT_LOG_ENABLED) {
-      // Integration with external audit services
-      if (window.gtag) {
-        window.gtag('event', 'storage_service_audit', {
-          action: logEntry.action,
-          level: logEntry.level,
-          user_id: logEntry.userId,
-          session_id: logEntry.sessionId
-        });
-      }
-      
-      // Send to custom audit endpoint
-      if (window.storageAuditEndpoint) {
-        fetch(window.storageAuditEndpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(logEntry)
-        }).catch(() => { /* Silent fail */ });
-      }
     }
   }
 
@@ -695,10 +661,19 @@ class StorageSecurityService {
   async compressImage(file) {
     return new Promise((resolve, reject) => {
       const img = new Image();
+      const objectUrl = URL.createObjectURL(file);
+      const revokeObjectUrl = () => {
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch {
+          /* ignore */
+        }
+      };
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
       
       img.onload = () => {
+        revokeObjectUrl();
         // Calculate new dimensions (maintain aspect ratio)
         const maxDimension = 2048;
         let width = img.width;
@@ -748,8 +723,11 @@ class StorageSecurityService {
         );
       };
       
-      img.onerror = () => reject(new Error('Failed to load image'));
-      img.src = URL.createObjectURL(file);
+      img.onerror = () => {
+        revokeObjectUrl();
+        reject(new Error('Failed to load image'));
+      };
+      img.src = objectUrl;
     });
   }
 }
@@ -892,6 +870,7 @@ class EnterpriseStorageService {
   async uploadFile(file, path, options = {}) {
     const startTime = Date.now();
     const operationId = this.generateOperationId();
+    const uploadId = `${operationId}_upload`;
     
     try {
       this.logger.audit('upload_file_start', { 
@@ -955,8 +934,8 @@ class EnterpriseStorageService {
       };
       
       // Start upload log
-      const uploadId = this.logger.startUploadLog(operationId, fileToUpload, options.userId);
-      this.activeUploads.set(uploadId, { startTime });
+      this.logger.startUploadLog(uploadId, fileToUpload, options.userId);
+      this.activeUploads.set(uploadId, { startTime, path: finalPath });
       
       // Perform upload
       const snapshot = await this.withTimeout(
@@ -965,10 +944,6 @@ class EnterpriseStorageService {
       );
       
       const downloadURL = await getDownloadURL(snapshot.ref);
-
-      // Memory hygiene: drop the upload log + active-upload entry immediately.
-      this.logger.completeUploadLog?.(uploadId);
-      this.activeUploads.delete(uploadId);
 
       auditLogger.log('storage.upload', { userId: options.userId || null, meta: { path: finalPath, size: fileToUpload.size, operationId } });
 
@@ -980,7 +955,7 @@ class EnterpriseStorageService {
       // Cache the URL
       this.cacheManager.setFileMetadata(finalPath, snapshot.metadata);
       
-      // Complete upload log
+      // Complete upload log and clean activeUploads once
       this.logger.completeUploadLog(uploadId, {
         path: finalPath,
         downloadURL,
@@ -1024,7 +999,6 @@ class EnterpriseStorageService {
         (this.metrics.errors.byType[error.code || 'unknown'] || 0) + 1;
       
       // Fail upload log
-      const uploadId = `${operationId}_upload`;
       this.logger.failUploadLog(uploadId, error);
       this.activeUploads.delete(uploadId);
       
@@ -1103,18 +1077,21 @@ class EnterpriseStorageService {
         
         // Start upload log
         this.logger.startUploadLog(uploadId, fileToUpload, options.userId);
-        this.activeUploads.set(uploadId, { startTime });
+        this.activeUploads.set(uploadId, { startTime, path: finalPath });
         
         const signal = options.signal;
         if (signal?.aborted) {
+          this.activeUploads.delete(uploadId);
           const abortErr = new Error('Upload cancelled');
           abortErr.name = 'AbortError';
           abortErr.code = 'storage/canceled';
+          this.logger.failUploadLog(uploadId, abortErr);
           reject(abortErr);
           return;
         }
 
         const uploadTask = uploadBytesResumable(storageRef, fileToUpload, fileMetadata);
+        this.activeUploads.set(uploadId, { startTime, task: uploadTask, path: finalPath });
         let settled = false;
         const onAbort = () => {
           try {
@@ -1247,6 +1224,8 @@ class EnterpriseStorageService {
               settled = true;
               cleanupSignal();
               this.metrics.errors.count++;
+              this.logger.failUploadLog(uploadId, urlError);
+              this.activeUploads.delete(uploadId);
               
               this.logger.error('Failed to get download URL after upload', { 
                 operationId,
@@ -1260,6 +1239,8 @@ class EnterpriseStorageService {
         
       } catch (error) {
         this.metrics.errors.count++;
+        this.logger.failUploadLog(uploadId, error);
+        this.activeUploads.delete(uploadId);
         
         this.logger.error('Upload with progress initialization failed', { 
           operationId,
@@ -2018,30 +1999,51 @@ function getStorageService() {
   return storageServiceInstance;
 }
 
-// Legacy function exports for backward compatibility
-async function uploadFile(file, path, metadata) {
-  const service = getStorageService();
-  return service.uploadFile(file, path, { metadata });
+const STORAGE_OPTION_KEYS = [
+  'metadata',
+  'userId',
+  'onProgress',
+  'signal',
+  'maxSize',
+  'allowedTypes',
+  'compressImages',
+  'idempotent',
+  'forceRefresh',
+];
+
+function normalizeUploadOptions(optionsOrMetadata) {
+  if (!optionsOrMetadata || typeof optionsOrMetadata !== 'object') return {};
+  const keys = Object.keys(optionsOrMetadata);
+  if (keys.some((k) => STORAGE_OPTION_KEYS.includes(k))) {
+    return optionsOrMetadata;
+  }
+  return { metadata: optionsOrMetadata };
 }
 
-async function uploadFileWithProgress(file, path, metadata) {
+// Top-level facade wrappers (accept full options object or legacy customMetadata map)
+async function uploadFile(file, path, optionsOrMetadata) {
   const service = getStorageService();
-  return service.uploadFileWithProgress(file, path, { metadata });
+  return service.uploadFile(file, path, normalizeUploadOptions(optionsOrMetadata));
 }
 
-async function getFileURL(path) {
+async function uploadFileWithProgress(file, path, optionsOrMetadata) {
   const service = getStorageService();
-  return service.getFileURL(path);
+  return service.uploadFileWithProgress(file, path, normalizeUploadOptions(optionsOrMetadata));
 }
 
-async function deleteFile(path) {
+async function getFileURL(path, options = {}) {
   const service = getStorageService();
-  return service.deleteFile(path);
+  return service.getFileURL(path, options);
 }
 
-async function getFileMetadata(path) {
+async function deleteFile(path, options = {}) {
   const service = getStorageService();
-  return service.getFileMetadata(path);
+  return service.deleteFile(path, options);
+}
+
+async function getFileMetadata(path, options = {}) {
+  const service = getStorageService();
+  return service.getFileMetadata(path, options);
 }
 
 const storageService = {
@@ -2050,20 +2052,21 @@ const storageService = {
   uploadFileWithProgress,
   getFileURL,
   deleteFile,
+  getFileMetadata,
   getMetadata: getFileMetadata,
-  updateFileMetadata: async (path, metadata) => {
+  updateFileMetadata: async (path, metadata, options = {}) => {
     const service = getStorageService();
-    return service.updateFileMetadata(path, metadata);
+    return service.updateFileMetadata(path, metadata, options);
   },
   
   // Batch Operations
-  batchDeleteFiles: async (paths) => {
+  batchDeleteFiles: async (paths, options = {}) => {
     const service = getStorageService();
-    return service.batchDeleteFiles(paths);
+    return service.batchDeleteFiles(paths, options);
   },
-  batchGetFileURLs: async (paths) => {
+  batchGetFileURLs: async (paths, options = {}) => {
     const service = getStorageService();
-    return service.batchGetFileURLs(paths);
+    return service.batchGetFileURLs(paths, options);
   },
   
   // Listing Operations
@@ -2076,6 +2079,14 @@ const storageService = {
   checkHealth: async () => {
     const service = getStorageService();
     return service.checkHealth();
+  },
+  getMetrics: () => {
+    const service = getStorageService();
+    return service.getMetrics();
+  },
+  resetMetrics: () => {
+    const service = getStorageService();
+    return service.resetMetrics();
   },
   
   // Advanced Operations
@@ -2123,6 +2134,7 @@ export {
   uploadFileWithProgress,
   getFileURL,
   deleteFile,
+  getFileMetadata,
   getFileMetadata as getMetadata,
   
   // Service Instance

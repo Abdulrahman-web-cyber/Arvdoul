@@ -15,6 +15,7 @@ import creatorEarningsService from '../services/creatorEarningsService';
 import { copyToClipboard } from '../utils/shareUtils';
 import { coinsToUsd, formatCoinsAsUsd, MIN_WITHDRAWAL_COINS } from '../shared/levelConfig.cjs';
 import { unknownNumber } from '../lib/unknownNumber.js';
+import { logger } from '../utils/Logger.js';
 
 // The earnings breakdown must come from the real coin ledger, never a fixed
 // ratio. Gifts/tips and ad revenue are credited with these reasons by
@@ -139,12 +140,12 @@ export default function CreatorPayoutScreen() {
         setStripeConnected(settings?.status === 'ready');
         setPayoutAccountId(settings?.stripeAccountId || null);
       } catch (err) {
-        console.warn('Failed to load payout settings:', err);
+        logger.warn('Failed to load payout settings', { error: err?.message });
         setStripeConnected(false);
         setPayoutAccountId(null);
       }
     } catch (err) {
-      console.warn('Failed to load creator payout data:', err);
+      logger.warn('Failed to load creator payout data', { error: err?.message });
     } finally {
       setLoading(false);
     }
@@ -716,14 +717,24 @@ export default function CreatorPayoutScreen() {
                 <p className="text-xs text-slate-500 dark:text-slate-400">No creator earnings ledger entries yet.</p>
               ) : (
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                  {ledgerEntries.map((entry) => (
-                    <div key={entry.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-100 dark:border-white/10 flex items-center justify-between text-xs">
-                      <span className="capitalize truncate">{(entry.source || entry.type || 'earning').replace(/_/g, ' ')}</span>
-                      <span className="font-bold tabular-nums text-emerald-500 shrink-0">
-                        {entry.amountCoins != null ? `+${entry.amountCoins} Coins` : entry.amountCents != null ? `+$${(entry.amountCents / 100).toFixed(2)}` : '—'}
-                      </span>
-                    </div>
-                  ))}
+                  {ledgerEntries.map((entry) => {
+                    const coinsVal = entry.coinsEquivalent ?? entry.amountCoins ?? null;
+                    const label = (entry.sourceType || entry.source || entry.type || 'earning').replace(/_/g, ' ');
+                    const amountLabel =
+                      coinsVal != null && (coinsVal > 0 || !entry.amountCents)
+                        ? `+${Number(coinsVal).toLocaleString()} Coins`
+                        : entry.amountCents != null
+                          ? `+$${(Number(entry.amountCents) / 100).toFixed(2)}`
+                          : '—';
+                    return (
+                      <div key={entry.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-100 dark:border-white/10 flex items-center justify-between text-xs">
+                        <span className="capitalize truncate">{label}</span>
+                        <span className="font-bold tabular-nums text-emerald-500 shrink-0">
+                          {amountLabel}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

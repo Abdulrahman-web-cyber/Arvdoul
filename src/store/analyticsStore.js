@@ -145,7 +145,7 @@ export const useAnalyticsStore = create(
           state.dailyStats = dailyStats.dailyStats || [];
         });
       } catch (error) {
-        console.error('❌ Load daily stats failed:', error);
+        logger.error('Load daily stats failed', { error: error?.message });
       }
     },
     
@@ -164,7 +164,7 @@ export const useAnalyticsStore = create(
           state.ranking = ranking;
         });
       } catch (error) {
-        console.error('❌ Load ranking failed:', error);
+        logger.error('Load ranking failed', { error: error?.message });
       }
     },
     
@@ -183,7 +183,7 @@ export const useAnalyticsStore = create(
           state.demographics = demographics;
         });
       } catch (error) {
-        console.error('❌ Load demographics failed:', error);
+        logger.error('Load demographics failed', { error: error?.message });
       }
     },
     

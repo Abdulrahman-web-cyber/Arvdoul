@@ -26,7 +26,12 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { getMessagingService, MESSAGING_CONFIG } from '../services/messagesService.js';
-import { canPinGroupMessage, resolveSharedContentRoute, sanitizeExternalUrl } from '../config/messagingContracts.js';
+import {
+  canPinGroupMessage,
+  resolveSharedContentRoute,
+  sanitizeExternalUrl,
+  MESSAGE_DELIVERY_STATES,
+} from '../config/messagingContracts.js';
 import MessageInput from '../components/messaging/MessageInput.jsx';
 import MessageBubble from '../components/messaging/MessageBubble.jsx';
 import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
@@ -100,6 +105,11 @@ export default function ChatScreen() {
   ));
   const [loading, setLoading] = useState(() => !initialWarmThread?.conversation);
   const [loadError, setLoadError] = useState(null);
+  const [streamState, setStreamState] = useState(() => (
+    typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'connecting'
+  ));
+  const [streamError, setStreamError] = useState(null);
+  const [streamNonce, setStreamNonce] = useState(0);
   const [typingUsers, setTypingUsers] = useState({});
   const [presence, setPresence] = useState(null);
   const [peerMeta, setPeerMeta] = useState(null);
@@ -165,12 +175,26 @@ export default function ChatScreen() {
   }, [uid, conversationId, conversation, messages, loadError]);
 
   // Conversation load + realtime subscription
-  const loadMessages = useCallback(async () => {
+  const loadMessages = useCallback(async (resolvedConv = null) => {
     if (!conversationId || !uid) return;
     try {
       const svc = getMessagingService();
-      const res = await svc.getMessages(conversationId, { cacheFirst: false, limit: 60 });
-      if (res.success) {
+      const res = await svc.getMessages(conversationId, {
+        cacheFirst: false,
+        limit: 60,
+        ...(resolvedConv ? { conversation: resolvedConv } : {}),
+        deferReactions: true,
+        onReactionsLoaded: (reactionsMap) => {
+          if (!reactionsMap || typeof reactionsMap.get !== 'function' || reactionsMap.size === 0) return;
+          setMessages((prev) =>
+            prev.map((m) => {
+              const r = reactionsMap.get(m.id);
+              return r ? { ...m, reactions: r } : m;
+            })
+          );
+        },
+      });
+      if (res?.success) {
         setHasMoreOlder(Boolean(res.hasMore));
         const serverMessages = res.messages || [];
         const serverIds = new Set(serverMessages.map((m) => m.id));
@@ -181,6 +205,7 @@ export default function ChatScreen() {
             id: localId,
             _local: true,
             _pending: true,
+            deliveryState: MESSAGE_DELIVERY_STATES.SENDING,
             senderId: uid,
             type: p.data.type || 'text',
             content: p.data.content,
@@ -188,10 +213,16 @@ export default function ChatScreen() {
             createdAt: new Date(),
           }));
         setMessages([...serverMessages, ...pending]);
+        if (serverMessages.some((m) => m?.senderId && m.senderId !== uid)) {
+          svc.markConversationDelivered?.(conversationId, uid)?.catch?.(() => {});
+        }
       }
     } catch (err) {
       if (messagesRef.current.length === 0) {
         setLoadError(err.message || 'Failed to load messages');
+      } else {
+        setStreamState('error');
+        setStreamError(err?.message || 'Could not refresh latest messages');
       }
     } finally {
       setLoading(false);
@@ -269,13 +300,20 @@ export default function ChatScreen() {
           }
         }
 
-        await loadMessages();
+        const resolvedConv = conv.success ? conv.conversation : null;
+        await loadMessages(resolvedConv);
 
         if (cancelled) return;
 
         unsubscribe = svc.subscribeToConversation(conversationId, uid, (event) => {
           if (cancelled) return;
-          if (event.type === 'conversation_updated') {
+          if (event.type === 'subscription_state') {
+            setStreamState(event.state || 'live');
+            setStreamError(event.error || null);
+          } else if (event.type === 'subscription_error') {
+            setStreamState((prev) => (prev === 'reconnecting' ? 'reconnecting' : 'error'));
+            setStreamError(event.message || event.error || 'Connection interrupted');
+          } else if (event.type === 'conversation_updated') {
             setConversation(event.conversation);
             if (Array.isArray(event.conversation?.pinnedMessages)) {
               setPinnedIds(event.conversation.pinnedMessages);
@@ -324,7 +362,7 @@ export default function ChatScreen() {
           } else if (event.type === 'message_removed' && event.messageId) {
             setMessages((prev) => prev.filter((m) => m.id !== event.messageId));
           }
-        });
+        }, resolvedConv ? { conversation: resolvedConv } : undefined);
         if (cancelled) {
           unsubscribe();
           unsubscribe = () => {};
@@ -350,7 +388,7 @@ export default function ChatScreen() {
         /* noop */
       }
     };
-  }, [conversationId, uid, loadMessages]);
+  }, [conversationId, uid, loadMessages, streamNonce]);
 
   // Scroll to bottom ONLY when the user is already at the bottom; otherwise
   // count the new messages and show a jump-to-latest pill (spec §51).
@@ -391,18 +429,33 @@ export default function ChatScreen() {
   // messages (the real ones arrive via the realtime subscription) and reload.
   useEffect(() => {
     const goOnline = () => {
+      setStreamState('reconnecting');
+      setStreamError(null);
       pendingRef.current.clear();
       setMessages((prev) => prev.filter((m) => !m._local || m._failed));
       const svc = getMessagingService();
       svc.offlineQueue?.sync?.().catch?.(() => {});
-      svc.getMessages(conversationId, { limit: 50 }).then((res) => {
-        if (res?.success) setMessages(res.messages || []);
+      svc.getMessages(conversationId, { limit: 50, deferReactions: true }).then((res) => {
+        if (res?.success) {
+          setMessages(res.messages || []);
+          setStreamState('live');
+        }
       }).catch((e) => {
         console.warn('Reconnect message reload failed', e?.message);
+        setStreamState('error');
+        setStreamError(e?.message || 'Reconnect failed');
       });
     };
+    const goOffline = () => {
+      setStreamState('offline');
+      setStreamError('Offline — messages will queue until reconnected.');
+    };
     window.addEventListener('online', goOnline);
-    return () => window.removeEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
   }, [conversationId]);
 
   // Conversation-level read position (spec §17): ONE debounced write marks
@@ -419,20 +472,20 @@ export default function ChatScreen() {
     return () => { if (readTimerRef.current) clearTimeout(readTimerRef.current); };
   }, [conversationId, uid, messages]);
 
-  // Actions (all real, via messagesService)
-  // The optimistic id is sent as the idempotency key, so it BECOMES the server
-  // doc id. That lets the realtime subscription and the debounced reload
-  // replace the bubble in place (same React key) instead of appending a second
-  // copy — the "sent message appears twice" bug. On a successful send we clear
-  // the pending markers but keep the local timestamp: the send result carries an
-  // unresolved serverTimestamp sentinel, and the authoritative copy arrives via
-  // the realtime channel a moment later. An offline-queued send stays pending
-  // until the queue drains.
   const reconcileSentMessage = useCallback((localId, res) => {
     if (res?.offlineQueued) {
       setMessages((prev) =>
         prev.map((m) =>
-          m.id === localId ? { ...m, _pending: false, _queued: true, _failed: false } : m
+          m.id === localId
+            ? {
+                ...m,
+                _pending: false,
+                _queued: true,
+                _failed: false,
+                _persisted: false,
+                deliveryState: MESSAGE_DELIVERY_STATES.QUEUED,
+              }
+            : m
         )
       );
       return;
@@ -443,7 +496,16 @@ export default function ChatScreen() {
     setMessages((prev) =>
       prev.map((m) =>
         m.id === localId
-          ? { ...m, id: serverId || m.id, _local: false, _pending: false, _queued: false, _failed: false }
+          ? {
+              ...m,
+              id: serverId || m.id,
+              _local: false,
+              _pending: false,
+              _queued: false,
+              _failed: false,
+              _persisted: true,
+              deliveryState: res?.deliveryState || MESSAGE_DELIVERY_STATES.PERSISTED,
+            }
           : m
       )
     );
@@ -1675,6 +1737,43 @@ export default function ChatScreen() {
               All
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Connection Recovery Banner */}
+      {(streamState === 'reconnecting' || streamState === 'error' || streamState === 'offline') && (
+        <div
+          role="status"
+          className={cn(
+            'border-b px-3 sm:px-5 py-2 flex items-center justify-between gap-2 max-w-4xl w-full mx-auto text-xs',
+            streamState === 'error'
+              ? isDark ? 'bg-rose-500/10 border-rose-500/30 text-rose-200' : 'bg-rose-50 border-rose-200 text-rose-800'
+              : isDark ? 'bg-amber-500/10 border-amber-500/30 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'
+          )}
+        >
+          <span className="truncate font-medium">
+            {streamState === 'offline'
+              ? 'You are offline. Outgoing messages will queue automatically.'
+              : streamState === 'reconnecting'
+                ? 'Reconnecting live message stream...'
+                : (streamError || 'Connection interrupted. Messages may be delayed.')}
+          </span>
+          {streamState !== 'offline' && (
+            <button
+              type="button"
+              onClick={() => {
+                setStreamState('connecting');
+                setStreamError(null);
+                setStreamNonce((n) => n + 1);
+              }}
+              className={cn(
+                'shrink-0 px-2.5 py-1 rounded-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                isDark ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-white hover:bg-slate-100 text-slate-900 border border-slate-200'
+              )}
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 

@@ -204,9 +204,16 @@ async function purgeDepartingAccountQueues(departingUid) {
     import('../services/monetizationService.js').then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(departingUid)),
     import('../services/notificationsService.js').then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(departingUid)),
     import('../services/videoService.js').then(({ purgeVideoQueueForOwner }) => purgeVideoQueueForOwner(departingUid)),
+    import('../services/storyService.js').then(({ purgeStoryQueueForOwner }) => purgeStoryQueueForOwner(departingUid)),
+    import('../services/feedService.js').then(({ feedService }) => feedService?.clearUserCache?.(departingUid)),
     import('../services/messagesService.js').then(({ purgeMessageQueueForOwner, getMessagingService }) => {
       purgeMessageQueueForOwner(departingUid);
-      getMessagingService?.()?.clearCache?.();
+      const msgSvc = getMessagingService?.();
+      if (typeof msgSvc?.resetSession === 'function') {
+        msgSvc.resetSession();
+      } else {
+        msgSvc?.clearCache?.();
+      }
     }),
     import('../config/messagingContracts.js').then(({ purgeMessageDraftsForOwner }) => purgeMessageDraftsForOwner(departingUid)),
     import('../utils/localContentCache.js').then(({ purgeCreatePostStorageForOwner }) => purgeCreatePostStorageForOwner(departingUid)),
@@ -1043,9 +1050,17 @@ export function AuthProvider({ children }) {
                 import('../offline/syncEngine.js').then(({ purgeQueueForOwner }) => purgeQueueForOwner(departingSwitchUid)),
                 import('../services/monetizationService.js').then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(departingSwitchUid)),
                 import('../services/notificationsService.js').then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(departingSwitchUid)),
+                import('../services/videoService.js').then(({ purgeVideoQueueForOwner }) => purgeVideoQueueForOwner(departingSwitchUid)),
+                import('../services/storyService.js').then(({ purgeStoryQueueForOwner }) => purgeStoryQueueForOwner(departingSwitchUid)),
+                import('../services/feedService.js').then(({ feedService }) => feedService?.clearUserCache?.(departingSwitchUid)),
                 import('../services/messagesService.js').then(({ purgeMessageQueueForOwner, getMessagingService }) => {
                   purgeMessageQueueForOwner(departingSwitchUid);
-                  getMessagingService?.()?.clearCache?.();
+                  const msgSvc = getMessagingService?.();
+                  if (typeof msgSvc?.resetSession === 'function') {
+                    msgSvc.resetSession();
+                  } else {
+                    msgSvc?.clearCache?.();
+                  }
                 }),
                 import('../config/messagingContracts.js').then(({ purgeMessageDraftsForOwner }) => purgeMessageDraftsForOwner(departingSwitchUid)),
                 import('../utils/localContentCache.js').then(({ purgeCreatePostStorageForOwner }) => purgeCreatePostStorageForOwner(departingSwitchUid)),
@@ -1176,6 +1191,11 @@ export function AuthProvider({ children }) {
             
             logger.warn('auth token expired or account disabled; signing out');
             isLoggingOutRef.current = true;
+            const expiredUid = lastProfileUidRef.current;
+            lastProfileUidRef.current = null;
+            if (expiredUid) {
+              purgeDepartingAccountQueues(expiredUid).catch(() => {});
+            }
             initialProfileLoaded.current = false;
             setUser(null);
             setUserProfile(null);

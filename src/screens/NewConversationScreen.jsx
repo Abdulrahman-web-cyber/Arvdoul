@@ -255,28 +255,58 @@ const NewConversationScreen = () => {
         return;
       }
 
+      const groupTitle = groupName.trim() || `Group with ${selectedUsers.map((u) => u.displayName).join(', ')}`;
       let options = {
         type: 'group',
-        name: groupName || `Group with ${selectedUsers.map((u) => u.displayName).join(', ')}`,
+        name: groupTitle,
       };
       if (groupPhoto) {
         options.photoURL = groupPhoto;
       }
 
-      const result = await messagingService.createConversation(participants, options);
+      let createdConvId = null;
+      let createSucceeded = false;
+      try {
+        if (typeof messagingService.createGroupConversation === 'function') {
+          const groupRes = await messagingService.createGroupConversation({
+            name: groupTitle,
+            photoURL: groupPhoto || null,
+            memberIds: participants,
+          });
+          if (groupRes?.success && groupRes.conversationId) {
+            createdConvId = groupRes.conversationId;
+            createSucceeded = true;
+            if (Array.isArray(groupRes.skippedInvitees) && groupRes.skippedInvitees.length > 0) {
+              toast.info(`${groupRes.skippedInvitees.length} user(s) could not be added due to privacy or block settings`);
+            }
+          }
+        }
+      } catch (callableErr) {
+        if (callableErr?.code && ['permission-denied', 'invalid-argument', 'failed-precondition', 'resource-exhausted'].includes(String(callableErr.code))) {
+          throw callableErr;
+        }
+      }
 
-      if (result.success) {
+      if (!createSucceeded) {
+        const result = await messagingService.createConversation(participants, options);
+        if (result?.success && result.conversation?.id) {
+          createdConvId = result.conversation.id;
+          createSucceeded = true;
+        }
+      }
+
+      if (createSucceeded && createdConvId) {
         // If we arrived from "Send to Friends", deliver the post as a real
         // message in the new conversation.
         if (sharePostId) {
           try {
             const origin = typeof window !== 'undefined' ? window.location.origin : '';
-            await messagingService.sendMessage(result.conversation.id, {
+            await messagingService.sendMessage(createdConvId, {
               type: 'text',
               content: `Check out this post on ARVDOUL: ${origin}/post/${sharePostId}`,
             });
             toast.success('Post sent');
-          } catch (shareErr) {
+          } catch {
             toast.error('Conversation created, but the post could not be sent');
           }
         }
@@ -284,23 +314,23 @@ const NewConversationScreen = () => {
           try {
             const targetProfile = await userService.getUserProfile(shareProfileId).catch(() => null);
             const targetHandle = getProfileHandle(targetProfile) || shareProfileId;
-            await messagingService.sendMessage(result.conversation.id, {
+            await messagingService.sendMessage(createdConvId, {
               type: 'text',
               content: `Check out @${targetHandle}'s profile on ARVDOUL: ${getProfileUrl(targetProfile || shareProfileId)}`,
             });
             toast.success('Profile shared');
-          } catch (shareErr) {
+          } catch {
             toast.error('Conversation created, but profile could not be sent');
           }
         }
         await loadConversations(user.uid);
         if (!sharePostId && !shareProfileId) toast.success('Conversation created');
-        navigate(`/messages/${result.conversation.id}`);
+        navigate(`/messages/${createdConvId}`);
       } else {
         toast.error('Failed to create conversation');
       }
     } catch (error) {
-      toast.error('Error creating conversation');
+      toast.error(error?.message || 'Error creating conversation');
       console.error('Creation error:', error);
     } finally {
       setLoading(false);

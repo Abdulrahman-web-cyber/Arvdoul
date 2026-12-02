@@ -19,6 +19,7 @@ import PaymentModal from '../components/Shared/PaymentModal';
 import CoinStackIcon from '../components/Shared/CoinStackIcon';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { adMobService } from '../services/adMobService.js';
+import { logger } from '../utils/Logger.js';
 // Presentation-only icon/accent, keyed by the canonical package id. Amounts and
 // prices come from COIN_PACKAGES in the shared levelConfig (same table the
 // server prices from), so the client can never advertise a price or coin amount
@@ -247,7 +248,7 @@ export default function CoinsScreen() {
       }
     } catch (err) {
       if (seq === subSeqRef.current) {
-        console.warn('[Coins] subscription status unavailable', err);
+        logger.warn('[Coins] subscription status unavailable', { error: err?.message });
       }
     }
   }, [user?.uid, monetization]);
@@ -287,7 +288,7 @@ export default function CoinsScreen() {
       setAd(result || null);
       if (!result) toast.info('No ads available right now — check back soon.');
     } catch (err) {
-      console.warn('CoinsScreen: failed to fetch sponsored ad', err);
+      logger.warn('CoinsScreen: failed to fetch sponsored ad', { error: err?.message });
       setAd(null);
     } finally {
       setAdLoading(false);

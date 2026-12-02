@@ -236,19 +236,17 @@ export default function ProfilePublicScreen() {
           if (isMountedRef.current) setFriendshipStatus('friends');
           void Promise.allSettled([
             store.loadPosts(resolvedUid, { limit: 12 }),
-            store.loadTaggedPosts(resolvedUid, { limit: 24, viewerId: currentUserId }),
             store.loadHighlights(resolvedUid),
             store.loadStories(resolvedUid),
           ]);
         } else {
           const secondaryTasks = Promise.allSettled([
             store.loadPosts(resolvedUid, { limit: 12 }),
-            store.loadTaggedPosts(resolvedUid, { limit: 24, viewerId: currentUserId }),
             store.loadHighlights(resolvedUid),
             store.loadStories(resolvedUid),
             userService.getFriendRequestStatus(currentUserId, resolvedUid),
           ]);
-          const [, , , , reqResult] = await secondaryTasks;
+          const [, , , reqResult] = await secondaryTasks;
           if (reqResult?.status === 'fulfilled' && reqResult.value) {
             const requestState = reqResult.value;
             if (isMountedRef.current) {
@@ -274,7 +272,6 @@ export default function ProfilePublicScreen() {
         }
         void Promise.allSettled([
           store.loadPosts(resolvedUid, { limit: 12 }),
-          store.loadTaggedPosts(resolvedUid, { limit: 24, viewerId: currentUserId }),
           store.loadHighlights(resolvedUid),
           store.loadStories(resolvedUid),
         ]);
@@ -618,8 +615,10 @@ export default function ProfilePublicScreen() {
 
   // Reset default-tab tracking cleanly when switching routes
   const appliedDefaultTabFor = React.useRef(null);
+  const loadedTaggedForRef = React.useRef(null);
   useEffect(() => {
     appliedDefaultTabFor.current = null;
+    loadedTaggedForRef.current = null;
     setActiveTab('posts');
   }, [routeUserId]);
 
@@ -634,6 +633,16 @@ export default function ProfilePublicScreen() {
     }
     appliedDefaultTabFor.current = targetKey;
   }, [effectiveProfile?.id, effectiveProfile?.uid, effectiveProfile?.defaultTab]);
+
+  // Lazy-load tagged posts only when the visitor selects the Tagged tab.
+  useEffect(() => {
+    if (activeTab !== 'tagged' || !isMatchingTarget || !targetUid || loading) return;
+    if (capabilities?.canViewContent !== true || capabilities?.isBlocked) return;
+    const taggedKey = `${targetUid}|${currentUserId || 'anon'}`;
+    if (loadedTaggedForRef.current === taggedKey) return;
+    loadedTaggedForRef.current = taggedKey;
+    useProfileStore.getState().loadTaggedPosts(targetUid, { limit: 24, viewerId: currentUserId });
+  }, [activeTab, isMatchingTarget, targetUid, loading, capabilities?.canViewContent, capabilities?.isBlocked, currentUserId]);
 
   const handleUnblock = useCallback(async () => {
     const targetUid = effectiveProfile?.id || effectiveProfile?.uid || userId;

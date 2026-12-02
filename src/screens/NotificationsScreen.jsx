@@ -62,7 +62,6 @@ const FILTERS = [
 
 const NOTIFICATION_TYPE_ALIASES = {
   like: 'post_like',
-  reply: 'story_reply',
   gift_received: 'coin_gift',
   coins_earned: 'coin_gift',
   coin_reward: 'coin_gift',
@@ -110,7 +109,9 @@ export default function NotificationsScreen() {
   const [followRequests, setFollowRequests] = useState(() => (
     Array.isArray(initialWarmNotifs?.followRequests) ? initialWarmNotifs.followRequests : []
   ));
+  const [followRequestsLoaded, setFollowRequestsLoaded] = useState(() => Boolean(initialWarmNotifs));
   const [pendingFollowRequestAction, setPendingFollowRequestAction] = useState(null);
+  const [followRequestActions, setFollowRequestActions] = useState({});
   const [recommended, setRecommended] = useState([]);
   const [networkLoading, setNetworkLoading] = useState(false);
   const [networkError, setNetworkError] = useState(null);
@@ -185,6 +186,7 @@ export default function NotificationsScreen() {
       }
       if (fr.status === 'fulfilled') {
         setFollowRequests(fr.value?.requests || []);
+        setFollowRequestsLoaded(true);
       }
     } catch {
       // Non-fatal: full loadNetwork handles error surface on tab open.
@@ -297,6 +299,7 @@ export default function NotificationsScreen() {
 
       const rawFollowRequests = fr.status === 'fulfilled' ? (fr.value?.requests || []) : [];
       setFollowRequests(rawFollowRequests);
+      if (fr.status === 'fulfilled') setFollowRequestsLoaded(true);
       if (rawFollowRequests.length) {
         try {
           const profiles = await socialGraphService.hydrateProfiles(
@@ -422,6 +425,44 @@ export default function NotificationsScreen() {
     }
   };
 
+  const handleFollowRequestFromAlert = async (notifId, accept, targetUser, requestId) => {
+    const fallbackSender = targetUser?.id || targetUser?.uid;
+    const rid = requestId || (fallbackSender && user?.uid ? `${fallbackSender}_${user.uid}` : null);
+    if (!user?.uid || !rid || followRequestActions[notifId]) return;
+    const actionLabel = accept ? 'accepted' : 'declined';
+    setFollowRequestActions((prev) => ({ ...prev, [notifId]: actionLabel }));
+    try {
+      const svc = getUserService();
+      if (accept) {
+        await svc.approveFollowRequest(rid, user.uid);
+        toast.success(`Approved ${targetUser?.name || 'follow'} request`);
+      } else {
+        await svc.declineFollowRequest(rid, user.uid);
+        toast.info(`Declined follow request from ${targetUser?.name || 'this account'}`);
+      }
+      setFollowRequests((prev) => prev.filter((r) => r.id !== rid));
+      window.dispatchEvent(new CustomEvent('arvdoul:follow-request-changed'));
+      handleMarkRead(notifId);
+      if (accept) {
+        loadNetwork(true).catch(() => {});
+      }
+    } catch (err) {
+      const msg = err?.message || 'Could not process the follow request.';
+      if (/already processed|not found/i.test(msg)) {
+        setFollowRequests((prev) => prev.filter((r) => r.id !== rid));
+        handleMarkRead(notifId);
+        toast.info('This follow request was already processed');
+      } else {
+        setFollowRequestActions((prev) => {
+          const next = { ...prev };
+          delete next[notifId];
+          return next;
+        });
+        toast.error(msg);
+      }
+    }
+  };
+
   const handleConnectUser = async (targetUser) => {
     const targetId = targetUser.id || targetUser.uid;
     if (!targetId) return;
@@ -543,10 +584,14 @@ export default function NotificationsScreen() {
         ? createdAt.toLocaleString()
         : (fn.timestamp ? String(fn.timestamp) : '');
       const type = normalizeNotificationType(fn.type);
-      const category = type === 'message' || type === 'story_reply' || type === 'vibe_reply' ? 'Messages'
-        : type?.includes('friend') ? 'Friends'
-          : type === 'coin_gift' ? 'Coins'
-            : type?.includes('story') || type?.includes('vibe_') ? 'Stories'
+      const isStoryOrConversationReply = fn.type === 'reply' &&
+        Boolean(fn.metadata?.storyId || fn.metadata?.vibeId || fn.metadata?.conversationId) &&
+        !fn.metadata?.postId && !fn.metadata?.videoId;
+      const routedType = isStoryOrConversationReply ? 'story_reply' : type;
+      const category = routedType === 'message' || routedType === 'group_message' || routedType === 'message_request' || routedType === 'story_reply' || routedType === 'vibe_reply' ? 'Messages'
+        : routedType?.includes('friend') ? 'Friends'
+          : routedType === 'coin_gift' ? 'Coins'
+            : routedType?.includes('story') || routedType?.includes('vibe_') ? 'Stories'
               : SYSTEM_NOTIFICATION_TYPES.has(type) ? 'System'
                 : 'All';
       const startOfToday = new Date();
@@ -565,7 +610,7 @@ export default function NotificationsScreen() {
       return {
         id: fn.id || `fn-${idx}`,
         category,
-        type,
+        type: routedType,
         timeGroup,
         user: {
           id: fn.senderId || fn.metadata?.fromUserId || null,
@@ -602,6 +647,7 @@ export default function NotificationsScreen() {
         return Array.from(byId.values()).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
       });
     };
+    let initialSnapDone = false;
     try {
       unsub = notificationsService.subscribeToUserNotifications(user.uid, (payload) => {
         if (payload?.type === 'error') {
@@ -610,15 +656,20 @@ export default function NotificationsScreen() {
           return;
         }
         const removedIds = Array.isArray(payload?.removed) ? payload.removed : [];
+        const addedItems = Array.isArray(payload?.added) ? payload.added : [];
         const raw = Array.isArray(payload)
           ? payload
-          : [...(payload?.added || []), ...(payload?.modified || [])];
+          : [...addedItems, ...(payload?.modified || [])];
         setNotificationsError(null);
         setNotificationsLoading(false);
         if (removedIds.length > 0) {
           const removedSet = new Set(removedIds);
           setNotifications((prev) => prev.filter((n) => !removedSet.has(n.id)));
         }
+        if (initialSnapDone && (removedIds.length > 0 || addedItems.some((n) => !n.read))) {
+          window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
+        }
+        initialSnapDone = true;
         if (raw.length === 0) return;
         mergeNotifications(raw.map(formatNotification));
       });
@@ -770,8 +821,12 @@ export default function NotificationsScreen() {
   const handleNotificationClick = (notif) => {
     if (!notif) return;
     handleMarkRead(notif.id);
-    if (notif.type === 'message' || notif.type === 'group_message' || notif.type === 'story_reply' || notif.type === 'vibe_reply') {
-      navigate(notif.conversationId ? `/messages/${notif.conversationId}` : '/messages');
+    if (notif.type === 'message_request') {
+      navigate('/messages?tab=requests');
+      return;
+    }
+    if (notif.type === 'message' || notif.type === 'group_message' || notif.type === 'story_reply' || notif.type === 'vibe_reply' || notif.type === 'voice_call' || notif.type === 'video_call' || notif.type === 'incoming_call' || notif.type === 'missed_call') {
+      navigate(notif.conversationId ? `/messages/${notif.conversationId}` : (notif.actionUrl || '/messages'));
       return;
     }
     if (notif.actionUrl && (String(notif.actionUrl).startsWith('/sparks/') || String(notif.actionUrl).startsWith('/video/'))) {
@@ -822,6 +877,10 @@ export default function NotificationsScreen() {
   const pendingRequestIds = useMemo(
     () => new Set((requests || []).map((r) => r.id || r.requestId).filter(Boolean)),
     [requests]
+  );
+  const pendingFollowRequestIds = useMemo(
+    () => new Set((followRequests || []).map((r) => r.id || r.requestId).filter(Boolean)),
+    [followRequests]
   );
 
   const filteredNotifications = useMemo(() => {
@@ -881,9 +940,13 @@ export default function NotificationsScreen() {
       return () => { cancelled = true; };
     }
     window.addEventListener('arvdoul:notification-read', refresh);
+    window.addEventListener('arvdoul:notification-deleted', refresh);
+    window.addEventListener('arvdoul:notification-incoming', refresh);
     return () => {
       cancelled = true;
       window.removeEventListener('arvdoul:notification-read', refresh);
+      window.removeEventListener('arvdoul:notification-deleted', refresh);
+      window.removeEventListener('arvdoul:notification-incoming', refresh);
     };
   }, [user?.uid]);
 
@@ -944,7 +1007,10 @@ export default function NotificationsScreen() {
   const filteredFollowRequests = useMemo(() => {
     if (!normalizedQuery) return followRequests;
     return followRequests.filter((req) => {
-      const u = req.fromUser || req.sender || {};
+      const u = req.peerProfile || req.fromUser || req.sender || {
+        displayName: req.fromUserDisplayName,
+        username: req.fromUserUsername,
+      };
       const hay = `${u.displayName || ''} ${u.username || ''} ${u.name || ''} ${u.bio || ''}`.toLowerCase();
       return hay.includes(normalizedQuery);
     });
@@ -1436,9 +1502,14 @@ export default function NotificationsScreen() {
               ) : (
                 <div className="space-y-2.5">
                   {filteredFollowRequests.map((req) => {
-                    const reqUser = req.fromUser || req.sender || {};
-                    const reqName = resolveActorName([reqUser.displayName, reqUser.username, reqUser.name], reqUser.id || reqUser.uid || req.id);
-                    const reqAvatar = reqUser.photoURL || reqUser.avatar || null;
+                    const reqUser = req.peerProfile || req.fromUser || req.sender || {
+                      id: req.fromUserId,
+                      displayName: req.fromUserDisplayName,
+                      username: req.fromUserUsername,
+                      photoURL: req.fromUserPhotoURL,
+                    };
+                    const reqName = resolveActorName([reqUser.displayName, reqUser.username, reqUser.name, req.fromUserDisplayName, req.fromUserUsername], req.fromUserId || reqUser.id || reqUser.uid || req.id);
+                    const reqAvatar = reqUser.photoURL || reqUser.avatar || req.fromUserPhotoURL || null;
                     const busy = pendingFollowRequestAction === req.id;
                     return (
                       <div
@@ -1856,7 +1927,7 @@ export default function NotificationsScreen() {
                                   <Users className="w-2.5 h-2.5" />
                                 </div>
                               )}
-                              {item.type === 'follow' && (
+                              {(item.type === 'follow' || item.type === 'follow_request') && (
                                 <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <UserPlus className="w-2.5 h-2.5" />
                                 </div>
@@ -1947,6 +2018,51 @@ export default function NotificationsScreen() {
                                         onClick={(e) => {
                                           e.stopPropagation();
                                           handleFriendRequest(item.id, 'declined', item.user, item.requestId);
+                                        }}
+                                        className={cn(
+                                          "min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer",
+                                          isDark ? "border-white/15 hover:bg-white/10 text-slate-300" : "border-slate-300 hover:bg-slate-100 text-slate-700"
+                                        )}
+                                      >
+                                        Decline
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              )}
+
+                              {item.type === 'follow_request' && (
+                                <div className="flex items-center gap-1.5">
+                                  {followRequestActions[item.id] === 'accepted' ? (
+                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", isDark ? "text-emerald-400 bg-emerald-500/15" : "text-emerald-700 bg-emerald-50")}>
+                                      Approved
+                                    </span>
+                                  ) : followRequestActions[item.id] === 'declined' ? (
+                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", isDark ? "text-slate-400 bg-white/5" : "text-slate-600 bg-slate-100")}>
+                                      Declined
+                                    </span>
+                                  ) : (followRequestsLoaded && item.requestId && !pendingFollowRequestIds.has(item.requestId)) ? (
+                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", isDark ? "text-slate-400 bg-white/5" : "text-slate-600 bg-slate-100")}>
+                                      Processed
+                                    </span>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleFollowRequestFromAlert(item.id, true, item.user, item.requestId);
+                                        }}
+                                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                                        style={{ background: BRAND_GRADIENT }}
+                                      >
+                                        Approve
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleFollowRequestFromAlert(item.id, false, item.user, item.requestId);
                                         }}
                                         className={cn(
                                           "min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer",

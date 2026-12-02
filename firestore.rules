@@ -646,6 +646,10 @@ service cloud.firestore {
       allow list: if isOwner(userId);
       allow create, update, delete: if isOwner(userId);
     }
+    match /users/{userId}/notifications/{notificationId} {
+      allow read, update, delete: if isOwner(userId);
+      allow create: if false;
+    }
     match /users/{userId}/{subcollection}/{docId} {
       allow read, write: if isOwner(userId);
     }
@@ -758,11 +762,16 @@ service cloud.firestore {
       // (poll_votes is readable only by the voter, keyed on their own uid).
       match /{subcollection}/{docId} {
         // Social-signal subcollections (likes/reactions/gifts/saves) are public
-        // by design. `answer_votes`/`poll_votes` are vote records, `saved_by`
-        // is server-internal, and `daily_stats` is per-post author analytics.
-        allow read: if subcollection != 'answer_votes' &&
-          subcollection != 'daily_stats' &&
+        // by design. `answer_votes`/`poll_votes` are vote records readable only
+        // by the voter, `saved_by` is server-internal, and `daily_stats` is
+        // per-post author analytics.
+        allow read: if subcollection != 'daily_stats' &&
           subcollection != 'saved_by' &&
+          (subcollection != 'answer_votes' ||
+            (isSignedIn() && (
+              (resource != null && resource.data.userId == uid()) ||
+              docId.matches('.*_' + uid() + '$')
+            ))) &&
           (subcollection != 'poll_votes' ||
             docId == uid() ||
             (isSignedIn() && (docId.startsWith(uid() + '_opt_') || docId.startsWith(uid() + '_'))));
@@ -1113,10 +1122,13 @@ service cloud.firestore {
       // which is admitted by the author branch below; a public-discovery list is
       // intentionally NOT granted here (it would need the full constraint set and
       // no caller issues it — `searchStories`/`getSponsoredStories` are dead).
-      allow get: if isSignedIn() &&
-        vibeIsActive(resource.data) &&
-        vibeVisibleToViewer(resource.data, uid()) &&
-        vibeNotBlocked(resource.data, uid());
+      allow get: if isSignedIn() && (
+        resource.data.userId == uid() ||
+        isAdmin() ||
+        (vibeIsActive(resource.data) &&
+          vibeVisibleToViewer(resource.data, uid()) &&
+          vibeNotBlocked(resource.data, uid()))
+      );
       allow list: if isSignedIn() && resource.data.userId == uid();
       allow create: if isSignedIn() && authoredBy('userId') &&
         request.resource.data.status == 'published' &&

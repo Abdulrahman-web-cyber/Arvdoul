@@ -7,6 +7,7 @@ import {
   saveScopedDraft,
   loadScopedDraft,
   clearScopedDraft,
+  MESSAGE_DELIVERY_STATES,
 } from '../config/messagingContracts.js';
 
 export const useMessagingStore = create((set, get) => ({
@@ -30,6 +31,7 @@ export const useMessagingStore = create((set, get) => ({
   callHistoryLoading: false,
 
   activeSubscriptions: {}, // { [conversationId]: unsubscribe }
+  subscriptionStates: {}, // { [conversationId]: { state, error } }
 
   conversationsRequestSeq: 0,
   messagesRequestSeq: {},
@@ -112,6 +114,20 @@ export const useMessagingStore = create((set, get) => ({
       const result = await messagingService.getMessages(conversationId, {
         limit: options.limit || 30,
         startAfter: cursor,
+        deferReactions: options.deferReactions !== false,
+        onReactionsLoaded: (reactionsMap) => {
+          if (!reactionsMap || typeof reactionsMap.get !== 'function' || reactionsMap.size === 0) return;
+          set(
+            produce((draft) => {
+              const list = draft.messages[conversationId];
+              if (!Array.isArray(list)) return;
+              list.forEach((m) => {
+                const r = reactionsMap.get(m.id);
+                if (r) m.reactions = r;
+              });
+            })
+          );
+        },
       });
 
       if (get().messagesRequestSeq[conversationId] !== reqSeq) return;
@@ -195,6 +211,7 @@ export const useMessagingStore = create((set, get) => ({
       encrypted: false,
       _optimistic: true,
       _pending: true,
+      deliveryState: MESSAGE_DELIVERY_STATES.SENDING,
     };
 
     // Optimistic update
@@ -224,15 +241,23 @@ export const useMessagingStore = create((set, get) => ({
       });
 
       if (result.success) {
+        const isQueued = Boolean(result.offlineQueued);
+        const nextDeliveryState = isQueued
+          ? MESSAGE_DELIVERY_STATES.QUEUED
+          : (result.deliveryState || MESSAGE_DELIVERY_STATES.PERSISTED);
         // Replace optimistic message with real message
         set(
           produce((draft) => {
             const msgIndex = draft.messages[conversationId].findIndex((m) => m.id === optimisticId);
             if (msgIndex !== -1) {
               draft.messages[conversationId][msgIndex] = {
-                ...result.message,
+                ...(result.message || draft.messages[conversationId][msgIndex]),
+                id: result.messageId || result.message?.id || optimisticId,
                 _optimistic: false,
                 _pending: false,
+                _queued: isQueued,
+                _persisted: !isQueued,
+                deliveryState: nextDeliveryState,
               };
             }
           })
@@ -325,6 +350,16 @@ export const useMessagingStore = create((set, get) => ({
               ...event.conversation,
             };
           }
+        } else if (event.type === 'subscription_state') {
+          draft.subscriptionStates[conversationId] = {
+            state: event.state || 'live',
+            error: event.error || null,
+          };
+        } else if (event.type === 'subscription_error') {
+          draft.subscriptionStates[conversationId] = {
+            state: 'error',
+            error: event.message || event.error || 'Connection interrupted',
+          };
         }
       })
     );
@@ -371,6 +406,10 @@ export const useMessagingStore = create((set, get) => ({
                 _pending: false,
                 _failed: false,
                 _queued: Boolean(result.offlineQueued),
+                _persisted: !result.offlineQueued,
+                deliveryState: result.offlineQueued
+                  ? MESSAGE_DELIVERY_STATES.QUEUED
+                  : (result.deliveryState || MESSAGE_DELIVERY_STATES.PERSISTED),
               };
             }
           })

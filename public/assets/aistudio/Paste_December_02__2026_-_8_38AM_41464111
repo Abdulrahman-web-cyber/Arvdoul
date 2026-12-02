@@ -1,0 +1,1115 @@
+### ARVDOUL — MASTER FIX IMPLEMENTATION INSTRUCTIONS
+
+### 1\. Primary objective
+
+Execute a repository-wide engineering repair of Arvdoul, addressing the 30 identified priorities, historical defects, recurring failures, Firebase cost inefficiencies, duplicated implementations and incomplete feature integrations.
+
+Treat Arvdoul as one interconnected, production-grade platform.
+
+The objective is not to make the application compile or pass its existing tests. The objective is to make its actual features work correctly for real users, preserve data integrity, minimize Firebase consumption, eliminate architectural duplication and prevent known failures from returning.
+
+Do not perform a cosmetic repair, superficial patch or disconnected rewrite. Investigate the root cause, implement the complete correction, integrate it with dependent systems and verify the resulting user journey.
+
+### 2\. Repository preparation and protection
+
+Before modifying anything:
+
+* Connect to the existing GitHub repository: `Abdulrahman-web-cyber/Arvdoul`.
+
+* Read the latest `main` branch commit. Do not assume the previously inspected commit is still current.
+
+* Read `AGENTS.md`, the implementation backlog, execution checkpoints, architectural documentation and relevant audit reports.
+
+* Review recent commits to identify existing fixes and incomplete work.
+
+* Inspect all affected source files, dependencies, services, stores, Firestore rules, indexes and Cloud Functions.
+
+* Identify existing tests and determine whether they exercise actual production behavior.
+
+* Create a recoverable implementation branch from the latest main commit.
+
+* Preserve unrelated user changes and existing working functionality.
+
+* Establish a baseline of build results, test results, Firebase configuration and existing defects.
+
+Do not delete `node_modules`, remove existing functionality, overwrite unrelated changes or perform an uncontrolled repository-wide rewrite.
+
+Do not deploy Firebase rules, indexes, functions or hosting without explicit deployment authorization.
+
+### 3\. Mandatory implementation methodology
+
+For every issue:
+
+* Reproduce or establish the failure using source-level and runtime evidence.
+
+* Identify the actual root cause.
+
+* Trace all callers and dependent systems.
+
+* Inspect existing implementations before introducing new ones.
+
+* Identify data consistency, privacy and security implications.
+
+* Estimate Firebase cost implications.
+
+* Define the expected behavior and acceptance criteria.
+
+* Implement the complete correction.
+
+* Update every affected consumer.
+
+* Add regression tests.
+
+* Run integration and end-to-end tests.
+
+* Verify the behavior with real backend execution or Firebase Emulator Suite.
+
+* Inspect the final diff for regressions, duplication and unnecessary complexity.
+
+* Document the result and remaining limitations.
+
+A fix is incomplete if it only changes the visible component while leaving the underlying service, backend operation or recipient-side behavior broken.
+
+### 4\. Implement the 30 priority fixes
+
+### Priority 1 — Firestore security rules and query compatibility
+
+Files: `firestore.rules`, `firestore.indexes.json`, Firestore services and relevant Cloud Functions.
+
+* Audit every actual client query against the corresponding Firestore security rules.
+
+* Verify document ownership, participant membership, relationship permissions and privacy constraints.
+
+* Identify queries that fail because their filtering and authorization requirements are incompatible.
+
+* Verify all required composite indexes.
+
+* Test actual query shapes using Firebase Emulator Suite.
+
+* Verify both authorized and unauthorized access.
+
+* Ensure empty UI states cannot conceal permission failures.
+
+* Ensure security rules never become broadly permissive to accommodate broken queries.
+
+* Add automated rule tests for all critical domains.
+
+Acceptance: Every critical query works for authorized users, rejects unauthorized users and has its required indexes.
+
+### Priority 2 — Counter integrity and client-writable counter shards
+
+Files: `firestore.rules`, `functions/postCounters.js` and counter services.
+
+* Inventory all counter documents and every writer.
+
+* Identify client-writable aggregate or shard values.
+
+* Move sensitive counter mutations to trusted server-side operations.
+
+* Prevent clients from fabricating likes, views, reactions, engagement or other aggregate values.
+
+* Implement idempotent updates.
+
+* Preserve atomicity where required.
+
+* Provide reconciliation against authoritative records.
+
+* Migrate existing counter data safely.
+
+* Test duplicate events, concurrent updates, failed writes and retries.
+
+Acceptance: Users cannot manipulate authoritative counters, duplicate events do not inflate values and aggregates can be reconciled.
+
+### Priority 3 — Coin economy and transaction settlement
+
+Files: `functions/monetization.js`, `functions/withdrawalSettlement.js`, `functions/coinBalance.js` and `src/services/monetizationService.js`.
+
+* Establish one authoritative coin ledger.
+
+* Audit every earning, spending, reward, boost, purchase, withdrawal, refund and reversal operation.
+
+* Move financial decisions to trusted backend execution.
+
+* Prevent client-side balance fabrication.
+
+* Enforce transaction idempotency.
+
+* Prevent double spending and duplicate reward settlement.
+
+* Verify payment events independently.
+
+* Implement transaction status transitions.
+
+* Reconcile balances against ledger entries.
+
+* Add fraud detection, authorization and audit logging.
+
+* Handle interrupted and ambiguous transactions safely.
+
+Acceptance: Every balance change is explainable by an authoritative ledger transaction, and retrying an operation cannot create duplicate financial effects.
+
+### Priority 4 — Achievement and title eligibility
+
+Files: `functions/userMetrics.js`, `functions/levelSystem.js` and achievement/title services.
+
+* Audit every achievement and title criterion.
+
+* Identify metrics with no authoritative writer.
+
+* Define one source of truth for each metric.
+
+* Implement missing event writers and aggregation.
+
+* Verify thresholds, eligibility, revocation and historical backfill.
+
+* Prevent users from manipulating eligibility through client writes.
+
+* Ensure achievements and titles update correctly after relevant actions.
+
+* Add tests for every criterion and boundary condition.
+
+Acceptance: Every advertised achievement and title has a working, verifiable earning lifecycle.
+
+### Priority 5 — Profile views and analytics consistency
+
+Files: `functions/analytics.js`, `src/services/analyticsService.js`, `src/store/analyticsStore.js`.
+
+* Repair the separation between daily view deduplication and sharded counter updates.
+
+* Ensure partial failures can be recovered without losing or duplicating views.
+
+* Implement reliable event processing and reconciliation.
+
+* Exclude self-views and unauthorized or blocked viewers according to policy.
+
+* Verify deduplication windows.
+
+* Separate lightweight profile metrics from expensive creator analytics.
+
+* Avoid forcing full analytics refreshes whenever a profile opens.
+
+* Add cache-first loading and background refresh.
+
+* Verify displayed metrics against authoritative data.
+
+Acceptance: Profile view counts remain accurate after retries, concurrent events and partial backend failures.
+
+### Priority 6 — Profile and social graph metrics
+
+Files: `src/store/profileStore.js`, `src/services/socialGraphService.js`, `src/services/userService.js`, `src/components/profile/ProfileMetricsGrid.jsx`.
+
+* Audit Friends, Followers, Following, Likes, Views and all other profile metrics.
+
+* Eliminate unnecessary concurrent loading of unrelated datasets.
+
+* Load primary profile identity independently of secondary metrics.
+
+* Implement cache-first metric rendering.
+
+* Lazy-load inactive connection tabs.
+
+* Use cursor-based pagination.
+
+* Remove unnecessary repeated profile hydration.
+
+* Eliminate expensive safety-edge scans where a safe, bounded alternative exists.
+
+* Replace incomplete mutual-friend scans with a reliable canonical relationship read model where justified.
+
+* Replace arbitrary count limits with authoritative aggregates or complete pagination.
+
+* Correct lifetime likes calculations.
+
+* Preserve privacy filtering and access rules.
+
+* Ensure metrics update after relationship and engagement mutations.
+
+Acceptance: Metrics are accurate, independently loaded, responsive and consistent across profile screens.
+
+### Priority 7 — Messaging recipient delivery
+
+Files: `src/screens/ChatScreen.jsx`, `src/screens/MessagingScreen.jsx`, `src/services/messagesService.js`, `src/store/messagingStore.js`, `functions/messaging.js`.
+
+* Trace the entire sender-to-recipient lifecycle.
+
+* Verify conversation creation and participant authorization.
+
+* Verify message persistence and recipient-side query paths.
+
+* Verify normal and sharded message collections.
+
+* Propagate realtime subscription errors to the UI.
+
+* Add explicit subscription lifecycle and reconnection states.
+
+* Separate persistence from delivery confirmation.
+
+* Implement accurate sending, queued, persisted, delivered, read and failed states.
+
+* Prevent secondary failures in presence, reactions or notifications from blocking message display.
+
+* Verify recipient unread counts and notification delivery.
+
+* Add two-account integration and end-to-end tests.
+
+Acceptance: A message is visible to the recipient through the real recipient-side path, and delivery states reflect actual evidence.
+
+### Priority 8 — Messaging scalability and cost
+
+Files: `src/services/messagesService.js`, `src/store/messagingStore.js`.
+
+* Audit all message reads and listeners.
+
+* Eliminate unbounded message queries.
+
+* Implement cursor-based pagination.
+
+* Separate initial message loading from reaction enrichment.
+
+* Reuse hydrated participant profiles.
+
+* Deduplicate shared requests.
+
+* Limit realtime subscriptions to active conversations and necessary summaries.
+
+* Unsubscribe correctly on navigation and account switching.
+
+* Avoid repeated conversation metadata reads.
+
+* Preserve message ordering across pagination and shards.
+
+* Measure reads per conversation action.
+
+Acceptance: Messaging remains responsive and predictable in Firebase consumption as conversation histories and user counts grow.
+
+### Priority 9 — Feed pagination, ranking and deduplication
+
+Files: `src/services/feedService.js`, `src/services/firestoreService.js`, Home feed screens.
+
+* Trace feed generation and ranking.
+
+* Identify all feed sources and their ownership.
+
+* Eliminate repeated and unbounded queries.
+
+* Implement stable cursor-based pagination.
+
+* Prevent duplicates across merged sources.
+
+* Preserve ordering during refresh and pagination.
+
+* Ensure deleted, blocked, muted and private content is filtered correctly.
+
+* Prevent stale cached content from bypassing privacy changes.
+
+* Avoid refetching entire feeds for unrelated state changes.
+
+* Verify first-load performance and background refresh.
+
+* Test feed consistency across multiple accounts.
+
+Acceptance: Feed content is correctly ranked, authorized, deduplicated and paginated without excessive reads.
+
+### Priority 10 — Offline operation and account isolation
+
+Files: `src/utils/OfflineQueue.js`, `src/offline/syncEngine.js`, `src/context/AuthContext.jsx`.
+
+* Audit offline queue ownership and persistence.
+
+* Bind queued operations to their originating authenticated account.
+
+* Prevent one account's pending operations from executing under another account.
+
+* Revalidate authorization before synchronization.
+
+* Implement idempotent retry.
+
+* Preserve valid offline drafts.
+
+* Prevent duplicate financial or social graph operations.
+
+* Handle logout, account switching, token expiration and app restart.
+
+* Expose queued, syncing, failed and completed states.
+
+* Implement safe recovery for ambiguous operations.
+
+Acceptance: Offline operations cannot cross account boundaries or produce duplicate effects.
+
+### Priority 11 — Stories and Vibes
+
+Files: `src/services/storyService.js`, `functions/stories.js`, `src/screens/CreateStory.jsx`, `src/screens/StoriesScreen.jsx`.
+
+* Consolidate story publishing and retrieval around the canonical lifecycle.
+
+* Optimize expensive reads and relationship hydration.
+
+* Verify media upload and publishing.
+
+* Enforce audience and privacy permissions.
+
+* Implement reliable expiration.
+
+* Verify story viewer records and view counts.
+
+* Verify replies, reactions and mentions.
+
+* Implement media cleanup.
+
+* Ensure expired and deleted stories cannot reappear through stale caches.
+
+* Test author and viewer experiences across accounts.
+
+Acceptance: Stories publish, display, expire and interact correctly with bounded backend consumption.
+
+### Priority 12 — Vibe sticker composer (N632)
+
+* Reinspect the exact N632 implementation and its current status.
+
+* Identify the canonical sticker-composition component.
+
+* Complete sticker selection, placement, resizing, editing and removal.
+
+* Verify text and supported sticker types.
+
+* Persist composition state correctly.
+
+* Preserve editing state during navigation where appropriate.
+
+* Ensure sticker coordinates and dimensions remain correct across screen sizes.
+
+* Verify final media rendering and publishing.
+
+* Verify that viewers see the actual published result.
+
+* Ensure interactive stickers have real, authorized behavior.
+
+* Avoid introducing a separate competing media editor.
+
+Acceptance: A creator can compose, publish and view a complete story with correctly rendered stickers.
+
+### Priority 13 — Storage service facade (N633)
+
+File: `src/services/storageService.js`.
+
+* Inspect the precise N633 finding and current exported service surface.
+
+* Identify every caller and every implemented storage method.
+
+* Correct missing or inconsistent singleton exports.
+
+* Ensure exported methods reach the intended implementation.
+
+* Remove dead or misleading facade methods only after verifying callers.
+
+* Ensure initialization and Firebase Storage configuration are correct.
+
+* Propagate typed upload errors.
+
+* Verify upload cancellation, progress, retries and resumability.
+
+* Add service contract tests.
+
+* Ensure no feature silently succeeds because optional chaining hides a missing method.
+
+Acceptance: Every supported storage operation works through the public service interface used by the application.
+
+### Priority 14 — Create Post publishing architecture
+
+Files: `src/screens/CreatePost.jsx`, `src/screens/CreatePost/` and publishing services.
+
+* Audit the full composer and its child components.
+
+* Identify duplicated state ownership and upload logic.
+
+* Consolidate publishing around one canonical service.
+
+* Verify every supported post type.
+
+* Verify draft creation, restoration, editing and deletion.
+
+* Ensure scheduling and publishing state transitions are correct.
+
+* Verify poll and event persistence.
+
+* Ensure upload failure does not silently publish incomplete content.
+
+* Prevent duplicate post creation on retries.
+
+* Preserve offline drafts and account isolation.
+
+* Test complete publishing journeys.
+
+Acceptance: Every supported post type can be created, saved, published and retrieved correctly.
+
+### Priority 15 — Media upload and editing pipeline
+
+Files: `src/screens/CreatePost/postMediaPipeline.js`, `src/services/storageService.js` and media editors.
+
+* Establish one reusable media-processing pipeline.
+
+* Audit image, video and audio uploads.
+
+* Implement appropriate compression and resizing.
+
+* Generate thumbnails and derivatives where justified.
+
+* Prevent duplicate uploads.
+
+* Implement safe resumable uploads and cancellation.
+
+* Validate media size, duration, format and permissions.
+
+* Clean up abandoned uploads.
+
+* Apply appropriate Storage lifecycle and cache policies.
+
+* Prevent original media downloads when smaller derivatives are sufficient.
+
+* Verify edited media matches the published content.
+
+Acceptance: Media is uploaded once, processed correctly, delivered efficiently and recoverable after interruption.
+
+### Priority 16 — Sparks playback and moderation
+
+Files: `src/services/videoService.js`, `functions/video.js` and Sparks screens.
+
+* Consolidate overlapping video implementations into one canonical media architecture.
+
+* Preserve Sparks as its own product experience.
+
+* Audit playback lifecycle and memory usage.
+
+* Limit concurrent video players and preloading.
+
+* Implement efficient thumbnails and media variants.
+
+* Verify view tracking and engagement.
+
+* Verify creator ownership and media permissions.
+
+* Implement reporting and moderation workflows.
+
+* Verify sponsored and paid-content behavior.
+
+* Test slow-network playback, navigation and app backgrounding.
+
+Acceptance: Sparks works as a complete vertical-video experience without duplicated infrastructure or uncontrolled media consumption.
+
+### Priority 17 — Comments and engagement
+
+Files: `src/services/commentService.js`, `src/components/CommentsDrawer.jsx`, `functions/comments.js`.
+
+* Reproduce the count-increases-but-comment-does-not-display defect.
+
+* Trace write, query, listener, permission and pagination paths.
+
+* Verify comment ordering and replies.
+
+* Correct optimistic UI reconciliation.
+
+* Ensure comment counts derive from authoritative records.
+
+* Verify deletion, moderation, reactions and notifications.
+
+* Ensure deleted or blocked comments do not remain visible through caches.
+
+* Add two-account tests.
+
+Acceptance: Comments and engagement records remain consistent across author, recipient and viewer experiences.
+
+### Priority 18 — Notifications and unread counters
+
+Files: `src/services/notificationsService.js`, `functions/notifications.js`, `functions/notificationWriter.js`.
+
+* Establish one canonical notification writer.
+
+* Audit every event producer.
+
+* Eliminate duplicate notification processing.
+
+* Verify fan-out, authorization and recipient targeting.
+
+* Reconcile unread counters with notification records.
+
+* Verify FCM foreground and background behavior.
+
+* Verify deep links navigate to working destinations.
+
+* Implement read-state synchronization.
+
+* Add retry and failure recovery.
+
+* Ensure notification failures do not break the underlying user action.
+
+Acceptance: Each eligible event generates the correct notification once, and recipient read state remains consistent.
+
+### Priority 19 — Communities and groups
+
+Files: `src/services/communityService.js`, `functions/communities.js`, `src/screens/GroupInfoScreen.jsx`.
+
+* Revalidate the recent N621–N631 fixes.
+
+* Verify community creation, joining and leaving.
+
+* Verify approval-based membership.
+
+* Verify invitations and roles.
+
+* Verify channels, announcements and mutes.
+
+* Verify permissions and moderator actions.
+
+* Ensure community notifications reach working destination screens.
+
+* Verify all member counts and privacy restrictions.
+
+* Prevent duplicate membership operations.
+
+* Test owner, moderator, member and visitor accounts.
+
+Acceptance: Every advertised community workflow is usable and secure for the appropriate role.
+
+### Priority 20 — Paid Sparks and monetization
+
+Files: `functions/video.js`, `src/screens/VideoDetailScreen.jsx` and monetization services.
+
+* Verify content ownership and pricing.
+
+* Verify payment authorization and server-side confirmation.
+
+* Grant access only after verified settlement.
+
+* Make purchase processing idempotent.
+
+* Handle cancellation, failure, refunds and repeated attempts.
+
+* Synchronize payment records, coin ledger and content access.
+
+* Verify paywall states and successful playback.
+
+* Prevent unauthorized content access.
+
+* Test purchase and refund journeys with appropriate test accounts.
+
+Acceptance: Paid content access is granted correctly and only after authoritative settlement.
+
+### Priority 21 — Firebase cost optimization
+
+Files: `scripts/firebaseCostAnalyzer.cjs`, `scripts/firebaseCostBaseline.json` and all Firebase services.
+
+* Re-run the existing cost analyzer.
+
+* Review every reported unbounded query.
+
+* Identify N+1 reads and repeated hydration.
+
+* Audit duplicate listeners and repeated writes.
+
+* Identify expensive function triggers and scheduled jobs.
+
+* Review Storage duplication, media egress and asset sizes.
+
+* Review analytics event volume.
+
+* Measure reads, writes, invocations and storage per important user action.
+
+* Introduce caching, batching, pagination and authoritative aggregates where justified.
+
+* Add abuse controls and quotas.
+
+* Establish budget alerts and operational monitoring.
+
+* Update the cost baseline after verified changes.
+
+Acceptance: Critical user journeys operate within documented resource budgets without weakening functionality.
+
+### Priority 22 — Cache invalidation and synchronization
+
+Files: `src/utils/CacheManager.js`, feed, profile, social graph and messaging services.
+
+* Audit cache ownership and lifetimes.
+
+* Find invalidation methods without callers.
+
+* Map every mutation to affected caches.
+
+* Correct block, mute, unfriend, follow and privacy invalidation.
+
+* Prevent stale data from bypassing authorization.
+
+* Deduplicate concurrent requests.
+
+* Prevent older responses from overwriting newer state.
+
+* Handle account switching and logout.
+
+* Test cache invalidation across screens and devices.
+
+Acceptance: Cached data remains consistent with authoritative state and cannot expose data after access is revoked.
+
+### Priority 23 — Service contracts and exported singleton integrity
+
+Files: `src/services/*`, `src/__tests__/serviceContract.test.js`, `src/__tests__/serviceSurfaceGuard.test.js`.
+
+* Inventory every exported service and public method.
+
+* Compare class implementations, singleton exports and actual callers.
+
+* Detect missing methods and mismatched signatures.
+
+* Remove silent optional chaining around required methods.
+
+* Add contract coverage for critical operations.
+
+* Validate method return types and error behavior.
+
+* Ensure tests exercise actual exported instances.
+
+* Identify unused facades and dead service methods.
+
+Acceptance: All critical callers use verified, functional public service contracts.
+
+### Priority 24 — Cloud Functions and client/server parity
+
+Files: `functions/index.js`, `functions/*.js`, `src/services/callableService.js`.
+
+* Inventory all client-invoked callable functions.
+
+* Verify exports and deployed function names.
+
+* Verify request and response contracts.
+
+* Verify authentication and authorization.
+
+* Identify missing handlers and obsolete callables.
+
+* Distinguish internal helpers from externally callable functions.
+
+* Validate region, timeout and runtime configuration.
+
+* Test error propagation and retry semantics.
+
+* Verify trigger paths and event schemas.
+
+* Ensure clients cannot bypass server-side validation.
+
+Acceptance: Every critical client-to-backend operation resolves to the correct authorized backend implementation.
+
+### Priority 25 — Background task and timer lifecycle
+
+Files: `src/services/storageService.js`, `src/services/feedService.js`, `src/services/notificationsService.js`.
+
+* Inventory all timers, intervals, listeners and event handlers.
+
+* Remove uncontrolled module-scope jobs.
+
+* Add explicit lifecycle and teardown.
+
+* Prevent duplicate initialization.
+
+* Handle HMR and account changes.
+
+* Avoid overlapping background jobs.
+
+* Ensure background tasks do not run unnecessarily when their feature is inactive.
+
+* Verify cleanup after navigation and application restart.
+
+Acceptance: No critical background process continues unnecessarily or multiplies during normal application use.
+
+### Priority 26 — Search and discovery
+
+Files: `src/services/searchService.js`, `functions/search.js`, `src/hooks/useSearch.js`, `src/store/searchStore.js`.
+
+* Trace search input through backend retrieval and rendering.
+
+* Verify people, creators, posts, hashtags and trending results.
+
+* Verify privacy and block filtering.
+
+* Implement cursor-based pagination.
+
+* Prevent duplicate results.
+
+* Verify trending data has authoritative writers.
+
+* Eliminate unnecessary repeated searches.
+
+* Add debouncing and request cancellation where appropriate.
+
+* Verify loading, empty, error and retry states.
+
+* Measure query cost.
+
+Acceptance: Search returns authorized, accurate and relevant results without excessive backend activity.
+
+### Priority 27 — Communities, events and collaboration completeness
+
+Files: community, event and collaboration services and Cloud Functions.
+
+* Audit all event creation, editing and cancellation workflows.
+
+* Verify RSVP and attendance transitions.
+
+* Verify invitations and collaboration permissions.
+
+* Verify membership roles and ownership.
+
+* Ensure notifications and counts synchronize.
+
+* Verify access after event cancellation or account removal.
+
+* Eliminate incomplete screens and dead action paths.
+
+* Test complete multi-account journeys.
+
+Acceptance: Events and collaboration features work through their complete lifecycle and respect authorization.
+
+### Priority 28 — Accessibility
+
+Files: shared UI components, application screens and accessibility tests.
+
+* Audit semantic labels and accessible names.
+
+* Verify keyboard navigation.
+
+* Verify focus management and restoration.
+
+* Eliminate keyboard traps.
+
+* Verify dialog and modal behavior.
+
+* Verify contrast in both themes.
+
+* Support screen readers and dynamic content.
+
+* Respect reduced-motion settings.
+
+* Verify touch target sizes.
+
+* Add automated accessibility checks and manual critical-flow testing.
+
+Acceptance: Critical application journeys remain usable with assistive technologies and different input methods.
+
+### Priority 29 — Internationalization
+
+Files: `src/i18n/locales/*`, screens and shared components.
+
+* Inventory hardcoded user-facing strings.
+
+* Complete translation coverage.
+
+* Ensure translation keys are consistent.
+
+* Verify interpolation and pluralization.
+
+* Verify RTL layout, especially Arabic.
+
+* Prevent text overflow in translated layouts.
+
+* Verify dates, numbers and currency formatting.
+
+* Add a guard against newly introduced hardcoded strings.
+
+* Test all supported locales.
+
+Acceptance: Core features operate correctly across supported languages and text directions.
+
+### Priority 30 — Production observability and end-to-end verification
+
+Files: `src/utils/Logger.js`, `src/services/metricsService.js`, error boundaries and CI.
+
+* Add structured, privacy-safe error reporting.
+
+* Instrument critical user workflows.
+
+* Track actual message delivery and notification outcomes.
+
+* Track failed social graph mutations.
+
+* Track upload and publishing failures.
+
+* Track counter reconciliation discrepancies.
+
+* Monitor Firebase consumption and abnormal growth.
+
+* Configure useful operational alerts.
+
+* Add multi-account end-to-end tests.
+
+* Add slow-network and offline tests.
+
+* Verify production-like configuration.
+
+* Document unresolved monitoring gaps.
+
+Acceptance: Important production failures are detectable, diagnosable and recoverable without relying exclusively on user reports.
+
+### 5\. Permanent regression prevention
+
+For every fix, add a permanent regression guard.
+
+The guard must reproduce the original failure conditions and verify the corrected behavior.
+
+Cover:
+
+* Duplicate writes.
+
+* Duplicate Cloud Function events.
+
+* Concurrent operations.
+
+* Failed transactions.
+
+* Partial success.
+
+* Stale caches.
+
+* Permission denial.
+
+* Network interruptions.
+
+* Authentication changes.
+
+* Recipient-side synchronization.
+
+* Account switching.
+
+* Offline queue recovery.
+
+* Counter reconciliation.
+
+* Media upload retries.
+
+* Notification fan-out.
+
+* Financial idempotency.
+
+Maintain the historical defect register even after an issue is fixed.
+
+Every issue must have a recorded status:
+
+* Confirmed fixed.
+
+* Fixed with regression protection.
+
+* Still broken.
+
+* Partially fixed.
+
+* Recurring.
+
+* Blocked.
+
+* Not reproducible.
+
+* Cannot verify.
+
+Never mark a defect fixed solely because its original test passes.
+
+### 6\. Firebase financial protection
+
+Apply these rules to every implementation:
+
+* Do not introduce unnecessary Firestore reads.
+
+* Do not perform full collection scans for simple counts.
+
+* Do not fetch inactive screen tabs.
+
+* Do not duplicate profile hydration.
+
+* Do not multiply realtime listeners.
+
+* Do not repeatedly download original media.
+
+* Do not create duplicate upload pipelines.
+
+* Do not perform redundant counter writes.
+
+* Do not introduce multiple event processors for one logical event.
+
+* Do not use unbounded Cloud Function scans.
+
+* Do not create expensive background polling.
+
+* Do not solve one performance problem by creating a larger Firebase cost problem.
+
+* Use server-side aggregation when it is justified and recoverable.
+
+* Use cache-first loading where safe.
+
+* Apply pagination and bounded queries.
+
+* Use idempotency for retried operations.
+
+* Protect resource-intensive operations with server-side quotas.
+
+* Monitor actual usage and distinguish measured savings from estimates.
+
+Preserve correctness, privacy and realtime functionality while optimizing cost.
+
+### 7\. Required test strategy
+
+For each critical feature, verify the complete lifecycle:
+
+User action → client state → service → authorization → backend execution → persistence → event propagation → other-user synchronization → final UI state.
+
+Use:
+
+* Unit tests.
+
+* Service contract tests.
+
+* Integration tests.
+
+* Firebase Emulator Suite.
+
+* Firestore security-rule tests.
+
+* Cloud Function tests.
+
+* Multi-account tests.
+
+* End-to-end tests.
+
+* Offline and reconnect tests.
+
+* Slow-network tests.
+
+* Performance tests.
+
+* Accessibility tests.
+
+* Production-like configuration tests.
+
+For messaging, comments, relationships, notifications, payments and publishing, test both the initiating user and the receiving user.
+
+Do not rely exclusively on mocked Firebase responses.
+
+Do not accept a test that merely verifies a method was called.
+
+Assert persisted records, permissions, resulting UI state and dependent events.
+
+### 8\. Implementation order and release discipline
+
+Implement the work in controlled waves.
+
+Wave 1 — Security and integrity
+
+Priorities 1–5.
+
+Wave 2 — Identity, social graph and communication
+
+Priorities 6–10.
+
+Wave 3 — Publishing and user-facing functionality
+
+Priorities 11–20.
+
+Wave 4 — Cost and architecture
+
+Priorities 21–27.
+
+Wave 5 — Accessibility, localization and operational hardening
+
+Priorities 28–30.
+
+For each wave:
+
+* Review dependencies.
+
+* Establish file ownership.
+
+* Avoid conflicting parallel edits.
+
+* Implement in small, coherent changes.
+
+* Review the complete diff.
+
+* Run focused tests.
+
+* Run regression tests.
+
+* Verify the complete workflow.
+
+* Update documentation and defect registers.
+
+* Commit to the implementation branch only after validation.
+
+Merge into `main` only after review and successful verification.
+
+Do not deploy without authorization.
+
+### 9\. Mandatory completion report
+
+For every implementation wave, provide:
+
+* Issues investigated.
+
+* Confirmed root causes.
+
+* Files modified.
+
+* Architectural decisions.
+
+* Firebase optimizations.
+
+* Expected or measured cost impact.
+
+* Security implications.
+
+* Tests added.
+
+* Tests actually executed.
+
+* End-to-end verification results.
+
+* Regression risks addressed.
+
+* Remaining defects.
+
+* Blocked items.
+
+* Commit references.
+
+* Deployment status, if applicable.
+
+Clearly distinguish source inspection, automated test verification, emulator verification and live production verification.
+
+Never claim that an operation, test, commit or deployment succeeded without confirmation.
+
+### 10\. Final completion criteria
+
+The work is complete only when:
+
+* All 30 priorities have been investigated.
+
+* Every confirmed defect has a complete correction or documented blocker.
+
+* All affected systems use consistent canonical implementations.
+
+* Duplicate functionality and conflicting sources of truth have been eliminated where appropriate.
+
+* Firebase reads, writes, listeners, Storage and Functions have been optimized.
+
+* Financial and social data integrity are protected.
+
+* Privacy and security rules remain enforced.
+
+* All critical user journeys work for multiple accounts.
+
+* Recipient-side behavior is verified.
+
+* Offline and recovery behavior is verified where supported.
+
+* Every significant fix has regression coverage.
+
+* Existing features have not been silently broken.
+
+* Production monitoring and cost controls are documented.
+
+* Remaining risks are explicitly identified.
+
+Do not stop at a successful build. Do not stop at passing tests. Do not stop when the interface looks correct. Continue until the underlying functionality, backend behavior, data integrity, cost profile and real user experience have been verified.

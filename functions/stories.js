@@ -641,17 +641,12 @@ exports.aggregateStoryStats = functions.pubsub
       for (const doc of snap.docs) {
         try {
           let totalViews = 0;
-          const viewShardsSnap = await doc.ref.collection('view_shards').limit(SHARD_COUNT_MAX).get();
+          const [viewShardsSnap, viewersCountSnap] = await Promise.all([
+            doc.ref.collection('view_shards').limit(SHARD_COUNT_MAX).get(),
+            doc.ref.collection('viewers').count().get().catch(() => null),
+          ]);
           viewShardsSnap.forEach(s => totalViews += s.data().count || 0);
-
-          const reactionCounts = {};
-          const reactionShardsSnap = await doc.ref.collection('reaction_shards').limit(SHARD_COUNT_MAX).get();
-          reactionShardsSnap.forEach(s => {
-            const data = s.data();
-            Object.entries(data).forEach(([reaction, count]) => {
-              if (reaction !== 'updatedAt') reactionCounts[reaction] = (reactionCounts[reaction] || 0) + (count || 0);
-            });
-          });
+          const authoritativeViews = viewersCountSnap?.data?.()?.count;
 
           // Aggregate interaction counters (completions + forward/back taps)
           // from the analytics shards (spec §58 — client only ever writes
@@ -672,21 +667,26 @@ exports.aggregateStoryStats = functions.pubsub
           });
 
           const existingStats = doc.data()?.stats || {};
-          const finalViews = Math.max(totalViews, Number(existingStats.views) || 0);
+          // Reconcile against authoritative `viewers` collection when available so
+          // forged N370 view_shard grinds cannot permanently inflate views.
+          const finalViews = typeof authoritativeViews === 'number'
+            ? authoritativeViews
+            : Math.max(totalViews, Number(existingStats.views) || 0);
           const finalCompletions = Math.max(completions, Number(existingStats.completions) || 0);
           const finalForwardTaps = Math.max(forwardTaps, Number(existingStats.forwardTaps) || 0);
           const finalBackTaps = Math.max(backTaps, Number(existingStats.backTaps) || 0);
           const finalReplies = Math.max(replies, Number(existingStats.replies) || 0);
           const finalComments = Math.max(comments, Number(existingStats.comments) || 0);
 
-          const existingReactions =
-            existingStats.reactions && typeof existingStats.reactions === 'object'
-              ? existingStats.reactions
-              : {};
-          const mergedReactions = { ...existingReactions };
-          for (const [rk, rv] of Object.entries(reactionCounts)) {
-            mergedReactions[rk] = Math.max(Number(mergedReactions[rk]) || 0, Number(rv) || 0);
-          }
+          // `reactToVibe` callable owns `stats.reactionBreakdown` atomically per user;
+          // mirror that server-authoritative map rather than letting forged
+          // client `reaction_shards` inflate `stats.reactions`.
+          const mergedReactions =
+            existingStats.reactionBreakdown && typeof existingStats.reactionBreakdown === 'object'
+              ? { ...existingStats.reactionBreakdown }
+              : (existingStats.reactions && typeof existingStats.reactions === 'object'
+                  ? { ...existingStats.reactions }
+                  : {});
 
           await doc.ref.update({
             'stats.views': finalViews,
@@ -696,7 +696,7 @@ exports.aggregateStoryStats = functions.pubsub
             'stats.backTaps': finalBackTaps,
             'stats.replies': finalReplies,
             'stats.comments': finalComments,
-            'stats.completionRate': finalViews > 0 ? finalCompletions / finalViews : 0,
+            'stats.completionRate': finalViews > 0 ? Math.min(1, finalCompletions / finalViews) : 0,
             updatedAt: FieldValue.serverTimestamp(),
           });
           totalAggregated++;
@@ -766,6 +766,13 @@ exports.cleanupExpiredStories = functions.pubsub
           deleteSubcollection(doc.ref.collection('view_shards')),
           deleteSubcollection(doc.ref.collection('reactions')),
           deleteSubcollection(doc.ref.collection('reaction_shards')),
+          deleteSubcollection(doc.ref.collection('analytics_shards')),
+          deleteSubcollection(doc.ref.collection('views')),
+          deleteSubcollection(doc.ref.collection('gifts')),
+          deleteSubcollection(doc.ref.collection('polls')),
+          deleteSubcollection(doc.ref.collection('quizzes')),
+          deleteSubcollection(doc.ref.collection('countdowns')),
+          deleteSubcollection(doc.ref.collection('emoji_sliders')),
         ]);
 
         // Keep the media object when the story was archived at creation — the
@@ -1245,6 +1252,75 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
   const storyRef = db.collection('stories').doc(requestedStoryId);
   batch.set(storyRef, storyDoc);
 
+  // Materialize interactive sticker subdocuments inside the same atomic batch
+  const rawPoll = payload.pollData && typeof payload.pollData === 'object' ? payload.pollData : null;
+  if (rawPoll && typeof rawPoll.question === 'string' && rawPoll.question.trim() && Array.isArray(rawPoll.options)) {
+    const cleanOpts = rawPoll.options.map((o) => String(o || '').trim().slice(0, 80)).filter(Boolean).slice(0, 4);
+    if (cleanOpts.length >= 2) {
+      const pollId = typeof rawPoll.pollId === 'string' && /^[a-zA-Z0-9_-]{6,64}$/.test(rawPoll.pollId)
+        ? rawPoll.pollId
+        : storyRef.collection('polls').doc().id;
+      batch.set(storyRef.collection('polls').doc(pollId), {
+        question: rawPoll.question.trim().slice(0, 140),
+        options: cleanOpts,
+        votes: cleanOpts.map(() => 0),
+        userVotes: [],
+        userChoices: {},
+        createdAt: nowTs,
+      });
+    }
+  }
+
+  const rawQuiz = payload.quizData && typeof payload.quizData === 'object' ? payload.quizData : null;
+  if (rawQuiz && typeof rawQuiz.question === 'string' && rawQuiz.question.trim() && Array.isArray(rawQuiz.options)) {
+    const cleanOpts = rawQuiz.options.map((o) => String(o || '').trim().slice(0, 80)).filter(Boolean).slice(0, 4);
+    if (cleanOpts.length >= 2) {
+      const quizId = typeof rawQuiz.quizId === 'string' && /^[a-zA-Z0-9_-]{6,64}$/.test(rawQuiz.quizId)
+        ? rawQuiz.quizId
+        : storyRef.collection('quizzes').doc().id;
+      const correctOption = Math.max(0, Math.min(cleanOpts.length - 1, Math.trunc(Number(rawQuiz.correctOption) || 0)));
+      batch.set(storyRef.collection('quizzes').doc(quizId), {
+        question: rawQuiz.question.trim().slice(0, 140),
+        options: cleanOpts,
+        correctOption,
+        answers: {},
+        userAnswers: {},
+        coinReward: 0,
+        createdAt: nowTs,
+      });
+    }
+  }
+
+  const rawSlider = payload.emojiSliderData && typeof payload.emojiSliderData === 'object' ? payload.emojiSliderData : null;
+  if (rawSlider && typeof rawSlider.prompt === 'string' && rawSlider.prompt.trim()) {
+    const sliderId = typeof rawSlider.sliderId === 'string' && /^[a-zA-Z0-9_-]{6,64}$/.test(rawSlider.sliderId)
+      ? rawSlider.sliderId
+      : storyRef.collection('emoji_sliders').doc().id;
+    batch.set(storyRef.collection('emoji_sliders').doc(sliderId), {
+      prompt: rawSlider.prompt.trim().slice(0, 120),
+      emoji: typeof rawSlider.emoji === 'string' && rawSlider.emoji.trim() ? rawSlider.emoji.trim().slice(0, 8) : '🔥',
+      sum: 0,
+      count: 0,
+      average: 0,
+      userVotes: [],
+      createdAt: nowTs,
+    });
+  }
+
+  const rawCountdown = payload.countdownData && typeof payload.countdownData === 'object' ? payload.countdownData : null;
+  if (rawCountdown && Number(rawCountdown.seconds) > 0) {
+    const countdownId = typeof rawCountdown.countdownId === 'string' && /^[a-zA-Z0-9_-]{6,64}$/.test(rawCountdown.countdownId)
+      ? rawCountdown.countdownId
+      : storyRef.collection('countdowns').doc().id;
+    const secs = Math.max(1, Math.min(86400, Math.round(Number(rawCountdown.seconds))));
+    batch.set(storyRef.collection('countdowns').doc(countdownId), {
+      title: typeof rawCountdown.title === 'string' && rawCountdown.title.trim() ? rawCountdown.title.trim().slice(0, 80) : 'Countdown',
+      seconds: secs,
+      endsAt: Number.isFinite(Number(rawCountdown.endsAt)) ? Number(rawCountdown.endsAt) : nowMs + secs * 1000,
+      createdAt: nowTs,
+    });
+  }
+
   if (idempotencyKey) {
     batch.set(db.collection('vibe_idempotency').doc(`${uid}_${idempotencyKey}`), {
       userId: uid,
@@ -1299,6 +1375,7 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
     success: true,
     storyId: requestedStoryId,
     archived: shouldAutoArchive,
+    stickersMaterialized: true,
     expiresAtMs: expiresAtTs.toMillis(),
   };
 });
@@ -1925,6 +2002,7 @@ exports.replyToVibe = functions.https.onCall(async (data, context) => {
         updatedAt: nowTs,
         isActive: true,
         isDeleted: false,
+        hiddenFor: FieldValue.arrayRemove(uid, story.userId),
       });
     }
 
@@ -2166,7 +2244,16 @@ exports.shareVibe = functions.https.onCall(async (data, context) => {
           hiddenFor: [],
         }, { merge: true });
       } else {
-        batch.update(convRef, { lastActivity: nowTs, updatedAt: nowTs, isActive: true, isDeleted: false });
+        const unhideTargets = target.conv?.type === 'direct'
+          ? [...new Set([uid, ...(target.participants || [])].filter(Boolean))]
+          : [uid];
+        batch.update(convRef, {
+          lastActivity: nowTs,
+          updatedAt: nowTs,
+          isActive: true,
+          isDeleted: false,
+          hiddenFor: FieldValue.arrayRemove(...unhideTargets),
+        });
       }
 
       batch.set(msgRef, {

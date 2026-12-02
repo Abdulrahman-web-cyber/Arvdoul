@@ -1747,31 +1747,32 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
     const key = generateIdempotencyKey(data.idempotencyKey);
     const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
 
-    // All Stripe network calls run BEFORE the transaction. A call inside the
-    // retryable `createFirestoreTransaction` callback would re-create the
-    // price/subscription on every retry (Stripe idempotency keys are not
-    // supplied here), so a transient Firestore conflict could start multiple
-    // subscriptions and charge the card repeatedly.
+    // All Stripe network calls run BEFORE the transaction. Supply explicit
+    // Stripe idempotency keys derived from `key` so a transient retry never
+    // creates duplicate prices or subscriptions.
     const price = await stripe.prices.create({
       unit_amount: tierCfg.priceUsdCents,
       currency: 'usd',
       recurring: { interval: 'month' },
       product_data: { name: `Arvdoul ${tier.charAt(0).toUpperCase() + tier.slice(1)}` },
-    });
+    }, { idempotencyKey: `sub_price_${key}` });
     const customer = await getOrCreateStripeCustomer(uid);
-    await stripe.paymentMethods.attach(paymentMethodId, { customer: customer.id });
+    try {
+      await stripe.paymentMethods.attach(paymentMethodId, { customer: customer.id }, { idempotencyKey: `sub_pm_${key}` });
+    } catch (attachErr) {
+      if (!String(attachErr?.message || '').toLowerCase().includes('already attached')) {
+        throw attachErr;
+      }
+    }
     await stripe.customers.update(customer.id, { invoice_settings: { default_payment_method: paymentMethodId } });
     // `error_if_incomplete` charges the first invoice off-session and THROWS
-    // if the card cannot be charged (declined, needs 3DS). The previous
-    // `default_incomplete` created the subscription with an unpaid invoice,
-    // so the code below still marked it `active` and credited the first
-    // month's coins to a subscriber who had paid nothing.
+    // if the card cannot be charged (declined, needs 3DS).
     const sub = await stripe.subscriptions.create({
       customer: customer.id,
       items: [{ price: price.id }],
       payment_behavior: 'error_if_incomplete',
       metadata: { userId: uid, tier },
-    });
+    }, { idempotencyKey: `sub_create_${key}` });
     if (!sub || (sub.status !== 'active' && sub.status !== 'trialing')) {
       throw new functions.https.HttpsError(
         'failed-precondition',
@@ -1800,7 +1801,8 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
       });
 
       t.set(subRef, {
-        userId: uid, tier, status: 'active', coinsPerMonth: tierCfg.coinsPerMonth,
+        userId: uid, tier, status: 'active', cancelAtPeriodEnd: false,
+        coinsPerMonth: tierCfg.coinsPerMonth,
         currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
         stripeSubscriptionId, createdAt: serverTS(), updatedAt: serverTS(),
       });
@@ -1824,8 +1826,8 @@ exports.cancelSubscription = functions.https.onCall(async (data, context) => {
     const key = generateIdempotencyKey(data.idempotencyKey);
     const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
 
-    // Read the subscription + cancel in Stripe BEFORE the transaction. A Stripe
-    // call inside the retryable callback would fire once per retry.
+    // Read the subscription + schedule cancel_at_period_end in Stripe BEFORE the
+    // transaction so a Firestore conflict retry never fires duplicate Stripe calls.
     const subRef = admin.firestore().collection('subscriptions').doc(uid);
     const subSnap = await subRef.get();
     if (!subSnap.exists) throw new functions.https.HttpsError('not-found', 'No active subscription.');
@@ -1835,7 +1837,7 @@ exports.cancelSubscription = functions.https.onCall(async (data, context) => {
       try {
         await stripe.subscriptions.update(stripeSubscriptionId, { cancel_at_period_end: true });
       } catch (stripeErr) {
-        // Non-fatal: still mark locally; Stripe webhook reconciles.
+        // Non-fatal: still mark cancelAtPeriodEnd locally; Stripe webhook reconciles.
         logEvent('stripe_cancel_failed', { uid, error: stripeErr.message });
       }
     }
@@ -1850,9 +1852,26 @@ exports.cancelSubscription = functions.https.onCall(async (data, context) => {
       }
       const freshSub = await t.get(subRef);
       if (!freshSub.exists) throw new functions.https.HttpsError('not-found', 'No active subscription.');
-      t.update(subRef, { status: 'canceled', cancelAtPeriodEnd: true, canceledAt: serverTS(), updatedAt: serverTS() });
+      const subData = freshSub.data() || {};
+      const periodEnd = subData.currentPeriodEnd?.toDate?.() || (subData.currentPeriodEnd ? new Date(subData.currentPeriodEnd) : null);
+      const stillInPeriod = periodEnd && !Number.isNaN(periodEnd.getTime()) && periodEnd.getTime() > Date.now();
+      // Keep status `'active'` while `cancelAtPeriodEnd: true` until the billing
+      // period expires and Stripe's `customer.subscription.deleted` webhook sets
+      // `status: 'canceled'`.
+      const nextStatus = subData.status === 'active' && stillInPeriod ? 'active' : 'canceled';
+      t.update(subRef, {
+        status: nextStatus,
+        cancelAtPeriodEnd: true,
+        canceledAt: serverTS(),
+        updatedAt: serverTS(),
+      });
 
-      const resultData = { success: true, message: 'Subscription will end at the current period.' };
+      const resultData = {
+        success: true,
+        status: nextStatus,
+        cancelAtPeriodEnd: true,
+        message: 'Subscription will end at the current period.',
+      };
       t.set(ledgerRef, {
         function: 'cancelSubscription', userId: uid, result: resultData,
         processedAt: serverTS(), expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
@@ -1866,6 +1885,26 @@ exports.cancelSubscription = functions.https.onCall(async (data, context) => {
 // ---------------------------------------------------------------
 // CREATOR PAYOUTS (Stripe Express onboarding + settings)
 // ---------------------------------------------------------------
+function sanitizePayoutReturnUrl(rawUrl) {
+  const fallback = 'https://arvdoul.app/payouts';
+  if (!rawUrl || typeof rawUrl !== 'string') return fallback;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    const isLocal = (host === 'localhost' || host === '127.0.0.1') && (parsed.protocol === 'http:' || parsed.protocol === 'https:');
+    const isTrustedHttps = parsed.protocol === 'https:' && (
+      host === 'arvdoul.app' ||
+      host.endsWith('.arvdoul.app') ||
+      host.endsWith('.run.app') ||
+      host.endsWith('.web.app') ||
+      host.endsWith('.firebaseapp.com')
+    );
+    return (isLocal || isTrustedHttps) ? parsed.toString() : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 exports.getPayoutSettings = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
@@ -1877,37 +1916,48 @@ exports.getPayoutSettings = functions.https.onCall(async (data, context) => {
 exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
-    const { countryCode = 'US', returnUrl, deviceMetadata = {} } = data;
+    const { countryCode = 'US', returnUrl } = data || {};
     await checkRateLimit(uid, 'createPayoutAccount', 5, 60000);
     const stripe = getStripe();
     if (!stripe) throw new functions.https.HttpsError('failed-precondition', 'Payouts are not configured yet.');
 
-    const userSnap = await admin.firestore().collection('users').doc(uid).get();
+    const payoutSettingsRef = admin.firestore().collection('payout_settings').doc(uid);
+    const [userSnap, settingsSnap] = await Promise.all([
+      admin.firestore().collection('users').doc(uid).get(),
+      payoutSettingsRef.get(),
+    ]);
     if (!userSnap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
 
-    const account = await stripe.accounts.create({
-      type: 'express',
-      country: countryCode,
-      email: await getUserEmail(uid),
-      capabilities: { transfers: { requested: true } },
-    });
-    const refreshUrl = returnUrl || 'https://arvdoul.app/payouts';
+    const existingSettings = settingsSnap.exists ? (settingsSnap.data() || {}) : {};
+    let accountId = existingSettings.stripeAccountId || null;
+    if (!accountId) {
+      const account = await stripe.accounts.create({
+        type: 'express',
+        country: countryCode,
+        email: await getUserEmail(uid),
+        capabilities: { transfers: { requested: true } },
+        metadata: { userId: uid },
+      });
+      accountId = account.id;
+    }
+
+    const refreshUrl = sanitizePayoutReturnUrl(returnUrl);
     const link = await stripe.accountLinks.create({
-      account: account.id,
+      account: accountId,
       refresh_url: refreshUrl,
       return_url: refreshUrl,
       type: 'account_onboarding',
     });
 
-    await admin.firestore().collection('payout_settings').doc(uid).set({
-      stripeAccountId: account.id,
-      status: 'onboarding',
+    await payoutSettingsRef.set({
+      stripeAccountId: accountId,
+      status: existingSettings.status === 'ready' ? 'ready' : 'onboarding',
       onboardingUrl: link.url,
       updatedAt: serverTS(),
     }, { merge: true });
 
-    logEvent('payout_account_created', { uid, accountId: account.id });
-    return { success: true, onboardingUrl: link.url, accountId: account.id };
+    logEvent('payout_account_created', { uid, accountId, reused: Boolean(existingSettings.stripeAccountId) });
+    return { success: true, onboardingUrl: link.url, accountId };
   } catch (err) { throw handleError(err); }
 });
 

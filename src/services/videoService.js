@@ -219,11 +219,24 @@ class OfflineVideoQueue {
     return (typeof window !== 'undefined' && window._arvdoul_auth?.currentUser?.uid) || null;
   }
 
-  async add(operation, params) {
+  async add(operation, params = {}) {
     const db = await this.dbPromise;
+    const ownerUid = this._ownerUid();
+    const idempotencyKey =
+      params?.idempotencyKey || `${operation}:${ownerUid || 'anon'}:${params?.videoId || ''}`;
+    const existing = await this.getAll();
+    if (existing.some((item) => item.ownerUid === ownerUid && item.idempotencyKey === idempotencyKey)) {
+      return;
+    }
     // Stamp the owner: an unowned op replays under whoever is signed in when
     // the queue drains, so account A's offline like could be recorded as B's.
-    await db.add('queue', { operation, params, ownerUid: this._ownerUid(), timestamp: Date.now() });
+    await db.add('queue', {
+      operation,
+      params,
+      ownerUid,
+      idempotencyKey,
+      timestamp: Date.now(),
+    });
     this.sync();
   }
 
@@ -263,10 +276,8 @@ class OfflineVideoQueue {
       const queue = await this.getAll();
       const liveUid = this._ownerUid();
       for (const item of queue) {
-        // Never replay another account's queued write: leave it queued for its
-        // owner (it is purged on sign-out) instead of applying it as the
-        // current user.
-        if (item.ownerUid && item.ownerUid !== liveUid) continue;
+        // Never replay another account's or unauthenticated queued write.
+        if (!liveUid || item.ownerUid !== liveUid) continue;
         try {
           if (item.operation === 'like') {
             await serviceInstance.likeVideo(item.params.videoId);

@@ -16,6 +16,9 @@ const NOTIFICATION_SHARDS = 10;
 // silenced by a preference.
 const CATEGORY_PREF_MAP = {
   message: 'directMessages',
+  message_request: 'directMessages',
+  story_reply: 'directMessages',
+  vibe_reply: 'directMessages',
   group_message: 'groupMessages',
   group_join_request: 'groupMessages',
   mention: 'mentions',
@@ -24,10 +27,14 @@ const CATEGORY_PREF_MAP = {
   community_activity: 'communityActivity',
   incoming_call: 'callNotifications',
   missed_call: 'callNotifications',
+  voice_call: 'callNotifications',
+  video_call: 'callNotifications',
   gift_received: 'giftNotifications',
   creator_request: 'creatorRequests',
   royal_announcement: 'royalAnnouncements',
   event_update: 'eventNotifications',
+  event_invite: 'eventNotifications',
+  event_rsvp: 'eventNotifications',
 };
 
 function isDNDActive(dnd, now = new Date()) {
@@ -119,6 +126,9 @@ async function writeNotification(recipientId, notificationDoc = {}) {
       clicked: false,
       senderId: notificationDoc.senderId || null,
       senderName: notificationDoc.senderName || null,
+      senderUsername: notificationDoc.senderUsername || null,
+      senderAvatar: notificationDoc.senderAvatar || null,
+      senderVerified: Boolean(notificationDoc.senderVerified),
       metadata: notificationDoc.metadata || {},
       // In-app routing target. Persisted because the inbox screen navigates on
       // `actionUrl`; dropping it left `event_update` and similar taps inert.

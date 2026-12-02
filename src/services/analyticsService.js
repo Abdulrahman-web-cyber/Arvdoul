@@ -556,52 +556,31 @@ class UltimateAnalyticsService {
   async getCreatorRanking(userId) {
     try {
       await this._ensureInitialized();
-      
-      const { collection, query, orderBy, limit, getDocs } = await import('firebase/firestore');
-      
-      // Get top creators by coins earned
-      const topCreatorsQuery = query(
-        collection(this.firestore, 'profile_analytics'),
-        orderBy('coinsEarned', 'desc'),
-        limit(ANALYTICS_CONFIG.RANKING_TOP_N)
-      );
-      
-      const snapshot = await getDocs(topCreatorsQuery);
-      const topCreators = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      
-      // Find user's position
-      const userIndex = topCreators.findIndex(c => c.id === userId);
-      
+      const { doc, getDoc } = await import('firebase/firestore');
+
+      // `profile_analytics/{uid}` is owner/admin-only per firestore.rules, so a
+      // cross-user `profile_analytics` collection query is always rejected with
+      // `permission-denied`. Read only the caller's own doc and keep ranking
+      // unavailable unless a positive, maintained score & cohort exist.
+      const ownSnap = await getDoc(doc(this.firestore, 'profile_analytics', userId));
+      const userScore = ownSnap.exists() ? ownSnap.data()?.coinsEarned : null;
+
       let ranking = {
         position: null,
         percentile: null,
         label: null,
-        total: snapshot.size,
+        total: null,
       };
-      
-      // A rank is only meaningful against a maintained, positive score.
-      // `profile_analytics.coinsEarned` is never incremented server-side
-      // (earnings live on the wallet, N169), so ordering by it placed every
-      // creator in an arbitrary order and handed out a fabricated "Top N%"
-      // label. An unranked creator stays unranked.
-      const userScore = userIndex !== -1 ? topCreators[userIndex].coinsEarned : null;
-      if (userIndex !== -1 && typeof userScore === 'number' && userScore > 0) {
-        ranking.position = userIndex + 1;
-        ranking.percentile = ((snapshot.size - userIndex) / snapshot.size) * 100;
 
-        if (ranking.percentile >= 99) ranking.label = 'Top 1%';
-        else if (ranking.percentile >= 95) ranking.label = 'Top 5%';
-        else if (ranking.percentile >= 90) ranking.label = 'Top 10%';
-        else if (ranking.percentile >= 75) ranking.label = 'Top 25%';
-        else if (ranking.percentile >= 50) ranking.label = 'Top 50%';
-        else ranking.label = 'Rising Creator';
+      if (typeof userScore === 'number' && userScore > 0) {
+        // Cross-user earnings cohorts are private (`users_private`/`profile_analytics`),
+        // so without a server-computed `rankings` snapshot, cohort placement remains
+        // unavailable rather than fabricated.
+        ranking.label = null;
       }
 
       return ranking;
     } catch (error) {
-      // A failed read is unknown, not "New Creator" — and not a measured
-      // population of 0 either. `total` is the count of creators actually read
-      // on success; with no read it is unknown (null).
       return {
         position: null,
         percentile: null,

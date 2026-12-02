@@ -189,6 +189,7 @@ class UltimateFeedService {
     this.algorithmVersion = 'v25.0';
     this.mlCache = new Map();
     this._inflightPromises = new Map();
+    this._activeScrollSeen = new Map();
 
     this._readyPromise = this._initWithTimeout();
   }
@@ -595,6 +596,24 @@ class UltimateFeedService {
     ];
   }
 
+  _serializeCursorKey(cursor) {
+    if (!cursor) return 'first';
+    if (typeof cursor === 'string') return cursor;
+    if (typeof cursor === 'object') {
+      if (cursor.postId) return `id_${cursor.postId}_${cursor.c || ''}`;
+      try {
+        const sorted = Object.keys(cursor).sort().reduce((acc, k) => {
+          acc[k] = cursor[k];
+          return acc;
+        }, {});
+        return JSON.stringify(sorted);
+      } catch {
+        return String(cursor);
+      }
+    }
+    return String(cursor);
+  }
+
   _parseCursorTimestamp(lastDoc) {
     if (!lastDoc) return null;
     const raw = lastDoc?.lastCreatedAt || lastDoc?.t || lastDoc?.c || null;
@@ -603,6 +622,55 @@ class UltimateFeedService {
     if (Number.isNaN(dt.getTime())) return null;
     const tsFactory = this.firestoreMethods?.Timestamp?.fromDate;
     return typeof tsFactory === 'function' ? tsFactory(dt) : dt;
+  }
+
+  _parseCursorExcludedIds(lastDoc) {
+    const excluded = new Set();
+    if (!lastDoc || typeof lastDoc !== 'object') return excluded;
+    if (typeof lastDoc.i === 'string' && lastDoc.i) excluded.add(lastDoc.i);
+    if (typeof lastDoc.p === 'string' && lastDoc.p) excluded.add(lastDoc.p);
+    if (typeof lastDoc.postId === 'string' && lastDoc.postId) excluded.add(lastDoc.postId);
+    if (Array.isArray(lastDoc.ids)) {
+      lastDoc.ids.forEach((id) => {
+        if (typeof id === 'string' && id) excluded.add(id);
+      });
+    }
+    return excluded;
+  }
+
+  _isPostVisibleForViewer(data, userId, hiddenAuthors) {
+    if (!data || typeof data !== 'object') return false;
+    if (data.isDeleted === true) return false;
+    if (data.status && data.status !== 'published') return false;
+    const authorId = data.authorId || data.userId;
+    if (hiddenAuthors?.has?.(authorId)) return false;
+    if (data.authorIsPrivate === true && authorId !== userId) return false;
+    if (data.visibility && data.visibility !== 'public' && authorId !== userId) return false;
+    return true;
+  }
+
+  _attachChronologicalCursor(posts, boundaryPosts, hasMore) {
+    const target = Array.isArray(boundaryPosts) && boundaryPosts.length > 0 ? boundaryPosts : posts;
+    if (!Array.isArray(posts)) return posts;
+    if (target.length > 0) {
+      const oldest = target[target.length - 1];
+      const oldestMs = this._toMillis(oldest.createdAt);
+      const oldestIso = oldestMs != null
+        ? new Date(oldestMs).toISOString()
+        : (oldest.createdAt instanceof Date ? oldest.createdAt.toISOString() : new Date().toISOString());
+      const sameMsIds = target
+        .filter((p) => this._toMillis(p.createdAt) === oldestMs)
+        .map((p) => p.id)
+        .filter(Boolean)
+        .slice(-20);
+      posts._rawCursor = {
+        t: oldestIso,
+        i: oldest.id,
+        ids: sameMsIds,
+      };
+    }
+    posts._hasMore = Boolean(hasMore);
+    return posts;
   }
 
   async _getFollowingFeedEfficient(userId, options = {}) {
@@ -621,12 +689,15 @@ class UltimateFeedService {
       if (followedIds.length === 0) return [];
 
       const cursorTs = this._parseCursorTimestamp(lastDoc);
+      const excludedIds = this._parseCursorExcludedIds(lastDoc);
       const posts = [];
+      const seenIds = new Set();
       const chunkSize = 30;
       const chunks = [];
       for (let i = 0; i < followedIds.length; i += chunkSize) {
         chunks.push(followedIds.slice(i, i + chunkSize));
       }
+      const perChunkLimit = Math.max(10, Math.min(30, Math.ceil((limit * 2) / Math.max(1, chunks.length))));
       const chunkResults = await Promise.all(
         chunks.map((chunk) =>
           this.firestoreMethods.getDocs(
@@ -634,31 +705,45 @@ class UltimateFeedService {
               this.firestoreMethods.collection(this.firestore, 'posts'),
               this.firestoreMethods.where('authorId', 'in', chunk),
               ...this._publicPostFilters(),
-              ...(cursorTs ? [this.firestoreMethods.where('createdAt', '<', cursorTs)] : []),
+              ...(cursorTs ? [this.firestoreMethods.where('createdAt', '<=', cursorTs)] : []),
               this.firestoreMethods.orderBy('createdAt', 'desc'),
-              this.firestoreMethods.limit(10)
+              this.firestoreMethods.limit(perChunkLimit)
             )
           )
         )
       );
+      let anyChunkFull = false;
       chunkResults.forEach((snap) => {
+        if ((snap?.docs?.length || snap?.size || 0) >= perChunkLimit) anyChunkFull = true;
         snap.forEach((doc) => {
+          if (excludedIds.has(doc.id) || seenIds.has(doc.id)) return;
           const data = doc.data();
-          if (!hiddenAuthors.has(data.authorId)) {
+          if (this._isPostVisibleForViewer(data, userId, hiddenAuthors)) {
+            seenIds.add(doc.id);
             posts.push({
               id: doc.id,
               ...data,
               _source: 'following',
-              createdAt: data.createdAt?.toDate?.() || new Date(),
+              createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
             });
           }
         });
       });
 
-      posts.sort((a, b) => b.createdAt - a.createdAt);
+      posts.sort((a, b) => (b.createdAt - a.createdAt) || String(a.id).localeCompare(String(b.id)));
       const paginated = posts.slice(0, limit);
-      const nextCursor = paginated.length > 0 ? { lastCreatedAt: paginated[paginated.length - 1].createdAt.toISOString() } : null;
+      const nextCursor = paginated.length > 0
+        ? {
+            lastCreatedAt: paginated[paginated.length - 1].createdAt.toISOString(),
+            i: paginated[paginated.length - 1].id,
+            ids: paginated
+              .filter((p) => p.createdAt.getTime() === paginated[paginated.length - 1].createdAt.getTime())
+              .map((p) => p.id),
+          }
+        : null;
       paginated._nextCursor = nextCursor;
+      this._attachChronologicalCursor(paginated, paginated, anyChunkFull || posts.length > limit);
+      if (nextCursor) paginated._rawCursor.o = nextCursor;
       return paginated;
     } catch (error) {
       logger.warn('Following feed source failed', { userId, error: error?.message });
@@ -684,12 +769,15 @@ class UltimateFeedService {
       if (friendIds.length === 0) return [];
 
       const cursorTs = this._parseCursorTimestamp(lastDoc);
+      const excludedIds = this._parseCursorExcludedIds(lastDoc);
       const posts = [];
+      const seenIds = new Set();
       const chunkSize = 30;
       const chunks = [];
       for (let i = 0; i < friendIds.length; i += chunkSize) {
         chunks.push(friendIds.slice(i, i + chunkSize));
       }
+      const perChunkLimit = Math.max(10, Math.min(30, Math.ceil((limit * 2) / Math.max(1, chunks.length))));
       const chunkResults = await Promise.all(
         chunks.map((chunk) =>
           this.firestoreMethods.getDocs(
@@ -697,31 +785,44 @@ class UltimateFeedService {
               this.firestoreMethods.collection(this.firestore, 'posts'),
               this.firestoreMethods.where('authorId', 'in', chunk),
               ...this._publicPostFilters(),
-              ...(cursorTs ? [this.firestoreMethods.where('createdAt', '<', cursorTs)] : []),
+              ...(cursorTs ? [this.firestoreMethods.where('createdAt', '<=', cursorTs)] : []),
               this.firestoreMethods.orderBy('createdAt', 'desc'),
-              this.firestoreMethods.limit(10)
+              this.firestoreMethods.limit(perChunkLimit)
             )
           )
         )
       );
+      let anyChunkFull = false;
       chunkResults.forEach((snap) => {
+        if ((snap?.docs?.length || snap?.size || 0) >= perChunkLimit) anyChunkFull = true;
         snap.forEach((doc) => {
+          if (excludedIds.has(doc.id) || seenIds.has(doc.id)) return;
           const data = doc.data();
-          if (!hiddenAuthors.has(data.authorId)) {
+          if (this._isPostVisibleForViewer(data, userId, hiddenAuthors)) {
+            seenIds.add(doc.id);
             posts.push({
               id: doc.id,
               ...data,
               _source: 'friends',
-              createdAt: data.createdAt?.toDate?.() || new Date(),
+              createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
             });
           }
         });
       });
 
-      posts.sort((a, b) => b.createdAt - a.createdAt);
+      posts.sort((a, b) => (b.createdAt - a.createdAt) || String(a.id).localeCompare(String(b.id)));
       const paginated = posts.slice(0, limit);
-      const nextCursor = paginated.length > 0 ? { lastCreatedAt: paginated[paginated.length - 1].createdAt.toISOString() } : null;
+      const nextCursor = paginated.length > 0
+        ? {
+            lastCreatedAt: paginated[paginated.length - 1].createdAt.toISOString(),
+            i: paginated[paginated.length - 1].id,
+            ids: paginated
+              .filter((p) => p.createdAt.getTime() === paginated[paginated.length - 1].createdAt.getTime())
+              .map((p) => p.id),
+          }
+        : null;
       paginated._nextCursor = nextCursor;
+      this._attachChronologicalCursor(paginated, paginated, anyChunkFull || posts.length > limit);
       return paginated;
     } catch (error) {
       logger.warn('Friends feed source failed', { userId, error: error?.message });
@@ -737,12 +838,14 @@ class UltimateFeedService {
 
   async _getForYouFeedPaginated(userId, preferences, options) {
     if (this.offlineMode) return [];
+    const { limit = 20, lastDoc } = options;
+    const cursorTs = this._parseCursorTimestamp(lastDoc);
+    const excludedIds = this._parseCursorExcludedIds(lastDoc);
     try {
       const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
-      const { limit = 20, lastDoc } = options;
-      const cursorTs = this._parseCursorTimestamp(lastDoc);
       const { collection, query, where, orderBy, limit: firestoreLimit, getDocs } = this.firestoreMethods;
       const postsRef = collection(this.firestore, 'posts');
+      const fetchLimit = limit * 3;
 
       let snapshot;
       try {
@@ -750,22 +853,24 @@ class UltimateFeedService {
           query(
             postsRef,
             ...this._publicPostFilters(),
-            ...(cursorTs ? [where('createdAt', '<', cursorTs)] : []),
+            ...(cursorTs ? [where('createdAt', '<=', cursorTs)] : []),
             orderBy('createdAt', 'desc'),
-            firestoreLimit(limit * 3)
+            firestoreLimit(fetchLimit)
           )
         );
       } catch (err) {
-        snapshot = await getDocs(query(postsRef, ...this._publicPostFilters(), firestoreLimit(limit * 3)));
+        // Never silently re-query Page 1 without cursor when paginating
+        if (cursorTs) throw err;
+        snapshot = await getDocs(query(postsRef, ...this._publicPostFilters(), firestoreLimit(fetchLimit)));
       }
 
       const posts = [];
+      let rawCount = 0;
       snapshot.forEach(doc => {
+        rawCount += 1;
+        if (excludedIds.has(doc.id)) return;
         const data = doc.data();
-        if (data.isDeleted === true) return;
-        if (data.status === 'draft') return;
-        if (data.visibility === 'private' && data.authorId !== userId) return;
-        if (hiddenAuthors.has(data.authorId)) return;
+        if (!this._isPostVisibleForViewer(data, userId, hiddenAuthors)) return;
 
         posts.push({
           id: doc.id,
@@ -780,8 +885,14 @@ class UltimateFeedService {
       if (posts.length === 0 && !cursorTs) {
         return this._getFallbackSimpleFeed(userId, options, 'for_you');
       }
-      return posts.slice(0, limit);
+      const page = posts.slice(0, limit);
+      const hasMore = rawCount >= fetchLimit || posts.length > limit;
+      return this._attachChronologicalCursor(page, page, hasMore);
     } catch (error) {
+      if (cursorTs) {
+        logger.warn('ForYou paginated feed source failed', { userId, error: error?.message });
+        return [];
+      }
       return this._getFallbackSimpleFeed(userId, options, 'for_you');
     }
   }
@@ -858,12 +969,14 @@ class UltimateFeedService {
 
   async _getTrendingFeedPaginated(userId, options) {
     if (this.offlineMode) return [];
+    const { limit = 20, lastDoc } = options;
+    const cursorTs = this._parseCursorTimestamp(lastDoc);
+    const excludedIds = this._parseCursorExcludedIds(lastDoc);
     try {
       const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
-      const { limit = 20, lastDoc } = options;
-      const cursorTs = this._parseCursorTimestamp(lastDoc);
       const { collection, query, where, orderBy, limit: firestoreLimit, getDocs } = this.firestoreMethods;
       const postsRef = collection(this.firestore, 'posts');
+      const fetchLimit = limit * 3;
 
       let snapshot;
       try {
@@ -871,24 +984,31 @@ class UltimateFeedService {
           query(
             postsRef,
             ...this._publicPostFilters(),
-            ...(cursorTs ? [where('createdAt', '<', cursorTs)] : []),
+            ...(cursorTs ? [where('createdAt', '<=', cursorTs)] : []),
             orderBy('createdAt', 'desc'),
-            firestoreLimit(limit * 3)
+            firestoreLimit(fetchLimit)
           )
         );
-      } catch {
-        snapshot = await getDocs(query(postsRef, ...this._publicPostFilters(), firestoreLimit(limit * 3)));
+      } catch (err) {
+        if (cursorTs) throw err;
+        snapshot = await getDocs(query(postsRef, ...this._publicPostFilters(), firestoreLimit(fetchLimit)));
       }
 
       const posts = [];
+      const chronological = [];
+      let rawCount = 0;
       snapshot.forEach(doc => {
+        rawCount += 1;
+        if (excludedIds.has(doc.id)) return;
         const data = doc.data();
-        if (data.isDeleted === true || hiddenAuthors.has(data.authorId)) return;
+        const createdAt = data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date());
+        chronological.push({ id: doc.id, createdAt });
+        if (!this._isPostVisibleForViewer(data, userId, hiddenAuthors)) return;
         posts.push({
           id: doc.id,
           ...data,
           _source: 'trending',
-          createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
+          createdAt,
           updatedAt: data.updatedAt?.toDate?.() || (data.updatedAt ? new Date(data.updatedAt) : new Date())
         });
       });
@@ -918,20 +1038,28 @@ class UltimateFeedService {
       });
 
       posts.sort((a, b) => (b.trendingScore || 0) - (a.trendingScore || 0));
-      return posts.slice(0, limit);
+      const page = posts.slice(0, limit);
+      const hasMore = rawCount >= fetchLimit;
+      return this._attachChronologicalCursor(page, chronological, hasMore);
     } catch (error) {
+      if (cursorTs) {
+        logger.warn('Trending paginated feed source failed', { userId, error: error?.message });
+        return [];
+      }
       return this._getFallbackSimpleFeed(userId, options, 'trending');
     }
   }
 
   async _getDiscoverFeedPaginated(userId, preferences, options) {
     if (this.offlineMode) return [];
+    const { limit = 20, lastDoc } = options;
+    const cursorTs = this._parseCursorTimestamp(lastDoc);
+    const excludedIds = this._parseCursorExcludedIds(lastDoc);
     try {
       const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
-      const { limit = 20, lastDoc } = options;
-      const cursorTs = this._parseCursorTimestamp(lastDoc);
       const { collection, query, where, orderBy, limit: firestoreLimit, getDocs } = this.firestoreMethods;
       const postsRef = collection(this.firestore, 'posts');
+      const fetchLimit = limit * 3;
 
       let snapshot;
       try {
@@ -939,19 +1067,23 @@ class UltimateFeedService {
           query(
             postsRef,
             ...this._publicPostFilters(),
-            ...(cursorTs ? [where('createdAt', '<', cursorTs)] : []),
+            ...(cursorTs ? [where('createdAt', '<=', cursorTs)] : []),
             orderBy('createdAt', 'desc'),
-            firestoreLimit(limit * 3)
+            firestoreLimit(fetchLimit)
           )
         );
-      } catch {
-        snapshot = await getDocs(query(postsRef, ...this._publicPostFilters(), firestoreLimit(limit * 3)));
+      } catch (err) {
+        if (cursorTs) throw err;
+        snapshot = await getDocs(query(postsRef, ...this._publicPostFilters(), firestoreLimit(fetchLimit)));
       }
 
       const posts = [];
+      let rawCount = 0;
       snapshot.forEach(doc => {
+        rawCount += 1;
+        if (excludedIds.has(doc.id)) return;
         const data = doc.data();
-        if (data.isDeleted === true || hiddenAuthors.has(data.authorId)) return;
+        if (!this._isPostVisibleForViewer(data, userId, hiddenAuthors)) return;
         posts.push({
           id: doc.id,
           ...data,
@@ -962,8 +1094,14 @@ class UltimateFeedService {
         });
       });
       if (posts.length === 0 && !cursorTs) return this._getFallbackSimpleFeed(userId, options, 'discover');
-      return posts.slice(0, limit);
+      const page = posts.slice(0, limit);
+      const hasMore = rawCount >= fetchLimit || posts.length > limit;
+      return this._attachChronologicalCursor(page, page, hasMore);
     } catch (error) {
+      if (cursorTs) {
+        logger.warn('Discover paginated feed source failed', { userId, error: error?.message });
+        return [];
+      }
       return this._getFallbackSimpleFeed(userId, options, 'discover');
     }
   }
@@ -974,8 +1112,10 @@ class UltimateFeedService {
       const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
       const { limit = 20, lastDoc } = options;
       const cursorTs = this._parseCursorTimestamp(lastDoc);
+      const excludedIds = this._parseCursorExcludedIds(lastDoc);
       const { collection, query, where, orderBy, limit: firestoreLimit, getDocs } = this.firestoreMethods;
       const postsRef = collection(this.firestore, 'posts');
+      const fetchLimit = limit * 2;
 
       let snapshot;
       try {
@@ -984,26 +1124,30 @@ class UltimateFeedService {
             postsRef,
             ...this._publicPostFilters(),
             where('type', '==', 'video'),
-            ...(cursorTs ? [where('createdAt', '<', cursorTs)] : []),
+            ...(cursorTs ? [where('createdAt', '<=', cursorTs)] : []),
             orderBy('createdAt', 'desc'),
-            firestoreLimit(limit * 2)
+            firestoreLimit(fetchLimit)
           )
         );
-      } catch {
+      } catch (err) {
+        if (cursorTs) throw err;
         snapshot = await getDocs(
           query(
             postsRef,
             ...this._publicPostFilters(),
             where('type', '==', 'video'),
-            firestoreLimit(limit * 2)
+            firestoreLimit(fetchLimit)
           )
         );
       }
 
       const posts = [];
+      let rawCount = 0;
       snapshot.forEach(doc => {
+        rawCount += 1;
+        if (excludedIds.has(doc.id)) return;
         const data = doc.data();
-        if (data.isDeleted === true || hiddenAuthors.has(data.authorId)) return;
+        if (!this._isPostVisibleForViewer(data, userId, hiddenAuthors)) return;
         const isVideo = data.type === 'video' || data.muxPlaybackId || data.videoUrl || data.mediaType === 'video' || data.media?.some?.(m => m.type === 'video');
         if (isVideo) {
           posts.push({
@@ -1016,7 +1160,9 @@ class UltimateFeedService {
           });
         }
       });
-      return posts.slice(0, limit);
+      const page = posts.slice(0, limit);
+      const hasMore = rawCount >= fetchLimit || posts.length > limit;
+      return this._attachChronologicalCursor(page, page, hasMore);
     } catch (error) {
       logger.warn('Sparks video feed source failed', { userId, error: error?.message });
       return [];
@@ -1068,8 +1214,10 @@ class UltimateFeedService {
       const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
       const { limit = 20, lastDoc } = options;
       const cursorTs = this._parseCursorTimestamp(lastDoc);
+      const excludedIds = this._parseCursorExcludedIds(lastDoc);
       const { collection, query, where, orderBy, limit: firestoreLimit, getDocs } = this.firestoreMethods;
       const postsRef = collection(this.firestore, 'posts');
+      const fetchLimit = limit * 4;
 
       let snapshot;
       try {
@@ -1077,25 +1225,32 @@ class UltimateFeedService {
           query(
             postsRef,
             ...this._publicPostFilters(),
-            ...(cursorTs ? [where('createdAt', '<', cursorTs)] : []),
+            ...(cursorTs ? [where('createdAt', '<=', cursorTs)] : []),
             orderBy('createdAt', 'desc'),
-            firestoreLimit(limit * 4)
+            firestoreLimit(fetchLimit)
           )
         );
-      } catch {
+      } catch (err) {
+        if (cursorTs) throw err;
         snapshot = await getDocs(
           query(
             postsRef,
             ...this._publicPostFilters(),
-            firestoreLimit(limit * 4)
+            firestoreLimit(fetchLimit)
           )
         );
       }
 
       const posts = [];
+      const scanned = [];
+      let rawCount = 0;
       snapshot.forEach((doc) => {
+        rawCount += 1;
+        if (excludedIds.has(doc.id)) return;
         const data = doc.data();
-        if (data.isDeleted === true || data.status === 'draft' || hiddenAuthors.has(data.authorId)) return;
+        const createdAt = data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date());
+        scanned.push({ id: doc.id, createdAt });
+        if (!this._isPostVisibleForViewer(data, userId, hiddenAuthors)) return;
         const hasMedia =
           (Array.isArray(data.media) && data.media.length > 0) ||
           Boolean(data.imageUrl || data.videoUrl || data.muxPlaybackId || data.audioUrl) ||
@@ -1106,13 +1261,16 @@ class UltimateFeedService {
             ...data,
             _source: 'media',
             _score: 0.9,
-            createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
+            createdAt,
             updatedAt: data.updatedAt?.toDate?.() || (data.updatedAt ? new Date(data.updatedAt) : new Date()),
           });
         }
       });
 
-      return posts.slice(0, limit);
+      const page = posts.slice(0, limit);
+      const boundary = posts.length > limit ? page : scanned;
+      const hasMore = rawCount >= fetchLimit || posts.length > limit;
+      return this._attachChronologicalCursor(page, boundary, hasMore);
     } catch (error) {
       logger.warn('Media feed source failed', { userId, error: error?.message });
       return [];
@@ -1178,10 +1336,10 @@ class UltimateFeedService {
   }
 
   async _getLatestFeed(userId, options) {
-    if (this.offlineMode) return { success: true, feed: [], nextCursor: null };
+    if (this.offlineMode) return { success: true, feed: [], nextCursor: null, hasMore: false };
     try {
       const { limit = 20, lastDoc, forceRefresh } = options;
-      const cacheKey = `latest_${userId}_${limit}_${lastDoc || 'first'}`;
+      const cacheKey = `latest_${userId}_${limit}_${this._serializeCursorKey(lastDoc)}`;
       if (!forceRefresh) {
         const cached = this.cache.get(cacheKey);
         if (cached && Date.now() - cached.timestamp < FEED_CONFIG.PERFORMANCE.PAGE_CACHE_TTL) {
@@ -1189,6 +1347,7 @@ class UltimateFeedService {
         }
       }
       const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
+      const excludedIds = this._parseCursorExcludedIds(lastDoc);
       const postsRef = this.firestoreMethods.collection(this.firestore, 'posts');
       let q = this.firestoreMethods.query(
         postsRef,
@@ -1200,13 +1359,27 @@ class UltimateFeedService {
         const lastDocSnap = await this.firestoreMethods.getDoc(this.firestoreMethods.doc(this.firestore, 'posts', lastDoc.postId));
         if (lastDocSnap.exists()) {
           q = this.firestoreMethods.query(q, this.firestoreMethods.startAfter(lastDocSnap));
+        } else {
+          const fallbackTs = this._parseCursorTimestamp(lastDoc);
+          if (fallbackTs) {
+            q = this.firestoreMethods.query(
+              postsRef,
+              ...this._publicPostFilters(),
+              this.firestoreMethods.where('createdAt', '<', fallbackTs),
+              this.firestoreMethods.orderBy('createdAt', 'desc'),
+              this.firestoreMethods.limit(limit)
+            );
+          }
         }
       }
       const snapshot = await this.firestoreMethods.getDocs(q);
       const posts = [];
+      const seenIds = new Set();
       snapshot.forEach(doc => {
+        if (excludedIds.has(doc.id) || seenIds.has(doc.id)) return;
         const data = doc.data();
-        if (hiddenAuthors.has(data.authorId)) return;
+        if (!this._isPostVisibleForViewer(data, userId, hiddenAuthors)) return;
+        seenIds.add(doc.id);
         posts.push({
           id: doc.id,
           ...data,
@@ -1215,25 +1388,41 @@ class UltimateFeedService {
           updatedAt: data.updatedAt?.toDate?.() || new Date()
         });
       });
-      const nextCursor = posts.length > 0 ? { postId: posts[posts.length - 1].id } : null;
+      const snapDocs = Array.isArray(snapshot?.docs) ? snapshot.docs : [];
+      const snapCount = snapDocs.length || snapshot?.size || posts.length;
+      const lastSnapDoc = snapDocs.length > 0 ? snapDocs[snapDocs.length - 1] : null;
+      const hasMore = snapCount >= limit && posts.length > 0;
+      const nextCursor = hasMore
+        ? {
+            postId: lastSnapDoc?.id || posts[posts.length - 1].id,
+            c: (
+              lastSnapDoc?.data?.()?.createdAt?.toDate?.() ||
+              posts[posts.length - 1]?.createdAt ||
+              new Date()
+            ).toISOString(),
+          }
+        : null;
       // `posts/{id}.stats.*` is seeded 0 and never written (every mutation
       // increments a sharded `counter_shards` doc), so overlay the sums before
       // returning — otherwise the latest tab renders fabricated zeros (N444).
       await this._overlayFeedCounters({ latest: posts });
-      const result = { success: true, feed: posts, nextCursor };
+      const result = { success: true, feed: posts, nextCursor, hasMore };
       this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
       return result;
     } catch (error) {
       logger.error('Latest feed error:', error);
       // Fail closed: an empty page that claims success would be cached as
       // "no posts" and stop pagination. Surface the failure instead.
-      return { success: false, feed: [], nextCursor: null, error: error?.message || 'latest-feed-failed' };
+      return { success: false, feed: [], nextCursor: null, hasMore: false, error: error?.message || 'latest-feed-failed' };
     }
   }
 
   async _getMLPersonalizedFeed(userId, options) {
     if (this.offlineMode) return null;
-    const cacheKey = `ml_${userId}_${options.limit}_${options.lastDoc || 'first'}`;
+    const lastPostId = typeof options.lastDoc === 'string'
+      ? options.lastDoc
+      : (options.lastDoc?.p || options.lastDoc?.postId || null);
+    const cacheKey = `ml_${userId}_${options.limit}_${this._serializeCursorKey(lastPostId)}`;
     const cached = this.mlCache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < FEED_CONFIG.ALGORITHM.ML_CACHE_TTL) {
       return cached.data;
@@ -1241,12 +1430,16 @@ class UltimateFeedService {
     try {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const data = await callFunction(FUNCTIONS.GET_PERSONALIZED_FEED_ML, {
-        userId, limit: options.limit, lastPostId: options.lastDoc,
+        userId, limit: options.limit, lastPostId,
       });
       if (data && data.feed) {
-        const feed = data.feed.map(post => ({ ...post, _source: 'ml' }));
-        this.mlCache.set(cacheKey, { data: { feed, nextCursor: data.nextCursor }, timestamp: Date.now() });
-        return { feed, nextCursor: data.nextCursor };
+        const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
+        const feed = data.feed
+          .filter((post) => this._isPostVisibleForViewer(post, userId, hiddenAuthors))
+          .map(post => ({ ...post, _source: 'ml' }));
+        const payload = { feed, nextCursor: data.nextCursor, hasMore: data.hasMore ?? Boolean(data.nextCursor) };
+        this.mlCache.set(cacheKey, { data: payload, timestamp: Date.now() });
+        return payload;
       }
     } catch (error) {
       logger.warn('ML feed source unavailable; falling back to local ranking', { userId, error: error?.message });
@@ -1358,6 +1551,11 @@ class UltimateFeedService {
     }
     this.notInterestedPosts.set(userId, notInterestedPosts);
     const seenPostIds = this._getSeenSet(seenKey);
+    let scrollSeenIds = this._activeScrollSeen.get(seenKey);
+    if (!lastDoc || !scrollSeenIds) {
+      scrollSeenIds = new Set();
+      this._activeScrollSeen.set(seenKey, scrollSeenIds);
+    }
     const expGroup = await this._getUserExperimentGroup(userId);
     let dynamicWeights = weightsRes.status === 'fulfilled' && weightsRes.value
       ? { ...weightsRes.value }
@@ -1370,9 +1568,11 @@ class UltimateFeedService {
     } else if (expGroup === 'ml_personalized' && featureFlagService.isEnabled('feed.ml_ranking')) {
       const mlFeed = await this._getMLPersonalizedFeed(userId, { limit, lastDoc });
       if (mlFeed && mlFeed.feed && mlFeed.feed.length > 0) {
-        const newPosts = mlFeed.feed.filter(p => !seenPostIds.has(p.id));
+        const excludeOnPage = lastDoc ? scrollSeenIds : new Set();
+        const newPosts = mlFeed.feed.filter(p => !seenPostIds.has(p.id) && !excludeOnPage.has(p.id));
         const finalFeed = this._finalizeFeedOptimized(newPosts, userId, options);
-        const nextCursor = this._encodeCursorFromFeed(finalFeed);
+        finalFeed.forEach((p) => { if (p?.id) scrollSeenIds.add(p.id); });
+        const nextCursor = mlFeed.nextCursor || this._encodeCursorFromFeed(finalFeed);
         this._recordSeenPosts(seenKey, finalFeed);
         this._saveSessionState(userId, {
           sessionSeed,
@@ -1422,6 +1622,7 @@ class UltimateFeedService {
       interestVector,
       followingSet,
       notInterestedPosts,
+      excludeIds: lastDoc ? scrollSeenIds : null,
     });
     scoredPosts = this._applySessionBoosts(userId, scoredPosts);
     scoredPosts = scoredPosts.filter(p => !notInterestedPosts.has(p.id));
@@ -1430,6 +1631,7 @@ class UltimateFeedService {
       : scoredPosts;
     const monetisedFeed = await this._insertMonetizationOptimized(diversified, userId, options);
     const finalFeed = this._finalizeFeedOptimized(monetisedFeed, userId, options);
+    finalFeed.forEach((p) => { if (p?.id && !p.isAd) scrollSeenIds.add(p.id); });
 
     const explainedFeed = finalFeed.map(p => ({
       ...p,
@@ -1439,7 +1641,10 @@ class UltimateFeedService {
     const nextCursorObj = this._buildCursorObject(explainedFeed, feedSources);
     this.cursorStore.set(userId, nextCursorObj);
     const nextCursorString = this._encodeCursor(nextCursorObj);
-    const hasMore = explainedFeed.length > 0 && (nextCursorString != null);
+    const anySourceHasMore = Object.entries(feedSources).some(
+      ([k, list]) => k !== 'sponsored' && k !== 'boosted' && Array.isArray(list) && list.length > 0 && list._hasMore !== false
+    );
+    const hasMore = explainedFeed.length > 0 && (nextCursorString != null) && anySourceHasMore;
 
     this._recordSeenPosts(seenKey, explainedFeed);
     this._saveSessionState(userId, {
@@ -1530,15 +1735,16 @@ class UltimateFeedService {
       if (weights.videos > 0.03 && preferences?.postTypes?.video > 0.5) {
         addSource('videos', this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
       }
-      if (weights.sponsored > 0.02) {
+      if (weights.sponsored > 0.02 && isFirstPage) {
         addSource('sponsored', this._getSponsoredPosts(userId, { limit: Math.min(2, pageLimit) }));
       }
     }
 
     // Paid promotions must actually reach viewers: read the active boosts and
     // splice those posts into the ranking pool (best-effort; a denied read for
-    // a private/blocked author is dropped inside the helper).
-    if (feedType !== 'following' && feedType !== 'friends') {
+    // a private/blocked author is dropped inside the helper). Only inject on the
+    // first page so pagination does not repeat the same boosted pool.
+    if (isFirstPage && feedType !== 'following' && feedType !== 'friends') {
       addSource('boosted', this._getBoostedPosts(userId, { limit: pageLimit }));
     }
 
@@ -1619,6 +1825,7 @@ class UltimateFeedService {
       interestVector = null,
       followingSet = null,
       notInterestedPosts = null,
+      excludeIds = null,
     } = {}
   ) {
     const rawPostsMap = new Map();
@@ -1628,7 +1835,7 @@ class UltimateFeedService {
       if (posts?.length) {
         const weight = dynamicWeights[source] || 0.1;
         posts.forEach(p => {
-          if (!p || !p.id || hiddenPosts.has(p.id) || !isSafeFeedItem(p)) return;
+          if (!p || !p.id || hiddenPosts.has(p.id) || excludeIds?.has?.(p.id) || !isSafeFeedItem(p)) return;
           if (!rawPostsMap.has(p.id)) {
             rawPostsMap.set(p.id, { post: p, source, weight, seen: seenPostIds.has(p.id) });
             if (!seenPostIds.has(p.id)) {
@@ -1640,7 +1847,7 @@ class UltimateFeedService {
     });
 
     const rawPosts = Array.from(rawPostsMap.values());
-    let pool = unseenPosts.length > 0 ? [...unseenPosts] : [...rawPosts];
+    let pool = unseenPosts.length > 0 ? [...unseenPosts] : (allowSeenFallback ? [...rawPosts] : []);
     if (allowSeenFallback && unseenPosts.length > 0 && pool.length < targetLimit && rawPosts.length > pool.length) {
       const seenFallback = rawPosts.filter(item => item.seen);
       pool = [...pool, ...seenFallback];
@@ -2097,6 +2304,10 @@ class UltimateFeedService {
     };
     Object.entries(sources).forEach(([key, posts]) => {
       if (posts && posts.length > 0) {
+        if (posts._rawCursor) {
+          cursor.s[key] = { ...posts._rawCursor };
+          return;
+        }
         const last = posts[posts.length - 1];
         const src = {
           i: last.id,
@@ -2135,7 +2346,7 @@ class UltimateFeedService {
   }
 
   _getPageFromCache(userId, limit, cursor, feedType = 'for_you') {
-    const cursorKey = typeof cursor === 'string' ? cursor : (cursor ? JSON.stringify(cursor) : 'first');
+    const cursorKey = this._serializeCursorKey(cursor);
     const key = `feed_page_${userId}_${feedType}_${limit}_${cursorKey}`;
     const cached = this.cache.get(key);
     if (cached && Date.now() - cached.timestamp < FEED_CONFIG.PERFORMANCE.PAGE_CACHE_TTL) return cached.data;
@@ -2143,7 +2354,7 @@ class UltimateFeedService {
   }
 
   _cachePage(userId, limit, cursor, data, feedType = 'for_you') {
-    const cursorKey = typeof cursor === 'string' ? cursor : (cursor ? JSON.stringify(cursor) : 'first');
+    const cursorKey = this._serializeCursorKey(cursor);
     const key = `feed_page_${userId}_${feedType}_${limit}_${cursorKey}`;
     this.cache.set(key, { data, timestamp: Date.now() });
     if (this.cache.size > FEED_CONFIG.PERFORMANCE.MAX_CACHE_SIZE) cacheManager.purgeExpired();
@@ -2154,7 +2365,12 @@ class UltimateFeedService {
   }
 
   _finalizeFeedOptimized(posts, userId, options) {
-    const safePosts = posts.filter((p) => isSafeFeedItem(p));
+    const seen = new Set();
+    const safePosts = posts.filter((p) => {
+      if (!isSafeFeedItem(p) || !p.id || seen.has(p.id)) return false;
+      seen.add(p.id);
+      return true;
+    });
     const limited = safePosts.slice(0, options.limit || FEED_CONFIG.ALGORITHM.DEFAULT_PAGE_LIMIT);
     return limited.map((p, i) => ({
       ...p,
@@ -2297,6 +2513,7 @@ class UltimateFeedService {
 
   clearUserCache(userId) {
     for (const [key] of this.cache.entries()) if (key.includes(`_${userId}_`)) this.cache.delete(key);
+    for (const key of this._activeScrollSeen.keys()) if (key.startsWith(`${userId}:`)) this._activeScrollSeen.delete(key);
     this.userPreferences.delete(userId);
     this.userFeedState.delete(userId);
     this.feedHistory.delete(userId);
@@ -2312,6 +2529,7 @@ class UltimateFeedService {
 
   clearCache() {
     this.cache.clear();
+    this._activeScrollSeen.clear();
     this.userPreferences.clear();
     this.userFeedState.clear();
     this.feedHistory.clear();

@@ -175,6 +175,7 @@ class UltimateCommentService {
           type: 'comment.create',
           payload: { postId, userId, content, options },
           idempotencyKey: operationId,
+          ownerUid: userId,
         });
         return { success: true, offlineQueued: true, operationId };
       }
@@ -246,6 +247,8 @@ class UltimateCommentService {
       const commentAuthorName = resolveActorName([options.userName], userId);
       const commentData = {
         postId,
+        targetId: postId,
+        targetType: options.targetType || 'post',
         userId,
         userAvatar: getSafeAvatarUrl(options.userAvatar, commentAuthorName, userId),
         userName: commentAuthorName,
@@ -779,47 +782,53 @@ class UltimateCommentService {
         throw errorHandler.enhance(new Error('Too many reactions. Please slow down.'), { code: 5001, defaultMessage: 'Too many reactions. Please slow down.' });
       }
 
-      const commentRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId);
-      const likeRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId, 'likes', userId);
-      const dislikeRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId, 'dislikes', userId);
+      const { doc, runTransaction, serverTimestamp, arrayUnion, arrayRemove } = this.firestoreMethods;
+      const commentRef = doc(this.firestore, 'comments', commentId);
+      const likeRef = doc(this.firestore, 'comments', commentId, 'likes', userId);
+      const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);
 
-      const [likeSnap, dislikeSnap] = await Promise.all([
-        this.firestoreMethods.getDoc(likeRef),
-        this.firestoreMethods.getDoc(dislikeRef).catch(() => null),
-      ]);
-      const alreadyLiked = likeSnap.exists();
+      await runTransaction(this.firestore, async (transaction) => {
+        const [commentSnap, likeSnap, dislikeSnap] = await Promise.all([
+          transaction.get(commentRef),
+          transaction.get(likeRef),
+          transaction.get(dislikeRef),
+        ]);
 
-      if (alreadyLiked) {
-        throw new Error('You have already liked this comment');
-      }
+        if (!commentSnap.exists()) {
+          throw new Error('Comment not found');
+        }
+        if (likeSnap.exists()) {
+          throw new Error('You have already liked this comment');
+        }
 
-      const hadDislike = Boolean(dislikeSnap?.exists?.());
+        const hadDislike = dislikeSnap.exists();
+        const updates = {
+          likesBy: arrayUnion(userId),
+          updatedAt: serverTimestamp(),
+          lastActivityAt: serverTimestamp(),
+        };
 
-      // Write the reaction document first: the counter must never move for a
-      // reaction that was not persisted (a missing `likes/{uid}` doc also made
-      // the viewer state report "not liked", so every repeat tap added +1).
-      await this.firestoreMethods.setDoc(likeRef, {
-        userId,
-        likedAt: this.firestoreMethods.serverTimestamp(),
-      }, { merge: true });
-      await countersManager.increment({ docPath: `comments/${commentId}`, field: 'likes' });
+        transaction.set(likeRef, {
+          userId,
+          likedAt: serverTimestamp(),
+        }, { merge: true });
+        await countersManager.incrementInTransaction(transaction, { docPath: `comments/${commentId}`, field: 'likes' });
 
-      const updates = {
-        likesBy: this.firestoreMethods.arrayUnion(userId),
-        updatedAt: this.firestoreMethods.serverTimestamp(),
-        lastActivityAt: this.firestoreMethods.serverTimestamp()
-      };
-      if (hadDislike) {
-        updates.dislikesBy = this.firestoreMethods.arrayRemove(userId);
-        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'dislikes', amount: -1 });
-        await this.firestoreMethods.deleteDoc(dislikeRef);
-      }
-      await this.firestoreMethods.updateDoc(commentRef, updates);
+        if (hadDislike) {
+          updates.dislikesBy = arrayRemove(userId);
+          transaction.delete(dislikeRef);
+          await countersManager.incrementInTransaction(transaction, { docPath: `comments/${commentId}`, field: 'dislikes', amount: -1 });
+        }
+
+        transaction.update(commentRef, updates);
+      });
+
       await this._trimReactionArray(commentId, 'likesBy', COMMENT_REACTION_ARRAY_CAP);
 
       this.viewerStateCache.delete(`${commentId}:${userId}`);
       this._invalidateCommentCache(commentId);
       countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'likes' });
+      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'dislikes' });
 
       return { success: true, commentId, action: 'liked' };
 
@@ -833,41 +842,57 @@ class UltimateCommentService {
     try {
       await this._ensureInitialized();
 
-      const commentRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId);
-      const dislikeRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId, 'dislikes', userId);
-      const likeRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId, 'likes', userId);
-
-      const [dislikeSnap, likeSnap] = await Promise.all([
-        this.firestoreMethods.getDoc(dislikeRef),
-        this.firestoreMethods.getDoc(likeRef).catch(() => null),
-      ]);
-      if (dislikeSnap.exists()) {
-        throw new Error('You have already disliked this comment');
+      const rl = rateLimiter.checkAndHit(`comment:react:${userId}`, { max: 120, windowMs: 60000 });
+      if (!rl.allowed) {
+        throw errorHandler.enhance(new Error('Too many reactions. Please slow down.'), { code: 5001, defaultMessage: 'Too many reactions. Please slow down.' });
       }
 
-      const hadLike = Boolean(likeSnap?.exists?.());
+      const { doc, runTransaction, serverTimestamp, arrayUnion, arrayRemove } = this.firestoreMethods;
+      const commentRef = doc(this.firestore, 'comments', commentId);
+      const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);
+      const likeRef = doc(this.firestore, 'comments', commentId, 'likes', userId);
 
-      await this.firestoreMethods.setDoc(dislikeRef, {
-        userId,
-        dislikedAt: this.firestoreMethods.serverTimestamp(),
-      }, { merge: true });
-      await countersManager.increment({ docPath: `comments/${commentId}`, field: 'dislikes' });
+      await runTransaction(this.firestore, async (transaction) => {
+        const [commentSnap, dislikeSnap, likeSnap] = await Promise.all([
+          transaction.get(commentRef),
+          transaction.get(dislikeRef),
+          transaction.get(likeRef),
+        ]);
 
-      const updates = {
-        dislikesBy: this.firestoreMethods.arrayUnion(userId),
-        updatedAt: this.firestoreMethods.serverTimestamp(),
-        lastActivityAt: this.firestoreMethods.serverTimestamp()
-      };
-      if (hadLike) {
-        updates.likesBy = this.firestoreMethods.arrayRemove(userId);
-        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'likes', amount: -1 });
-        await this.firestoreMethods.deleteDoc(likeRef);
-      }
-      await this.firestoreMethods.updateDoc(commentRef, updates);
+        if (!commentSnap.exists()) {
+          throw new Error('Comment not found');
+        }
+        if (dislikeSnap.exists()) {
+          throw new Error('You have already disliked this comment');
+        }
+
+        const hadLike = likeSnap.exists();
+        const updates = {
+          dislikesBy: arrayUnion(userId),
+          updatedAt: serverTimestamp(),
+          lastActivityAt: serverTimestamp(),
+        };
+
+        transaction.set(dislikeRef, {
+          userId,
+          dislikedAt: serverTimestamp(),
+        }, { merge: true });
+        await countersManager.incrementInTransaction(transaction, { docPath: `comments/${commentId}`, field: 'dislikes' });
+
+        if (hadLike) {
+          updates.likesBy = arrayRemove(userId);
+          transaction.delete(likeRef);
+          await countersManager.incrementInTransaction(transaction, { docPath: `comments/${commentId}`, field: 'likes', amount: -1 });
+        }
+
+        transaction.update(commentRef, updates);
+      });
+
       await this._trimReactionArray(commentId, 'dislikesBy', COMMENT_REACTION_ARRAY_CAP);
 
       this.viewerStateCache.delete(`${commentId}:${userId}`);
       this._invalidateCommentCache(commentId);
+      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'likes' });
       countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'dislikes' });
 
       return { success: true, commentId, action: 'disliked' };
@@ -882,40 +907,49 @@ class UltimateCommentService {
     try {
       await this._ensureInitialized();
 
-      const commentRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId);
-      const likeRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId, 'likes', userId);
-      const dislikeRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId, 'dislikes', userId);
+      const { doc, runTransaction, serverTimestamp, arrayRemove } = this.firestoreMethods;
+      const commentRef = doc(this.firestore, 'comments', commentId);
+      const likeRef = doc(this.firestore, 'comments', commentId, 'likes', userId);
+      const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);
 
-      const [likeSnap, dislikeSnap] = await Promise.all([
-        this.firestoreMethods.getDoc(likeRef),
-        this.firestoreMethods.getDoc(dislikeRef).catch(() => null),
-      ]);
+      let hadReaction = false;
+      await runTransaction(this.firestore, async (transaction) => {
+        const [commentSnap, likeSnap, dislikeSnap] = await Promise.all([
+          transaction.get(commentRef),
+          transaction.get(likeRef),
+          transaction.get(dislikeRef),
+        ]);
 
-      const hadLike = likeSnap.exists();
-      const hadDislike = Boolean(dislikeSnap?.exists?.());
+        const hadLike = likeSnap.exists();
+        const hadDislike = dislikeSnap.exists();
+        if (!commentSnap.exists() || (!hadLike && !hadDislike)) {
+          return;
+        }
+        hadReaction = true;
 
-      if (!hadLike && !hadDislike) {
+        const updates = {
+          updatedAt: serverTimestamp(),
+          lastActivityAt: serverTimestamp(),
+        };
+
+        if (hadLike) {
+          updates.likesBy = arrayRemove(userId);
+          transaction.delete(likeRef);
+          await countersManager.incrementInTransaction(transaction, { docPath: `comments/${commentId}`, field: 'likes', amount: -1 });
+        }
+
+        if (hadDislike) {
+          updates.dislikesBy = arrayRemove(userId);
+          transaction.delete(dislikeRef);
+          await countersManager.incrementInTransaction(transaction, { docPath: `comments/${commentId}`, field: 'dislikes', amount: -1 });
+        }
+
+        transaction.update(commentRef, updates);
+      });
+
+      if (!hadReaction) {
         return { success: true, commentId, action: 'none' };
       }
-
-      const updates = {
-        updatedAt: this.firestoreMethods.serverTimestamp(),
-        lastActivityAt: this.firestoreMethods.serverTimestamp()
-      };
-
-      if (hadLike) {
-        updates.likesBy = this.firestoreMethods.arrayRemove(userId);
-        await this.firestoreMethods.deleteDoc(likeRef);
-        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'likes', amount: -1 });
-      }
-
-      if (hadDislike) {
-        updates.dislikesBy = this.firestoreMethods.arrayRemove(userId);
-        await this.firestoreMethods.deleteDoc(dislikeRef);
-        await countersManager.increment({ docPath: `comments/${commentId}`, field: 'dislikes', amount: -1 });
-      }
-
-      await this.firestoreMethods.updateDoc(commentRef, updates);
 
       this.viewerStateCache.delete(`${commentId}:${userId}`);
       this._invalidateCommentCache(commentId);
@@ -2001,8 +2035,8 @@ const commentService = {
     getCommentService().getComment(commentId, options),
   updateComment: (commentId, userId, updates) =>
     getCommentService().updateComment(commentId, userId, updates),
-  deleteComment: (commentId, userId, isAdmin) =>
-    getCommentService().deleteComment(commentId, userId, isAdmin),
+  deleteComment: (commentId, userId, isAdmin, options) =>
+    getCommentService().deleteComment(commentId, userId, isAdmin, options),
   likeComment: (commentId, userId) =>
     getCommentService().likeComment(commentId, userId),
   dislikeComment: (commentId, userId) =>

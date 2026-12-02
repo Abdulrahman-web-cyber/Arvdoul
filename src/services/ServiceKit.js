@@ -46,10 +46,10 @@ export const counters = {
 
 /** Offline-first write queue (IndexedDB + retry, drains on reconnect). */
 export const queue = {
-  enqueue: (type, payload, idempotencyKey = null) =>
-    offlineQueue.enqueue({ type, payload, idempotencyKey }),
+  enqueue: (type, payload, idempotencyKey = null, ownerUid = null) =>
+    offlineQueue.enqueue({ type, payload, idempotencyKey, ownerUid }),
   onOnline: (handler) => offlineQueue.onOnline(handler),
-  process: (handler) => offlineQueue.process(handler),
+  process: (handler, opts) => offlineQueue.process(handler, opts),
 };
 
 /** Central error handler (code taxonomy, public-safe messages). */

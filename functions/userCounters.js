@@ -100,11 +100,34 @@ async function readUserCounter(userId, field) {
   return raw == null ? 0 : Number(raw);
 }
 
+async function readAuthoritativeFollowCount(userId, field) {
+  try {
+    const query = field === 'followerCount'
+      ? db.collection('follows').where('followingId', '==', userId)
+      : db.collection('follows').where('followerId', '==', userId);
+    const snap = await query.count().get();
+    const count = snap?.data?.()?.count;
+    return typeof count === 'number' && Number.isFinite(count) ? Math.max(0, count) : undefined;
+  } catch (err) {
+    return undefined;
+  }
+}
+
+async function reconcileUserCounterShards(userId, field, authoritativeValue) {
+  const docPath = `users/${userId}`;
+  const batch = db.batch();
+  batch.set(shardRef(docPath, field, 0), { value: authoritativeValue }, { merge: false });
+  for (let i = 1; i < COUNTER_SHARDS; i++) {
+    batch.delete(shardRef(docPath, field, i));
+  }
+  await batch.commit();
+}
+
 /**
- * Scheduled mirror: write the shard sum back onto `users/{uid}` so every
- * reader that trusts the raw field (search index, profile hydration, ranking)
- * sees a real number. Only writes when the value actually changed, so the
- * `users` onWrite triggers (Algolia indexing) do not churn.
+ * Scheduled mirror: write the shard sum (reconciled against authoritative
+ * `follows` edges) back onto `users/{uid}` so every reader that trusts the raw
+ * field sees a real number and forged shard grinds cannot stick. Only writes
+ * when the value actually changed, so the `users` onWrite triggers do not churn.
  */
 exports.aggregateUserCounters = functions.pubsub
   .schedule('every 15 minutes')
@@ -130,13 +153,36 @@ exports.aggregateUserCounters = functions.pubsub
     let newLastId = lastId;
     for (const docSnap of snapshot.docs) {
       const data = docSnap.data();
-      const [followers, following] = await Promise.all([
+      const [followers, following, authFollowers, authFollowing] = await Promise.all([
         readUserCounterShards(docSnap.id, 'followerCount'),
         readUserCounterShards(docSnap.id, 'followingCount'),
+        readAuthoritativeFollowCount(docSnap.id, 'followerCount'),
+        readAuthoritativeFollowCount(docSnap.id, 'followingCount'),
       ]);
+
+      if (authFollowers !== undefined) {
+        if (followers.found > 0 && followers.value !== authFollowers) {
+          await reconcileUserCounterShards(docSnap.id, 'followerCount', authFollowers);
+        }
+        if (followers.found > 0 || authFollowers > 0) {
+          followers.value = authFollowers;
+          followers.found = Math.max(followers.found, 1);
+        }
+      }
+
+      if (authFollowing !== undefined) {
+        if (following.found > 0 && following.value !== authFollowing) {
+          await reconcileUserCounterShards(docSnap.id, 'followingCount', authFollowing);
+        }
+        if (following.found > 0 || authFollowing > 0) {
+          following.value = authFollowing;
+          following.found = Math.max(following.found, 1);
+        }
+      }
+
       const patch = {};
-      // Only mirror when a shard exists, so an empty shard set never overwrites
-      // a real legacy value with 0.
+      // Only mirror when a shard exists (or authoritative count > 0), so an
+      // empty shard set never overwrites a real legacy value with 0.
       if (followers.found > 0 && data.followerCount !== followers.value) {
         patch.followerCount = followers.value;
       }

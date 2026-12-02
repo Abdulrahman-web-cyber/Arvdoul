@@ -335,7 +335,9 @@ async function evaluateAchievementsForUser(uid) {
 
   if (newlyEarned.length > 0 || Object.keys(persistableMetrics).length > 0) {
     await batch.commit();
+  }
 
+  if (newlyEarned.length > 0) {
     try {
       const { writeNotification } = require('./notificationWriter');
       const first = newlyEarned[0];
@@ -631,6 +633,10 @@ exports.applyForCreator = functions
       monetizationEligible: true,
       updatedAt: now,
     }, { merge: true });
+
+    await evaluateAchievementsForUser(uid).catch((e) =>
+      functions.logger.warn('creator achievement evaluation failed', { uid, error: e.message })
+    );
 
     return {
       success: true,

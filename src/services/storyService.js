@@ -174,6 +174,9 @@ class StoryUploadQueue {
     this.dbReady = this._init();
     this.processingQueue = false;
   }
+  _resolveSessionUid() {
+    return (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null);
+  }
   async _init() {
     return new Promise((resolve, reject) => {
       const req = indexedDB.open('arvdoul_story_queue', 2);
@@ -187,12 +190,29 @@ class StoryUploadQueue {
       req.onerror = () => reject(req.error);
     });
   }
-  async add(storyData, options) {
+  async add(storyData, options = {}) {
     const db = this.db || await this.dbReady;
+    const ownerUid = options?.ownerUid || storyData?.authorId || storyData?.userId || this._resolveSessionUid();
+    const idempotencyKey =
+      options?.idempotencyKey ||
+      storyData?.idempotencyKey ||
+      (ownerUid ? createVibeIdempotencyKey(ownerUid) : `vibe_offline_${Date.now()}`);
+    const existing = await this.getAll();
+    const dup = existing.find((item) => item.ownerUid === ownerUid && item.idempotencyKey === idempotencyKey && item.status !== 'failed');
+    if (dup) return dup.id;
+
     return new Promise((resolve, reject) => {
       const tx = db.transaction('queue', 'readwrite');
       const store = tx.objectStore('queue');
-      const req = store.add({ storyData, options, timestamp: Date.now() });
+      const req = store.add({
+        storyData,
+        options,
+        ownerUid,
+        idempotencyKey,
+        status: 'queued',
+        attempts: 0,
+        timestamp: Date.now(),
+      });
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
@@ -206,6 +226,23 @@ class StoryUploadQueue {
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
+  }
+  async put(item) {
+    const db = this.db || await this.dbReady;
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('queue', 'readwrite');
+      const store = tx.objectStore('queue');
+      const req = store.put(item);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async purgeOwner(uid) {
+    if (!uid) return 0;
+    const items = await this.getAll();
+    const owned = items.filter((item) => item.ownerUid === uid);
+    await Promise.all(owned.map((item) => this.delete(item.id)));
+    return owned.length;
   }
   async delete(id) {
     const db = this.db || await this.dbReady;
@@ -372,7 +409,13 @@ class UltimateStoryService {
 
     await this.ensureInitialized();
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      await this.uploadQueue.add(storyData, options);
+      const queuedOwner =
+        this.auth?.currentUser?.uid ||
+        (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null);
+      if (!queuedOwner) {
+        throw enhanceError({ code: 'unauthenticated' }, 'Authentication required');
+      }
+      await this.uploadQueue.add(storyData, { ...options, ownerUid: queuedOwner });
       return { success: true, queued: true };
     }
     const currentUser = this.auth.currentUser;
@@ -474,9 +517,9 @@ class UltimateStoryService {
 
     emitState(VIBE_UPLOAD_STATES.PUBLISHING);
 
-    // Interactive stickers / poll support
+    // Interactive stickers / poll / quiz / emoji_slider / countdown support
     let stickers = null;
-    if (storyData.stickers) {
+    if (Array.isArray(storyData.stickers)) {
       stickers = storyData.stickers.map(s => ({
         type: s.type,
         data: s.data,
@@ -486,17 +529,66 @@ class UltimateStoryService {
 
     let pollSticker = null;
     if (storyData.poll?.question && Array.isArray(storyData.poll.options) && storyData.poll.options.length >= 2) {
-      const pollOptions = storyData.poll.options.filter(o => typeof o === 'string' && o.trim());
+      const pollOptions = storyData.poll.options.filter(o => typeof o === 'string' && o.trim()).map(o => o.trim());
       if (pollOptions.length >= 2) {
         pollSticker = {
           pollId: this.fs.doc(this.fs.collection(this.firestore, 'stories', storyId, 'polls')).id,
-          question: storyData.poll.question,
+          question: storyData.poll.question.trim(),
           options: pollOptions,
           votes: pollOptions.map(() => 0),
           userVotes: [],
+          userChoices: {},
         };
-        stickers = [...(stickers || []), { type: 'poll', data: { pollId: pollSticker.pollId, question: pollSticker.question, options: pollOptions }, position: { x: 0.5, y: 0.7 } }];
+        stickers = [...(stickers || []).filter((s) => s.type !== 'poll'), { type: 'poll', data: { pollId: pollSticker.pollId, question: pollSticker.question, options: pollOptions }, position: { x: 0.5, y: 0.7 } }];
       }
+    }
+
+    let quizSticker = null;
+    if (storyData.quiz?.question && Array.isArray(storyData.quiz.options) && storyData.quiz.options.length >= 2) {
+      const quizOptions = storyData.quiz.options.filter(o => typeof o === 'string' && o.trim()).map(o => o.trim()).slice(0, 4);
+      if (quizOptions.length >= 2) {
+        const correctOption = Math.max(0, Math.min(quizOptions.length - 1, Math.trunc(Number(storyData.quiz.correctOption) || 0)));
+        quizSticker = {
+          quizId: this.fs.doc(this.fs.collection(this.firestore, 'stories', storyId, 'quizzes')).id,
+          question: storyData.quiz.question.trim(),
+          options: quizOptions,
+          correctOption,
+          answers: {},
+          userAnswers: {},
+          coinReward: 0,
+        };
+        stickers = [...(stickers || []).filter((s) => s.type !== 'quiz'), { type: 'quiz', data: { quizId: quizSticker.quizId, question: quizSticker.question, options: quizOptions }, position: { x: 0.5, y: 0.65 } }];
+      }
+    }
+
+    let emojiSliderSticker = null;
+    if (storyData.emojiSlider?.prompt && String(storyData.emojiSlider.prompt).trim()) {
+      emojiSliderSticker = {
+        sliderId: this.fs.doc(this.fs.collection(this.firestore, 'stories', storyId, 'emoji_sliders')).id,
+        prompt: String(storyData.emojiSlider.prompt).trim(),
+        emoji: typeof storyData.emojiSlider.emoji === 'string' && storyData.emojiSlider.emoji.trim() ? storyData.emojiSlider.emoji.trim().slice(0, 8) : '🔥',
+        sum: 0,
+        count: 0,
+        average: 0,
+        userVotes: [],
+      };
+      stickers = [...(stickers || []).filter((s) => s.type !== 'emoji_slider' && s.type !== 'slider'), { type: 'emoji_slider', data: { sliderId: emojiSliderSticker.sliderId, prompt: emojiSliderSticker.prompt, emoji: emojiSliderSticker.emoji }, position: { x: 0.5, y: 0.58 } }];
+    }
+
+    let countdownSticker = null;
+    const rawCountdown = storyData.countdown || (Number(storyData.storyTimer) > 0 ? { seconds: Number(storyData.storyTimer), title: storyData.countdownTitle || 'Countdown' } : null);
+    if (rawCountdown && Number(rawCountdown.seconds) > 0) {
+      const secs = Math.max(1, Math.min(86400, Math.round(Number(rawCountdown.seconds))));
+      const endsAt = Number.isFinite(Number(rawCountdown.endsAt)) ? Number(rawCountdown.endsAt) : Date.now() + secs * 1000;
+      const countdownId = this.fs.doc(this.fs.collection(this.firestore, 'stories', storyId, 'countdowns')).id;
+      countdownSticker = {
+        countdownId,
+        title: typeof rawCountdown.title === 'string' && rawCountdown.title.trim() ? rawCountdown.title.trim().slice(0, 80) : 'Countdown',
+        seconds: secs,
+        endsAt,
+      };
+      const existingNonCountdown = (stickers || []).filter((s) => s.type !== 'countdown');
+      stickers = [...existingNonCountdown, { type: 'countdown', data: { countdownId, title: countdownSticker.title, seconds: secs, endsAt }, position: { x: 0.5, y: 0.35 } }];
     }
 
     let collaborators = [];
@@ -565,6 +657,7 @@ class UltimateStoryService {
     };
 
     let serverPublished = false;
+    let stickersMaterialized = false;
     try {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const serverRes = await callFunction(FUNCTIONS.PUBLISH_VIBE, {
@@ -594,6 +687,10 @@ class UltimateStoryService {
         textColor: story.textColor,
         font: story.font,
         stickers: story.stickers,
+        pollData: pollSticker,
+        quizData: quizSticker,
+        emojiSliderData: emojiSliderSticker,
+        countdownData: countdownSticker,
         collaborators: story.collaborators,
         linkUrl: story.linkUrl,
         ctaText: story.ctaText,
@@ -603,6 +700,7 @@ class UltimateStoryService {
       });
       if (serverRes?.success && serverRes.storyId) {
         serverPublished = true;
+        stickersMaterialized = Boolean(serverRes.stickersMaterialized);
         story.id = serverRes.storyId;
         if (serverRes.expiresAtMs) {
           story.expiresAt = this.fs.Timestamp.fromMillis(serverRes.expiresAtMs);
@@ -636,9 +734,27 @@ class UltimateStoryService {
       }
     }
 
-    if (pollSticker) {
-      const { pollId, ...pollData } = pollSticker;
-      await this.fs.setDoc(this.fs.doc(this.firestore, 'stories', story.id, 'polls', pollId), pollData);
+    if (!serverPublished || !stickersMaterialized) {
+      const subdocWrites = [];
+      if (pollSticker) {
+        const { pollId, ...pollData } = pollSticker;
+        subdocWrites.push(this.fs.setDoc(this.fs.doc(this.firestore, 'stories', story.id, 'polls', pollId), pollData));
+      }
+      if (quizSticker) {
+        const { quizId, ...quizData } = quizSticker;
+        subdocWrites.push(this.fs.setDoc(this.fs.doc(this.firestore, 'stories', story.id, 'quizzes', quizId), quizData));
+      }
+      if (emojiSliderSticker) {
+        const { sliderId, ...sliderData } = emojiSliderSticker;
+        subdocWrites.push(this.fs.setDoc(this.fs.doc(this.firestore, 'stories', story.id, 'emoji_sliders', sliderId), sliderData));
+      }
+      if (countdownSticker) {
+        const { countdownId, ...countdownData } = countdownSticker;
+        subdocWrites.push(this.fs.setDoc(this.fs.doc(this.firestore, 'stories', story.id, 'countdowns', countdownId), countdownData));
+      }
+      if (subdocWrites.length > 0) {
+        await Promise.all(subdocWrites);
+      }
     }
 
     this._invalidateFeedCache(currentUser.uid);
@@ -1242,6 +1358,19 @@ class UltimateStoryService {
     return { success: true };
   }
 
+  async isInCloseCircle(ownerId, memberId) {
+    if (!ownerId || !memberId) return false;
+    await this.ensureInitialized();
+    try {
+      const snap = await this.fs.getDoc(
+        this.fs.doc(this.firestore, 'users', ownerId, 'close_circle', memberId)
+      );
+      return snap.exists();
+    } catch {
+      return false;
+    }
+  }
+
   async setCloseCircle(ownerId, memberIds = []) {
     await this.ensureInitialized();
     const currentUser = this.auth.currentUser;
@@ -1388,18 +1517,47 @@ class UltimateStoryService {
     };
   }
 
+  async getQuiz(storyId, quizId, viewerId = null) {
+    await this.ensureInitialized();
+    const currentUser = this.auth.currentUser;
+    if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
+    const viewer = viewerId || currentUser.uid;
+    const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId, 'quizzes', quizId));
+    if (!snap.exists()) return { success: true, quiz: null, answered: null };
+    const quiz = snap.data();
+    return {
+      success: true,
+      quiz: {
+        id: quizId,
+        question: quiz.question,
+        options: quiz.options || [],
+        answers: quiz.answers || {},
+        correctOption: quiz.correctOption ?? 0,
+      },
+      answered: quiz.userAnswers?.[viewer] ?? null,
+    };
+  }
+
   async answerQuiz(storyId, quizId, optionIndex) {
     await this.ensureInitialized();
     const currentUser = this.auth.currentUser;
     if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
     const quizRef = this.fs.doc(this.firestore, 'stories', storyId, 'quizzes', quizId);
     let reward = 0;
+    let isCorrect = false;
+    let correctOption = 0;
+    let updatedAnswers = {};
     await this.fs.runTransaction(this.firestore, async (transaction) => {
       const snap = await transaction.get(quizRef);
       if (!snap.exists()) throw new Error('Quiz not found');
       const quiz = snap.data();
       if (quiz.userAnswers?.[currentUser.uid]) throw new Error('Already answered');
-      const isCorrect = (quiz.correctOption === optionIndex);
+      correctOption = quiz.correctOption ?? 0;
+      isCorrect = (correctOption === optionIndex);
+      updatedAnswers = {
+        ...(quiz.answers || {}),
+        [optionIndex]: (Number(quiz.answers?.[optionIndex]) || 0) + 1,
+      };
       transaction.update(quizRef, {
         [`answers.${optionIndex}`]: increment(1),
         [`userAnswers.${currentUser.uid}`]: { option: optionIndex, isCorrect },
@@ -1423,7 +1581,7 @@ class UltimateStoryService {
         `quiz_${currentUser.uid}_${storyId}_${quizId}`
       );
     }
-    return { success: true, reward };
+    return { success: true, reward, isCorrect, correctOption, answers: updatedAnswers };
   }
 
   async updateCountdown(storyId, countdownId) {
@@ -1433,27 +1591,53 @@ class UltimateStoryService {
     return { success: true };
   }
 
+  async getEmojiSlider(storyId, sliderId, viewerId = null) {
+    await this.ensureInitialized();
+    const currentUser = this.auth.currentUser;
+    if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
+    const viewer = viewerId || currentUser.uid;
+    const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId, 'emoji_sliders', sliderId));
+    if (!snap.exists()) return { success: true, slider: null, voted: false };
+    const slider = snap.data();
+    return {
+      success: true,
+      slider: {
+        id: sliderId,
+        prompt: slider.prompt || '',
+        emoji: slider.emoji || '🔥',
+        sum: Number(slider.sum) || 0,
+        count: Number(slider.count) || 0,
+        average: Number(slider.average) || 0,
+      },
+      voted: Boolean(slider.userVotes?.includes(viewer)),
+    };
+  }
+
   async recordEmojiSlider(storyId, sliderId, value) {
     await this.ensureInitialized();
     const currentUser = this.auth.currentUser;
-    if (!currentUser) return;
+    if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
+    const numericVal = Math.max(0, Math.min(100, Number(value) || 0));
     const sliderRef = this.fs.doc(this.firestore, 'stories', storyId, 'emoji_sliders', sliderId);
+    let resultStats = { sum: 0, count: 0, average: 0 };
     await this.fs.runTransaction(this.firestore, async (transaction) => {
       const snap = await transaction.get(sliderRef);
       if (!snap.exists()) throw new Error('Slider not found');
       const slider = snap.data();
       if (slider.userVotes?.includes(currentUser.uid)) throw new Error('Already voted');
-      const newSum = (slider.sum || 0) + value;
+      const newSum = (slider.sum || 0) + numericVal;
       const newCount = (slider.count || 0) + 1;
+      const newAvg = newSum / newCount;
       transaction.update(sliderRef, {
         sum: newSum,
         count: newCount,
-        average: newSum / newCount,
+        average: newAvg,
         userVotes: [...(slider.userVotes || []), currentUser.uid],
         updatedAt: serverTimestamp(),
       });
+      resultStats = { sum: newSum, count: newCount, average: newAvg };
     });
-    return { success: true };
+    return { success: true, ...resultStats };
   }
 
   async addCollaborator(storyId, collaboratorId) {
@@ -1804,6 +1988,22 @@ class UltimateStoryService {
   async getUserStories(userId, options = {}) {
     await this.ensureInitialized();
     try {
+      const viewerUid = options.viewerId || this.auth?.currentUser?.uid || null;
+      if (viewerUid && viewerUid !== userId) {
+        const feedQ = this.fs.query(
+          this.fs.collection(this.firestore, 'users', viewerUid, 'feeds'),
+          this.fs.where('ownerId', '==', userId),
+          this.fs.limit(options.limit || 30)
+        );
+        const feedSnap = await this.fs.getDocs(feedQ);
+        const storyIds = feedSnap.docs
+          .map((d) => d.data()?.storyId || d.id)
+          .filter(Boolean);
+        if (!storyIds.length) return [];
+        const visible = await this._fetchStoriesBatch(storyIds, viewerUid);
+        return visible.filter((s) => !this._isStoryExpired(s));
+      }
+
       const q = this.fs.query(
         this.fs.collection(this.firestore, 'stories'),
         this.fs.where('userId', '==', userId),
@@ -2554,17 +2754,52 @@ class UltimateStoryService {
 
   async _processOfflineQueue() {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (this.uploadQueue.processingQueue) return;
+    const sessionUid =
+      this.auth?.currentUser?.uid ||
+      (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null);
+    if (!sessionUid) return;
+
     const items = await this.uploadQueue.getAll();
-    if (!items.length) return;
+    const owned = items.filter((item) => item.ownerUid === sessionUid && item.status !== 'failed');
+    if (!owned.length) return;
+
+    this.uploadQueue.processingQueue = true;
     const CONCURRENCY = 2;
-    for (let i = 0; i < items.length; i += CONCURRENCY) {
-      const batch = items.slice(i, i + CONCURRENCY);
-      await Promise.all(batch.map(async (item) => {
-        try {
-          await this.createStory(item.storyData, item.options);
-          await this.uploadQueue.delete(item.id);
-        } catch (err) { logger.error('[Story] Failed to upload queued story', err); }
-      }));
+    try {
+      for (let i = 0; i < owned.length; i += CONCURRENCY) {
+        const batch = owned.slice(i, i + CONCURRENCY);
+        await Promise.all(batch.map(async (item) => {
+          const liveUid =
+            this.auth?.currentUser?.uid ||
+            (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null);
+          if (!liveUid || item.ownerUid !== liveUid) return;
+          try {
+            await this.createStory(item.storyData, {
+              ...(item.options || {}),
+              idempotencyKey: item.idempotencyKey || item.options?.idempotencyKey,
+            });
+            await this.uploadQueue.delete(item.id);
+          } catch (err) {
+            const attempts = (item.attempts || 0) + 1;
+            const code = String(err?.code || '').toLowerCase();
+            const isPerm = code.includes('permission-denied') || code.includes('invalid-argument') || code.includes('unauthenticated');
+            if (isPerm || attempts >= 5 || Date.now() - (item.timestamp || 0) > 7 * 24 * 60 * 60 * 1000) {
+              await this.uploadQueue.put({
+                ...item,
+                attempts,
+                status: 'failed',
+                lastError: err?.code || err?.message || 'failed',
+              }).catch(() => {});
+            } else {
+              await this.uploadQueue.put({ ...item, attempts }).catch(() => {});
+            }
+            logger.error('[Story] Failed to upload queued story', err);
+          }
+        }));
+      }
+    } finally {
+      this.uploadQueue.processingQueue = false;
     }
   }
 
@@ -2741,6 +2976,16 @@ export function getStoryService() {
   return instance;
 }
 
+export async function purgeStoryQueueForOwner(uid) {
+  if (!uid) return 0;
+  try {
+    return await getStoryService().uploadQueue.purgeOwner(uid);
+  } catch (err) {
+    logger.warn('Story offline queue purge failed', { error: err?.message });
+    return 0;
+  }
+}
+
 const storyService = {
   initialize: () => getStoryService().initialize(),
   ensureInitialized: () => getStoryService().ensureInitialized(),
@@ -2765,8 +3010,10 @@ const storyService = {
   reportStoryCompletion: (...args) => getStoryService().reportStoryCompletion(...args),
   voteOnPoll: (...args) => getStoryService().voteOnPoll(...args),
   getPoll: (...args) => getStoryService().getPoll(...args),
+  getQuiz: (...args) => getStoryService().getQuiz(...args),
   answerQuiz: (...args) => getStoryService().answerQuiz(...args),
   updateCountdown: (...args) => getStoryService().updateCountdown(...args),
+  getEmojiSlider: (...args) => getStoryService().getEmojiSlider(...args),
   recordEmojiSlider: (...args) => getStoryService().recordEmojiSlider(...args),
   addCollaborator: (...args) => getStoryService().addCollaborator(...args),
   removeCollaborator: (...args) => getStoryService().removeCollaborator(...args),

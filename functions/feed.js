@@ -654,12 +654,16 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
     }
 
     posts.sort((a, b) => b.personalizationScore - a.personalizationScore);
-    const hasMore = posts.length > pageSize;
+    const hasMore = posts.length > pageSize || snapshot.docs.length === limit;
     const feed = posts.slice(0, pageSize);
+    const nextCursor = hasMore && snapshot.docs.length > 0
+      ? snapshot.docs[snapshot.docs.length - 1].id
+      : null;
 
     return {
       feed,
       hasMore,
+      nextCursor,
       feedType,
       experimentGroup,
       generatedAt: new Date().toISOString(),
@@ -778,7 +782,7 @@ exports.getFollowingFeed = functions.https.onCall(async (data, context) => {
   const userId = context.auth.uid;
   await checkFeedRateLimit(userId);
 
-  const { pageSize = 20, lastCreatedAt } = data;
+  const { pageSize = 20, lastCreatedAt, lastPostId = null } = data;
 
   try {
     // 1. Get list of followed users
@@ -799,47 +803,63 @@ exports.getFollowingFeed = functions.https.onCall(async (data, context) => {
     const blockedIds = await resolveHiddenAuthorIds(userId);
 
     // 3. Fetch posts from followed users using batched IN queries (max 30 per batch)
+    const lastDate = lastCreatedAt ? new Date(lastCreatedAt) : null;
+    const validCursorDate = lastDate && !Number.isNaN(lastDate.getTime()) ? lastDate : null;
     const posts = [];
+    const seenIds = new Set();
     const chunkSize = 30;
+    const perChunkLimit = Math.max(10, Math.min(30, Math.ceil((pageSize * 2) / Math.max(1, Math.ceil(followedIds.length / chunkSize)))));
     for (let i = 0; i < followedIds.length; i += chunkSize) {
       const chunk = followedIds.slice(i, i + chunkSize);
-      const postsQuery = db.collection('posts')
+      let postsQuery = db.collection('posts')
         .where('authorId', 'in', chunk)
         .where('status', '==', 'published')
         .where('visibility', '==', 'public')
-        .where('isDeleted', '==', false)
+        .where('isDeleted', '==', false);
+      if (validCursorDate) {
+        postsQuery = postsQuery.where('createdAt', '<=', validCursorDate);
+      }
+      postsQuery = postsQuery
         .orderBy('createdAt', 'desc')
-        .limit(10); // max 10 per author to avoid overload
+        .limit(perChunkLimit);
 
       const snapshot = await postsQuery.get();
       snapshot.forEach(doc => {
-        const data = doc.data();
-        if (!blockedIds.has(data.authorId)) {
+        if (seenIds.has(doc.id)) return;
+        const d = doc.data();
+        if (!blockedIds.has(d.authorId)) {
+          seenIds.add(doc.id);
           posts.push({
             id: doc.id,
-            ...data,
-            createdAt: data.createdAt?.toDate?.() || new Date(),
+            ...d,
+            createdAt: d.createdAt?.toDate?.() || new Date(),
           });
         }
       });
     }
 
-    // 4. Sort globally by createdAt desc, paginate by timestamp cursor
-    posts.sort((a, b) => b.createdAt - a.createdAt);
-    let startIndex = 0;
-    if (lastCreatedAt) {
-      const lastDate = new Date(lastCreatedAt);
-      startIndex = posts.findIndex(p => p.createdAt <= lastDate);
-      if (startIndex === -1) startIndex = posts.length;
-    }
-    const paginated = posts.slice(startIndex, startIndex + pageSize);
-    const hasMore = (startIndex + pageSize) < posts.length;
-    const nextCursor = paginated.length > 0 ? paginated[paginated.length - 1].createdAt.toISOString() : null;
+    // 4. Sort globally by createdAt desc (+ id tie-breaker), strictly exclude cursor boundary
+    posts.sort((a, b) => (b.createdAt - a.createdAt) || String(a.id).localeCompare(String(b.id)));
+    const filtered = validCursorDate
+      ? posts.filter((p) => {
+          const ms = p.createdAt.getTime();
+          const cMs = validCursorDate.getTime();
+          if (ms < cMs) return true;
+          if (ms === cMs && lastPostId && p.id > lastPostId) return true;
+          return false;
+        })
+      : posts;
+    const paginated = filtered.slice(0, pageSize);
+    const hasMore = filtered.length > pageSize;
+    const lastItem = paginated.length > 0 ? paginated[paginated.length - 1] : null;
+    const nextCursor = lastItem ? lastItem.createdAt.toISOString() : null;
+    const nextCursorPostId = lastItem ? lastItem.id : null;
 
     return {
       feed: paginated,
       hasMore,
       nextCursor,
+      nextCursorPostId,
       feedType: 'following',
       generatedAt: new Date().toISOString(),
     };

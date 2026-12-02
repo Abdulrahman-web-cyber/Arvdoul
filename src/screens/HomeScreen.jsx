@@ -508,6 +508,21 @@ function hydratePost(post) {
   };
 }
 
+function isPostVisibleForFeed(post, viewerUid, hiddenIds = null) {
+  if (!post || typeof post !== 'object' || !post.id) return false;
+  if (post.isDeleted === true) return false;
+  if (post.status && post.status !== 'published') return false;
+  if (post.visibility === 'community') return false;
+  const authorId = post.authorId || post.userId;
+  if (!authorId) return false;
+  if (hiddenIds?.has?.(authorId)) return false;
+  if (post.authorIsPrivate === true && authorId !== viewerUid) return false;
+  if (post.visibility && !['public', 'followers', 'friends'].includes(post.visibility) && authorId !== viewerUid) {
+    return false;
+  }
+  return isSafeFeedItem(post);
+}
+
 class MediaPreloader {
   constructor() {
     this.loadedUrls = new Map();
@@ -809,7 +824,7 @@ export default function HomeScreen() {
     const byId = {};
     const order = [];
     for (const p of warm) {
-      if (!p || !p.id) continue;
+      if (!isPostVisibleForFeed(p, uidSeed)) continue;
       byId[p.id] = hydratePost(p);
       order.push(p.id);
     }
@@ -1079,18 +1094,27 @@ export default function HomeScreen() {
   const statusRef = useRef(status);
   useEffect(() => { statusRef.current = status; }, [status]);
 
-  // Helper: get blocked user IDs with cache
+  // Helper: get blocked + muted author IDs with cache
   const getBlockedUserIds = useCallback(async () => {
     const now = Date.now();
     if (blockedCacheRef.current.lastFetched && (now - blockedCacheRef.current.lastFetched) < BLOCKED_CACHE_TTL) {
       return blockedCacheRef.current.ids;
     }
     try {
-      // Both block directions: a user who blocked the viewer must not keep
-      // appearing in the viewer's feed (reading only the outgoing direction
-      // leaked the blocker's posts — N226).
-      const res = await userService.getBlockedUserIds?.(user?.uid);
-      const ids = new Set(res?.ids || []);
+      // Both block directions + muted authors so warm/IDB caches never leak
+      // blocked or muted content.
+      const [blockedRes, hiddenSet] = await Promise.all([
+        userService.getBlockedUserIds?.(user?.uid).catch(() => ({ ids: [] })),
+        user?.uid
+          ? import('../services/socialGraphService.js')
+              .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(user.uid))
+              .catch(() => new Set())
+          : Promise.resolve(new Set()),
+      ]);
+      const ids = new Set(blockedRes?.ids || []);
+      if (hiddenSet && typeof hiddenSet[Symbol.iterator] === 'function') {
+        for (const id of hiddenSet) ids.add(id);
+      }
       blockedCacheRef.current = { ids, lastFetched: now };
       feedRuntimeRef.current.blockedIds = ids;
       return ids;
@@ -1139,11 +1163,15 @@ export default function HomeScreen() {
     idbHydratedUidRef.current = cacheUid;
     getCachedFeed(cacheUid).then(cached => {
       if (cached?.length && mountedRef.current && feedRef.current.length === 0) {
-        const hydrated = cached.map(p => hydratePost(p));
-        dispatchFeed({ type: 'SET_FEED', payload: hydrated });
-        setFallbackMode(true);
-        setStatus(STATUS.SUCCESS);
-        telemetryRef.current.endFeedLoad();
+        const hydrated = cached
+          .filter(p => isPostVisibleForFeed(p, cacheUid, blockedCacheRef.current.ids))
+          .map(p => hydratePost(p));
+        if (hydrated.length > 0) {
+          dispatchFeed({ type: 'SET_FEED', payload: hydrated });
+          setFallbackMode(true);
+          setStatus(STATUS.SUCCESS);
+          telemetryRef.current.endFeedLoad();
+        }
       }
     });
   }, [initialCacheUid]);
@@ -1156,7 +1184,12 @@ export default function HomeScreen() {
       if (isPreload && preloadLockRef.current) return;
 
       const currentSession = sessionIdRef.current;
-      const requestKey = `${activeFeedTab}-${reset}-${reset ? 'first' : nextCursorRef.current}-${isPreload}`;
+      const cursorKey = reset
+        ? 'first'
+        : (typeof nextCursorRef.current === 'string'
+            ? nextCursorRef.current
+            : JSON.stringify(nextCursorRef.current || null));
+      const requestKey = `${activeFeedTab}-${reset}-${cursorKey}-${isPreload}`;
       if (!reset && activeRequestKeyRef.current === requestKey) return;
       const existingPromise = !reset ? pendingRequestPromisesRef.current.get(requestKey) : null;
       if (existingPromise) return existingPromise;
@@ -1219,7 +1252,7 @@ export default function HomeScreen() {
 
           let newPosts = Array.isArray(result.feed) ? result.feed : [];
           newPosts = newPosts.map(p => hydratePost(p));
-          newPosts = newPosts.filter(p => !blockedIds.has(p.authorId) && p.authorId && isSafeFeedItem(p));
+          newPosts = newPosts.filter(p => !blockedIds.has(p.authorId) && p.authorId && isPostVisibleForFeed(p, effectiveUserId, blockedIds));
 
           // Apply diversity & creator caps, topping up sparse feeds so single-creator pools stay populated
           const diverse = [];
@@ -1298,8 +1331,11 @@ export default function HomeScreen() {
           if (!isPreload) {
             if (!isOnline) {
               const snapshot = effectiveUserId !== 'guest_user' ? await getFeedSnapshot(effectiveUserId) : null;
-              if (snapshot?.length && feedRef.current.length === 0) {
-                const hydrated = snapshot.map(p => hydratePost(p));
+              const safeSnapshot = Array.isArray(snapshot)
+                ? snapshot.filter(p => isPostVisibleForFeed(p, effectiveUserId, blockedCacheRef.current.ids))
+                : [];
+              if (safeSnapshot.length && feedRef.current.length === 0) {
+                const hydrated = safeSnapshot.map(p => hydratePost(p));
                 dispatchFeed({ type: 'SET_FEED', payload: hydrated });
                 setHasMore(false);
                 setStatus(STATUS.SUCCESS);
@@ -1636,14 +1672,22 @@ export default function HomeScreen() {
     };
 
     const handleAuthorHidden = (e) => {
-      const authorId = e?.detail?.authorId;
+      const authorId = e?.detail?.authorId || e?.detail?.targetId;
+      const action = e?.detail?.action;
       if (!authorId) return;
+      if (action === 'unblock' || action === 'unmute') {
+        blockedCacheRef.current = { ids: new Set(), lastFetched: 0 };
+        feedRuntimeRef.current.blockedIds.delete(authorId);
+        feedService.invalidateViewerFeed?.(user?.uid || cacheUid);
+        return;
+      }
       blockedCacheRef.current.ids.add(authorId);
       feedRuntimeRef.current.blockedIds.add(authorId);
       dispatchFeed({ type: 'REMOVE_POST', payload: { authorId } });
       setActivePost((prev) => (prev?.authorId === authorId ? null : prev));
       invalidateWarmFeedsForAuthor(cacheUid, authorId);
       feedService.removeCachedPost?.(null, authorId);
+      feedService.invalidateViewerFeed?.(user?.uid || cacheUid);
       const nextList = feedRef.current.filter((p) => p && p.authorId !== authorId && p.userId !== authorId);
       persistFeedCaches(nextList);
     };
@@ -1705,10 +1749,17 @@ export default function HomeScreen() {
   useEffect(() => {
     if (prevTabRef.current !== activeFeedTab) {
       prevTabRef.current = activeFeedTab;
+      nextCursorRef.current = null;
+      setHasMore(false);
+      sessionEngineRef.current.reset();
+      feedRuntimeRef.current.insertedIds.clear();
       if (initialCacheUid) {
         const warmTabPosts = readWarmFeed(initialCacheUid, activeFeedTab);
-        if (Array.isArray(warmTabPosts) && warmTabPosts.length > 0) {
-          dispatchFeed({ type: 'SET_FEED', payload: warmTabPosts.map(p => hydratePost(p)) });
+        const visibleWarm = Array.isArray(warmTabPosts)
+          ? warmTabPosts.filter(p => isPostVisibleForFeed(p, initialCacheUid, blockedCacheRef.current.ids))
+          : [];
+        if (visibleWarm.length > 0) {
+          dispatchFeed({ type: 'SET_FEED', payload: visibleWarm.map(p => hydratePost(p)) });
           setStatus(STATUS.SUCCESS);
         }
       }
@@ -1719,13 +1770,33 @@ export default function HomeScreen() {
     }
   }, [activeFeedTab, user?.uid, initialCacheUid, authInitialized, hydratePost]);
 
-  // Initial load: start immediately even if warm cached feed is already visible
+  // Initial load & account switch isolation: immediately clear prior account feed state on uid change
   const initialSyncUidRef = useRef(null);
   useEffect(() => {
     const syncKey = user?.uid || (authInitialized ? '__anon__' : '__pending__');
     if (initialSyncUidRef.current === syncKey) return;
     if (!user?.uid && !authInitialized) return;
+    const prevKey = initialSyncUidRef.current;
     initialSyncUidRef.current = syncKey;
+    if (prevKey && prevKey !== syncKey) {
+      blockedCacheRef.current = { ids: new Set(), lastFetched: 0 };
+      feedRuntimeRef.current.blockedIds = new Set();
+      feedRuntimeRef.current.insertedIds.clear();
+      feedRuntimeRef.current.seenIds.clear();
+      nextCursorRef.current = null;
+      setHasMore(false);
+      pendingNewPostIdsRef.current = [];
+      pendingNewPostsMapRef.current.clear();
+      setNewPostsCount(0);
+      sessionEngineRef.current.reset();
+      sessionIdRef.current = Date.now();
+      const nextWarm = user?.uid ? readWarmFeed(user.uid, activeFeedTabRef.current) : null;
+      const safeWarm = Array.isArray(nextWarm)
+        ? nextWarm.filter(p => isPostVisibleForFeed(p, user?.uid)).map(p => hydratePost(p))
+        : [];
+      dispatchFeed(safeWarm.length > 0 ? { type: 'SET_FEED', payload: safeWarm } : { type: 'CLEAR' });
+      setStatus(safeWarm.length > 0 ? STATUS.SUCCESS : STATUS.LOADING);
+    }
     if (!isLoadingRef.current) {
       loadFeedRef.current?.(true);
     }

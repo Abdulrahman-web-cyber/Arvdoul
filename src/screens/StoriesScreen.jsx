@@ -20,7 +20,7 @@ import {
   Sparkles, Music, Users, Loader2, Trash2, Share2, Bookmark, RefreshCw,
   MapPin, Link2, AtSign, Timer, HelpCircle, ChevronLeft, ChevronRight,
   ExternalLink, Type, Video, Pause, Play, WifiOff, Shield, Check,
-  Gift, Copy, Eye, Heart, Coins, MessageCircle
+  Gift, Copy, Eye, Heart, Coins, MessageCircle, Award
 } from 'lucide-react';
 import { getStoryService } from '../services/storyService';
 import { getSocialGraphService } from '../services/socialGraphService.js';
@@ -156,9 +156,19 @@ export default function StoriesScreen() {
     activeTab: 'viewers',
   });
   const [activeCreatorRel, setActiveCreatorRel] = useState(null);
+  const [inCloseCircle, setInCloseCircle] = useState(false);
   const [deletingStory, setDeletingStory] = useState(false);
   const [confirmDeleteStory, setConfirmDeleteStory] = useState(false);
   const [poll, setPoll] = useState({ loading: false, data: null, voted: null, error: null });
+  const [quiz, setQuiz] = useState({ loading: false, data: null, answered: null, reward: 0, error: null });
+  const [emojiSlider, setEmojiSlider] = useState({
+    loading: false,
+    data: null,
+    voted: false,
+    draftValue: 65,
+    submitting: false,
+    error: null,
+  });
 
   const [highlightSheetOpen, setHighlightSheetOpen] = useState(false);
   const [myHighlights, setMyHighlights] = useState([]);
@@ -678,17 +688,25 @@ export default function StoriesScreen() {
   useEffect(() => {
     if (!user?.uid || !activeCreatorId || activeCreatorId === user.uid) {
       setActiveCreatorRel(null);
+      setInCloseCircle(false);
       return;
     }
     let cancelled = false;
-    getSocialGraphService()
-      .getRelationship(user.uid, activeCreatorId)
-      .then((rel) => {
-        if (!cancelled) setActiveCreatorRel(rel || null);
-      })
-      .catch(() => {
-        if (!cancelled) setActiveCreatorRel(null);
-      });
+    const graphSvc = getSocialGraphService();
+    const storySvc = getStoryService();
+    Promise.all([
+      typeof graphSvc?.getRelationship === 'function'
+        ? graphSvc.getRelationship(user.uid, activeCreatorId).catch(() => null)
+        : Promise.resolve(null),
+      typeof storySvc?.isInCloseCircle === 'function'
+        ? storySvc.isInCloseCircle(activeCreatorId, user.uid).catch(() => false)
+        : Promise.resolve(false),
+    ]).then(([rel, isMember]) => {
+      if (!cancelled) {
+        setActiveCreatorRel(rel || null);
+        setInCloseCircle(Boolean(isMember));
+      }
+    });
     return () => { cancelled = true; };
   }, [user?.uid, activeCreatorId]);
 
@@ -711,10 +729,10 @@ export default function StoriesScreen() {
       );
     }
     if (p === 'close_circle') {
-      return item?.visibility === 'close_circle';
+      return Boolean(inCloseCircle);
     }
     return true;
-  }, [isOwnStory, user?.uid, activeCreatorRel, currentStory?.user?.isFollowing, currentStory?.user?.isFriend]);
+  }, [isOwnStory, user?.uid, activeCreatorRel, inCloseCircle, currentStory?.user?.isFollowing, currentStory?.user?.isFriend]);
 
   const canReactToCurrent = !archivedPreviewGroup && currentItem?.allowReactions !== false && viewerSatisfiesPolicy(currentItem?.whoCanReact, currentItem);
   const canReplyToCurrent = !isOwnStory && !archivedPreviewGroup && currentItem?.allowReplies !== false && currentItem?.allowComments !== false && viewerSatisfiesPolicy(currentItem?.whoCanReply, currentItem);
@@ -722,6 +740,8 @@ export default function StoriesScreen() {
   const canGiftCurrent = !isOwnStory && !archivedPreviewGroup && currentItem?.allowGifts !== false && viewerSatisfiesPolicy(currentItem?.whoCanSendGifts, currentItem);
   const effectivePaused = isPaused || viewersOpen || highlightSheetOpen || giftSheetOpen || shareSheetOpen || confirmDeleteStory;
   const pollSticker = (currentItem?.stickers || []).find((s) => s.type === 'poll' && s.data?.pollId) || null;
+  const quizSticker = (currentItem?.stickers || []).find((s) => s.type === 'quiz' && (s.data?.quizId || s.data?.id)) || null;
+  const emojiSliderSticker = (currentItem?.stickers || []).find((s) => (s.type === 'emoji_slider' || s.type === 'slider') && (s.data?.sliderId || s.data?.id)) || null;
   const questionSticker = (currentItem?.stickers || []).find((s) => s.type === 'question' && s.data?.prompt) || null;
   const countdownSticker = (currentItem?.stickers || []).find((s) => s.type === 'countdown' && s.data?.seconds) || null;
   const mentionSticker = (currentItem?.stickers || []).find((s) => s.type === 'mention' && s.data?.handle) || null;
@@ -1162,6 +1182,118 @@ export default function StoriesScreen() {
       toast.error(err?.message || 'Could not record your vote.');
       const res = await getStoryService().getPoll(currentItem.id, pollId).catch(() => null);
       if (res) setPoll({ loading: false, data: res.poll, voted: res.voted, error: null });
+    }
+  };
+
+  // Load current item's quiz
+  const currentQuizId = quizSticker?.data?.quizId || quizSticker?.data?.id || null;
+  useEffect(() => {
+    if (!currentQuizId || !currentItem?.id || !user?.uid) {
+      setQuiz({ loading: false, data: null, answered: null, reward: 0, error: null });
+      return;
+    }
+    let cancelled = false;
+    setQuiz({ loading: true, data: null, answered: null, reward: 0, error: null });
+    getStoryService()
+      .getQuiz(currentItem.id, currentQuizId)
+      .then((res) => {
+        if (cancelled) return;
+        setQuiz({ loading: false, data: res?.quiz || null, answered: res?.answered ?? null, reward: 0, error: null });
+      })
+      .catch((err) => {
+        if (!cancelled) setQuiz({ loading: false, data: null, answered: null, reward: 0, error: err?.message || 'Could not load the quiz.' });
+      });
+    return () => { cancelled = true; };
+  }, [currentItem?.id, currentQuizId, user?.uid]);
+
+  const handleAnswerQuiz = async (optionIndex) => {
+    if (!quiz.data || quiz.answered !== null || !currentItem?.id || quiz.data.id == null) return;
+    const quizId = quiz.data.id;
+    const optimisticCorrect = (quiz.data.correctOption ?? 0) === optionIndex;
+    setQuiz((q) => {
+      const nextAnswers = { ...(q.data.answers || {}), [optionIndex]: (Number(q.data.answers?.[optionIndex]) || 0) + 1 };
+      return {
+        ...q,
+        data: { ...q.data, answers: nextAnswers },
+        answered: { option: optionIndex, isCorrect: optimisticCorrect },
+      };
+    });
+    try {
+      const res = await getStoryService().answerQuiz(currentItem.id, quizId, optionIndex);
+      if (res?.success) {
+        setQuiz((q) => ({
+          ...q,
+          data: q.data ? { ...q.data, answers: res.answers || q.data.answers, correctOption: res.correctOption ?? q.data.correctOption } : q.data,
+          answered: { option: optionIndex, isCorrect: Boolean(res.isCorrect) },
+          reward: Number(res.reward) || 0,
+        }));
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Could not record your quiz answer.');
+      const res = await getStoryService().getQuiz(currentItem.id, quizId).catch(() => null);
+      if (res) setQuiz({ loading: false, data: res.quiz, answered: res.answered, reward: 0, error: null });
+    }
+  };
+
+  // Load current item's emoji slider
+  const currentSliderId = emojiSliderSticker?.data?.sliderId || emojiSliderSticker?.data?.id || null;
+  useEffect(() => {
+    if (!currentSliderId || !currentItem?.id || !user?.uid) {
+      setEmojiSlider({ loading: false, data: null, voted: false, draftValue: 65, submitting: false, error: null });
+      return;
+    }
+    let cancelled = false;
+    setEmojiSlider({ loading: true, data: null, voted: false, draftValue: 65, submitting: false, error: null });
+    getStoryService()
+      .getEmojiSlider(currentItem.id, currentSliderId)
+      .then((res) => {
+        if (cancelled) return;
+        const avg = Math.round(Number(res?.slider?.average) || 65);
+        setEmojiSlider({
+          loading: false,
+          data: res?.slider || null,
+          voted: Boolean(res?.voted),
+          draftValue: res?.voted ? avg : 65,
+          submitting: false,
+          error: null,
+        });
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setEmojiSlider((s) => ({ ...s, loading: false, data: null, error: err?.message || 'Could not load slider.' }));
+        }
+      });
+    return () => { cancelled = true; };
+  }, [currentItem?.id, currentSliderId, user?.uid]);
+
+  const handleSubmitEmojiSlider = async () => {
+    if (!emojiSlider.data || emojiSlider.voted || emojiSlider.submitting || !currentItem?.id || !emojiSlider.data.id) return;
+    const sliderId = emojiSlider.data.id;
+    const submittedVal = Math.max(0, Math.min(100, Number(emojiSlider.draftValue) || 0));
+    setEmojiSlider((s) => ({ ...s, submitting: true }));
+    try {
+      const res = await getStoryService().recordEmojiSlider(currentItem.id, sliderId, submittedVal);
+      setEmojiSlider((s) => ({
+        ...s,
+        submitting: false,
+        voted: true,
+        data: s.data
+          ? {
+              ...s.data,
+              sum: res?.sum ?? ((s.data.sum || 0) + submittedVal),
+              count: res?.count ?? ((s.data.count || 0) + 1),
+              average: res?.average ?? submittedVal,
+            }
+          : s.data,
+      }));
+    } catch (err) {
+      toast.error(err?.message || 'Could not submit slider rating.');
+      const res = await getStoryService().getEmojiSlider(currentItem.id, sliderId).catch(() => null);
+      if (res) {
+        setEmojiSlider((s) => ({ ...s, submitting: false, loading: false, data: res.slider, voted: res.voted }));
+      } else {
+        setEmojiSlider((s) => ({ ...s, submitting: false }));
+      }
     }
   };
 
@@ -2114,7 +2246,7 @@ export default function StoriesScreen() {
                       >
                         <div className="flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-wider text-white/75 font-bold">
                           <Timer className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Countdown</span>
+                          <span>{countdownSticker.data?.title || 'Countdown'}</span>
                         </div>
                         <p className="text-lg font-black tabular-nums mt-0.5">{formatCountdown(secsLeft)}</p>
                       </div>
@@ -2181,8 +2313,142 @@ export default function StoriesScreen() {
                     </div>
                   )}
 
+                  {/* Interactive Quiz Sticker */}
+                  {quizSticker && !pollSticker && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute bottom-40 left-4 right-4 z-20"
+                    >
+                      <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl">
+                        {quiz.loading ? (
+                          <div className="space-y-2">
+                            <div className="h-4 w-3/4 rounded bg-white/10" />
+                            <div className="h-9 rounded-xl bg-white/10" />
+                          </div>
+                        ) : quiz.error ? (
+                          <p className="text-xs text-red-300">{quiz.error}</p>
+                        ) : quiz.data ? (
+                          <>
+                            <div className="flex items-center justify-center gap-1.5 mb-2">
+                              <Award className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                              <p className="text-sm font-bold text-center">{quiz.data.question}</p>
+                            </div>
+                            <div className="space-y-1.5">
+                              {quiz.data.options.map((opt, i) => {
+                                const revealed = quiz.answered !== null;
+                                const isSelected = quiz.answered?.option === i;
+                                const isCorrect = (quiz.data.correctOption ?? 0) === i;
+                                const answersMap = quiz.data.answers || {};
+                                const total = Object.values(answersMap).reduce((a, b) => a + (Number(b) || 0), 0);
+                                const count = Number(answersMap[i]) || 0;
+                                const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                                return (
+                                  <button
+                                    type="button"
+                                    key={i}
+                                    onClick={(e) => { e.stopPropagation(); handleAnswerQuiz(i); }}
+                                    disabled={revealed}
+                                    className={cn(
+                                      'relative w-full text-left rounded-xl px-3 py-2 text-xs font-semibold overflow-hidden border transition-colors cursor-pointer',
+                                      revealed
+                                        ? (isCorrect
+                                          ? 'border-emerald-400 bg-emerald-500/20'
+                                          : isSelected
+                                            ? 'border-rose-400 bg-rose-500/20'
+                                            : 'border-white/10 bg-white/5')
+                                        : 'border-white/20 bg-white/10 hover:bg-white/20'
+                                    )}
+                                  >
+                                    {revealed && (
+                                      <span
+                                        className={cn(
+                                          'absolute inset-y-0 left-0 opacity-30',
+                                          isCorrect ? 'bg-emerald-400' : isSelected ? 'bg-rose-400' : 'bg-white/20'
+                                        )}
+                                        style={{ width: `${pct}%` }}
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <span className="relative flex items-center justify-between gap-2">
+                                      <span className="inline-flex items-center gap-2">
+                                        <span className="w-5 h-5 rounded-full bg-white/15 flex items-center justify-center text-[10px] font-bold">
+                                          {String.fromCharCode(65 + i)}
+                                        </span>
+                                        <span>{opt}</span>
+                                        {revealed && isCorrect && <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />}
+                                      </span>
+                                      {revealed && <span className="text-white/80 tabular-nums">{pct}%</span>}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {quiz.reward > 0 && (
+                              <p className="text-[11px] font-bold text-amber-300 text-center mt-2">+{quiz.reward} Coins earned!</p>
+                            )}
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Interactive Emoji Slider Sticker */}
+                  {emojiSliderSticker && !pollSticker && !quizSticker && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => { e.stopPropagation(); setIsPaused(true); }}
+                      onPointerUp={() => setIsPaused(false)}
+                      className="absolute bottom-40 left-4 right-4 z-20"
+                    >
+                      <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-2.5">
+                        {emojiSlider.loading ? (
+                          <div className="h-10 rounded-xl bg-white/10" />
+                        ) : emojiSlider.error ? (
+                          <p className="text-xs text-red-300">{emojiSlider.error}</p>
+                        ) : emojiSlider.data ? (
+                          <>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-sm font-bold flex items-center gap-1.5">
+                                <span>{emojiSlider.data.emoji || '🔥'}</span>
+                                <span>{emojiSlider.data.prompt}</span>
+                              </p>
+                              {emojiSlider.voted && (
+                                <span className="text-[11px] font-semibold text-white/75 tabular-nums">
+                                  Avg {Math.round(emojiSlider.data.average || 0)}% ({emojiSlider.data.count || 0})
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2.5">
+                              <input
+                                type="range"
+                                min="0"
+                                max="100"
+                                aria-label="Emoji slider rating"
+                                disabled={emojiSlider.voted || emojiSlider.submitting}
+                                value={emojiSlider.voted ? Math.round(emojiSlider.data.average || 0) : emojiSlider.draftValue}
+                                onChange={(e) => setEmojiSlider((s) => ({ ...s, draftValue: Number(e.target.value) }))}
+                                className="flex-1 accent-indigo-500 cursor-pointer"
+                              />
+                              {!emojiSlider.voted && (
+                                <button
+                                  type="button"
+                                  disabled={emojiSlider.submitting}
+                                  onClick={(e) => { e.stopPropagation(); handleSubmitEmojiSlider(); }}
+                                  className="min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold text-white shrink-0 cursor-pointer disabled:opacity-50"
+                                  style={{ background: BRAND_GRADIENT }}
+                                >
+                                  {emojiSlider.submitting ? '…' : 'Vote'}
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Interactive Q&A Sticker */}
-                  {questionSticker && !pollSticker && (
+                  {questionSticker && !pollSticker && !quizSticker && !emojiSliderSticker && (
                     <div
                       onClick={(e) => e.stopPropagation()}
                       className="absolute bottom-40 left-4 right-4 z-20"

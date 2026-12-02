@@ -229,6 +229,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
 
   const [loadingConversations, setLoadingConversations] = useState(() => !initialWarmInbox);
   const [conversationsError, setConversationsError] = useState(null);
+  const [streamStatus, setStreamStatus] = useState('live');
   const [conversationsNonce, setConversationsNonce] = useState(0);
   const [messageRequests, setMessageRequests] = useState(() => (
     Array.isArray(initialWarmInbox?.messageRequests) ? initialWarmInbox.messageRequests : []
@@ -336,7 +337,16 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
             unsubscribeLive = svc.subscribeToUserConversations(
               user.uid,
               (payload) => {
-                if (cancelled || !payload?.success) return;
+                if (cancelled) return;
+                if (!payload?.success) {
+                  setStreamStatus(payload?.state === 'reconnecting' ? 'reconnecting' : 'error');
+                  if (conversationsRef.current.length === 0 && payload?.error) {
+                    setConversationsError(payload.error);
+                    setLoadingConversations(false);
+                  }
+                  return;
+                }
+                setStreamStatus('live');
                 applyServerConversations(payload.conversations || [], {
                   hasMore: payload.hasMore,
                   nextCursor: payload.nextCursor,
@@ -1205,6 +1215,32 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           <section aria-label="Conversations" className="space-y-1.5">
             {loadingConversations && filteredConversations.length === 0 && (
               <ConversationsSkeleton isDark={isDark} count={7} />
+            )}
+
+            {!loadingConversations && streamStatus !== 'live' && !conversationsError && filteredConversations.length > 0 && (
+              <div
+                role="status"
+                className={cn(
+                  'mb-2 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs',
+                  isDark ? 'bg-amber-500/10 border-amber-500/30 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'
+                )}
+              >
+                <span>
+                  {streamStatus === 'reconnecting'
+                    ? 'Reconnecting live inbox updates...'
+                    : 'Live inbox updates paused. Showing latest cached conversations.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setConversationsNonce((n) => n + 1)}
+                  className={cn(
+                    'shrink-0 px-2.5 py-1 rounded-lg font-semibold transition-colors',
+                    isDark ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-white hover:bg-slate-100 text-slate-900 border border-slate-200'
+                  )}
+                >
+                  Retry
+                </button>
+              </div>
             )}
 
             {!loadingConversations && conversationsError && (

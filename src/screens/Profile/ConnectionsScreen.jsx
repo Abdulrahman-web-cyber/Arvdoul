@@ -129,6 +129,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
 
   const [activeTab, setActiveTab] = useState(propInitialTab || derivedInitialTab);
   const lastRouteSyncKeyRef = useRef('');
+  const loadedTabsRef = useRef(new Set());
+  const lazyLoadGenRef = useRef(0);
+  const [loadingTab, setLoadingTab] = useState(null);
+  const [initialResolved, setInitialResolved] = useState(false);
 
   useEffect(() => {
     const syncKey = `${propInitialTab || ''}|${location.pathname}|${location.search}|${isOwner ? '1' : '0'}`;
@@ -181,9 +185,125 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     });
   }, [currentUserId]);
 
-  // Load target profile, capabilities, and authorized lists
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+
+  const fetchTabSlice = useCallback(async ({
+    tab,
+    userService,
+    resolvedUid,
+    resolvedIsOwner,
+    caps,
+    hasWarmConns,
+    warmConns,
+  }) => {
+    const canViewFollowers = resolvedIsOwner || Boolean(caps?.canViewFollowers);
+    const canViewFollowing = resolvedIsOwner || Boolean(caps?.canViewFollowing);
+    const canViewFriends = resolvedIsOwner || Boolean(caps?.canViewFriends);
+    const extraTargetOpt = resolvedUid !== targetUserId ? { targetUid: resolvedUid } : {};
+
+    if (tab === 'followers') {
+      const followersPromise = canViewFollowers
+        ? userService.getFollowers(targetUserId, { viewerId: currentUserId, limit: PAGE_SIZE, ...extraTargetOpt })
+        : Promise.resolve({ followers: [] });
+      const [followersRes] = await Promise.allSettled([followersPromise]);
+      if (followersRes.status === 'rejected') {
+        const hasWarm = Boolean(hasWarmConns && Array.isArray(warmConns?.followers) && warmConns.followers.length > 0);
+        return { tab, rejected: followersRes.reason, hasWarm, list: hasWarm ? warmConns.followers : [] };
+      }
+      const val = followersRes.value;
+      const list = val?.followers || [];
+      return {
+        tab,
+        list,
+        nextCursor: val?.nextCursor || null,
+        hasMore: Boolean(val?.hasMore && val?.nextCursor),
+      };
+    }
+
+    if (tab === 'following') {
+      const followingPromise = canViewFollowing
+        ? userService.getFollowing(targetUserId, { viewerId: currentUserId, limit: PAGE_SIZE, ...extraTargetOpt })
+        : Promise.resolve({ following: [] });
+      const [followingRes] = await Promise.allSettled([followingPromise]);
+      if (followingRes.status === 'rejected') {
+        const hasWarm = Boolean(hasWarmConns && Array.isArray(warmConns?.following) && warmConns.following.length > 0);
+        return { tab, rejected: followingRes.reason, hasWarm, list: hasWarm ? warmConns.following : [] };
+      }
+      const val = followingRes.value;
+      const list = val?.following || val?.friends || [];
+      return {
+        tab,
+        list,
+        nextCursor: val?.nextCursor || null,
+        hasMore: Boolean(val?.hasMore && val?.nextCursor),
+      };
+    }
+
+    if (tab === 'friends') {
+      const friendsPromise = canViewFriends
+        ? userService.getFriends(targetUserId, { viewerId: currentUserId, limit: PAGE_SIZE, ...extraTargetOpt })
+        : Promise.resolve({ friends: [] });
+      const [friendsRes] = await Promise.allSettled([friendsPromise]);
+      if (friendsRes.status === 'rejected') {
+        const hasWarm = Boolean(hasWarmConns && Array.isArray(warmConns?.friends) && warmConns.friends.length > 0);
+        return { tab, rejected: friendsRes.reason, hasWarm, list: hasWarm ? warmConns.friends : [] };
+      }
+      const val = friendsRes.value;
+      const list = val?.mutualFriends || val?.friends || [];
+      return {
+        tab,
+        list,
+        nextCursor: val?.nextCursor || null,
+        hasMore: Boolean(val?.hasMore && val?.nextCursor),
+      };
+    }
+
+    if (tab === 'discover') {
+      const discoverPromise = resolvedIsOwner && currentUserId && typeof userService.getFriendRecommendations === 'function'
+        ? userService.getFriendRecommendations(currentUserId, 20).catch(() => ({ recommendations: [] }))
+        : Promise.resolve({ recommendations: [] });
+      const sentRequestsPromise = resolvedIsOwner && currentUserId && typeof userService.getFriendRequests === 'function'
+        ? userService.getFriendRequests(currentUserId, 'sent').catch(() => ({ requests: [] }))
+        : Promise.resolve({ requests: [] });
+      const [discoverRes, sentReqRes] = await Promise.allSettled([discoverPromise, sentRequestsPromise]);
+      const list = discoverRes.status === 'fulfilled'
+        ? (discoverRes.value?.recommendations || discoverRes.value?.suggestions || [])
+        : (hasWarmConns && Array.isArray(warmConns?.suggestions) ? warmConns.suggestions : []);
+      const sentReqs = sentReqRes.status === 'fulfilled'
+        ? (Array.isArray(sentReqRes.value) ? sentReqRes.value : sentReqRes.value?.requests || [])
+        : [];
+      return { tab, list, sentReqs };
+    }
+
+    if (tab === 'requests') {
+      const receivedRequestsPromise = resolvedIsOwner && currentUserId && typeof userService.getFriendRequests === 'function'
+        ? userService.getFriendRequests(currentUserId, 'received').catch(() => ({ requests: [] }))
+        : Promise.resolve({ requests: [] });
+      const followRequestsPromise = resolvedIsOwner && currentUserId && typeof userService.getFollowRequests === 'function'
+        ? userService.getFollowRequests(currentUserId).catch(() => ({ requests: [] }))
+        : Promise.resolve({ requests: [] });
+      const [receivedReqRes, followReqRes] = await Promise.allSettled([receivedRequestsPromise, followRequestsPromise]);
+      const incomingFriendReqs = receivedReqRes.status === 'fulfilled'
+        ? (Array.isArray(receivedReqRes.value) ? receivedReqRes.value : receivedReqRes.value?.requests || [])
+        : (hasWarmConns && Array.isArray(warmConns?.receivedFriendRequests) ? warmConns.receivedFriendRequests : []);
+      const incomingFollowReqs = followReqRes.status === 'fulfilled'
+        ? (Array.isArray(followReqRes.value) ? followReqRes.value : followReqRes.value?.requests || [])
+        : (hasWarmConns && Array.isArray(warmConns?.followRequests) ? warmConns.followRequests : []);
+      return { tab, incomingFriendReqs, incomingFollowReqs };
+    }
+
+    return { tab, list: [] };
+  }, [targetUserId, currentUserId]);
+
+  // Load target profile, capabilities, and ONLY the active tab immediately.
+  // Unselected tabs lazy-load on first selection to eliminate burst reads.
   useEffect(() => {
     let isMounted = true;
+    loadedTabsRef.current = new Set();
+    lazyLoadGenRef.current += 1;
+    setInitialResolved(false);
+
     const loadData = async () => {
       if (!authInitialized) {
         setLoading(true);
@@ -287,190 +407,110 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         const canViewFollowers = resolvedIsOwner || Boolean(caps.canViewFollowers);
         const canViewFollowing = resolvedIsOwner || Boolean(caps.canViewFollowing);
         const canViewFriends = resolvedIsOwner || Boolean(caps.canViewFriends);
+        const mergedCaps = { ...caps, canViewFollowers, canViewFollowing, canViewFriends };
 
         if (isMounted) {
-          setCapabilities({ ...caps, canViewFollowers, canViewFollowing, canViewFriends });
+          setCapabilities(mergedCaps);
         }
 
-        const extraTargetOpt = resolvedUid !== targetUserId ? { targetUid: resolvedUid } : {};
+        if (!resolvedIsOwner && !canViewFollowers && !canViewFollowing && !canViewFriends) {
+          setPermissionDenied(true);
+          return;
+        }
 
-        // Fetch only the graphs the viewer is allowed to see.
-        const followersPromise = canViewFollowers
-          ? userService.getFollowers(targetUserId, { viewerId: currentUserId, limit: PAGE_SIZE, ...extraTargetOpt })
-          : Promise.resolve({ followers: [] });
-        const followingPromise = canViewFollowing
-          ? userService.getFollowing(targetUserId, { viewerId: currentUserId, limit: PAGE_SIZE, ...extraTargetOpt })
-          : Promise.resolve({ following: [] });
-        const friendsPromise = canViewFriends
-          ? userService.getFriends(targetUserId, { viewerId: currentUserId, limit: PAGE_SIZE, ...extraTargetOpt })
-          : Promise.resolve({ friends: [] });
+        const rawTabLvl = resolvedProfile?.level;
+        const parsedLvl = rawTabLvl != null && Number.isFinite(Number(rawTabLvl)) ? Number(rawTabLvl) : null;
+        const tabUnlocked = Boolean(
+          resolvedIsOwner ||
+          resolvedProfile?.isCreator ||
+          parsedLvl === null ||
+          parsedLvl >= LEVEL_GATES.publicFollowers
+        );
+        const allowedOnMount = {
+          followers: tabUnlocked && canViewFollowers,
+          following: tabUnlocked && canViewFollowing,
+          friends: canViewFriends,
+          requests: resolvedIsOwner,
+          discover: resolvedIsOwner,
+        };
+        const currentRequestedTab = activeTabRef.current;
+        const initialFetchTab = allowedOnMount[currentRequestedTab]
+          ? currentRequestedTab
+          : (['followers', 'following', 'friends', 'requests', 'discover'].find((k) => allowedOnMount[k]) || 'friends');
 
-        const discoverPromise = resolvedIsOwner && currentUserId && typeof userService.getFriendRecommendations === 'function'
-          ? userService.getFriendRecommendations(currentUserId, 20).catch(() => ({ recommendations: [] }))
-          : Promise.resolve({ recommendations: [] });
-        const sentRequestsPromise = resolvedIsOwner && currentUserId && typeof userService.getFriendRequests === 'function'
-          ? userService.getFriendRequests(currentUserId, 'sent').catch(() => ({ requests: [] }))
-          : Promise.resolve({ requests: [] });
-        const receivedRequestsPromise = resolvedIsOwner && currentUserId && typeof userService.getFriendRequests === 'function'
-          ? userService.getFriendRequests(currentUserId, 'received').catch(() => ({ requests: [] }))
-          : Promise.resolve({ requests: [] });
-        const followRequestsPromise = resolvedIsOwner && currentUserId && typeof userService.getFollowRequests === 'function'
-          ? userService.getFollowRequests(currentUserId).catch(() => ({ requests: [] }))
-          : Promise.resolve({ requests: [] });
-
-        const [
-          followersRes,
-          followingRes,
-          friendsRes,
-          discoverRes,
-          sentReqRes,
-          receivedReqRes,
-          followReqRes,
-        ] = await Promise.allSettled([
-          followersPromise,
-          followingPromise,
-          friendsPromise,
-          discoverPromise,
-          sentRequestsPromise,
-          receivedRequestsPromise,
-          followRequestsPromise,
-        ]);
+        const slice = await fetchTabSlice({
+          tab: initialFetchTab,
+          userService,
+          resolvedUid,
+          resolvedIsOwner,
+          caps: mergedCaps,
+          hasWarmConns,
+          warmConns,
+        });
         if (!isMounted) return;
 
-        const enabledTabs = [
-          canViewFollowers && { key: 'followers', res: followersRes },
-          canViewFollowing && { key: 'following', res: followingRes },
-          canViewFriends && { key: 'friends', res: friendsRes },
-        ].filter(Boolean);
-
-        const hasWarmFollowers = Boolean(hasWarmConns && Array.isArray(warmConns?.followers) && warmConns.followers.length > 0);
-        const hasWarmFollowing = Boolean(hasWarmConns && Array.isArray(warmConns?.following) && warmConns.following.length > 0);
-        const hasWarmFriends = Boolean(hasWarmConns && Array.isArray(warmConns?.friends) && warmConns.friends.length > 0);
-
-        const nextTabErrors = {
-          followers: canViewFollowers && followersRes.status === 'rejected' && !hasWarmFollowers
-            ? (followersRes.reason?.message || 'Could not load followers.')
-            : null,
-          following: canViewFollowing && followingRes.status === 'rejected' && !hasWarmFollowing
-            ? (followingRes.reason?.message || 'Could not load following.')
-            : null,
-          friends: canViewFriends && friendsRes.status === 'rejected' && !hasWarmFriends
-            ? (friendsRes.reason?.message || 'Could not load friends.')
-            : null,
-        };
-        setTabErrors(nextTabErrors);
-
-        const rejectedEnabled = enabledTabs.filter((entry) => entry.res.status === 'rejected');
-        if (enabledTabs.length > 0 && rejectedEnabled.length === enabledTabs.length) {
-          const allDenied = rejectedEnabled.every((entry) => {
-            const code = entry.res.reason?.code || '';
-            return code === 'permission-denied' || code === 'functions/permission-denied';
-          });
-          if (!resolvedIsOwner && allDenied) {
+        if (slice.rejected) {
+          const code = slice.rejected?.code || '';
+          const denied = code === 'permission-denied' || code === 'functions/permission-denied';
+          if (!resolvedIsOwner && denied && !canViewFollowers && !canViewFollowing && !canViewFriends) {
             setPermissionDenied(true);
             return;
           }
-          if (!hasWarmConns) {
-            setLoadError(
-              resolvedIsOwner
-                ? 'Could not load your connection lists right now. Please try again.'
-                : 'Could not load connection lists right now. Please try again.'
-            );
-            return;
+          if (!slice.hasWarm) {
+            setTabErrors((prev) => ({
+              ...prev,
+              [initialFetchTab]: slice.rejected?.message || `Could not load ${initialFetchTab}.`,
+            }));
           }
+        } else {
+          loadedTabsRef.current.add(initialFetchTab);
         }
 
-        if (isMounted) {
-          const followersVal = followersRes.status === 'fulfilled' ? followersRes.value : null;
-          const followingVal = followingRes.status === 'fulfilled' ? followingRes.value : null;
-          const friendsVal = friendsRes.status === 'fulfilled' ? friendsRes.value : null;
+        const withState = Array.isArray(slice.list) && slice.list.length > 0
+          ? await hydrateFollowStates(userService, [slice.list])
+          : (list) => list;
+        if (!isMounted) return;
 
-          const followersList = followersVal
-            ? (followersVal.followers || [])
-            : (hasWarmFollowers ? warmConns.followers : []);
-          const followingList = followingVal
-            ? (followingVal.following || followingVal.friends || [])
-            : (hasWarmFollowing ? warmConns.following : []);
-          const friendsList = friendsVal
-            ? (friendsVal.mutualFriends || friendsVal.friends || [])
-            : (hasWarmFriends ? warmConns.friends : []);
-          const suggestionsList = discoverRes.status === 'fulfilled'
-            ? (discoverRes.value?.recommendations || discoverRes.value?.suggestions || [])
-            : (hasWarmConns && Array.isArray(warmConns?.suggestions) ? warmConns.suggestions : []);
-          const sentReqs = sentReqRes.status === 'fulfilled'
-            ? (Array.isArray(sentReqRes.value) ? sentReqRes.value : sentReqRes.value?.requests || [])
-            : [];
-          const incomingFriendReqs = receivedReqRes.status === 'fulfilled'
-            ? (Array.isArray(receivedReqRes.value) ? receivedReqRes.value : receivedReqRes.value?.requests || [])
-            : (hasWarmConns && Array.isArray(warmConns?.receivedFriendRequests) ? warmConns.receivedFriendRequests : []);
-          const incomingFollowReqs = followReqRes.status === 'fulfilled'
-            ? (Array.isArray(followReqRes.value) ? followReqRes.value : followReqRes.value?.requests || [])
-            : (hasWarmConns && Array.isArray(warmConns?.followRequests) ? warmConns.followRequests : []);
-
-          setCursors({
-            followers: followersVal?.nextCursor || null,
-            following: followingVal?.nextCursor || null,
-            friends: friendsVal?.nextCursor || null,
-          });
-          setHasMore({
-            followers: Boolean(followersVal?.hasMore && followersVal?.nextCursor),
-            following: Boolean(followingVal?.hasMore && followingVal?.nextCursor),
-            friends: Boolean(friendsVal?.hasMore && friendsVal?.nextCursor),
-          });
-
-          setSentFriendIds(new Set(sentReqs.map((r) => r.toUserId).filter(Boolean)));
-          setReceivedFriendRequests(incomingFriendReqs);
-          setFollowRequests(incomingFollowReqs);
-
-          const allIds = [...new Set([
-            ...followersList, ...followingList, ...friendsList, ...suggestionsList,
-          ].map((u) => u?.id || u?.uid).filter((id) => id && id !== currentUserId))];
-
-          let followStates = new Map();
-          if (currentUserId && allIds.length) {
-            try {
-              followStates = await userService.getFollowStates(currentUserId, allIds);
-            } catch (e) {
-              console.warn('Follow-state hydration failed; preserving fetched list states:', e?.message);
-              followStates = new Map();
-            }
+        if (initialFetchTab === 'followers') {
+          const hydrated = withState(slice.list || []);
+          setFollowers(hydrated);
+          setCursors((prev) => ({ ...prev, followers: slice.nextCursor || null }));
+          setHasMore((prev) => ({ ...prev, followers: Boolean(slice.hasMore) }));
+          if (resolvedIsOwner && currentUserId && !slice.rejected) {
+            writeWarmConnections(currentUserId, currentUserId, { ...(warmConns || {}), followers: hydrated });
           }
-          if (!isMounted) return;
-          const withState = (list) => list.map((u) => {
-            const id = u?.id || u?.uid;
-            const s = followStates instanceof Map ? followStates.get(id) : followStates?.[id];
-            return {
-              ...u,
-              isFollowing: s ? Boolean(s.isFollowing) : Boolean(u?.isFollowing),
-              isFollower: s ? Boolean(s.isFollower) : Boolean(u?.isFollower),
-              isMutualFriend: s ? Boolean(s.isMutualFriend) : Boolean(u?.isMutualFriend),
-              requestStatus: s?.requestStatus ?? u?.requestStatus ?? null,
-            };
-          });
-
-          const hydratedFollowers = withState(followersList);
-          const hydratedFollowing = withState(followingList);
-          const hydratedFriends = withState(friendsList);
-          const hydratedSuggestions = withState(suggestionsList);
-
-          setFollowers(hydratedFollowers);
-          setFollowing(hydratedFollowing);
-          setFriends(hydratedFriends);
-          setSuggestions(hydratedSuggestions);
-
+        } else if (initialFetchTab === 'following') {
+          const hydrated = withState(slice.list || []);
+          setFollowing(hydrated);
+          setCursors((prev) => ({ ...prev, following: slice.nextCursor || null }));
+          setHasMore((prev) => ({ ...prev, following: Boolean(slice.hasMore) }));
+          if (resolvedIsOwner && currentUserId && !slice.rejected) {
+            writeWarmConnections(currentUserId, currentUserId, { ...(warmConns || {}), following: hydrated });
+          }
+        } else if (initialFetchTab === 'friends') {
+          const hydrated = withState(slice.list || []);
+          setFriends(hydrated);
+          setCursors((prev) => ({ ...prev, friends: slice.nextCursor || null }));
+          setHasMore((prev) => ({ ...prev, friends: Boolean(slice.hasMore) }));
+          if (resolvedIsOwner && currentUserId && !slice.rejected) {
+            writeWarmConnections(currentUserId, currentUserId, { ...(warmConns || {}), friends: hydrated });
+          }
+        } else if (initialFetchTab === 'discover') {
+          const hydrated = withState(slice.list || []);
+          setSuggestions(hydrated);
+          setSentFriendIds(new Set((slice.sentReqs || []).map((r) => r.toUserId).filter(Boolean)));
+          if (resolvedIsOwner && currentUserId) {
+            writeWarmConnections(currentUserId, currentUserId, { ...(warmConns || {}), suggestions: hydrated });
+          }
+        } else if (initialFetchTab === 'requests') {
+          setReceivedFriendRequests(slice.incomingFriendReqs || []);
+          setFollowRequests(slice.incomingFollowReqs || []);
           if (resolvedIsOwner && currentUserId) {
             writeWarmConnections(currentUserId, currentUserId, {
-              followers: hydratedFollowers,
-              following: hydratedFollowing,
-              friends: hydratedFriends,
-              suggestions: hydratedSuggestions,
-              receivedFriendRequests: incomingFriendReqs,
-              followRequests: incomingFollowReqs,
+              ...(warmConns || {}),
+              receivedFriendRequests: slice.incomingFriendReqs || [],
+              followRequests: slice.incomingFollowReqs || [],
             });
-          }
-
-          if (!resolvedIsOwner && !canViewFollowers && !canViewFollowing && !canViewFriends) {
-            setPermissionDenied(true);
           }
         }
       } catch (err) {
@@ -488,7 +528,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           }
         }
       } finally {
-        if (isMounted) setLoading(false);
+        if (isMounted) {
+          setLoading(false);
+          setInitialResolved(true);
+        }
       }
     };
 
@@ -496,7 +539,109 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     return () => {
       isMounted = false;
     };
-  }, [targetUserId, currentUserId, routeIsOwner, refreshNonce, authInitialized]);
+  }, [targetUserId, currentUserId, routeIsOwner, refreshNonce, authInitialized, fetchTabSlice, hydrateFollowStates]);
+
+  // Lazy-load secondary tabs on first selection after profile + capabilities resolve.
+  useEffect(() => {
+    if (!initialResolved || loading || permissionDenied || loadError || !capabilities || !targetProfile) return;
+    if (loadedTabsRef.current.has(activeTab)) return;
+    const resolvedUid = targetProfile.id || targetProfile.uid || targetUserId;
+    const resolvedIsOwner = Boolean(currentUserId && resolvedUid === currentUserId);
+    const tabAllowed = (
+      (activeTab === 'followers' && (resolvedIsOwner || Boolean(capabilities.canViewFollowers))) ||
+      (activeTab === 'following' && (resolvedIsOwner || Boolean(capabilities.canViewFollowing))) ||
+      (activeTab === 'friends' && (resolvedIsOwner || Boolean(capabilities.canViewFriends))) ||
+      (activeTab === 'discover' && resolvedIsOwner) ||
+      (activeTab === 'requests' && resolvedIsOwner)
+    );
+    if (!tabAllowed) return;
+
+    const gen = ++lazyLoadGenRef.current;
+    const requestedTargetId = targetUserId;
+    let active = true;
+    const hasWarm = Boolean(
+      (activeTab === 'followers' && followers.length > 0) ||
+      (activeTab === 'following' && following.length > 0) ||
+      (activeTab === 'friends' && friends.length > 0) ||
+      (activeTab === 'discover' && suggestions.length > 0) ||
+      (activeTab === 'requests' && (receivedFriendRequests.length > 0 || followRequests.length > 0))
+    );
+    if (!hasWarm) setLoadingTab(activeTab);
+
+    (async () => {
+      try {
+        const userService = getUserService();
+        const slice = await fetchTabSlice({
+          tab: activeTab,
+          userService,
+          resolvedUid,
+          resolvedIsOwner,
+          caps: capabilities,
+          hasWarmConns: hasWarm,
+          warmConns: null,
+        });
+        if (!active || targetKeyRef.current !== requestedTargetId || lazyLoadGenRef.current !== gen) return;
+        if (slice.rejected) {
+          if (!hasWarm) {
+            setTabErrors((prev) => ({
+              ...prev,
+              [activeTab]: slice.rejected?.message || `Could not load ${activeTab}.`,
+            }));
+          }
+          return;
+        }
+        loadedTabsRef.current.add(activeTab);
+        const withState = Array.isArray(slice.list) && slice.list.length > 0
+          ? await hydrateFollowStates(userService, [slice.list])
+          : (list) => list;
+        if (!active || targetKeyRef.current !== requestedTargetId || lazyLoadGenRef.current !== gen) return;
+
+        if (activeTab === 'followers') {
+          setFollowers(withState(slice.list || []));
+          setCursors((prev) => ({ ...prev, followers: slice.nextCursor || null }));
+          setHasMore((prev) => ({ ...prev, followers: Boolean(slice.hasMore) }));
+        } else if (activeTab === 'following') {
+          setFollowing(withState(slice.list || []));
+          setCursors((prev) => ({ ...prev, following: slice.nextCursor || null }));
+          setHasMore((prev) => ({ ...prev, following: Boolean(slice.hasMore) }));
+        } else if (activeTab === 'friends') {
+          setFriends(withState(slice.list || []));
+          setCursors((prev) => ({ ...prev, friends: slice.nextCursor || null }));
+          setHasMore((prev) => ({ ...prev, friends: Boolean(slice.hasMore) }));
+        } else if (activeTab === 'discover') {
+          setSuggestions(withState(slice.list || []));
+          setSentFriendIds(new Set((slice.sentReqs || []).map((r) => r.toUserId).filter(Boolean)));
+        } else if (activeTab === 'requests') {
+          setReceivedFriendRequests(slice.incomingFriendReqs || []);
+          setFollowRequests(slice.incomingFollowReqs || []);
+        }
+      } finally {
+        if (active && lazyLoadGenRef.current === gen) {
+          setLoadingTab((prev) => (prev === activeTab ? null : prev));
+        }
+      }
+    })();
+
+    return () => { active = false; };
+  }, [
+    initialResolved,
+    activeTab,
+    loading,
+    permissionDenied,
+    loadError,
+    capabilities,
+    targetProfile,
+    targetUserId,
+    currentUserId,
+    fetchTabSlice,
+    hydrateFollowStates,
+    followers.length,
+    following.length,
+    friends.length,
+    suggestions.length,
+    receivedFriendRequests.length,
+    followRequests.length,
+  ]);
 
   const loadMoreSeqRef = useRef(0);
 
@@ -1050,7 +1195,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         ) : null}
 
         {/* Loading State */}
-        {loading ? (
+        {(loading || loadingTab === activeTab) ? (
           <ConnectionsSkeleton isDark={isDark} />
         ) : !targetUserId ? (
           <div className={cn(

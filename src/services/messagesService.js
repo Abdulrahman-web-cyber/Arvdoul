@@ -30,6 +30,7 @@ import {
   mergeReadCursorMap,
   canSendToGroup,
   GROUP_ROLES,
+  MESSAGE_DELIVERY_STATES,
 } from '../config/messagingContracts.js';
 
 const MESSAGING_CONFIG = {
@@ -512,6 +513,9 @@ class UltimateMessagingService {
     this.lastDeliveredWriteAt = new Map();
     this.rtdbListeners = new Map();
     this.firestoreListeners = new Map();
+    this.activeStreamUnsubs = new Set();
+    this._inflightRequests = new Map();
+    this.activeUserId = null;
     this.pendingMessages = new Map();
     this._userService = null;
     this._notificationsService = null;
@@ -527,6 +531,7 @@ class UltimateMessagingService {
       messagesReceived: 0,
       mediaUploaded: 0,
       dedupeMemoryHits: 0,
+      readsByAction: {},
     };
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('beforeunload', () => {
@@ -536,13 +541,42 @@ class UltimateMessagingService {
     }
   }
 
+  _trackRead(action, count = 1) {
+    if (!this.metrics.readsByAction) this.metrics.readsByAction = {};
+    this.metrics.readsByAction[action] = (this.metrics.readsByAction[action] || 0) + count;
+  }
+
+  _runDeduped(key, factory) {
+    if (!this._inflightRequests) this._inflightRequests = new Map();
+    if (this._inflightRequests.has(key)) {
+      return this._inflightRequests.get(key);
+    }
+    const p = Promise.resolve()
+      .then(factory)
+      .finally(() => {
+        this._inflightRequests?.delete(key);
+      });
+    this._inflightRequests.set(key, p);
+    return p;
+  }
+
   async ensureInitialized() {
-    if (this.initialized) return;
+    const currentUid = this.auth?.currentUser?.uid || null;
+    if (this.initialized) {
+      if (currentUid && this.activeUserId && currentUid !== this.activeUserId) {
+        this.resetSession();
+      } else {
+        if (currentUid && !this.activeUserId) {
+          this.activeUserId = currentUid;
+          this._watchUserSettings();
+        }
+        return;
+      }
+    }
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
       try {
-
         this.firestore = await getFirestoreInstance();
         this.storage = getStorage();
         this.auth = await getAuthInstance();
@@ -557,6 +591,7 @@ class UltimateMessagingService {
         this.st = { ref: storageRef, uploadBytesResumable, getDownloadURL, deleteObject };
         this.rt = { ref, onValue, set, remove, onDisconnect, push: rtdbPush };
 
+        this.activeUserId = this.auth?.currentUser?.uid || null;
         this._watchUserSettings();
         await this.offlineQueue.sync();
 
@@ -573,7 +608,14 @@ class UltimateMessagingService {
 
   _watchUserSettings() {
     const userId = this.auth?.currentUser?.uid;
-    if (!userId) return;
+    if (!userId || !this.fs?.doc || !this.fs?.onSnapshot) return;
+    // Remove any stale settings listeners before registering the current account listener
+    for (const [key, prevUnsub] of this.firestoreListeners.entries()) {
+      if (key.startsWith('user_settings_')) {
+        try { prevUnsub?.(); } catch { /* noop */ }
+        this.firestoreListeners.delete(key);
+      }
+    }
     const settingsRef = this.fs.doc(this.firestore, 'user_settings', userId);
     const unsub = this.fs.onSnapshot(settingsRef, () => {
       this.notificationSettingsCache.delete(`push_${userId}`);
@@ -985,7 +1027,7 @@ class UltimateMessagingService {
     if (!cleanParticipants.includes(currentUser.uid)) cleanParticipants.push(currentUser.uid);
     if (cleanParticipants.length < 2 && options.type !== 'channel') throw new Error('Need at least 2 participants');
 
-    const isGroup = cleanParticipants.length > 2;
+    const isGroup = cleanParticipants.length > 2 || options.type === 'group';
     const isChannel = options.type === 'channel';
     const conversationId = isChannel
       ? `channel_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
@@ -1018,22 +1060,33 @@ class UltimateMessagingService {
     };
 
     if (isGroup || isChannel) {
-      conversationData.name = options.name || `Channel ${cleanParticipants.length}`;
+      conversationData.name = options.name || `Group ${cleanParticipants.length}`;
       conversationData.photoURL = options.photoURL || null;
+      conversationData.ownerId = currentUser.uid;
       conversationData.admins = [currentUser.uid];
       conversationData.moderators = [];
+      conversationData.mutedMembers = [];
       conversationData.description = options.description || '';
       conversationData.rules = options.rules || '';
-      conversationData.groupSettings = {
+      const canonicalSettings = {
+        whoCanSend: 'everyone',
+        whoCanInvite: 'moderators',
+        whoCanEditInfo: 'admins',
+        whoCanModerate: 'moderators',
+        whoCanPin: 'moderators',
         onlyAdminsCanAdd: false,
         onlyAdminsCanRemove: false,
         approvalRequired: options.approvalRequired || false,
         inviteLink: options.inviteLink || null,
+        isChannel,
+      };
+      conversationData.settings = canonicalSettings;
+      conversationData.groupSettings = {
+        ...canonicalSettings,
         joinRequests: [],
-        isChannel: isChannel,
       };
       conversationData.roles = cleanParticipants.reduce((acc, uid) => {
-        acc[uid] = uid === currentUser.uid ? 'admin' : 'member';
+        acc[uid] = uid === currentUser.uid ? 'owner' : 'member';
         return acc;
       }, {});
     }
@@ -1043,7 +1096,12 @@ class UltimateMessagingService {
       try {
         const existingSnap = await this.fs.getDoc(convRef);
         if (existingSnap.exists()) {
-          const existingData = { id: existingSnap.id, ...existingSnap.data() };
+          const rawExisting = typeof existingSnap.data === 'function' ? existingSnap.data() : {};
+          const existingData = { id: existingSnap.id, ...rawExisting };
+          if (Array.isArray(existingData.hiddenFor) && existingData.hiddenFor.includes(currentUser.uid)) {
+            await this.unhideConversation(conversationId, currentUser.uid).catch(() => {});
+            existingData.hiddenFor = existingData.hiddenFor.filter((id) => id !== currentUser.uid);
+          }
           this.conversationsCache.set(conversationId, existingData);
           return { success: true, conversation: existingData, alreadyExisted: true };
         }
@@ -1072,12 +1130,11 @@ class UltimateMessagingService {
     const currentUser = this.auth.currentUser;
     if (!currentUser) throw new Error('Auth required');
 
-    const cached = this.conversationsCache.get(conversationId);
+    const cacheKey = conversationId;
+    const cached = this.conversationsCache.get(cacheKey);
     if (cached && options.cacheFirst !== false) {
-      // The block gate below must also cover the cached path: a thread cached
-      // before the block would otherwise stay openable from the cache (N443).
       if (await this._isDirectBlocked(cached, currentUser.uid)) {
-        this.conversationsCache.delete(conversationId);
+        this.conversationsCache.delete(cacheKey);
         return { success: false, error: 'Conversation unavailable' };
       }
       this.metrics.cacheHits++;
@@ -1085,31 +1142,27 @@ class UltimateMessagingService {
     }
     this.metrics.cacheMisses++;
 
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    const snap = await this.fs.getDoc(convRef);
-    if (!snap.exists()) return { success: false, error: 'Conversation not found' };
+    return this._runDeduped(`conv:${currentUser.uid}:${conversationId}`, async () => {
+      const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
+      const snap = await this.fs.getDoc(convRef);
+      this._trackRead('getConversation', 1);
+      if (!snap.exists()) return { success: false, error: 'Conversation not found' };
 
-    let conv = { id: snap.id, ...snap.data() };
-    if (!conv.participants.includes(currentUser.uid)) throw new Error('Not a participant');
-    if (conv.hiddenFor?.includes(currentUser.uid)) {
-      return { success: false, error: 'Conversation hidden' };
-    }
-    // A block is terminal for a 1:1 thread (N443). `getUserConversations`
-    // already drops it from the inbox, but the thread stayed openable by a
-    // direct link (`/chat/:conversationId`) and every read/write that routes
-    // through here (getMessages, subscribeToConversation, react/delete/edit).
-    // Gate at this single entry point so the block hides the thread itself, not
-    // just its inbox row. Groups/channels are unaffected (a block must not hide
-    // a whole group for one member).
-    if (await this._isDirectBlocked(conv, currentUser.uid)) {
-      return { success: false, error: 'Conversation unavailable' };
-    }
-    if (!conv.participantDetails || options.refreshParticipants) {
-      conv.participantDetails = await this._getParticipantDetailsBatch(conv.participants);
-    }
+      let conv = { id: snap.id, ...snap.data() };
+      if (!conv.participants.includes(currentUser.uid)) throw new Error('Not a participant');
+      if (conv.hiddenFor?.includes(currentUser.uid)) {
+        return { success: false, error: 'Conversation hidden' };
+      }
+      if (await this._isDirectBlocked(conv, currentUser.uid)) {
+        return { success: false, error: 'Conversation unavailable' };
+      }
+      if (!conv.participantDetails || options.refreshParticipants) {
+        conv.participantDetails = await this._getParticipantDetailsBatch(conv.participants).catch(() => ({}));
+      }
 
-    this.conversationsCache.set(conversationId, conv);
-    return { success: true, conversation: conv };
+      this.conversationsCache.set(conversationId, conv);
+      return { success: true, conversation: conv };
+    });
   }
 
   async getUserConversations(userId, options = {}) {
@@ -1122,116 +1175,99 @@ class UltimateMessagingService {
     }
     this.metrics.cacheMisses++;
 
-    const convsRef = this.fs.collection(this.firestore, 'conversations');
-    let q = this.fs.query(
-      convsRef,
-      this.fs.where('participants', 'array-contains', userId),
-      this.fs.where('isActive', '==', true),
-      this.fs.orderBy('lastActivity', 'desc'),
-      this.fs.limit((options.limit || 50) * 2)
-    );
-    // Callers paginate with the opaque `nextCursor` (a conversation id) they
-    // received from the previous page. Resolve it to a document snapshot here —
-    // `startAfter()` needs a DocumentSnapshot, not an id string, so passing the
-    // id straight in threw and every "load more" failed.
-    if (options.startAfter) {
-      const cursorSnap = await this.fs.getDoc(
-        this.fs.doc(this.firestore, 'conversations', String(options.startAfter))
+    const dedupeKey = `user_convs:${userId}:${options.limit || 50}:${options.startAfter || ''}`;
+    return this._runDeduped(dedupeKey, async () => {
+      const convsRef = this.fs.collection(this.firestore, 'conversations');
+      let q = this.fs.query(
+        convsRef,
+        this.fs.where('participants', 'array-contains', userId),
+        this.fs.where('isActive', '==', true),
+        this.fs.orderBy('lastActivity', 'desc'),
+        this.fs.limit((options.limit || 50) * 2)
       );
-      if (cursorSnap.exists()) q = this.fs.query(q, this.fs.startAfter(cursorSnap));
-    }
-
-    const snap = await this.fs.getDocs(q);
-    // A block is terminal for messaging (N221): the direct thread between a
-    // blocked pair must not stay in the inbox either, or the block would hide
-    // the *creation* of a thread but not the existing one. Mutes are NOT
-    // filtered here — a muted conversation stays in the inbox, just quiet.
-    // Skip the graph read entirely when there is no direct thread to check.
-    const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
-    const blockedPairs = (!options.includeHidden && hasDirect)
-      ? await this._getBlockedPairs(userId)
-      : new Set();
-    let conversations = [];
-    snap.forEach(doc => {
-      const conv = { id: doc.id, ...doc.data() };
-      if (!options.includeHidden && conv.hiddenFor?.includes(userId)) return;
-      if (blockedPairs.size && conv.type === 'direct' && Array.isArray(conv.participants)) {
-        const other = conv.participants.find(p => p !== userId);
-        if (other && blockedPairs.has(other)) return;
+      if (options.startAfter) {
+        const cursorSnap = await this.fs.getDoc(
+          this.fs.doc(this.firestore, 'conversations', String(options.startAfter))
+        );
+        if (cursorSnap.exists()) q = this.fs.query(q, this.fs.startAfter(cursorSnap));
       }
-      conversations.push(conv);
-    });
 
-    const allParticipantIds = new Set();
-    conversations.forEach(c => c.participants.forEach(p => allParticipantIds.add(p)));
-    const details = await this._getParticipantDetailsBatch([...allParticipantIds]);
+      const snap = await this.fs.getDocs(q);
+      this._trackRead('getUserConversations', 1);
+      const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
+      const blockedPairs = (!options.includeHidden && hasDirect)
+        ? await this._getBlockedPairs(userId)
+        : new Set();
+      let conversations = [];
+      snap.forEach(doc => {
+        const conv = { id: doc.id, ...doc.data() };
+        if (!options.includeHidden && conv.hiddenFor?.includes(userId)) return;
+        if (blockedPairs.size && conv.type === 'direct' && Array.isArray(conv.participants)) {
+          const other = conv.participants.find(p => p !== userId);
+          if (other && blockedPairs.has(other)) return;
+        }
+        conversations.push(conv);
+      });
 
-    // Live presence for the inbox online dot. `users/{uid}` carries no
-    // isOnline/lastActive (N321), and the old `presenceOnline` field the screen
-    // read was never written by anything — so the dot rendered "offline"
-    // forever (N452). Presence is read from the one scope-gated `user_presence`
-    // doc via the social-graph spine. Only 1:1 counterparts are fetched (a group
-    // dot is not meaningful), deduped and capped so the inbox stays bounded.
-    const directCounterparts = [...new Set(
-      conversations
-        .filter(c => c.type === 'direct' && Array.isArray(c.participants))
-        .map(c => c.participants.find(p => p !== userId))
-        .filter(Boolean)
-    )].slice(0, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE);
-    let presenceMap = new Map();
-    if (directCounterparts.length) {
-      try {
-        const { getSocialGraphService } = await import('./socialGraphService.js');
-        presenceMap = await getSocialGraphService().getPresenceMap(directCounterparts);
-      } catch (err) {
-        logger.warn('[messagesService] inbox presence read failed; dots render offline', { error: err?.message });
+      const allParticipantIds = new Set();
+      conversations.forEach(c => (c.participants || []).forEach(p => allParticipantIds.add(p)));
+      const details = await this._getParticipantDetailsBatch([...allParticipantIds]).catch(() => ({}));
+
+      const directCounterparts = [...new Set(
+        conversations
+          .filter(c => c.type === 'direct' && Array.isArray(c.participants))
+          .map(c => c.participants.find(p => p !== userId))
+          .filter(Boolean)
+      )].slice(0, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE);
+      let presenceMap = new Map();
+      if (directCounterparts.length) {
+        try {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          presenceMap = await getSocialGraphService().getPresenceMap(directCounterparts);
+        } catch (err) {
+          logger.warn('[messagesService] inbox presence read failed; dots render offline', { error: err?.message });
+        }
       }
-    }
 
-    const convIds = conversations.map(c => c.id);
-    const [lastMessages, unreadByConv] = await Promise.all([
-      this._fetchLastMessages(convIds),
-      this._fetchUnreadCounts(userId, convIds),
-    ]);
+      const convIds = conversations.map(c => c.id);
+      const [lastMessages, unreadByConv] = await Promise.all([
+        this._fetchLastMessages(convIds).catch(() => new Map()),
+        this._fetchUnreadCounts(userId, convIds).catch(() => new Map()),
+      ]);
 
-    const enriched = conversations.map(c => {
-      const other = c.type === 'direct' ? (c.participants || []).find(p => p !== userId) : null;
-      return {
-        ...c,
-        participantDetails: c.participants.map(pid => details[pid] || null).filter(Boolean),
-        presenceOnline: Boolean(other && presenceMap.get(other)?.isOnline),
-        // `lastMessage` is the real preview doc; a conversation with no message
-        // yet simply has none (the screen renders an honest "No messages yet").
-        lastMessage: lastMessages.get(c.id) || c.lastMessage || null,
-        // Real per-conversation unread; absent (unreadable) stays undefined so
-        // the screen renders no badge instead of a fabricated 0.
-        unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
+      const enriched = conversations.map(c => {
+        const other = c.type === 'direct' ? (c.participants || []).find(p => p !== userId) : null;
+        return {
+          ...c,
+          participantDetails: (c.participants || []).map(pid => details[pid] || null).filter(Boolean),
+          presenceOnline: Boolean(other && presenceMap.get(other)?.isOnline),
+          lastMessage: lastMessages.get(c.id) || c.lastMessage || null,
+          unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
+        };
+      });
+
+      let finalConversations = enriched;
+      if (MESSAGING_CONFIG.MONETIZATION.ADS_ENABLED) {
+        finalConversations = await this._injectConversationListAds(enriched, userId, options).catch(() => enriched);
+      }
+
+      const pageSize = options.limit || 50;
+      const hasMore = snap.docs.length > pageSize;
+      const pageConvs = finalConversations.slice(0, pageSize);
+      const result = {
+        success: true,
+        conversations: pageConvs,
+        total: finalConversations.length,
+        unreadCount: pageConvs.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0),
+        hasMore,
+        nextCursor: hasMore && pageConvs.length ? pageConvs[pageConvs.length - 1].id : null,
       };
+
+      if (!this.messageKeysByConversation.has('user_convs')) this.messageKeysByConversation.set('user_convs', new Set());
+      this.messageKeysByConversation.get('user_convs').add(cacheKey);
+      this.messagesCache.set(cacheKey, result);
+      return result;
     });
-
-    let finalConversations = enriched;
-    if (MESSAGING_CONFIG.MONETIZATION.ADS_ENABLED) {
-      finalConversations = await this._injectConversationListAds(enriched, userId, options);
-    }
-
-    const pageSize = options.limit || 50;
-    const hasMore = snap.docs.length > pageSize;
-    // Cursor = the last conversation actually RETURNED. Using the last doc of
-    // the 2x over-fetch window skipped conversations the caller never saw.
-    const pageConvs = finalConversations.slice(0, pageSize);
-    const result = {
-      success: true,
-      conversations: pageConvs,
-      total: finalConversations.length,
-      unreadCount: pageConvs.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0),
-      hasMore,
-      nextCursor: hasMore && pageConvs.length ? pageConvs[pageConvs.length - 1].id : null,
-    };
-
-    if (!this.messageKeysByConversation.has('user_convs')) this.messageKeysByConversation.set('user_convs', new Set());
-    this.messageKeysByConversation.get('user_convs').add(cacheKey);
-    this.messagesCache.set(cacheKey, result);
-    return result;
   }
 
   async sendMessage(conversationId, messageData, options = {}) {
@@ -1251,7 +1287,12 @@ class UltimateMessagingService {
         data: messageData,
         options: { ...options, idempotencyKey: offlineKey },
       });
-      return { success: true, offlineQueued: true, messageId: offlineKey };
+      return {
+        success: true,
+        offlineQueued: true,
+        deliveryState: MESSAGE_DELIVERY_STATES.QUEUED,
+        messageId: offlineKey,
+      };
     }
 
     const conv = await this.getConversation(conversationId, { cacheFirst: true });
@@ -1477,28 +1518,26 @@ class UltimateMessagingService {
     const isGroupWithMentions = conv.conversation.type === 'group' && mentionedIds.length > 0;
     const senderName = pickDisplayName([currentUser.displayName], { fallback: `user ${String(currentUser.uid).slice(0, 6)}` });
     const preview = this._getMessagePreview(message);
-    recipients.forEach(async uid => {
-      if (!conv.conversation.mutedBy?.includes(uid) && await this._shouldSendPushNotification(uid)) {
-        // In group chats with mentions, SEND_MENTION_NOTIFICATIONS delivers the high-priority
-        // mention alert to mentioned users while non-mentioned members still get the regular message alert.
-        if (!isGroupWithMentions || !mentionedIds.includes(uid)) {
-          this._getNotificationsService()
-            .then((notificationsService) => notificationsService.sendNotification({
+    Promise.allSettled(recipients.map(async (uid) => {
+      try {
+        if (!conv.conversation.mutedBy?.includes(uid) && await this._shouldSendPushNotification(uid)) {
+          if (!isGroupWithMentions || !mentionedIds.includes(uid)) {
+            const notificationsService = await this._getNotificationsService();
+            await notificationsService.sendNotification({
               recipientId: uid,
               senderId: currentUser.uid,
-              // Group chats belong to the `groupMessages` preference; emitting
-              // `message` made "Direct messages" silence every group and left
-              // "Group messages" inert.
               type: conv.conversation.type === 'group' ? 'group_message' : 'message',
               title: `Message from ${senderName}`,
               message: preview,
               actionUrl: `/messages/${conversationId}`,
               metadata: { conversationId, messageId: idempotencyKey, kind: 'message' },
-            }))
-            .catch((err) => { logger.debug('[messagesService] message push skipped', { error: err?.message }); });
+            });
+          }
         }
+      } catch (err) {
+        logger.debug('[messagesService] message push skipped', { uid, error: err?.message });
       }
-    });
+    }));
 
     if (isGroupWithMentions) {
       import('./callableService.js')
@@ -1515,8 +1554,20 @@ class UltimateMessagingService {
 
     return {
       success: true,
-      message: { ...message, status: 'sent' },
-      optimisticMessage: { ...message, status: 'sending', _optimistic: true, _clientId: options.clientId },
+      deliveryState: MESSAGE_DELIVERY_STATES.PERSISTED,
+      message: {
+        ...message,
+        status: 'sent',
+        deliveryState: MESSAGE_DELIVERY_STATES.PERSISTED,
+        _persisted: true,
+      },
+      optimisticMessage: {
+        ...message,
+        status: 'sending',
+        deliveryState: MESSAGE_DELIVERY_STATES.SENDING,
+        _optimistic: true,
+        _clientId: options.clientId,
+      },
       messageId: idempotencyKey,
     };
   }
@@ -1596,70 +1647,12 @@ class UltimateMessagingService {
     return { success: true };
   }
 
-  async getMessages(conversationId, options = {}) {
-    await this.ensureInitialized();
-    const currentUser = this.auth.currentUser;
-    if (!currentUser) throw new Error('Auth required');
-
-    const conv = await this.getConversation(conversationId, { cacheFirst: true });
-    if (!conv.success) throw new Error('Access denied');
-
-    const cacheKey = `msgs_${conversationId}_${options.limit || 50}_${options.startAfter || '0'}_${options.threadId || 'main'}`;
-    const cached = this.messagesCache.get(cacheKey);
-    if (cached && options.cacheFirst !== false) {
-      this.metrics.cacheHits++;
-      return { ...cached, cached: true };
-    }
-    this.metrics.cacheMisses++;
-
-    const startAfterDate = options.startAfter ? new Date(options.startAfter) : null;
-    const fetched = await this._fetchMessagesFromShards(conversationId, conv.conversation, {
-      limit: options.limit || MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE,
-      startAfterDate,
-      threadId: options.threadId || null,
-    });
-    let messages = fetched.messages;
-    messages = messages.filter((m) => !Array.isArray(m.deletedFor) || !m.deletedFor.includes(currentUser.uid));
-
-    // decryption
-    if (MESSAGING_CONFIG.ENCRYPTION.ENABLED && featureFlagService.isEnabled('messaging.e2ee')) {
-      const privateKey = this.unlockedPrivateKeys.get(currentUser.uid);
-      if (privateKey) {
-        for (const msg of messages) {
-          if (msg.encrypted && msg.encryptedData) {
-            try {
-              const payload = msg.encryptedData;
-              if (!payload.senderPublicKey || !payload.recipientKeys[currentUser.uid]) continue;
-              const sharedSecret = await deriveSharedSecret(privateKey, payload.senderPublicKey);
-              const symKeyBase64 = await decryptWithSharedSecret(sharedSecret, payload.recipientKeys[currentUser.uid]);
-              const symKeyBuffer = base64ToArrayBuffer(symKeyBase64);
-              const symKey = await crypto.subtle.importKey('raw', symKeyBuffer, { name: 'AES-GCM' }, false, ['decrypt']);
-              const iv = base64ToArrayBuffer(payload.iv);
-              const ciphertext = base64ToArrayBuffer(payload.data);
-              const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, symKey, ciphertext);
-              msg.content = new TextDecoder().decode(decrypted);
-              msg.decrypted = true;
-            } catch (e) {
-              msg.content = '[Decryption error]';
-            }
-          }
-        }
-      }
-    }
-
-    if (options.markAsRead && messages.length > 0) {
-      // Conversation-level read position (spec §17) — one write, not N. A failed
-      // reset leaves the unread badge stuck, so log it instead of swallowing.
-      this.markConversationAsRead(conversationId, currentUser.uid).catch((e) => {
-        logger.warn('markConversationAsRead failed; unread badge may be stale', { conversationId, error: e?.message });
-      });
-    }
-
-    // Reactions: ONE collection-group query merges per-user reaction docs
-    // into the loaded window (no per-message round trips).
+  async loadMessageReactions(conversationId, messages = []) {
+    const reactionsMap = new Map();
+    if (!conversationId || !Array.isArray(messages) || messages.length === 0) return reactionsMap;
     try {
-      const ids = messages.map((m) => m.id);
-      const reactionsMap = new Map();
+      await this.ensureInitialized();
+      const ids = messages.map((m) => m?.id).filter(Boolean);
       for (let i = 0; i < ids.length; i += 30) {
         const chunk = ids.slice(i, i + 30);
         const rSnap = await this.fs.getDocs(
@@ -1670,6 +1663,7 @@ class UltimateMessagingService {
             this.fs.limit(300)
           )
         );
+        this._trackRead('loadMessageReactions', 1);
         rSnap.forEach((d) => {
           const data = d.data() || {};
           if (!reactionsMap.has(data.messageId)) reactionsMap.set(data.messageId, {});
@@ -1683,39 +1677,105 @@ class UltimateMessagingService {
         });
       }
     } catch (err) {
-      // Reactions are best-effort enrichment; message list still loads.
       logger.warn('[Messaging] Reaction merge failed', { error: err?.message });
     }
+    return reactionsMap;
+  }
 
-    // Enforce the message TTL in-memory (there is no server-side cleanup
-    // trigger): drop only messages that DECLARE an expired ttlExpiresAt. A
-    // document with no TTL field is kept — the previous server-side range filter
-    // on that field also excluded field-less docs, which made them permanently
-    // invisible while still counting toward the unread badge.
-    const nowMs = Date.now();
-    const liveMessages = messages.filter((m) => {
-      const ttl = this._toMillis(m.ttlExpiresAt);
-      return ttl === null || ttl > nowMs;
-    });
+  async getMessages(conversationId, options = {}) {
+    await this.ensureInitialized();
+    const currentUser = this.auth.currentUser;
+    if (!currentUser) throw new Error('Auth required');
 
-    // The shard query walks newest-first (orderBy createdAt desc) so it can page
-    // backwards, but every consumer renders oldest-first. Normalise ONCE here so
-    // the wire format is chronological and no screen has to know the query order.
-    liveMessages.sort((a, b) => this._messageTime(a) - this._messageTime(b));
+    const conv = options.conversation
+      ? { success: true, conversation: options.conversation }
+      : await this.getConversation(conversationId, { cacheFirst: true });
+    if (!conv.success) throw new Error('Access denied');
 
-    const result = {
-      success: true,
-      messages: liveMessages,
-      // Derived from the raw page, not from the post-filter array: one
-      // deleted-for-me or expired message used to hide all older history.
-      hasMore: fetched.hasMore,
-      conversationId,
+    const cacheKey = `msgs_${conversationId}_${options.limit || 50}_${options.startAfter || '0'}_${options.threadId || 'main'}`;
+    const cached = this.messagesCache.get(cacheKey);
+    if (cached && options.cacheFirst !== false) {
+      this.metrics.cacheHits++;
+      return { ...cached, cached: true };
+    }
+    this.metrics.cacheMisses++;
+
+    const executeFetch = async () => {
+      const startAfterDate = options.startAfter ? new Date(options.startAfter) : null;
+      const fetched = await this._fetchMessagesFromShards(conversationId, conv.conversation, {
+        limit: options.limit || MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE,
+        startAfterDate,
+        threadId: options.threadId || null,
+      });
+      this._trackRead('getMessages', 1);
+      let messages = fetched.messages;
+      messages = messages.filter((m) => !Array.isArray(m.deletedFor) || !m.deletedFor.includes(currentUser.uid));
+
+      if (MESSAGING_CONFIG.ENCRYPTION.ENABLED && featureFlagService.isEnabled('messaging.e2ee')) {
+        const privateKey = this.unlockedPrivateKeys.get(currentUser.uid);
+        if (privateKey) {
+          for (const msg of messages) {
+            if (msg.encrypted && msg.encryptedData) {
+              try {
+                const payload = msg.encryptedData;
+                if (!payload.senderPublicKey || !payload.recipientKeys[currentUser.uid]) continue;
+                const sharedSecret = await deriveSharedSecret(privateKey, payload.senderPublicKey);
+                const symKeyBase64 = await decryptWithSharedSecret(sharedSecret, payload.recipientKeys[currentUser.uid]);
+                const symKeyBuffer = base64ToArrayBuffer(symKeyBase64);
+                const symKey = await crypto.subtle.importKey('raw', symKeyBuffer, { name: 'AES-GCM' }, false, ['decrypt']);
+                const iv = base64ToArrayBuffer(payload.iv);
+                const ciphertext = base64ToArrayBuffer(payload.data);
+                const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, symKey, ciphertext);
+                msg.content = new TextDecoder().decode(decrypted);
+                msg.decrypted = true;
+              } catch {
+                msg.content = '[Decryption error]';
+              }
+            }
+          }
+        }
+      }
+
+      if (options.markAsRead && messages.length > 0) {
+        this.markConversationAsRead(conversationId, currentUser.uid).catch((e) => {
+          logger.warn('markConversationAsRead failed; unread badge may be stale', { conversationId, error: e?.message });
+        });
+      }
+
+      const nowMs = Date.now();
+      const liveMessages = messages.filter((m) => {
+        const ttl = this._toMillis(m.ttlExpiresAt);
+        return ttl === null || ttl > nowMs;
+      });
+      liveMessages.sort((a, b) => this._messageTime(a) - this._messageTime(b));
+
+      if (options.deferReactions) {
+        this.loadMessageReactions(conversationId, liveMessages)
+          .then((reactionsMap) => {
+            if (typeof options.onReactionsLoaded === 'function' && reactionsMap.size > 0) {
+              options.onReactionsLoaded(reactionsMap);
+            }
+          })
+          .catch(() => {});
+      } else {
+        await this.loadMessageReactions(conversationId, liveMessages);
+      }
+
+      const result = {
+        success: true,
+        messages: liveMessages,
+        hasMore: fetched.hasMore,
+        conversationId,
+      };
+
+      if (!this.messageKeysByConversation.has(conversationId)) this.messageKeysByConversation.set(conversationId, new Set());
+      this.messageKeysByConversation.get(conversationId).add(cacheKey);
+      this.messagesCache.set(cacheKey, result);
+      return result;
     };
 
-    if (!this.messageKeysByConversation.has(conversationId)) this.messageKeysByConversation.set(conversationId, new Set());
-    this.messageKeysByConversation.get(conversationId).add(cacheKey);
-    this.messagesCache.set(cacheKey, result);
-    return result;
+    if (options.skipDedupe) return executeFetch();
+    return this._runDeduped(`msgs:${currentUser.uid}:${cacheKey}`, executeFetch);
   }
 
   _toMillis(ts) {
@@ -1811,21 +1871,55 @@ class UltimateMessagingService {
     }
   }
 
-  subscribeToConversation(conversationId, userId, callback) {
+  subscribeToConversation(conversationId, userId, callback, options = {}) {
     let unsubscribeMessages, unsubscribeConversation, unsubscribeTyping, monthlyRebindTimer;
-    // The async setup below can resolve *after* the caller tears the
-    // subscription down (StrictMode double-mount, fast navigation). Without a
-    // torn-down flag the listeners registered late are never unsubscribed.
     let tornDown = false;
+    let currentState = 'connecting';
+    const emitState = (state, error = null) => {
+      if (tornDown) return;
+      currentState = state;
+      callback({ type: 'subscription_state', state, error, conversationId });
+    };
+
+    const cleanup = () => {
+      tornDown = true;
+      clearTimeout(monthlyRebindTimer);
+      try { unsubscribeMessages?.(); } catch { /* noop */ }
+      try { unsubscribeConversation?.(); } catch { /* noop */ }
+      try { unsubscribeTyping?.(); } catch { /* noop */ }
+      this.activeStreamUnsubs?.delete(cleanup);
+    };
+    this.activeStreamUnsubs?.add(cleanup);
+
+    emitState('connecting');
 
     this.ensureInitialized().then(async () => {
-      const conv = await this.getConversation(conversationId, { cacheFirst: true });
-      if (!conv.success) return;
-      // Teardown ran while we awaited the conversation — do not register anything.
+      const conv = options.conversation
+        ? { success: true, conversation: options.conversation }
+        : await this.getConversation(conversationId, { cacheFirst: true });
+      if (!conv.success) {
+        const errMsg = conv.error || 'Access denied';
+        emitState('error', errMsg);
+        callback({ type: 'subscription_error', error: errMsg, message: errMsg, conversationId });
+        return;
+      }
       if (tornDown) return;
 
       const listenMessages = (targetQuery, onSnap) =>
-        this.fs.onSnapshot(targetQuery, onSnap, (err) => logger.warn('[messagesService] subscription error', err));
+        this.fs.onSnapshot(
+          targetQuery,
+          (snap) => {
+            if (currentState !== 'live') emitState('live');
+            onSnap(snap);
+          },
+          (err) => {
+            const msg = err?.message || 'Live message stream interrupted';
+            logger.warn('[messagesService] subscription error', err);
+            const isRecoverable = err?.code === 'unavailable' || err?.code === 'deadline-exceeded';
+            emitState(isRecoverable ? 'reconnecting' : 'error', msg);
+            callback({ type: 'subscription_error', error: msg, message: msg, conversationId });
+          }
+        );
 
       const handleSnapshot = (snap) => {
         snap.docChanges().forEach((change) => {
@@ -1847,12 +1941,6 @@ class UltimateMessagingService {
         });
       };
 
-      // Listen to the collection `sendMessage` actually writes — the
-      // per-conversation message shard. This used to read
-      // `users/{uid}/inbox/{conversationId}` for channels and 1000+ member
-      // groups, which nothing ever wrote, so those threads received no live
-      // messages at all. A month-sharded group is re-bound at the rollover so
-      // the listener keeps tracking the shard new writes land in.
       const bindMonth = (date) => {
         unsubscribeMessages?.();
         unsubscribeMessages = undefined;
@@ -1889,20 +1977,23 @@ class UltimateMessagingService {
         }
         this.conversationsCache.set(conversationId, { ...(cachedConv || {}), ...incomingData });
         callback({ type: 'conversation_updated', conversation: incomingData, conversationId });
-      }, (err) => logger.warn('[messagesService] subscription error', err));
+      }, (err) => {
+        const msg = err?.message || 'Conversation metadata stream error';
+        logger.warn('[messagesService] conversation subscription error', err);
+        callback({ type: 'subscription_error', error: msg, message: msg, conversationId });
+      });
 
       unsubscribeTyping = this.subscribeToTyping(conversationId, userId, (typing) => {
         callback({ type: 'typing_update', typing, conversationId });
       });
+    }).catch((err) => {
+      const msg = err?.message || 'Failed to subscribe to conversation';
+      logger.warn('[messagesService] subscribeToConversation failed', { error: msg });
+      emitState('error', msg);
+      callback({ type: 'subscription_error', error: msg, message: msg, conversationId });
     });
 
-    return () => {
-      tornDown = true;
-      clearTimeout(monthlyRebindTimer);
-      unsubscribeMessages?.();
-      unsubscribeConversation?.();
-      unsubscribeTyping?.();
-    };
+    return cleanup;
   }
 
   subscribeToUserConversations(userId, callback, options = {}) {
@@ -1910,6 +2001,15 @@ class UltimateMessagingService {
     let unsubscribe = null;
     let tornDown = false;
     let enrichGeneration = 0;
+
+    const cleanup = () => {
+      tornDown = true;
+      if (typeof unsubscribe === 'function') {
+        try { unsubscribe(); } catch { /* noop */ }
+      }
+      this.activeStreamUnsubs?.delete(cleanup);
+    };
+    this.activeStreamUnsubs?.add(cleanup);
 
     this.ensureInitialized().then(() => {
       if (tornDown) return;
@@ -1948,7 +2048,7 @@ class UltimateMessagingService {
 
             const allParticipantIds = new Set();
             rawConvs.forEach((c) => (c.participants || []).forEach((p) => allParticipantIds.add(p)));
-            const details = await this._getParticipantDetailsBatch([...allParticipantIds]);
+            const details = await this._getParticipantDetailsBatch([...allParticipantIds]).catch(() => ({}));
 
             const directCounterparts = [...new Set(
               rawConvs
@@ -1969,8 +2069,8 @@ class UltimateMessagingService {
 
             const convIds = rawConvs.map((c) => c.id);
             const [lastMessages, unreadByConv] = await Promise.all([
-              this._fetchLastMessages(convIds),
-              this._fetchUnreadCounts(userId, convIds),
+              this._fetchLastMessages(convIds).catch(() => new Map()),
+              this._fetchUnreadCounts(userId, convIds).catch(() => new Map()),
             ]);
             if (tornDown || gen !== enrichGeneration) return;
 
@@ -1987,27 +2087,32 @@ class UltimateMessagingService {
 
             callback({
               success: true,
+              state: 'live',
               conversations: enriched,
               hasMore: snap.docs.length > pageSize,
               nextCursor: enriched.length ? enriched[enriched.length - 1].id : null,
             });
           } catch (err) {
             logger.warn('[messagesService] inbox snapshot enrich failed', { error: err?.message });
+            callback({ success: false, state: 'error', error: err?.message || 'Inbox refresh failed' });
           }
         },
         (err) => {
           logger.warn('[messagesService] inbox subscription error', { error: err?.message });
-          callback({ success: false, error: err?.message || 'Inbox stream error' });
+          const isRecoverable = err?.code === 'unavailable' || err?.code === 'deadline-exceeded';
+          callback({
+            success: false,
+            state: isRecoverable ? 'reconnecting' : 'error',
+            error: err?.message || 'Inbox stream error',
+          });
         }
       );
     }).catch((err) => {
       logger.warn('[messagesService] inbox subscription init failed', { error: err?.message });
+      callback({ success: false, state: 'error', error: err?.message || 'Inbox initialization failed' });
     });
 
-    return () => {
-      tornDown = true;
-      if (typeof unsubscribe === 'function') unsubscribe();
-    };
+    return cleanup;
   }
 
   async reactToMessage(conversationId, messageId, userId, reaction, options = {}) {
@@ -3153,7 +3258,13 @@ class UltimateMessagingService {
     const directId = `direct_${[senderId, recipientId].sort().join('_')}`;
     try {
       const existing = await this.fs.getDoc(this.fs.doc(this.firestore, 'conversations', directId));
-      if (existing.exists()) return { status: 'conversation', conversationId: directId };
+      if (existing.exists()) {
+        const hiddenFor = typeof existing.data === 'function' ? existing.data()?.hiddenFor : null;
+        if (Array.isArray(hiddenFor) && hiddenFor.includes(senderId)) {
+          await this.unhideConversation(directId, senderId).catch(() => {});
+        }
+        return { status: 'conversation', conversationId: directId };
+      }
     } catch (precheckErr) {
       if (!String(precheckErr?.code || '').includes('permission-denied')) {
         throw precheckErr;
@@ -4058,8 +4169,15 @@ class UltimateMessagingService {
         hitRate: this.metrics.cacheHits / (this.metrics.cacheHits + this.metrics.cacheMisses) || 0,
         dedupeMemoryHits: this.metrics.dedupeMemoryHits,
       },
+      listeners: {
+        rtdb: this.rtdbListeners.size,
+        firestore: this.firestoreListeners.size,
+        activeStreams: this.activeStreamUnsubs?.size || 0,
+      },
+      inflightRequests: this._inflightRequests?.size || 0,
       metrics: { ...this.metrics },
       initialized: this.initialized,
+      activeUserId: this.activeUserId,
     };
   }
 
@@ -4072,16 +4190,36 @@ class UltimateMessagingService {
     this.dedupeMemoryCache.clear();
     this.messageKeysByConversation.clear();
     this.lastDeliveredWriteAt?.clear();
+    this.lastTypingWriteAt?.clear();
     this.unlockedPrivateKeys?.clear();
+    this._inflightRequests?.clear();
+  }
+
+  resetSession() {
+    if (this.activeStreamUnsubs) {
+      Array.from(this.activeStreamUnsubs).forEach((unsub) => {
+        try { unsub?.(); } catch { /* noop */ }
+      });
+      this.activeStreamUnsubs.clear();
+    }
+    this.rtdbListeners.forEach((unsub) => {
+      try { unsub?.(); } catch { /* noop */ }
+    });
+    this.rtdbListeners.clear();
+    this.firestoreListeners.forEach((unsub) => {
+      try { unsub?.(); } catch { /* noop */ }
+    });
+    this.firestoreListeners.clear();
+    this.typingTimers.forEach((timer) => clearTimeout(timer));
+    this.typingTimers.clear();
+    this.clearCache();
+    this.activeUserId = null;
+    this.initialized = false;
+    this.initPromise = null;
   }
 
   destroy() {
-    this.rtdbListeners.forEach(unsub => unsub());
-    this.firestoreListeners.forEach(unsub => unsub());
-    this.typingTimers.forEach(timer => clearTimeout(timer));
-    this.clearCache();
-    this.initialized = false;
-    this.initPromise = null;
+    this.resetSession();
   }
 }
 
@@ -4104,6 +4242,7 @@ const messagingService = {
   subscribeToUserConversations: (uid, cb, opts) => getMessagingService().subscribeToUserConversations(uid, cb, opts),
   sendMessage: (cid, data, opts) => getMessagingService().sendMessage(cid, data, opts),
   getMessages: (cid, opts) => getMessagingService().getMessages(cid, opts),
+  loadMessageReactions: (cid, msgs) => getMessagingService().loadMessageReactions(cid, msgs),
   deleteMessage: (mid, cid, uid, everyone) => getMessagingService().deleteMessage(mid, cid, uid, everyone),
   editMessage: (mid, cid, uid, content) => getMessagingService().editMessage(mid, cid, uid, content),
   reactToMessage: (cid, mid, uid, reaction) => getMessagingService().reactToMessage(cid, mid, uid, reaction),
@@ -4196,6 +4335,7 @@ const messagingService = {
   getService: getMessagingService,
   getStats: () => getMessagingService().getStats(),
   clearCache: () => getMessagingService().clearCache(),
+  resetSession: () => getMessagingService().resetSession(),
   destroy: () => getMessagingService().destroy(),
   purgeQueueForOwner: (uid) => {
     const svc = getMessagingService();

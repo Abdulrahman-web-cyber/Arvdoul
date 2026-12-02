@@ -94,10 +94,53 @@ async function readPostCounterShards(postId, fields = POST_COUNTER_FIELDS) {
 }
 
 /**
- * Scheduled mirror: sum each post's sharded counters and write them onto
- * `posts/{postId}.stats` so ranking/search read real values. Only writes a
- * field that actually changed, so a quiet run costs one read batch and no
- * write (and the Algolia `onWrite` index does not churn).
+ * Resolve authoritative edge counts for a post where canonical collections exist
+ * (`likes`, `saves`, `comments`, `shares`, `viewers`). Fails open to `undefined`
+ * on query errors so a transient failure never zeroes an existing counter.
+ */
+async function readAuthoritativePostCount(postId, field) {
+  try {
+    let snap = null;
+    if (field === 'likes') {
+      snap = await db.collection('posts').doc(postId).collection('likes').count().get();
+    } else if (field === 'saves') {
+      snap = await db.collection('posts').doc(postId).collection('saves').count().get();
+    } else if (field === 'comments') {
+      snap = await db.collection('comments')
+        .where('postId', '==', postId)
+        .where('isDeleted', '==', false)
+        .count()
+        .get();
+    } else if (field === 'shares') {
+      snap = await db.collection('shares').where('postId', '==', postId).count().get();
+    } else if (field === 'views') {
+      snap = await db.collection('posts').doc(postId).collection('viewers').count().get();
+    }
+    const count = snap?.data?.()?.count;
+    return typeof count === 'number' && Number.isFinite(count) ? Math.max(0, count) : undefined;
+  } catch (err) {
+    return undefined;
+  }
+}
+
+/**
+ * Reset drifted/forged shard documents for a post field to the authoritative total
+ * (shard 0 holds `authoritativeValue`, shards 1..N-1 are zeroed) so client shard reads
+ * converge with the authoritative count and N207 shard-grind inflation cannot persist.
+ */
+async function reconcilePostFieldShards(docPath, field, authoritativeValue) {
+  const batch = db.batch();
+  batch.set(shardRef(docPath, field, 0), { value: authoritativeValue }, { merge: false });
+  for (let i = 1; i < COUNTER_SHARDS; i++) {
+    batch.delete(shardRef(docPath, field, i));
+  }
+  await batch.commit();
+}
+
+/**
+ * Scheduled mirror: sum each post's sharded counters, reconcile against
+ * authoritative edge collections, and write them onto `posts/{postId}.stats`
+ * so ranking/search read real values. Only writes when changed.
  */
 exports.aggregatePostCounters = functions.pubsub
   .schedule('every 5 minutes')
@@ -121,16 +164,29 @@ exports.aggregatePostCounters = functions.pubsub
 
     for (const doc of snap.docs) {
       const postId = doc.id;
+      const docPath = `posts/${postId}`;
       const stats = doc.data().stats || {};
       const patch = {};
       let changed = false;
 
-      const sums = await readPostCounterShards(postId);
-      for (const field of POST_COUNTER_FIELDS) {
-        const { value, found } = sums[field];
-        // No shard means the counter was never incremented: leave the stored
-        // value untouched (a pre-shard post may already carry a real number).
-        if (found === 0) continue;
+      const [sums, authCounts] = await Promise.all([
+        readPostCounterShards(postId),
+        Promise.all(POST_COUNTER_FIELDS.map((field) => readAuthoritativePostCount(postId, field))),
+      ]);
+
+      for (let i = 0; i < POST_COUNTER_FIELDS.length; i++) {
+        const field = POST_COUNTER_FIELDS[i];
+        const { value: shardSum, found } = sums[field];
+        const authCount = authCounts[i];
+
+        if (found === 0 && (authCount === undefined || authCount === 0)) continue;
+
+        const value = authCount !== undefined ? authCount : shardSum;
+
+        if (authCount !== undefined && found > 0 && shardSum !== authCount) {
+          await reconcilePostFieldShards(docPath, field, authCount);
+        }
+
         if ((stats[field] || 0) !== value) {
           patch[`stats.${field}`] = value;
           changed = true;
@@ -147,3 +203,7 @@ exports.aggregatePostCounters = functions.pubsub
     await cursorRef.set({ lastId: lastProcessedId, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     return { processed: snap.size };
   });
+
+exports.readPostCounterShards = readPostCounterShards;
+exports.reconcilePostFieldShards = reconcilePostFieldShards;
+

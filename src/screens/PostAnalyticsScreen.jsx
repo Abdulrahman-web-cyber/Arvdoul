@@ -8,6 +8,7 @@ import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { formatWatchTime } from '../utils/videoUtils';
 import { LazyImage } from '../components/Shared/LazyImage';
 import postAnalyticsService from '../services/postAnalyticsService.js';
+import { logger } from '../utils/Logger.js';
 
 export default function PostAnalyticsScreen() {
   const { postId } = useParams();
@@ -38,7 +39,7 @@ export default function PostAnalyticsScreen() {
         const [{ default: postService }, sepRes] = await Promise.all([
           import('../services/postService.js'),
           postAnalyticsService.getPostSeparatedAnalytics(postId).catch((err) => {
-            console.warn('Separated post analytics unavailable:', err?.message);
+            logger.warn('Separated post analytics unavailable', { postId, error: err?.message });
             return null;
           }),
         ]);
@@ -84,7 +85,7 @@ export default function PostAnalyticsScreen() {
           setMetrics({ views, likes, comments, shares, saves, gifts, watchTime, engagementRate, trendingScore });
         }
       } catch (err) {
-        console.warn('Failed to load post analytics:', err);
+        logger.warn('Failed to load post analytics', { postId, error: err?.message });
         if (active) setLoadError(err?.message || 'Could not load analytics for this post.');
       } finally {
         if (active) setLoading(false);

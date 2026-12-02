@@ -560,6 +560,7 @@ export default function ProfileMyScreen() {
   const [modalState, setModalState] = useState(EMPTY_MODAL);
   const [tabState, setTabState] = useState({ uid: null, tab: null });
   const [savedState, setSavedState] = useState({ uid: null, status: null });
+  const [taggedState, setTaggedState] = useState({ uid: null, status: null });
   const [loadState, setLoadState] = useState({ key: null, slices: EMPTY_SLICES });
   const [refreshState, setRefreshState] = useState({ uid: null, op: 0 });
   const [avatarOverride, setAvatarOverride] = useState({ uid: null, url: null });
@@ -644,6 +645,7 @@ export default function ProfileMyScreen() {
   const levelReady = isOwnerView && sliceOk('level');
   const balanceReady = isOwnerView && sliceOk('balance');
   const savedStatus = savedState.uid === currentUserId ? savedState.status : null;
+  const taggedStatus = taggedState.uid === currentUserId ? taggedState.status : null;
 
   // The profile must positively belong to the authenticated UID. A profile carrying no identifier is
   // accepted only after our own load for this account/perspective completed.
@@ -808,7 +810,9 @@ export default function ProfileMyScreen() {
     add('posts', () => (isOwnerCtx
       ? store.loadPosts(uid, refresh ? { force: true } : {})
       : store.loadPosts(uid, { limit: PREVIEW_POST_LIMIT, viewAs: mode })));
-    add('tagged', () => store.loadTaggedPosts(uid, { limit: 24, viewerId: uid, force: refresh }));
+    if (only?.includes('tagged')) {
+      add('tagged', () => store.loadTaggedPosts(uid, { limit: 24, viewerId: uid, force: refresh }));
+    }
     if (isOwnerCtx) {
       add('highlights', () => store.loadHighlights(uid));
       add('stories', () => store.loadStories(uid));
@@ -900,9 +904,10 @@ export default function ProfileMyScreen() {
   }, [currentUserId, viewAs, authUserProfileKey, loadContext]);
 
   // Analytics load separately so a timeframe change never re-fetches profile or posts. Owner only.
+  // Uses cache-first loading; explicit forceRefresh is reserved for manual Refresh.
   useEffect(() => {
     if (!currentUserId || !isOwnerView) return;
-    settleAction(() => useAnalyticsStore.getState().loadAnalytics(currentUserId, timeframe, { forceRefresh: true }));
+    settleAction(() => useAnalyticsStore.getState().loadAnalytics(currentUserId, timeframe));
   }, [currentUserId, isOwnerView, timeframe]);
 
   // Pending friend & follow requests badge count (owner view only, refreshed on request events)
@@ -951,6 +956,20 @@ export default function ProfileMyScreen() {
     if (activeTab === 'saved' && isOwnerView && currentUserId && savedStatus === null) loadSaved();
   }, [activeTab, isOwnerView, currentUserId, savedStatus, loadSaved]);
 
+  // Tagged posts load on demand when switching to the Tagged tab.
+  const loadTagged = useCallback(async (force = false) => {
+    const uid = uidRef.current;
+    if (!uid) return;
+    setTaggedState({ uid, status: 'loading' });
+    const ok = await settleAction(() => useProfileStore.getState().loadTaggedPosts(uid, { limit: 24, viewerId: uid, force }));
+    if (!mountedRef.current || uidRef.current !== uid) return;
+    setTaggedState((prev) => (prev.uid === uid ? { uid, status: ok ? 'ok' : 'error' } : prev));
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'tagged' && currentUserId && taggedStatus === null) loadTagged();
+  }, [activeTab, currentUserId, taggedStatus, loadTagged]);
+
   const loadStateRef = useRef(EMPTY_SLICES);
   useLayoutEffect(() => { loadStateRef.current = sliceMap; });
 
@@ -985,6 +1004,9 @@ export default function ProfileMyScreen() {
       if (mode === 'owner') {
         tasks.push(settleAction(() => useAnalyticsStore.getState().loadAnalytics(uid, timeframeRef.current, { forceRefresh: true }))
           .then((ok) => ({ analytics: ok })));
+      }
+      if (taggedState.uid === uid && taggedState.status !== null) {
+        tasks.push(loadTagged(true).then(() => ({ tagged: true })).catch(() => ({ tagged: false })));
       }
       const settled = await Promise.all(tasks);
       // Nothing below runs for a different account or perspective: no stale toast, no stale state.
@@ -1268,7 +1290,7 @@ export default function ProfileMyScreen() {
 
   // --- Scoped content for children ---------------------------------------
   const safePosts = postsReady ? asArray(posts) : EMPTY_ARRAY;
-  const safeTagged = sliceOk('tagged') ? asArray(taggedPosts) : EMPTY_ARRAY;
+  const safeTagged = taggedStatus === 'ok' ? asArray(taggedPosts) : EMPTY_ARRAY;
   const safeStories = storiesReady ? asArray(stories) : EMPTY_ARRAY;
   const safeSaved = isOwnerView && savedStatus === 'ok' ? asArray(savedPosts) : EMPTY_ARRAY;
   const safeHighlights = highlightsReady ? asArray(highlights) : EMPTY_ARRAY;
@@ -1282,10 +1304,10 @@ export default function ProfileMyScreen() {
     postsLoaded: postsReady,
     postsComplete: postsReady && postsHasMore === false,
     lifetimePosts: postsReady ? toCount(postsCount) : null,
-    taggedLoaded: sliceOk('tagged'),
+    taggedLoaded: taggedStatus === 'ok',
     storiesLoaded: storiesReady,
     savedLoaded: isOwnerView && savedStatus === 'ok',
-  }), [safePosts, safeTagged, safeStories, safeSaved, currentUserId, postsReady, postsHasMore, postsCount, sliceMap.tagged, storiesReady, isOwnerView, savedStatus]);
+  }), [safePosts, safeTagged, safeStories, safeSaved, currentUserId, postsReady, postsHasMore, postsCount, taggedStatus, storiesReady, isOwnerView, savedStatus]);
 
   // --- Treasury: owner uses the economy-backed balance; visitors only a projected, permitted value ---
   const treasuryBalance = isOwnerView
@@ -1302,10 +1324,12 @@ export default function ProfileMyScreen() {
     ? savedStatus
     : (activeTab === 'stories' && isOwnerView
       ? sliceMap.stories
-      : (activeTab === 'tagged' ? sliceMap.tagged : sliceMap.posts));
+      : (activeTab === 'tagged' ? taggedStatus : sliceMap.posts));
   const feedFailed = feedSliceStatus === 'error';
   const feedPending = feedSliceStatus !== 'ok' && !feedFailed;
-  const handleFeedRetry = activeTab === 'saved' && isOwnerView ? loadSaved : handleRetryLoad;
+  const handleFeedRetry = activeTab === 'saved' && isOwnerView
+    ? loadSaved
+    : (activeTab === 'tagged' ? () => loadTagged(true) : handleRetryLoad);
 
   const failedSlices = Object.entries(sliceMap).filter(([, status]) => status === 'error').map(([name]) => name);
   const isSyncing = Boolean(ownedProfile) && (loading || Object.values(sliceMap).includes('loading'));

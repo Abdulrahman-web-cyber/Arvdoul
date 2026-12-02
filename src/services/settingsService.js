@@ -177,7 +177,8 @@ class SettingsService {
         await offlineQueue.enqueue({
           type: 'settings.update',
           payload: { userId, path, value },
-          idempotencyKey: `settings_${userId}_${path}_${Date.now()}`,
+          idempotencyKey: `settings_${userId}_${path}`,
+          ownerUid: userId,
         });
         return { success: true, settings: updated, offlineQueued: true };
       } catch (err) {

@@ -954,7 +954,14 @@ export const useProfileStore = create(
           if (result && result.hasMore === false) {
             nextLikesCount = loadedLikesTotal;
           } else if (typeof firestoreService.getUserTotalPostLikes === 'function') {
-            const aggregatedLikes = await firestoreService.getUserTotalPostLikes(userId, queryOpts).catch(() => null);
+            const activeProfile = get().profile;
+            const profileMetrics =
+              activeProfile && (activeProfile.id === userId || activeProfile.uid === userId)
+                ? activeProfile.metrics
+                : undefined;
+            const aggregatedLikes = await firestoreService
+              .getUserTotalPostLikes(userId, { ...queryOpts, profileMetrics })
+              .catch(() => null);
             if (typeof aggregatedLikes === 'number' && Number.isFinite(aggregatedLikes)) {
               nextLikesCount = Math.max(aggregatedLikes, loadedLikesTotal);
             }
@@ -1472,12 +1479,15 @@ export const useProfileStore = create(
       const isCurrentProfileTarget = activeProfileId === followingId || (!activeProfileId && (!get().followStatusTargetId || get().followStatusTargetId === followingId));
       const previousFollowStatus = (get().followStatusTargetId === followingId || !get().followStatusTargetId) ? get().followStatus : null;
       const previousFollowerCount = isCurrentProfileTarget ? (get().profile?.followerCount ?? null) : null;
+      const previousProfileFriendCount = isCurrentProfileTarget ? (get().profile?.friendCount ?? null) : null;
+      const previousStoreFriendCount = isCurrentProfileTarget ? (get().friendCount ?? null) : null;
 
       set((state) => {
         state.followLoading = true;
         if (isCurrentProfileTarget) {
           state.followStatusTargetId = followingId;
           const isFollower = Boolean(state.followStatus?.isFollower);
+          const wasMutual = Boolean(state.followStatus?.isMutualFriend);
           state.followStatus = {
             ...state.followStatus,
             isFollowing: true,
@@ -1486,6 +1496,14 @@ export const useProfileStore = create(
           };
           if (state.profile && typeof state.profile.followerCount === 'number' && Number.isFinite(state.profile.followerCount)) {
             state.profile.followerCount += 1;
+          }
+          if (isFollower && !wasMutual) {
+            if (state.profile && typeof state.profile.friendCount === 'number' && Number.isFinite(state.profile.friendCount)) {
+              state.profile.friendCount += 1;
+            }
+            if (typeof state.friendCount === 'number' && Number.isFinite(state.friendCount)) {
+              state.friendCount += 1;
+            }
           }
         }
       });
@@ -1506,6 +1524,10 @@ export const useProfileStore = create(
             }
             if ((state.profile?.uid || state.profile?.id) === followingId || (state.profile && !(state.profile.uid || state.profile.id) && state.followStatusTargetId === followingId)) {
               state.profile.followerCount = previousFollowerCount;
+              if (previousProfileFriendCount !== null) state.profile.friendCount = previousProfileFriendCount;
+            }
+            if (isCurrentProfileTarget && previousStoreFriendCount !== null) {
+              state.friendCount = previousStoreFriendCount;
             }
           });
           invalidateProfileCache(followingId);
@@ -1546,6 +1568,10 @@ export const useProfileStore = create(
           }
           if ((state.profile?.uid || state.profile?.id) === followingId || (state.profile && !(state.profile.uid || state.profile.id) && state.followStatusTargetId === followingId)) {
             state.profile.followerCount = previousFollowerCount;
+            if (previousProfileFriendCount !== null) state.profile.friendCount = previousProfileFriendCount;
+          }
+          if (isCurrentProfileTarget && previousStoreFriendCount !== null) {
+            state.friendCount = previousStoreFriendCount;
           }
         });
         
@@ -1573,6 +1599,12 @@ export const useProfileStore = create(
       const isCurrentProfileTarget = (get().profile?.uid || get().profile?.id) === followingId;
       const previousFollowStatus = get().followStatusTargetId === followingId ? get().followStatus : null;
       const previousFollowerCount = isCurrentProfileTarget ? (get().profile?.followerCount ?? null) : null;
+      const previousProfileFriendCount = isCurrentProfileTarget ? (get().profile?.friendCount ?? null) : null;
+      const previousStoreFriendCount = isCurrentProfileTarget ? (get().friendCount ?? null) : null;
+      const wasMutual = Boolean(
+        previousFollowStatus?.isMutualFriend ||
+        (previousFollowStatus?.isFollowing && previousFollowStatus?.isFollower)
+      );
 
       set((state) => {
         state.followLoading = true;
@@ -1586,6 +1618,14 @@ export const useProfileStore = create(
           };
           if (typeof state.profile.followerCount === 'number' && Number.isFinite(state.profile.followerCount)) {
             state.profile.followerCount = Math.max(0, state.profile.followerCount - 1);
+          }
+          if (wasMutual) {
+            if (typeof state.profile.friendCount === 'number' && Number.isFinite(state.profile.friendCount)) {
+              state.profile.friendCount = Math.max(0, state.profile.friendCount - 1);
+            }
+            if (typeof state.friendCount === 'number' && Number.isFinite(state.friendCount)) {
+              state.friendCount = Math.max(0, state.friendCount - 1);
+            }
           }
         }
       });
@@ -1623,6 +1663,10 @@ export const useProfileStore = create(
           }
           if ((state.profile?.uid || state.profile?.id) === followingId) {
             state.profile.followerCount = previousFollowerCount;
+            if (previousProfileFriendCount !== null) state.profile.friendCount = previousProfileFriendCount;
+          }
+          if (isCurrentProfileTarget && previousStoreFriendCount !== null) {
+            state.friendCount = previousStoreFriendCount;
           }
         });
         

@@ -601,7 +601,12 @@ class UltimateLiveService {
       const { doc, setDoc, getDoc, serverTimestamp, runTransaction } = await import('firebase/firestore');
 
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        await offlineQueue.enqueue({ type: 'live.join', payload: { streamId, viewerId } });
+        await offlineQueue.enqueue({
+          type: 'live.join',
+          payload: { streamId, viewerId },
+          ownerUid: viewerId,
+          idempotencyKey: `live.join:${streamId}:${viewerId}`,
+        });
         return { success: true, offlineQueued: true };
       }
       
@@ -654,7 +659,12 @@ class UltimateLiveService {
       const { doc, serverTimestamp, runTransaction } = await import('firebase/firestore');
 
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        await offlineQueue.enqueue({ type: 'live.leave', payload: { streamId, viewerId } });
+        await offlineQueue.enqueue({
+          type: 'live.leave',
+          payload: { streamId, viewerId },
+          ownerUid: viewerId,
+          idempotencyKey: `live.leave:${streamId}:${viewerId}`,
+        });
         return { success: true, offlineQueued: true };
       }
       

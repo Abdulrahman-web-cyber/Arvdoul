@@ -697,3 +697,47 @@ export function getRoyalStanding(userDoc) {
   return { isRoyal: false, titleId: null, titleName: null };
 }
 
+export const MESSAGE_DELIVERY_STATES = Object.freeze({
+  SENDING: 'sending',
+  QUEUED: 'queued',
+  PERSISTED: 'persisted',
+  DELIVERED: 'delivered',
+  READ: 'read',
+  FAILED: 'failed',
+});
+
+/**
+ * Single source of truth for resolving a message's delivery lifecycle state:
+ * sending | queued | persisted | delivered | read | failed
+ */
+export function resolveMessageDeliveryState(message, { isOwn, peerLastDeliveredAt, peerLastReadAt } = {}) {
+  if (!message || typeof message !== 'object') return MESSAGE_DELIVERY_STATES.PERSISTED;
+  if (message._failed || message.status === MESSAGE_DELIVERY_STATES.FAILED) {
+    return MESSAGE_DELIVERY_STATES.FAILED;
+  }
+  if (message._queued || message.offlineQueued || message.status === MESSAGE_DELIVERY_STATES.QUEUED) {
+    return MESSAGE_DELIVERY_STATES.QUEUED;
+  }
+  if (message._pending || message.status === MESSAGE_DELIVERY_STATES.SENDING) {
+    return MESSAGE_DELIVERY_STATES.SENDING;
+  }
+
+  if (isOwn !== false) {
+    const msgMs = toEpochMs(message.createdAt);
+    const hasOtherRead = Boolean(
+      (Array.isArray(message.readBy) && message.readBy.some((u) => u && u !== message.senderId)) ||
+      (peerLastReadAt && msgMs > 0 && msgMs <= toEpochMs(peerLastReadAt))
+    );
+    if (hasOtherRead) return MESSAGE_DELIVERY_STATES.READ;
+
+    const hasOtherDelivered = Boolean(
+      (Array.isArray(message.deliveredTo) && message.deliveredTo.some((u) => u && u !== message.senderId)) ||
+      (peerLastDeliveredAt && msgMs > 0 && msgMs <= toEpochMs(peerLastDeliveredAt))
+    );
+    if (hasOtherDelivered) return MESSAGE_DELIVERY_STATES.DELIVERED;
+  }
+
+  return MESSAGE_DELIVERY_STATES.PERSISTED;
+}
+
+

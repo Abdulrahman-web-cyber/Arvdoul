@@ -29,6 +29,9 @@ function notifyListeners(state) {
   });
 }
 
+const sessionOwnerUid = () =>
+  (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null);
+
 /**
  * Subscribe to sync engine status changes
  */
@@ -40,18 +43,67 @@ export function subscribeSyncStatus(listener) {
 }
 
 /**
- * Fetch current offline queue count and status
+ * Fetch current offline queue count and full lifecycle status
  */
-export async function getQueueStatus() {
-  const pending = await offlineQueue.getPendingCount();
+export async function getQueueStatus({ ownerUid = sessionOwnerUid() } = {}) {
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-
+  if (typeof offlineQueue.getStatusSummary === 'function') {
+    const summary = await offlineQueue.getStatusSummary({ ownerUid });
+    const status = isSyncing ? 'syncing' : summary.status;
+    return {
+      isOnline,
+      isSyncing: isSyncing || summary.syncingCount > 0,
+      status,
+      pendingCount: summary.queuedCount,
+      queuedCount: summary.queuedCount,
+      syncingCount: summary.syncingCount,
+      failedCount: summary.failedCount,
+      completedCount: summary.completedCount,
+      failedOps: summary.failedOps,
+      lastSyncTime,
+    };
+  }
+  const pending = await offlineQueue.getPendingCount({ ownerUid });
   return {
     isOnline,
     isSyncing,
+    status: isSyncing ? 'syncing' : pending > 0 ? 'queued' : 'idle',
     pendingCount: pending,
+    queuedCount: pending,
+    syncingCount: isSyncing ? pending : 0,
+    failedCount: 0,
+    completedCount: 0,
+    failedOps: [],
     lastSyncTime,
   };
+}
+
+export async function getFailedOperations({ ownerUid = sessionOwnerUid() } = {}) {
+  if (typeof offlineQueue.getFailed === 'function') {
+    return offlineQueue.getFailed({ ownerUid });
+  }
+  return [];
+}
+
+export async function retryFailedOperation(id, { ownerUid = sessionOwnerUid() } = {}) {
+  if (typeof offlineQueue.retryFailed !== 'function') return false;
+  const requeued = await offlineQueue.retryFailed(id, { ownerUid });
+  notifyListeners(await getQueueStatus({ ownerUid }));
+  if (requeued && typeof navigator !== 'undefined' && navigator.onLine) {
+    syncQueue({ ownerUid }).catch(() => {});
+  }
+  return requeued;
+}
+
+export async function discardOperation(id, { ownerUid = sessionOwnerUid() } = {}) {
+  if (typeof offlineQueue.discardOp === 'function') {
+    const removed = await offlineQueue.discardOp(id, { ownerUid });
+    notifyListeners(await getQueueStatus({ ownerUid }));
+    return removed;
+  }
+  await offlineQueue.remove(id);
+  notifyListeners(await getQueueStatus({ ownerUid }));
+  return true;
 }
 
 /**
@@ -189,23 +241,70 @@ export function registerSyncHandlers(map) {
   }
 }
 
+function buildAuthMismatchError(message) {
+  const err = new Error(message);
+  err.code = 'permission-denied';
+  err.permanent = true;
+  return err;
+}
+
+async function revalidateOperationAuth(op) {
+  const liveAuth = typeof window !== 'undefined' ? window._arvdoul_auth : null;
+  if (liveAuth) {
+    const liveUid = liveAuth.currentUser?.uid || null;
+    if (op.ownerUid && liveUid !== op.ownerUid) {
+      throw buildAuthMismatchError('Session changed or signed out before offline replay');
+    }
+    if (op.ownerUid && typeof liveAuth.currentUser?.getIdToken === 'function') {
+      try {
+        await liveAuth.currentUser.getIdToken(false);
+      } catch (tokenErr) {
+        const code = String(tokenErr?.code || '').toLowerCase();
+        if (
+          code.includes('token-expired') ||
+          code.includes('id-token-revoked') ||
+          code.includes('user-disabled') ||
+          code.includes('user-not-found')
+        ) {
+          throw buildAuthMismatchError('Auth token expired before offline replay');
+        }
+        // Network/offline error fetching token is transient; let retry handle it
+      }
+    }
+  }
+
+  // Verify payload actor fields cannot impersonate a different account when ownerUid is set
+  if (op.ownerUid && op.payload && typeof op.payload === 'object') {
+    const actor =
+      op.payload.followerId ||
+      op.payload.senderId ||
+      op.payload.viewerId ||
+      op.payload.userId ||
+      null;
+    if (actor && actor !== op.ownerUid) {
+      throw buildAuthMismatchError('Queued payload actor does not match operation owner');
+    }
+  }
+}
+
 /**
  * Drains the offline queue by executing pending operations against their handlers.
- * Includes conflict resolution, exponential backoff, and retry handling.
+ * Includes conflict resolution, auth revalidation, exponential backoff, and retry handling.
  */
-export async function syncQueue({ ownerUid = null } = {}) {
+export async function syncQueue({ ownerUid = undefined } = {}) {
+  const effectiveOwnerUid = ownerUid !== undefined ? ownerUid : sessionOwnerUid();
   if (currentSyncPromise) {
     return currentSyncPromise;
   }
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
   if (!isOnline) {
-    notifyListeners(await getQueueStatus());
+    notifyListeners(await getQueueStatus({ ownerUid: effectiveOwnerUid }));
     return;
   }
 
   currentSyncPromise = (async () => {
     isSyncing = true;
-    notifyListeners(await getQueueStatus());
+    notifyListeners(await getQueueStatus({ ownerUid: effectiveOwnerUid }));
 
     try {
       // Process items in the queue
@@ -226,8 +325,15 @@ export async function syncQueue({ ownerUid = null } = {}) {
           }
         }
 
-        return await handler(op.payload);
-      }, { ownerUid });
+        await revalidateOperationAuth(op);
+
+        const payload =
+          op.idempotencyKey && op.payload && !op.payload.idempotencyKey
+            ? { ...op.payload, idempotencyKey: op.idempotencyKey }
+            : op.payload;
+
+        return await handler(payload);
+      }, { ownerUid: effectiveOwnerUid });
 
       lastSyncTime = Date.now();
     } catch (err) {
@@ -235,7 +341,7 @@ export async function syncQueue({ ownerUid = null } = {}) {
     } finally {
       isSyncing = false;
       currentSyncPromise = null;
-      notifyListeners(await getQueueStatus());
+      notifyListeners(await getQueueStatus({ ownerUid: effectiveOwnerUid }));
     }
   })();
 
@@ -247,6 +353,7 @@ export async function syncQueue({ ownerUid = null } = {}) {
  * Immediately attempts to drain if online.
  */
 export async function enqueueAction({ type, payload = {}, priority = 'medium', idempotencyKey = null, ownerUid = null }) {
+  const effectiveOwnerUid = ownerUid || sessionOwnerUid();
   const opId = await offlineQueue.enqueue({
     type,
     payload: {
@@ -255,24 +362,21 @@ export async function enqueueAction({ type, payload = {}, priority = 'medium', i
     },
     priority,
     idempotencyKey,
-    ownerUid,
+    ownerUid: effectiveOwnerUid,
   });
 
-  notifyListeners(await getQueueStatus());
+  notifyListeners(await getQueueStatus({ ownerUid: effectiveOwnerUid }));
 
   // If online, trigger a background drain scoped to the owning account so a
   // queued op is never executed on behalf of a different session.
   if (typeof navigator !== 'undefined' && navigator.onLine) {
-    syncQueue({ ownerUid }).catch((e) => {
+    syncQueue({ ownerUid: effectiveOwnerUid }).catch((e) => {
       console.warn('Offline queue drain failed', e?.message);
     });
   }
 
   return opId;
 }
-
-const sessionOwnerUid = () =>
-  (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null);
 
 // Auto-wire online/offline listeners
 if (typeof window !== 'undefined') {
@@ -287,7 +391,7 @@ if (typeof window !== 'undefined') {
 
   window.addEventListener('offline', () => {
     console.info('📴 App went offline. Operations will be queued in IndexedDB.');
-    getQueueStatus().then(notifyListeners);
+    getQueueStatus({ ownerUid: sessionOwnerUid() }).then(notifyListeners);
   });
 }
 
@@ -298,7 +402,7 @@ if (typeof window !== 'undefined') {
  */
 export async function purgeQueueForOwner(uid) {
   const removed = await offlineQueue.purgeOwner(uid);
-  notifyListeners(await getQueueStatus());
+  notifyListeners(await getQueueStatus({ ownerUid: sessionOwnerUid() }));
   return removed;
 }
 
@@ -307,6 +411,9 @@ export default {
   syncQueue,
   enqueueAction,
   getQueueStatus,
+  getFailedOperations,
+  retryFailedOperation,
+  discardOperation,
   subscribeSyncStatus,
   registerSyncHandler,
   registerSyncHandlers,

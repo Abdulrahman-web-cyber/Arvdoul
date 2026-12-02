@@ -1399,7 +1399,13 @@ class ProfessionalUserService {
 
     // Offline-first: queue the op and resolve optimistically when the device is offline.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      await offlineQueue.enqueue({ type: 'user.follow', payload: { followerId, followingId } });
+      await offlineQueue.enqueue({
+        type: 'user.follow',
+        payload: { followerId, followingId },
+        ownerUid: followerId,
+        idempotencyKey: `user.follow:follow:${followerId}:${followingId}`,
+        priority: 'high',
+      });
       auditLogger.log('social.follow.queued', { userId: followerId, meta: { followingId } });
       return { success: true, queued: true };
     }
@@ -1508,7 +1514,13 @@ class ProfessionalUserService {
     if (followerId === followingId) throw new Error('Cannot unfollow yourself');
     await this._ensureInitialized();
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      await offlineQueue.enqueue({ type: 'user.unfollow', payload: { followerId, followingId } });
+      await offlineQueue.enqueue({
+        type: 'user.unfollow',
+        payload: { followerId, followingId },
+        ownerUid: followerId,
+        idempotencyKey: `user.unfollow:follow:${followerId}:${followingId}`,
+        priority: 'high',
+      });
       auditLogger.log('social.unfollow.queued', { userId: followerId, meta: { followingId } });
       return { success: true, queued: true };
     }

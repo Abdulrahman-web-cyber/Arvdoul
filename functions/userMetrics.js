@@ -45,6 +45,32 @@ async function safeSum(query, field) {
   }
 }
 
+async function safeFriendsCount(uid) {
+  try {
+    const outgoingSnap = await db()
+      .collection('follows')
+      .where('followerId', '==', uid)
+      .limit(100)
+      .get();
+    if (outgoingSnap.empty) return 0;
+    const targetIds = [];
+    for (const d of outgoingSnap.docs) {
+      const tid = d.data()?.followingId;
+      if (typeof tid === 'string' && tid && tid !== uid) targetIds.push(tid);
+    }
+    if (targetIds.length === 0) return 0;
+    const reverseRefs = targetIds.map((tid) => db().doc(`follows/${tid}_${uid}`));
+    const reverseSnaps = await db().getAll(...reverseRefs);
+    let mutual = 0;
+    for (const s of reverseSnaps) {
+      if (s.exists) mutual += 1;
+    }
+    return mutual;
+  } catch (err) {
+    return undefined;
+  }
+}
+
 /**
  * Compute the real engagement metrics for a user.
  * @param {string} uid
@@ -66,6 +92,9 @@ async function computeUserMetrics(uid) {
     vibeRepliesCount,
     vibeGiftsSentCount,
     vibeStories100Views,
+    totalCredits,
+    totalPurchases,
+    friendsCount,
   ] = await Promise.all([
     safeCount(db().collection('comments').where('userId', '==', uid)),
     safeCount(db().collection('poll_votes').where('userId', '==', uid)),
@@ -81,6 +110,9 @@ async function computeUserMetrics(uid) {
     safeCount(db().collection('story_replies').where('userId', '==', uid)),
     safeCount(db().collection('gift_transactions').where('senderId', '==', uid).where('giftContext', '==', 'vibe')),
     safeCount(db().collection('stories').where('userId', '==', uid).where('stats.views', '>=', 100)),
+    safeSum(db().collection('coin_transactions').where('userId', '==', uid).where('type', '==', 'credit'), 'amount'),
+    safeSum(db().collection('coin_transactions').where('userId', '==', uid).where('reason', '==', 'purchase'), 'amount'),
+    safeFriendsCount(uid),
   ]);
 
   if (commentsCount !== undefined) metrics.commentsCount = commentsCount;
@@ -94,6 +126,10 @@ async function computeUserMetrics(uid) {
   if (vibeRepliesCount !== undefined) metrics.vibeRepliesCount = vibeRepliesCount;
   if (vibeGiftsSentCount !== undefined) metrics.vibeGiftsSentCount = vibeGiftsSentCount;
   if (vibeStories100Views !== undefined) metrics.vibeViewsMax = vibeStories100Views > 0 ? 100 : 0;
+  if (friendsCount !== undefined) metrics.friendsCount = friendsCount;
+  if (totalCredits !== undefined && totalPurchases !== undefined) {
+    metrics.lifetimeCoinsEarned = Math.max(0, totalCredits - totalPurchases);
+  }
 
   try {
     const liveSnap = await db().collection('live_streams').where('userId', '==', uid).limit(1).get();

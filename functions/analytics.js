@@ -37,10 +37,15 @@ function shardRef(docPath, field, shardIndex) {
     .doc(`${hashString(docPath)}__${field}__${shardIndex}`);
 }
 
-async function incrementShardedCounter(docPath, field, amount = 1) {
+async function incrementShardedCounter(docPath, field, amount = 1, transaction = null) {
   const shardIndex = Math.floor(Math.random() * COUNTER_SHARDS);
-  await shardRef(docPath, field, shardIndex)
-    .set({ value: FieldValue.increment(amount) }, { merge: true });
+  const ref = shardRef(docPath, field, shardIndex);
+  const payload = { value: FieldValue.increment(amount) };
+  if (transaction) {
+    transaction.set(ref, payload, { merge: true });
+    return;
+  }
+  await ref.set(payload, { merge: true });
 }
 exports.incrementShardedCounter = incrementShardedCounter;
 
@@ -86,23 +91,8 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
 
     if (!analyticsSnap.exists) {
       transaction.set(analyticsRef, {
-        // `totalEngagement`/`coinsEarned` are NOT seeded: no writer ever
-        // increments them, so a `0` seed made every creator read a fabricated
-        // measured "0 coins earned" / "0 engagement". The client derives both
-        // live (wallet balance + recent-post engagement). See
-        // analyticsService.getUserAnalytics.
-        //
-        // Per-day `engagement`/`coins` are NOT seeded either, for the same
-        // reason: only `views`/`reach` are ever incremented below, so a seeded
-        // `engagement: 0` / `coins: 0` rendered as a measured flat zero
-        // sparkline. The daily series carries only the counters this path
-        // actually maintains; a day with no engagement reading stays absent
-        // (the client renders an explicit "no trend data" placeholder).
         dailyStats: { [today]: { views: 1, reach: 1 } },
         topPosts: [],
-        // No writer maintains a growth rate or an active-day count on this
-        // doc; seeding `growthRate: 0` / `activeDays: 1` fabricated a measured
-        // trend (and the canonical active days live on `users/{uid}`).
         demographics: { ageGroups: {}, gender: {}, locations: {}, interests: {} },
         lastUpdated: FieldValue.serverTimestamp(),
       });
@@ -118,16 +108,12 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
         lastUpdated: FieldValue.serverTimestamp(),
       });
     }
+
+    const docPath = `profile_analytics/${profileOwnerId}`;
+    await incrementShardedCounter(docPath, 'totalViews', 1, transaction);
+    await incrementShardedCounter(docPath, 'totalReach', 1, transaction);
     return true;
   });
-
-  if (counted) {
-    const docPath = `profile_analytics/${profileOwnerId}`;
-    await Promise.all([
-      incrementShardedCounter(docPath, 'totalViews'),
-      incrementShardedCounter(docPath, 'totalReach'),
-    ]);
-  }
 
   return { success: true, counted };
 });
@@ -200,12 +186,9 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
       } else {
         transaction.update(dailyStatRef, { views: FieldValue.increment(1) });
       }
+      await incrementShardedCounter(`posts/${postId}`, 'views', 1, transaction);
       return true;
     });
-
-    if (counted) {
-      await incrementShardedCounter(`posts/${postId}`, 'views');
-    }
 
     return { success: true, counted };
   });
@@ -269,13 +252,20 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
       .map((d) => ({ id: d.id, ...d.data() }))
       .filter((e) => e.postId === postId);
 
+    const { readPostCounterShards } = require('./postCounters');
+    const liveShards = await readPostCounterShards(postId).catch(() => ({}));
+    const resolveMetric = (field) => {
+      if (liveShards?.[field]?.found > 0) return liveShards[field].value;
+      return typeof post.stats?.[field] === 'number' ? post.stats[field] : 0;
+    };
+
     const giftCoins = Number(post.stats?.giftValue || 0);
     const organicStats = {
-      views: typeof post.stats?.views === 'number' ? post.stats.views : 0,
-      likes: typeof post.stats?.likes === 'number' ? post.stats.likes : 0,
-      comments: typeof post.stats?.comments === 'number' ? post.stats.comments : 0,
-      shares: typeof post.stats?.shares === 'number' ? post.stats.shares : 0,
-      saves: typeof post.stats?.saves === 'number' ? post.stats.saves : 0,
+      views: resolveMetric('views'),
+      likes: resolveMetric('likes'),
+      comments: resolveMetric('comments'),
+      shares: resolveMetric('shares'),
+      saves: resolveMetric('saves'),
       gifts: typeof post.stats?.gifts === 'number' ? post.stats.gifts : 0,
       giftValueCoins: giftCoins,
     };

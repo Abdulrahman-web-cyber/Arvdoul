@@ -733,15 +733,11 @@ class EnterpriseFirestoreService {
         conditions.push(where('isDeleted', '==', false));
         conditions.push(where('visibility', '==', 'public'));
       }
-      // A server-maintained aggregate is authoritative when present: one doc
-      // read instead of a 250-post scan, and it covers the author's whole
-      // history rather than a recent sample.
+      const preloadedLikes = Number(options.profileMetrics?.likesCount);
+      if (Number.isFinite(preloadedLikes) && preloadedLikes >= 0) { this.cache.set(cacheKey, preloadedLikes); return preloadedLikes; }
       const profileSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
       const serverTotal = Number(profileSnap?.exists?.() ? profileSnap.data()?.metrics?.likesCount : NaN);
-      if (Number.isFinite(serverTotal) && serverTotal >= 0) {
-        this.cache.set(cacheKey, serverTotal);
-        return serverTotal;
-      }
+      if (Number.isFinite(serverTotal) && serverTotal >= 0) { this.cache.set(cacheKey, serverTotal); return serverTotal; }
 
       const effectiveLimit = Math.min(250, Math.max(1, Number(options.limit) || 250));
       const snap = await getDocs(query(postsRef, ...conditions, limit(effectiveLimit)));

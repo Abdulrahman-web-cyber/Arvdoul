@@ -36,11 +36,14 @@ jest.mock('../services/videoService.js', () => ({
 // The hooks under test are `.js` modules, so they resolve their services through
 // the ESM registry; the CJS `jest.mock` calls above never reach them (verified:
 // the hooks called the real service and the spies recorded zero calls).
+const mockGetFacetValues = jest.fn(async () => ({ success: true, facetValues: ['#one'] }));
+
 const mockSearchServiceFactory = () => ({
   __esModule: true,
   default: {
     search: (...args) => mockSearch(...args),
     getTrending: (...args) => mockGetTrending(...args),
+    getFacetValues: (...args) => mockGetFacetValues(...args),
     getSuggestions: jest.fn(async () => ({ success: true, suggestions: [] })),
     trackSearchAnalytics: jest.fn(async () => {}),
   },
@@ -55,11 +58,11 @@ jest.mock('../services/searchService', () => mockSearchServiceFactory());
 jest.unstable_mockModule('../services/searchService', () => mockSearchServiceFactory());
 jest.unstable_mockModule('../services/videoService.js', () => mockVideoServiceFactory());
 
-import { useSearchStore } from '../store/searchStore.js';
-
+let useSearchStore;
 let useSearch;
 let useHlsVideo;
 beforeAll(async () => {
+  ({ useSearchStore } = await import('../store/searchStore.js'));
   ({ useSearch } = await import('../hooks/useSearch.js'));
   ({ useHlsVideo } = await import('../hooks/useHlsVideo.js'));
 });

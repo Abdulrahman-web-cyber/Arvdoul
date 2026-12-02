@@ -9,6 +9,8 @@ import {
   extractFirstSafeUrl,
   resolveSharedContentRoute,
   MESSAGING_PART1_LIMITS,
+  MESSAGE_DELIVERY_STATES,
+  resolveMessageDeliveryState,
 } from '../../config/messagingContracts.js';
 import {
   Copy,
@@ -125,13 +127,27 @@ const MessageBubble = React.memo(
       (!msgMs || (Date.now() - msgMs) <= MESSAGING_PART1_LIMITS.EDIT_WINDOW_MS)
     );
 
+    const deliveryState = resolveMessageDeliveryState(message, {
+      isOwn,
+      peerLastDeliveredAt,
+      peerLastReadAt,
+    });
+
     const getStatusIcon = () => {
-      if (_failed) return <AlertCircle className="w-3.5 h-3.5 text-red-500" aria-label="Failed to send" />;
-      if (_queued) return <Clock className="w-3.5 h-3.5 text-amber-400" aria-label="Queued offline" />;
-      if (_pending) return <Clock className="w-3.5 h-3.5 text-slate-400" aria-label="Sending" />;
+      if (deliveryState === MESSAGE_DELIVERY_STATES.FAILED) {
+        return <AlertCircle className="w-3.5 h-3.5 text-red-500" aria-label="Failed to send" />;
+      }
+      if (deliveryState === MESSAGE_DELIVERY_STATES.QUEUED) {
+        return <Clock className="w-3.5 h-3.5 text-amber-400" aria-label="Queued offline" />;
+      }
+      if (deliveryState === MESSAGE_DELIVERY_STATES.SENDING) {
+        return <Clock className="w-3.5 h-3.5 text-slate-400" aria-label="Sending" />;
+      }
       if (isOwn) {
-        if (hasOtherRead) return <CheckCheck className="w-3.5 h-3.5 text-blue-400" aria-label="Read" />;
-        if (hasOtherDelivered) {
+        if (deliveryState === MESSAGE_DELIVERY_STATES.READ) {
+          return <CheckCheck className="w-3.5 h-3.5 text-blue-400" aria-label="Read" />;
+        }
+        if (deliveryState === MESSAGE_DELIVERY_STATES.DELIVERED) {
           return <CheckCheck className="w-3.5 h-3.5 text-slate-400" aria-label="Delivered" />;
         }
         return <Check className="w-3.5 h-3.5 text-slate-400" aria-label="Sent" />;

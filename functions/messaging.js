@@ -542,9 +542,8 @@ async function incrementUnreadForMessage(conversationId, senderId, messageId, cr
     if (participants.length > UNREAD_INCREMENT_MAX_PARTICIPANTS) return;
     if (participants.length <= 1) return;
 
-    // Read the conversation's disableReadReceipts flag once.
-    if (conv.disableReadReceipts) return;
-
+    // Note: `disableReadReceipts` only hides outbound read/delivered receipts;
+    // recipient unread badge counters must still advance reliably.
     const batch = db.batch();
     let ops = 0;
     for (const userId of participants) {
@@ -594,7 +593,7 @@ async function decrementUnreadForDeletedMessage(conversationId, messageData, mes
     const convSnap = await db.collection('conversations').doc(conversationId).get();
     if (!convSnap.exists) return;
     const conv = convSnap.data();
-    if (conv.type === 'channel' || conv.disableReadReceipts) return;
+    if (conv.type === 'channel') return;
     const participants = Array.isArray(conv.participants) ? conv.participants : [];
     if (participants.length > UNREAD_INCREMENT_MAX_PARTICIPANTS || participants.length <= 1) return;
 
@@ -909,6 +908,10 @@ exports.createGroupConversation = functions.https.onCall(async (data, context) =
     content: `Group "${cleanedName}" created`,
     eventType: 'group_created',
     isSystem: true,
+    isDeleted: false,
+    deletedFor: [],
+    readBy: [],
+    deliveredTo: [],
     createdAt: now,
   });
 

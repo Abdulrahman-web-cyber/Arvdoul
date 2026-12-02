@@ -58,6 +58,9 @@ class OfflineQueue {
     this.baseDelayMs = baseDelayMs;
     this._dbPromise = null;
     this._memory = []; // fallback
+    this._syncingIds = new Set();
+    this._recentCompleted = [];
+    this._statusListeners = new Set();
     this._draining = false;
     this._onlineHandler = null;
     this._tabId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -65,6 +68,57 @@ class OfflineQueue {
       typeof BroadcastChannel !== 'undefined'
         ? new BroadcastChannel(`${QUEUE_DB}_sync`)
         : null;
+  }
+
+  subscribeStatus(listener) {
+    if (typeof listener !== 'function') return () => {};
+    this._statusListeners.add(listener);
+    return () => this._statusListeners.delete(listener);
+  }
+
+  _emitStatus(ownerUid = null) {
+    if (this._statusListeners.size === 0) return;
+    this.getStatusSummary({ ownerUid })
+      .then((summary) => {
+        this._statusListeners.forEach((fn) => {
+          try {
+            fn(summary);
+          } catch {
+            // ignore listener errors
+          }
+        });
+      })
+      .catch(() => {});
+  }
+
+  _resolveInverseSignature(type, payload = {}, ownerUid = null) {
+    const actor = ownerUid || payload?.followerId || payload?.userId || '';
+    if ((type === 'user.follow' || type === 'user.unfollow') && payload?.followingId) {
+      return {
+        inverseType: type === 'user.follow' ? 'user.unfollow' : 'user.follow',
+        scopeKey: `follow:${actor}:${payload.followingId}`,
+      };
+    }
+    if ((type === 'post.like' || type === 'post.unlike') && payload?.postId) {
+      return {
+        inverseType: type === 'post.like' ? 'post.unlike' : 'post.like',
+        scopeKey: `like:${actor}:${payload.postId}`,
+      };
+    }
+    if ((type === 'post.save' || type === 'post.unsave') && payload?.postId) {
+      return {
+        inverseType: type === 'post.save' ? 'post.unsave' : 'post.save',
+        scopeKey: `save:${actor}:${payload.postId}`,
+      };
+    }
+    return null;
+  }
+
+  _isLiveSessionAuthorizedFor(opOwnerUid) {
+    if (typeof window === 'undefined' || !window._arvdoul_auth) return true;
+    const liveUid = window._arvdoul_auth.currentUser?.uid || null;
+    if (opOwnerUid) return liveUid === opOwnerUid;
+    return true;
   }
 
   async _db() {
@@ -108,22 +162,43 @@ class OfflineQueue {
     // scoped drain and never delivered).
     const sessionUid =
       typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null;
+    const effectiveOwner = ownerUid || sessionUid;
+    const inverseMeta = this._resolveInverseSignature(type, payload, effectiveOwner);
+    const effectiveIdempotencyKey =
+      idempotencyKey || (inverseMeta ? `${type}:${inverseMeta.scopeKey}` : null);
+
     const entry = {
       type,
       payload,
-      idempotencyKey,
+      idempotencyKey: effectiveIdempotencyKey,
       priority,
-      ownerUid: ownerUid || sessionUid,
+      ownerUid: effectiveOwner,
       attempts: 0,
       status: 'pending',
       createdAt: new Date().toISOString(),
     };
     const db = await this._db();
     if (db) {
+      if (inverseMeta) {
+        const pendingAll = await db.getAllFromIndex(QUEUE_STORE, 'status', 'pending');
+        const inverseMatches = pendingAll.filter((o) => {
+          const sig = this._resolveInverseSignature(o.type, o.payload, o.ownerUid);
+          return (
+            o.ownerUid === effectiveOwner &&
+            o.type === inverseMeta.inverseType &&
+            sig?.scopeKey === inverseMeta.scopeKey
+          );
+        });
+        if (inverseMatches.length > 0) {
+          await Promise.all(inverseMatches.map((o) => db.delete(QUEUE_STORE, o.id)));
+        }
+      }
       // Idempotency: skip if an identical pending op is already queued.
-      if (idempotencyKey) {
-        const existing = await db.getFromIndex(QUEUE_STORE, 'idempotencyKey', idempotencyKey);
-        if (existing && existing.status === 'pending') return existing.id;
+      if (effectiveIdempotencyKey) {
+        const existing = await db.getFromIndex(QUEUE_STORE, 'idempotencyKey', effectiveIdempotencyKey);
+        if (existing && existing.status === 'pending' && existing.ownerUid === effectiveOwner) {
+          return existing.id;
+        }
       }
       // Bound growth: evict the lowest-priority / oldest op when at capacity.
       const pending = await db.getAllFromIndex(QUEUE_STORE, 'status', 'pending');
@@ -136,16 +211,35 @@ class OfflineQueue {
         const victim = pending[pending.length - 1];
         await db.delete(QUEUE_STORE, victim.id);
       }
-      return db.add(QUEUE_STORE, entry);
+      const addedId = await db.add(QUEUE_STORE, entry);
+      this._emitStatus(effectiveOwner);
+      return addedId;
     }
     // Memory fallback
+    if (inverseMeta) {
+      this._memory = this._memory.filter((o) => {
+        if (o.status !== 'pending' || o.ownerUid !== effectiveOwner || o.type !== inverseMeta.inverseType) {
+          return true;
+        }
+        const sig = this._resolveInverseSignature(o.type, o.payload, o.ownerUid);
+        return sig?.scopeKey !== inverseMeta.scopeKey;
+      });
+    }
     const dup =
-      idempotencyKey &&
-      this._memory.find((o) => o.idempotencyKey === idempotencyKey && o.status === 'pending');
+      effectiveIdempotencyKey &&
+      this._memory.find(
+        (o) =>
+          o.idempotencyKey === effectiveIdempotencyKey &&
+          o.status === 'pending' &&
+          o.ownerUid === effectiveOwner
+      );
     if (dup) return dup.id || 0;
+    const assignedId = entry.id || Date.now() + Math.floor(Math.random() * 1000);
+    entry.id = assignedId;
     this._memory.push(entry);
     if (this._memory.length > MAX_QUEUE_SIZE) this._memory.shift();
-    return this._memory.length;
+    this._emitStatus(effectiveOwner);
+    return assignedId;
   }
 
   async _tryClaim(db) {
@@ -177,13 +271,10 @@ class OfflineQueue {
    * order, concurrent batches), removing on success and retrying with backoff
    * on failure. Only one tab drains at a time (TTL claim).
    * @param {(op: Object) => Promise<any>} handler
-   * @param {{ownerUid?: string|null}} [opts] - when `ownerUid` is given, ops
-   *   explicitly owned by a different account are skipped and left pending
-   *   instead of being replayed. Unowned ops (no session at
-   *   enqueue time) are still attempted.
+   * @param {{ownerUid?: string|null, validateAuth?: (ownerUid: string|null) => Promise<boolean>|boolean}} [opts]
    * @returns {Promise<{processed: number, failed: number, skipped: number}>}
    */
-  async process(handler, { ownerUid = null } = {}) {
+  async process(handler, { ownerUid = null, validateAuth = null } = {}) {
     if (this._draining) return { processed: 0, failed: 0, skipped: 0 };
     const db = await this._db();
     if (!(await this._tryClaim(db))) return { processed: 0, failed: 0, skipped: 0 };
@@ -215,32 +306,65 @@ class OfflineQueue {
               skipped++;
               return;
             }
+            if (!this._isLiveSessionAuthorizedFor(op.ownerUid)) {
+              skipped++;
+              return;
+            }
+            if (typeof validateAuth === 'function') {
+              const allowed = await validateAuth(op.ownerUid).catch(() => false);
+              if (!allowed) {
+                skipped++;
+                return;
+              }
+            }
+            this._syncingIds.add(op.id);
+            this._emitStatus(ownerUid);
             try {
               await handler(op);
               if (db) await db.delete(QUEUE_STORE, op.id);
               else op.status = 'done';
+              this._recentCompleted.unshift({
+                id: op.id,
+                type: op.type,
+                ownerUid: op.ownerUid || null,
+                status: 'completed',
+                completedAt: new Date().toISOString(),
+              });
+              if (this._recentCompleted.length > 50) {
+                this._recentCompleted.length = 50;
+              }
               processed++;
             } catch (err) {
               op.attempts = (op.attempts || 0) + 1;
               if (isPermanentQueueError(err) || op.attempts >= this.maxAttempts) {
                 op.status = 'failed';
                 op.lastError = err?.code || err?.message || 'failed';
+                op.failedAt = new Date().toISOString();
                 if (db) await db.put(QUEUE_STORE, op);
-                else this._memory = this._memory.filter((o) => o !== op);
+                else {
+                  const idx = this._memory.indexOf(op);
+                  if (idx !== -1) this._memory[idx] = op;
+                }
                 failed++;
               } else {
                 op.status = 'pending';
+                op.lastError = err?.code || err?.message || null;
                 if (db) await db.put(QUEUE_STORE, op);
                 await new Promise((r) => setTimeout(r, this.baseDelayMs * op.attempts));
               }
+            } finally {
+              this._syncingIds.delete(op.id);
             }
           })
         );
         await this._refreshClaim(db);
+        this._emitStatus(ownerUid);
       }
     } finally {
+      this._syncingIds.clear();
       this._draining = false;
       await this._releaseClaim(db);
+      this._emitStatus(ownerUid);
     }
     if (this._channel) this._channel.postMessage({ type: 'drained' });
     return { processed, failed, skipped };
@@ -278,33 +402,133 @@ class OfflineQueue {
       all = this._memory.filter((o) => o.status === 'pending');
     }
     if (ownerUid) all = all.filter((o) => o.ownerUid === ownerUid);
-    // `createdAt` is an ISO string; subtracting strings yields NaN, so the
-    // previous comparator was a no-op and "newest first" never held.
     all.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     return all;
   }
 
+  /** Failed operations requiring safe user review/retry or discard. */
+  async getFailed({ ownerUid = null } = {}) {
+    const db = await this._db();
+    let all = db
+      ? await db.getAllFromIndex(QUEUE_STORE, 'status', 'failed')
+      : this._memory.filter((o) => o.status === 'failed');
+    if (ownerUid) all = all.filter((o) => o.ownerUid === ownerUid);
+    all.sort((a, b) => new Date(b.failedAt || b.createdAt || 0) - new Date(a.failedAt || a.createdAt || 0));
+    return all;
+  }
+
+  /** Recently completed operations in this session. */
+  getCompleted({ ownerUid = null } = {}) {
+    return ownerUid
+      ? this._recentCompleted.filter((o) => o.ownerUid === ownerUid)
+      : [...this._recentCompleted];
+  }
+
+  /** Full lifecycle status snapshot (`queued`, `syncing`, `failed`, `completed`, `idle`). */
+  async getStatusSummary({ ownerUid = null } = {}) {
+    const [pendingOps, failedOps] = await Promise.all([
+      this.getPending({ ownerUid }),
+      this.getFailed({ ownerUid }),
+    ]);
+    const completedOps = this.getCompleted({ ownerUid });
+    const syncingCount = pendingOps.filter((o) => this._syncingIds.has(o.id)).length +
+      (this._draining && pendingOps.length === 0 ? this._syncingIds.size : 0);
+    const queuedCount = pendingOps.length;
+    const failedCount = failedOps.length;
+    const completedCount = completedOps.length;
+
+    let status = 'idle';
+    if (this._draining || syncingCount > 0) status = 'syncing';
+    else if (failedCount > 0) status = 'failed';
+    else if (queuedCount > 0) status = 'queued';
+    else if (completedCount > 0) status = 'completed';
+
+    return {
+      status,
+      queuedCount,
+      syncingCount,
+      failedCount,
+      completedCount,
+      totalPending: queuedCount,
+      queuedOps: pendingOps,
+      failedOps,
+    };
+  }
+
+  /** Safely requeue a failed op belonging to `ownerUid` (never cross-account). */
+  async retryFailed(id, { ownerUid = null } = {}) {
+    if (id === null || id === undefined) return false;
+    const db = await this._db();
+    if (db) {
+      const op = await db.get(QUEUE_STORE, id);
+      if (!op || op.status !== 'failed') return false;
+      if (ownerUid && op.ownerUid !== ownerUid) return false;
+      op.status = 'pending';
+      op.attempts = 0;
+      op.lastError = null;
+      await db.put(QUEUE_STORE, op);
+      this._emitStatus(op.ownerUid || ownerUid);
+      return true;
+    }
+    const op = this._memory.find((o) => o.id === id && o.status === 'failed');
+    if (!op) return false;
+    if (ownerUid && op.ownerUid !== ownerUid) return false;
+    op.status = 'pending';
+    op.attempts = 0;
+    op.lastError = null;
+    this._emitStatus(op.ownerUid || ownerUid);
+    return true;
+  }
+
+  /** Safely discard a single op owned by `ownerUid`. */
+  async discardOp(id, { ownerUid = null } = {}) {
+    if (id === null || id === undefined) return false;
+    const db = await this._db();
+    if (db) {
+      const op = await db.get(QUEUE_STORE, id);
+      if (!op) return false;
+      if (ownerUid && op.ownerUid !== ownerUid) return false;
+      await db.delete(QUEUE_STORE, id);
+      this._emitStatus(op.ownerUid || ownerUid);
+      return true;
+    }
+    const idx = this._memory.findIndex((o) => o.id === id && (!ownerUid || o.ownerUid === ownerUid));
+    if (idx === -1) return false;
+    this._memory.splice(idx, 1);
+    this._emitStatus(ownerUid);
+    return true;
+  }
+
   /**
-   * Drop every queued op owned by `uid`. Called on account change so the next
+   * Drop every queued/failed op owned by `uid`. Called on account change so the next
    * session cannot drain the previous account's pending writes.
    */
   async purgeOwner(uid) {
     if (!uid) return 0;
+    this._recentCompleted = this._recentCompleted.filter((o) => o.ownerUid !== uid);
     const db = await this._db();
     if (db) {
-      const all = await db.getAllFromIndex(QUEUE_STORE, 'status', 'pending');
-      const owned = all.filter((o) => o.ownerUid === uid);
+      const [pending, failed] = await Promise.all([
+        db.getAllFromIndex(QUEUE_STORE, 'status', 'pending'),
+        db.getAllFromIndex(QUEUE_STORE, 'status', 'failed'),
+      ]);
+      const owned = [...pending, ...failed].filter((o) => o.ownerUid === uid);
       await Promise.all(owned.map((o) => db.delete(QUEUE_STORE, o.id)));
+      this._emitStatus(uid);
       return owned.length;
     }
     const before = this._memory.length;
     this._memory = this._memory.filter((o) => o.ownerUid !== uid);
+    this._emitStatus(uid);
     return before - this._memory.length;
   }
 
   /** Drop every queued op regardless of owner (full sign-out reset). */
   async purgeAll() {
-    return this.clear();
+    this._recentCompleted = [];
+    const res = await this.clear();
+    this._emitStatus(null);
+    return res;
   }
 
   /** Remove a single queued operation by id (e.g. user chose to discard it). */
@@ -316,6 +540,7 @@ class OfflineQueue {
     } else {
       this._memory = this._memory.filter((o) => o.id !== id);
     }
+    this._emitStatus(null);
   }
 
   async clear() {
