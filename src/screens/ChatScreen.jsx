@@ -1715,7 +1715,7 @@ export default function ChatScreen() {
                 type="button"
                 onClick={() => setPinnedBannerIndex((i) => (i + 1) % pinnedIds.length)}
                 className={cn(
-                  'min-h-[36px] px-2.5 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  'min-h-[44px] px-3 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'bg-white/10 text-slate-200 hover:bg-white/15' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                 )}
               >
@@ -1730,7 +1730,7 @@ export default function ChatScreen() {
               }}
               aria-label="View all pinned messages"
               className={cn(
-                'min-h-[36px] px-2.5 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                'min-h-[44px] px-3 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'text-purple-300 hover:bg-white/10' : 'text-purple-700 hover:bg-purple-50'
               )}
             >
@@ -1767,7 +1767,7 @@ export default function ChatScreen() {
                 setStreamNonce((n) => n + 1);
               }}
               className={cn(
-                'shrink-0 px-2.5 py-1 rounded-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                'shrink-0 min-h-[44px] px-3.5 rounded-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-white hover:bg-slate-100 text-slate-900 border border-slate-200'
               )}
             >
@@ -1800,7 +1800,7 @@ export default function ChatScreen() {
               onClick={loadOlderMessages}
               disabled={loadingOlder}
               className={cn(
-                'min-h-[40px] px-4 rounded-full text-xs font-semibold disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                'min-h-[44px] px-4 rounded-full text-xs font-semibold disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'bg-white/[0.06] hover:bg-white/10 text-slate-200 border border-white/[0.08]' : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200/80 shadow-2xs'
               )}
             >
@@ -1975,7 +1975,7 @@ export default function ChatScreen() {
                       navigate(`/profile/${otherParticipants[0]}`);
                     }}
                     className={cn(
-                      'flex-1 min-h-[42px] rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                      'flex-1 min-h-[44px] rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isDark ? 'border-white/15 hover:bg-white/10 text-slate-200' : 'border-slate-200 hover:bg-slate-50 text-slate-800'
                     )}
                   >
@@ -1989,7 +1989,7 @@ export default function ChatScreen() {
                       navigate(`/gift/${otherParticipants[0]}`);
                     }}
                     style={{ background: BRAND_GRADIENT }}
-                    className="flex-1 min-h-[42px] rounded-xl text-xs font-semibold text-white flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="flex-1 min-h-[44px] rounded-xl text-xs font-semibold text-white flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <Gift className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Send Gift</span>
@@ -2074,7 +2074,7 @@ export default function ChatScreen() {
                     aria-pressed={infoTab === tab.id}
                     style={infoTab === tab.id ? { background: BRAND_GRADIENT } : undefined}
                     className={cn(
-                      'min-h-[38px] flex items-center justify-center gap-1 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                      'min-h-[44px] flex items-center justify-center gap-1 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       infoTab === tab.id
                         ? 'text-white shadow'
                         : isDark ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-slate-900'
@@ -2208,7 +2208,7 @@ export default function ChatScreen() {
                             href={fileUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="min-h-[36px] inline-flex items-center px-3 rounded-lg bg-purple-500/15 text-purple-400 font-semibold shrink-0 hover:bg-purple-500/25 transition-colors"
+                            className="min-h-[44px] inline-flex items-center px-3.5 rounded-lg bg-purple-500/15 text-purple-400 font-semibold shrink-0 hover:bg-purple-500/25 transition-colors"
                           >
                             Open
                           </a>
@@ -2437,7 +2437,7 @@ export default function ChatScreen() {
             isDark ? 'bg-purple-500/15 border-purple-500/30 text-purple-200' : 'bg-purple-50 border-purple-200 text-purple-800'
           )}>
             <span>{requestNotice}</span>
-            <button type="button" onClick={() => setRequestNotice(null)} aria-label="Dismiss notice" className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
+            <button type="button" onClick={() => setRequestNotice(null)} aria-label="Dismiss notice" className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
@@ -2460,7 +2460,7 @@ export default function ChatScreen() {
               type="button"
               onClick={() => setReplyTo(null)}
               aria-label="Cancel reply"
-              className={cn('min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-200 text-slate-600')}
+              className={cn('min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-200 text-slate-600')}
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>

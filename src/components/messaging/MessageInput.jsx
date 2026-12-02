@@ -468,7 +468,7 @@ const MessageInput = React.memo(
               onClick={() => onCancelEdit?.()}
               aria-label="Cancel editing"
               className={cn(
-                'min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                'min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'hover:bg-white/10 text-slate-400' : 'hover:bg-slate-200 text-slate-600'
               )}
             >
@@ -508,7 +508,7 @@ const MessageInput = React.memo(
                 type="button"
                 onClick={onCancelUpload}
                 className={cn(
-                  'min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  'min-h-[44px] px-3 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'text-red-300 hover:bg-red-500/20' : 'text-red-600 hover:bg-red-100'
                 )}
               >
@@ -533,7 +533,7 @@ const MessageInput = React.memo(
               <button
                 type="button"
                 onClick={handleStartRecording}
-                className="min-h-[36px] px-3 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Retry
               </button>
@@ -541,7 +541,7 @@ const MessageInput = React.memo(
                 type="button"
                 onClick={() => setMicError(null)}
                 aria-label="Dismiss microphone error"
-                className="min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center opacity-75 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center opacity-75 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -589,7 +589,7 @@ const MessageInput = React.memo(
                   onClick={() => setViewOnce((v) => !v)}
                   aria-pressed={viewOnce}
                   className={cn(
-                    'min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-full text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    'min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-full text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     viewOnce
                       ? 'text-white border-transparent shadow-sm'
                       : isDark
@@ -628,7 +628,7 @@ const MessageInput = React.memo(
                 type="button"
                 onClick={handleCancelRecording}
                 className={cn(
-                  'min-h-[40px] px-3 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  'min-h-[44px] px-3 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-200'
                 )}
               >
@@ -637,7 +637,7 @@ const MessageInput = React.memo(
               <button
                 type="button"
                 onClick={handleStopRecording}
-                className="min-h-[40px] px-3.5 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3.5 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Stop & Preview
               </button>
@@ -664,7 +664,7 @@ const MessageInput = React.memo(
                 type="button"
                 onClick={clearRecordedVoice}
                 className={cn(
-                  'min-h-[40px] px-3 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  'min-h-[44px] px-3 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'
                 )}
               >
@@ -674,7 +674,7 @@ const MessageInput = React.memo(
                 type="button"
                 onClick={handleStartRecording}
                 className={cn(
-                  'min-h-[40px] px-3 rounded-xl text-xs font-medium flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  'min-h-[44px] px-3 rounded-xl text-xs font-medium flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'bg-white/10 text-slate-200 hover:bg-white/15' : 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200'
                 )}
               >
@@ -685,7 +685,7 @@ const MessageInput = React.memo(
                 type="button"
                 onClick={handleSendRecordedVoice}
                 disabled={isSending || disabled}
-                className="min-h-[40px] px-3.5 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 hover:brightness-105 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3.5 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 hover:brightness-105 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 {isSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}

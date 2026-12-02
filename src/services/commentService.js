@@ -639,8 +639,8 @@ class UltimateCommentService {
       const comment = {
         id: commentSnap.id,
         ...commentData,
-        createdAt: commentData.createdAt?.toDate?.() || new Date(),
-        updatedAt: commentData.updatedAt?.toDate?.() || new Date()
+        createdAt: commentData.createdAt?.toDate?.() || (commentData.createdAt ? new Date(commentData.createdAt) : new Date()),
+        updatedAt: commentData.updatedAt?.toDate?.() || (commentData.updatedAt ? new Date(commentData.updatedAt) : new Date())
       };
       await this._overlayReactionCounts([comment]);
       await this._hydrateViewerState([comment], viewerId);
@@ -1623,27 +1623,47 @@ class UltimateCommentService {
 
   _sortComments(comments, sortBy) {
     const sorted = [...comments];
+    const toMs = (val) => {
+      if (!val) return 0;
+      if (typeof val.toMillis === 'function') return val.toMillis();
+      if (typeof val.toDate === 'function') return val.toDate().getTime();
+      const ms = new Date(val).getTime();
+      return Number.isNaN(ms) ? 0 : ms;
+    };
 
     switch (sortBy) {
       case 'newest':
-        sorted.sort((a, b) => b.createdAt - a.createdAt);
+        sorted.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
         break;
       case 'oldest':
-        sorted.sort((a, b) => a.createdAt - b.createdAt);
+        sorted.sort((a, b) => toMs(a.createdAt) - toMs(b.createdAt));
         break;
+      case 'top':
       case 'popular':
         sorted.sort((a, b) => {
           const aScore = (a.likes || 0) - (a.dislikes || 0);
           const bScore = (b.likes || 0) - (b.dislikes || 0);
-          return bScore - aScore;
+          if (bScore !== aScore) return bScore - aScore;
+          return toMs(b.createdAt) - toMs(a.createdAt);
+        });
+        break;
+      case 'best':
+        sorted.sort((a, b) => {
+          const aRank = ((a.likes || 0) * 2) + ((a.repliesCount || 0) * 3) - (a.dislikes || 0);
+          const bRank = ((b.likes || 0) * 2) + ((b.repliesCount || 0) * 3) - (b.dislikes || 0);
+          if (bRank !== aRank) return bRank - aRank;
+          return toMs(b.createdAt) - toMs(a.createdAt);
         });
         break;
       case 'controversial':
         sorted.sort((a, b) => {
           const aTotal = (a.likes || 0) + (a.dislikes || 0);
           const bTotal = (b.likes || 0) + (b.dislikes || 0);
-          return bTotal - aTotal;
+          if (bTotal !== aTotal) return bTotal - aTotal;
+          return toMs(b.createdAt) - toMs(a.createdAt);
         });
+        break;
+      default:
         break;
     }
 

@@ -1,0 +1,1686 @@
+### MASTER EXECUTION INSTRUCTIONS — ARVDOUL PLATFORM-WIDE ENGINEERING AUDIT, REPAIR & VERIFICATION
+
+You are working on Arvdoul, an ambitious, production-grade social platform and digital nation. Your responsibility is to investigate, understand, repair, integrate, harden and verify the existing platform so its systems work reliably together.
+
+This is not a prototype, UI-only improvement, superficial bug-fixing exercise or permission to rebuild everything from scratch.
+
+Your mission is to make the existing Arvdoul platform function correctly, consistently, securely and reliably, at Arvdoul's product and engineering standards.
+
+Do not stop after producing an audit report. Complete the investigation, implement justified repairs, run the available tests, add missing regression coverage and report exactly what has and has not been verified.
+
+### 1\. NON-NEGOTIABLE EXECUTION RULES
+
+* Read and understand the actual current repository before modifying anything.
+
+* Work from the latest `main` branch and record its starting commit SHA.
+
+* Inspect existing architecture, services, stores, hooks, components, Firebase configuration, Firestore rules, Storage rules, indexes, Cloud Functions, tests and engineering documentation.
+
+* Preserve existing architecture and working functionality unless a change is demonstrably necessary.
+
+* Never replace a working implementation with a simplified mock, temporary workaround or disconnected implementation.
+
+* Never invent data, counts, XP, coins, transaction results, notification states or analytics.
+
+* Never silently swallow errors or make failed operations look successful.
+
+* Never loosen security rules to make a screen load.
+
+* Never introduce duplicate sources of truth for existing platform systems.
+
+* Never use mock data to disguise incomplete backend integration.
+
+* Never delete existing functionality simply because it is difficult to repair.
+
+* Never bypass authentication, authorization, privacy restrictions, rate limits or transaction validation.
+
+* Never make destructive database migrations without a migration plan, backup and explicit authorization.
+
+* Never deploy production Firebase Functions, rules, indexes or hosting without explicit authorization.
+
+* Do not commit directly to `main` unless explicitly authorized.
+
+* Do not claim that something works because its code compiles.
+
+* Do not mark a defect fixed until its actual user journey has been verified.
+
+* Do not stop after fixing the first few visible issues. Investigate all listed systems and their dependencies.
+
+* Keep a detailed execution log so work can continue without losing context.
+
+* Do not ask the owner to repeat information already available in the repository.
+
+Execution requirement: Audit first, establish root causes, create a dependency-aware repair plan, implement repairs, and verify the results. Do not wait for another instruction after completing the audit.
+
+### 2\. REPOSITORY DISCOVERY AND ARCHITECTURE UNDERSTANDING
+
+Before editing:
+
+* Confirm repository identity, current branch and latest commit.
+
+* Inspect `AGENTS.md`, architecture documentation, engineering backlog, execution checkpoints, audits and relevant product specifications.
+
+* Map the complete application architecture.
+
+* Identify every screen, component, service, store, hook, utility, Firebase collection, Cloud Function and security rule associated with the affected systems.
+
+* Trace the real imports and exports. Verify that methods actually exist on exported service instances.
+
+* Identify deprecated implementations, duplicate implementations, dead code, incomplete migrations and conflicting sources of truth.
+
+* Inspect all callers of affected services, not just their implementation files.
+
+* Identify all dependencies between Profile, Social Graph, Feed, Engagement, XP, Coins, Stories, Messaging, Notifications and Citizen Network.
+
+Produce an architecture dependency map.
+
+For every system, document:
+
+| Category | Required information                                      |
+| -------- | --------------------------------------------------------- |
+| UI       | Screens, components and entry points                      |
+| State    | Zustand stores, React state and caches                    |
+| Services | Authoritative service and exported methods                |
+| Backend  | Firestore documents, collections and Cloud Functions      |
+| Security | Firestore rules, Storage rules and callable authorization |
+| Events   | Notifications, counters and dependent operations          |
+| Offline  | IndexedDB, queues and retry mechanisms                    |
+| Tests    | Existing tests and missing coverage                       |
+
+Do not assume repository documentation is current. Verify every important claim against the actual source.
+
+### 3\. PROFILE SYSTEM — COMPLETE REPAIR
+
+The Profile screen must load reliably, quickly and consistently.
+
+Investigate and repair:
+
+### Profile information
+
+* Display name.
+
+* Username and handle.
+
+* Profile photograph and fallback avatar.
+
+* Bio.
+
+* Website or external profile link.
+
+* Location and other permitted profile information.
+
+* Verification and creator status.
+
+* Privacy settings.
+
+* Profile completion state.
+
+### Profile metrics
+
+* Friends.
+
+* Followers.
+
+* Following.
+
+* Posts.
+
+* Likes received.
+
+* Views.
+
+* Level.
+
+* XP.
+
+* Coins and permitted balance information.
+
+### Profile loading requirements
+
+* Load essential profile information immediately.
+
+* Do not block the entire profile while secondary metrics are loading.
+
+* Separate profile data from independently loaded statistics.
+
+* Use cache-first rendering where safe.
+
+* Refresh stale information in the background.
+
+* Prevent stale responses from overwriting newer account or profile state.
+
+* Correctly handle account switching.
+
+* Use bounded pagination.
+
+* Use authoritative counts or properly maintained read models.
+
+* Never silently truncate large-account counts.
+
+* Do not display invented zero values when data is unavailable.
+
+* Distinguish loading, unavailable, empty, permission-denied and failed states.
+
+* Retry failed secondary requests without requiring a complete screen reload.
+
+Verify that the profile's bio and external link are written, persisted, authorized, returned by the correct read model and rendered by the correct component.
+
+Test both owner and public-profile experiences.
+
+### 4\. SOCIAL GRAPH — FRIENDS, FOLLOWERS AND FOLLOWING
+
+Investigate the complete social relationship architecture.
+
+Verify:
+
+* Follow.
+
+* Unfollow.
+
+* Follow requests.
+
+* Accept and reject follow requests.
+
+* Friend requests.
+
+* Accept and reject friend requests.
+
+* Remove friend.
+
+* Followers.
+
+* Following.
+
+* Friends.
+
+* Mutual friends.
+
+* Block.
+
+* Unblock.
+
+* Mute.
+
+* Unmute.
+
+* Restrict.
+
+* Privacy-based access.
+
+* Relationship counters.
+
+* Recommendations.
+
+* Relationship cache invalidation.
+
+### Critical intermittent loading problem
+
+The following must not randomly load independently or inconsistently:
+
+* Friends.
+
+* Followers.
+
+* Following.
+
+Investigate:
+
+* Query filters.
+
+* Collection paths.
+
+* Document ID conventions.
+
+* Actor and target field conventions.
+
+* Security-rule query constraints.
+
+* Composite indexes.
+
+* Pagination cursors.
+
+* Hydration queries.
+
+* Promise handling.
+
+* Cache keys.
+
+* Cache expiration.
+
+* Invalidation events.
+
+* Account switching.
+
+* Partial failure behavior.
+
+Do not allow one failed relationship query to erase successfully loaded data from another category.
+
+Do not use an unbounded collection scan to obtain counts or relationships.
+
+Preserve Arvdoul's existing product privacy rules. In particular, respect the established friends-first progression and creator/level-based access policies if they remain part of the current product contract.
+
+Verify that relationship changes propagate correctly to Profile, Feed, Stories, Messaging, Notifications and discovery.
+
+### 5\. LIKES, REACTIONS AND POST ENGAGEMENT
+
+The Like system is a high-priority repair.
+
+Investigate the entire flow:
+
+* User taps Like.
+
+* UI updates optimistically.
+
+* The service validates the operation.
+
+* The backend persists the relationship.
+
+* The authoritative count changes.
+
+* The user's liked-post state updates.
+
+* Other users receive consistent state.
+
+* Related notifications are generated where appropriate.
+
+* The UI reconciles with authoritative state.
+
+Investigate:
+
+* Like.
+
+* Unlike.
+
+* Double tap.
+
+* Reaction selection.
+
+* Reaction removal.
+
+* Like count.
+
+* Reaction count.
+
+* Post ownership.
+
+* Account switching.
+
+* Offline queueing.
+
+* Retry.
+
+* Duplicate actions.
+
+* Rapid repeated taps.
+
+* Concurrent interactions.
+
+* Failed writes.
+
+* Rollback behavior.
+
+* Cache invalidation.
+
+* Feed and Profile consistency.
+
+### Required reliability properties
+
+* One logical like must not create duplicate records.
+
+* Repeated requests must be idempotent.
+
+* Unlikes must not leave stale counts.
+
+* Concurrent users must not overwrite each other's counts.
+
+* Optimistic state must reconcile with server state.
+
+* Failed operations must visibly fail and be recoverable.
+
+* Offline operations must not replay against the wrong account.
+
+* No fabricated engagement counters.
+
+* No unauthorized client-side counter manipulation.
+
+Inspect the relevant Firestore rules, transactions, Cloud Functions and all other writers.
+
+### 6\. COMMENTS AND DISCUSSION
+
+Repair the complete comment lifecycle:
+
+* Create comment.
+
+* Retrieve comments.
+
+* Pagination.
+
+* Replies.
+
+* Nested discussions, if supported.
+
+* Edit comment.
+
+* Delete comment.
+
+* Like and react to comments.
+
+* Mention users.
+
+* Report comments.
+
+* Moderate comments.
+
+* Comment notifications.
+
+* Comment counts.
+
+* Offline behavior.
+
+* Optimistic UI.
+
+* Author permissions.
+
+Verify that comments persist and are visible to the correct users.
+
+Ensure deletion, moderation and post removal do not leave incorrect counts or orphaned references.
+
+Test interactions between comments and post privacy, blocking, muting and restrictions.
+
+### 7\. XP, LEVELS AND PROGRESSION SYSTEM
+
+Critical economy and progression integrity
+
+Treat XP and level progression as a first-class platform subsystem, not a decorative profile metric.
+
+Audit every existing XP source, calculation, transaction, event and UI consumer.
+
+### XP earning sources
+
+Identify every supported XP-awarding activity in the current product, including applicable:
+
+* Account onboarding.
+
+* Profile completion.
+
+* Posts.
+
+* Comments.
+
+* Meaningful engagement.
+
+* Friend and social activities.
+
+* Stories and Vibes.
+
+* Sparks.
+
+* Messaging activities, if supported by the product contract.
+
+* Communities.
+
+* Events.
+
+* Creator activities.
+
+* Achievements.
+
+* Challenges.
+
+* Other documented platform activities.
+
+Do not invent reward amounts or award XP for activities that the product has not authorized.
+
+### Verify the complete XP pipeline
+
+* Activity occurs.
+
+* Eligibility is validated.
+
+* Reward amount is determined by authoritative configuration.
+
+* Duplicate reward prevention is applied.
+
+* XP ledger entry is created.
+
+* User XP total updates atomically or through a recoverable authoritative projection.
+
+* Level thresholds are evaluated.
+
+* Level changes are persisted.
+
+* Achievements and titles are evaluated.
+
+* Notifications are generated.
+
+* Profile metrics refresh.
+
+* UI displays the correct progression.
+
+### Level progression
+
+Verify:
+
+* Level 1 starting state.
+
+* Current XP.
+
+* Total XP.
+
+* XP required for next level.
+
+* XP remaining.
+
+* Progress percentage.
+
+* Level thresholds.
+
+* Level-up events.
+
+* Level rewards.
+
+* Unlock conditions.
+
+* Creator status interactions.
+
+* Level-gated platform permissions.
+
+* Level 10 withdrawal eligibility, if still part of the product rules.
+
+The level calculation must use one authoritative progression definition.
+
+Never allow the frontend to independently award levels or determine authoritative eligibility.
+
+### Critical edge cases
+
+* Duplicate activity events.
+
+* Concurrent XP rewards.
+
+* Failed transactions.
+
+* Delayed Cloud Functions.
+
+* Retries.
+
+* Negative or malformed XP.
+
+* Account switching.
+
+* Deleted or moderated content.
+
+* Reversed activity.
+
+* Historical XP migration.
+
+* Users with inconsistent legacy XP totals.
+
+* Users reaching multiple thresholds.
+
+* Notifications failing after XP succeeds.
+
+Create a reconciliation mechanism to identify inconsistencies between the XP ledger, user totals and level state.
+
+Do not reset existing user progression.
+
+### 8\. COINS, WALLET AND ECONOMY
+
+Financial integrity — server authoritative
+
+Audit and repair the complete Arvdoul coin economy.
+
+This includes:
+
+* Initial coin allocation.
+
+* Wallet balance.
+
+* Coin earning.
+
+* Coin spending.
+
+* Gifts.
+
+* Post promotions.
+
+* Sparks promotion.
+
+* Paid features.
+
+* Creator rewards.
+
+* Referral rewards, where supported.
+
+* Purchases.
+
+* Withdrawals.
+
+* Transaction history.
+
+* Balance display.
+
+* Economy analytics.
+
+* Eligibility and limits.
+
+* Admin adjustments.
+
+* Refunds and reversals.
+
+### Wallet architecture
+
+Verify the relationship between:
+
+* Wallet balance.
+
+* Immutable transaction ledger.
+
+* Earned coins.
+
+* Spent coins.
+
+* Pending transactions.
+
+* Settled transactions.
+
+* Reversed transactions.
+
+* Reserved balances, if supported.
+
+* Withdrawable balances.
+
+* Creator earnings.
+
+The ledger must be the auditable source of financial truth.
+
+### Transaction requirements
+
+* Server-authoritative balance mutations.
+
+* Atomic balance and ledger operations.
+
+* Idempotency keys.
+
+* Duplicate request prevention.
+
+* Concurrency-safe transactions.
+
+* Strict authorization.
+
+* Input validation.
+
+* Rate limiting.
+
+* Transaction state transitions.
+
+* Reconciliation.
+
+* Audit logs.
+
+* Fraud detection.
+
+* Recovery from partial failures.
+
+Never trust a client-supplied balance, reward amount, payment confirmation or withdrawal eligibility.
+
+Never allow a client to directly fabricate coins by writing arbitrary wallet balances or transaction records.
+
+### Initial allocation and progression
+
+Verify the existing onboarding contract, including the historically specified initial 100 coins, without blindly reallocating coins to existing users.
+
+Verify all configured reward amounts and promotion prices against the actual current product contract.
+
+### Withdrawals
+
+If the current platform supports withdrawal eligibility at Level 10, verify the complete process:
+
+* Level eligibility.
+
+* Account verification.
+
+* Balance eligibility.
+
+* Minimum and maximum amounts.
+
+* Available versus reserved balance.
+
+* Withdrawal request.
+
+* Review and approval.
+
+* Payment processing.
+
+* Settlement.
+
+* Failure.
+
+* Reversal.
+
+* Audit trail.
+
+Never imply a payment succeeded before verified settlement.
+
+Never change real user balances during testing.
+
+### 9\. STORIES / VIBES — REBUILD THE EXPERIENCE PROPERLY
+
+The current Create Story experience is reported to be fragmented and poorly organized.
+
+Do not simply add decorative cards or glass panels.
+
+First understand the existing Vibes architecture and its contracts.
+
+Audit:
+
+* Story entry points.
+
+* Create Story navigation.
+
+* Media selection.
+
+* Camera integration, if implemented.
+
+* Image editing.
+
+* Video editing.
+
+* Audio.
+
+* Text stories.
+
+* Event stories.
+
+* Stickers.
+
+* Drawing.
+
+* Captions.
+
+* Mentions.
+
+* Audience selection.
+
+* Close Circle.
+
+* Selected audience.
+
+* Privacy.
+
+* Upload progress.
+
+* Drafts.
+
+* Publishing.
+
+* Retry.
+
+* Expiration.
+
+* Story archive.
+
+* Story viewer.
+
+* Story reactions.
+
+* Replies.
+
+* Views.
+
+* Analytics.
+
+* Moderation.
+
+* Sponsored stories.
+
+### UX requirements
+
+Create one coherent, purpose-built creation workflow.
+
+The experience should:
+
+* Make media selection obvious.
+
+* Provide a clear preview.
+
+* Keep editing tools organized.
+
+* Use a consistent interaction hierarchy.
+
+* Keep privacy and audience controls accessible.
+
+* Display upload progress.
+
+* Handle upload failures.
+
+* Preserve drafts.
+
+* Prevent accidental duplicate publishing.
+
+* Provide a clear final publishing action.
+
+Use Arvdoul's premium liquid-glass visual system without making the interface visually noisy.
+
+Do not create a second story backend or duplicate media infrastructure.
+
+Stories, Vibes, feed integrations and Sparks must use the correct shared media and identity systems.
+
+### 10\. CITIZEN NETWORK — COMPLETE PRODUCT AND ENGINEERING AUDIT
+
+Do not treat Citizen Network as an isolated screen.
+
+First identify what Citizen Network is intended to represent in the existing Arvdoul product specification.
+
+Audit its actual functionality, data sources, navigation, user interactions, permissions and integrations.
+
+Check:
+
+* Citizen discovery.
+
+* Profiles.
+
+* Social relationships.
+
+* Recommendations.
+
+* Search.
+
+* Filtering.
+
+* Communities.
+
+* Events.
+
+* Activity.
+
+* Network metrics.
+
+* Engagement.
+
+* Notifications.
+
+* Creator discovery.
+
+* Moderation.
+
+* Privacy.
+
+* Empty states.
+
+* Loading states.
+
+* Pagination.
+
+* Offline behavior.
+
+Identify missing functionality and incomplete integration.
+
+Improve the screen hierarchy, information architecture and interactions while preserving the intended Citizen Network product identity.
+
+Do not invent features or display fabricated network statistics.
+
+Every displayed metric must have an identifiable authoritative source.
+
+### 11\. MESSAGING — END-TO-END RELIABILITY
+
+Critical cross-user workflow
+
+Messaging must work across independent user accounts and devices.
+
+Audit:
+
+* Conversation creation.
+
+* Direct messaging.
+
+* Group messaging.
+
+* Message sending.
+
+* Message retrieval.
+
+* Real-time listeners.
+
+* Message ordering.
+
+* Pagination.
+
+* Attachments.
+
+* Image messages.
+
+* Video messages.
+
+* Voice messages.
+
+* File messages.
+
+* Reactions.
+
+* Replies.
+
+* Editing.
+
+* Deletion.
+
+* Forwarding.
+
+* Read receipts.
+
+* Delivery receipts.
+
+* Typing indicators.
+
+* Presence.
+
+* Unread counts.
+
+* Push notifications.
+
+* Message requests.
+
+* Block and restrict behavior.
+
+* Offline queueing.
+
+* Retry.
+
+* Duplicate prevention.
+
+* Conversation permissions.
+
+### Two-account verification
+
+Use two independent test accounts.
+
+Verify:
+
+* Account A opens a conversation with Account B.
+
+* A sends a text message.
+
+* The message persists.
+
+* B receives the message in real time.
+
+* B refreshes or reconnects and the message remains.
+
+* B replies.
+
+* A receives the reply.
+
+* Delivery and read states update correctly.
+
+* Unread counts reconcile.
+
+* Notifications point to the correct conversation.
+
+* Offline and reconnect behavior works.
+
+* Unauthorized users cannot read the conversation.
+
+Investigate Firestore rules, indexes, listener queries, document paths, Cloud Functions, Realtime Database signaling and attachment permissions.
+
+Do not mistake optimistic sender-side rendering for successful delivery.
+
+Do not claim messaging is repaired until recipient-side behavior is verified.
+
+### 12\. NOTIFICATIONS — COMPLETE EVENT AND DELIVERY PIPELINE
+
+Audit all notification producers and consumers.
+
+Verify:
+
+* Like notifications.
+
+* Comment notifications.
+
+* Reply notifications.
+
+* Follow notifications.
+
+* Follow-request notifications.
+
+* Friend-request notifications.
+
+* Accepted-request notifications.
+
+* Mention notifications.
+
+* Message notifications.
+
+* Gift notifications.
+
+* XP and level-up notifications.
+
+* Coin and transaction notifications.
+
+* Story interactions.
+
+* Event notifications.
+
+* Community notifications.
+
+* Creator notifications.
+
+* Administrative notifications.
+
+### Notification pipeline
+
+Verify:
+
+* The underlying event succeeds.
+
+* The notification is created.
+
+* It is assigned to the correct recipient.
+
+* Duplicate notifications are prevented.
+
+* The unread count updates.
+
+* Real-time listeners receive it.
+
+* Push delivery is attempted when appropriate.
+
+* Opening it navigates to the correct destination.
+
+* Read and unread states persist.
+
+* Notification preferences and privacy are respected.
+
+Investigate FCM token lifecycle, invalid tokens, permission denial, foreground/background handling, duplicate delivery, retries and notification cleanup.
+
+A failed push notification must not silently corrupt the underlying event or create a false success state.
+
+### 13\. CROSS-FEATURE INTEGRATION
+
+This is mandatory.
+
+A platform is not reliable when its individual screens work independently but fail to synchronize.
+
+Test these integration paths:
+
+| Action                 | Systems that must reconcile                                 |
+| ---------------------- | ----------------------------------------------------------- |
+| Follow a user          | Social Graph, Profile, Feed, Notifications                  |
+| Accept friend request  | Social Graph, Profile, Messaging permissions, Notifications |
+| Like a post            | PostCard, Feed, Profile likes, counts, Notifications        |
+| Comment on a post      | PostCard, Comments, Feed, Notifications                     |
+| Publish a story        | Vibes, Media, Profile, Story Feed                           |
+| Watch a story          | Vibes, Views, Analytics                                     |
+| Publish a Sparks video | Sparks, Posts, Media, Feed, Analytics                       |
+| Earn XP                | XP ledger, Level, Profile, Achievements, Notifications      |
+| Earn coins             | Wallet, Ledger, Transaction History, Notifications          |
+| Spend coins            | Wallet, Ledger, Feature Access, Transaction History         |
+| Send a gift            | Wallets, Ledger, Gift UI, Recipient Notifications           |
+| Send a message         | Messaging, Unread Counts, Notifications                     |
+| Complete an event      | Events, Social Graph, XP/Coins if authorized, Notifications |
+
+Do not introduce circular event dependencies or unbounded event-trigger chains.
+
+Define clear ownership for every authoritative write.
+
+### 14\. FIREBASE AND BACKEND SECURITY
+
+Audit the complete backend contract.
+
+Inspect:
+
+* Firestore security rules.
+
+* Storage security rules.
+
+* Cloud Functions.
+
+* Firebase Authentication.
+
+* Custom claims.
+
+* App Check.
+
+* Callable authorization.
+
+* Composite indexes.
+
+* Transactions.
+
+* Batched writes.
+
+* Event triggers.
+
+* Scheduled jobs.
+
+* Realtime Database rules.
+
+* Storage ownership.
+
+* Data validation.
+
+* Rate limits.
+
+### Security requirements
+
+* Deny unauthorized access by default.
+
+* Validate ownership and relationship permissions server-side.
+
+* Enforce all financial mutations on trusted backend code.
+
+* Protect private profiles and relationships.
+
+* Prevent unauthorized reads of conversations and personal information.
+
+* Prevent fabricated counters and metrics.
+
+* Protect moderation and administrative operations.
+
+* Prevent replay and duplicate financial or reward events.
+
+* Validate file type, size, ownership and upload paths.
+
+* Avoid exposing secrets in frontend bundles or logs.
+
+* Never trust client-supplied user IDs when the authenticated identity is available.
+
+* Ensure queries satisfy Firestore rules; rules are not client-side filters.
+
+Do not broadly relax rules to fix permission errors. Determine the exact denied operation, expected authorization and correct query shape.
+
+### 15\. PERFORMANCE, STATE MANAGEMENT AND DATA CONSISTENCY
+
+Investigate platform-wide performance and reliability.
+
+Look for:
+
+* Unbounded Firestore reads.
+
+* N+1 queries.
+
+* Duplicate listeners.
+
+* Missing listener cleanup.
+
+* Excessive subscriptions.
+
+* Duplicate service calls.
+
+* Unnecessary profile hydration.
+
+* Inefficient relationship scans.
+
+* Excessive cache invalidation.
+
+* Stale caches.
+
+* Incorrect cache keys.
+
+* Race conditions.
+
+* Memory leaks.
+
+* Module-scope timers.
+
+* Unhandled promise rejections.
+
+* Large component ownership.
+
+* Expensive rendering.
+
+* Unnecessary re-renders.
+
+* Bundle size regressions.
+
+* Missing image and media optimization.
+
+### Loading and state requirements
+
+Every important screen must have distinct states for:
+
+* Initial loading.
+
+* Cached content.
+
+* Background refresh.
+
+* Empty result.
+
+* Partial result.
+
+* Permission denied.
+
+* Network failure.
+
+* Offline.
+
+* Retry.
+
+* Successful mutation.
+
+* Failed mutation.
+
+Do not make an entire screen unusable because one independent section failed.
+
+Do not show stale data as current without indicating its status where that distinction matters.
+
+Use shared data ownership rather than creating competing stores and duplicate queries.
+
+### 16\. TESTING — VERIFY REAL BEHAVIOR, NOT JUST CODE
+
+Create or strengthen tests at multiple levels.
+
+### Unit tests
+
+Test:
+
+* XP calculation.
+
+* Level thresholds.
+
+* Coin calculations.
+
+* Eligibility.
+
+* Reward validation.
+
+* Idempotency.
+
+* Counter reconciliation.
+
+* Relationship state.
+
+* Privacy decisions.
+
+* Notification routing.
+
+* Message state transitions.
+
+### Integration tests
+
+Test:
+
+* Services and Firestore.
+
+* Transactions.
+
+* Security rules.
+
+* Cloud Functions.
+
+* Offline queueing.
+
+* Cache invalidation.
+
+* Read models.
+
+* Cross-feature event handling.
+
+### Component tests
+
+Test:
+
+* Profile loading.
+
+* Missing bio and link.
+
+* Relationship tabs.
+
+* Like and unlike.
+
+* Comments.
+
+* Story creation.
+
+* Wallet and XP displays.
+
+* Messaging.
+
+* Notifications.
+
+* Error states.
+
+### End-to-end tests
+
+Use separate accounts and realistic backend data.
+
+Verify actual user journeys rather than isolated button clicks.
+
+### Required failure scenarios
+
+* Network interruption.
+
+* Permission denied.
+
+* Expired authentication.
+
+* Account switching.
+
+* Duplicate requests.
+
+* Concurrent actions.
+
+* Failed Cloud Function.
+
+* Delayed listener.
+
+* Offline queue replay.
+
+* Invalid media.
+
+* Upload interruption.
+
+* Transaction conflict.
+
+* Partial backend failure.
+
+* Empty data.
+
+* Large accounts.
+
+* Pagination boundaries.
+
+### Test integrity
+
+* Run existing tests before and after changes.
+
+* Add regression tests for every confirmed bug.
+
+* Run lint.
+
+* Run build.
+
+* Run security-rule tests.
+
+* Run relevant emulator tests.
+
+* Run end-to-end tests where infrastructure permits.
+
+* Record exact commands, exit codes and results.
+
+Do not delete or weaken failing tests to make the suite green.
+
+Do not reduce test assertions simply to accommodate broken behavior.
+
+### 17\. UI/UX — ARVDOUL DESIGN STANDARDS
+
+Every repaired interface must respect Arvdoul's established visual identity.
+
+### Visual language
+
+* Dark background: `#03071B`.
+
+* Light background: `#F6F8FC`.
+
+* Dark translucent surfaces: approximately `rgba(255,255,255,0.06)`.
+
+* Light frosted surfaces: approximately `rgba(255,255,255,0.80)`.
+
+* Brand gradient: `#8B1EF3 → #4431F7 → #055BFB`.
+
+* Controlled violet and blue illumination.
+
+* Refined typography and strong content hierarchy.
+
+* Premium liquid-glass surfaces.
+
+* Refractive edges and subtle reflections.
+
+* Restrained, intentional glow.
+
+* Consistent spacing, alignment and component behavior.
+
+### Liquid-glass principles
+
+* Glass should behave like a coherent material, not a stack of unrelated containers.
+
+* Avoid placing every item inside its own glass card.
+
+* Use transparency, background blur, subtle border refraction, lighting and depth deliberately.
+
+* Maintain readable contrast.
+
+* Keep important content visually dominant.
+
+* Avoid excessive neon outlines and glow.
+
+* Keep both themes equally polished.
+
+* Use consistent dark/light theme tokens.
+
+### Interaction and accessibility
+
+* Mobile-first responsive layouts.
+
+* Keyboard accessibility where applicable.
+
+* Screen-reader labels.
+
+* Visible focus states.
+
+* Reduced-motion support.
+
+* Appropriate touch targets.
+
+* Clear active, pressed, disabled and loading states.
+
+* Consistent animation timing.
+
+* No layout jumps during loading.
+
+* Accessible dialogs and overlays.
+
+Do not redesign screens in isolation or create conflicting visual systems.
+
+### 18\. DATA MIGRATION AND EXISTING USER PROTECTION
+
+Arvdoul already has users and persisted data.
+
+Any schema or backend change must account for existing records.
+
+For every migration:
+
+* Identify affected collections and documents.
+
+* Inspect current schema variations.
+
+* Define the target schema.
+
+* Design a backward-compatible transition where possible.
+
+* Provide a dry-run mode.
+
+* Measure the affected records.
+
+* Create backups or a recovery strategy.
+
+* Make the migration idempotent.
+
+* Log successes and failures.
+
+* Verify the result.
+
+* Retain rollback or repair procedures.
+
+Never reset:
+
+* User XP.
+
+* User levels.
+
+* Coin balances.
+
+* Wallet ledgers.
+
+* Likes.
+
+* Comments.
+
+* Followers.
+
+* Friends.
+
+* Messages.
+
+* Stories.
+
+* Notifications.
+
+* Existing profile information.
+
+Do not silently discard legacy fields or documents.
+
+### 19\. IMPLEMENTATION STRATEGY
+
+Work in dependency order rather than randomly fixing screens.
+
+Recommended execution order:
+
+Phase A — Foundation
+
+* Repository architecture.
+
+* Authentication and identity.
+
+* Shared service contracts.
+
+* Data integrity.
+
+* Backend authorization.
+
+* Read models.
+
+* Error handling and observability.
+
+Phase B — Profile and Social Graph
+
+* Profile hydration.
+
+* Bio and external links.
+
+* Metrics.
+
+* Followers, following and friends.
+
+* Follow and friend operations.
+
+* Privacy and cache consistency.
+
+Phase C — Engagement
+
+* Likes.
+
+* Reactions.
+
+* Comments.
+
+* Shares.
+
+* Saves.
+
+* Engagement counters.
+
+* Notifications.
+
+Phase D — XP, Levels and Coins
+
+* XP event sources.
+
+* XP ledger.
+
+* Level calculations.
+
+* Progression updates.
+
+* Wallet.
+
+* Coin ledger.
+
+* Rewards.
+
+* Spending.
+
+* Gifts.
+
+* Promotions.
+
+* Withdrawal eligibility and settlement, if supported.
+
+Phase E — Stories and Citizen Network
+
+* Story creation.
+
+* Media pipeline.
+
+* Publishing.
+
+* Story viewer.
+
+* Citizen Network data and experience.
+
+* Discovery integration.
+
+Phase F — Messaging and Notifications
+
+* Direct and group messaging.
+
+* Real-time delivery.
+
+* Attachments.
+
+* Unread state.
+
+* Notification creation.
+
+* Push delivery.
+
+* Navigation.
+
+Phase G — Platform-wide hardening
+
+* Cross-feature integration.
+
+* Offline reliability.
+
+* Security.
+
+* Performance.
+
+* Accessibility.
+
+* Regression testing.
+
+* Documentation.
+
+If the investigation proves a different dependency order is necessary, document why and adjust it.
+
+### 20\. REQUIRED DELIVERABLES
+
+Maintain these engineering artifacts in the working branch:
+
+### A. Master audit report
+
+Record:
+
+* Every confirmed defect.
+
+* Severity.
+
+* Root cause.
+
+* Affected files.
+
+* Affected services.
+
+* Backend dependencies.
+
+* Security implications.
+
+* User impact.
+
+* Proposed repair.
+
+* Verification method.
+
+* Status.
+
+### B. Dependency map
+
+Show how the affected systems interact and where authoritative data originates.
+
+### C. Repair implementation
+
+Make the actual justified source changes. Do not deliver only recommendations.
+
+### D. Regression tests
+
+Add tests that would have detected each confirmed defect.
+
+### E. Migration documentation
+
+Document all required schema or data changes, with dry-run and recovery instructions.
+
+### F. Execution checkpoint
+
+Record:
+
+* Starting commit.
+
+* Current branch.
+
+* Completed phases.
+
+* Changed files.
+
+* Tests run.
+
+* Test results.
+
+* Remaining defects.
+
+* Blockers.
+
+* Next exact action.
+
+### G. Final engineering report
+
+Separate:
+
+* Confirmed fixed.
+
+* Implemented but not runtime-verified.
+
+* Requires Firebase emulator verification.
+
+* Requires two-account verification.
+
+* Requires production deployment.
+
+* Blocked by missing credentials or infrastructure.
+
+* Not fixed.
+
+Never mark unverified work as complete.
+
+### 21\. ACCEPTANCE CRITERIA
+
+The task is complete only when all applicable criteria pass.
+
+| System          | Acceptance requirement                                       |
+| --------------- | ------------------------------------------------------------ |
+| Profile         | Bio, link, avatar, metrics and profile data load correctly   |
+| Social Graph    | Friends, followers and following load consistently           |
+| Likes           | Like/unlike persists and reconciles correctly                |
+| Comments        | Full comment lifecycle works                                 |
+| Follow          | Follow and unfollow work across accounts                     |
+| XP              | Authorized activities award correct XP exactly once          |
+| Levels          | XP thresholds and level progression are correct              |
+| Coins           | All authorized transactions are secure and auditable         |
+| Wallet          | Balances reconcile with transaction ledger                   |
+| Gifts           | Sender and recipient states reconcile correctly              |
+| Stories         | Creation, publishing, viewing and interaction work           |
+| Citizen Network | Actual data and interactions work as intended                |
+| Messaging       | Two accounts exchange persistent real-time messages          |
+| Notifications   | Events, unread state, delivery and navigation work           |
+| Security        | Unauthorized access and financial manipulation are prevented |
+| Performance     | Queries and listeners are bounded and correctly managed      |
+| Offline         | Supported actions recover without duplication or data loss   |
+| UI              | Dark and light themes meet Arvdoul design standards          |
+| Regression      | Existing working functionality remains intact                |
+
+### 22\. FINAL DIRECTIVE
+
+You are not being asked to make Arvdoul appear functional. You are being asked to make it function.
+
+Do not focus exclusively on the symptoms reported by the owner. Search for related defects across the repository and connected systems. Identify the underlying architectural problems that allow these failures to occur.
+
+Do not stop after Profile, Likes, or Messaging. Coins, XP, Levels, Stories, Citizen Network, Notifications, Social Graph and all their dependencies are part of this assignment.
+
+Do not perform a massive rewrite just to make the code look cleaner. Make targeted, maintainable changes with clear ownership, stable contracts and regression coverage.
+
+Do not sacrifice security, financial integrity, user data or existing functionality for speed.
+
+Begin by inspecting the latest `main` branch and establishing the real repository baseline. Then execute the complete audit and repair program, working systematically through every phase until all verifiable acceptance criteria pass.
+
+If a blocker requires credentials, a production-only environment, a product decision or owner authorization, document the precise blocker and continue with every independent task that can safely proceed.
+
+The final result must be a coherent, integrated, reliable Arvdoul platform—not a collection of screens whose buttons merely look functional.

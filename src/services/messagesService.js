@@ -7,7 +7,7 @@
 
 import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
-import { pickDisplayName } from './profileReadModel.js';
+import { pickDisplayName, resolveActorName } from './profileReadModel.js';
 import { extractMentions, resolveHandleToUser } from '../utils/entityParser.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
@@ -947,6 +947,20 @@ class UltimateMessagingService {
     return blocked;
   }
 
+  async _hasAcceptedMessageRequest(userA, userB) {
+    if (!userA || !userB || !this.fs?.doc || !this.fs?.getDoc || !this.firestore) return false;
+    const candidateIds = [`${userB}_${userA}`, `${userA}_${userB}`];
+    for (const reqId of candidateIds) {
+      try {
+        const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'message_requests', reqId));
+        if (snap.exists() && snap.data()?.status === 'accepted') return true;
+      } catch {
+        // Ignore read error and continue
+      }
+    }
+    return false;
+  }
+
   async checkMessagePermission(senderId, recipientId) {
     const blocked1 = await this.isBlocked(senderId, recipientId);
     const blocked2 = await this.isBlocked(recipientId, senderId);
@@ -956,6 +970,7 @@ class UltimateMessagingService {
     const settings = await this.getUserPrivacySettings(recipientId);
     const permission = settings.messagePermission || MESSAGING_CONFIG.PRIVACY.DEFAULT_MESSAGE_SETTING;
     if (permission === MESSAGING_CONFIG.PRIVACY.MESSAGE_PERMISSIONS.NOBODY) {
+      if (await this._hasAcceptedMessageRequest(senderId, recipientId)) return true;
       const err = new Error('This user does not accept messages'); err.code = 'messaging/privacy'; throw err;
     }
     if (permission === MESSAGING_CONFIG.PRIVACY.MESSAGE_PERMISSIONS.FRIENDS_ONLY) {
@@ -963,6 +978,7 @@ class UltimateMessagingService {
       const followStatus = await userService.getFollowStatus(senderId, recipientId);
       const reverseFollow = await userService.getFollowStatus(recipientId, senderId);
       if (!followStatus.isFollowing || !reverseFollow.isFollowing) {
+        if (await this._hasAcceptedMessageRequest(senderId, recipientId)) return true;
         const err = new Error('This user only accepts messages from friends'); err.code = 'messaging/privacy'; throw err;
       }
     }
@@ -1013,8 +1029,22 @@ class UltimateMessagingService {
   }
 
   async sendFriendRequest(fromId, toId) { const us = await this._getUserService(); return us.sendFriendRequest(fromId, toId); }
-  async acceptFriendRequest(uid, reqId) { const us = await this._getUserService(); return us.acceptFriendRequest(uid, reqId); }
-  async rejectFriendRequest(uid, reqId) { const us = await this._getUserService(); return us.rejectFriendRequest(uid, reqId); }
+  async acceptFriendRequest(arg1, arg2) {
+    const us = await this._getUserService();
+    const currentUid = this.auth?.currentUser?.uid || null;
+    const looksLikeReqIdFirst = typeof arg1 === 'string' && (arg1.includes('_') || (currentUid && arg2 === currentUid));
+    const requestId = looksLikeReqIdFirst ? arg1 : (typeof arg2 === 'string' && arg2.includes('_') ? arg2 : `${arg2}_${arg1}`);
+    const userId = looksLikeReqIdFirst ? arg2 : arg1;
+    return us.acceptFriendRequest(requestId, userId);
+  }
+  async rejectFriendRequest(arg1, arg2) {
+    const us = await this._getUserService();
+    const currentUid = this.auth?.currentUser?.uid || null;
+    const looksLikeReqIdFirst = typeof arg1 === 'string' && (arg1.includes('_') || (currentUid && arg2 === currentUid));
+    const requestId = looksLikeReqIdFirst ? arg1 : (typeof arg2 === 'string' && arg2.includes('_') ? arg2 : `${arg2}_${arg1}`);
+    const userId = looksLikeReqIdFirst ? arg2 : arg1;
+    return us.declineFriendRequest(requestId, userId);
+  }
   async removeFriend(uid, fid) { const us = await this._getUserService(); return us.unfollowUser(uid, fid); }
 
 
@@ -1254,13 +1284,14 @@ class UltimateMessagingService {
       const pageSize = options.limit || 50;
       const hasMore = snap.docs.length > pageSize;
       const pageConvs = finalConversations.slice(0, pageSize);
+      const realConvs = pageConvs.filter((c) => !c?.isAd);
       const result = {
         success: true,
         conversations: pageConvs,
         total: finalConversations.length,
         unreadCount: pageConvs.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0),
         hasMore,
-        nextCursor: hasMore && pageConvs.length ? pageConvs[pageConvs.length - 1].id : null,
+        nextCursor: hasMore && realConvs.length ? realConvs[realConvs.length - 1].id : null,
       };
 
       if (!this.messageKeysByConversation.has('user_convs')) this.messageKeysByConversation.set('user_convs', new Set());
@@ -1347,7 +1378,7 @@ class UltimateMessagingService {
     }
 
     if (messageData.threadId) {
-      await this._enforceThreadDepth(messageData.threadId);
+      await this._enforceThreadDepth(conversationId, messageData.threadId);
     }
 
     const validated = await this._validateMessage(messageData, conversationId, currentUser.uid);
@@ -1613,9 +1644,9 @@ class UltimateMessagingService {
     return mentions;
   }
 
-  async _enforceThreadDepth(threadId) {
-    if (threadId) {
-      const rootMessage = await this._getMessage(null, threadId);
+  async _enforceThreadDepth(conversationId, threadId) {
+    if (conversationId && threadId) {
+      const rootMessage = await this._getMessage(conversationId, threadId);
       if (rootMessage && rootMessage.threadDepth !== undefined && rootMessage.threadDepth >= MESSAGING_CONFIG.THREAD_DEPTH_MAX) {
         throw new Error(`Maximum thread depth of ${MESSAGING_CONFIG.THREAD_DEPTH_MAX} reached`);
       }
@@ -1811,11 +1842,12 @@ class UltimateMessagingService {
       }
       const shardSnaps = await Promise.all(shardRefs.map((ref) => transaction.get(ref)));
       let totalReset = 0;
-      shardSnaps.forEach((snap) => {
-        if (snap.exists()) totalReset += snap.data().count || 0;
-      });
-      shardRefs.forEach((ref) => {
-        transaction.set(ref, { count: 0 });
+      shardSnaps.forEach((snap, idx) => {
+        const count = snap.exists() ? (snap.data()?.count || 0) : 0;
+        if (count > 0) totalReset += count;
+        if (snap.exists() && count !== 0) {
+          transaction.set(shardRefs[idx], { count: 0 });
+        }
       });
       if (totalReset > 0) {
         await this._decrementTotalUnread(userId, totalReset, transaction);
@@ -3241,6 +3273,21 @@ class UltimateMessagingService {
       status: 'pending',
       createdAt: this.fs.serverTimestamp(),
     });
+    if (typeof this._getNotificationsService === 'function') {
+      const actorLabel = resolveActorName([senderName], senderId);
+      this._getNotificationsService()
+        .then((ns) => ns?.sendNotification?.({
+          type: 'message_request',
+          recipientId,
+          senderId,
+          senderName: actorLabel,
+          title: 'New message request',
+          message: `${actorLabel} sent you a message request`,
+          metadata: { senderId, requestId: `${recipientId}_${senderId}` },
+          priority: 'normal',
+        }))
+        .catch(() => {});
+    }
     return { success: true, status: 'pending' };
   }
 
@@ -3837,6 +3884,7 @@ class UltimateMessagingService {
         senderName: 'System',
         createdAt: this.fs.serverTimestamp(),
         isSystem: true,
+        isDeleted: false,
       });
     } catch (e) {
       // The membership/role mutation that triggered this notice is the primary
@@ -4259,8 +4307,8 @@ const messagingService = {
   getBlockedUsers: (uid) => getMessagingService().getBlockedUsers(uid),
   checkMessagePermission: (senderId, recipientId) => getMessagingService().checkMessagePermission(senderId, recipientId),
   sendFriendRequest: (fromId, toId) => getMessagingService().sendFriendRequest(fromId, toId),
-  acceptFriendRequest: (userId, requesterId) => getMessagingService().acceptFriendRequest(userId, requesterId),
-  rejectFriendRequest: (userId, requesterId) => getMessagingService().rejectFriendRequest(userId, requesterId),
+  acceptFriendRequest: (requestIdOrUserId, userIdOrRequesterId) => getMessagingService().acceptFriendRequest(requestIdOrUserId, userIdOrRequesterId),
+  rejectFriendRequest: (requestIdOrUserId, userIdOrRequesterId) => getMessagingService().rejectFriendRequest(requestIdOrUserId, userIdOrRequesterId),
   removeFriend: (userId, friendId) => getMessagingService().removeFriend(userId, friendId),
   addParticipants: (cid, uids, admin) => getMessagingService().addParticipants(cid, uids, admin),
   removeParticipants: (cid, uids, admin) => getMessagingService().removeParticipants(cid, uids, admin),

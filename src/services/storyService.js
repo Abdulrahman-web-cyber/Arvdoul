@@ -2235,6 +2235,7 @@ class UltimateStoryService {
     const storiesRef = this.fs.collection(this.firestore, 'stories');
     const conditions = [
       this.fs.where('isDeleted', '==', false),
+      this.fs.where('visibility', '==', 'public'),
       this.fs.where('expiresAt', '>=', new Date()),
       this.fs.where('moderationStatus', '!=', 'rejected'),
     ];
@@ -2245,17 +2246,24 @@ class UltimateStoryService {
     if (location) conditions.push(this.fs.where('location', '==', location));
     if (music) conditions.push(this.fs.where('music.id', '==', music));
 
+    const hiddenAuthors = await this._getHiddenAuthors(this.auth?.currentUser?.uid);
+    let docs = [];
     if (query) {
       // Firestore only supports one range per query; search on content prefix
       const q = this.fs.query(storiesRef, ...conditions, this.fs.where('content', '>=', query), this.fs.where('content', '<=', query + '\uf8ff'), this.fs.limit(limit));
       const snap = await this.fs.getDocs(q);
-      return { success: true, stories: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+      docs = snap.docs;
     } else {
       const snap = await this.fs.getDocs(
         this.fs.query(storiesRef, ...conditions, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(limit))
       );
-      return { success: true, stories: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+      docs = snap.docs;
     }
+
+    const stories = docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((s) => !hiddenAuthors.has(s.userId || s.ownerId));
+    return { success: true, stories };
   }
 
   getTemplates() {

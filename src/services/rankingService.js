@@ -161,15 +161,23 @@ class RankingService {
     return snap.docs.slice(offset, offset + RANKING_CONFIG.PAGE_SIZE).map((d) => ({ id: d.id, ...d.data() }));
   }
 
-  _userRankingRow(user, offset, index, { withBadges = false } = {}) {
-    const score = Number(user.followerCount ?? user.coins ?? user.xp ?? 0);
+  _userRankingRow(user, offset, index, { withBadges = false, scoreField = 'followerCount' } = {}) {
+    let rawScore;
+    if (scoreField === 'createdAt') {
+      rawScore = user.followerCount;
+    } else if (scoreField === 'xp') {
+      rawScore = user.xp ?? user.experience;
+    } else {
+      rawScore = user[scoreField];
+    }
+    const score = unknownNumber(rawScore);
     const row = {
       rank: offset + index + 1,
       userId: user.id,
       user,
       score,
       trend: null,
-      badge: this._getTier(score),
+      badge: typeof score === 'number' ? this._getTier(score) : null,
     };
     if (withBadges) row.badges = this._getBadges(user.badges || []);
     return row;
@@ -188,7 +196,7 @@ class RankingService {
       const rows = users
         .filter((u) => !this._isHidden(hidden, u.id, viewerId))
         .map((u, i) => {
-          const row = this._userRankingRow(u, offset, i, { withBadges });
+          const row = this._userRankingRow(u, offset, i, { withBadges, scoreField: orderField });
           return decorate ? decorate(row, u) : row;
         });
       rows.forEach((r, i) => { r.rank = offset + i + 1; });
@@ -376,21 +384,27 @@ class RankingService {
         logger.warn('Story count unavailable; story badges stay unknown', { userId, error: e?.message });
       }
 
+      const serverMetrics = userData.metrics && typeof userData.metrics === 'object' ? userData.metrics : null;
+      const resolvedPostsCount = unknownNumber(serverMetrics?.postsCount) ?? posts.length;
+      const resolvedTotalLikes = unknownNumber(serverMetrics?.likesCount) ?? totalLikes;
+      const resolvedTotalComments = unknownNumber(serverMetrics?.commentsCount) ?? totalComments;
+      const resolvedStoryCount = unknownNumber(serverMetrics?.storiesCount) ?? storyCount;
+
       const defs = {
-        first_like: { progress: totalLikes, target: 1 },
-        like_master: { progress: totalLikes, target: 1000 },
-        first_comment: { progress: totalComments, target: 1 },
-        commentator: { progress: totalComments, target: 500 },
+        first_like: { progress: resolvedTotalLikes, target: 1 },
+        like_master: { progress: resolvedTotalLikes, target: 1000 },
+        first_comment: { progress: resolvedTotalComments, target: 1 },
+        commentator: { progress: resolvedTotalComments, target: 500 },
         viral_post: { progress: totalViews, target: 10000 },
         trendsetter: { progress: null, target: 5 }, // not cheaply computable
         first_follower: { progress: followerCount, target: 1 },
         influencer: { progress: followerCount, target: 10000 },
         supporter: { progress: followingCount, target: 100 },
-        conversation_starter: { progress: totalComments, target: 50 },
-        first_post: { progress: posts.length, target: 1 },
-        prolific_creator: { progress: posts.length, target: 100 },
+        conversation_starter: { progress: resolvedTotalComments, target: 50 },
+        first_post: { progress: resolvedPostsCount, target: 1 },
+        prolific_creator: { progress: resolvedPostsCount, target: 100 },
         spark_master: { progress: sparkCount, target: 50 },
-        storyteller: { progress: storyCount, target: 100 },
+        storyteller: { progress: resolvedStoryCount, target: 100 },
         verified: { progress: isVerified ? 1 : 0, target: 1 },
         founder: { progress: null, target: 1 }, // first-1000 cohort is not exposed to the client
         premium: { progress: isPremium ? 1 : 0, target: 1 },
@@ -398,20 +412,20 @@ class RankingService {
       };
 
       const earned = {
-        first_like: totalLikes >= 1,
-        like_master: totalLikes >= 1000,
-        first_comment: totalComments >= 1,
-        commentator: totalComments >= 500,
+        first_like: resolvedTotalLikes >= 1,
+        like_master: resolvedTotalLikes >= 1000,
+        first_comment: resolvedTotalComments >= 1,
+        commentator: resolvedTotalComments >= 500,
         viral_post: totalViews >= 10000,
         trendsetter: false,
         first_follower: followerCount >= 1,
         influencer: followerCount >= 10000,
         supporter: followingCount >= 100,
-        conversation_starter: totalComments >= 50,
-        first_post: posts.length >= 1,
-        prolific_creator: posts.length >= 100,
+        conversation_starter: resolvedTotalComments >= 50,
+        first_post: resolvedPostsCount >= 1,
+        prolific_creator: resolvedPostsCount >= 100,
         spark_master: sparkCount >= 50,
-        storyteller: storyCount >= 100,
+        storyteller: resolvedStoryCount >= 100,
         verified: isVerified,
         founder: false,
         premium: isPremium,

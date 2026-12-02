@@ -33,6 +33,7 @@ jest.unstable_mockModule('../utils/OfflineQueue.js', () => ({
 jest.unstable_mockModule('../utils/CountersManager.js', () => {
   const countersManager = {
     increment: jest.fn(async () => ({})),
+    incrementInTransaction: jest.fn(async (_tx, opts) => countersManager.increment(opts)),
     get: jest.fn(async ({ fallback = 0 }) => fallback),
     applyAll: jest.fn(async () => {}),
     invalidate: jest.fn(),
@@ -90,29 +91,34 @@ describe('commentService subcollection-authoritative likes, reactions & story ta
 
     svc.firestoreMethods = {
       doc: (_db, ...segments) => ({ path: segments.join('/') }),
-      getDoc: async (ref) => {
-        if (ref.path === 'comments/c1') {
-          return {
-            exists: () => true,
-            data: () => ({ likesBy: ['other-1', 'other-2'], dislikesBy: [] }),
-          };
-        }
-        if (ref.path === 'comments/c1/likes/u99') {
-          return { exists: () => true, data: () => ({ userId: 'u99' }) };
-        }
-        if (ref.path === 'comments/c1/dislikes/u99') {
-          return { exists: () => false, data: () => null };
-        }
-        return { exists: () => false };
-      },
-      deleteDoc: async (ref) => {
-        deletedPaths.push(ref.path);
-      },
-      updateDoc: async (ref, data) => {
-        updatedDocs.push({ path: ref.path, data });
-      },
       arrayRemove: (val) => ({ _op: 'arrayRemove', val }),
       serverTimestamp: () => 'SERVER_TS',
+      runTransaction: async (_db, fn) => {
+        const tx = {
+          get: async (ref) => {
+            if (ref.path === 'comments/c1') {
+              return {
+                exists: () => true,
+                data: () => ({ likesBy: ['other-1', 'other-2'], dislikesBy: [] }),
+              };
+            }
+            if (ref.path === 'comments/c1/likes/u99') {
+              return { exists: () => true, data: () => ({ userId: 'u99' }) };
+            }
+            if (ref.path === 'comments/c1/dislikes/u99') {
+              return { exists: () => false, data: () => null };
+            }
+            return { exists: () => false };
+          },
+          delete: (ref) => {
+            deletedPaths.push(ref.path);
+          },
+          update: (ref, data) => {
+            updatedDocs.push({ path: ref.path, data });
+          },
+        };
+        await fn(tx);
+      },
     };
 
     const res = await svc.removeLikeDislike('c1', 'u99');
@@ -132,17 +138,28 @@ describe('commentService subcollection-authoritative likes, reactions & story ta
 
     svc.firestoreMethods = {
       doc: (_db, ...segments) => ({ path: segments.join('/') }),
-      getDoc: async (ref) => {
-        if (ref.path === 'comments/c2') {
-          return {
-            exists: () => true,
-            data: () => ({ likesBy: [], dislikesBy: [] }),
-          };
-        }
-        if (ref.path === 'comments/c2/likes/u99') {
-          return { exists: () => true, data: () => ({ userId: 'u99' }) };
-        }
-        return { exists: () => false };
+      arrayUnion: (val) => ({ _op: 'arrayUnion', val }),
+      arrayRemove: (val) => ({ _op: 'arrayRemove', val }),
+      serverTimestamp: () => 'SERVER_TS',
+      runTransaction: async (_db, fn) => {
+        const tx = {
+          get: async (ref) => {
+            if (ref.path === 'comments/c2') {
+              return {
+                exists: () => true,
+                data: () => ({ likesBy: [], dislikesBy: [] }),
+              };
+            }
+            if (ref.path === 'comments/c2/likes/u99') {
+              return { exists: () => true, data: () => ({ userId: 'u99' }) };
+            }
+            return { exists: () => false };
+          },
+          set: jest.fn(),
+          delete: jest.fn(),
+          update: jest.fn(),
+        };
+        await fn(tx);
       },
     };
 

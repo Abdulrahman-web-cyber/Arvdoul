@@ -35,9 +35,16 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
   const userRef = db.doc(`users/${uid}`);
   const privateRef = db.doc(`users_private/${uid}`);
 
+  const safeLedgerId = idempotencyKey
+    ? `xp_${uid}_${idempotencyKey}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 200)
+    : null;
+  const xpLedgerRef = safeLedgerId ? db.collection('idempotency_ledger').doc(safeLedgerId) : null;
+
   let result = null;
   await db.runTransaction(async (tx) => {
-    const [userSnap, privateSnap] = await Promise.all([tx.get(userRef), tx.get(privateRef)]);
+    const reads = [tx.get(userRef), tx.get(privateRef)];
+    if (xpLedgerRef) reads.push(tx.get(xpLedgerRef));
+    const [userSnap, privateSnap, xpLedgerSnap] = await Promise.all(reads);
     const dataDoc = userSnap.exists ? userSnap.data() : {};
     const privateDoc = privateSnap.exists ? privateSnap.data() : {};
 
@@ -52,7 +59,7 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
     }
 
     const recent = privateDoc.xpAwards || dataDoc.xpAwards || {};
-    if (idempotencyKey && recent[idempotencyKey] === today) {
+    if ((xpLedgerSnap && xpLedgerSnap.exists) || (idempotencyKey && recent[idempotencyKey] === today)) {
       result = { success: true, xpAwarded: 0, leveledUp: false, newLevel: dataDoc.level || 1, coinReward: 0, duplicate: true };
       return;
     }
@@ -71,7 +78,7 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
 
     const patch = {
       experience,
-      level: after.level,
+      level: Math.max(Number(dataDoc.level) || 1, after.level),
       experienceToNextLevel: after.nextLevelXp === null ? null : Math.max(0, after.nextLevelXp - experience),
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
@@ -103,11 +110,34 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
 
+    const resObj = {
+      success: true,
+      xpAwarded,
+      leveledUp,
+      newLevel: patch.level,
+      coinReward,
+      info: { level: patch.level, progress: after.progress, xpToNext: after.xpToNext },
+    };
+
+    if (xpLedgerRef) {
+      tx.set(xpLedgerRef, {
+        function: 'awardXp',
+        userId: uid,
+        action,
+        source: source || null,
+        result: resObj,
+        processedAt: admin.firestore.FieldValue.serverTimestamp(),
+        expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+      });
+    }
+
     if (coinReward > 0) {
       // The reward is a real coin credit, so it lands in the same
-      // coin_transactions ledger the wallet reads and increments the system
-      // supply, keeping the ledger and supply counters consistent. The balance
-      // itself lives on users_private/{uid} (N324).
+      // coin_transactions + ledger_entries ledger the wallet reads and
+      // increments the system supply, keeping ledger and supply consistent.
+      // Writing the absolute post-balance also preserves a legacy fallback
+      // balance on pre-migration accounts instead of initializing at 0 + reward.
+      const nextCoins = privBal.coins + coinReward;
       const rewardTxRef = db.collection('coin_transactions').doc();
       tx.set(rewardTxRef, {
         userId: uid,
@@ -115,23 +145,43 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
         amount: coinReward,
         reason: 'level_up_reward',
         metadata: { level: after.level },
-        balanceAfter: privBal.coins + coinReward,
+        balanceAfter: nextCoins,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
         expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       });
+
+      const entryId = `lvl_${uid}_${after.level}_${rewardTxRef.id}`;
+      const ledgerMeta = { reason: 'level_up_reward', level: after.level, transactionId: rewardTxRef.id };
+      const ledgerEntriesRef = db.collection('ledger_entries');
+      tx.set(ledgerEntriesRef.doc(`${entryId}_debit`), {
+        account: 'system:coin_supply',
+        type: 'debit',
+        amount: coinReward,
+        metadata: ledgerMeta,
+        transactionId: rewardTxRef.id,
+        linkedEntryId: entryId,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      tx.set(ledgerEntriesRef.doc(`${entryId}_credit`), {
+        account: `users:${uid}`,
+        type: 'credit',
+        amount: coinReward,
+        metadata: ledgerMeta,
+        transactionId: rewardTxRef.id,
+        linkedEntryId: entryId,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
       tx.set(db.collection('system').doc('coin_supply'),
         { totalCoins: admin.firestore.FieldValue.increment(coinReward) }, { merge: true });
-      writeCoinBalance(tx, uid, { coins: admin.firestore.FieldValue.increment(coinReward) });
+      const balPatch = { coins: nextCoins };
+      if (privBal.data?.lockedCoins === undefined && privBal.lockedCoins > 0) {
+        balPatch.lockedCoins = privBal.lockedCoins;
+      }
+      writeCoinBalance(tx, uid, balPatch);
     }
 
-    result = {
-      success: true,
-      xpAwarded,
-      leveledUp,
-      newLevel: after.level,
-      coinReward,
-      info: { level: after.level, progress: after.progress, xpToNext: after.xpToNext },
-    };
+    result = resObj;
   });
 
   if (result?.leveledUp) {

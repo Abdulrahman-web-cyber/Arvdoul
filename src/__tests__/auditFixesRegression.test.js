@@ -182,7 +182,7 @@ describe('Audit fixes regression suite', () => {
 
     const createStorySrc = read('src/screens/CreateStory.jsx');
     expect(createStorySrc).toContain('h-[calc(100dvh-1.5rem)]');
-    expect(createStorySrc).toContain("!['adjust', 'overlays', 'freehand', 'poll', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool)");
+    expect(createStorySrc).toContain("!['adjust', 'overlays', 'freehand', 'poll', 'quiz', 'emoji_slider', 'stickers', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool)");
   });
 
   test('firebase.js testConnection avoids admin-only system_health probe and firestore.rules guards parent gets with exists()', () => {
@@ -198,5 +198,145 @@ describe('Audit fixes regression suite', () => {
     expect(rulesSrc).toContain('exists(hPath)');
     expect(rulesSrc).toContain('exists(/databases/$(database)/documents/collections/$(collectionId))');
     expect(rulesSrc).toContain('exists(/databases/$(database)/documents/conversations/$(conversationId))');
+
+    const storageRulesSrc = read('storage.rules');
+    expect(storageRulesSrc).toContain('firestore.exists(/databases/(default)/documents/conversations/$(conversationId))');
+  });
+
+  test('Phase F: messagesService.checkMessagePermission honors accepted message_requests while enforcing blocks', async () => {
+    const { getMessagesService } = await import('../services/messagesService.js');
+    const messagesService = getMessagesService();
+    const origIsBlocked = messagesService.isBlocked;
+    const origPrivacy = messagesService.getUserPrivacySettings;
+    const origFs = messagesService.fs;
+    const origFirestore = messagesService.firestore;
+
+    messagesService.firestore = {};
+    messagesService.getUserPrivacySettings = async () => ({ messagePermission: 'nobody' });
+
+    try {
+      // Case 1: Blocked pair must fail with messaging/blocked even if an accepted request doc existed
+      messagesService.isBlocked = async (a, b) => a === 'sender_1' && b === 'recip_1';
+      messagesService.fs = {
+        ...origFs,
+        doc: (_db, ...segs) => ({ id: segs[segs.length - 1] }),
+        getDoc: async () => ({ exists: () => true, data: () => ({ status: 'accepted' }) }),
+      };
+      await expect(messagesService.checkMessagePermission('sender_1', 'recip_1')).rejects.toMatchObject({
+        code: 'messaging/blocked',
+      });
+
+      // Case 2: Not blocked, allowDMs === 'nobody', accepted message_requests doc exists -> permits messaging
+      messagesService.isBlocked = async () => false;
+      await expect(messagesService.checkMessagePermission('sender_1', 'recip_1')).resolves.toBe(true);
+
+      // Case 3: Not blocked, allowDMs === 'nobody', no accepted request -> rejects with messaging/privacy
+      messagesService.fs = {
+        ...origFs,
+        doc: (_db, ...segs) => ({ id: segs[segs.length - 1] }),
+        getDoc: async () => ({ exists: () => false, data: () => null }),
+      };
+      await expect(messagesService.checkMessagePermission('sender_1', 'recip_1')).rejects.toMatchObject({
+        code: 'messaging/privacy',
+      });
+    } finally {
+      messagesService.isBlocked = origIsBlocked;
+      messagesService.getUserPrivacySettings = origPrivacy;
+      messagesService.fs = origFs;
+      messagesService.firestore = origFirestore;
+    }
+  });
+
+  test('Phase F: messagesService._sendSystemMessage writes isDeleted:false and _enforceThreadDepth forwards conversationId', async () => {
+    const { getMessagesService } = await import('../services/messagesService.js');
+    const messagesService = getMessagesService();
+    const origFs = messagesService.fs;
+    const origFirestore = messagesService.firestore;
+    const origGetMessage = messagesService._getMessage;
+
+    const written = [];
+    const depthLookups = [];
+
+    messagesService.firestore = {};
+    messagesService.fs = {
+      ...origFs,
+      doc: (_db, ...segs) => ({ path: segs.join('/'), id: segs[segs.length - 1] }),
+      serverTimestamp: () => 'SERVER_TS',
+      setDoc: async (ref, data) => {
+        written.push({ path: ref.path, data });
+      },
+    };
+    messagesService._getMessage = async (convId, msgId) => {
+      depthLookups.push({ convId, msgId });
+      return { id: msgId, threadDepth: 1 };
+    };
+
+    try {
+      await messagesService._sendSystemMessage('conv_9', 'group_created', { by: 'u1' });
+      expect(written).toHaveLength(1);
+      expect(written[0].data.isSystem).toBe(true);
+      expect(written[0].data.isDeleted).toBe(false);
+
+      await messagesService._enforceThreadDepth('conv_9', 'msg_root');
+      expect(depthLookups).toEqual([{ convId: 'conv_9', msgId: 'msg_root' }]);
+
+      const msgSrc = read('src/services/messagesService.js');
+      expect(msgSrc).toContain('const realConvs = pageConvs.filter((c) => !c?.isAd);');
+      expect(msgSrc).toContain('nextCursor: hasMore && realConvs.length ? realConvs[realConvs.length - 1].id : null');
+    } finally {
+      messagesService.fs = origFs;
+      messagesService.firestore = origFirestore;
+      messagesService._getMessage = origGetMessage;
+    }
+  });
+
+  test('Phase F: CallScreen determines caller via !isIncoming, IncomingCallBanner passes callType, and GroupInfoScreen uses batched hydrateProfiles', () => {
+    const callScreenSrc = read('src/screens/CallScreen.jsx');
+    expect(callScreenSrc).toContain('const isCaller = !isIncoming;');
+    expect(callScreenSrc).not.toContain('user.uid < peerId');
+    expect(callScreenSrc).toContain('svc.getIceConfiguration(serverIceConfig)');
+    expect(callScreenSrc).toContain('CALL_TERMINAL_STATES.includes(data.status)');
+
+    const bannerSrc = read('src/components/Shared/IncomingCallBanner.jsx');
+    expect(bannerSrc).toContain("if (call.callType) qs.set('type', call.callType);");
+
+    const groupInfoSrc = read('src/screens/GroupInfoScreen.jsx');
+    expect(groupInfoSrc).toContain('hydrateProfiles(missingIds)');
+
+    const notifSvcSrc = read('src/services/notificationsService.js');
+    expect(notifSvcSrc).toContain('if (this.messaging && this.messagingMethods?.deleteToken)');
+  });
+
+  test('Phase C & D: commentService._sortComments supports best/top, PollCard handles alreadyVoted, and XP/level system prevents downgrade & adds ledger idempotency', async () => {
+    const { getCommentService } = await import('../services/commentService.js');
+    const commentService = getCommentService();
+    const comments = [
+      { id: 'c1', likes: 2, dislikes: 0, repliesCount: 0, createdAt: '2026-01-01T00:00:00Z' },
+      { id: 'c2', likes: 3, dislikes: 1, repliesCount: 4, createdAt: '2026-01-02T00:00:00Z' },
+      { id: 'c3', likes: 10, dislikes: 1, repliesCount: 0, createdAt: '2026-01-03T00:00:00Z' },
+    ];
+    // top: score = likes - dislikes -> c3 (9), c1 (2) == c2 (2, newer) -> c3, c2, c1
+    expect(commentService._sortComments(comments, 'top').map((c) => c.id)).toEqual(['c3', 'c2', 'c1']);
+    // best: rank = likes*2 + repliesCount*3 - dislikes -> c3 (19), c2 (6+12-1=17), c1 (4) -> c3, c2, c1
+    expect(commentService._sortComments(comments, 'best').map((c) => c.id)).toEqual(['c3', 'c2', 'c1']);
+
+    const pollCardSrc = read('src/screens/PostCard/PollCard.jsx');
+    expect(pollCardSrc).toContain('voteResult?.alreadyVoted');
+
+    const functionsPollsSrc = read('functions/polls.js');
+    expect(functionsPollsSrc).toContain("poll.status === 'closed'");
+    expect(functionsPollsSrc).toContain('poll.endsAt || poll.closesAt');
+
+    const xpAwardSrc = read('functions/xpAward.js');
+    expect(xpAwardSrc).toContain("db.collection('idempotency_ledger').doc(safeLedgerId)");
+    expect(xpAwardSrc).toContain('Math.max(Number(dataDoc.level) || 1, after.level)');
+    expect(xpAwardSrc).toContain('const nextCoins = privBal.coins + coinReward;');
+    expect(xpAwardSrc).toContain('ledger_entries');
+
+    const levelSysSrc = read('functions/levelSystem.js');
+    expect(levelSysSrc).toContain('Math.max(Number(userData.level) || 1, expInfo.level)');
+
+    const settlementSrc = read('functions/withdrawalSettlement.js');
+    expect(settlementSrc).toContain('readCoinBalance');
   });
 });

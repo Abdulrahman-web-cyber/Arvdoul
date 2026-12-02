@@ -252,7 +252,7 @@ export default function WalletScreen() {
           <button
             type="button"
             onClick={() => { setLoading(true); loadWallet(); }}
-            className="min-h-[40px] px-4 py-2 rounded-xl text-white text-sm font-semibold cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-white text-sm font-semibold cursor-pointer whitespace-nowrap"
             style={{ background: BRAND_GRADIENT }}
           >
             Try again
@@ -288,7 +288,7 @@ export default function WalletScreen() {
             onClick={loadWallet}
             aria-label="Refresh wallet"
             className={cn(
-              'min-h-[40px] min-w-[40px] p-2 rounded-xl border flex items-center justify-center transition-colors cursor-pointer shrink-0',
+              'min-h-[44px] min-w-[44px] p-2 rounded-xl border flex items-center justify-center transition-colors cursor-pointer shrink-0',
               isDark ? 'bg-[#080F2E] border-white/[0.1] hover:bg-white/[0.06] text-slate-300' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-600'
             )}
           >
@@ -356,7 +356,7 @@ export default function WalletScreen() {
             <button
               type="button"
               onClick={() => setPaymentPkg(COIN_PACKAGES[1])}
-              className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0 shadow-md"
+              className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0 shadow-md"
               style={{ background: BRAND_GRADIENT }}
             >
               <Plus className="w-4 h-4" />
@@ -462,7 +462,7 @@ export default function WalletScreen() {
                     <button
                       type="button"
                       onClick={() => navigate('/creator-payout')}
-                      className="min-h-[36px] px-3.5 py-1.5 rounded-xl text-white font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-white font-semibold cursor-pointer whitespace-nowrap shrink-0"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       Set Up Stripe Payouts
@@ -481,14 +481,14 @@ export default function WalletScreen() {
                     value={withdrawAmount}
                     onChange={(e) => setWithdrawAmount(e.target.value)}
                     className={cn(
-                      'min-h-[42px] px-3.5 py-2 rounded-xl border text-xs flex-1 outline-none tabular-nums',
+                      'min-h-[44px] px-3.5 py-2 rounded-xl border text-xs flex-1 outline-none tabular-nums',
                       isDark ? 'bg-white/[0.04] border-white/[0.1] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                     )}
                   />
                   <button
                     type="submit"
                     disabled={withdrawing}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {withdrawing ? 'Submitting...' : 'Request Payout'}
                   </button>
@@ -514,7 +514,7 @@ export default function WalletScreen() {
                   key={tab}
                   onClick={() => setActiveTab(tab)}
                   className={cn(
-                    'min-h-[32px] text-[11px] uppercase tracking-wider px-3 py-1 rounded-lg transition-colors cursor-pointer whitespace-nowrap',
+                    'min-h-[44px] text-[11px] uppercase tracking-wider px-3 py-1 rounded-lg transition-colors cursor-pointer whitespace-nowrap',
                     activeTab === tab
                       ? isDark
                         ? 'bg-white/[0.12] text-white font-semibold'

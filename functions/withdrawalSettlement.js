@@ -211,7 +211,12 @@ async function settleWithdrawal(deps, withdrawalId, action) {
       if (locked < withdrawalData.amount || balance < withdrawalData.amount) {
         const releaseAmount = Math.min(withdrawalData.amount, locked);
         if (releaseAmount > 0) {
-          writeCoinBalance(t, withdrawalData.userId, { lockedCoins: admin.firestore.FieldValue.increment(-releaseAmount) });
+          const releasePatch = { lockedCoins: admin.firestore.FieldValue.increment(-releaseAmount) };
+          if (bal.data?.coins === undefined) {
+            releasePatch.coins = balance;
+            releasePatch.lockedCoins = Math.max(0, locked - releaseAmount);
+          }
+          writeCoinBalance(t, withdrawalData.userId, releasePatch);
         }
         t.update(withdrawalRef, {
           status: 'failed',
@@ -265,11 +270,18 @@ async function settleWithdrawal(deps, withdrawalId, action) {
         throw new Error('Insufficient balance.');
       }
 
-      writeCoinBalance(t, withdrawalData.userId, {
-        coins: admin.firestore.FieldValue.increment(-withdrawalData.amount),
-        lockedCoins: admin.firestore.FieldValue.increment(-withdrawalData.amount),
-        lastWithdrawalCompletedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
+      const finalizePatch = finalBal.data?.coins === undefined
+        ? {
+            coins: currentBalance - withdrawalData.amount,
+            lockedCoins: Math.max(0, currentLocked - withdrawalData.amount),
+            lastWithdrawalCompletedAt: admin.firestore.FieldValue.serverTimestamp(),
+          }
+        : {
+            coins: admin.firestore.FieldValue.increment(-withdrawalData.amount),
+            lockedCoins: admin.firestore.FieldValue.increment(-withdrawalData.amount),
+            lastWithdrawalCompletedAt: admin.firestore.FieldValue.serverTimestamp(),
+          };
+      writeCoinBalance(t, withdrawalData.userId, finalizePatch);
 
       const finalTxRef = db.collection('coin_transactions').doc();
       t.set(finalTxRef, {

@@ -163,16 +163,16 @@ export default function VibeMediaEditorPanel({
             type="button"
             onClick={onResetEdits}
             aria-label="Reset edits"
-            className="min-h-[32px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+            className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
           >
-            <RotateCcw className="w-3 h-3" aria-hidden="true" />
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Reset</span>
           </button>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close media editor"
-            className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -187,7 +187,7 @@ export default function VibeMediaEditorPanel({
             type="button"
             onClick={() => onChangeEdits({ fitMode: 'contain' })}
             className={cn(
-              'min-h-[34px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer',
+              'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer',
               fitMode === 'contain' ? 'border-white bg-white/20 text-white' : 'border-white/15 bg-white/5 text-white/70'
             )}
           >
@@ -198,7 +198,7 @@ export default function VibeMediaEditorPanel({
             type="button"
             onClick={() => onChangeEdits({ fitMode: 'cover' })}
             className={cn(
-              'min-h-[34px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer',
+              'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer',
               fitMode === 'cover' ? 'border-white bg-white/20 text-white' : 'border-white/15 bg-white/5 text-white/70'
             )}
           >
@@ -220,7 +220,7 @@ export default function VibeMediaEditorPanel({
                   key={opt.id}
                   onClick={() => onChangeEdits({ aspectRatio: opt.id })}
                   className={cn(
-                    'min-h-[36px] rounded-xl text-xs font-bold border transition-colors cursor-pointer',
+                    'min-h-[44px] rounded-xl text-xs font-bold border transition-colors cursor-pointer',
                     aspectRatio === opt.id
                       ? 'text-white border-white/50'
                       : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10'
@@ -239,7 +239,7 @@ export default function VibeMediaEditorPanel({
             <button
               type="button"
               onClick={() => onChangeEdits({ rotation: (rotation + 90) % 360 })}
-              className="min-h-[36px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Rotate 90°</span>
@@ -288,7 +288,7 @@ export default function VibeMediaEditorPanel({
               type="button"
               onClick={() => onChangeEdits({ muted: !edits.muted })}
               className={cn(
-                'min-h-[36px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer',
+                'min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer',
                 edits.muted ? 'bg-rose-600/30 border-rose-400/50 text-rose-200' : 'bg-white/10 border-white/15 text-white'
               )}
             >
@@ -341,7 +341,7 @@ export default function VibeMediaEditorPanel({
               <button
                 type="button"
                 onClick={() => onCaptureVideoCover(trimStart)}
-                className="min-h-[34px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold cursor-pointer"
+                className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold cursor-pointer"
               >
                 Use Current Frame as Cover
               </button>

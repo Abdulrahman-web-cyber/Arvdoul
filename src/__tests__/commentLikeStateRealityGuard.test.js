@@ -34,7 +34,7 @@ describe('comment like state is read from the comment doc, never hardcoded', () 
 
   test('commentService.likeComment persists likesBy + the per-user like doc', () => {
     const svc = read('src/services/commentService.js');
-    expect(svc).toMatch(/likesBy:\s*this\.firestoreMethods\.arrayUnion\(userId\)/);
+    expect(svc).toMatch(/likesBy:\s*(?:this\.firestoreMethods\.)?arrayUnion\(userId\)/);
     expect(svc).toMatch(/'comments', commentId, 'likes', userId/);
   });
 

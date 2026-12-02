@@ -41,7 +41,7 @@ describe('achievement metrics are computed from real data (N432)', () => {
 
   test('the achievement evaluator scores the computed stats, not the raw doc', () => {
     // The overlay must be spread over the stored doc and used by the criteria.
-    expect(levelSrc).toMatch(/const stats = \{ \.\.\.userData, \.\.\.computed \}/);
+    expect(levelSrc).toMatch(/const stats = \{ \.\.\.userData, \.\.\.computed(?:,\s*level:\s*effectiveLevel)? \}/);
     const evalBlock = levelSrc.slice(
       levelSrc.indexOf('exports.evaluateAchievements'),
       levelSrc.indexOf('exports.claimTitle'),

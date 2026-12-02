@@ -7,7 +7,7 @@
 // counter in step. Helper-only module (no triggers), like auth.js/pushQueue.js.
 
 const admin = require('firebase-admin');
-const { v4: uuidv4 } = require('uuid');
+const { randomUUID: uuidv4 } = require('node:crypto');
 
 const NOTIFICATION_SHARDS = 10;
 

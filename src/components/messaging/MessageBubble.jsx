@@ -701,7 +701,7 @@ const MessageBubble = React.memo(
                     onClick={handleCycleSpeed}
                     aria-label={`Playback speed ${playbackRate}x`}
                     className={cn(
-                      'min-h-[34px] px-2 rounded-lg text-[10px] font-bold tabular-nums shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                      'min-h-[44px] min-w-[44px] px-2 rounded-lg text-[10px] font-bold tabular-nums shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isOwn ? 'bg-white/20 text-white hover:bg-white/30' : isDark ? 'bg-white/10 text-slate-200 hover:bg-white/15' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
                     )}
                   >
@@ -869,7 +869,7 @@ const MessageBubble = React.memo(
                 <button
                   type="button"
                   onClick={() => onRetry(message)}
-                  className="inline-flex items-center gap-1 font-semibold text-purple-400 hover:text-purple-300"
+                  className="min-h-[44px] px-2 inline-flex items-center gap-1 font-semibold text-purple-400 hover:text-purple-300"
                 >
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
                   <span>Retry</span>
@@ -879,7 +879,7 @@ const MessageBubble = React.memo(
                 <button
                   type="button"
                   onClick={() => onRemoveFailed(message)}
-                  className="font-medium text-slate-400 hover:text-slate-200"
+                  className="min-h-[44px] px-2 inline-flex items-center font-medium text-slate-400 hover:text-slate-200"
                 >
                   Remove
                 </button>
@@ -942,7 +942,7 @@ const MessageBubble = React.memo(
                   type="button"
                   onClick={handleCopy}
                   className={cn(
-                    'w-full min-h-[40px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2.5 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2.5 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                   )}
                 >
@@ -957,7 +957,7 @@ const MessageBubble = React.memo(
                     setShowMenu(false);
                   }}
                   className={cn(
-                    'w-full text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
+                    'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
                     isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                   )}
                 >
@@ -973,7 +973,7 @@ const MessageBubble = React.memo(
                       setShowMenu(false);
                     }}
                     className={cn(
-                      'w-full text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
+                      'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
                       isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                     )}
                   >
@@ -989,7 +989,7 @@ const MessageBubble = React.memo(
                     setShowMenu(false);
                   }}
                   className={cn(
-                    'w-full text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
+                    'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
                     isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                   )}
                 >
@@ -1005,7 +1005,7 @@ const MessageBubble = React.memo(
                       setShowMenu(false);
                     }}
                     className={cn(
-                      'w-full text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
+                      'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
                       isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                     )}
                   >
@@ -1022,7 +1022,7 @@ const MessageBubble = React.memo(
                       setShowMenu(false);
                     }}
                     className={cn(
-                      'w-full text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
+                      'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
                       isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                     )}
                   >
@@ -1039,7 +1039,7 @@ const MessageBubble = React.memo(
                       setShowMenu(false);
                     }}
                     className={cn(
-                      'w-full text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
+                      'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
                       isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                     )}
                   >
@@ -1055,7 +1055,7 @@ const MessageBubble = React.memo(
                       onDelete(message);
                       setShowMenu(false);
                     }}
-                    className="w-full text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors text-red-500 hover:bg-red-500/15"
+                    className="w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors text-red-500 hover:bg-red-500/15"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{isOwn ? 'Delete' : 'Delete for me'}</span>
@@ -1069,7 +1069,7 @@ const MessageBubble = React.memo(
                       onReport(message);
                       setShowMenu(false);
                     }}
-                    className="w-full text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors text-red-500 hover:bg-red-500/15"
+                    className="w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors text-red-500 hover:bg-red-500/15"
                   >
                     <Flag className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Report</span>

@@ -112,7 +112,7 @@ export default function VibeArchiveModal({
                   type="button"
                   onClick={onRetry}
                   className={cn(
-                    'min-h-[40px] text-xs font-bold px-4 py-2 rounded-full cursor-pointer',
+                    'min-h-[44px] text-xs font-bold px-4 py-2 rounded-full cursor-pointer',
                     isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
                   )}
                 >
@@ -185,9 +185,9 @@ export default function VibeArchiveModal({
                             type="button"
                             onClick={() => onPreviewArchived(st)}
                             aria-label="Open archived Vibe"
-                            className="w-7 h-7 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                            className="w-11 h-11 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
                           >
-                            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                            <Eye className="w-4 h-4" aria-hidden="true" />
                           </button>
                         )}
                       </div>
@@ -199,7 +199,7 @@ export default function VibeArchiveModal({
                               <button
                                 type="button"
                                 onClick={() => setConfirmId(null)}
-                                className="flex-1 py-1 rounded-lg bg-white/20 text-white text-[10px] font-bold cursor-pointer"
+                                className="flex-1 min-h-[44px] py-1 rounded-xl bg-white/20 text-white text-[11px] font-bold cursor-pointer"
                               >
                                 Keep
                               </button>
@@ -207,7 +207,7 @@ export default function VibeArchiveModal({
                                 type="button"
                                 disabled={deletingId === id}
                                 onClick={() => handleConfirmDelete(id)}
-                                className="flex-1 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-bold cursor-pointer disabled:opacity-60"
+                                className="flex-1 min-h-[44px] py-1 rounded-xl bg-rose-600 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
                               >
                                 {deletingId === id ? '…' : 'Delete'}
                               </button>
@@ -217,12 +217,12 @@ export default function VibeArchiveModal({
                               type="button"
                               onClick={() => setConfirmId(id)}
                               aria-label="Delete archived Vibe"
-                              className="w-7 h-7 rounded-full bg-black/55 hover:bg-rose-600 text-white flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-11 h-11 rounded-full bg-black/55 hover:bg-rose-600 text-white flex items-center justify-center transition-colors cursor-pointer"
                             >
                               {deletingId === id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <Loader2 className="w-4 h-4 animate-spin" />
                               ) : (
-                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                <Trash2 className="w-4 h-4" aria-hidden="true" />
                               )}
                             </button>
                           )}

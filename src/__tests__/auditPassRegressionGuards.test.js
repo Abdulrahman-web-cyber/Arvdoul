@@ -79,8 +79,8 @@ describe('offline queues are owner-scoped', () => {
   const videoService = read('src/services/videoService.js');
 
   it('video queue stamps the owner and never replays another account', () => {
-    expect(videoService).toMatch(/ownerUid: this\._ownerUid\(\)/);
-    expect(videoService).toMatch(/if \(item\.ownerUid && item\.ownerUid !== liveUid\) continue;/);
+    expect(videoService).toMatch(/const ownerUid = this\._ownerUid\(\);[\s\S]{0,400}ownerUid,/);
+    expect(videoService).toMatch(/if \(!liveUid \|\| item\.ownerUid !== liveUid\) continue;/);
     expect(videoService).toMatch(/async purgeOwner\(uid\)/);
   });
 
@@ -187,10 +187,10 @@ describe('server aggregates are written and protected', () => {
   it('achievement metrics persist even when no new achievement was earned', () => {
     const fn = read('functions/levelSystem.js');
     const start = fn.indexOf('async function evaluateAchievementsForUser');
-    const body = fn.slice(start, start + 6000);
+    const body = fn.slice(start, start + 6500);
     expect(body).toMatch(/metricsUpdatedAt/);
     // The commit must not sit behind `newlyEarned.length > 0` alone.
-    expect(body).toMatch(/if \(newlyEarned\.length > 0 \|\| Object\.keys\(persistableMetrics\)\.length > 0\)/);
+    expect(body).toMatch(/if \(newlyEarned\.length > 0 \|\| Object\.keys\(persistableMetrics\)\.length > 0(?:\s*\|\|\s*needsLevelHeal)?\)/);
   });
 
   it('a truncated likes sample is reported as unknown, never as a total', () => {

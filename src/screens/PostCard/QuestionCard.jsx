@@ -35,15 +35,12 @@ function getReputationLevel(reputation) {
   return getReputationBand(reputation);
 }
 
-// Vote delta calculator (prevents desync)
+// Upvote delta calculator matching functions/questions.js#castAnswerVote
+// (upvotes and downvotes are stored as separate non-negative counters).
 function getVoteDelta(previousVote, newVote) {
   if (previousVote === newVote) return 0;
-  if (!previousVote && newVote === 'up') return 1;
-  if (!previousVote && newVote === 'down') return -1;
-  if (previousVote === 'up' && !newVote) return -1;
-  if (previousVote === 'down' && !newVote) return 1;
-  if (previousVote === 'up' && newVote === 'down') return -2;
-  if (previousVote === 'down' && newVote === 'up') return 2;
+  if (newVote === 'up' && previousVote !== 'up') return 1;
+  if (previousVote === 'up' && newVote !== 'up') return -1;
   return 0;
 }
 
@@ -216,11 +213,11 @@ const AnswerItem = React.memo(({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 mt-3 ml-12">
+      <div className="flex flex-wrap items-center gap-1.5 mt-2 ml-12">
         <button
           type="button"
           onClick={() => handleVote('up')}
-          className={cn("flex items-center gap-1 text-xs transition tabular-nums", userVote === 'up' ? 'text-green-500' : 'text-gray-500 dark:text-gray-400 hover:text-green-500')}
+          className={cn("min-h-[44px] px-2 flex items-center gap-1 text-xs transition tabular-nums", userVote === 'up' ? 'text-green-500' : 'text-gray-500 dark:text-gray-400 hover:text-green-500')}
           aria-label="Upvote"
         >
           <ThumbsUp className="w-3.5 h-3.5" /> {optimisticUpvotes === null ? '—' : optimisticUpvotes}
@@ -228,27 +225,27 @@ const AnswerItem = React.memo(({
         <button
           type="button"
           onClick={() => handleVote('down')}
-          className={cn("flex items-center gap-1 text-xs transition", userVote === 'down' ? 'text-red-500' : 'text-gray-500 dark:text-gray-400 hover:text-red-500')}
+          className={cn("min-h-[44px] min-w-[44px] flex items-center justify-center gap-1 text-xs transition", userVote === 'down' ? 'text-red-500' : 'text-gray-500 dark:text-gray-400 hover:text-red-500')}
           aria-label="Downvote"
         >
           <ThumbsDown className="w-3.5 h-3.5" />
         </button>
         {isAnswerAuthor && !isEditing && (
           <>
-            <button type="button" onClick={() => setIsEditing(true)} className="text-gray-500 dark:text-gray-400 hover:text-yellow-500 transition" aria-label="Edit">
+            <button type="button" onClick={() => setIsEditing(true)} className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-yellow-500 transition" aria-label="Edit">
               <Edit3 className="w-3.5 h-3.5" />
             </button>
-            <button type="button" onClick={handleDelete} className="text-gray-500 dark:text-gray-400 hover:text-red-500 transition" aria-label="Delete">
+            <button type="button" onClick={handleDelete} className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-red-500 transition" aria-label="Delete">
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           </>
         )}
         {canMarkBest && (
-          <button type="button" onClick={() => onMarkBest(answer.id)} className="text-arvdoul-purple dark:text-purple-400 hover:opacity-80 transition flex items-center gap-1 text-xs">
+          <button type="button" onClick={() => onMarkBest(answer.id)} className="min-h-[44px] px-2 text-arvdoul-purple dark:text-purple-400 hover:opacity-80 transition flex items-center gap-1 text-xs">
             <Star className="w-3.5 h-3.5" /> Mark Best
           </button>
         )}
-        <button type="button" onClick={() => onReport(answer.id)} className="ml-auto text-gray-500 dark:text-gray-400 hover:text-red-500 transition" aria-label="Report">
+        <button type="button" onClick={() => onReport(answer.id)} className="ml-auto min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-red-500 transition" aria-label="Report">
           <Flag className="w-3.5 h-3.5" />
         </button>
       </div>

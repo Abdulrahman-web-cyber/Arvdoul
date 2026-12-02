@@ -28,6 +28,7 @@ export default function ReputationScreen() {
   const targetUserId = userId || user?.uid || getStoredUid();
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [profile, setProfile] = useState(null);
 
   const fetchReputation = useCallback(async () => {
@@ -36,10 +37,12 @@ export default function ReputationScreen() {
       return;
     }
     setLoading(true);
+    setError(null);
     try {
       const data = await reputationService.getReputationProfile(targetUserId);
       setProfile(data);
-    } catch {
+    } catch (err) {
+      setError(err?.message || 'Failed to load reputation profile');
       toast.error('Failed to load reputation profile');
     } finally {
       setLoading(false);
@@ -90,12 +93,28 @@ export default function ReputationScreen() {
           <button
             type="button"
             onClick={() => navigate(targetUserId ? `/passport/${targetUserId}` : '/passport')}
-            className="min-h-[40px] text-xs font-bold px-4 py-2 rounded-xl text-white shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[44px] text-xs font-bold px-4 py-2 rounded-xl text-white shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
             style={{ background: BRAND_GRADIENT }}
           >
             Digital Passport
           </button>
         </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 flex items-center justify-between gap-3"
+          >
+            <p className="text-xs text-rose-400">{error}</p>
+            <button
+              type="button"
+              onClick={fetchReputation}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shrink-0 cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* Dimension 1: Trust Standing (Reputation) */}
         <section

@@ -11,12 +11,10 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useTheme } from '@context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import { getCallService, CALL_STATUS } from '../services/callService';
+import { getCallService, CALL_STATUS, CALL_TERMINAL_STATES } from '../services/callService';
 import { cn } from '../lib/utils';
 import { ArrowLeft, PhoneOff, Mic, MicOff, Video, VideoOff } from "lucide-react";
 import { LazyImage } from '../components/Shared/LazyImage';
-
-const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 
 export default function CallScreen() {
   const { conversationId } = useParams();
@@ -105,24 +103,8 @@ export default function CallScreen() {
         localStreamRef.current = stream;
         if (localRef.current) localRef.current.srcObject = stream;
 
-        // Peer connection
-        const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-        pcRef.current = pc;
-        stream.getTracks().forEach((t) => pc.addTrack(t, stream));
-        pc.ontrack = (e) => {
-          if (remoteRef.current && e.streams[0]) remoteRef.current.srcObject = e.streams[0];
-        };
-        pc.onconnectionstatechange = () => {
-          if (pc.connectionState === 'connected') {
-            setStatus(CALL_STATUS.ACTIVE);
-            startTimer();
-          } else if (['failed', 'disconnected'].includes(pc.connectionState) && !endedRef.current) {
-            setError('Connection lost.');
-          }
-        };
-
-        // Deterministic role split: lower uid creates the offer.
-        const isCaller = user.uid < peerId;
+        // Resolve caller/callee by actual initiation rather than UID ordering.
+        const isCaller = !isIncoming;
         isCallerRef.current = isCaller;
 
         // The caller opens the call through the server callable so the
@@ -131,6 +113,7 @@ export default function CallScreen() {
         // ringing document (the banner passes its id) instead of creating a
         // second one under a different id.
         let callId;
+        let serverIceConfig = null;
         if (isIncoming) {
           const joined = await svc.ensureCall({
             conversationId,
@@ -148,9 +131,37 @@ export default function CallScreen() {
             callType: isAudioCall ? 'audio' : 'video',
           });
           callId = started.callId;
+          if (started?.iceServers) {
+            serverIceConfig = {
+              iceServers: started.iceServers,
+              turnConfigured: Boolean(started.call?.turnConfigured),
+              sfuConfigured: Boolean(started.call?.sfuConfigured),
+            };
+          }
         }
         callIdRef.current = callId;
         setStatus(CALL_STATUS.RINGING);
+
+        // Peer connection using server-resolved STUN/TURN ICE configuration.
+        const iceConfig = svc.getIceConfiguration(serverIceConfig);
+        const pc = new RTCPeerConnection({ iceServers: iceConfig.iceServers });
+        pcRef.current = pc;
+        stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+        pc.ontrack = (e) => {
+          if (remoteRef.current && e.streams[0]) remoteRef.current.srcObject = e.streams[0];
+        };
+        pc.onconnectionstatechange = () => {
+          if (pc.connectionState === 'connected') {
+            connectedRef.current = true;
+            setStatus(CALL_STATUS.ACTIVE);
+            startTimer();
+            if (callIdRef.current) {
+              svc.updateCallSessionState(callIdRef.current, 'connected', 'webrtc_connected').catch(() => {});
+            }
+          } else if (['failed', 'disconnected'].includes(pc.connectionState) && !endedRef.current) {
+            setError('Connection lost.');
+          }
+        };
 
         // Local ICE candidates → signaling doc.
         pc.onicecandidate = (e) => {
@@ -158,16 +169,24 @@ export default function CallScreen() {
             console.warn('ICE candidate publish failed', err?.message);
           });
         };
-        // Remote ICE candidates ← signaling doc (previously never applied).
+        // Remote ICE candidates ← signaling doc.
         iceUnsubRef.current = await svc.subscribeToIce(callId, user.uid, async (candidate) => {
           try { await pc.addIceCandidate(candidate); } catch (e) { /* stale/duplicate candidate */ }
         });
 
         // Offer/answer/status exchange.
         unsubRef.current = await svc.subscribe(callId, async (data) => {
-          if (data.status === CALL_STATUS.ENDED && !endedRef.current) {
+          if (CALL_TERMINAL_STATES.includes(data.status) && !endedRef.current) {
+            const label =
+              data.status === CALL_STATUS.REJECTED
+                ? 'Call declined'
+                : data.status === CALL_STATUS.CANCELLED
+                  ? 'Call cancelled'
+                  : data.status === CALL_STATUS.TIMED_OUT || data.status === CALL_STATUS.MISSED
+                    ? 'No answer'
+                    : 'Call ended';
             endCall();
-            toast.info('Call ended');
+            toast.info(label);
             return;
           }
           if (data.offer && !isCaller && !pc.currentRemoteDescription) {
@@ -175,7 +194,6 @@ export default function CallScreen() {
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             await svc.setAnswer(callId, answer);
-            // The server owns the accepted transition (and the ring deadline).
             await svc.respondToCall(callId, 'accept').catch((err) => {
               console.warn('Call accept could not be recorded', err?.message);
             });
@@ -219,7 +237,7 @@ export default function CallScreen() {
     <div className="min-h-screen bg-[#03071B] text-white flex flex-col">
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 bg-[#050B24]/80">
-        <button type="button" onClick={() => { endCall(); navigate(-1); }} aria-label="Back" className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
+        <button type="button" onClick={() => { endCall(); navigate(-1); }} aria-label="Back" className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
           <ArrowLeft className="w-5 h-5" aria-hidden="true" />
         </button>
         <div>

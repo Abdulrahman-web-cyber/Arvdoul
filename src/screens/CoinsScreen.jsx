@@ -316,7 +316,7 @@ export default function CoinsScreen() {
         if (t <= 1) {
           clearInterval(adIntervalRef.current);
           adIntervalRef.current = null;
-          completeAd();
+          setTimeout(() => { completeAd(); }, 0);
           return 0;
         }
         return t - 1;
@@ -437,7 +437,7 @@ export default function CoinsScreen() {
                       disabled={isBuying}
                       onClick={(e) => { e.stopPropagation(); handlePurchase(pkg); }}
                       className={cn(
-                        "w-full min-h-[42px] py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap disabled:opacity-60",
+                        "w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap disabled:opacity-60",
                         isSelected
                           ? "text-white shadow-sm hover:opacity-95"
                           : isDark
@@ -643,7 +643,7 @@ export default function CoinsScreen() {
               onClick={loadMoreTransactions}
               disabled={transactionsLoadingMore}
               className={cn(
-                "mt-3 w-full min-h-[42px] py-2.5 rounded-xl text-sm font-semibold border transition-all disabled:opacity-60 cursor-pointer",
+                "mt-3 w-full min-h-[44px] py-2.5 rounded-xl text-sm font-semibold border transition-all disabled:opacity-60 cursor-pointer",
                 colors.border, colors.secondary, "hover:opacity-80"
               )}
             >
@@ -691,7 +691,7 @@ export default function CoinsScreen() {
           <button
             type="button"
             onClick={() => navigate('/create-post')}
-            className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-white hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
             style={{ background: BRAND_GRADIENT }}
           >
             Create Post with Coins

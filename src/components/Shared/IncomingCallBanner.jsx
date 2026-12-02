@@ -95,6 +95,7 @@ export default function IncomingCallBanner() {
     if (call?.conversationId) {
       const qs = new URLSearchParams({ incoming: '1' });
       if (call.callId) qs.set('callId', call.callId);
+      if (call.callType) qs.set('type', call.callType);
       navigate(`/call/${call.conversationId}?${qs.toString()}`);
     }
   };
@@ -134,16 +135,18 @@ export default function IncomingCallBanner() {
             <p className="text-[11px] text-arvdoul-text-secondary">Incoming call…</p>
           </div>
           <button
+            type="button"
             onClick={decline}
             aria-label="Decline call"
-            className="w-10 h-10 rounded-full bg-red-500/90 hover:bg-red-500 flex items-center justify-center text-white"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-red-500/90 hover:bg-red-500 flex items-center justify-center text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <PhoneOff className="w-5 h-5" />
           </button>
           <button
+            type="button"
             onClick={accept}
             aria-label="Accept call"
-            className="w-10 h-10 rounded-full bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue flex items-center justify-center text-white shadow-arvdoul-glow"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue flex items-center justify-center text-white shadow-arvdoul-glow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <Phone className="w-5 h-5" />
           </button>

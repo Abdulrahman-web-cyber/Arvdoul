@@ -1219,11 +1219,13 @@ class ProfessionalUserService {
       delete storeUpdates.locationCoordinates;
     }
 
+    let resolvedStoreProfile = null;
     try {
       const { useProfileStore, patchCachedProfile } = await import('../store/profileStore.js');
       patchCachedProfile(userId, storeUpdates);
       const storeProfile = useProfileStore.getState().profile;
       if (storeProfile && (storeProfile.id === userId || storeProfile.uid === userId)) {
+        resolvedStoreProfile = { ...storeProfile, ...storeUpdates };
         useProfileStore.setState((state) => ({
           profile: { ...(state.profile || {}), ...storeUpdates }
         }));
@@ -1232,24 +1234,29 @@ class ProfessionalUserService {
       logger.warn('Profile store sync after update failed', { userId, error: e?.message });
     }
 
-    try {
-      const { readWarmProfile, writeWarmProfile } = await import('../utils/localContentCache.js');
-      const existingWarm = readWarmProfile(userId);
-      if (existingWarm && existingWarm.uid === userId) {
-        writeWarmProfile(userId, { ...existingWarm, ...storeUpdates });
-      }
-    } catch (e) {
-      logger.debug('Warm profile sync after update skipped', { userId, error: e?.message });
-    }
-
+    let resolvedAppUser = null;
     try {
       const { useAppStore } = await import('../store/appStore.js');
       const appUser = useAppStore.getState().currentUser;
       if (appUser && (appUser.uid === userId || appUser.id === userId)) {
-        useAppStore.getState().setCurrentUser({ ...appUser, ...storeUpdates });
+        resolvedAppUser = { ...appUser, ...storeUpdates };
+        useAppStore.getState().setCurrentUser(resolvedAppUser);
       }
     } catch (e) {
       logger.debug('App store sync after update skipped', { userId, error: e?.message });
+    }
+
+    try {
+      const { readWarmProfile, writeWarmProfile } = await import('../utils/localContentCache.js');
+      const existingWarm = readWarmProfile(userId);
+      const warmBase = (existingWarm && (existingWarm.uid === userId || existingWarm.id === userId))
+        ? existingWarm
+        : (resolvedStoreProfile || resolvedAppUser || null);
+      if (warmBase) {
+        writeWarmProfile(userId, { ...warmBase, ...storeUpdates, uid: userId, id: userId });
+      }
+    } catch (e) {
+      logger.debug('Warm profile sync after update skipped', { userId, error: e?.message });
     }
 
     this._invalidateUserCache(userId);
@@ -1399,6 +1406,23 @@ class ProfessionalUserService {
 
     // Offline-first: queue the op and resolve optimistically when the device is offline.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      let cachedTargetIsPrivate = false;
+      try {
+        const memCached =
+          this.cache?.get?.(`profile_${followingId}_${followerId}_normal`)?.data ||
+          this.cache?.get?.(`profile_${followingId}`)?.data;
+        if (memCached && typeof memCached.isPrivate === 'boolean') {
+          cachedTargetIsPrivate = memCached.isPrivate;
+        } else {
+          const { readWarmProfile } = await import('../utils/localContentCache.js');
+          const warm = readWarmProfile(followingId);
+          if (warm && typeof warm.isPrivate === 'boolean') {
+            cachedTargetIsPrivate = warm.isPrivate;
+          }
+        }
+      } catch {
+        cachedTargetIsPrivate = false;
+      }
       await offlineQueue.enqueue({
         type: 'user.follow',
         payload: { followerId, followingId },
@@ -1406,8 +1430,10 @@ class ProfessionalUserService {
         idempotencyKey: `user.follow:follow:${followerId}:${followingId}`,
         priority: 'high',
       });
-      auditLogger.log('social.follow.queued', { userId: followerId, meta: { followingId } });
-      return { success: true, queued: true };
+      auditLogger.log('social.follow.queued', { userId: followerId, meta: { followingId, targetIsPrivate: cachedTargetIsPrivate } });
+      return cachedTargetIsPrivate
+        ? { success: true, queued: true, requested: true, requestStatus: 'pending' }
+        : { success: true, queued: true };
     }
 
     const { doc, getDoc, setDoc, runTransaction, serverTimestamp } = await import('firebase/firestore');

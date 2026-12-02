@@ -172,8 +172,9 @@ describe('N605-N610 · Server read cost', () => {
     const src = read('functions/stories.js');
     expect(src).toMatch(/SHARD_COUNT_MAX/);
     expect(src).toMatch(/collection\('view_shards'\)\.limit\(SHARD_COUNT_MAX\)/);
-    expect(src).toMatch(/collection\('reaction_shards'\)\.limit\(SHARD_COUNT_MAX\)/);
     expect(src).toMatch(/collection\('analytics_shards'\)\.limit\(SHARD_COUNT_MAX\)/);
+    expect(src).not.toMatch(/collection\('(?:view_shards|reaction_shards|analytics_shards)'\)\.get\(\)/);
+    expect(src).toMatch(/reactionBreakdown/);
   });
 
   test('N610 the community directory search scans more than one page', () => {

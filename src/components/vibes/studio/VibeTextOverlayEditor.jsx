@@ -148,7 +148,7 @@ export function VibeTextOverlayPanel({
           type="button"
           onClick={onClose}
           aria-label="Close text overlay editor"
-          className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer"
+          className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -163,12 +163,12 @@ export function VibeTextOverlayPanel({
           value={draftInput}
           onChange={(e) => setDraftInput(e.target.value)}
           placeholder="Add overlay text…"
-          className="flex-1 bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/50 focus:outline-none focus:border-white/50"
+          className="flex-1 min-h-[44px] bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/50 focus:outline-none focus:border-white/50"
         />
         <button
           type="submit"
           disabled={!draftInput.trim() || overlays.length >= VIBE_LIMITS.MAX_TEXT_OVERLAYS}
-          className="min-h-[36px] px-3 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+          className="min-h-[44px] px-3.5 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
           style={{ background: BRAND_GRADIENT }}
         >
           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -185,7 +185,7 @@ export function VibeTextOverlayPanel({
               key={ov.id}
               onClick={() => onSelect?.(ov.id)}
               className={cn(
-                'px-2.5 py-1 rounded-lg text-[11px] font-semibold truncate max-w-[110px] border shrink-0 cursor-pointer',
+                'min-h-[44px] px-3 py-1.5 rounded-xl text-[11px] font-semibold truncate max-w-[120px] border shrink-0 cursor-pointer',
                 activeOverlay?.id === ov.id
                   ? 'border-white bg-white/20 text-white'
                   : 'border-white/15 bg-white/5 text-white/75'
@@ -207,27 +207,27 @@ export function VibeTextOverlayPanel({
               maxLength={VIBE_LIMITS.OVERLAY_TEXT_MAX_LENGTH}
               value={activeOverlay.text}
               onChange={(e) => onUpdate?.(activeOverlay.id, { text: e.target.value })}
-              className="flex-1 bg-white/10 border border-white/20 rounded-xl px-3 py-1.5 text-xs font-semibold text-white outline-none focus:border-white/50"
+              className="flex-1 min-h-[44px] bg-white/10 border border-white/20 rounded-xl px-3 py-1.5 text-xs font-semibold text-white outline-none focus:border-white/50"
             />
             <button
               type="button"
               onClick={() => onDelete?.(activeOverlay.id)}
               aria-label="Delete selected overlay"
-              className="w-9 h-9 rounded-xl bg-rose-600/30 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+              className="w-11 h-11 rounded-xl bg-rose-600/30 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
             </button>
           </div>
 
           {/* Font family */}
-          <div className="grid grid-cols-4 gap-1">
+          <div className="grid grid-cols-4 gap-1.5">
             {VIBE_FONT_OPTIONS.map((f) => (
               <button
                 type="button"
                 key={f.id}
                 onClick={() => onUpdate?.(activeOverlay.id, { font: f.id })}
                 className={cn(
-                  'py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer',
+                  'min-h-[44px] py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer',
                   activeOverlay.font === f.id
                     ? 'border-white bg-white/20 text-white'
                     : 'border-white/15 bg-white/5 text-white/70'
@@ -239,7 +239,7 @@ export function VibeTextOverlayPanel({
           </div>
 
           {/* Background style + alignment */}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1">
               {['none', 'pill', 'solid'].map((bg) => (
                 <button
@@ -247,7 +247,7 @@ export function VibeTextOverlayPanel({
                   key={bg}
                   onClick={() => onUpdate?.(activeOverlay.id, { bgStyle: bg })}
                   className={cn(
-                    'px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize border cursor-pointer',
+                    'min-h-[44px] px-3 py-1 rounded-xl text-[11px] font-bold capitalize border cursor-pointer',
                     activeOverlay.bgStyle === bg
                       ? 'border-white bg-white/20 text-white'
                       : 'border-white/15 bg-white/5 text-white/70'
@@ -272,13 +272,13 @@ export function VibeTextOverlayPanel({
                     aria-label={`Align text ${al.id}`}
                     onClick={() => onUpdate?.(activeOverlay.id, { align: al.id })}
                     className={cn(
-                      'w-8 h-8 rounded-lg flex items-center justify-center border cursor-pointer',
+                      'w-11 h-11 rounded-xl flex items-center justify-center border cursor-pointer',
                       activeOverlay.align === al.id
                         ? 'border-white bg-white/20 text-white'
                         : 'border-white/15 bg-white/5 text-white/70'
                     )}
                   >
-                    <Icon className="w-3.5 h-3.5" />
+                    <Icon className="w-4 h-4" />
                   </button>
                 );
               })}
@@ -286,19 +286,23 @@ export function VibeTextOverlayPanel({
           </div>
 
           {/* Color & Scale */}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-1 overflow-x-auto no-scrollbar">
             {VIBE_COLOR_PALETTE.map((hex) => (
               <button
                 type="button"
                 key={hex}
                 aria-label={`Overlay color ${hex}`}
                 onClick={() => onUpdate?.(activeOverlay.id, { color: hex })}
-                className={cn(
-                  'w-6 h-6 rounded-full border-2 cursor-pointer',
-                  activeOverlay.color === hex ? 'border-white scale-115' : 'border-white/30'
-                )}
-                style={{ backgroundColor: hex }}
-              />
+                className="min-w-[44px] min-h-[44px] p-2 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <span
+                  className={cn(
+                    'w-6 h-6 rounded-full border-2 block',
+                    activeOverlay.color === hex ? 'border-white scale-115' : 'border-white/30'
+                  )}
+                  style={{ backgroundColor: hex }}
+                />
+              </button>
             ))}
           </div>
 

@@ -204,8 +204,13 @@ const PollCard = React.memo(({
     onAnalytics?.('poll_vote_optimistic', { postId, optionId, isMulti });
 
     try {
-      await onVote(postId, optionId);
+      const voteResult = await onVote(postId, optionId);
       if (version !== voteVersionRef.current) return; // stale response
+      if (voteResult?.alreadyVoted) {
+        setOptimisticOptions(prevOptions);
+        setOptimisticTotal(prevTotal);
+        return;
+      }
       onAnalytics?.('poll_vote_success', { postId, optionId });
       toast.success('Vote recorded');
     } catch (err) {

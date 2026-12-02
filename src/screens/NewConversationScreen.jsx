@@ -370,7 +370,7 @@ const NewConversationScreen = () => {
               aria-label="Back to messages"
               onClick={() => navigate('/messages')}
               className={cn(
-                'min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                'min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
               )}
             >
@@ -385,7 +385,7 @@ const NewConversationScreen = () => {
             onClick={handleCreateConversation}
             disabled={selectedUsers.length === 0 || loading}
             className={cn(
-              'px-4 py-2 rounded-xl text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+              'min-h-[44px] px-4 rounded-xl text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               selectedUsers.length > 0 && !loading
                 ? 'bg-arvdoul-gradient text-white hover:brightness-105 shadow-sm'
                 : isDark
@@ -425,7 +425,7 @@ const NewConversationScreen = () => {
                   type="button"
                   aria-label={`Remove ${u.displayName || 'user'}`}
                   onClick={() => toggleUserSelection(u)}
-                  className="p-0.5 rounded hover:bg-black/10 transition-colors"
+                  className="min-w-[32px] min-h-[32px] -my-1 -mr-1.5 flex items-center justify-center rounded-full hover:bg-black/10 transition-colors"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -617,7 +617,7 @@ const NewConversationScreen = () => {
             onClick={handleCreateConversation}
             disabled={selectedUsers.length === 0 || loading}
             className={cn(
-              'px-5 py-2.5 rounded-xl text-sm font-semibold transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+              'min-h-[44px] px-5 rounded-xl text-sm font-semibold transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               selectedUsers.length > 0 && !loading
                 ? 'bg-arvdoul-gradient text-white hover:brightness-105 shadow-sm'
                 : isDark

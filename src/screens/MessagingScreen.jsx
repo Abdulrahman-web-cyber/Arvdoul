@@ -813,7 +813,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 type="button"
                 aria-label="New message"
                 onClick={() => navigate('/messages/new')}
-                className="min-h-[40px] min-w-[40px] px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] min-w-[44px] px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
@@ -856,7 +856,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear search"
                   className={cn(
-                    'min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    'min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
                   )}
                 >
@@ -1174,7 +1174,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                         <button
                           type="button"
                           onClick={() => handleRequestResponse(req.id, true)}
-                          className="min-h-[40px] px-3.5 rounded-xl text-white text-xs font-bold hover:brightness-105 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          className="min-h-[44px] px-3.5 rounded-xl text-white text-xs font-bold hover:brightness-105 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                           style={{ background: BRAND_GRADIENT }}
                         >
                           Accept
@@ -1183,7 +1183,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                           type="button"
                           onClick={() => handleRequestResponse(req.id, false)}
                           className={cn(
-                            'min-h-[40px] px-3.5 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                            'min-h-[44px] px-3.5 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                             isDark
                               ? 'bg-white/10 text-slate-300 hover:bg-white/15'
                               : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -1197,7 +1197,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             onClick={() => handleBlockRequester(req)}
                             aria-label="Block requester"
                             title="Block user"
-                            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-rose-500 hover:bg-rose-500/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                            className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-rose-500 hover:bg-rose-500/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                           >
                             <Ban className="w-4 h-4" aria-hidden="true" />
                           </button>
@@ -1611,7 +1611,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   onClick={handleLoadMore}
                   disabled={loadingMore}
                   className={cn(
-                    'min-h-[42px] px-5 rounded-2xl text-xs font-semibold border transition-colors flex items-center gap-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    'min-h-[44px] px-5 rounded-2xl text-xs font-semibold border transition-colors flex items-center gap-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     isDark
                       ? 'bg-[#090F2D] border-white/10 text-slate-300 hover:bg-white/10'
                       : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'

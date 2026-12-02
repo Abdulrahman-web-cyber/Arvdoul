@@ -1111,7 +1111,12 @@ exports.requestWithdrawal = functions.https.onCall(async (data, context) => {
       const freshAvailable = getAvailableBalance({ coins: freshBal.coins, lockedCoins: freshBal.lockedCoins });
       if (freshAvailable < amount) throw new functions.https.HttpsError('failed-precondition', 'Insufficient coins at lock time.');
 
-      writeCoinBalance(t, uid, { lockedCoins: admin.firestore.FieldValue.increment(amount) });
+      const lockPatch = { lockedCoins: admin.firestore.FieldValue.increment(amount) };
+      if (freshBal.data?.coins === undefined) {
+        lockPatch.coins = freshBal.coins;
+        lockPatch.lockedCoins = freshBal.lockedCoins + amount;
+      }
+      writeCoinBalance(t, uid, lockPatch);
       t.set(withdrawalRef, {
         userId: uid, amount, paymentMethod, paymentDetails,
         status: requiresReview ? 'pending_review' : 'pending',

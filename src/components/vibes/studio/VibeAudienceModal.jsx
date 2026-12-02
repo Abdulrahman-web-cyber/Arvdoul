@@ -227,7 +227,7 @@ export default function VibeAudienceModal({
                 onClick={onClose}
                 aria-label="Close audience picker"
                 className={cn(
-                  'w-10 h-10 rounded-full flex items-center justify-center cursor-pointer',
+                  'w-11 h-11 rounded-full flex items-center justify-center cursor-pointer',
                   isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
                 )}
               >
@@ -299,7 +299,7 @@ export default function VibeAudienceModal({
                     <button
                       type="button"
                       onClick={() => setManagingCircle((v) => !v)}
-                      className="text-xs font-bold text-indigo-400 hover:underline cursor-pointer"
+                      className="min-h-[44px] px-2 text-xs font-bold text-indigo-400 hover:underline cursor-pointer"
                     >
                       {managingCircle ? 'Done editing' : 'Edit members'}
                     </button>
@@ -307,7 +307,7 @@ export default function VibeAudienceModal({
                   {circleError && (
                     <div className="flex items-center justify-between gap-2 text-xs text-rose-400">
                       <span>{circleError}</span>
-                      <button type="button" onClick={loadCloseCircle} className="underline font-bold cursor-pointer">
+                      <button type="button" onClick={loadCloseCircle} className="min-h-[44px] px-2 underline font-bold cursor-pointer">
                         Retry
                       </button>
                     </div>
@@ -318,11 +318,11 @@ export default function VibeAudienceModal({
                         <span
                           key={m.id}
                           className={cn(
-                            'inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-full text-xs font-semibold',
+                            'inline-flex items-center gap-1.5 pl-2 pr-2 min-h-[44px] py-1 rounded-full text-xs font-semibold',
                             isDark ? 'bg-white/10 text-white' : 'bg-white border border-slate-200 text-slate-800'
                           )}
                         >
-                          <LazyImage src={m.avatar} alt="" className="w-4 h-4 rounded-full object-cover" />
+                          <LazyImage src={m.avatar} alt="" className="w-5 h-5 rounded-full object-cover" />
                           <span>{m.name}</span>
                           {managingCircle && (
                             <button
@@ -330,9 +330,9 @@ export default function VibeAudienceModal({
                               disabled={circleBusyId === m.id}
                               onClick={() => handleRemoveFromCloseCircle(m.id)}
                               aria-label={`Remove ${m.name} from Close Circle`}
-                              className="text-rose-400 hover:text-rose-300 cursor-pointer disabled:opacity-40"
+                              className="w-9 h-9 rounded-full flex items-center justify-center text-rose-400 hover:text-rose-300 cursor-pointer disabled:opacity-40"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </span>
@@ -363,13 +363,13 @@ export default function VibeAudienceModal({
                           key={u.id}
                           onClick={() => toggleSelectedUser(u)}
                           className={cn(
-                            'inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-full text-xs font-semibold cursor-pointer',
+                            'inline-flex items-center gap-1.5 pl-2 pr-2.5 min-h-[44px] py-1.5 rounded-full text-xs font-semibold cursor-pointer',
                             isDark ? 'bg-white/15 text-white' : 'bg-white border border-slate-300 text-slate-800'
                           )}
                         >
-                          <LazyImage src={u.avatar} alt="" className="w-4 h-4 rounded-full object-cover" />
+                          <LazyImage src={u.avatar} alt="" className="w-5 h-5 rounded-full object-cover" />
                           <span>{u.name}</span>
-                          <X className="w-3 h-3 opacity-70" />
+                          <X className="w-3.5 h-3.5 opacity-70" />
                         </button>
                       ))}
                     </div>
@@ -418,7 +418,7 @@ export default function VibeAudienceModal({
                                 else handleAddToCloseCircle(u);
                               }}
                               className={cn(
-                                'w-full flex items-center justify-between p-2 rounded-xl text-left text-xs transition-colors cursor-pointer disabled:opacity-50',
+                                'w-full min-h-[44px] flex items-center justify-between p-2 rounded-xl text-left text-xs transition-colors cursor-pointer disabled:opacity-50',
                                 isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                               )}
                             >

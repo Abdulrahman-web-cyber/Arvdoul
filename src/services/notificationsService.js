@@ -751,7 +751,9 @@ class UltimateNotificationsService {
     const tokenRef = this.fs.doc(this.firestore, 'push_tokens', userId, 'devices', deviceId);
     await this.fs.deleteDoc(tokenRef);
     try {
-      await this.messagingMethods.deleteToken(this.messaging);
+      if (this.messaging && this.messagingMethods?.deleteToken) {
+        await this.messagingMethods.deleteToken(this.messaging);
+      }
     } catch (err) {
       // The server token doc is already removed; a stale FCM registration can
       // still deliver. Log so a leaked registration is diagnosable.

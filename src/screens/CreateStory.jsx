@@ -250,7 +250,11 @@ export default function CreateStory() {
     setMediaDuration(5);
     setNativeDuration(15);
     setMediaEdits(DEFAULT_MEDIA_EDITS);
-  }, [setPreviewSafely]);
+    setActiveDraftId(null);
+    if (user?.uid) {
+      setIdempotencyKey(createVibeIdempotencyKey(user.uid));
+    }
+  }, [setPreviewSafely, user?.uid]);
 
   const loadDraftsList = useCallback(async () => {
     if (!user?.uid) return;
@@ -1311,6 +1315,7 @@ export default function CreateStory() {
   const isBrushActive = activeTool === 'freehand';
   const isEditingOverlays = activeTool === 'overlays' || textOverlays.length > 0;
   const audienceMeta = getAudienceMeta(audience);
+  const topOverlayOffset = toolsExpanded ? 'top-32 lg:top-20' : 'top-20';
 
   return (
     <div className={cn(
@@ -1422,7 +1427,7 @@ export default function CreateStory() {
             style={isTextMode || isEventMode || mediaType === 'audio' ? { background: backgroundGradient } : undefined}
           >
             {isEventMode ? (
-              <div className="relative w-full h-full flex flex-col justify-center px-5 py-20 overflow-y-auto">
+              <div className="relative w-full h-full flex flex-col justify-start sm:justify-center px-5 pt-28 pb-56 lg:pt-20 lg:pb-48 overflow-y-auto">
                 {capturedPreview && (
                   <>
                     <LazyImage
@@ -1443,7 +1448,7 @@ export default function CreateStory() {
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-semibold text-white cursor-pointer"
+                        className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-[11px] font-semibold text-white cursor-pointer"
                       >
                         {capturedPreview ? 'Change Cover' : 'Add Cover'}
                       </button>
@@ -1451,7 +1456,7 @@ export default function CreateStory() {
                         <button
                           type="button"
                           onClick={clearPreview}
-                          className="px-2 py-1 rounded-lg bg-rose-500/30 hover:bg-rose-500/45 text-[11px] font-semibold text-white cursor-pointer"
+                          className="min-h-[44px] px-3 py-1.5 rounded-xl bg-rose-500/30 hover:bg-rose-500/45 text-[11px] font-semibold text-white cursor-pointer"
                         >
                           Remove
                         </button>
@@ -1578,7 +1583,7 @@ export default function CreateStory() {
                 </div>
               )
             ) : isTextMode ? (
-              <div className="w-full h-full flex flex-col items-center justify-center px-8">
+              <div className="w-full h-full flex flex-col items-center justify-center px-8 pt-24 pb-44">
                 <textarea
                   aria-label="Text Vibe content"
                   value={storyText}
@@ -1727,7 +1732,7 @@ export default function CreateStory() {
 
             {/* Sticker Preview Chips on Canvas (hidden while top tool popovers are open to avoid collision) */}
             {!['adjust', 'overlays', 'freehand', 'poll', 'quiz', 'emoji_slider', 'stickers', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool) && (
-            <div className="absolute top-20 left-4 right-4 z-10 flex flex-wrap gap-2 pointer-events-none">
+            <div className={cn('absolute left-4 right-4 z-10 flex flex-wrap gap-2 pointer-events-none', topOverlayOffset)}>
               {selectedMusic && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
                   <Music className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1788,7 +1793,7 @@ export default function CreateStory() {
 
             {/* Active Tool Popovers */}
             {activeTool === 'adjust' && capturedPreview && !isTextMode && mediaType !== 'audio' && (
-              <div className="absolute top-20 inset-x-4 z-30">
+              <div className={cn('absolute inset-x-4 z-30', topOverlayOffset)}>
                 <VibeMediaEditorPanel
                   mediaType={mediaType}
                   mediaEdits={mediaEdits}
@@ -1802,7 +1807,7 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'overlays' && (
-              <div className="absolute top-20 inset-x-4 z-30">
+              <div className={cn('absolute inset-x-4 z-30', topOverlayOffset)}>
                 <VibeTextOverlayPanel
                   overlays={textOverlays}
                   selectedId={selectedOverlayId}
@@ -1816,7 +1821,7 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'freehand' && (
-              <div className="absolute top-20 inset-x-4 z-30">
+              <div className={cn('absolute inset-x-4 z-30', topOverlayOffset)}>
                 <VibeDrawingToolbar
                   brushColor={brushColor}
                   onBrushColorChange={setBrushColor}
@@ -1836,14 +1841,14 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'poll' && (
-              <div className="absolute top-20 inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5', topOverlayOffset)}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Poll Sticker</span>
                   <button
                     type="button"
                     onClick={() => setActiveTool(null)}
                     aria-label="Close poll editor"
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1876,14 +1881,14 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'quiz' && (
-              <div className="absolute top-20 inset-x-5 z-30 p-4 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5 max-h-[65%] overflow-y-auto">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/90 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2.5 max-h-[60%] overflow-y-auto', topOverlayOffset)}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Quiz Sticker</span>
                   <button
                     type="button"
                     onClick={() => setActiveTool(null)}
                     aria-label="Close quiz editor"
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1907,7 +1912,7 @@ export default function CreateStory() {
                           aria-label={`Mark option ${idx + 1} as correct answer`}
                           aria-pressed={isCorrect}
                           className={cn(
-                            'w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                            'w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer',
                             isCorrect ? 'bg-emerald-500 border-emerald-400 text-white' : 'bg-white/10 border-white/15 text-white/60 hover:bg-white/20'
                           )}
                         >
@@ -1923,7 +1928,7 @@ export default function CreateStory() {
                           }}
                           placeholder={`Option ${String.fromCharCode(65 + idx)}`}
                           aria-label={`Quiz option ${idx + 1}`}
-                          className="flex-1 p-2 rounded-xl bg-white/10 text-xs font-semibold border border-white/10 outline-none focus:border-white/40"
+                          className="flex-1 min-h-[44px] p-2 rounded-xl bg-white/10 text-xs font-semibold border border-white/10 outline-none focus:border-white/40"
                         />
                         {quizOptions.length > 2 && (
                           <button
@@ -1934,9 +1939,9 @@ export default function CreateStory() {
                               if (quizCorrectOption >= next.length) setQuizCorrectOption(0);
                             }}
                             aria-label={`Remove quiz option ${idx + 1}`}
-                            className="w-8 h-8 rounded-xl hover:bg-white/10 text-white/60 flex items-center justify-center shrink-0"
+                            className="w-11 h-11 rounded-xl hover:bg-white/10 text-white/60 flex items-center justify-center shrink-0 cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         )}
                       </div>
@@ -1947,7 +1952,7 @@ export default function CreateStory() {
                   <button
                     type="button"
                     onClick={() => setQuizOptions((prev) => [...prev, ''])}
-                    className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white/85"
+                    className="w-full min-h-[44px] py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white/85 cursor-pointer"
                   >
                     + Add option ({quizOptions.length}/4)
                   </button>
@@ -1956,14 +1961,14 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'emoji_slider' && (
-              <div className="absolute top-20 inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3', topOverlayOffset)}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Emoji Slider</span>
                   <button
                     type="button"
                     onClick={() => setActiveTool(null)}
                     aria-label="Close emoji slider editor"
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1985,7 +1990,7 @@ export default function CreateStory() {
                       aria-label={`Select ${em} slider emoji`}
                       aria-pressed={sliderEmoji === em}
                       className={cn(
-                        'w-9 h-9 rounded-xl text-xl flex items-center justify-center transition-transform cursor-pointer',
+                        'w-11 h-11 rounded-xl text-xl flex items-center justify-center transition-transform cursor-pointer',
                         sliderEmoji === em ? 'bg-white/25 ring-1 ring-white scale-110' : 'bg-white/10 hover:bg-white/20'
                       )}
                     >
@@ -2002,7 +2007,7 @@ export default function CreateStory() {
                   <span className="text-xs font-bold uppercase tracking-wider text-white/80">Soundtrack</span>
                   <div className="flex items-center gap-2">
                     {selectedMusic && (
-                      <button type="button" onClick={() => setSelectedMusic(null)} className="text-xs text-white/70 hover:text-white">
+                      <button type="button" onClick={() => setSelectedMusic(null)} className="min-h-[44px] px-2 text-xs text-white/70 hover:text-white cursor-pointer">
                         Clear
                       </button>
                     )}
@@ -2010,7 +2015,7 @@ export default function CreateStory() {
                       type="button"
                       onClick={() => setActiveTool(null)}
                       aria-label="Close music picker"
-                      className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -2030,7 +2035,7 @@ export default function CreateStory() {
                         key={track.id}
                         onClick={() => { setSelectedMusic(track); setActiveTool(null); }}
                         className={cn(
-                          'w-full min-h-[40px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors',
+                          'w-full min-h-[44px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors cursor-pointer',
                           selectedMusic?.id === track.id
                             ? 'text-white font-semibold'
                             : 'text-white/80 hover:bg-white/10'
@@ -2050,14 +2055,14 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'text' && !isTextMode && !isEventMode && (
-              <div className="absolute top-20 inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Caption</span>
                   <button
                     type="button"
                     onClick={() => setActiveTool(null)}
                     aria-label="Close text tool"
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2090,7 +2095,7 @@ export default function CreateStory() {
                     type="button"
                     onClick={() => setActiveTool(null)}
                     aria-label="Close sticker hub"
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2125,14 +2130,14 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'link' && (
-              <div className="absolute top-20 inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Link Sticker</span>
                   <button
                     type="button"
                     onClick={() => setActiveTool(null)}
                     aria-label="Close link editor"
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2149,14 +2154,14 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'location' && (
-              <div className="absolute top-20 inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Location Sticker</span>
                   <button
                     type="button"
                     onClick={() => setActiveTool(null)}
                     aria-label="Close location editor"
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2173,14 +2178,14 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'mention' && (
-              <div className="absolute top-20 inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Mention Creator</span>
                   <button
                     type="button"
                     onClick={() => setActiveTool(null)}
                     aria-label="Close mention editor"
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2197,14 +2202,14 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'question' && (
-              <div className="absolute top-20 inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Q&amp;A Sticker</span>
                   <button
                     type="button"
                     onClick={() => setActiveTool(null)}
                     aria-label="Close Q&A editor"
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2221,14 +2226,14 @@ export default function CreateStory() {
             )}
 
             {activeTool === 'timer' && (
-              <div className="absolute top-20 inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2">
+              <div className={cn('absolute inset-x-5 z-30 p-4 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-2', topOverlayOffset)}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-white/70">Countdown Sticker</span>
                   <button
                     type="button"
                     onClick={() => setActiveTool(null)}
                     aria-label="Close countdown editor"
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"
+                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2258,12 +2263,12 @@ export default function CreateStory() {
             )}
 
             {selectedGif && !['adjust', 'overlays', 'freehand', 'poll', 'quiz', 'emoji_slider', 'stickers', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool) && (
-              <div className="absolute top-20 right-4 z-10 w-24 rounded-2xl overflow-hidden border border-white/40 bg-black/60">
+              <div className={cn('absolute right-4 z-10 w-24 rounded-2xl overflow-hidden border border-white/40 bg-black/60', topOverlayOffset)}>
                 <LazyImage src={selectedGif.url} alt={selectedGif.title} className="w-full h-auto" />
                 <button
                   type="button"
                   onClick={() => setSelectedGif(null)}
-                  className="w-full py-1 bg-black/75 text-white text-[10px] font-bold"
+                  className="w-full min-h-[44px] py-1 bg-black/75 text-white text-[11px] font-bold cursor-pointer"
                 >
                   Remove
                 </button>
@@ -2366,7 +2371,7 @@ export default function CreateStory() {
                           if (tool.id === 'music' && !isSelected && musicTracks.length === 0) loadMusicTracks();
                         }}
                         className={cn(
-                          'min-h-[38px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors disabled:opacity-35',
+                          'min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors disabled:opacity-35 cursor-pointer',
                           isSelected ? 'text-white' : 'text-white/80 hover:bg-white/10'
                         )}
                         style={isSelected ? { background: BRAND_GRADIENT } : undefined}
@@ -2386,7 +2391,7 @@ export default function CreateStory() {
             {/* Rich Text / Audio / Event Theme Controls */}
             {(isTextMode || isEventMode || mediaType === 'audio') && (
               <div className="space-y-2 bg-black/45 backdrop-blur-md p-2.5 rounded-2xl border border-white/10">
-                <div className="flex items-center justify-center gap-2">
+                <div className="flex items-center justify-center gap-1.5 flex-wrap">
                   {VIBE_TEXT_BACKGROUNDS.map((g) => (
                     <button
                       type="button"
@@ -2397,15 +2402,15 @@ export default function CreateStory() {
                         setTextColor(g.textColor);
                       }}
                       className={cn(
-                        'w-7 h-7 rounded-full border-2 transition-transform cursor-pointer',
-                        backgroundGradient === g.background ? 'border-white scale-110' : 'border-white/30'
+                        'w-11 h-11 rounded-full border-2 transition-transform cursor-pointer',
+                        backgroundGradient === g.background ? 'border-white scale-105' : 'border-white/30'
                       )}
                       style={{ background: g.background }}
                     />
                   ))}
                 </div>
                 {isTextMode && (
-                  <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
                     <div className="flex items-center gap-1">
                       {VIBE_FONT_OPTIONS.map((f) => (
                         <button
@@ -2413,7 +2418,7 @@ export default function CreateStory() {
                           key={f.id}
                           onClick={() => setTextFont(f.id)}
                           className={cn(
-                            'px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer',
+                            'min-h-[44px] px-2.5 py-1 rounded-xl text-[10px] font-bold border cursor-pointer',
                             textFont === f.id ? 'border-white bg-white/20 text-white' : 'border-white/15 text-white/70'
                           )}
                         >
@@ -2435,11 +2440,11 @@ export default function CreateStory() {
                             aria-label={`Align text ${al.id}`}
                             onClick={() => setTextAlign(al.id)}
                             className={cn(
-                              'w-7 h-7 rounded-lg flex items-center justify-center border cursor-pointer',
+                              'w-11 h-11 rounded-xl flex items-center justify-center border cursor-pointer',
                               textAlign === al.id ? 'border-white bg-white/20 text-white' : 'border-white/15 text-white/70'
                             )}
                           >
-                            <Icon className="w-3.5 h-3.5" />
+                            <Icon className="w-4 h-4" />
                           </button>
                         );
                       })}
@@ -2458,7 +2463,7 @@ export default function CreateStory() {
                     key={z}
                     onClick={() => setZoomLevel(z)}
                     className={cn(
-                      'min-w-[36px] min-h-[36px] rounded-full text-[11px] font-bold transition-all flex items-center justify-center backdrop-blur-md cursor-pointer',
+                      'min-w-[44px] min-h-[44px] rounded-full text-[11px] font-bold transition-all flex items-center justify-center backdrop-blur-md cursor-pointer',
                       zoomLevel === z
                         ? 'bg-white text-black scale-105 shadow-lg'
                         : 'bg-black/50 text-white/80 hover:bg-black/70 border border-white/15'
@@ -2565,7 +2570,7 @@ export default function CreateStory() {
                     key={mode}
                     onClick={() => handleSelectCaptureMode(mode)}
                     className={cn(
-                      'px-3 py-1.5 rounded-xl text-[11px] font-bold tracking-wider uppercase transition-all whitespace-nowrap cursor-pointer',
+                      'min-h-[44px] px-3.5 py-2 rounded-xl text-[11px] font-bold tracking-wider uppercase transition-all whitespace-nowrap cursor-pointer',
                       isActive ? 'text-white shadow-md' : 'text-white/60 hover:text-white'
                     )}
                     style={isActive ? { background: BRAND_GRADIENT } : undefined}
@@ -2753,7 +2758,7 @@ export default function CreateStory() {
                 type="button"
                 onClick={() => setDraftsDrawerOpen(false)}
                 aria-label="Close drafts"
-                className="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                className="w-11 h-11 rounded-full hover:bg-white/10 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2770,7 +2775,7 @@ export default function CreateStory() {
                   <button
                     type="button"
                     onClick={() => handleResumeDraft(d)}
-                    className="flex-1 text-left min-w-0 cursor-pointer"
+                    className="flex-1 min-h-[44px] text-left min-w-0 cursor-pointer"
                   >
                     <p className="text-xs font-bold capitalize">
                       {d.type} Vibe • {getAudienceMeta(d.visibility).shortLabel}
@@ -2783,7 +2788,7 @@ export default function CreateStory() {
                     type="button"
                     onClick={() => handleDeleteDraft(d.id)}
                     aria-label="Delete draft"
-                    className="w-9 h-9 rounded-xl hover:bg-rose-600/20 text-rose-400 flex items-center justify-center cursor-pointer"
+                    className="w-11 h-11 rounded-xl hover:bg-rose-600/20 text-rose-400 flex items-center justify-center cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

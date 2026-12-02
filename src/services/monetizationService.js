@@ -518,7 +518,7 @@ class MonetizationService {
       return { items, nextCursor };
     } catch (e) {
       log.error('Failed to get transaction history:', e);
-      return { items: [], nextCursor: null };
+      throw e;
     }
   }
 
@@ -576,9 +576,9 @@ class MonetizationService {
     const [balance, levelInfo, history] = await Promise.all([
       this.getBalance(userId),
       this.getUserLevel(userId),
-      this.getTransactionHistory(userId, 100),
+      this.getTransactionHistory(userId, 100).catch(() => ({ items: null })),
     ]);
-    return { balance, level: levelInfo, totalTransactions: history.items.length };
+    return { balance, level: levelInfo, totalTransactions: Array.isArray(history?.items) ? history.items.length : null };
   }
 
   // GENDER‑AWARE ROYAL POSITIONS (safe config access)

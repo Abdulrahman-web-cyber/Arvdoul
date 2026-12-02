@@ -1262,11 +1262,12 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
         isMultiple ? Array.from(new Set([...prev, votedOptionId])) : [votedOptionId]
       );
       toast.info('You already voted on this poll');
-      return;
+      return { alreadyVoted: true };
     }
     setUserPollVotes((prev) =>
       isMultiple ? Array.from(new Set([...prev, votedOptionId])) : [votedOptionId]
     );
+    return { alreadyVoted: false };
     // Vote rewards are not credited: there is no escrow to fund them (see
     // functions/polls.js), so the card promises no coins.
   }, [currentUser, livePoll, post.poll]);
@@ -1360,9 +1361,16 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
     }
   }, [canGift, currentUser, post.id, ui.giftLoading]);
 
-  // Double‑tap detection (with lock)
+  // Double‑tap detection (with lock, ignoring interactive child controls)
   const handleContainerClick = useCallback((e) => {
     if (!canReact) return;
+    const interactiveEl = e.target?.closest?.(
+      'button, a, input, select, textarea, label, [role="button"], [role="menuitem"], [contenteditable="true"], audio, video, .no-double-tap'
+    );
+    if (interactiveEl && interactiveEl !== e.currentTarget) {
+      lastTapRef.current = 0;
+      return;
+    }
     const now = Date.now();
     if (now - lastTapRef.current < 300) {
       e.preventDefault();
@@ -1475,13 +1483,13 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {!isAuthor && currentUser && (
             <motion.button
               type="button"
               onClick={handleFollow}
               whileTap={{ scale: 0.96 }}
-              className="px-2 py-0.5 rounded-full text-xs font-semibold shadow-md transition-all"
+              className="min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold shadow-md transition-all flex items-center justify-center"
               style={{
                 background: engagement.followState === 'none' ? tokens.neonPurple : (theme === 'dark' ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)'),
                 boxShadow: engagement.followState === 'none' ? tokens.followGlow : 'none',
@@ -1492,7 +1500,7 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
               {engagement.followState === 'following' ? 'Following' : engagement.followState === 'requested' ? 'Requested' : 'Follow'}
             </motion.button>
           )}
-          <button type="button" onClick={() => onOpenOptions?.(post)} className="p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/5 transition" aria-label="Post options">
+          <button type="button" onClick={() => onOpenOptions?.(post)} className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/5 transition" aria-label="Post options">
             <MoreHorizontal className="w-4 h-4" style={{ color: tokens.textSecondary }} />
           </button>
         </div>
@@ -1832,7 +1840,7 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
           boxShadow: `0 4px 12px rgba(0,0,0,0.2), ${tokens.actionBarGlow}`,
         }}
       >
-        <div className="flex justify-between items-center px-4 py-1.5">
+        <div className="flex justify-between items-center px-3 py-0.5">
           {/* Like button with bubble */}
           {canReact && (
             <div className="relative flex items-center">
@@ -1845,14 +1853,14 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
                 onMouseLeave={cancelLongPress}
                 onTouchStart={startLongPress}
                 onTouchEnd={cancelLongPress}
-                className="flex items-center gap-1.5 text-sm transition relative"
+                className="min-h-[44px] px-2 flex items-center gap-1.5 text-sm transition relative"
                 aria-label={engagement.liked ? 'Unlike' : 'Like'}
                 aria-pressed={engagement.liked}
               >
                 {engagement.reaction ? <span className="text-base">{engagement.reaction}</span> : <Heart className={cn('w-4 h-4', engagement.liked && 'fill-red-500')} style={{ color: engagement.liked ? '#ef4444' : 'white' }} />}
                 <span className="text-xs text-white/90">Like</span>
                 {engagement.likeCount > 0 && (
-                  <span className="absolute -top-2 -right-2 min-w-[18px] h-4 px-1 text-[10px] font-bold text-white bg-red-500 rounded-full flex items-center justify-center shadow-sm tabular-nums">
+                  <span className="absolute top-1 -right-1 min-w-[18px] h-4 px-1 text-[10px] font-bold text-white bg-red-500 rounded-full flex items-center justify-center shadow-sm tabular-nums">
                     {formatCount(engagement.likeCount)}
                   </span>
                 )}
@@ -1867,7 +1875,7 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
                   }
                   setUi(prev => ({ ...prev, showReactionsPicker: !prev.showReactionsPicker }));
                 }}
-                className="ml-1 p-0.5 rounded-full hover:bg-white/10 text-white/75 hover:text-white transition text-xs"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/10 text-white/75 hover:text-white transition text-xs"
                 title="Reactions"
                 aria-label="Reactions"
               >
@@ -1881,13 +1889,13 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
             <button
               type="button"
               onClick={() => onOpenComments?.(post)}
-              className="flex items-center gap-1.5 text-sm text-white hover:text-white/80 transition relative"
+              className="min-h-[44px] px-2 flex items-center gap-1.5 text-sm text-white hover:text-white/80 transition relative"
               aria-label="Comment"
             >
               <MessageCircle className="w-4 h-4" />
               <span className="text-xs text-white/90">Comment</span>
               {engagement.commentCount > 0 && (
-                <span className="absolute -top-2 -right-2 min-w-[18px] h-4 px-1 text-[10px] font-bold text-white bg-blue-500 rounded-full flex items-center justify-center shadow-sm tabular-nums">
+                <span className="absolute top-1 -right-1 min-w-[18px] h-4 px-1 text-[10px] font-bold text-white bg-blue-500 rounded-full flex items-center justify-center shadow-sm tabular-nums">
                   {formatCount(engagement.commentCount)}
                 </span>
               )}
@@ -1899,13 +1907,13 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
             <button
               type="button"
               onClick={handleShare}
-              className="flex items-center gap-1.5 text-sm text-white hover:text-white/80 transition relative"
+              className="min-h-[44px] px-2 flex items-center gap-1.5 text-sm text-white hover:text-white/80 transition relative"
               aria-label="Share"
             >
               <Share2 className="w-4 h-4" />
               <span className="text-xs text-white/90">Share</span>
               {engagement.shareCount > 0 && (
-                <span className="absolute -top-2 -right-2 min-w-[18px] h-4 px-1 text-[10px] font-bold text-white bg-green-500 rounded-full flex items-center justify-center shadow-sm tabular-nums">
+                <span className="absolute top-1 -right-1 min-w-[18px] h-4 px-1 text-[10px] font-bold text-white bg-green-500 rounded-full flex items-center justify-center shadow-sm tabular-nums">
                   {formatCount(engagement.shareCount)}
                 </span>
               )}
@@ -1917,7 +1925,7 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
             <button
               type="button"
               onClick={handleSave}
-              className={cn("flex items-center gap-1.5 text-sm transition", engagement.saved ? 'text-yellow-400' : 'text-white hover:text-white/80')}
+              className={cn("min-h-[44px] px-2 flex items-center gap-1.5 text-sm transition", engagement.saved ? 'text-yellow-400' : 'text-white hover:text-white/80')}
               aria-label={engagement.saved ? 'Unsave' : 'Save'}
               aria-pressed={engagement.saved}
             >
@@ -1932,7 +1940,7 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
               type="button"
               onClick={() => setUi(prev => ({ ...prev, showGiftPicker: true }))}
               disabled={ui.giftLoading}
-              className="flex items-center gap-1.5 text-sm text-pink-300 hover:text-pink-200 transition disabled:opacity-50"
+              className="min-h-[44px] px-2 flex items-center gap-1.5 text-sm text-pink-300 hover:text-pink-200 transition disabled:opacity-50"
               aria-label="Send gift"
             >
               <Gift className="w-4 h-4" />

@@ -253,7 +253,9 @@ async function evaluateAchievementsForUser(uid) {
   // unearnable (N432). Compute the real values and overlay them on the
   // stored doc; a metric that cannot be resolved stays absent (unmet).
   const computed = await computeUserMetrics(uid);
-  const stats = { ...userData, ...computed };
+  const expInfo = computeLevelInfo(Number(userData.experience) || 0);
+  const effectiveLevel = Math.max(Number(userData.level) || 1, expInfo.level);
+  const stats = { ...userData, ...computed, level: effectiveLevel };
 
   const newlyEarned = [];
   const batch = db.batch();
@@ -326,6 +328,16 @@ async function evaluateAchievementsForUser(uid) {
     }, { merge: true });
   }
 
+  const needsLevelHeal = expInfo.level > (Number(userData.level) || 0) ||
+    (userData.experience !== undefined && userData.experienceToNextLevel === undefined);
+  if (needsLevelHeal) {
+    batch.set(userRef, {
+      level: effectiveLevel,
+      experienceToNextLevel: expInfo.nextLevelXp === null ? null : Math.max(0, expInfo.nextLevelXp - (Number(userData.experience) || 0)),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+  }
+
   if (newlyEarned.length > 0) {
     batch.set(userRef, {
       achievementsCount: admin.firestore.FieldValue.increment(newlyEarned.length),
@@ -333,7 +345,7 @@ async function evaluateAchievementsForUser(uid) {
     }, { merge: true });
   }
 
-  if (newlyEarned.length > 0 || Object.keys(persistableMetrics).length > 0) {
+  if (newlyEarned.length > 0 || Object.keys(persistableMetrics).length > 0 || needsLevelHeal) {
     await batch.commit();
   }
 
@@ -441,7 +453,8 @@ exports.claimTitle = functions
       // floor could grant a minLevel-gated title to a user whose level field
       // was missing. The level gate lives on the title (`titleDef.minLevel`);
       // criteria may also declare one — check both, plus minCreations.
-      const userLevel = Number(userData.level) || 0;
+      const expLevel = userData.experience != null ? computeLevelInfo(Number(userData.experience) || 0).level : 0;
+      const userLevel = Math.max(Number(userData.level) || 0, expLevel);
       const activeDays = Number(userData.activeDaysCount) || 0;
       const contribution = Number(userData.contributionScore || userData.contribution) || 0;
       const reputation = Number(userData.reputationScore || userData.reputation) || 0;
@@ -592,7 +605,8 @@ exports.applyForCreator = functions
 
     const userData = userSnap.data() || {};
     // Absent level is 0 (unknown), never a fabricated Level 1.
-    const userLevel = Number(userData.level) || 0;
+    const expLevel = userData.experience != null ? computeLevelInfo(Number(userData.experience) || 0).level : 0;
+    const userLevel = Math.max(Number(userData.level) || 0, expLevel);
 
     // Minimum gate: level >= LEVEL_GATES.creatorProfile (Level 5)
     if (userLevel < LEVEL_GATES.creatorProfile) {

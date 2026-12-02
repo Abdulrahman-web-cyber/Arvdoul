@@ -20,7 +20,8 @@ import {
   Sparkles, Music, Users, Loader2, Trash2, Share2, Bookmark, RefreshCw,
   MapPin, Link2, AtSign, Timer, HelpCircle, ChevronLeft, ChevronRight,
   ExternalLink, Type, Video, Pause, Play, WifiOff, Shield, Check,
-  Gift, Copy, Eye, Heart, Coins, MessageCircle, Award
+  Gift, Copy, Eye, Heart, Coins, MessageCircle, Award,
+  ThumbsUp, Laugh, PartyPopper, HandHeart, Frown, Flower2, Star, Crown, Gem, Rocket
 } from 'lucide-react';
 import { getStoryService } from '../services/storyService';
 import { getSocialGraphService } from '../services/socialGraphService.js';
@@ -35,6 +36,7 @@ import {
   isVibeExpired,
   buildVibeDeepLink,
   normalizeVibeReactionKey,
+  VIBE_REACTIONS,
 } from '../config/vibeContracts.js';
 import { VIRTUAL_GIFTS } from '../data/videoData.js';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
@@ -56,7 +58,38 @@ const CATEGORY_TABS = [
   { id: 'following', label: 'Following' },
 ];
 
-const QUICK_EMOJIS = ['❤️', '🔥', '👏', '😮', '😂', '💎'];
+const REACTION_ICON_MAP = {
+  like: { Icon: ThumbsUp, colorClass: 'text-sky-400' },
+  love: { Icon: Heart, colorClass: 'text-rose-400' },
+  laugh: { Icon: Laugh, colorClass: 'text-amber-300' },
+  celebrate: { Icon: PartyPopper, colorClass: 'text-purple-400' },
+  wow: { Icon: Sparkles, colorClass: 'text-cyan-300' },
+  support: { Icon: HandHeart, colorClass: 'text-emerald-400' },
+  sad: { Icon: Frown, colorClass: 'text-slate-300' },
+};
+
+const GIFT_ICON_MAP = {
+  rose: { Icon: Flower2, colorClass: 'text-rose-400' },
+  heart: { Icon: Heart, colorClass: 'text-pink-400' },
+  star: { Icon: Star, colorClass: 'text-amber-300' },
+  crown: { Icon: Crown, colorClass: 'text-yellow-400' },
+  diamond: { Icon: Gem, colorClass: 'text-cyan-300' },
+  rocket: { Icon: Rocket, colorClass: 'text-indigo-400' },
+  galaxy: { Icon: Sparkles, colorClass: 'text-purple-400' },
+};
+
+function VibeReactionIcon({ reactionKey, className = 'w-5 h-5' }) {
+  const norm = normalizeVibeReactionKey(reactionKey) || 'love';
+  const entry = REACTION_ICON_MAP[norm] || REACTION_ICON_MAP.love;
+  const { Icon, colorClass } = entry;
+  return <Icon className={cn(className, colorClass)} aria-hidden="true" />;
+}
+
+function VibeGiftIcon({ giftType, className = 'w-6 h-6' }) {
+  const entry = GIFT_ICON_MAP[giftType] || { Icon: Gift, colorClass: 'text-amber-300' };
+  const { Icon, colorClass } = entry;
+  return <Icon className={cn(className, colorClass)} aria-hidden="true" />;
+}
 
 function toMs(val) {
   if (!val) return 0;
@@ -970,7 +1003,7 @@ export default function StoriesScreen() {
           name,
           handle: pickHandle([r.username]) || deriveHandle(name),
           avatar: getSafeAvatarUrl(r.photoURL, name, r.userId),
-          reaction: normalizeVibeReactionKey(r.reaction) || '❤️',
+          reaction: normalizeVibeReactionKey(r.reaction) || 'love',
         };
       });
       const gifts = (res?.gifts || []).map((g) => {
@@ -1457,8 +1490,8 @@ export default function StoriesScreen() {
     }
     setReactingId(currentItem.id);
     const id = Date.now() + Math.random();
-    const normKey = normalizeVibeReactionKey(emoji);
-    setFlyingParticles((prev) => [...prev, { id, emoji, x: Math.random() * 60 + 20 }]);
+    const normKey = normalizeVibeReactionKey(emoji) || 'love';
+    setFlyingParticles((prev) => [...prev, { id, reactionKey: normKey, x: Math.random() * 60 + 20 }]);
     setTimeout(() => {
       setFlyingParticles((prev) => prev.filter((p) => p.id !== id));
     }, 1500);
@@ -1511,7 +1544,7 @@ export default function StoriesScreen() {
       if (res?.success) {
         if (typeof res.newBalance === 'number') setGiftBalance(res.newBalance);
         const burstId = Date.now() + Math.random();
-        setFlyingParticles((prev) => [...prev, { id: burstId, emoji: gift.emoji || gift.icon || '💎', x: 50 }]);
+        setFlyingParticles((prev) => [...prev, { id: burstId, giftType: gift.type, x: 50 }]);
         setTimeout(() => {
           setFlyingParticles((prev) => prev.filter((p) => p.id !== burstId));
         }, 1500);
@@ -2283,7 +2316,7 @@ export default function StoriesScreen() {
                                     onClick={(e) => { e.stopPropagation(); handleVotePoll(i); }}
                                     disabled={revealed}
                                     className={cn(
-                                      'relative w-full text-left rounded-xl px-3 py-2 text-xs font-semibold overflow-hidden border transition-colors cursor-pointer',
+                                      'relative w-full min-h-[44px] text-left rounded-xl px-3 py-2 text-xs font-semibold overflow-hidden border transition-colors cursor-pointer',
                                       revealed
                                         ? (poll.voted === i ? 'border-white bg-white/20' : 'border-white/10 bg-white/5')
                                         : 'border-white/20 bg-white/10 hover:bg-white/20'
@@ -2349,7 +2382,7 @@ export default function StoriesScreen() {
                                     onClick={(e) => { e.stopPropagation(); handleAnswerQuiz(i); }}
                                     disabled={revealed}
                                     className={cn(
-                                      'relative w-full text-left rounded-xl px-3 py-2 text-xs font-semibold overflow-hidden border transition-colors cursor-pointer',
+                                      'relative w-full min-h-[44px] text-left rounded-xl px-3 py-2 text-xs font-semibold overflow-hidden border transition-colors cursor-pointer',
                                       revealed
                                         ? (isCorrect
                                           ? 'border-emerald-400 bg-emerald-500/20'
@@ -2434,7 +2467,7 @@ export default function StoriesScreen() {
                                   type="button"
                                   disabled={emojiSlider.submitting}
                                   onClick={(e) => { e.stopPropagation(); handleSubmitEmojiSlider(); }}
-                                  className="min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold text-white shrink-0 cursor-pointer disabled:opacity-50"
+                                  className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold text-white shrink-0 cursor-pointer disabled:opacity-50"
                                   style={{ background: BRAND_GRADIENT }}
                                 >
                                   {emojiSlider.submitting ? '…' : 'Vote'}
@@ -2492,7 +2525,7 @@ export default function StoriesScreen() {
                             <button
                               type="submit"
                               disabled={!questionAnswer.trim() || submittingQuestion}
-                              className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
                               style={{ background: BRAND_GRADIENT }}
                             >
                               {submittingQuestion ? '…' : 'Send'}
@@ -2558,10 +2591,14 @@ export default function StoriesScreen() {
                       initial={{ opacity: 1, y: 100, scale: 1 }}
                       animate={{ opacity: 0, y: -380, scale: 1.8 }}
                       transition={{ duration: 1.1, ease: 'easeOut' }}
-                      className="absolute bottom-20 text-4xl pointer-events-none z-40"
+                      className="absolute bottom-20 pointer-events-none z-40"
                       style={{ left: `${particle.x}%` }}
                     >
-                      {particle.emoji}
+                      {particle.giftType ? (
+                        <VibeGiftIcon giftType={particle.giftType} className="w-9 h-9 drop-shadow-lg" />
+                      ) : (
+                        <VibeReactionIcon reactionKey={particle.reactionKey} className="w-9 h-9 drop-shadow-lg" />
+                      )}
                     </motion.div>
                   ))}
                   </VibeRenderer>
@@ -2610,21 +2647,21 @@ export default function StoriesScreen() {
                       <div className="flex items-center justify-between px-1 gap-2">
                         {canReactToCurrent ? (
                           <div className="flex items-center justify-between flex-1">
-                            {QUICK_EMOJIS.map((emoji) => {
-                              const isSelected = currentItem?.userReaction && currentItem.userReaction === normalizeVibeReactionKey(emoji);
+                            {VIBE_REACTIONS.map((rx) => {
+                              const isSelected = currentItem?.userReaction && currentItem.userReaction === rx.key;
                               return (
                                 <button
                                   type="button"
-                                  key={emoji}
-                                  aria-label={`React with ${emoji}`}
+                                  key={rx.key}
+                                  aria-label={`React with ${rx.label}`}
                                   aria-pressed={Boolean(isSelected)}
-                                  onClick={() => handleSendReaction(emoji)}
+                                  onClick={() => handleSendReaction(rx.key)}
                                   className={cn(
-                                    'min-w-[36px] min-h-[36px] rounded-full text-2xl hover:scale-125 active:scale-95 transition-transform cursor-pointer flex items-center justify-center',
-                                    isSelected && 'bg-white/25 ring-1 ring-white/50 scale-110'
+                                    'min-w-[44px] min-h-[44px] rounded-full hover:scale-110 active:scale-95 transition-transform cursor-pointer flex items-center justify-center',
+                                    isSelected && 'bg-white/25 ring-1 ring-white/50 scale-105'
                                   )}
                                 >
-                                  {emoji}
+                                  <VibeReactionIcon reactionKey={rx.key} className="w-5 h-5" />
                                 </button>
                               );
                             })}
@@ -2638,7 +2675,7 @@ export default function StoriesScreen() {
                             onClick={handleOpenGiftPicker}
                             disabled={gifting}
                             aria-label="Send Gift on this Vibe"
-                            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 flex items-center gap-1.5 shadow-lg disabled:opacity-60 cursor-pointer shrink-0"
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 flex items-center gap-1.5 shadow-lg disabled:opacity-60 cursor-pointer shrink-0"
                           >
                             <Gift className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{gifting ? 'Sending…' : 'Gift'}</span>
@@ -2702,7 +2739,7 @@ export default function StoriesScreen() {
                         type="button"
                         onClick={() => { setViewersOpen(false); setIsPaused(false); }}
                         aria-label="Close viewers"
-                        className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
+                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -2747,7 +2784,7 @@ export default function StoriesScreen() {
                           type="button"
                           onClick={() => setViewers((prev) => ({ ...prev, activeTab: tab.id }))}
                           className={cn(
-                            'px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0',
+                            'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0',
                             viewers.activeTab === tab.id ? 'text-white' : 'bg-white/5 text-white/60 hover:text-white'
                           )}
                           style={viewers.activeTab === tab.id ? { background: BRAND_GRADIENT } : undefined}
@@ -2769,7 +2806,7 @@ export default function StoriesScreen() {
                           <button
                             type="button"
                             onClick={handleOpenViewers}
-                            className="mt-4 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm font-semibold"
+                            className="mt-4 min-h-[44px] px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm font-semibold cursor-pointer"
                           >
                             Retry
                           </button>
@@ -2802,7 +2839,7 @@ export default function StoriesScreen() {
                                       {r.handle && <p className="text-xs font-mono text-white/50 truncate">@{r.handle}</p>}
                                     </div>
                                   </div>
-                                  <span className="text-xl shrink-0">{r.reaction}</span>
+                                  <VibeReactionIcon reactionKey={r.reaction} className="w-5 h-5 shrink-0" />
                                 </button>
                               </li>
                             ))}
@@ -2930,7 +2967,7 @@ export default function StoriesScreen() {
                         type="button"
                         onClick={() => { setGiftSheetOpen(false); setIsPaused(false); }}
                         aria-label="Close gift picker"
-                        className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
+                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -2958,7 +2995,7 @@ export default function StoriesScreen() {
                                 !canAfford && 'opacity-50'
                               )}
                             >
-                              <span className="text-2xl">{gift.emoji || gift.icon || '🎁'}</span>
+                              <VibeGiftIcon giftType={gift.type} className="w-6 h-6" />
                               <span className="text-xs font-bold text-white">{gift.name}</span>
                               <span className="text-[11px] font-semibold text-amber-300 tabular-nums">{gift.coins} Coins</span>
                             </button>
@@ -3013,31 +3050,37 @@ export default function StoriesScreen() {
                         type="button"
                         onClick={() => { setShareSheetOpen(false); setIsPaused(false); }}
                         aria-label="Close share sheet"
-                        className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
+                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
                     <div className="p-4 space-y-3 overflow-y-auto flex-1">
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleShareViaLink(false)}
-                          className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <Copy className="w-3.5 h-3.5" /> Copy Deep Link
-                        </button>
-                        {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                      {currentItem?.visibility === 'selected' ? (
+                        <div className="px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] text-white/70">
+                          Deep links are disabled for Selected Users Vibes. Share directly via chat below.
+                        </div>
+                      ) : (
+                        <div className="flex gap-2">
                           <button
                             type="button"
-                            onClick={() => handleShareViaLink(true)}
-                            className="flex-1 min-h-[44px] px-3 py-2 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                            style={{ background: BRAND_GRADIENT }}
+                            onClick={() => handleShareViaLink(false)}
+                            className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                           >
-                            <Share2 className="w-3.5 h-3.5" /> Share Externally
+                            <Copy className="w-3.5 h-3.5" /> Copy Deep Link
                           </button>
-                        )}
-                      </div>
+                          {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                            <button
+                              type="button"
+                              onClick={() => handleShareViaLink(true)}
+                              className="flex-1 min-h-[44px] px-3 py-2 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                              style={{ background: BRAND_GRADIENT }}
+                            >
+                              <Share2 className="w-3.5 h-3.5" /> Share Externally
+                            </button>
+                          )}
+                        </div>
+                      )}
 
                       <div className="pt-2 border-t border-white/10 space-y-2">
                         <input
@@ -3058,7 +3101,7 @@ export default function StoriesScreen() {
                             <button
                               type="button"
                               onClick={handleOpenShareSheet}
-                              className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
+                              className="min-h-[44px] px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
                             >
                               Retry
                             </button>
@@ -3138,7 +3181,7 @@ export default function StoriesScreen() {
                         type="button"
                         onClick={() => { setHighlightSheetOpen(false); setIsPaused(false); }}
                         aria-label="Close save to highlight"
-                        className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
+                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>

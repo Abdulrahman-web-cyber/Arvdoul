@@ -134,49 +134,51 @@ const RankCard = ({ rank, item, isDark }) => {
   };
 
   return (
-    <div
-      onClick={handleClick}
-      className={cn(
-        "flex items-center gap-3.5 p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer active:scale-[0.99]",
-        rank <= 3
-          ? isDark
-            ? "bg-[#0B143D] border-purple-500/35 shadow-md"
-            : "bg-purple-50/50 border-purple-200 shadow-sm"
-          : isDark
-          ? "bg-[#080F2E] hover:bg-[#0B143D] border-white/[0.08]"
-          : "bg-white hover:bg-slate-50 border-slate-200"
-      )}
-      role="listitem"
-      aria-label={`Rank ${rank}: ${pickDisplayName([item.user?.displayName, item.user?.username, item.community?.name], { fallback: (item.user?.uid || item.user?.id) ? `user ${String(item.user.uid || item.user.id).slice(0, 6)}` : '—' })}`}
-    >
-      {/* Rank Indicator */}
-      <div className="w-8 text-center shrink-0 flex items-center justify-center tabular-nums">
-        {getRankBadge(rank)}
-      </div>
-
-      {/* Avatar */}
-      <UserAvatar user={item.user || item.community} />
-
-      {/* Info */}
-      <div className="flex-1 min-w-0">
-        <h4 className="font-bold text-xs sm:text-sm truncate flex items-center gap-1.5 text-slate-900 dark:text-white">
-          <span className="truncate">{resolveActorName([item.user?.displayName, item.community?.name], item.user?.id || item.userId || item.id)}</span>
-          {item.badge && <TierBadge tier={item.badge} />}
-        </h4>
-        <p className="text-slate-500 dark:text-slate-400 text-xs truncate font-mono">
-          @{pickHandle([item.user?.username]) || deriveHandle(item.community?.name) || 'unknown'}
-        </p>
-      </div>
-
-      {/* Score & Trend */}
-      <div className="text-right shrink-0 tabular-nums">
-        <div className="font-black text-sm sm:text-base text-purple-600 dark:text-purple-400">
-          {typeof item.score === 'number' ? item.score.toLocaleString() : '—'}
+    <div role="listitem">
+      <button
+        type="button"
+        onClick={handleClick}
+        className={cn(
+          "w-full min-h-[44px] text-left flex items-center gap-3.5 p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer active:scale-[0.99]",
+          rank <= 3
+            ? isDark
+              ? "bg-[#0B143D] border-purple-500/35 shadow-md"
+              : "bg-purple-50/50 border-purple-200 shadow-sm"
+            : isDark
+            ? "bg-[#080F2E] hover:bg-[#0B143D] border-white/[0.08]"
+            : "bg-white hover:bg-slate-50 border-slate-200"
+        )}
+        aria-label={`Rank ${rank}: ${pickDisplayName([item.user?.displayName, item.user?.username, item.community?.name], { fallback: (item.user?.uid || item.user?.id) ? `user ${String(item.user.uid || item.user.id).slice(0, 6)}` : '—' })}`}
+      >
+        {/* Rank Indicator */}
+        <div className="w-8 text-center shrink-0 flex items-center justify-center tabular-nums">
+          {getRankBadge(rank)}
         </div>
-        <TrendIndicator trend={item.trend} />
-      </div>
 
-      <ChevronRight className="w-4 h-4 text-slate-400 opacity-50 shrink-0" />
+        {/* Avatar */}
+        <UserAvatar user={item.user || item.community} />
+
+        {/* Info */}
+        <div className="flex-1 min-w-0">
+          <h4 className="font-bold text-xs sm:text-sm truncate flex items-center gap-1.5 text-slate-900 dark:text-white">
+            <span className="truncate">{resolveActorName([item.user?.displayName, item.community?.name], item.user?.id || item.userId || item.id)}</span>
+            {item.badge && <TierBadge tier={item.badge} />}
+          </h4>
+          <p className="text-slate-500 dark:text-slate-400 text-xs truncate font-mono">
+            @{pickHandle([item.user?.username]) || deriveHandle(item.community?.name) || 'unknown'}
+          </p>
+        </div>
+
+        {/* Score & Trend */}
+        <div className="text-right shrink-0 tabular-nums">
+          <div className="font-black text-sm sm:text-base text-purple-600 dark:text-purple-400">
+            {typeof item.score === 'number' ? item.score.toLocaleString() : '—'}
+          </div>
+          <TrendIndicator trend={item.trend} />
+        </div>
+
+        <ChevronRight className="w-4 h-4 text-slate-400 opacity-50 shrink-0" />
+      </button>
     </div>
   );
 };
@@ -245,6 +247,18 @@ export default function RankingsScreen() {
     setRankings([]);
   }, [activeTab, activeCategory]);
 
+  const handleTabChange = (nextTab) => {
+    const defaultCategoryByTab = {
+      creators: 'followers',
+      wealth: 'coins',
+      reputation: 'xp',
+      communities: 'members',
+      rising: 'all',
+    };
+    setActiveTab(nextTab);
+    setActiveCategory(defaultCategoryByTab[nextTab] || 'followers');
+  };
+
   const handleLoadMore = () => {
     setOffset((prev) => prev + RANKING_CONFIG.PAGE_SIZE);
   };
@@ -290,35 +304,35 @@ export default function RankingsScreen() {
           <div role="tablist" aria-label="Ranking categories" className="flex gap-1 overflow-x-auto no-scrollbar">
             <TabButton
               active={activeTab === 'creators'}
-              onClick={() => setActiveTab('creators')}
+              onClick={() => handleTabChange('creators')}
               icon={Star}
             >
               Creators
             </TabButton>
             <TabButton
               active={activeTab === 'wealth'}
-              onClick={() => setActiveTab('wealth')}
+              onClick={() => handleTabChange('wealth')}
               icon={Coins}
             >
               Treasury
             </TabButton>
             <TabButton
               active={activeTab === 'reputation'}
-              onClick={() => setActiveTab('reputation')}
+              onClick={() => handleTabChange('reputation')}
               icon={ShieldCheck}
             >
               Reputation
             </TabButton>
             <TabButton
               active={activeTab === 'communities'}
-              onClick={() => setActiveTab('communities')}
+              onClick={() => handleTabChange('communities')}
               icon={Users}
             >
               Communities
             </TabButton>
             <TabButton
               active={activeTab === 'rising'}
-              onClick={() => setActiveTab('rising')}
+              onClick={() => handleTabChange('rising')}
               icon={Flame}
             >
               Rising
@@ -329,7 +343,7 @@ export default function RankingsScreen() {
             <button
               type="button"
               onClick={() => navigate('/perks')}
-              className="min-h-[36px] text-xs font-bold px-3.5 py-1.5 rounded-xl text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[44px] text-xs font-bold px-3.5 py-2 rounded-xl text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
               style={{ background: BRAND_GRADIENT }}
             >
               Perks &amp; Rewards
@@ -352,7 +366,7 @@ export default function RankingsScreen() {
                   type="button"
                   onClick={() => setActiveCategory(cat.id)}
                   className={cn(
-                    "min-h-[38px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer",
+                    "min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer",
                     selected
                       ? "text-white shadow-sm"
                       : isDark
@@ -390,7 +404,7 @@ export default function RankingsScreen() {
             <button
               type="button"
               onClick={fetchRankings}
-              className="min-h-[36px] px-4 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-xl text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 bg-rose-600 hover:bg-rose-500 rounded-xl text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
             >
               Retry
             </button>
@@ -426,7 +440,7 @@ export default function RankingsScreen() {
               onClick={handleLoadMore}
               disabled={loading}
               className={cn(
-                "min-h-[42px] px-6 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50 border whitespace-nowrap",
+                "min-h-[44px] px-6 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50 border whitespace-nowrap",
                 isDark
                   ? "bg-[#080F2E] border-white/[0.1] text-white hover:bg-white/[0.06]"
                   : "bg-white border-slate-200 text-slate-800 hover:bg-slate-50"

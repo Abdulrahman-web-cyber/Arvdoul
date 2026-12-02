@@ -214,6 +214,7 @@ export default function PollsScreen() {
         <div className="space-y-6">
           {polls.map((poll) => {
             const hasVoted = Boolean(poll.hasVoted);
+            const isExpired = formatEndsIn(poll.endsAt) === 'Ended' || poll.status === 'closed';
             const isVotingThis = votingPollId === poll.id;
             const totalVotes = Number(poll.totalVotes) || 0;
 
@@ -255,15 +256,16 @@ export default function PollsScreen() {
                     const isSelected = poll.hasVoted === opt.id;
                     const optVotes = Number(opt.votes) || 0;
                     const optPercentage = Number(opt.percentage) || 0;
+                    const isOptionDisabled = hasVoted || isVotingThis || isExpired;
 
                     return (
                       <button
                         type="button"
                         key={opt.id}
-                        disabled={hasVoted || isVotingThis}
+                        disabled={isOptionDisabled}
                         onClick={() => handleVoteDirect(poll, opt.id)}
-                        className={`w-full text-left relative overflow-hidden p-4 rounded-2xl border transition-all ${
-                          hasVoted || isVotingThis ? 'cursor-default' : 'cursor-pointer'
+                        className={`w-full min-h-[44px] text-left relative overflow-hidden p-4 rounded-2xl border transition-all ${
+                          isOptionDisabled ? 'cursor-default' : 'cursor-pointer'
                         } ${
                           isSelected
                             ? 'border-blue-500 bg-blue-500/10 shadow-lg'
@@ -271,7 +273,7 @@ export default function PollsScreen() {
                         }`}
                       >
                         {/* Fill Percentage Bar */}
-                        {hasVoted && (
+                        {(hasVoted || isExpired) && (
                           <motion.div
                             initial={{ width: 0 }}
                             animate={{ width: `${optPercentage}%` }}
@@ -288,7 +290,7 @@ export default function PollsScreen() {
                             <span>{opt.text}</span>
                           </div>
 
-                          {hasVoted ? (
+                          {(hasVoted || isExpired) ? (
                             <span className={`font-extrabold ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>{optPercentage}% ({optVotes.toLocaleString()})</span>
                           ) : (
                             <span className={`text-xs font-semibold ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>{isVotingThis ? 'Voting…' : 'Tap to Vote →'}</span>

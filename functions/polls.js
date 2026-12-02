@@ -29,6 +29,16 @@ exports.votePoll = functions.https.onCall(async (data, context) => {
       const pollSnap = await t.get(pollRef);
       if (!pollSnap.exists) throw new functions.https.HttpsError('not-found', 'Poll not found');
       const poll = pollSnap.data();
+      if (poll.status === 'closed') {
+        throw new functions.https.HttpsError('failed-precondition', 'This poll has closed');
+      }
+      const rawEnd = poll.endsAt || poll.closesAt;
+      if (rawEnd) {
+        const endDate = rawEnd.toDate ? rawEnd.toDate() : new Date(rawEnd);
+        if (!Number.isNaN(endDate.getTime()) && endDate.getTime() < Date.now()) {
+          throw new functions.https.HttpsError('failed-precondition', 'This poll has closed');
+        }
+      }
       const options = Array.isArray(poll.options) ? poll.options.map((o) => ({ ...o })) : [];
       const target = options.find((o) => o.id === optionId);
       if (!target) throw new functions.https.HttpsError('invalid-argument', 'Option not found');

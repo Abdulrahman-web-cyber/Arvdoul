@@ -103,17 +103,13 @@ export default function GroupInfoScreen() {
           });
         }
 
-        // Fetch any missing participant profiles
+        // Batch-hydrate any missing participant profiles via socialGraphService
         const missingIds = pList.filter((id) => !detailsMap[id]);
         if (missingIds.length > 0) {
-          const profilePromises = missingIds.map((id) =>
-            userService.getUserProfile(id).catch(() => null)
-          );
-          const profiles = await Promise.all(profilePromises);
-          profiles.forEach((prof, idx) => {
-            if (prof) {
-              detailsMap[missingIds[idx]] = prof;
-            }
+          const profiles = await getSocialGraphService().hydrateProfiles(missingIds).catch(() => []);
+          (Array.isArray(profiles) ? profiles : []).forEach((prof) => {
+            const pid = prof?.id || prof?.uid;
+            if (pid) detailsMap[pid] = prof;
           });
         }
         setParticipantDetails(detailsMap);
@@ -326,7 +322,7 @@ export default function GroupInfoScreen() {
               onClick={() => navigate(`/messages/${conversationId}`)}
               aria-label="Back to chat"
               className={cn(
-                'p-2 rounded-xl transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                'p-2 rounded-xl transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
               )}
             >
@@ -349,7 +345,7 @@ export default function GroupInfoScreen() {
             <button
               type="button"
               onClick={() => setIsEditingInfo(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 border border-purple-500/30 transition-colors"
+              className="min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 border border-purple-500/30 transition-colors"
             >
               <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Edit</span>
@@ -467,7 +463,7 @@ export default function GroupInfoScreen() {
                   <button
                     type="button"
                     onClick={() => setIsEditingInfo(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 border border-purple-500/30 transition-colors"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 border border-purple-500/30 transition-colors"
                   >
                     <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Edit Group Info</span>
@@ -501,7 +497,7 @@ export default function GroupInfoScreen() {
                       type="button"
                       onClick={() => handleRespondJoinRequest(req.userId, 'approve')}
                       disabled={respondingJoinId === req.userId}
-                      className="text-xs font-semibold text-emerald-500 hover:underline disabled:opacity-50"
+                      className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-emerald-500 hover:bg-emerald-500/10 disabled:opacity-50"
                     >
                       {respondingJoinId === req.userId ? 'Working…' : 'Approve'}
                     </button>
@@ -509,7 +505,7 @@ export default function GroupInfoScreen() {
                       type="button"
                       onClick={() => handleRespondJoinRequest(req.userId, 'reject')}
                       disabled={respondingJoinId === req.userId}
-                      className="text-xs font-semibold text-rose-500 hover:underline disabled:opacity-50"
+                      className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 disabled:opacity-50"
                     >
                       Decline
                     </button>
@@ -535,7 +531,7 @@ export default function GroupInfoScreen() {
                 type="button"
                 onClick={handleCreateInviteLink}
                 disabled={creatingInvite}
-                className="text-xs font-semibold text-purple-500 hover:underline flex items-center gap-1"
+                className="min-h-[44px] px-2 text-xs font-semibold text-purple-500 hover:underline flex items-center gap-1"
               >
                 {creatingInvite ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : null}
                 <span>{inviteLink ? 'Regenerate link' : 'Generate link'}</span>
@@ -556,7 +552,7 @@ export default function GroupInfoScreen() {
                       toast.success('Invite link copied!');
                     }
                   }}
-                  className="px-3 py-1 rounded-lg bg-purple-600 text-white font-bold text-xs hover:bg-purple-500 transition-colors shrink-0"
+                  className="min-h-[44px] px-3.5 rounded-lg bg-purple-600 text-white font-bold text-xs hover:bg-purple-500 transition-colors shrink-0"
                 >
                   Copy
                 </button>
@@ -587,7 +583,7 @@ export default function GroupInfoScreen() {
               <button
                 type="button"
                 onClick={() => setShowAddMembers((v) => !v)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-arvdoul-gradient text-white hover:brightness-105 shadow-sm transition-all"
+                className="min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold bg-arvdoul-gradient text-white hover:brightness-105 shadow-sm transition-all"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Add Member</span>
@@ -611,7 +607,7 @@ export default function GroupInfoScreen() {
                     setMemberQuery('');
                     setMemberResults([]);
                   }}
-                  className="p-1.5 rounded-lg hover:bg-black/10 transition-colors"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-black/10 transition-colors"
                 >
                   <X className="w-4 h-4 opacity-70" aria-hidden="true" />
                 </button>
@@ -671,7 +667,7 @@ export default function GroupInfoScreen() {
                           type="button"
                           onClick={() => handleAddMember(u)}
                           disabled={isAdding}
-                          className="px-3 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-bold hover:bg-purple-500 disabled:opacity-50 transition-colors shrink-0"
+                          className="min-h-[44px] px-3.5 rounded-lg bg-purple-600 text-white text-xs font-bold hover:bg-purple-500 disabled:opacity-50 transition-colors shrink-0"
                         >
                           {isAdding ? 'Adding...' : 'Add'}
                         </button>
@@ -755,7 +751,7 @@ export default function GroupInfoScreen() {
                       onClick={() => handleRemoveParticipant(pid)}
                       disabled={saving}
                       aria-label={`Remove ${name}`}
-                      className="p-2 rounded-xl text-red-400 hover:bg-red-500/10 hover:text-red-500 transition-colors"
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-red-400 hover:bg-red-500/10 hover:text-red-500 transition-colors"
                       title="Remove member"
                     >
                       <UserMinus className="w-4 h-4" />

@@ -1049,8 +1049,8 @@ const CommentItem = memo(({
               {!isVoice && <p className="text-sm dark:text-gray-300 whitespace-pre-wrap break-words">{formatCommentText(comment.content || '', navigate)}</p>}
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-3 mt-2 text-xs">
-            <div className="flex gap-1">
+          <div className="flex flex-wrap items-center gap-1 mt-1 text-xs">
+            <div className="flex flex-wrap gap-0.5">
               {['👍', '❤️', '😂', '😮', '😢', '😡', '🔥', '🎉'].map((emoji) => {
                 const isSelectedReaction = comment.userReaction === emoji;
                 return (
@@ -1059,7 +1059,7 @@ const CommentItem = memo(({
                     key={emoji}
                     onClick={() => onReact(commentId, emoji)}
                     aria-pressed={isSelectedReaction}
-                    className={`rounded-full px-1 transition-transform hover:scale-125 ${isSelectedReaction ? 'bg-purple-500/20 ring-1 ring-purple-400/60 scale-110' : ''}`}
+                    className={`min-h-[44px] min-w-[36px] flex items-center justify-center rounded-full px-1 transition-transform hover:scale-110 ${isSelectedReaction ? 'bg-purple-500/20 ring-1 ring-purple-400/60 scale-105' : ''}`}
                     aria-label={`React ${emoji}`}
                   >
                     {emoji}
@@ -1077,7 +1077,7 @@ const CommentItem = memo(({
                     type="button"
                     onClick={() => onReact(commentId, emoji)}
                     aria-label={`Toggle ${emoji} reaction (${count})`}
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                    className={`min-h-[44px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
                       active
                         ? 'bg-purple-500/20 border-purple-400/60 text-purple-300'
                         : 'bg-gray-100 dark:bg-white/10 border-gray-200 dark:border-white/15 text-gray-700 dark:text-gray-200 hover:border-purple-400/40'
@@ -1088,26 +1088,26 @@ const CommentItem = memo(({
                   </button>
                 );
               })}
-            <button type="button" onClick={() => onLike(commentId)} className="flex items-center gap-1 text-gray-500 hover:text-red-500 transition-colors" aria-label="Like comment">
+            <button type="button" onClick={() => onLike(commentId)} className="min-h-[44px] px-2 flex items-center gap-1 text-gray-500 hover:text-red-500 transition-colors" aria-label="Like comment">
               <Heart className={`w-3.5 h-3.5 ${isCommentLiked ? 'fill-red-500 text-red-500' : ''}`} />
               <span>{formatCount(comment.likes)}</span>
             </button>
-            <button type="button" onClick={() => onReply(comment)} className="flex items-center gap-1 text-gray-500 hover:text-purple-500 transition-colors"><Reply className="w-3.5 h-3.5" /> Reply</button>
-            <button type="button" onClick={() => setShowActionSheet(!showActionSheet)} aria-label="More comment actions" className="text-gray-500 hover:text-purple-500 transition-colors"><MoreHorizontal className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={() => onReply(comment)} className="min-h-[44px] px-2 flex items-center gap-1 text-gray-500 hover:text-purple-500 transition-colors"><Reply className="w-3.5 h-3.5" /> Reply</button>
+            <button type="button" onClick={() => setShowActionSheet(!showActionSheet)} aria-label="More comment actions" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 hover:text-purple-500 transition-colors"><MoreHorizontal className="w-3.5 h-3.5" /></button>
             {isAuthor && (
               <>
-                <button type="button" onClick={() => setIsEditing(true)} aria-label="Edit comment" className="text-gray-500 hover:text-yellow-500 transition-colors"><Edit3 className="w-3.5 h-3.5" /></button>
-                <button type="button" onClick={() => onDelete(commentId)} aria-label="Delete comment" className="text-gray-500 hover:text-red-500 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                <button type="button" onClick={() => setIsEditing(true)} aria-label="Edit comment" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 hover:text-yellow-500 transition-colors"><Edit3 className="w-3.5 h-3.5" /></button>
+                <button type="button" onClick={() => onDelete(commentId)} aria-label="Delete comment" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 hover:text-red-500 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
               </>
             )}
-            <button type="button" onClick={() => onReport(comment)} aria-label="Report comment" className="text-gray-500 hover:text-red-500 transition-colors"><Flag className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={() => onReport(comment)} aria-label="Report comment" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 hover:text-red-500 transition-colors"><Flag className="w-3.5 h-3.5" /></button>
             {canTogglePin && (
               <button
                 type="button"
                 onClick={() => onPin(commentId, !isPinned)}
                 aria-label={isPinned ? 'Unpin comment' : 'Pin comment'}
                 title={isPinned ? 'Unpin comment' : 'Pin comment'}
-                className={`transition-colors ${isPinned ? 'text-yellow-500 hover:text-yellow-400' : 'text-gray-500 hover:text-yellow-500'}`}
+                className={`min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors ${isPinned ? 'text-yellow-500 hover:text-yellow-400' : 'text-gray-500 hover:text-yellow-500'}`}
               >
                 <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-yellow-500/30' : ''}`} />
               </button>
@@ -1115,8 +1115,9 @@ const CommentItem = memo(({
           </div>
           {comment.repliesCount > 0 && (
             <button
+              type="button"
               onClick={() => { setShowReplies(!showReplies); if (!showReplies && replies.length === 0) onLoadReplies(commentId); }}
-              className="mt-2 text-xs text-purple-400 flex items-center gap-1 hover:text-purple-600 transition-colors"
+              className="min-h-[44px] px-1 text-xs text-purple-400 flex items-center gap-1 hover:text-purple-600 transition-colors"
             >
               {showReplies ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
               {comment.repliesCount} replies

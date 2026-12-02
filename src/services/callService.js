@@ -184,6 +184,7 @@ class CallService {
             callId: d.id,
             conversationId: data.conversationId,
             callerId: data.callerId,
+            callType: data.callType || 'audio',
             participants: data.participants || [],
             expiresAtMs,
           });
@@ -378,14 +379,14 @@ class CallService {
   }
 
   /** Subscribe to ICE candidates authored by the peer. Returns unsubscribe. */
-  async subscribeToIce(callId, peerUid, onCandidate) {
+  async subscribeToIce(callId, selfUid, onCandidate) {
     const db = await this._firestore();
     const { collection, onSnapshot } = await this._fs();
     return onSnapshot(collection(db, 'calls', callId, 'ice'), (snap) => {
       snap.docChanges().forEach((change) => {
         if (change.type !== 'added') return;
         const data = change.doc.data();
-        if (data.from !== peerUid) onCandidate(data.candidate);
+        if (data.from !== selfUid) onCandidate(data.candidate);
       });
     }, (err) => logger.warn('[callService] subscription error', err));
   }

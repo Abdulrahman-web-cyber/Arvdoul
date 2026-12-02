@@ -108,6 +108,7 @@ service firebase.storage {
     match /messages/{conversationId}/{fileName=**} {
       function isParticipant() {
         return request.auth != null &&
+          firestore.exists(/databases/(default)/documents/conversations/$(conversationId)) &&
           request.auth.uid in
             firestore.get(/databases/(default)/documents/conversations/$(conversationId)).data.participants;
       }
