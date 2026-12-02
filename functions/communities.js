@@ -961,6 +961,9 @@ exports.sendChannelMessage = functions.https.onCall(async (data, context) => {
           message: cleanedContent.slice(0, 140),
           senderId: uid,
           senderName: msgDoc.senderName,
+          // Without a destination the tap was inert (N638): the inbox routed
+          // only on postId/videoId/storyId/actionUrl and this type has none.
+          actionUrl: `/community/${communityId}?tab=channels&channel=${channelId}`,
           metadata: { communityId, channelId, messageId: msgRef.id },
         }).catch((err) => logger.warn('community announcement notif failed', { memberId, error: err.message }));
       })

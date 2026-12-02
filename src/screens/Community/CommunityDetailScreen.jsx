@@ -1,7 +1,7 @@
 // src/screens/Community/CommunityDetailScreen.jsx
 
 import { useState, useEffect, useCallback } from "react";
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { ArrowLeft, Settings, Shield, Globe, Lock, UserPlus, UserMinus, MessageCircle, FileText, Share2 } from "lucide-react";
@@ -22,7 +22,12 @@ const CommunityDetailScreen = () => {
   // State
   const [community, setCommunity] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('feed');
+  const [searchParams] = useSearchParams();
+  const deepLinkTab = searchParams.get('tab');
+  const deepLinkChannelId = searchParams.get('channel');
+  const [activeTab, setActiveTab] = useState(() => (
+    ['feed', 'channels', 'about', 'members'].includes(deepLinkTab) ? deepLinkTab : 'feed'
+  ));
   const [posts, setPosts] = useState([]);
   const [members, setMembers] = useState([]);
   const [pendingRequests, setPendingRequests] = useState([]);
@@ -428,7 +433,11 @@ const CommunityDetailScreen = () => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
             >
-              <CommunityChannels communityId={communityId} canManage={isAdmin} />
+              <CommunityChannels
+                communityId={communityId}
+                canManage={isAdmin}
+                initialChannelId={deepLinkChannelId}
+              />
             </motion.div>
           )}
 

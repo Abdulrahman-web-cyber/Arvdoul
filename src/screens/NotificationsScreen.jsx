@@ -648,6 +648,8 @@ export default function NotificationsScreen() {
         storyId: fn.metadata?.storyId || fn.metadata?.vibeId || null,
         actionUrl: fn.actionUrl || fn.metadata?.actionUrl || null,
         conversationId: fn.metadata?.conversationId || null,
+        communityId: fn.metadata?.communityId || null,
+        channelId: fn.metadata?.channelId || null,
         amount: fn.metadata?.cost ?? fn.metadata?.amount ?? null,
         giftType: fn.metadata?.giftType || null,
         timestamp: ts,
@@ -878,6 +880,14 @@ export default function NotificationsScreen() {
     }
     if (notif.type === 'follow' || notif.type === 'follow_request' || notif.type === 'friend_request' || notif.type === 'friend_accepted' || notif.type === 'follow_accepted') {
       if (notif.user?.id) navigate(`/profile/${notif.user.id}`);
+      return;
+    }
+    if (notif.communityId || notif.type?.startsWith('community_')) {
+      const target = notif.actionUrl
+        || (notif.communityId
+          ? `/community/${notif.communityId}?tab=channels${notif.channelId ? `&channel=${notif.channelId}` : ''}`
+          : null);
+      if (target) navigate(target);
       return;
     }
     if (notif.type?.includes('coin') || notif.type?.includes('gift') || notif.type?.includes('withdraw') || notif.type?.includes('payment') || notif.type?.includes('subscription')) {

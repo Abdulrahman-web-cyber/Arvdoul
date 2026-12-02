@@ -711,6 +711,17 @@ reputation/contribution/influence model, `friendsCount`,
 `lifetimeCoinsEarned`, `hasPassport`, `isPioneer`/`isFounder`) stay BLOCKED in the
 N432 ledger row until the product defines them.
 
+## A notification must carry its own destination
+The inbox (`NotificationsScreen.handleNotificationClick`) routes on
+`postId`, `videoId`, `storyId`, the conversation id, or a `/`-prefixed
+`actionUrl`. A notification type with none of those is a **dead tap**: it marks
+itself read and navigates nowhere. `community_announcement` shipped exactly that
+way — `metadata.communityId` was present but nothing read it (N638). Every
+server `writeNotification`/`enqueuePush` that is not one of the routed types
+must stamp `actionUrl`, and a new routed surface must be added to the switch and
+to the guard. Deep links are real routes: `/community/{id}?tab=channels&channel={cid}`
+is honoured by `CommunityDetailScreen` (tab + channel preselection).
+
 ## Messages live in exactly one collection
 `conversations/{id}/messages` is the only message collection. Supergroups used to
 write `messages_YYYY_MM` shards, but a Firestore composite index is bound to a
