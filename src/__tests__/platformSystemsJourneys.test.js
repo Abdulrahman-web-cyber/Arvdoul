@@ -347,4 +347,38 @@ describe('platform systems journeys (rules enforced)', () => {
     await rulesUnit.assertFails(updateDoc(doc(as(ALICE), 'withdrawal_requests', 'w1'), { status: 'paid' }));
     await rulesUnit.assertFails(updateDoc(doc(as(BOB), 'withdrawal_requests', 'w1'), { status: 'cancelled' }));
   });
+
+  test('the scoped identity card is a real boundary (N640 phase 1)', async () => {
+    if (!reachable) return;
+    const { doc, setDoc, getDoc, updateDoc, serverTimestamp } = fsMod;
+    // Bob publishes a FOLLOWERS-only identity card.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', BOB), {
+        displayName: 'Bob', isPrivate: false, accountStatus: 'active',
+        privacy: { profileInfo: 'FOLLOWERS' },
+      });
+      await setDoc(doc(ctx.firestore(), 'users', BOB, 'profile_info', 'details'), {
+        bio: 'private bio', website: 'https://bob.example', updatedAt: serverTimestamp(),
+      });
+    });
+    // A stranger is denied the scoped copy …
+    await rulesUnit.assertFails(getDoc(doc(as(ALICE), 'users', BOB, 'profile_info', 'details')));
+    // … the owner reads it …
+    await rulesUnit.assertSucceeds(getDoc(doc(as(BOB), 'users', BOB, 'profile_info', 'details')));
+    // … and an approved follower reads it.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'follows', `${ALICE}_${BOB}`), {
+        followerId: ALICE, followingId: BOB, createdAt: serverTimestamp(),
+      });
+    });
+    const followerView = await rulesUnit.assertSucceeds(getDoc(doc(as(ALICE), 'users', BOB, 'profile_info', 'details')));
+    expect(followerView.data().bio).toBe('private bio');
+    // Nobody but the owner may write it.
+    await rulesUnit.assertFails(setDoc(doc(as(ALICE), 'users', BOB, 'profile_info', 'details'), { bio: 'hijacked' }));
+    // An EVERYONE scope opens the copy to any signed-in viewer.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'users', BOB), { 'privacy.profileInfo': 'EVERYONE' });
+    });
+    await rulesUnit.assertSucceeds(getDoc(doc(as(DAVE), 'users', BOB, 'profile_info', 'details')));
+  });
 });
