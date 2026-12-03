@@ -613,6 +613,16 @@ const UNREAD_INCREMENT_MAX_PARTICIPANTS = 200;
 const UNREAD_SHARD_COUNT = 10;
 const UNREAD_TOTAL_SHARD_COUNT = 8;
 
+function toMillis(value) {
+  if (!value) return null;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  if (typeof value.seconds === 'number') return value.seconds * 1000;
+  if (typeof value === 'number') return value;
+  if (value instanceof Date) return value.getTime();
+  const parsed = new Date(value).getTime();
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
 async function incrementUnreadForMessage(conversationId, senderId, messageId, createdAt) {
   try {
     const convSnap = await db.collection('conversations').doc(conversationId).get();
@@ -623,12 +633,24 @@ async function incrementUnreadForMessage(conversationId, senderId, messageId, cr
     if (participants.length > UNREAD_INCREMENT_MAX_PARTICIPANTS) return;
     if (participants.length <= 1) return;
 
+    // A message that predates a participant's `lastRead` watermark has already
+    // been read. This trigger can run late (retry/backlog), so incrementing
+    // unconditionally re-arms a badge the recipient had already cleared.
+    const messageMs = toMillis(createdAt);
+    const lastRead = conv.lastRead || {};
+    const hasRead = (uid) => {
+      if (messageMs === null) return false;
+      const readMs = toMillis(lastRead[uid]);
+      return readMs !== null && readMs >= messageMs;
+    };
+
     // Note: `disableReadReceipts` only hides outbound read/delivered receipts;
     // recipient unread badge counters must still advance reliably.
     const batch = db.batch();
     let ops = 0;
     for (const userId of participants) {
       if (userId === senderId) continue;
+      if (hasRead(userId)) continue;
       const counterId = `unread_${conversationId}_${userId}`;
       const shard = Math.floor(Math.random() * UNREAD_SHARD_COUNT);
       const shardRef = db.collection('unread_counters').doc(counterId).collection('shards').doc(String(shard));
@@ -687,19 +709,10 @@ async function decrementUnreadForDeletedMessage(conversationId, messageData, mes
     // written by the legacy receipt path, so trusting it alone decremented the
     // counter of everyone who had already read the message (negative unread).
     const lastRead = conv.lastRead || {};
-    const toMs = (v) => {
-      if (!v) return null;
-      if (typeof v.toMillis === 'function') return v.toMillis();
-      if (typeof v.seconds === 'number') return v.seconds * 1000;
-      if (typeof v === 'number') return v;
-      if (v instanceof Date) return v.getTime();
-      const parsed = new Date(v).getTime();
-      return Number.isNaN(parsed) ? null : parsed;
-    };
-    const messageMs = toMs(messageData?.createdAt);
+    const messageMs = toMillis(messageData?.createdAt);
     const hasRead = (uid) => {
       if (readBy.has(uid)) return true;
-      const readMs = toMs(lastRead[uid]);
+      const readMs = toMillis(lastRead[uid]);
       return messageMs !== null && readMs !== null && readMs >= messageMs;
     };
 
