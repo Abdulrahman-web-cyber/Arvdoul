@@ -1,3 +1,4 @@
+/** @jest-environment node */
 /**
  * Platform-systems journeys against the real rules (emulator-backed):
  * Vibes/stories, Sparks comments, community channels, events, group threads.
@@ -6,16 +7,24 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import http from 'node:http';
 
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
 
-async function emulatorReachable() {
-  try {
-    const res = await fetch(`http://${emulatorHost}/`);
-    return res.ok || res.status === 200;
-  } catch {
-    return false;
-  }
+// A plain `fetch` probe silently reported "unreachable" in environments where
+// `fetch` is not defined, which turned every assertion in this suite into a
+// no-op while the run still reported green. Probe over node:http and make the
+// absence fatal in CI.
+function emulatorReachable() {
+  return new Promise((resolve) => {
+    const [host, port] = emulatorHost.split(':');
+    const req = http.get({ host, port: Number(port), path: '/', timeout: 3000 }, (res) => {
+      res.resume();
+      resolve(true);
+    });
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+  });
 }
 
 const readFile = (rel) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
@@ -34,7 +43,9 @@ describe('platform systems journeys (rules enforced)', () => {
   beforeAll(async () => {
     reachable = await emulatorReachable();
     if (!reachable) {
-      console.warn(`[platformSystemsJourneys] emulator not reachable at ${emulatorHost}; skipping`);
+      const message = `[platformSystemsJourneys] emulator not reachable at ${emulatorHost}`;
+      if (process.env.CI) throw new Error(`${message}; rules coverage would be silently zero`);
+      console.warn(`${message}; skipping`);
       return;
     }
     fsMod = await import('firebase/firestore');
@@ -112,6 +123,35 @@ describe('platform systems journeys (rules enforced)', () => {
       });
     });
     await rulesUnit.assertSucceeds(getDoc(doc(as(ALICE), 'stories', 's_fol')));
+  });
+
+  test('T01b the Vibe discovery strip can list public stories but nothing else', async () => {
+    if (!reachable) return;
+    const { query, where, getDocs, collection } = fsMod;
+    const alice = as(ALICE);
+
+    // The strip's real shape: public + not deleted.
+    const publicSnap = await getDocs(query(
+      collection(alice, 'stories'),
+      where('visibility', '==', 'public'),
+      where('isDeleted', '==', false),
+    ));
+    const ids = publicSnap.docs.map((d) => d.id);
+    expect(ids).toContain('s_pub');
+    expect(ids).not.toContain('s_fol');
+
+    // A list that omits the visibility constraint cannot enumerate other
+    // people's stories — the rule is not a filter, so this is denied.
+    await rulesUnit.assertFails(getDocs(query(
+      collection(alice, 'stories'),
+      where('isDeleted', '==', false),
+    )));
+
+    // Followers-only is still not listable, even with its own constraint.
+    await rulesUnit.assertFails(getDocs(query(
+      collection(alice, 'stories'),
+      where('visibility', '==', 'followers'),
+    )));
   });
 
   test('T02 Vibe view shards are creator-read only and bounded in value', async () => {

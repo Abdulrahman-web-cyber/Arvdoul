@@ -905,10 +905,14 @@ class UltimateStoryService {
     for (let i = 0; i < uncachedIds.length; i += chunkSize) {
       const chunk = uncachedIds.slice(i, i + chunkSize);
       try {
+        // The list rule admits public stories (plus the viewer's own), so the
+        // batched read must constrain visibility; anything else is fetched by
+        // point read below, which the `get` rule authorises per document.
         const snap = await this.fs.getDocs(
           this.fs.query(
             this.fs.collection(this.firestore, 'stories'),
             this.fs.where(this.fs.documentId(), 'in', chunk),
+            this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
             this.fs.limit(chunk.length)
           )
         );
@@ -919,10 +923,13 @@ class UltimateStoryService {
             this.storyCache.set(docSnap.id, { data, timestamp: Date.now() });
           }
         });
-      } catch {
-        // Fallback when one story in a chunk triggers a per-doc rule denial.
+      } catch (error) {
+        logIgnored('storyService._fetchStoriesBatch list')(error);
+      }
+      const missing = chunk.filter((sid) => !resultsMap.has(sid));
+      if (missing.length) {
         const singleResults = await Promise.allSettled(
-          chunk.map((sid) => this.getStory(sid, userId))
+          missing.map((sid) => this.getStory(sid, userId))
         );
         singleResults.forEach((res) => {
           if (res.status === 'fulfilled' && res.value?.success && res.value.story) {

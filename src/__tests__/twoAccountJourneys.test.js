@@ -1,3 +1,4 @@
+/** @jest-environment node */
 /**
  * Two-account journeys against the real Firestore rules (emulator-backed).
  *

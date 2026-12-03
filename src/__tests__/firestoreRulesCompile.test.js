@@ -284,10 +284,10 @@ describe('firestore.rules economy accounting (regression guards)', () => {
     // another user's document by targeting its id.
     const daily = blockBody('user_daily_stats');
     expect(daily).toBeTruthy();
-    expect(daily).toMatch(/statId\.startsWith\(uid\(\) \+ '_'\)/);
+    expect(daily).toMatch(/statId\.matches\(uid\(\) \+ '_\.\*'\)/);
     const viewers = blockBody('live_viewers');
     expect(viewers).toBeTruthy();
-    expect(viewers).toMatch(/viewerId\.endsWith\('_' \+ uid\(\)\)/);
+    expect(viewers).toMatch(/viewerId\.matches\('\.\*_' \+ uid\(\)\)/);
     // N210: the daily upload counter was gated only on the `userId` FIELD, so a
     // user could write a shard under another user's id and defeat their limit.
     const uploads = blockBody('daily_upload_counters');
@@ -1337,6 +1337,11 @@ describe('firestore.rules adversarial checks (emulator)', () => {
     } finally {
       await env.cleanup();
     }
+  });
+
+  test('the rules never call startsWith/endsWith (absent in the rules runtime)', () => {
+    expect(rules).not.toMatch(/\.startsWith\(/);
+    expect(rules).not.toMatch(/\.endsWith\(/);
   });
 
 });
