@@ -13,7 +13,7 @@ import { offlineQueue } from '../utils/OfflineQueue.js';
 import { PROFILE_CONSTRAINTS, validateProfileUpdate, PRIVATE_PROFILE_FIELDS, PRIVATE_PROFILE_COLLECTION, splitProfileFields } from "../config/profileContracts.js";
 import { AVATAR_PALETTES } from '../utils/avatarUtils.js';
 import { resolveCapabilities, canReadPresence } from './profileCapabilityEngine.js';
-import { projectProfileForViewer, resolveActorName } from './profileReadModel.js';
+import { projectProfileForViewer, resolveActorName, IDENTITY_INFO_FIELDS } from './profileReadModel.js';
 import { socialGraphService } from './socialGraphService.js';
 import { invalidateWarmConnections, invalidateWarmFeedsForAuthor } from '../utils/localContentCache.js';
 
@@ -643,6 +643,24 @@ class ProfessionalUserService {
       }
     }
 
+    // N640: the scope-gated identity card. A denied read (stranger against a
+    // FOLLOWERS/CONNECTIONS scope) resolves to null, and
+    // `projectProfileForViewer` then masks the fields for the viewer.
+    const profileInfoSnap = await this._raceTimeout(
+      fsGetDoc(fsDoc(this.firestore, 'users', targetUid, 'profile_info', 'details')).catch((e) => {
+        logger.debug('profile_info read skipped (scope denied)', { userId: targetUid, error: e?.message });
+        return null;
+      }),
+      3000,
+      null
+    );
+    if (profileInfoSnap?.exists?.()) {
+      const infoData = profileInfoSnap.data() || {};
+      for (const field of IDENTITY_INFO_FIELDS) {
+        if (infoData[field] !== undefined) full[field] = infoData[field];
+      }
+    }
+
     let authUser = null;
     if (auth?.currentUser && (auth.currentUser.uid === targetUid || requesterId === targetUid)) {
       authUser = auth.currentUser;
@@ -1173,6 +1191,31 @@ class ProfessionalUserService {
     }
     if (Object.keys(sanitizedUpdates).length > 0) {
       await updateDoc(userRef, updatePayload);
+    }
+
+    // N640: the `profileInfo` scope is only enforceable where the rules can see
+    // the field, so the identity card is also written to
+    // `users/{uid}/profile_info/details`, whose read is gated by
+    // `profileSectionReadable`. Best-effort: the public document remains the
+    // source until phase 3 migrates every reader.
+    const identityUpdates = {};
+    for (const field of IDENTITY_INFO_FIELDS) {
+      if (sanitizedUpdates[field] !== undefined) identityUpdates[field] = sanitizedUpdates[field];
+    }
+    if (Object.keys(identityUpdates).length > 0) {
+      try {
+        const { setDoc } = await import('firebase/firestore');
+        await setDoc(
+          doc(this.firestore, 'users', userId, 'profile_info', 'details'),
+          { ...identityUpdates, updatedAt: serverTimestamp() },
+          { merge: true }
+        );
+      } catch (profileInfoErr) {
+        logger.warn('profile_info dual-write failed (public profile already saved)', {
+          userId,
+          error: profileInfoErr?.message,
+        });
+      }
     }
 
     // Keep Firebase Auth current user in sync if displayName or short http(s) photoURL changed

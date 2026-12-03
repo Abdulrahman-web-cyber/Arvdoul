@@ -451,6 +451,20 @@ service cloud.firestore {
       // Reference: allow update, delete: if isOwner(userId) || isAdmin();
       allow update: if isOwner(userId) && !touchesServerAuthoritativeFields() && !touchesPrivateProfileFields();
       allow delete: if false;
+
+      // Scoped identity card (N640 phase 1). `bio`/`tagline`/`location`/
+      // `website`/`links`/... are gated by the `profileInfo` privacy scope, and
+      // a scope can only be enforced where the rule can see it — a readable
+      // `users/{uid}` document cannot mask a field. The owner dual-writes these
+      // fields here; reads go through `profileSectionReadable`, so a
+      // FOLLOWERS/CONNECTIONS scope is a real boundary for this copy. The
+      // public copy is removed in phase 3 (the 30 reader surfaces migrate
+      // first), which is when N640 actually closes.
+      match /profile_info/{docId} {
+        allow read: if isSignedIn() && profileSectionReadable(userId, 'profileInfo', 'EVERYONE');
+        allow create, update: if isOwner(userId);
+        allow delete: if isOwner(userId);
+      }
     }
 
     // ==================== USERS PRIVATE (PII / payment ids) ====================
