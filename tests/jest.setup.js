@@ -17,6 +17,15 @@ import nodeUtil from 'node:util';
 import nodeCrypto from 'node:crypto';
 
 // ---------------------------------------------------------------------------
+// setImmediate/clearImmediate (jsdom omits them; @grpc/grpc-js uses them when a
+// Firestore transport reconnects, which surfaces as `setImmediate is not defined`)
+// ---------------------------------------------------------------------------
+if (typeof globalThis.setImmediate === 'undefined') {
+  globalThis.setImmediate = (fn, ...args) => setTimeout(fn, 0, ...args);
+  globalThis.clearImmediate = (id) => clearTimeout(id);
+}
+
+// ---------------------------------------------------------------------------
 // structuredClone polyfill (required by fake-indexeddb in some Node/jsdom versions)
 // ---------------------------------------------------------------------------
 if (typeof globalThis.structuredClone === 'undefined') {

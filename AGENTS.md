@@ -364,7 +364,12 @@ first: an unreachable path has usually never run once.
 - **Channels** live in `src/components/Community/CommunityChannels.jsx` (mounted
   as the member-only *Channels* tab on the community screen). Message history is
   cursor-paged (`beforeId` + `hasMore`); announcement channels are read-only for
-  non-staff, matching `sendChannelMessage`.
+  non-staff, matching `sendChannelMessage`. The thread also tails the newest page
+  through `subscribeToChannelMessages` (read-only, error callback, deleted docs
+  forwarded as markers so a moderated message disappears), offers the
+  community-level mute (`toggleMuteCommunity`), and exposes
+  `moderateChannelMessage` pin/delete to staff (delete also for the author). The
+  server re-checks every permission; the UI gate is not the authority.
 - **Community mutes** are a preference in `user_settings/{uid}.communityMutes`
   and must be honoured by the server fan-out (`functions/communities.js`
   `sendChannelMessage` skips a member muted at community or channel level) — a
@@ -731,6 +736,22 @@ subcollection guarded by `profileSectionReadable` and every reader
 (`AboutScreen`, `passportService`, search hydration) is migrated. The graph
 *list* scopes (`followersList`, `followingList`) are already enforced in rules.
 
+## Gift privacy is enforced by every coin-gift path
+`settings.privacy.whoCanSendGifts` (`everyone` | `friends` | `none`) is read by
+`functions/monetization.js#assertGiftPolicyAllowed`, which `sendGift`,
+`sendMessageGift`, `sendLiveGift` and `sendLiveTip` each call inside their
+transaction. `friends` means a mutual follow, matching `functions/calls.js`
+`whoCanCall`. Do not add a new coin-moving gift/tip path without calling the
+helper, and do not skip the check to make a transfer succeed.
+
+## Live viewer count is join/leave idempotent
+`liveService.joinLiveStream` increments the sharded `viewerCount` only when the
+`live_viewers/{streamId}_{viewerId}` row is new or was previously left
+(`leftAt` set); a duplicate join (StrictMode remount, reconnect) must not count
+again. `leaveLiveStream` decrements only when `leftAt` is still null and only
+adds watch minutes once. `stats.totalViewers` remains the distinct-viewer total
+maintained by `functions/live.js#onLiveViewerCreate`.
+
 ## Two-account verification runs on the real rules
 `src/__tests__/twoAccountJourneys.test.js` drives the Firestore emulator with
 three authenticated contexts (alice/bob/carol) and asserts the invariants that
@@ -759,7 +780,13 @@ way — `metadata.communityId` was present but nothing read it (N638). Every
 server `writeNotification`/`enqueuePush` that is not one of the routed types
 must stamp `actionUrl`, and a new routed surface must be added to the switch and
 to the guard. Deep links are real routes: `/community/{id}?tab=channels&channel={cid}`
-is honoured by `CommunityDetailScreen` (tab + channel preselection).
+is honoured by `CommunityDetailScreen` (tab + channel preselection). Push deep
+links go through `functions/pushLinks.js#derivePushLink` (`clickAction`/`actionUrl`,
+then `videoId` → `/sparks/:id`, `postId` → `/post/:id`, `storyId|vibeId` →
+`/stories?vibeId=`, `communityId` → channels, `conversationId` → `/messages/:id`);
+only same-origin `/` links are accepted. Do not re-derive the link in
+`notifications.js` — a producer that stamps only a target id would again open
+`/notifications`. A gift tap must prefer its stored `actionUrl` over `/coins`.
 
 ## Messages live in exactly one collection
 `conversations/{id}/messages` is the only message collection. Supergroups used to
@@ -1330,3 +1357,34 @@ bug worth failing on), and keep `serviceSurfaceGuard.test.js` green — it fails
 when a public class method is missing from the singleton. `serviceContract`'s
 scan now matches `service.method?.(` too, so a deleted method cannot hide behind
 the optional-call form.
+
+## Cross-surface reliability invariants (N657-N671)
+
+- **Unread triggers must honour the recipient's watermark.** A Firestore trigger
+  can run late; incrementing every non-sender re-arms a badge the recipient
+  already cleared. Skip a participant whose `conversation.lastRead[uid]` is at
+  or after `message.createdAt` (`functions/messaging.js`). The delete path uses
+  the same helper.
+- **A live inbox snapshot is page 1, not the list.** `MessagingScreen` must
+  merge a snapshot into an already-paged list (`merge: true`) and keep
+  `hasMore`/`nextCursor`; replacing the list resets pagination on every message.
+- **Ads are additive to a feed page.** `_finalizeFeedOptimized` caps organic
+  posts at `limit` and keeps sponsored entries; slicing the combined array
+  silently drops the lowest-ranked real posts.
+- **The Following feed reads follows newest-first.** Use
+  `socialGraphService.listFollowingIdsByRecency` (300 cap) to match
+  `functions/feed.js#getFollowingFeed`; an arbitrary uid-ordered slice hides
+  newer follows.
+- **Profile follow status resolves both directions.** `getFollowStatus` accepts
+  `{ includeReverse }`; `profileStore.loadFollowStatus` opts in so
+  `isFollower`/`isMutualFriend` are real.
+- **A capped list must carry its total.** `getMutualFriends` returns
+  `totalCount`/`truncated`; never render a 50-item slice as the true count.
+- **`personalizeFeed` is the Vibes pull leg.** Accounts above the 10k fan-out
+  threshold are served by `callableService.GET_PERSONALIZED_VIBES` from
+  `storyService.getStoriesFeed`; do not remove it or mark it superseded.
+- **Avatar success means the URL was persisted.** `uploadAvatar` must not
+  swallow the profile existence read; a failed write throws instead of
+  returning a URL the profile never stored.
+- **Every realtime listener takes an error callback**, including the RTDB typing
+  subscription, or a rules denial leaves stale UI forever.

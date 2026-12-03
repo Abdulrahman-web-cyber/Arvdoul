@@ -141,3 +141,84 @@ describe('N638 · a community announcement opens the channel it came from', () =
     expect(channels).toMatch(/if \(initialChannelId && list\.some\(\(c\) => c\.id === initialChannelId\)\) return initialChannelId;/);
   });
 });
+
+describe('N679 · the community-level mute is settable from the channels surface', () => {
+  const component = read('src/components/Community/CommunityChannels.jsx');
+
+  test('the channels surface calls the canonical toggle', () => {
+    expect(component).toMatch(/communityService\.toggleMuteCommunity\(user\.uid, communityId, next\)/);
+    expect(component).toMatch(/result\.communityMuted/);
+  });
+
+  test('the control is labelled and exposes its pressed state', () => {
+    expect(component).toMatch(/aria-pressed=\{muteState\.communityMuted\}/);
+    expect(component).toMatch(/Community muted/);
+    expect(component).toMatch(/Mute community/);
+  });
+
+  test('the mute-state load failure is observed, not swallowed', () => {
+    expect(component).toMatch(/logIgnored\('CommunityChannels\.loadMuteState'\)/);
+  });
+});
+
+describe('N680 · a channel shows messages from other members without a reload', () => {
+  const component = read('src/components/Community/CommunityChannels.jsx');
+  const service = read('src/services/communityService.js');
+
+  test('the service exposes a bounded, read-only channel subscription', () => {
+    expect(service).toMatch(/async subscribeToChannelMessages\(communityId, channelId/);
+    expect(service).toMatch(/orderBy\('createdAt', 'desc'\), limit\(pageSize\)/);
+    expect(service).toMatch(/onSnapshot\(\s*liveQuery/);
+  });
+
+  test('the listener has an error callback and the component releases it', () => {
+    const sub = service.slice(service.indexOf('subscribeToChannelMessages('), service.indexOf('async sendChannelMessage('));
+    expect(sub).toMatch(/logger\.warn\('Channel message subscription failed'/);
+    expect(component).toMatch(/subscribeToChannelMessages\(communityId, activeChannelId/);
+    expect(component).toMatch(/unsubscribe\?\.\(\)/);
+  });
+
+  test('live messages are merged by id so the sender does not see a duplicate', () => {
+    expect(component).toMatch(/new Map\(previous\.map\(\(message\) => \[message\.id, message\]\)\)/);
+    expect(component).toMatch(/byId\.set\(message\.id, message\)/);
+  });
+
+  test('a moderated message is removed from the live thread', () => {
+    expect(component).toMatch(/message\.isDeleted === true\) byId\.delete\(message\.id\)/);
+  });
+});
+
+describe('N684 — an owner can actually delete a community', () => {
+  const settings = fs.readFileSync(
+    path.join(process.cwd(), 'src/screens/Community/CommunitySettingsScreen.jsx'),
+    'utf8'
+  );
+
+  test('the settings screen calls the canonical delete callable', () => {
+    expect(settings).toMatch(/communityService\.deleteCommunity\(communityId/);
+    expect(settings).toMatch(/navigate\('\/community'\)/);
+  });
+
+  test('the destructive control is owner-only and confirmed', () => {
+    expect(settings).toMatch(/myRole === 'owner' && \(/);
+    expect(settings).toMatch(/title: 'Delete this community\?'/);
+    expect(settings).toMatch(/confirmText: 'Delete'/);
+  });
+});
+
+describe('N685 — staff can moderate a channel message from the thread', () => {
+  const component = fs.readFileSync(
+    path.join(process.cwd(), 'src/components/Community/CommunityChannels.jsx'),
+    'utf8'
+  );
+
+  test('pin and delete call the server-authoritative callable', () => {
+    expect(component).toMatch(/moderateChannelMessage\(communityId, activeChannelId, message\.id, action\)/);
+    expect(component).toMatch(/message\.isPinned \? 'unpin' : 'pin'/);
+    expect(component).toMatch(/handleModerateMessage\(message, 'delete'\)/);
+  });
+
+  test('the controls are limited to staff or the author', () => {
+    expect(component).toMatch(/canManage \|\| message\.senderId === user\?\.uid/);
+  });
+});

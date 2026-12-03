@@ -273,7 +273,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     let unsubscribeLive = null;
     let fallbackTimer = null;
     let initialSnapshotReceived = false;
-    const applyServerConversations = (rawList, { hasMore: nextHasMore, nextCursor: cursor } = {}) => {
+    const applyServerConversations = (rawList, { hasMore: nextHasMore, nextCursor: cursor, merge = false } = {}) => {
       if (cancelled || !user?.uid) return;
       initialSnapshotReceived = true;
       if (fallbackTimer) {
@@ -281,14 +281,25 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         fallbackTimer = null;
       }
       const mapped = (rawList || []).map((c) => mapServiceConversation(c, user.uid));
-      setConversations(mapped);
-      if (typeof nextHasMore === 'boolean') {
+      // The live inbox subscription only carries page 1. Once the user has
+      // loaded later pages, replacing the list and resetting the cursor throws
+      // that work away, so merge page-1 updates into the existing list instead.
+      const existing = conversationsRef.current;
+      const preservePagination = merge && existing.length > mapped.length;
+      let nextList = mapped;
+      if (preservePagination) {
+        const firstPageIds = new Set(mapped.map((c) => c.id));
+        nextList = [...mapped, ...existing.filter((c) => !firstPageIds.has(c.id))];
+      }
+      conversationsRef.current = nextList;
+      setConversations(nextList);
+      if (typeof nextHasMore === 'boolean' && !preservePagination) {
         setHasMore(Boolean(nextHasMore && cursor));
         setNextCursor(cursor || null);
       }
       setConversationsError(null);
       setLoadingConversations(false);
-      writeWarmConversations(user.uid, { conversations: mapped, messageRequests: requestsRef.current });
+      writeWarmConversations(user.uid, { conversations: nextList, messageRequests: requestsRef.current });
     };
     const load = async (force = false) => {
       if (!user?.uid) {
@@ -351,6 +362,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 applyServerConversations(payload.conversations || [], {
                   hasMore: payload.hasMore,
                   nextCursor: payload.nextCursor,
+                  merge: true,
                 });
               },
               { limit: 50 }

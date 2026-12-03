@@ -98,3 +98,21 @@ describe('N387 — every notification lands in a rendered time group', () => {
     expect(screen).toMatch(/groups\[n\.timeGroup\] \? n\.timeGroup : 'Earlier'/);
   });
 });
+
+describe('N682 — a gift notification opens the surface the gift happened on', () => {
+  const screen = read('src/screens/NotificationsScreen.jsx');
+
+  test('the gift branch prefers the stored in-app destination', () => {
+    const start = screen.indexOf("notif.type?.includes('gift')");
+    const branch = screen.slice(start, screen.indexOf('return;', start));
+    expect(branch).toMatch(/notif\.actionUrl && String\(notif\.actionUrl\)\.startsWith\('\/'\)/);
+    expect(branch).toMatch(/: '\/coins';/);
+  });
+
+  test('post, chat and Vibe gifts all stamp a real destination server-side', () => {
+    const monetization = read('functions/monetization.js');
+    expect(monetization).toMatch(/actionUrl: `\/post\/\$\{postId\}`/);
+    expect(monetization).toMatch(/actionUrl: conversationId \? `\/messages\/\$\{conversationId\}` : null/);
+    expect(monetization).toMatch(/actionUrl: '\/stories'/);
+  });
+});

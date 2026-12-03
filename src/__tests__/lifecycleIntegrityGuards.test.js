@@ -147,6 +147,60 @@ describe('story views are counted once per viewer (N546)', () => {
   });
 });
 
+describe('cross-surface reliability fixes', () => {
+  const messagingScreen = read('src/screens/MessagingScreen.jsx');
+  const userServiceSrc = read('src/services/userService.js');
+  const socialGraph = read('src/services/socialGraphService.js');
+  const callable = read('src/services/callableService.js');
+  const profileStore = read('src/store/profileStore.js');
+  const notificationsScreen = read('src/screens/NotificationsScreen.jsx');
+
+  test('a late unread trigger does not re-arm a message the recipient already read', () => {
+    expect(messagingFn).toMatch(/const messageMs = toMillis\(createdAt\);/);
+    expect(messagingFn).toMatch(/const hasRead = \(uid\) => \{[\s\S]{0,140}readMs >= messageMs/);
+    expect(messagingFn).toMatch(/if \(hasRead\(userId\)\) continue;/);
+  });
+
+  test('the live inbox snapshot merges into a paged list instead of replacing it', () => {
+    expect(messagingScreen).toMatch(/const preservePagination = merge && existing\.length > mapped\.length;/);
+    expect(messagingScreen).toMatch(/merge: true,/);
+  });
+
+  test('profile follow status resolves the follow-back edge', () => {
+    expect(userServiceSrc).toMatch(/getFollowStatus\(followerId, followingId, options = \{\}\)/);
+    expect(userServiceSrc).toMatch(/const includeReverse = options\.includeReverse === true;/);
+    expect(profileStore).toMatch(/includeReverse: true/);
+    // A pending outgoing request must not erase the reverse edge.
+    expect(userServiceSrc).toMatch(/result\.requestStatus = 'pending';/);
+    expect(userServiceSrc).not.toMatch(/result = \{ isFollowing: false, requestStatus: 'pending' \};/);
+  });
+
+  test('mutual friends keep the server total and truncation flag', () => {
+    expect(socialGraph).toMatch(/async getMutualConnectionsDetailed\(/);
+    expect(userServiceSrc).toMatch(/totalCount: result\.totalCount,/);
+    expect(userServiceSrc).toMatch(/truncated: result\.truncated,/);
+  });
+
+  test('the Following feed reads follows newest-first, matching the server callable', () => {
+    expect(socialGraph).toMatch(/async listFollowingIdsByRecency\(/);
+    expect(feedService).toMatch(/listFollowingIdsByRecency\(userId, \{ limit: 300 \}\)/);
+  });
+
+  test('the Vibes strip consumes the pull-model callable for skipped accounts', () => {
+    expect(callable).toMatch(/GET_PERSONALIZED_VIBES: 'personalizeFeed'/);
+    expect(storyService).toMatch(/_fetchPersonalizedVibes/);
+  });
+
+  test('the typing listener has a failure callback', () => {
+    expect(messages).toMatch(/typing listener failed/);
+  });
+
+  test('a follow request routes to the approval tab, not the requester profile', () => {
+    expect(notificationsScreen).toMatch(/if \(notif\.type === 'follow_request'\)[\s\S]{0,220}\/notifications\?tab=network/);
+    expect(userServiceSrc).toMatch(/actionUrl: '\/notifications\?tab=network'/);
+  });
+});
+
 describe('graph mutations invalidate the viewer feed (N548, N549)', () => {
   const userService = read('src/services/userService.js');
 

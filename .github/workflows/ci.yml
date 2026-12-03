@@ -98,7 +98,9 @@ jobs:
         run: npm ci --prefix functions
 
       - name: Run unit tests
-        run: npm run test -- --coverage --watchAll=false
+        # Emulator-backed suites run in the `guards` job with `emulators:exec`;
+        # running them here only skips (or hard-fails) without an emulator.
+        run: npm run test -- --coverage --watchAll=false '--testPathIgnorePatterns=/node_modules/|/dist/|/functions/|platformSystemsJourneys'
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4

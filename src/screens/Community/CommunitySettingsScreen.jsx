@@ -159,8 +159,30 @@ export default function CommunitySettingsScreen() {
   }, [user?.uid, community?.members]);
 
   const canManage = myRole === 'owner' || myRole === 'admin';
+  const [deletingCommunity, setDeletingCommunity] = useState(false);
 
   // Role promotion / demotion handler
+  const handleDeleteCommunity = async () => {
+    if (myRole !== 'owner' || !communityId) return;
+    const ok = await confirm({
+      title: 'Delete this community?',
+      description: 'The community is removed from discovery and its channels stop being readable. This cannot be undone from the app.',
+      confirmText: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      setDeletingCommunity(true);
+      await communityService.deleteCommunity(communityId, user?.uid);
+      toast.success('Community deleted');
+      navigate('/community');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to delete community');
+    } finally {
+      setDeletingCommunity(false);
+    }
+  };
+
   const handleAssignRole = async (targetUserId, newRole) => {
     if (!user?.uid || !canManage) return;
     setActionLoading(true);
@@ -682,6 +704,7 @@ export default function CommunitySettingsScreen() {
         {/* TAB 3: GENERAL & PRIVACY                                       */}
         {/* ============================================================== */}
         {activeTab === 'general' && (
+          <>
           <form onSubmit={handleSaveGeneral} className="space-y-6">
             <div className={cn(
               "p-6 rounded-2xl border space-y-4 shadow-sm",
@@ -806,6 +829,26 @@ export default function CommunitySettingsScreen() {
               </div>
             )}
           </form>
+          {myRole === 'owner' && (
+            <div className={cn(
+              'mt-6 p-6 rounded-2xl border space-y-3',
+              isDark ? 'bg-red-950/20 border-red-500/30' : 'bg-red-50 border-red-200'
+            )}>
+              <h2 className="text-sm font-bold text-red-500 uppercase tracking-wider">Danger Zone</h2>
+              <p className="text-[11px] text-slate-400">
+                Deleting removes this community from discovery and its channels from the app.
+              </p>
+              <button
+                type="button"
+                onClick={handleDeleteCommunity}
+                disabled={deletingCommunity}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition cursor-pointer disabled:opacity-60"
+              >
+                {deletingCommunity ? 'Deleting…' : 'Delete community'}
+              </button>
+            </div>
+          )}
+          </>
         )}
 
         {/* ============================================================== */}

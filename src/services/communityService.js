@@ -494,6 +494,34 @@ class CommunityService {
     };
   }
 
+  /**
+   * Live tail for one channel. Read-only (the rules deny client writes) and
+   * bounded to the newest page, so a member sees new messages without
+   * re-opening the channel. Caller owns the returned unsubscribe.
+   */
+  async subscribeToChannelMessages(communityId, channelId, { limit: pageSize = 40, onChange, onError } = {}) {
+    await this.initialize();
+    if (!communityId || !channelId) return () => {};
+    const messagesRef = collection(this.db, 'communities', communityId, 'channels', channelId, 'messages');
+    const liveQuery = query(messagesRef, orderBy('createdAt', 'desc'), limit(pageSize));
+    return onSnapshot(
+      liveQuery,
+      (snap) => {
+        // Deleted documents are forwarded as markers so the consumer can drop
+        // a bubble that was already rendered (a filter here would hide the
+        // removal signal and leave the moderated message on screen).
+        const messages = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .reverse();
+        onChange?.(messages);
+      },
+      (error) => {
+        logger.warn('Channel message subscription failed', { communityId, channelId, error: error?.message });
+        onError?.(error);
+      }
+    );
+  }
+
   async sendChannelMessage(communityId, channelId, payload) {
     await this.initialize();
     const res = await callFunction(FUNCTIONS.SEND_CHANNEL_MESSAGE, {
@@ -571,16 +599,6 @@ class CommunityService {
         callback({ id: docSnap.id, ...docSnap.data() });
       }
     }, (err) => logger.warn('[communityService] subscription error', err));
-  }
-
-  subscribeToMembers(communityId, callback) {
-    const unsubscribe = onSnapshot(doc(this.db, 'communities', communityId), (docSnap) => {
-      if (docSnap.exists()) {
-        const members = docSnap.data().members || {};
-        callback(Object.entries(members).map(([id, data]) => ({ id, ...data })));
-      }
-    }, (err) => logger.warn('[communityService] subscription error', err));
-    return unsubscribe;
   }
 
   subscribeToPendingRequests(communityId, callback) {

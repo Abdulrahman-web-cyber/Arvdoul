@@ -495,6 +495,35 @@ exports.transferCoins = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 // 4. sendGift – subcollection for gift details, self‑gift & mutual‑pair detection
 // ----------------------------------------------------------------------
+/**
+ * Enforce the recipient's global gift policy (`settings.privacy.whoCanSendGifts`)
+ * for every coin-gift path: posts, chat and live. Only `none` was enforced (and
+ * only in chat), so a "No one" recipient still received post/live gifts and a
+ * "Friends" recipient accepted gifts from strangers.
+ */
+async function assertGiftPolicyAllowed(recipientUid, senderUid, { recipientData = null, transaction = null } = {}) {
+  if (!recipientUid || !senderUid || recipientUid === senderUid) return;
+  const db = admin.firestore();
+  const data = recipientData
+    ?? (transaction
+      ? (await transaction.get(db.collection('users').doc(recipientUid))).data()
+      : (await db.collection('users').doc(recipientUid).get()).data());
+  const scope = data?.settings?.privacy?.whoCanSendGifts || 'everyone';
+  if (scope === 'none') {
+    throw new functions.https.HttpsError('permission-denied', 'Recipient has disabled incoming gifts.');
+  }
+  if (scope === 'friends') {
+    const refs = [
+      db.doc(`follows/${senderUid}_${recipientUid}`),
+      db.doc(`follows/${recipientUid}_${senderUid}`),
+    ];
+    const snaps = transaction ? await transaction.getAll(...refs) : await db.getAll(...refs);
+    if (!snaps.every((snap) => snap.exists)) {
+      throw new functions.https.HttpsError('permission-denied', 'Only friends can send gifts to this recipient.');
+    }
+  }
+}
+
 exports.sendGift = functions.https.onCall(async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
@@ -559,6 +588,7 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
       const postData = postSnap.data();
       const authorUid = postData.authorId || postData.userId;
       if (!authorUid) throw new functions.https.HttpsError('internal', 'Post has no author.');
+      await assertGiftPolicyAllowed(authorUid, senderUid, { transaction: t });
 
       const authorBal = (authorUid !== senderUid) ? await readCoinBalance(t, authorUid, { fallbackToPublic: true }) : senderBal;
 
@@ -745,10 +775,10 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
       if (!senderSnap.exists || !recipientSnap.exists) {
         throw new functions.https.HttpsError('not-found', 'User account not found.');
       }
-      const recipientPrefs = recipientSnap.data()?.settings?.privacy || {};
-      if (recipientPrefs.whoCanSendGifts === 'none') {
-        throw new functions.https.HttpsError('permission-denied', 'Recipient has disabled incoming gifts.');
-      }
+      await assertGiftPolicyAllowed(recipientId, senderUid, {
+        recipientData: recipientSnap.data(),
+        transaction: t,
+      });
 
       const senderBal = await readCoinBalance(t, senderUid, { fallbackToPublic: true });
       const available = getAvailableBalance({ coins: senderBal.coins, lockedCoins: senderBal.lockedCoins });
@@ -2463,6 +2493,10 @@ exports.sendLiveGift = functions.https.onCall(async (data, context) => {
       const recipientRef = admin.firestore().collection('users').doc(recipientUid);
       const recipientSnap = await t.get(recipientRef);
       if (!recipientSnap.exists) throw new functions.https.HttpsError('not-found', 'Streamer not found.');
+      await assertGiftPolicyAllowed(recipientUid, senderUid, {
+        recipientData: recipientSnap.data(),
+        transaction: t,
+      });
 
       const recipientBal = await readCoinBalance(t, recipientUid, { fallbackToPublic: true });
       const senderNewBalance = senderBal.coins - giftValue;
@@ -2612,6 +2646,10 @@ exports.sendLiveTip = functions.https.onCall(async (data, context) => {
       const recipientRef = admin.firestore().collection('users').doc(recipientUid);
       const recipientSnap = await t.get(recipientRef);
       if (!recipientSnap.exists) throw new functions.https.HttpsError('not-found', 'Streamer not found.');
+      await assertGiftPolicyAllowed(recipientUid, senderUid, {
+        recipientData: recipientSnap.data(),
+        transaction: t,
+      });
 
       const recipientBal = await readCoinBalance(t, recipientUid, { fallbackToPublic: true });
       const senderNewBalance = senderBal.coins - amount;
@@ -2817,6 +2855,11 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
       const creatorRef = db.collection('users').doc(creatorUid);
       const creatorSnap = await t.get(creatorRef);
       if (!creatorSnap.exists) throw new functions.https.HttpsError('not-found', 'Creator not found.');
+      // The recipient's global gift policy is a floor over the per-Vibe scope.
+      await assertGiftPolicyAllowed(creatorUid, senderUid, {
+        recipientData: creatorSnap.data(),
+        transaction: t,
+      });
 
       const senderBal = await readCoinBalance(t, senderUid, { fallbackToPublic: true });
       const available = getAvailableBalance({ coins: senderBal.coins, lockedCoins: senderBal.lockedCoins });

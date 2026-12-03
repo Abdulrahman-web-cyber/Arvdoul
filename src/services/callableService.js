@@ -193,6 +193,7 @@ export const FUNCTIONS = {
   ROLLBACK_LEGACY_VIDEO_MIGRATION: 'rollbackLegacyVideoMigration',
 
   // Stories / Vibes
+  GET_PERSONALIZED_VIBES: 'personalizeFeed',
   GENERATE_CAPTION_FOR_IMAGE: 'generateCaptionForImage',
   PUBLISH_VIBE: 'publishVibe',
   DELETE_VIBE: 'deleteVibe',

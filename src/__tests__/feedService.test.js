@@ -372,6 +372,41 @@ describe('feedService - interest vector & personalized ranking', () => {
   });
 });
 
+describe('feedService - _finalizeFeedOptimized page composition', () => {
+  const post = (id) => ({ id, authorId: 'author', content: `post ${id}`, createdAt: new Date() });
+  const ad = (id) => ({ id, isAd: true, authorId: 'advertiser', content: `ad ${id}` });
+
+  test('keeps every organic post when sponsored entries are present', () => {
+    const organic = Array.from({ length: 20 }, (_, i) => post(`p${i}`));
+    const withAds = [];
+    organic.forEach((p, i) => {
+      withAds.push(p);
+      if ((i + 1) % 4 === 0) withAds.push(ad(`ad${i}`));
+    });
+
+    const out = svc()._finalizeFeedOptimized(withAds, 'viewer', { limit: 20 });
+
+    expect(out.filter((p) => !p.isAd)).toHaveLength(20);
+    expect(out.filter((p) => p.isAd)).toHaveLength(5);
+    expect(out).toHaveLength(25);
+    // The last organic post must survive the page boundary.
+    expect(out.some((p) => p.id === 'p19')).toBe(true);
+  });
+
+  test('still caps organic posts at the requested limit', () => {
+    const organic = Array.from({ length: 30 }, (_, i) => post(`p${i}`));
+    const out = svc()._finalizeFeedOptimized(organic, 'viewer', { limit: 10 });
+    expect(out).toHaveLength(10);
+    expect(out.map((p) => p.id)).toEqual(organic.slice(0, 10).map((p) => p.id));
+  });
+
+  test('deduplicates an ad that repeats an organic post id', () => {
+    const out = svc()._finalizeFeedOptimized([post('p0'), ad('p0')], 'viewer', { limit: 10 });
+    expect(out).toHaveLength(1);
+    expect(out[0].isAd).toBeUndefined();
+  });
+});
+
 afterAll(() => {
   svc().destroy();
   jest.clearAllTimers();

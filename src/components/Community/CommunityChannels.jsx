@@ -4,11 +4,12 @@
 // screen ever called it — the feature was unreachable from the app.
 
 import { useCallback, useEffect, useState } from 'react';
-import { Hash, Lock, Loader2, Megaphone, Plus, Send, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { Hash, Lock, Loader2, Megaphone, Pin, Plus, Send, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { toast } from 'sonner';
 import { getCommunityService } from '../../services/communityService';
 import { useAuth } from '../../context/AuthContext';
 import LazyImage from '../Shared/LazyImage';
+import { logIgnored } from '../../utils/logIgnored';
 
 const PAGE_SIZE = 40;
 
@@ -17,6 +18,20 @@ function formatTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function mergeChannelMessages(previous, incoming) {
+  const byId = new Map(previous.map((message) => [message.id, message]));
+  incoming.forEach((message) => {
+    if (!message?.id) return;
+    if (message.isDeleted === true) byId.delete(message.id);
+    else byId.set(message.id, message);
+  });
+  const toMs = (value) => {
+    const ms = value?.toMillis?.() ?? (value ? new Date(value).getTime() : 0);
+    return Number.isFinite(ms) ? ms : 0;
+  };
+  return Array.from(byId.values()).sort((a, b) => toMs(a.createdAt) - toMs(b.createdAt));
 }
 
 const CommunityChannels = ({ communityId, canManage = false, initialChannelId = null }) => {
@@ -63,7 +78,8 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
     if (!user?.uid || !communityId) return;
     try {
       setMuteState(await communityService.getCommunityMuteState(user.uid, communityId));
-    } catch {
+    } catch (error) {
+      logIgnored('CommunityChannels.loadMuteState')(error);
       setMuteState({ communityMuted: false, mutedChannels: [] });
     }
   }, [user?.uid, communityId, communityService]);
@@ -101,6 +117,29 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
     loadMessages(activeChannelId);
   }, [activeChannelId, loadMessages]);
 
+  useEffect(() => {
+    if (!communityId || !activeChannelId) return undefined;
+    let cancelled = false;
+    let unsubscribe = null;
+    communityService
+      .subscribeToChannelMessages(communityId, activeChannelId, {
+        onChange: (live) => {
+          if (cancelled) return;
+          setMessages((prev) => mergeChannelMessages(prev, live));
+        },
+        onError: (error) => logIgnored('CommunityChannels.subscribeToChannelMessages')(error),
+      })
+      .then((fn) => {
+        if (cancelled) fn?.();
+        else unsubscribe = fn;
+      })
+      .catch((error) => logIgnored('CommunityChannels.subscribeToChannelMessages')(error));
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [communityId, activeChannelId, communityService]);
+
   const handleSend = async () => {
     const content = draft.trim();
     if (!content || !activeChannelId) return;
@@ -123,6 +162,34 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
       const result = await communityService.toggleMuteChannel(user.uid, communityId, activeChannelId, next);
       setMuteState((prev) => ({ ...prev, mutedChannels: result.mutedChannels }));
       toast.success(next ? 'Channel muted' : 'Channel unmuted');
+    } catch (err) {
+      toast.error(err?.message || 'Could not update the mute setting');
+    }
+  };
+
+  const handleModerateMessage = async (message, action) => {
+    if (!message?.id || !activeChannelId) return;
+    try {
+      await communityService.moderateChannelMessage(communityId, activeChannelId, message.id, action);
+      if (action === 'delete') {
+        setMessages((prev) => prev.filter((item) => item.id !== message.id));
+      } else {
+        setMessages((prev) => prev.map((item) => (
+          item.id === message.id ? { ...item, isPinned: action === 'pin' } : item
+        )));
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Could not moderate the message');
+    }
+  };
+
+  const handleToggleCommunityMute = async () => {
+    if (!user?.uid) return;
+    const next = !muteState.communityMuted;
+    try {
+      const result = await communityService.toggleMuteCommunity(user.uid, communityId, next);
+      setMuteState((prev) => ({ ...prev, communityMuted: Boolean(result.communityMuted) }));
+      toast.success(next ? 'Community muted' : 'Community unmuted');
     } catch (err) {
       toast.error(err?.message || 'Could not update the mute setting');
     }
@@ -203,6 +270,21 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
     <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-4">
       <aside className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-3 border border-gray-200/60 dark:border-gray-700/60">
         <h2 className="px-2 py-1 text-xs font-bold uppercase tracking-wider text-gray-500">Channels</h2>
+        <button
+          type="button"
+          onClick={handleToggleCommunityMute}
+          aria-pressed={muteState.communityMuted}
+          className={`w-full mb-2 flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium ${
+            muteState.communityMuted
+              ? 'text-red-500 bg-red-50 dark:bg-red-900/20'
+              : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+          }`}
+        >
+          {muteState.communityMuted
+            ? <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+            : <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />}
+          {muteState.communityMuted ? 'Community muted' : 'Mute community'}
+        </button>
         <ul className="space-y-1">
           {channels.map((channel) => {
             const isActive = channel.id === activeChannelId;
@@ -322,6 +404,31 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
                       {message.senderName || 'Member'}
                     </span>
                     <span className="text-[11px] text-gray-400">{formatTime(message.createdAt)}</span>
+                    {message.isPinned ? (
+                      <Pin className="w-3 h-3 text-purple-500" aria-label="Pinned" />
+                    ) : null}
+                    {(canManage || message.senderId === user?.uid) ? (
+                      <span className="flex items-center gap-1">
+                        {canManage ? (
+                          <button
+                            type="button"
+                            onClick={() => handleModerateMessage(message, message.isPinned ? 'unpin' : 'pin')}
+                            aria-label={message.isPinned ? 'Unpin message' : 'Pin message'}
+                            className="p-1 rounded text-gray-400 hover:text-purple-500"
+                          >
+                            <Pin className="w-3 h-3" />
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => handleModerateMessage(message, 'delete')}
+                          aria-label="Delete message"
+                          className="p-1 rounded text-gray-400 hover:text-red-500"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ) : null}
                   </div>
                   <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
                     {message.content}

@@ -71,6 +71,11 @@ jest.mock('../hooks/useAnalytics.js', () => ({
   useAnalytics: () => ({ trackEvent: jest.fn(), track: jest.fn() }),
 }));
 
+jest.mock('../utils/routePrefetcher.js', () => ({
+  prefetchRoute: jest.fn(),
+  prefetchCreatePostAll: jest.fn(),
+}));
+
 jest.mock('../hooks/useNavBadges.js', () => ({
   useNavBadges: () => ({ messages: 0, notifications: 0, network: 0 }),
 }));

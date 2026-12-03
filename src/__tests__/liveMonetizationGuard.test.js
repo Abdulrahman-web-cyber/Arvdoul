@@ -88,3 +88,41 @@ describe('live gifts/tips are server-authoritative transfers, never a client deb
     expect(gift).not.toMatch(/data\.amount/);
   });
 });
+
+describe('the global gift policy is enforced on every gift path (N676)', () => {
+  test('the policy helper rejects "none" and requires mutual follows for "friends"', () => {
+    const start = monetization.indexOf('async function assertGiftPolicyAllowed(');
+    expect(start).toBeGreaterThan(-1);
+    const body = monetization.slice(start, monetization.indexOf('\nexports.sendGift =', start));
+    expect(body).toMatch(/whoCanSendGifts \|\| 'everyone'/);
+    expect(body).toMatch(/scope === 'none'/);
+    expect(body).toMatch(/scope === 'friends'/);
+    expect(body).toMatch(/follows\/\$\{senderUid\}_\$\{recipientUid\}/);
+    expect(body).toMatch(/follows\/\$\{recipientUid\}_\$\{senderUid\}/);
+    expect(body).toMatch(/snaps\.every\(\(snap\) => snap\.exists\)/);
+  });
+
+  for (const signature of [
+    'exports.sendGift =',
+    'exports.sendMessageGift =',
+    'exports.sendLiveGift =',
+    'exports.sendLiveTip =',
+    'exports.sendVibeGift =',
+  ]) {
+    test(`${signature.replace('exports.', '').replace(' =', '')} consults the recipient's gift policy`, () => {
+      const start = monetization.indexOf(signature);
+      expect(start).toBeGreaterThan(-1);
+      const next = monetization.indexOf('\nexports.', start + signature.length);
+      const body = monetization.slice(start, next === -1 ? undefined : next);
+      expect(body).toMatch(/assertGiftPolicyAllowed\(/);
+    });
+  }
+
+  test('sendVibeGift keeps the per-Vibe scope and adds the global floor (N678)', () => {
+    const start = monetization.indexOf('exports.sendVibeGift =');
+    const next = monetization.indexOf('\nexports.', start + 10);
+    const body = monetization.slice(start, next === -1 ? undefined : next);
+    expect(body).toMatch(/satisfiesVibePolicyScope\(preCreatorUid, senderUid, giftPolicy/);
+    expect(body).toMatch(/assertGiftPolicyAllowed\(creatorUid, senderUid/);
+  });
+});

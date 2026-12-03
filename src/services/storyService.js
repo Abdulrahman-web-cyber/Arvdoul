@@ -863,6 +863,20 @@ class UltimateStoryService {
       }
     }
 
+    // Accounts above the fan-out threshold are deliberately skipped by the
+    // write-side fan-out (the pull model). Merge the server's pull result so
+    // their stories are not invisible to every follower. Bounded to page 1;
+    // duplicate ids are dropped by `seenStoryIds`.
+    if (!lastDocId) {
+      const pulled = await this._fetchPersonalizedVibes(userId, feedLimit);
+      for (const s of pulled) {
+        if (!s?.id || seenStoryIds.has(s.id) || hiddenAuthors.has(s.userId)) continue;
+        if (s.isDeleted || this._isStoryExpired(s)) continue;
+        seenStoryIds.add(s.id);
+        stories.push(s);
+      }
+    }
+
     const scored = await this._applyFeedScoring(stories, userId);
     const withAds = await this._insertSponsoredStories(scored, userId);
     const grouped = this._groupStoriesByUser(withAds);
@@ -882,6 +896,32 @@ class UltimateStoryService {
     };
     this.feedCache.set(cacheKey, { data: result, timestamp: Date.now() });
     return result;
+  }
+
+  /**
+   * Pull-model leg for accounts the write-side fan-out skips. The callable
+   * resolves followed/public visibility server-side; this only merges its page.
+   */
+  async _fetchPersonalizedVibes(userId, pageSize) {
+    if (!userId) return [];
+    const cacheKey = `pull_${userId}_${pageSize}`;
+    const cached = this.feedCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
+      return cached.data;
+    }
+    try {
+      const { callFunction, FUNCTIONS } = await import('./callableService.js');
+      const res = await callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, { pageSize });
+      const feed = Array.isArray(res?.feed) ? res.feed : [];
+      this.feedCache.set(cacheKey, { data: feed, timestamp: Date.now() });
+      return feed;
+    } catch (err) {
+      // The fan-out feed still works for regular accounts; a missing pull leg
+      // only hides celebrity stories, so log and continue rather than failing
+      // the whole strip.
+      logger.warn('[Story] pull-model feed unavailable', { error: err?.message });
+      return [];
+    }
   }
 
   async _fetchStoriesBatch(storyIds, userId) {

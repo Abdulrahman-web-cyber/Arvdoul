@@ -11,8 +11,11 @@ describe('notification push routing (N653)', () => {
   const fn = read('functions/notifications.js');
 
   test('the tap target is derived from every shape producers send', () => {
-    expect(fn).toContain('const pushConversationId = payload.conversationId || payload.data?.conversationId;');
-    expect(fn).toContain('|| payload.data?.clickAction');
+    expect(fn).toContain('const pushLink = derivePushLink(payload);');
+    const helper = read('functions/pushLinks.js');
+    expect(helper).toContain('payload.conversationId || data.conversationId');
+    expect(helper).toContain('data.clickAction');
+    expect(helper).toContain('data.actionUrl');
     expect(fn).toMatch(/click_action: String\(pushLink\)/);
     expect(fn).toMatch(/url: String\(pushLink\)/);
   });

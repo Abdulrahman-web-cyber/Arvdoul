@@ -808,6 +808,11 @@ class UltimateMessagingService {
           return acc;
         }, {});
         callback(filtered);
+      }, (err) => {
+        // Without a cancel callback a rules denial or dropped connection kills
+        // the listener silently, leaving a stale "typing…" indicator forever.
+        logger.warn('[messagesService] typing listener failed', { conversationId, error: err?.message });
+        callback({});
       });
       this.rtdbListeners.set(`typing_${conversationId}`, unsubscribe);
     });

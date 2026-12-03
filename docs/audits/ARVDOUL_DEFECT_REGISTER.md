@@ -1,0 +1,614 @@
+# Arvdoul — Defect Register
+
+Baseline: `main` @ `52334c9`. Finding ids continue above the existing maximum
+(N656). Status vocabulary: Confirmed, Suspected, Fixed, Tested, Verified,
+Blocked, Unresolved.
+
+---
+
+## N657 — Late unread trigger re-arms an already-read message
+
+| Field | Value |
+| --- | --- |
+| Feature | Messaging / unread badges |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | A conversation shows unread again after the recipient opened and read it; the badge never settles |
+| Reproduction | Send a message; open the conversation (writes `lastRead`); let the `onMessageCreated` trigger run late (retry/backlog). The unread shard is still incremented. |
+| Root cause | `functions/messaging.js#incrementUnreadForMessage` incremented every participant except the sender, ignoring `conversation.lastRead`. The delete path already honoured the watermark, the create path did not. |
+| Affected files | `functions/messaging.js` |
+| Dependencies | `notifications`/nav badge reads `unread_counters`, `user_unread_totals` |
+| Data risk | Counters drift upward; never self-correct without a manual reset |
+| Security risk | None |
+| Repair | Added a module-level `toMillis`; skip a participant whose `lastRead[uid] >= message.createdAt`. Decrement path reuses the same helper. |
+| Regression test | `src/__tests__/lifecycleIntegrityGuards.test.js` → "a late unread trigger does not re-arm…" |
+| Verification | Static guard + full suite green |
+| Remaining risk | `createdAt` missing (sentinel) falls back to incrementing everyone — correct for a brand-new message |
+
+---
+
+## N658 — Live inbox snapshot replaced a paged list and reset the cursor
+
+| Field | Value |
+| --- | --- |
+| Feature | Messaging / inbox |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | Scrolling the inbox loads page 2, then a live update snaps back to page 1; conversations disappear and `loadMore` repeats |
+| Reproduction | Open Messages, scroll to load page 2, receive any message. The inbox resets to the first page. |
+| Root cause | `MessagingScreen.applyServerConversations` called `setConversations(mapped)` and overwrote `hasMore`/`nextCursor` for every snapshot. The live subscription only carries page 1. |
+| Affected files | `src/screens/MessagingScreen.jsx` |
+| Dependencies | `messagesService.subscribeToUserConversations` |
+| Data risk | No data loss; UI loses loaded pages |
+| Security risk | None |
+| Repair | The listener passes `merge: true`; when the existing list is longer than the snapshot, page-1 entries are merged into the existing list and pagination state is preserved. Warm cache is written from the merged list. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "the live inbox snapshot merges…" |
+| Verification | Static guard + full suite green |
+| Remaining risk | A conversation deleted server-side on page 2 is only removed on the next full load |
+
+---
+
+## N659 — Feed ads pushed the last ranked posts off every page
+
+| Field | Value |
+| --- | --- |
+| Feature | Feed distribution |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Each page silently loses its lowest-ranked organic posts; with 4 ads and a 20-post page, 3–4 real posts never render |
+| Reproduction | Load a feed page where sponsored entries exist; compare the source count with the rendered count. |
+| Root cause | `_insertMonetizationOptimized` spliced ads into the already-limited page, then `_finalizeFeedOptimized` sliced the combined array back to `limit`. |
+| Affected files | `src/services/feedService.js` |
+| Dependencies | Sponsored/boosted sources |
+| Data risk | None |
+| Security risk | None |
+| Repair | `_finalizeFeedOptimized` now caps organic items at `limit` and keeps sponsored entries alongside them; ads still dedupe against an organic post with the same id. |
+| Regression test | `src/__tests__/feedService.test.js` → "keeps every organic post when sponsored entries are present" |
+| Verification | 3 new behavioural tests + full suite green |
+| Remaining risk | The rendered page can be `limit + ads`; UI lists already handle variable length |
+
+---
+
+## N660 — Following feed read an arbitrary 120 follows
+
+| Field | Value |
+| --- | --- |
+| Feature | Feed distribution / social graph |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | A user following more than 120 accounts stops seeing posts from an arbitrary subset (ordered by uid); new follows may never appear |
+| Reproduction | Follow 121+ accounts, open the Following feed. The 121st follow is not included. |
+| Root cause | `feedService._getFollowingFeedEfficient` used `socialGraphService.listEdges(..., { limit: 120 })`, whose order is `followingId` (uid). The server callable already uses `createdAt desc` with a 300 cap and the `(followerId, createdAt DESC)` index exists. |
+| Affected files | `src/services/feedService.js`, `src/services/socialGraphService.js` |
+| Dependencies | `follows` composite index `(followerId, createdAt DESC)` |
+| Data risk | None |
+| Security risk | None (viewer's own edges) |
+| Repair | Added `socialGraphService.listFollowingIdsByRecency` (bounded, cached, viewer-scoped) and used it with the server's 300 cap. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "the Following feed reads follows newest-first…" |
+| Verification | Full suite green |
+| Remaining risk | Follows beyond 300 still fall outside the cap; this now matches the authoritative server callable rather than diverging from it |
+
+---
+
+## N661 — Profile follow status never resolved the follow-back edge
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles / social graph |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | The profile cannot tell "follows you" / "friends" from a one-way follow; mutual badges and friend affordances are absent |
+| Reproduction | A follows B, B follows A, open A's profile as B. `followStatus` contains only `isFollowing`. |
+| Root cause | `userService.getFollowStatus` read only `follows/{follower}_{following}`. `profileStore.loadFollowStatus` expects `isFollower`/`isMutualFriend`. |
+| Affected files | `src/services/userService.js`, `src/store/profileStore.js` |
+| Dependencies | `follows` point reads |
+| Data risk | None |
+| Security risk | None (one extra point read of an edge the viewer can read) |
+| Repair | `getFollowStatus(followerId, followingId, { includeReverse })`; the profile store opts in. Post cards keep the single read. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "profile follow status resolves the follow-back edge" |
+| Verification | Full suite green |
+| Remaining risk | The reverse read is one extra point read per profile view, not per feed card |
+
+---
+
+## N662 — Mutual friends dropped the server total and truncation flag
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles / social graph |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | A capped mutual-friend list (50) is rendered as the true count; the "N+" affordance never appears |
+| Reproduction | Two accounts with >50 mutual friends; open the social-context card. It says "50" rather than "50+". |
+| Root cause | `userService.getMutualFriends` returned `{ success, mutualFriends }`, discarding `totalCount`/`truncated` from the callable; `profileStore` reads them. |
+| Affected files | `src/services/userService.js`, `src/services/socialGraphService.js`, `src/store/profileStore.js` |
+| Dependencies | `getMutualFriends` callable |
+| Data risk | None |
+| Security risk | None |
+| Repair | Added `getMutualConnectionsDetailed` and returned `totalCount`/`truncated` from `userService`; `getMutualConnections` remains a list-only wrapper. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "mutual friends keep the server total…" |
+| Verification | Full suite green |
+| Remaining risk | When truncated, the total is the server's capped lower bound; the UI renders "N+" |
+
+---
+
+## N663 — The Vibes pull-model callable was unreachable
+
+| Field | Value |
+| --- | --- |
+| Feature | Stories / Vibes |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | Accounts above the 10,000-follower fan-out threshold publish a Vibe that no follower can see |
+| Reproduction | Publish as an account with >10k followers; `processFanoutTask` marks the task "Skipped – celebrity account (pull model)" and no client ever pulls. |
+| Root cause | `functions/stories.js#personalizeFeed` is the pull leg, but no client called it. The functions inventory baseline even mislabelled it "superseded". |
+| Affected files | `src/services/callableService.js`, `src/services/storyService.js`, `scripts/functionsInventoryBaseline.json` |
+| Dependencies | `personalizeFeed` callable, story visibility rules |
+| Data risk | None |
+| Security risk | The callable resolves visibility server-side (`canViewerSeeStory`) |
+| Repair | Registered `GET_PERSONALIZED_VIBES`; `getStoriesFeed` merges the pull page on page 1 (deduped, hidden-author filtered, bounded and cached) and fails soft. Baseline shrunk. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "the Vibes strip consumes the pull-model callable…" |
+| Verification | Full suite green (inventory guard now passes) |
+| Remaining risk | The callable only returns `moderationStatus == 'approved'` stories; a pending story stays invisible until moderated (by design) |
+
+---
+
+## N664 — Avatar upload could report success without persisting the URL
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles / avatar |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | "Avatar updated" appears, but the profile still shows the old picture after reload |
+| Reproduction | Force the `users/{uid}` existence read to fail (offline blip) during an avatar upload. The upload succeeds and the profile write is skipped. |
+| Root cause | `userService.uploadAvatar` used `getDoc(...).catch(() => null)` and only updated when `userSnap?.exists()`. A failed read was indistinguishable from a missing profile. |
+| Affected files | `src/services/userService.js` |
+| Dependencies | Storage upload, `updateUserProfile` |
+| Data risk | The storage object is orphaned when the write fails |
+| Security risk | None |
+| Repair | The existence read is no longer swallowed; a confirmed missing profile throws, and a successful read always persists `photoURL`. |
+| Regression test | `src/__tests__/googleAuthProfileUiFixes.test.js` → "an avatar upload never reports success…" |
+| Verification | Full suite green |
+| Remaining risk | Orphaned storage objects are not garbage-collected by this change |
+
+---
+
+## N665 — Typing listener died silently
+
+| Field | Value |
+| --- | --- |
+| Feature | Messaging / typing indicator |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | "typing…" can remain on screen forever after a rules denial or dropped RTDB connection |
+| Reproduction | Revoke RTDB access (or drop the connection) while subscribed to typing. |
+| Root cause | `messagesService.subscribeToTyping` registered `onValue` with two arguments (no cancel callback). |
+| Affected files | `src/services/messagesService.js` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Added the error callback: log and emit an empty typing map. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "the typing listener has a failure callback" |
+| Verification | Full suite green |
+| Remaining risk | None identified |
+
+---
+
+## N666 — Ephemeral message auto-delete is an empty timer
+
+| Field | Value |
+| --- | --- |
+| Feature | Messaging |
+| Severity | Medium |
+| Status | Unresolved |
+| User impact | "Disappearing" messages never disappear |
+| Reproduction | Create a conversation with `ephemeral: true` and `disappearAfter`; send a message. The scheduled callback is empty. |
+| Root cause | `messagesService.sendMessage` schedules `setTimeout(() => {}, …)` with no deletion. |
+| Affected files | `src/services/messagesService.js` |
+| Data risk | Messages persist longer than promised |
+| Security risk | Privacy expectation violated |
+| Repair | Needs a server TTL job + a product decision on delete-for-everyone semantics |
+| Remaining risk | No UI currently creates an ephemeral conversation, so the path is unreachable today |
+
+---
+
+## N667 — Digest and bulk notifications have no destination
+
+| Field | Value |
+| --- | --- |
+| Feature | Notifications |
+| Severity | Low |
+| Status | Suspected |
+| User impact | Tapping a digest/bulk alert marks it read and navigates nowhere |
+| Root cause | `functions/notifications.js` writes `digest` and bulk `system` records without `actionUrl`; the inbox routes only known ids/types. |
+| Repair | Give each type a real destination (e.g. `/notifications?filter=…`) or make it non-tappable. Needs a product decision. |
+| Remaining risk | Informational notices may be intentionally non-navigating |
+
+---
+
+## N668 — Hidden-author reads fail open
+
+| Field | Value |
+| --- | --- |
+| Feature | Feed / stories / search safety |
+| Severity | Medium |
+| Status | Documented, not changed |
+| User impact | A transient graph read failure can surface a blocked/muted author's content |
+| Root cause | `getHiddenAuthorIds` and its callers swallow errors and return an empty set. |
+| Why not changed | This is an explicit availability trade-off in `AGENTS.md`; failing closed would empty the whole feed on a blip. |
+| Remaining risk | Privacy on transient failures; needs a retry/telemetry policy |
+
+---
+
+## N669 — Feed page length grows with ads
+
+| Field | Value |
+| --- | --- |
+| Feature | Feed distribution |
+| Severity | Low |
+| Status | Expected behaviour after N659 |
+| Detail | A page now contains up to `limit` organic posts plus sponsored entries. Cursor pagination is unaffected because it is source-based. |
+| Remaining risk | Analytics that assume `feed.length === limit` should be reviewed |
+
+---
+
+## N670 — Story client fallback cannot fan out
+
+| Field | Value |
+| --- | --- |
+| Feature | Stories / Vibes |
+| Severity | Low |
+| Status | Unresolved |
+| Root cause | When `publishVibe` is unavailable, the client writes `stories/{id}` directly. `fanout_tasks` is server-write-only, so no follower feed entry is created. |
+| Impact | Emulator/offline development only; production uses the callable. |
+| Remaining risk | A production deploy that loses the callable would publish invisible stories |
+
+---
+
+## N671 — Lockfile did not satisfy `npm ci`
+
+| Field | Value |
+| --- | --- |
+| Feature | Build / CI |
+| Severity | High |
+| Status | Fixed |
+| User impact | Clean CI installs fail before any test runs |
+| Root cause | `package-lock.json` lacked the platform-optional `@parcel/watcher-*` packages Vite requires |
+| Repair | `npm install` regenerated the lockfile (+1128/−53) |
+| Verification | `npm ci` and the full suite run |
+| Remaining risk | Re-run `npm ci` in CI to confirm on the target platform |
+
+---
+
+## N672 — Follow-request notification led to an unactionable profile
+
+| Field | Value |
+| --- | --- |
+| Feature | Notifications / social graph |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Tapping "New follow request" opens the requester's profile, which only offers Follow; the owner cannot approve or decline from there |
+| Reproduction | Private account A receives a follow request from B; tap the notification. It lands on `/profile/B`. |
+| Root cause | The client notification had no `actionUrl`, and `handleNotificationClick` grouped `follow_request` with ordinary `follow`, routing to the actor's profile. Approval lives on the notifications network tab. |
+| Affected files | `src/services/userService.js`, `src/screens/NotificationsScreen.jsx` |
+| Dependencies | `getFollowRequests` / `approveFollowRequest` on the network tab |
+| Data risk | None |
+| Security risk | None |
+| Repair | Stamp `actionUrl: '/notifications?tab=network'`; route `follow_request` there before the generic follow branch. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "a follow request routes to the approval tab…" |
+| Verification | Focused suite green |
+| Remaining risk | The tab is selected on mount; a same-route navigation with a new query needs the existing mount behaviour |
+
+---
+
+## N673 — A pending follow request erased the reverse edge
+
+| Field | Value |
+| --- | --- |
+| Feature | Social graph / profiles |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | A private target who follows the viewer back shows no "follows you" state while the viewer's request is pending |
+| Reproduction | B requests to follow private A; A follows B; open A's profile as B. `isFollower` is missing. |
+| Root cause | `getFollowStatus` replaced the result object with `{ isFollowing: false, requestStatus: 'pending' }`, discarding `isFollower`/`isMutualFriend`. |
+| Affected files | `src/services/userService.js` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Mutate `result.requestStatus = 'pending'` instead of replacing the object. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → reverse-edge test |
+| Verification | Focused suite green |
+| Remaining risk | None identified |
+
+---
+
+## N674 — ICE candidates applied from an async `forEach` and listeners never released
+
+| Field | Value |
+| --- | --- |
+| Feature | Live streams / Spaces (WebRTC signalling) |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | A rejected `addIceCandidate` became an unhandled rejection; candidate ordering was undefined and signalling listeners outlived the call, so reconnects leaked listeners and could apply stale candidates to a new peer connection |
+| Reproduction | Join a live stream or space, force a network blip during negotiation, leave and rejoin. Console shows unhandled rejections; repeated joins accumulate `onSnapshot` listeners. |
+| Root cause | `snapshot.docChanges().forEach(async …)` — the callback is not awaited, so failures escape and ordering is not guaranteed; the returned unsubscribes were discarded. |
+| Affected files | `src/services/liveService.js`, `src/services/spacesService.js` |
+| Dependencies | `RTCPeerConnection`, Firestore `onSnapshot` |
+| Data risk | None (signalling only) |
+| Security risk | None |
+| Repair | Synchronous `_applyIceCandidates(changes, side)` helper that guards `peerConnection`, queues via `Promise.resolve(...addIceCandidate).catch(...)`, and stores each `onSnapshot` unsubscribe in `candidateUnsubs`; `_teardownSignaling()` releases them on end/destroy. |
+| Regression test | `liveWiringGuard.test.js` → "WebRTC ICE candidate listeners are owned and released (N674)" |
+| Verification | Guard suite green (14/14) |
+| Remaining risk | A real two-peer WebRTC session is not exercised by Jest; needs device verification |
+
+---
+
+## N675 — Removing the avatar left the old image in Firebase Auth
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles / avatars |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | After "Remove photo", surfaces that read `auth.currentUser.photoURL` (composer, comments, messaging header) kept showing the removed custom avatar while the Firestore profile showed the generated default |
+| Reproduction | Set a custom avatar, then remove it. Open the post composer: the old custom image still appears. |
+| Root cause | `updateUserProfile` rewrites `photoURL: ''` to a generated data URI before the Auth sync, so `sanitizedUpdates.photoURL === ''` is never true there and the `https?` branch rejects a data URI — no `authPatch.photoURL` is produced. |
+| Affected files | `src/services/userService.js` |
+| Dependencies | `firebase/auth` `updateProfile` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Capture `resetAvatarRequested` before rewriting and clear `authPatch.photoURL` for that case. |
+| Regression test | `googleAuthProfileUiFixes.test.js` → "removing the avatar also clears the Firebase Auth photoURL (N675)" |
+| Verification | 15/15 in that suite |
+| Remaining risk | None identified |
+
+---
+
+## N676 — "Who can send you gifts" was not enforced on post, live or tip gifts
+
+| Field | Value |
+| --- | --- |
+| Feature | Economy / privacy settings |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | A recipient who chose "No one" still received post and live gifts; a recipient who chose "Friends" accepted gifts from strangers in chat, posts, live streams and tips |
+| Reproduction | Set `settings.privacy.whoCanSendGifts = 'none'`; another account sends a post gift or live gift. The coin transfer succeeds. Set `'friends'`; a non-friend sends a chat gift. It succeeds. |
+| Root cause | Only `sendMessageGift` read the setting and only for `'none'`; `sendGift`, `sendLiveGift` and `sendLiveTip` never consulted it, and `'friends'` was never mapped to mutual follows. |
+| Affected files | `functions/monetization.js` |
+| Dependencies | `follows` edges (mutual follow = friends, matching `functions/calls.js`) |
+| Data risk | None; coin ledger still double-entry |
+| Security risk | Privacy control bypass |
+| Repair | One `assertGiftPolicyAllowed(recipientUid, senderUid, …)` helper enforces `none` and `friends` (both `follows` directions) inside the existing transactions; called from `sendGift`, `sendMessageGift`, `sendLiveGift`, `sendLiveTip`. |
+| Regression test | `liveMonetizationGuard.test.js` → "the global gift policy is enforced on every gift path (N676)" |
+| Verification | 10/10 in that suite |
+| Remaining risk | The friend check is evaluated inside the transaction; a follow removed mid-transaction can still allow that one gift |
+
+---
+
+## N677 — Live viewer count double-counted joins and leaves
+
+| Field | Value |
+| --- | --- |
+| Feature | Live streams |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | The "watching now" number drifted upward after reconnects/remounts and downward after a repeated leave, so it did not reflect the audience |
+| Reproduction | Open a live stream (React StrictMode remount or reconnect calls `joinLiveStream` twice without a leave); the count increases twice. Leave twice; it decreases twice. |
+| Root cause | `joinLiveStream` incremented the sharded `viewerCount` on every call even when the viewer row was already active; `leaveLiveStream` decremented whenever a row existed, even if `leftAt` was already set (and re-added watch minutes). |
+| Affected files | `src/services/liveService.js` |
+| Dependencies | `CountersManager` sharded `viewerCount`, `live_viewers/{streamId}_{viewerId}` |
+| Data risk | Counter drift only |
+| Security risk | None |
+| Repair | Join returns early when the row exists with no `leftAt`; leave returns early when `leftAt` is already set. A rejoin after a leave still increments once and refreshes `joinedAt`. |
+| Regression test | `liveWiringGuard.test.js` → "the live viewer count is join/leave idempotent (N677)" |
+| Verification | Guard suite green (14/14) |
+| Remaining risk | A client crash without `leaveLiveStream` still leaves the viewer counted until a server sweep (no sweeper today) |
+
+---
+
+## N678 — Vibe gifts ignored the recipient's global gift policy
+
+| Field | Value |
+| --- | --- |
+| Feature | Economy / privacy settings / Vibes |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | A recipient who set "Who can send you gifts" to `none` or `friends` still received coins from any viewer allowed by the per-Vibe scope |
+| Reproduction | Set `users/{uid}.settings.privacy.whoCanSendGifts = 'none'`; a second account gifts a public Vibe owned by that user through `sendVibeGift`. The coin transfer succeeds. |
+| Root cause | `sendVibeGift` enforced only the Vibe's own `whoCanSendGifts`/`allowGifts`; unlike `sendGift`, `sendMessageGift`, `sendLiveGift` and `sendLiveTip` it never called `assertGiftPolicyAllowed`. |
+| Affected files | `functions/monetization.js` (`sendVibeGift`, `assertGiftPolicyAllowed`) |
+| Dependencies | `follows` edges (mutual follow = friends), `users.settings.privacy.whoCanSendGifts` |
+| Data risk | None; the coin ledger stays double-entry |
+| Security risk | A privacy control was bypassed on one gift path |
+| Repair | Call `assertGiftPolicyAllowed(creatorUid, senderUid, { recipientData, transaction })` inside the existing coin transaction, after the creator document is read. |
+| Regression test | `src/__tests__/communityAndMonetizationGuard.test.js` → "Vibe gifts respect the recipient's global gift policy" |
+| Verification | Guard suite 26/26; full suite 284/284 suites green |
+| Remaining risk | The mutual-follow read is transactional but a follow removed between read and commit can still allow one gift (same as N676) |
+
+---
+
+## N679 — Community-level mute was stored but not settable from the app
+
+| Field | Value |
+| --- | --- |
+| Feature | Communities / notifications |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | A member could mute a single channel but could not mute the whole community, even though the server fan-out already honoured `communityMuted` |
+| Reproduction | Open a community's Channels tab; no control exists for the community-level mute. |
+| Root cause | `communityService.toggleMuteCommunity` and the server's `sendChannelMessage` mute check existed, but no surface called the client method. |
+| Affected files | `src/components/Community/CommunityChannels.jsx`, `src/services/communityService.js` |
+| Dependencies | `user_settings/{uid}.communityMutes`, `functions/communities.js#sendChannelMessage` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Added an `aria-pressed` mute/unmute control in the channel sidebar that calls `toggleMuteCommunity` and keeps the local mute state in step. |
+| Regression test | `communityAndMonetizationGuard.test.js` → "community mute is settable and preserved (N629/N679)" |
+| Verification | Guard suite green; build and lint green |
+| Remaining risk | None identified |
+
+---
+
+## N680 — A channel thread never updated without re-opening the channel
+
+| Field | Value |
+| --- | --- |
+| Feature | Communities / channel messaging |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Members had to leave and re-enter a channel (or reload) to see messages another member had just sent |
+| Reproduction | Two accounts open the same channel; account A sends a message; account B's thread does not change until it re-opens the channel. |
+| Root cause | The screen only called `getChannelMessages` on channel selection; there was no subscription and no refresh control, although the server writes `lastMessageAt` and the rules allow signed-in reads. |
+| Affected files | `src/components/Community/CommunityChannels.jsx`, `src/services/communityService.js` |
+| Dependencies | `communities/{id}/channels/{cid}/messages`, Firestore rules (read allowed), cost baseline |
+| Data risk | None |
+| Security risk | Read-only listener; no rule change |
+| Repair | Added `subscribeToChannelMessages` (newest page, bounded `limit(PAGE_SIZE)`, third-argument error handler) and merged live docs by id. Deleted documents are forwarded as markers and removed from the rendered thread, matching the server's `isDeleted` filter. The listener replaces the previous per-mount cost (the unused `subscribeToMembers` listener was deleted), so the listener count is unchanged. |
+| Regression test | `communityAndMonetizationGuard.test.js` → "channel messages are live (N680)" + "a moderated message is removed from the live thread" |
+| Verification | Guard suite green; `firebaseCostGuard` and `orphanModuleGuard` green in the full run |
+| Remaining risk | Only the newest page is live; a message older than that page still needs a re-open to appear (same as the server's paged read) |
+
+---
+
+## N682 — Every gift notification tap opened the wallet
+
+| Field | Value |
+| --- | --- |
+| Feature | Notifications / navigation |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Tapping a post, chat or Vibe gift notification landed on `/coins` instead of the post, conversation or Vibe it was about |
+| Reproduction | Send a post gift; the recipient taps "Gift received"; the app opens `/coins`. |
+| Root cause | The `gift|coin|payment` branch of `handleNotificationClick` navigated to `/coins` unconditionally, before the generic `actionUrl` branch, even though `sendGift`, `sendMessageGift` and `sendVibeGift` persist `actionUrl` (`/post/{id}`, `/messages/{id}`, `/stories`). |
+| Affected files | `src/screens/NotificationsScreen.jsx` |
+| Dependencies | `writeNotification` persists `actionUrl`; inbox mapping reads it |
+| Data risk | None |
+| Security risk | None; the target must be an in-app `/` route |
+| Repair | The branch now prefers a stored in-app `actionUrl` and falls back to `/coins` only when none exists. |
+| Regression test | `notificationsWiringGuard.test.js` → "N682 — a gift notification opens the surface the gift happened on" |
+| Verification | Guard suite 9/9; full suite green |
+| Remaining risk | A deleted target renders the destination screen's not-found state (not a dead tap) |
+
+---
+
+## N683 — Push notifications without `clickAction` opened `/notifications`
+
+| Field | Value |
+| --- | --- |
+| Feature | Notifications / push delivery |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | Comment mentions, Spark likes/purchases/tips, Vibe activity and community announcements delivered a push whose tap always opened the inbox instead of the content |
+| Reproduction | Like a Spark from another account; on the owner's device, tap the push. The service worker opens `/notifications`. |
+| Root cause | `sendPushNotification` derived `pushLink` from `payload.clickAction`, `payload.data.clickAction` and `conversationId` only. Producers stamp `postId`/`videoId`/`storyId`/`communityId` (top-level or in `data`) and Vibe producers stamp `data.actionUrl`; all produced an empty link, so `public/sw.js` used its `/notifications` fallback. |
+| Affected files | `functions/notifications.js`, `functions/pushLinks.js` (new helper) |
+| Dependencies | FCM `data.url`, `public/sw.js`/`public/firebase-messaging-sw.js` `notificationclick` |
+| Data risk | None |
+| Security risk | Only same-origin `/` links are accepted; an off-site `actionUrl` is ignored |
+| Repair | `derivePushLink(payload)` resolves, in order: explicit in-app `clickAction`/`actionUrl` (top-level or `data`), `videoId` → `/sparks/{id}`, `postId` → `/post/{id}`, `storyId`/`vibeId` → `/stories?vibeId=…`, `communityId`/`channelId` → the channels deep link, then `conversationId` → `/messages/{id}`. |
+| Regression test | `src/__tests__/pushLinkDerivation.test.js` (9 cases) and the updated N653 guard in `notificationsMessagingStoriesGuard.test.js` |
+| Verification | 9/9 helper cases; functions contract/deploy guards green |
+| Remaining risk | A target that was deleted after the push still opens its screen's not-found state; live-stream pushes have no watch route and keep the inbox fallback |
+
+---
+
+## N684 — Community deletion existed on the server but had no UI
+
+| Field | Value |
+| --- | --- |
+| Feature | Communities / lifecycle |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | An owner could create a community but could never delete it from the app |
+| Reproduction | Open `/community/{id}/settings` as the owner; no delete/archive control exists. |
+| Root cause | `deleteCommunity` (callable + `communityService.deleteCommunity`) was implemented and owner-gated, but no screen called it. |
+| Affected files | `src/screens/Community/CommunitySettingsScreen.jsx` |
+| Dependencies | `functions/communities.js#deleteCommunity` (soft delete), `communityService.deleteCommunity` |
+| Data risk | Soft delete only; no hard data removal |
+| Security risk | Server re-checks the owner role; the UI gate is not the authority |
+| Repair | Owner-only Danger Zone in the General tab, with a confirmation dialog, calls the canonical service method and returns to `/community`. |
+| Regression test | `communityAndMonetizationGuard.test.js` → "N684 — an owner can actually delete a community" |
+| Verification | Guard suite green; `routeIntegrityGuard` green (`/community` is a defined route) |
+| Remaining risk | No archive/restore UI; deletion is one-way from the app (server keeps the soft-deleted row) |
+
+---
+
+## N685 — Channel message moderation had no UI
+
+| Field | Value |
+| --- | --- |
+| Feature | Communities / channel moderation |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Staff could not pin or delete a channel message, and an author could not delete their own, although the callable enforced exactly those permissions |
+| Reproduction | Send a channel message as a member; open the thread as an admin; no pin/delete control exists. |
+| Root cause | `moderateChannelMessage` (callable + service method) had no caller. |
+| Affected files | `src/components/Community/CommunityChannels.jsx` |
+| Dependencies | `functions/communities.js#moderateChannelMessage`, `writeAudit`, `isDeleted` filtering |
+| Data risk | Soft delete (`isDeleted: true`), reversible server-side |
+| Security risk | Server re-checks staff/author; the UI only hides controls |
+| Repair | Per-message pin/unpin (staff) and delete (staff or author) controls; optimistic removal/toggle after the callable succeeds; pinned messages show a pin marker. |
+| Regression test | `communityAndMonetizationGuard.test.js` → "N685 — staff can moderate a channel message from the thread" |
+| Verification | Guard suite green; lint/build green |
+| Remaining risk | No bulk moderation or report action from the thread |
+
+---
+
+## N686 — The unit-test job ran an emulator-only suite and always failed
+
+| Field | Value |
+| --- | --- |
+| Feature | CI / test infrastructure |
+| Severity | High (CI was permanently red) |
+| Status | Fixed, Verified in the next CI run |
+| User impact | Every PR showed "Run Tests (Node 22/24)" red, so a real regression was indistinguishable from the known infrastructure failure |
+| Reproduction | Run `npm run test` without a Firestore emulator: `platformSystemsJourneys.test.js` throws `emulator not reachable ... rules coverage would be silently zero` when `CI` is set. |
+| Root cause | The `test` job runs the whole suite, but `platformSystemsJourneys` is an emulator-only suite (the `guards` job runs it under `emulators:exec`). Its deliberate hard-fail under CI (so a missing emulator cannot look like coverage) fires in the unit job. |
+| Affected files | `.github/workflows/ci.yml` |
+| Dependencies | `guards` job emulator step already runs `platformSystemsJourneys` |
+| Data risk | None |
+| Security risk | None; the emulator coverage remains in the hard-failing `guards` job |
+| Repair | The unit job ignores the emulator-only suite with an explicit `--testPathIgnorePatterns` regex that also preserves the default `/node_modules/`, `/dist/` and `/functions/` ignores. |
+| Regression test | CI itself; `jest --listTests` returns 283 files (284 minus the emulator suite) |
+| Verification | Local `npx jest --listTests --testPathIgnorePatterns=…` lists 283 suites and none of `platformSystemsJourneys` |
+| Remaining risk | A future emulator-only suite must be added to either the ignore regex or the `guards` emulator step |
+
+---
+
+## N687 — The allowDMs decline assertion relied on a missing user document
+
+| Field | Value |
+| --- | --- |
+| Feature | Firestore rules / messaging privacy |
+| Severity | Medium |
+| Status | Fixed, Tested (CI emulator) |
+| User impact | No user-facing defect; the guard failed CI and would have hidden a real decline regression |
+| Reproduction | `firestoreRulesCompile.test.js` N029 seeds `dave` with no `users/dave` document, then expects a declined request to block `direct_erin_dave_2`. A missing user defaults `allowDMs` to `everyone`, so the create succeeds and `assertFails` fails. |
+| Root cause | The test assumed the *other* participant (`dave`) denied DMs; only `carol`/`erin` were seeded `none`. The default in `dmAllowedTo` is `everyone` by design. |
+| Affected files | `src/__tests__/firestoreRulesCompile.test.js` |
+| Dependencies | `dmAllowedTo` default, `dmRequestFrom` status check |
+| Data risk | None |
+| Security risk | The test now proves the declined-request denial for the intended reason |
+| Repair | Seed `users/dave` with `allowDMs: 'none'` alongside carol/erin, so the decline assertion cannot pass through the default. |
+| Regression test | Same N029 case, now running in the `guards` emulator step |
+| Verification | Not runnable locally (no Java); the next CI `guards` run is the verification |
+| Remaining risk | Emulator-only; a local run without Java still skips it |
+
+---
+
+## N688 — A jsdom test opened a real Firestore connection through route prefetching
+
+| Field | Value |
+| --- | --- |
+| Feature | CI / frontend test isolation |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | The "BottomNav shows the owner avatar" test failed on CI with `ReferenceError: setImmediate is not defined`, making the suite red |
+| Reproduction | Render `BottomNav` in `profileNavigationAndFriendsFlow.test.jsx`; its idle prefetch dynamically imports screens/services, gRPC starts a real transport, and jsdom has no `setImmediate`. |
+| Root cause | The test mocked the data services but not `src/utils/routePrefetcher.js`, so prefetching loaded real service modules and a real Firestore client. |
+| Affected files | `src/__tests__/profileNavigationAndFriendsFlow.test.jsx` |
+| Dependencies | `BottomNav` prefetch effect, `routePrefetcher` dynamic imports |
+| Data risk | None |
+| Security risk | None |
+| Repair | Mock `prefetchRoute`/`prefetchCreatePostAll` in the suite and add a `setImmediate`/`clearImmediate` polyfill to `tests/jest.setup.js` (jsdom omits both; gRPC needs them on a reconnect). |
+| Regression test | The suite now passes in the full local run and no longer starts a network client |
+| Verification | `profileNavigationAndFriendsFlow.test.jsx` 7/7 locally; CI Node 24 green; Node 22 re-run after the polyfill |
+| Remaining risk | A future component that prefetches on mount needs the same mock (or a global prefetcher stub) |

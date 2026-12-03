@@ -681,7 +681,7 @@ class UltimateFeedService {
       const hiddenAuthorsPromise = this._getHiddenAuthorsCached(userId);
       const { getSocialGraphService } = await import('./socialGraphService.js');
       const followingRes = await getSocialGraphService()
-        .listEdges(userId, 'following', { limit: 120 })
+        .listFollowingIdsByRecency(userId, { limit: 300 })
         .catch(() => ({ ids: [] }));
       const hiddenAuthors = await hiddenAuthorsPromise;
       const followedIds = (Array.isArray(followingRes?.ids) ? followingRes.ids : []).filter(
@@ -2397,7 +2397,18 @@ class UltimateFeedService {
       seen.add(p.id);
       return true;
     });
-    const limited = safePosts.slice(0, options.limit || FEED_CONFIG.ALGORITHM.DEFAULT_PAGE_LIMIT);
+    // Ads are inserted *after* the ranked page is selected, so slicing the whole
+    // array to `limit` discarded the last real posts on every page. The limit
+    // applies to organic posts; sponsored entries ride alongside them.
+    const limit = options.limit || FEED_CONFIG.ALGORITHM.DEFAULT_PAGE_LIMIT;
+    const limited = [];
+    let organic = 0;
+    for (const p of safePosts) {
+      if (p.isAd) { limited.push(p); continue; }
+      if (organic >= limit) break;
+      organic += 1;
+      limited.push(p);
+    }
     return limited.map((p, i) => ({
       ...p,
       location: p.location?.displayName || (p.location?.lat && p.location?.lon ? `${p.location.lat},${p.location.lon}` : p.location),

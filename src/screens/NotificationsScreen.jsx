@@ -843,6 +843,12 @@ export default function NotificationsScreen() {
       navigate('/messages?tab=requests');
       return;
     }
+    if (notif.type === 'follow_request') {
+      // Approve/decline lives on the network tab; the requester's profile only
+      // offers Follow, so routing there left the request unactionable.
+      navigate(notif.actionUrl || '/notifications?tab=network');
+      return;
+    }
     if (notif.type === 'message' || notif.type === 'group_message' || notif.type === 'story_reply' || notif.type === 'vibe_reply' || notif.type === 'voice_call' || notif.type === 'video_call' || notif.type === 'incoming_call' || notif.type === 'missed_call') {
       navigate(notif.conversationId ? `/messages/${notif.conversationId}` : (notif.actionUrl || '/messages'));
       return;
@@ -892,7 +898,12 @@ export default function NotificationsScreen() {
       return;
     }
     if (notif.type?.includes('coin') || notif.type?.includes('gift') || notif.type?.includes('withdraw') || notif.type?.includes('payment') || notif.type?.includes('subscription')) {
-      navigate('/coins');
+      // A gift carries the surface it happened on (`/post/…`, `/messages/…`,
+      // `/stories`); sending every gift tap to the wallet lost that context.
+      const giftTarget = notif.actionUrl && String(notif.actionUrl).startsWith('/')
+        ? notif.actionUrl
+        : '/coins';
+      navigate(giftTarget);
       return;
     }
     if (notif.actionUrl && String(notif.actionUrl).startsWith('/')) {
