@@ -1,3 +1,4 @@
+import { logIgnored } from '../../../utils/logIgnored.js';
 // src/screens/VideoEditor/components/ToolPanels.jsx
 
 import { useState, useEffect, useRef } from "react";
@@ -72,7 +73,7 @@ export default function ToolPanels({
     } else {
       audioElRef.current?.pause();
       const newAudio = new Audio(audio.url);
-      newAudio.play().catch(() => {});
+      newAudio.play().catch(logIgnored('src/screens/VideoEditor/components/ToolPanels.jsx:76'));
       newAudio.onended = () => setPreviewingAudioId(null);
       audioElRef.current = newAudio;
       setPreviewingAudioId(audio.id);

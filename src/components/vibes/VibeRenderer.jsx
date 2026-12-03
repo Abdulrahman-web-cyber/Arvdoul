@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 // src/components/vibes/VibeRenderer.jsx
 //
 // Shared single-source Vibe renderer used identically by BOTH:
@@ -184,7 +185,7 @@ export const VibeRenderer = memo(function VibeRenderer({
       if (interactiveMode === 'preview') {
         vid.currentTime = trimStart;
         endedFiredRef.current = false;
-        if (!isPaused) vid.play().catch(() => {});
+        if (!isPaused) vid.play().catch(logIgnored('src/components/vibes/VibeRenderer.jsx:188'));
       } else {
         onVideoEnded?.();
         return;
@@ -218,7 +219,7 @@ export const VibeRenderer = memo(function VibeRenderer({
       if (interactiveMode === 'preview') {
         aud.currentTime = 0;
         endedFiredRef.current = false;
-        if (!isPaused) aud.play().catch(() => {});
+        if (!isPaused) aud.play().catch(logIgnored('src/components/vibes/VibeRenderer.jsx:222'));
       } else {
         onVideoEnded?.();
         return;
@@ -423,7 +424,7 @@ export const VibeRenderer = memo(function VibeRenderer({
                   if (aud) {
                     aud.currentTime = 0;
                     endedFiredRef.current = false;
-                    if (!isPaused) aud.play().catch(() => {});
+                    if (!isPaused) aud.play().catch(logIgnored('src/components/vibes/VibeRenderer.jsx:427'));
                   }
                 } else {
                   onVideoEnded?.();
@@ -637,7 +638,7 @@ export const VibeRenderer = memo(function VibeRenderer({
                   if (vid) {
                     vid.currentTime = trimStart;
                     endedFiredRef.current = false;
-                    if (!isPaused) vid.play().catch(() => {});
+                    if (!isPaused) vid.play().catch(logIgnored('src/components/vibes/VibeRenderer.jsx:641'));
                   }
                 } else {
                   onVideoEnded?.();

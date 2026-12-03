@@ -711,6 +711,15 @@ reputation/contribution/influence model, `friendsCount`,
 `lifetimeCoinsEarned`, `hasPassport`, `isPioneer`/`isFounder`) stay BLOCKED in the
 N432 ledger row until the product defines them.
 
+## Survivable failures still get logged
+`catch(() => {})` and `catch (e) {}` are banned in `src`
+(`noSwallowedErrors.test.js`). When a flow deliberately survives a failure —
+optional cleanup, a lazily imported toast lib, a closed audio node — use
+`logIgnored('<file:line>')` from `src/utils/logIgnored.js`. It records the error
+at debug level with its origin, so "it says it worked but nothing happened" is
+diagnosable instead of invisible. Do not add a new empty catch; do not widen the
+guard.
+
 ## Profile privacy scopes are not a data boundary yet
 `users/{uid}` is readable by any signed-in client, and the scoped identity
 fields (`bio`, `tagline`, `location`, `website`, `links`) live on that document.

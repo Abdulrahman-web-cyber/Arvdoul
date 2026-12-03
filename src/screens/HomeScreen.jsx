@@ -1315,7 +1315,7 @@ export default function HomeScreen() {
               }
             }
             // hasMore: prioritise nextCursor
-            const more = result.nextCursor ? true : (result.hasMore === true);
+            const more = result.hasMore === true && Boolean(result.nextCursor);
             setHasMore(more);
             nextCursorRef.current = result.nextCursor || null;
             if (!isPreload) setStatus(STATUS.SUCCESS);

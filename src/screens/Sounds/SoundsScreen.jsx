@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/Sounds/SoundsScreen.jsx
 //
 // Viral audio tracks, real-time waveform playback, reels creation integration, and audio stem library
@@ -79,7 +80,7 @@ export default function SoundsScreen() {
       setProgress(0);
       if (audioRef.current) {
         audioRef.current.src = snd.audioUrl;
-        audioRef.current.play().catch(() => {});
+        audioRef.current.play().catch(logIgnored('src/screens/Sounds/SoundsScreen.jsx:83'));
       }
     }
   };

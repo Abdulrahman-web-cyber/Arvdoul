@@ -137,9 +137,13 @@ describe('ML feed serves real posts and pages (N545)', () => {
 });
 
 describe('story views are counted once per viewer (N546)', () => {
-  test('the viewer claim and the shard bump share a transaction', () => {
+  test('the viewer claim is transactional and the shard bump is gated on it', () => {
     expect(storyService).toMatch(/await this\.fs\.runTransaction\(this\.firestore, async \(tx\) => \{/);
-    expect(storyService).toMatch(/if \(existingView\.exists\(\)\) return;/);
+    expect(storyService).toMatch(/if \(existingView\.exists\(\)\) return false;/);
+    // One blind increment, only after a successful claim: the old
+    // read-modify-write on a shard contending with every concurrent open.
+    expect(storyService).toMatch(/if \(claim !== false\) \{[\s\S]{0,220}count: this\.fs\.increment\(1\)/);
+    expect(storyService).not.toMatch(/shardSnap\.data\(\)\.count \|\| 0/);
   });
 });
 

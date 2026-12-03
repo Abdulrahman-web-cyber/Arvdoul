@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/VideoEditor/VideoEditorScreen.jsx
 
 import { useState, useRef, useEffect, useMemo } from "react";
@@ -688,7 +689,7 @@ export default function VideoEditorScreen() {
         try {
           audioBuffer = await tmpCtx.decodeAudioData(arr);
         } finally {
-          tmpCtx.close().catch(() => {});
+          tmpCtx.close().catch(logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:692'));
         }
         const samples = audioBuffer.getChannelData(0);
         const winSize = Math.max(1, Math.floor(audioBuffer.sampleRate * 0.1)); // 100ms windows

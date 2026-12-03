@@ -1,10 +1,11 @@
+import { logIgnored } from '../utils/logIgnored.js';
 /**
  * Server-owned side effect must not be swallowed by a bare no-op catch (N147).
  *
  * A fire-and-forget mutation whose failure is user-visible — a server-owned
  * counter (views/shares), `markConversationAsRead`, story completion, an XP
  * grant, the active-day ledger, a notification, the profile-complete flag —
- * was fired as `service.recordX(...).catch(() => {})`. A failure then left the
+ * was fired as `service.recordX(...).catch(logIgnored('src/__tests__/sideEffectFailureGuard.test.js:8'))`. A failure then left the
  * count frozen, the badge stale or the recipient unnotified, with no trace.
  *
  * The rule: when a *known server-owned side effect* is followed by `.catch`,
@@ -36,7 +37,7 @@ function collect(dir, out = []) {
 const SIDE_EFFECT =
   /\b(recordVideoView|sharePost|shareVideo|recordPostView|recordActiveDay|awardExperience|markConversationAsRead|reportStoryCompletion|reportStoryView|createLikeNotification|sendNotification|updateLastActive|updateUserProfile|_notifyPostAuthor|_notifyReply|_processMentions|_awardCommentXp|_recordFollowerSnapshotIfDue|archiveStory|deleteCurrentUser|createHighlight)\s*\(/;
 
-// A bare no-op catch: `.catch(() => {})` with nothing inside the body.
+// A bare no-op catch: `.catch(logIgnored('src/__tests__/sideEffectFailureGuard.test.js:40'))` with nothing inside the body.
 const NOOP_CATCH = /\.catch\(\s*\(\s*\)\s*=>\s*\{\s*\}\s*\)/;
 
 describe('server-owned side effects are not swallowed by a bare no-op catch', () => {

@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/userService.js
 
 import { addCoins as monetizationAddCoins } from './monetizationService.js';
@@ -92,6 +93,15 @@ class ProfessionalUserService {
     for (const key of this.cache.keys()) {
       if (key === userId || key.startsWith(`profile_${userId}`) || key.startsWith(`profile_${userId}_`) || key.startsWith(`private_${userId}`)) {
         keysToDelete.push(key);
+        continue;
+      }
+      // `follow_{follower}_{following}` answers a relationship question, so it
+      // is stale the moment EITHER endpoint's graph changes. It was never
+      // invalidated: the Follow button reverted to "Follow" within the 60s TTL
+      // and a stale tap then drifted the displayed follower count by one.
+      if (key.startsWith('follow_')) {
+        const rest = key.slice('follow_'.length);
+        if (rest.startsWith(`${userId}_`) || rest.endsWith(`_${userId}`)) keysToDelete.push(key);
       }
     }
     keysToDelete.forEach(k => this.cache.delete(k));
@@ -113,7 +123,7 @@ class ProfessionalUserService {
     // author, and a new follow did not appear in the Following feed).
     import('./feedService.js')
       .then(({ getFeedService }) => getFeedService?.().invalidateViewerFeed?.(userId))
-      .catch(() => {});
+      .catch(logIgnored('src/services/userService.js:117'));
     invalidateWarmConnections(userId);
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('arvdoul:connections_mutated', { detail: { userId } }));
@@ -904,7 +914,7 @@ class ProfessionalUserService {
       const auth = await firebase.getAuthInstance();
       if (auth?.currentUser && auth.currentUser.uid === userId) {
         liveAuthUser = auth.currentUser;
-        await liveAuthUser.reload?.().catch(() => {});
+        await liveAuthUser.reload?.().catch(logIgnored('src/services/userService.js:908'));
         if (typeof liveAuthUser.getIdToken === 'function') {
           await liveAuthUser.getIdToken(true);
         }
@@ -1054,7 +1064,7 @@ class ProfessionalUserService {
         throw txErr;
       }
       logger.warn('Retrying createUserProfile transaction after fresh ID token refresh', { userId });
-      await refreshLiveAuthClaims().catch(() => {});
+      await refreshLiveAuthClaims().catch(logIgnored('src/services/userService.js:1058'));
       await runCreateTransaction();
     }
 
@@ -1551,6 +1561,9 @@ class ProfessionalUserService {
       return { success: true, alreadyFollowing: false };
     });
 
+    this.cache.delete(`follow_${followerId}_${followingId}`);
+    this._invalidateUserCache(followerId);
+    this._invalidateUserCache(followingId);
     if (!result.alreadyFollowing) {
       countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount' });
       countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount' });
@@ -2338,13 +2351,23 @@ class ProfessionalUserService {
     const existingBlock = await this.isBlocked(blockerId, blockedId);
     if (existingBlock.blocked) return { success: true, alreadyBlocked: true };
 
+    // A pending follow request survives a block and still sits in the owner's
+    // inbox; approving it later would create an edge to the blocked account.
+    // Clear both directions in the same transaction.
+    const reqA = doc(this.firestore, 'follow_requests', `${blockerId}_${blockedId}`);
+    const reqB = doc(this.firestore, 'follow_requests', `${blockedId}_${blockerId}`);
+
     const result = await runTransaction(this.firestore, async (transaction) => {
       // Execute all reads first
       const s1 = await transaction.get(f1);
       const s2 = await transaction.get(f2);
+      const r1 = await transaction.get(reqA);
+      const r2 = await transaction.get(reqB);
 
       // Execute writes
       transaction.set(blockRef, { blockerId, blockedId, createdAt: serverTimestamp() });
+      if (r1.exists()) transaction.delete(reqA);
+      if (r2.exists()) transaction.delete(reqB);
       if (s1.exists()) {
         transaction.delete(f1);
         await countersManager.incrementInTransaction(transaction, { docPath: `users/${blockerId}`, field: 'followingCount', amount: -1 });
@@ -2600,6 +2623,21 @@ class ProfessionalUserService {
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
 
     const data = await callFunction(FUNCTIONS.DELETE_USER_DATA, { userId });
+    const status = data?.status || 'success';
+    const completed = data?.success !== false && status !== 'partial_with_offload';
+
+    // Only a completed cascade may sign the user out. A partial offload means
+    // the account (and its auth record) still exists — signing out and
+    // reporting "deleted" told the user their data was gone when it was not.
+    if (!completed) {
+      this._invalidateUserCache(userId);
+      return {
+        success: false,
+        status,
+        pendingCleanup: true,
+        message: data?.message || 'Deletion started but cleanup has not finished yet.',
+      };
+    }
 
     try {
       const { getAuth, signOut } = await import('firebase/auth');

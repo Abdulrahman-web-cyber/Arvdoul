@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/SplashScreen.jsx
 // Arvdoul splash — "The orbit closes".
 //
@@ -1097,9 +1098,9 @@ export default function SplashScreen({
         import("../screens/SetupProfile.jsx"),
       ]);
     } else if (destination === "/verify-email") {
-      task = import("../screens/VerifyEmailScreen.jsx").catch(() => {});
+      task = import("../screens/VerifyEmailScreen.jsx").catch(logIgnored('src/screens/SplashScreen.jsx:1101'));
     } else if (destination === "/login") {
-      task = import("../screens/LoginScreen.jsx").catch(() => {});
+      task = import("../screens/LoginScreen.jsx").catch(logIgnored('src/screens/SplashScreen.jsx:1103'));
     }
     preloadPromiseRef.current = task;
     return undefined;
@@ -1204,7 +1205,7 @@ export default function SplashScreen({
     const minExit = new Promise((resolve) => setTimeout(resolve, EXIT_MS[mode]));
     const preloadCap = preloadPromiseRef.current
       ? Promise.race([
-          preloadPromiseRef.current.catch(() => {}),
+          preloadPromiseRef.current.catch(logIgnored('src/screens/SplashScreen.jsx:1208')),
           new Promise((resolve) => setTimeout(resolve, 850)),
         ])
       : Promise.resolve();

@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/ChatScreen.jsx
 
 /**
@@ -461,16 +462,25 @@ export default function ChatScreen() {
   // Conversation-level read position (spec §17): ONE debounced write marks
   // everything up to the latest message as read — never N per-message writes.
   const readTimerRef = useRef(null);
+  const lastReadMsgIdRef = useRef(null);
+  // Depend on the newest message ID, not on the array: `messages` is a new
+  // reference on every snapshot, so this ran a read transaction (10 shard
+  // reads + a conversation write on a hot doc) for every inbound message even
+  // when nothing new was unread.
+  const newestMessageId = messages.length ? messages[messages.length - 1]?.id : null;
   useEffect(() => {
-    if (!conversationId || !uid || messages.length === 0) return;
+    if (!conversationId || !uid || !newestMessageId) return;
+    if (lastReadMsgIdRef.current === newestMessageId) return;
     if (readTimerRef.current) clearTimeout(readTimerRef.current);
     readTimerRef.current = setTimeout(() => {
+      lastReadMsgIdRef.current = newestMessageId;
       getMessagingService().markConversationAsRead(conversationId, uid).catch((e) => {
+        lastReadMsgIdRef.current = null;
         console.warn('[Chat] mark-as-read failed; unread badge may be stale', e?.message);
       });
     }, 600);
     return () => { if (readTimerRef.current) clearTimeout(readTimerRef.current); };
-  }, [conversationId, uid, messages]);
+  }, [conversationId, uid, newestMessageId]);
 
   const reconcileSentMessage = useCallback((localId, res) => {
     if (res?.offlineQueued) {
@@ -2728,9 +2738,9 @@ export default function ChatScreen() {
 /** Tiny local toast helper (avoids importing sonner at module top for tree-shaking). */
 function toastError(message) {
   // Deferred import keeps the initial bundle lean.
-  import('sonner').then(({ toast }) => toast.error(message)).catch(() => {});
+  import('sonner').then(({ toast }) => toast.error(message)).catch(logIgnored('src/screens/ChatScreen.jsx:2732'));
 }
 
 function toastSuccess(message) {
-  import('sonner').then(({ toast }) => toast.success(message)).catch(() => {});
+  import('sonner').then(({ toast }) => toast.success(message)).catch(logIgnored('src/screens/ChatScreen.jsx:2736'));
 }

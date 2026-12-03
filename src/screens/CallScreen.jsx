@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/CallScreen.jsx
 //
 // 1:1 WebRTC video/audio call with Firestore signaling:
@@ -156,7 +157,7 @@ export default function CallScreen() {
             setStatus(CALL_STATUS.ACTIVE);
             startTimer();
             if (callIdRef.current) {
-              svc.updateCallSessionState(callIdRef.current, 'connected', 'webrtc_connected').catch(() => {});
+              svc.updateCallSessionState(callIdRef.current, 'connected', 'webrtc_connected').catch(logIgnored('src/screens/CallScreen.jsx:160'));
             }
           } else if (['failed', 'disconnected'].includes(pc.connectionState) && !endedRef.current) {
             setError('Connection lost.');

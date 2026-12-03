@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/PostCard/AudioCard.jsx
 
 import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
@@ -67,10 +68,10 @@ class GlobalAudioManager {
     this.recoveryHandler = () => {
       if (!this.audioContext) return;
       if (this.audioContext.state === 'suspended') {
-        this.audioContext.resume().catch(() => {});
+        this.audioContext.resume().catch(logIgnored('src/screens/PostCard/AudioCard.jsx:71'));
       }
       if (this.currentElement && !this.currentElement.paused && !this.userPaused) {
-        this.currentElement.play().catch(() => {});
+        this.currentElement.play().catch(logIgnored('src/screens/PostCard/AudioCard.jsx:74'));
       }
     };
     document.addEventListener('visibilitychange', this.recoveryHandler);
@@ -83,7 +84,7 @@ class GlobalAudioManager {
       if (el && !el.paused && !el.ended && this.audioContext?.state === 'running') {
         if (el.currentTime === 0 && Date.now() - lastUserInteraction > 3000) {
           console.warn('Arvdoul audio watchdog: stuck, forcing recovery');
-          el.play().catch(() => {});
+          el.play().catch(logIgnored('src/screens/PostCard/AudioCard.jsx:87'));
         }
       }
     }, 2000);

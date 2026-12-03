@@ -1,3 +1,4 @@
+import { logIgnored } from './logIgnored.js';
 /**
  * Device-local content caches.
  *
@@ -921,8 +922,8 @@ export function purgeDeviceLocalContent() {
   for (const key of prefixedKeys) storage.removeItem(key);
 
   if (typeof indexedDB !== 'undefined') {
-    Promise.resolve(deleteDB(COMMENTS_OFFLINE_DB_NAME)).catch(() => {});
-    Promise.resolve(deleteDB(FEED_CACHE_DB_NAME)).catch(() => {});
+    Promise.resolve(deleteDB(COMMENTS_OFFLINE_DB_NAME)).catch(logIgnored('src/utils/localContentCache.js:925'));
+    Promise.resolve(deleteDB(FEED_CACHE_DB_NAME)).catch(logIgnored('src/utils/localContentCache.js:926'));
   }
 }
 

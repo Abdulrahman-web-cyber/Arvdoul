@@ -1,3 +1,4 @@
+/** @jest-environment node */
 /**
  * Two-account journeys against the real Firestore rules (emulator-backed).
  *
@@ -41,7 +42,7 @@ describe('two-account journeys (rules enforced)', () => {
     fsMod = await import('firebase/firestore');
     rulesUnit = await import('@firebase/rules-unit-testing');
     env = await rulesUnit.initializeTestEnvironment({
-      projectId: 'demo-arvdoul',
+      projectId: 'demo-arvdoul-two-account',
       firestore: {
         rules: readFile('firestore.rules'),
         host: emulatorHost.split(':')[0],
@@ -107,8 +108,8 @@ describe('two-account journeys (rules enforced)', () => {
     if (!reachable) return;
     const { doc, setDoc, updateDoc, increment } = fsMod;
     const shard = doc(as(ALICE), 'counter_shards', `followers_${BOB}_shard_0`);
-    await rulesUnit.assertSucceeds(setDoc(shard, { docPath: `users/${BOB}`, field: 'followers', value: 1 }));
-    await rulesUnit.assertSucceeds(updateDoc(shard, { value: increment(1) }));
+    await rulesUnit.assertSucceeds(setDoc(shard, { value: 1 }));
+    await rulesUnit.assertSucceeds(setDoc(shard, { value: increment(1) }, { merge: true }));
     await rulesUnit.assertFails(updateDoc(shard, { value: 999999 }));
   });
 
@@ -122,7 +123,7 @@ describe('two-account journeys (rules enforced)', () => {
       userId: BOB, postId: 'p1', createdAt: serverTimestamp(),
     }));
     await rulesUnit.assertFails(updateDoc(doc(as(ALICE), 'posts', 'p1'), { stats: { likes: 999999 } }));
-    await rulesUnit.assertSucceeds(updateDoc(doc(as(ALICE), 'counter_shards', `likes_p1_shard_0`), { value: increment(1) }));
+    await rulesUnit.assertSucceeds(setDoc(doc(as(ALICE), 'counter_shards', `likes_p1_shard_0`), { value: increment(1) }, { merge: true }));
   });
 
   test('a comment is authored by its writer and readable by another account', async () => {

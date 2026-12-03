@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 /**
  * Production-grade public profile viewing screen for other creators & users.
  * Rebuilt to perfectly match the uploaded design specifications across Light and Dark themes.
@@ -385,7 +386,7 @@ export default function ProfilePublicScreen() {
           setFriendshipStatus('received');
           setPendingRequestId(reqState.received.id);
         }
-      }).catch(() => {});
+      }).catch(logIgnored('src/screens/Profile/ProfilePublicScreen.jsx:389'));
     } else {
       const followRes = await useProfileStore.getState().follow(currentUserId, targetUid);
       if (followRes?.success === false) return;

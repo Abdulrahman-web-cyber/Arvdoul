@@ -219,14 +219,14 @@ const DEFAULT_GIFT_TYPES = require('./levelConfig.cjs').GIFT_VALUES;
 // Capping the number of calls while trusting a client-supplied `amount`
 // (bounded only by MAX_COIN_OPERATION) let a caller mint the maximum on every
 // call; the daily budget below is enforced on summed coin volume.
+// A reason may only appear here if a real client path calls `addCoins` with it
+// AND no verified server path already pays for the same action. Seven reasons
+// (post_created_bonus, reel_watch, reel_reaction, comment, like, watch_ad,
+// feed_view) had no caller at all — they were a ~2,000 coins/day faucet any
+// signed-in client could pull with a bare callable. `watch_ad` was the worst:
+// `watchAd` already pays for a verified impression, so the duplicate reason was
+// pure minting. `clientAddReasonGuard` fails if a new key has no caller.
 const CLIENT_ADD_REASON_LIMITS = {
-  post_created_bonus: { perTx: 10, dailyCoins: 100 },
-  reel_watch: { perTx: 20, dailyCoins: 500 },
-  reel_reaction: { perTx: 5, dailyCoins: 200 },
-  comment: { perTx: 5, dailyCoins: 200 },
-  like: { perTx: 1, dailyCoins: 100 },
-  watch_ad: { perTx: 5, dailyCoins: 200 },
-  feed_view: { perTx: 5, dailyCoins: 500 },
   quiz_correct: { perTx: 20, dailyCoins: 100 },
   profile_complete: { perTx: 100, dailyCoins: 100 },
 };
@@ -253,29 +253,22 @@ exports.addCoins = functions.https.onCall(async (data, context) => {
     }
     await checkRateLimit(uid, 'addCoins', 10, 60000);
 
-    // Per-reason DAILY COIN-VOLUME CAP: sum today's credited coins for this
-    // reason. Counting transactions (the previous behaviour) did not bound the
-    // value a caller could mint, because `amount` is client-supplied.
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    // Per-reason DAILY COIN-VOLUME CAP. The previous implementation summed
+    // `coin_transactions` in a read *outside* the credit transaction: two
+    // concurrent calls both read the pre-commit total and both passed, so the
+    // cap could be exceeded at will (and the query itself was unbounded).
+    // `enforceDailyLimit` is the atomic, single-document limiter the gift and
+    // ad paths already use.
     try {
-      const todaysTx = await admin.firestore()
-        .collection('coin_transactions')
-        .where('userId', '==', uid)
-        .where('reason', '==', reason)
-        .where('createdAt', '>=', todayStart)
-        .select('amount')
-        .get();
-      const creditedToday = todaysTx.docs.reduce((sum, d) => sum + (Number(d.data().amount) || 0), 0);
-      if (creditedToday + amount > dailyLimit.dailyCoins) {
+      await enforceDailyLimit(uid, amount, `addcoins_${reason}`, dailyLimit.dailyCoins);
+    } catch (err) {
+      if (err?.code === 'resource-exhausted') {
         throw new functions.https.HttpsError(
           'resource-exhausted',
           `Daily coin budget reached for "${reason}" (${dailyLimit.dailyCoins} coins/day).`
         );
       }
-    } catch (err) {
       if (err instanceof functions.https.HttpsError) throw err;
-      // Query failed (index missing) — fail closed, never bypass the cap.
       throw new functions.https.HttpsError('internal', 'Reward cap check failed: ' + err.message);
     }
 
@@ -525,8 +518,15 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
     const postPreSnap = await admin.firestore().collection('posts').doc(postId).get();
     if (postPreSnap.exists) {
       const preAuthorUid = postPreSnap.data().authorId || postPreSnap.data().userId;
-      if (preAuthorUid && senderUid === preAuthorUid && GIFT_SELF_SEND_FLAG) {
-        await flagSuspiciousActivity(senderUid, giftValue, 'Self-gifting detected on own post');
+      if (preAuthorUid && senderUid === preAuthorUid) {
+        // The debit has no counterpart credit (the transaction only credits when
+        // author !== sender), so a self-gift destroys coins while still writing
+        // gift_transactions and inflating `stats.gifts`/`stats.giftValue`.
+        // sendMessageGift and sendLiveGift both reject this; sendGift must too.
+        if (GIFT_SELF_SEND_FLAG) {
+          await flagSuspiciousActivity(senderUid, giftValue, 'Self-gifting attempt on own post');
+        }
+        throw new functions.https.HttpsError('invalid-argument', 'You cannot send a gift to yourself.');
       }
       if (preAuthorUid) {
         await checkMutualTransfer(senderUid, preAuthorUid, giftValue);
@@ -652,7 +652,10 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
 
     // In-app notification for the receiver — written server-side (the gift is
     // proved here, and `gift_received` is a trusted type a client may not mint).
-    if (result && result.receiverId && result.receiverId !== senderUid) {
+    // Guarded by the fresh-commit flag like the push above: a replay re-reads
+    // the ledger result, and without this it wrote a SECOND gift_received row
+    // (fresh uuid) and bumped the unread shard twice for one gift.
+    if (isFreshGiftCommit && result && result.receiverId && result.receiverId !== senderUid) {
       const receiverSnap = await admin.firestore().collection('users').doc(senderUid).get();
       const senderName = receiverSnap.exists ? (receiverSnap.data().displayName || senderUid) : `user ${String(senderUid).slice(0, 6)}`;
       await writeNotification(result.receiverId, {
@@ -976,6 +979,11 @@ exports.boostPost = functions.https.onCall(async (data, context) => {
       });
 
       createLedgerEntry(t, `users:${uid}`, 'system:coin_supply', totalCost, { reason: 'post_boost', postId, transactionId: txRef.id });
+
+      // The burn must also leave the supply counter, or `auditCoins` reports
+      // drift after every boost and buries real drift in false positives.
+      t.set(admin.firestore().collection('system').doc('coin_supply'),
+        { totalCoins: admin.firestore.FieldValue.increment(-totalCost) }, { merge: true });
 
       const boostExpiresAt = Date.now() + days * 86400000;
       t.update(postRef, {
@@ -1403,15 +1411,29 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
         // that nothing writes — that silently granted 0 coins.
         const tier = subData.tier;
         const coinAmount = SUBSCRIPTION_TIERS[tier]?.coinsPerMonth || subData.coinsPerMonth || 0;
-        if (coinAmount > 0) {
+
+        // The first invoice is settled by `createSubscription` itself
+        // (`payment_behavior: 'error_if_incomplete'` charges it at creation),
+        // which fires this event too. Crediting here again paid month one
+        // twice. Only renewal + manual invoices grant; prorations for an
+        // upgrade must not hand out a full month.
+        const billingReason = invoice.billing_reason || '';
+        const grantsCoins = billingReason === 'subscription_cycle'
+          || billingReason === 'subscription_update'
+          || billingReason === 'manual';
+        // Dedupe on the INVOICE, not the event id: Stripe redelivers the same
+        // invoice with a different event id.
+        const invoiceKey = `invoice_${invoice.id}`;
+        const invoiceLedgerRef = db.collection('idempotency_ledger').doc(invoiceKey);
+        if (coinAmount > 0 && grantsCoins) {
           // Grant idempotently, keyed on the Stripe invoice id so redelivered
           // webhook events can never double-credit.
-          const ledgerRef = db.collection('idempotency_ledger').doc(`webhook_${event.id}`);
+          const ledgerRef = invoiceLedgerRef;
           const granted = await createFirestoreTransaction(async (t) => {
             const ledgerSnap = await t.get(ledgerRef);
             if (ledgerSnap.exists) return false;
             await creditSubscriptionCoins(t, {
-              userId, tier, coinsPerMonth: coinAmount, idempotencyKey: `webhook_${event.id}`,
+              userId, tier, coinsPerMonth: coinAmount, idempotencyKey: invoiceKey,
             });
             t.set(ledgerRef, {
               function: 'stripeWebhook', userId, result: { success: true, coins: coinAmount },
@@ -1612,7 +1634,13 @@ async function getOrCreateStripeCustomer(uid) {
   if (privateSnap.data()?.stripeCustomerId) return { id: privateSnap.data().stripeCustomerId };
   // PII lives on users_private; the helper falls back to the legacy public doc.
   const email = await getUserEmail(uid);
-  const customer = await stripe.customers.create({ email, metadata: { userId: uid } });
+  // Idempotent on the user: two concurrent first-time calls (double-tap
+  // purchase + subscribe) used to create two Stripe customers, orphan the
+  // first one (and anything attached to it), and overwrite the pointer.
+  const customer = await stripe.customers.create(
+    { email, metadata: { userId: uid } },
+    { idempotencyKey: `cust_${uid}` }
+  );
   await privateRef.set({ stripeCustomerId: customer.id }, { merge: true });
   return customer;
 }
@@ -1772,6 +1800,17 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
     await stripe.customers.update(customer.id, { invoice_settings: { default_payment_method: paymentMethodId } });
     // `error_if_incomplete` charges the first invoice off-session and THROWS
     // if the card cannot be charged (declined, needs 3DS).
+    // One live subscription per user. Without this check a second tap (fresh
+    // idempotency key) created a SECOND Stripe subscription, overwrote
+    // subscriptions/{uid}, and left the first one billing invisibly — the app
+    // could neither show nor cancel it.
+    const existingSubSnap = await admin.firestore().collection('subscriptions').doc(uid).get();
+    if (existingSubSnap.exists && existingSubSnap.data().status === 'active') {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        `You already have an active ${existingSubSnap.data().tier || ''} subscription. Cancel it before starting a new one.`
+      );
+    }
     const sub = await stripe.subscriptions.create({
       customer: customer.id,
       items: [{ price: price.id }],
@@ -2040,9 +2079,17 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
     // sub-30s claim must still pay exactly one unit — the old
     // `Math.max(REWARD, floor(s/30)*REWARD)` paid the floor of a shorter
     // window, i.e. zero, contradicting the displayed "+N coins per 30s".
+    // A rewarded ad is a fixed 30s unit; paying per client-reported seconds let
+    // a forged `duration: 120` mint 4x the advertised rate, and a missing value
+    // produced NaN (the balance write then failed outright). One verified
+    // impression = one unit, and the daily-cap argument below is the unit count.
     const MAX_AD_WATCH_SECONDS = 120;
-    const watchedSeconds = Math.min(Number(watchDurationSeconds), MAX_AD_WATCH_SECONDS);
-    const reward = Math.max(1, Math.floor(watchedSeconds / 30)) * AD_REWARD_PER_30S;
+    const reportedSeconds = Number(watchDurationSeconds);
+    if (!Number.isFinite(reportedSeconds) || reportedSeconds <= 0) {
+      throw new functions.https.HttpsError('invalid-argument', 'watchDurationSeconds must be a positive number.');
+    }
+    const watchedSeconds = Math.min(reportedSeconds, MAX_AD_WATCH_SECONDS);
+    const reward = AD_REWARD_PER_30S;
     const key = generateIdempotencyKey(data.idempotencyKey);
     const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
 

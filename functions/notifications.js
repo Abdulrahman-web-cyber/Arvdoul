@@ -190,6 +190,16 @@ async function processPushTask(docRef, taskData, pushId) {
     let fcmMessageId = null;
 
     for (const chunk of tokenChunks) {
+      // Producers send the deep link either at the top level or nested in
+      // `data` (messaging/comments/stories/monetization all nest it), and most
+      // send no link at all but do send the target id. Deriving the link only
+      // from `payload.clickAction` meant the tap opened /notifications instead
+      // of the message/post it was about.
+      const pushConversationId = payload.conversationId || payload.data?.conversationId;
+      const pushLink = payload.clickAction
+        || payload.data?.clickAction
+        || (pushConversationId ? `/messages/${pushConversationId}` : '');
+
       const message = {
         notification: {
           title: payload.title || 'New Notification',
@@ -200,14 +210,14 @@ async function processPushTask(docRef, taskData, pushId) {
           type: String(payload.type || 'general'),
           targetId: payload.targetId ? String(payload.targetId) : '',
           conversationId: payload.conversationId ? String(payload.conversationId) : '',
-          click_action: payload.clickAction ? String(payload.clickAction) : '',
-          url: payload.clickAction ? String(payload.clickAction) : '',
+          click_action: String(pushLink),
+          url: String(pushLink),
           priority: String(payload.priority || 'normal'),
         },
         tokens: chunk.map(t => t.token),
       };
-      if (payload.clickAction) {
-        message.webpush = { fcmOptions: { link: String(payload.clickAction) } };
+      if (pushLink) {
+        message.webpush = { fcmOptions: { link: String(pushLink) } };
       }
       if (payload.imageUrl) message.notification.imageUrl = payload.imageUrl;
       const response = await admin.messaging().sendEachForMulticast(message);
@@ -546,7 +556,7 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   const actionUrl = normalizeActionUrl(notificationData.actionUrl || metadata.actionUrl || null);
   const clickAction = isMessageType && conversationId
     ? (metadata.kind === 'message_request' ? '/messages?tab=requests' : `/messages/${conversationId}`)
-    : (metadata.clickAction || actionUrl);
+    : (normalizeActionUrl(metadata.clickAction) || actionUrl);
   const message = rawMessage;
   const payload = {
     title: notificationData.title,
@@ -566,7 +576,10 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   const deterministicId = dedupeTarget
     ? crypto.createHash('sha256').update(`${senderId}:${recipientId}:${type}:${dedupeTarget}`).digest('hex').slice(0, 32)
     : null;
-  if (deterministicId && inAppEnabled) {
+  // The dedupe probe must run even for a push-only recipient: gating it on
+  // `inAppEnabled` meant a user with `prefs.inApp === false` got a fresh push
+  // for every replayed call, because the row it checks never exists for them.
+  if (deterministicId) {
     const existing = await db.collection('users').doc(recipientId)
       .collection('notifications').doc(deterministicId).get();
     if (existing.exists) {
@@ -574,17 +587,22 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
     }
   }
 
-  const pushId = uuidv4();
-  if (pushEnabled) {
-    const pushQueueRef = db.collection('push_queue').doc(pushId);
-    await pushQueueRef.set({
+  // Deterministic push id where the event allows it: a replay overwrites the
+  // queued task instead of adding a second one.
+  const pushId = deterministicId ? `push_${deterministicId}` : uuidv4();
+  // Deferred: the inbox write decides whether this notification is delivered at
+  // all (DND, category opt-out). Enqueueing first sent a push for a record that
+  // was then never written, and the callable still reported success.
+  const enqueuePushTask = async () => {
+    if (!pushEnabled) return;
+    await db.collection('push_queue').doc(pushId).set({
       userId: recipientId,
       payload,
       status: 'pending',
       retries: 0,
       createdAt: FieldValue.serverTimestamp(),
     });
-  }
+  };
 
   const senderAvatar = senderSnap.exists ? (senderData.photoURL || senderData.avatar || null) : null;
   const senderUsername = senderSnap.exists ? (senderData.username || null) : null;
@@ -607,10 +625,13 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
       actionUrl,
     });
 
+    if (notificationId) await enqueuePushTask();
+
     log('INFO', 'Notification created', { pushId, notificationId, recipientId, type: notificationData.type, pushEnabled, inAppEnabled });
     return { success: true, pushId, notificationId, pushEnabled, inAppEnabled };
   }
 
+  await enqueuePushTask();
   log('INFO', 'Notification created', { pushId, recipientId, type: notificationData.type, pushEnabled, inAppEnabled });
   return { success: true, pushId, notificationId: null, pushEnabled, inAppEnabled };
 });
@@ -927,8 +948,13 @@ exports.generateNotificationDigest = functions.pubsub
         const byType = {};
         snap.forEach(doc => {
           const type = doc.data().type;
+          // The digest itself lands in this same collection and window, so
+          // counting it made every digest report "1 digests" and minted a new
+          // unread every 6 hours for users who never opened the inbox.
+          if (type === 'digest') return;
           byType[type] = (byType[type] || 0) + 1;
         });
+        if (Object.keys(byType).length === 0) continue;
         const digestMessage = Object.entries(byType).map(([t, c]) => `${c} ${t}s`).join(', ');
         // In-app digest record (respects the in-app opt-out). Routed through the
         // canonical writer so it bumps the unread shard; the previous direct

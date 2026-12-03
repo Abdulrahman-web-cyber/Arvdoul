@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 // src/components/Videos/VideoEditor.jsx
 //
 // Video editing capabilities with trim, filters, text, music
@@ -195,7 +196,7 @@ const VideoEditor = memo(({
         v.currentTime = trimStart;
       }
       v.playbackRate = playbackSpeed;
-      v.play().catch(() => {});
+      v.play().catch(logIgnored('src/components/Videos/VideoEditor.jsx:199'));
       setIsPlaying(true);
     }
   };

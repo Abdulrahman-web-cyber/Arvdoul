@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/realtimeRoomClient.js
 //
 // Real-time WebSocket signaling + presence + WebRTC multi-peer room client backed by /ws on Express.
@@ -269,7 +270,7 @@ export function createRealtimeRoomClient() {
           stream.getTracks().forEach((track) => {
             const existing = pc.getSenders().find((s) => s.track && s.track.kind === track.kind);
             if (existing) {
-              existing.replaceTrack(track).catch(() => {});
+              existing.replaceTrack(track).catch(logIgnored('src/services/realtimeRoomClient.js:273'));
             } else {
               pc.addTrack(track, stream);
             }

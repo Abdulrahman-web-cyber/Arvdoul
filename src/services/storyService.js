@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/storyService.js
 
 import { cacheManager } from '../utils/CacheManager.js';
@@ -904,10 +905,19 @@ class UltimateStoryService {
     for (let i = 0; i < uncachedIds.length; i += chunkSize) {
       const chunk = uncachedIds.slice(i, i + chunkSize);
       try {
+        // The list rule admits public stories (plus the viewer's own), so the
+        // batched read must constrain visibility; anything else is fetched by
+        // point read below, which the `get` rule authorises per document.
         const snap = await this.fs.getDocs(
           this.fs.query(
             this.fs.collection(this.firestore, 'stories'),
             this.fs.where(this.fs.documentId(), 'in', chunk),
+            this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+            // The `list` rule reads `isDeleted`, and a list query that omits a
+            // field the rule reads is denied as a whole. Without this every
+            // batch threw, the catch swallowed it, and each chunk degraded to
+            // up to 30 point reads (each re-evaluating the privacy predicates).
+            this.fs.where('isDeleted', '==', false),
             this.fs.limit(chunk.length)
           )
         );
@@ -918,10 +928,13 @@ class UltimateStoryService {
             this.storyCache.set(docSnap.id, { data, timestamp: Date.now() });
           }
         });
-      } catch {
-        // Fallback when one story in a chunk triggers a per-doc rule denial.
+      } catch (error) {
+        logIgnored('storyService._fetchStoriesBatch list')(error);
+      }
+      const missing = chunk.filter((sid) => !resultsMap.has(sid));
+      if (missing.length) {
         const singleResults = await Promise.allSettled(
-          chunk.map((sid) => this.getStory(sid, userId))
+          missing.map((sid) => this.getStory(sid, userId))
         );
         singleResults.forEach((res) => {
           if (res.status === 'fulfilled' && res.value?.success && res.value.story) {
@@ -2451,16 +2464,22 @@ class UltimateStoryService {
     const shardRef = this.fs.doc(this.firestore, 'stories', storyId, 'view_shards', `shard_${shardId}`);
     const viewerDocRef = this.fs.doc(this.firestore, 'stories', storyId, 'viewers', viewerId);
 
-    // Idempotent per viewer, and the claim + counter bump commit together: two
-    // concurrent view events used to both miss the viewer doc and count twice.
-    await this.fs.runTransaction(this.firestore, async (tx) => {
+    // Idempotency comes from the viewer doc, so the counter write needs no
+    // read-modify-write: a transaction on one of ten shard docs made every
+    // concurrent open contend, abort and retry on the hottest document in the
+    // system. `increment` is a blind write, and create() fails if the viewer
+    // doc already exists (the existing guard).
+    const claim = await this.fs.runTransaction(this.firestore, async (tx) => {
       const existingView = await tx.get(viewerDocRef);
-      if (existingView.exists()) return;
+      if (existingView.exists()) return false;
       tx.set(viewerDocRef, { userId: viewerId, viewedAt: this.fs.serverTimestamp() });
-      const shardSnap = await tx.get(shardRef);
-      const current = shardSnap.exists() ? Number(shardSnap.data().count || 0) : 0;
-      tx.set(shardRef, { count: current + 1, updatedAt: this.fs.serverTimestamp() }, { merge: true });
+      return true;
     });
+    if (claim !== false) {
+      // `setDoc(..., {merge:true})` with `increment` works on an absent shard
+      // (treated as 0) and on an existing one, in one blind write.
+      await this.fs.setDoc(shardRef, { count: this.fs.increment(1), updatedAt: this.fs.serverTimestamp() }, { merge: true });
+    }
     await this._markStorySeen(viewerId, storyId);
     this.metrics.storiesViewed++;
   }
@@ -2798,9 +2817,9 @@ class UltimateStoryService {
                 attempts,
                 status: 'failed',
                 lastError: err?.code || err?.message || 'failed',
-              }).catch(() => {});
+              }).catch(logIgnored('src/services/storyService.js:2802'));
             } else {
-              await this.uploadQueue.put({ ...item, attempts }).catch(() => {});
+              await this.uploadQueue.put({ ...item, attempts }).catch(logIgnored('src/services/storyService.js:2804'));
             }
             logger.error('[Story] Failed to upload queued story', err);
           }

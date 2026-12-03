@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/levelSystemService.js
 
 import { logger } from '../utils/Logger.js';
@@ -150,7 +151,7 @@ class LevelSystemService {
           this._cache.delete(this._cacheKey(userId));
           import('./achievementService.js')
             .then((m) => m?.achievementService?.invalidate?.(userId))
-            .catch(() => {});
+            .catch(logIgnored('src/services/levelSystemService.js:154'));
           if (data.leveledUp) {
             logger.info('[LevelSystem] Level up (server)!', {
               userId,
@@ -221,7 +222,7 @@ class LevelSystemService {
           this._cache.delete(this._cacheKey(userId));
           import('./achievementService.js')
             .then((m) => m?.achievementService?.invalidate?.(userId))
-            .catch(() => {});
+            .catch(logIgnored('src/services/levelSystemService.js:225'));
           if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
             window.dispatchEvent(new CustomEvent('arvdoul:xp_updated', {
               detail: {

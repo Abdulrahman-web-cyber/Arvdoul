@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/LiveScreen.jsx
 //
 // Real live streaming backed by liveService + Express /ws WebRTC signaling:
@@ -268,7 +269,7 @@ export default function LiveScreen() {
         setRemoteVideoReady(true);
         if (remoteVideoRef.current) {
           remoteVideoRef.current.srcObject = ev.stream;
-          remoteVideoRef.current.play?.().catch(() => {});
+          remoteVideoRef.current.play?.().catch(logIgnored('src/screens/LiveScreen.jsx:272'));
         }
       } else if (ev.type === 'live-comment' && ev.comment) {
         setComments((prev) => [...prev.slice(-49), ev.comment]);

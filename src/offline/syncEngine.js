@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 /**
  * Coordinates between IndexedDB (OfflineQueue), online network transitions,
  * server APIs, and reactive UI sync status indicators.
@@ -90,7 +91,7 @@ export async function retryFailedOperation(id, { ownerUid = sessionOwnerUid() } 
   const requeued = await offlineQueue.retryFailed(id, { ownerUid });
   notifyListeners(await getQueueStatus({ ownerUid }));
   if (requeued && typeof navigator !== 'undefined' && navigator.onLine) {
-    syncQueue({ ownerUid }).catch(() => {});
+    syncQueue({ ownerUid }).catch(logIgnored('src/offline/syncEngine.js:94'));
   }
   return requeued;
 }

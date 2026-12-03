@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/PostCard/VideoCard.jsx
 
 import React, {
@@ -479,7 +480,7 @@ const VideoCard = React.memo(({
   const onlineHandler = useCallback(() => {
     if (videoRef.current && videoRef.current.error) {
       videoRef.current.load();
-      if (feedScheduler.activeId === postId) videoRef.current.play().catch(() => {});
+      if (feedScheduler.activeId === postId) videoRef.current.play().catch(logIgnored('src/screens/PostCard/VideoCard.jsx:483'));
     }
   }, [postId]);
 
@@ -664,7 +665,7 @@ const VideoCard = React.memo(({
     const savedTime = videoRef.current.currentTime;
     const onReady = () => {
       videoRef.current.currentTime = savedTime;
-      if (wasPlaying) videoRef.current.play().catch(() => {});
+      if (wasPlaying) videoRef.current.play().catch(logIgnored('src/screens/PostCard/VideoCard.jsx:668'));
       videoRef.current.removeEventListener('loadedmetadata', onReady);
     };
     videoRef.current.addEventListener('loadedmetadata', onReady);

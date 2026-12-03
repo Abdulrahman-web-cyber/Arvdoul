@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 import { logger, setCorrelationId, getCorrelationId } from '../utils/Logger.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { clearOnboardingRequired } from '../utils/profileCompletion.js';
@@ -568,7 +569,7 @@ class ProductionAuthService {
       }
       await reload(user);
       if (user.emailVerified) {
-        await user.getIdToken(true).catch(() => {});
+        await user.getIdToken(true).catch(logIgnored('src/services/authService.js:572'));
         const { getUserProfile, createUserProfile } = await import('./userService.js');
         let profile = null;
         try { profile = await getUserProfile(user.uid); } catch (e) {
@@ -748,7 +749,7 @@ class ProductionAuthService {
       const credential = PhoneAuthProvider.credential(verificationId, cleanOTP);
       const userCredential = await signInWithCredential(this.auth, credential);
       const user = userCredential.user;
-      await user.getIdToken(true).catch(() => {});
+      await user.getIdToken(true).catch(logIgnored('src/services/authService.js:752'));
       logger.warn('// Phone verification successful:', user.uid);
 
       const step1 = optionalStep1Data || this._getSignupStep1Data();
@@ -922,8 +923,8 @@ class ProductionAuthService {
 
     // Ensure Firestore receives an up-to-date ID token with verified claims
     // immediately after OAuth login before reading/writing owner-only docs.
-    await user.reload?.().catch(() => {});
-    await user.getIdToken(true).catch(() => {});
+    await user.reload?.().catch(logIgnored('src/services/authService.js:926'));
+    await user.getIdToken(true).catch(logIgnored('src/services/authService.js:927'));
 
     const { getUserProfile, createUserProfile } = await import('./userService.js');
     let profile = null;
@@ -982,8 +983,8 @@ class ProductionAuthService {
           await attemptCreate();
         } catch (firstErr) {
           if (firstErr?.code === 'permission-denied' || String(firstErr?.message || '').toLowerCase().includes('permission')) {
-            await user.reload?.().catch(() => {});
-            await user.getIdToken(true).catch(() => {});
+            await user.reload?.().catch(logIgnored('src/services/authService.js:986'));
+            await user.getIdToken(true).catch(logIgnored('src/services/authService.js:987'));
             createPayload.emailVerified = Boolean(user.emailVerified);
             createPayload.phoneVerified = Boolean(user.phoneNumber);
             await attemptCreate();

@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/MessagingScreen.jsx
 
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
@@ -600,7 +601,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           import('../services/messagesService.js'),
         ]);
         await getUserService().blockUser(user.uid, req.senderId);
-        await getMessagingService().respondToMessageRequest(req.id, user.uid, false).catch(() => {});
+        await getMessagingService().respondToMessageRequest(req.id, user.uid, false).catch(logIgnored('src/screens/MessagingScreen.jsx:604'));
         setMessageRequests((prev) => prev.filter((r) => r.id !== req.id));
         toast.success('Sender blocked and request removed');
       } catch (err) {

@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 // src/components/profile/ProfileFeedGrid.jsx
 
 import React, { memo, useState, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -137,7 +138,7 @@ const ProfileFeedGrid = memo(({
           if (savedSet) setServerSavedIds(savedSet);
         }
       })
-      .catch(() => {});
+      .catch(logIgnored('src/components/profile/ProfileFeedGrid.jsx:141'));
     return () => { cancelled = true; };
   }, [currentUserId, seedSignature]);
 
@@ -214,7 +215,7 @@ const ProfileFeedGrid = memo(({
       if (!(res && res.alreadyLiked)) {
         import('../../store/profileStore.js')
           .then(({ useProfileStore }) => useProfileStore.getState().adjustPostLikes?.(postId, nextLiked ? 1 : -1))
-          .catch(() => {});
+          .catch(logIgnored('src/components/profile/ProfileFeedGrid.jsx:218'));
       }
     } catch {
       setLikedPosts((prev) => ({ ...prev, [postId]: currentlyLiked }));

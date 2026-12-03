@@ -297,7 +297,7 @@ describe('commentService comment controls & voice comments', () => {
 describe('Server & rules contracts for polls, communities, videos, and settings', () => {
   test('firestore.rules allows voter-owned subcollection poll_votes reads while keeping top-level server-only', () => {
     const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
-    expect(rules).toContain("docId.startsWith(uid() + '_opt_')");
+    expect(rules).toContain("docId.matches(uid() + '_opt_.*')");
     expect(rules).toMatch(/match\s+\/poll_votes\/\{voteId\}[\s\S]*allow read, write: if false;/);
   });
 

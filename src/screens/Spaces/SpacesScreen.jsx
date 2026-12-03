@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/Spaces/SpacesScreen.jsx
 //
 // Real-time audio stages, speaker hand raising, voice activity metering,
@@ -94,7 +95,7 @@ export default function SpacesScreen() {
         remoteStreamRef.current = ev.stream;
         if (remoteAudioRef.current) {
           remoteAudioRef.current.srcObject = ev.stream;
-          remoteAudioRef.current.play?.().catch(() => {});
+          remoteAudioRef.current.play?.().catch(logIgnored('src/screens/Spaces/SpacesScreen.jsx:98'));
         }
       }
     });
@@ -118,7 +119,7 @@ export default function SpacesScreen() {
       vadTimerRef.current = null;
     }
     if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current.close().catch(logIgnored('src/screens/Spaces/SpacesScreen.jsx:122'));
       audioCtxRef.current = null;
     }
   };
@@ -193,7 +194,7 @@ export default function SpacesScreen() {
           remoteStreamRef.current = remote;
           if (remoteAudioRef.current) {
             remoteAudioRef.current.srcObject = remote;
-            remoteAudioRef.current.play?.().catch(() => {});
+            remoteAudioRef.current.play?.().catch(logIgnored('src/screens/Spaces/SpacesScreen.jsx:197'));
           }
         },
       });

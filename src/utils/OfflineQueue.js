@@ -1,3 +1,4 @@
+import { logIgnored } from './logIgnored.js';
 /**
  * IndexedDB-backed operation queue with exponential backoff retry and
  * online-event draining. Used for critical writes (messages, follows,
@@ -88,7 +89,7 @@ class OfflineQueue {
           }
         });
       })
-      .catch(() => {});
+      .catch(logIgnored('src/utils/OfflineQueue.js:92'));
   }
 
   _resolveInverseSignature(type, payload = {}, ownerUid = null) {

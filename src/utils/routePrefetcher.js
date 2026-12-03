@@ -1,3 +1,4 @@
+import { logIgnored } from './logIgnored.js';
 // src/utils/routePrefetcher.js
 //
 // Ultra-performance background route and data prefetcher.
@@ -102,7 +103,7 @@ export const prefetchCreatePostAll = () => {
   }
   if (!createPostAllPrefetchPromise) {
     createPostAllPrefetchPromise = prefetchCreatePost().then(() => {
-      Promise.allSettled(CREATE_POST_EDITOR_LOADERS.map((loader) => loader())).catch(() => {});
+      Promise.allSettled(CREATE_POST_EDITOR_LOADERS.map((loader) => loader())).catch(logIgnored('src/utils/routePrefetcher.js:106'));
     });
   }
   return createPostAllPrefetchPromise;
@@ -147,9 +148,9 @@ export const prefetchRoutesIdle = (importFns = []) => {
         .then(() => {
           prefetchedModules.add(index);
         })
-        .catch(() => {})
+        .catch(logIgnored('src/utils/routePrefetcher.js:151'))
     )
-  ).catch(() => {});
+  ).catch(logIgnored('src/utils/routePrefetcher.js:153'));
 };
 
 let backgroundPrefetchStarted = false;

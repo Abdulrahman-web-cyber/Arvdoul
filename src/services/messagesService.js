@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/messagesService.js
 
 // 1. Firestore Security Rules (template at end of file).
@@ -1129,7 +1130,7 @@ class UltimateMessagingService {
           const rawExisting = typeof existingSnap.data === 'function' ? existingSnap.data() : {};
           const existingData = { id: existingSnap.id, ...rawExisting };
           if (Array.isArray(existingData.hiddenFor) && existingData.hiddenFor.includes(currentUser.uid)) {
-            await this.unhideConversation(conversationId, currentUser.uid).catch(() => {});
+            await this.unhideConversation(conversationId, currentUser.uid).catch(logIgnored('src/services/messagesService.js:1133'));
             existingData.hiddenFor = existingData.hiddenFor.filter((id) => id !== currentUser.uid);
           }
           this.conversationsCache.set(conversationId, existingData);
@@ -1368,8 +1369,16 @@ class UltimateMessagingService {
     }
 
     const idempotencyKey = options.idempotencyKey || await this._generateIdempotencyKey(messageData, currentUser.uid, conversationId);
-    if (MESSAGING_CONFIG.DEDUPLICATION.ENABLED) {
-      if (await this._checkDuplicate(idempotencyKey)) throw enhanceError({ code: 'messaging/duplicate' }, 'Duplicate message');
+    if (MESSAGING_CONFIG.DEDUPLICATION.ENABLED && await this._checkDuplicate(idempotencyKey)) {
+      // A duplicate means THIS send already committed (retry after a lost ack
+      // or a killed app). Throwing turned a persisted message into a "failed"
+      // queue item that was parked forever while the recipient already had it.
+      try {
+        const existingSnap = await this.fs.getDoc(this.fs.doc(this.firestore, 'conversations', conversationId, 'messages', idempotencyKey));
+        if (existingSnap.exists()) {
+          return { success: true, messageId: idempotencyKey, message: { id: idempotencyKey, ...existingSnap.data() }, duplicate: true };
+        }
+      } catch { /* fall through to a normal send if the read fails */ }
     }
 
     // Resolve @mentions
@@ -1787,7 +1796,7 @@ class UltimateMessagingService {
               options.onReactionsLoaded(reactionsMap);
             }
           })
-          .catch(() => {});
+          .catch(logIgnored('src/services/messagesService.js:1791'));
       } else {
         await this.loadMessageReactions(conversationId, liveMessages);
       }
@@ -1967,9 +1976,11 @@ class UltimateMessagingService {
             } else {
               callback({ type: 'message_updated', message: { id: change.doc.id, ...msg }, conversationId });
             }
-          } else if (change.type === 'removed') {
-            callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
           }
+          // No 'removed' branch: Firestore emits `removed` both for a real
+          // delete and for a doc falling out of the `limit(50)` window, so every
+          // new message evicted the 50th from an open chat (it still existed).
+          // Real deletions arrive as `modified` with isDeleted above.
         });
       };
 
@@ -2438,7 +2449,7 @@ class UltimateMessagingService {
     const data = msgSnap.data() || {};
     await this.fs.updateDoc(msgRef, { readBy: this.fs.arrayUnion(userId) });
     if (data.senderId === userId) {
-      await this.fs.updateDoc(msgRef, { deletedFor: this.fs.arrayUnion(userId) }).catch(() => {});
+      await this.fs.updateDoc(msgRef, { deletedFor: this.fs.arrayUnion(userId) }).catch(logIgnored('src/services/messagesService.js:2442'));
     }
     this._invalidateConversationMessagesCache(conversationId);
     return { success: true };
@@ -3286,7 +3297,7 @@ class UltimateMessagingService {
           metadata: { senderId, requestId: `${recipientId}_${senderId}` },
           priority: 'normal',
         }))
-        .catch(() => {});
+        .catch(logIgnored('src/services/messagesService.js:3290'));
     }
     return { success: true, status: 'pending' };
   }
@@ -3308,7 +3319,7 @@ class UltimateMessagingService {
       if (existing.exists()) {
         const hiddenFor = typeof existing.data === 'function' ? existing.data()?.hiddenFor : null;
         if (Array.isArray(hiddenFor) && hiddenFor.includes(senderId)) {
-          await this.unhideConversation(directId, senderId).catch(() => {});
+          await this.unhideConversation(directId, senderId).catch(logIgnored('src/services/messagesService.js:3312'));
         }
         return { status: 'conversation', conversationId: directId };
       }
@@ -3894,11 +3905,26 @@ class UltimateMessagingService {
     }
   }
 
-  async _generateIdempotencyKey(_messageData, senderId, conversationId) {
-    const prefix = senderId ? String(senderId).slice(0, 6) : 'msg';
-    const convHint = conversationId ? String(conversationId).slice(0, 6) : 'conv';
-    const rand = Math.random().toString(36).slice(2, 10);
-    return `msg_${prefix}_${convHint}_${Date.now()}_${rand}`;
+  async _generateIdempotencyKey(messageData, senderId, conversationId) {
+    // Deterministic, or deduplication can never match anything: a key built
+    // from Date.now()+Math.random() is unique per call, so a double-tap or a
+    // retry after a lost ack wrote a second message and uploaded a second
+    // media object under a new key.
+    const prefix = senderId ? String(senderId).slice(0, 9) : 'msg';
+    const convHint = conversationId ? String(conversationId).slice(0, 9) : 'conv';
+    const seed = [
+      senderId || '',
+      conversationId || '',
+      messageData?.type || '',
+      messageData?.content || '',
+      messageData?.clientId || messageData?.localId || '',
+    ].join('|');
+    let hash = 2166136261;
+    for (let i = 0; i < seed.length; i++) {
+      hash ^= seed.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `msg_${prefix}_${convHint}_${(hash >>> 0).toString(36)}`;
   }
 
   async _hashFile(file) {

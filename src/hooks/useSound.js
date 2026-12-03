@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/hooks/useSound.js
 //
 // Tactile UI feedback synthesized cleanly via Web Audio API (no broken 1-byte MP3
@@ -32,7 +33,7 @@ export const useSound = () => {
       const ctx = getAudioContext();
       if (!ctx) return;
       if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
+        ctx.resume().catch(logIgnored('src/hooks/useSound.js:36'));
       }
 
       const now = ctx.currentTime;

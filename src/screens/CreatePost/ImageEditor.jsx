@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/CreatePost/ImageEditor.jsx
 //
 // Arvdoul Image Studio
@@ -1921,7 +1922,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
     if (bg === 'transparent' && format === 'jpeg') bg = '#FFFFFF';
 
     const fonts = new Set(d.objects.filter((o) => o.type === 'text' && o.visible !== false).map((o) => o.fontFamily || 'Inter'));
-    await Promise.all([...fonts].map((f) => (document.fonts?.load ? document.fonts.load(`16px "${f}"`).catch(() => {}) : null)));
+    await Promise.all([...fonts].map((f) => (document.fonts?.load ? document.fonts.load(`16px "${f}"`).catch(logIgnored('src/screens/CreatePost/ImageEditor.jsx:1925')) : null)));
 
     const fullRes = renderProcessed(d.originalImage, d.adjustments, d.filter, d.filterIntensity, W, H);
     const stage = new Konva.Stage({ container: document.createElement('div'), width: w, height: h });

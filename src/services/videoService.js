@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/videoService.js
 
 import { getFirestoreInstance, getStorageInstance, getAuthInstance } from '../firebase/firebase.js';
@@ -749,7 +750,7 @@ class UltimateVideoService {
         collection: 'posts',
         fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts'],
         scope: 'stats',
-      }).catch(() => {});
+      }).catch(logIgnored('src/services/videoService.js:753'));
       video.likes = video.stats?.likes ?? video.likes ?? null;
       video.comments = video.stats?.comments ?? video.comments ?? null;
       video.shares = video.stats?.shares ?? video.shares ?? null;
@@ -918,7 +919,7 @@ class UltimateVideoService {
         collection: 'posts',
         fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts'],
         scope: 'stats',
-      }).catch(() => {});
+      }).catch(logIgnored('src/services/videoService.js:922'));
       canonicalItems.forEach((item) => {
         item.likes = item.stats?.likes ?? item.likes ?? null;
         item.comments = item.stats?.comments ?? item.comments ?? null;
@@ -1082,7 +1083,7 @@ class UltimateVideoService {
             collection: 'posts',
             fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts'],
             scope: 'stats',
-          }).catch(() => {});
+          }).catch(logIgnored('src/services/videoService.js:1086'));
           pageItems.forEach((item) => {
             item.likes = item.stats?.likes ?? item.likes ?? null;
             item.comments = item.stats?.comments ?? item.comments ?? null;
@@ -1206,7 +1207,7 @@ class UltimateVideoService {
           collection: 'posts',
           fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts'],
           scope: 'stats',
-        }).catch(() => {});
+        }).catch(logIgnored('src/services/videoService.js:1210'));
         canonicalItems.forEach((item) => {
           item.likes = item.stats?.likes ?? item.likes ?? null;
           item.comments = item.stats?.comments ?? item.comments ?? null;

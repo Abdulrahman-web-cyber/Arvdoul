@@ -1,3 +1,4 @@
+import { logIgnored } from '../../utils/logIgnored.js';
 /**
  * High-performance, robust QR Code scanner that allows a user to scan another
  * user's unique Arvdoul QR code and navigate directly to their real profile.
@@ -238,7 +239,7 @@ const ProfileQRScannerModal = memo(({
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        videoRef.current.play().catch(() => {});
+        videoRef.current.play().catch(logIgnored('src/components/profile/ProfileQRScannerModal.jsx:242'));
       }
       setCameraAllowed(true);
       startScanningLoop();

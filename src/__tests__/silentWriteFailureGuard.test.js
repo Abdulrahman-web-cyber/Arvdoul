@@ -1,9 +1,10 @@
+import { logIgnored } from '../utils/logIgnored.js';
 /**
  * Silent write-failure guard.
  *
  * The recurring "silent failure" bug class: a data-layer write (Firestore
  * `setDoc`/`updateDoc`/`addDoc`/`deleteDoc`/`runTransaction`/`writeBatch`) is
- * wrapped in a `try { ... } catch (e) {}` that swallows the error with no log
+ * wrapped in a `try { ... } catch (e) { logIgnored('src/__tests__/silentWriteFailureGuard.test.js:7')(e); }` that swallows the error with no log
  * and no rethrow. The write then appears to succeed to every caller while
  * nothing was persisted and the failure left no trace — the hardest class of
  * bug to diagnose in production.

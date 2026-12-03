@@ -606,7 +606,11 @@ describe('Cloud functions - no fake email/IAP/video processing', () => {
     expect(src).toContain('perTx');
     expect(src).toContain("is not allowlisted for client addCoins");
     expect(src).toContain('Daily coin budget reached');
-    expect(src).toContain("select('amount')");
+    // The cap must be atomic (a transaction on one doc), not a read-then-check
+    // over an unbounded transaction scan: concurrent calls all passed the old
+    // pre-commit read (N650e).
+    expect(src).toContain('enforceDailyLimit(uid, amount, `addcoins_${reason}`');
+    expect(src).not.toContain("select('amount')");
   });
 
   test('video processing endpoints are onCall', () => {
@@ -1178,7 +1182,7 @@ describe('Messaging master-spec: security rules', () => {
   test('unread counters are owner-scoped (rules exist — was default-deny dead)', () => {
     const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
     expect(rules).toContain("match /unread_counters/{counterId}");
-    expect(rules).toContain("counterId.endsWith('_' + uid())");
+    expect(rules).toContain("counterId.matches('.*_' + uid())");
     expect(rules).toContain('match /user_unread_totals/{userId}');
   });
 
@@ -2334,7 +2338,8 @@ describe('Rewarded ads - real inventory only, no invented sponsor or reward', ()
     expect(s).toContain("collection('ads').doc(adId).get()");
     expect(s).toContain("ad.active !== true");
     expect(s).toContain('MAX_AD_WATCH_SECONDS');
-    expect(s).toContain('Math.min(Number(watchDurationSeconds), MAX_AD_WATCH_SECONDS)');
+    expect(s).toContain('Math.min(reportedSeconds, MAX_AD_WATCH_SECONDS)');
+    expect(s).toContain('!Number.isFinite(reportedSeconds)');
   });
 
   test('HomeScreen resolves a real ad and never claims a hardcoded ad id', () => {

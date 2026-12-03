@@ -1,3 +1,4 @@
+import { logIgnored } from '../utils/logIgnored.js';
 // src/services/audioEditorService.js
 
 import { getStorageInstance } from '../firebase/firebase.js';
@@ -791,7 +792,7 @@ class AudioEditorService {
       };
     });
     await stopped;
-    captureContext.close?.().catch(() => {});
+    captureContext.close?.().catch(logIgnored('src/services/audioEditorService.js:795'));
 
     if (progressCallback) {
       progressCallback({
