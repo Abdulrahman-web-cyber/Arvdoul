@@ -304,10 +304,14 @@ class ProfessionalUserService {
     }
     await this._ensureInitialized();
     const { doc, getDoc } = await import('firebase/firestore');
-    const userSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
-    if (userSnap?.exists()) {
-      await this.updateUserProfile(userId, { photoURL: downloadURL });
+    // A failed existence read must not be mistaken for "no profile": that path
+    // returned a successful upload while silently leaving the old avatar URL in
+    // place. Only a confirmed missing document may skip the write.
+    const userSnap = await getDoc(doc(this.firestore, 'users', userId));
+    if (!userSnap.exists()) {
+      throw new Error('Profile not found — the new avatar could not be saved.');
     }
+    await this.updateUserProfile(userId, { photoURL: downloadURL });
     this.avatarCache.set(`avatar_${userId}`, downloadURL);
     return {
       ...result,
@@ -1840,9 +1844,14 @@ class ProfessionalUserService {
     return { success: true };
   }
 
-  async getFollowStatus(followerId, followingId) {
+  async getFollowStatus(followerId, followingId, options = {}) {
     if (!followerId || !followingId || followerId === followingId) return { isFollowing: false };
-    const cacheKey = `follow_${followerId}_${followingId}`;
+    // `includeReverse` adds the follow-back edge, which is what makes a
+    // relationship mutual. Per-card callers (PostCard) only need the forward
+    // flag, so the extra point read stays opt-in rather than doubling every
+    // feed card's read cost.
+    const includeReverse = options.includeReverse === true;
+    const cacheKey = `follow_${followerId}_${followingId}${includeReverse ? '_rev' : ''}`;
     const cached = this.cache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < 60000) {
       return cached.data;
@@ -1850,8 +1859,17 @@ class ProfessionalUserService {
     try {
       await this._ensureInitialized();
       const { doc, getDoc } = await import('firebase/firestore');
-      const snap = await getDoc(doc(this.firestore, 'follows', `${followerId}_${followingId}`));
+      const [snap, reverseSnap] = await Promise.all([
+        getDoc(doc(this.firestore, 'follows', `${followerId}_${followingId}`)),
+        includeReverse
+          ? getDoc(doc(this.firestore, 'follows', `${followingId}_${followerId}`))
+          : Promise.resolve(null),
+      ]);
       let result = { isFollowing: snap.exists() };
+      if (includeReverse) {
+        result.isFollower = Boolean(reverseSnap?.exists());
+        result.isMutualFriend = result.isFollowing && result.isFollower;
+      }
       // No edge yet: a private target may still have an unanswered request. The
       // UI must show "Requested" rather than "Follow" so a tap does not look
       // like a no-op (the second tap returns alreadyRequested). The read rule is
@@ -2041,8 +2059,13 @@ class ProfessionalUserService {
 
   async getMutualFriends(userId, otherUserId) {
     const { getSocialGraphService } = await import('./socialGraphService.js');
-    const mutualFriends = await getSocialGraphService().getMutualConnections(userId, otherUserId);
-    return { success: true, mutualFriends };
+    const result = await getSocialGraphService().getMutualConnectionsDetailed(userId, otherUserId);
+    return {
+      success: true,
+      mutualFriends: result.mutualFriends,
+      totalCount: result.totalCount,
+      truncated: result.truncated,
+    };
   }
 
   async getFriendRecommendations(userId, limit = USER_CONFIG.DEFAULT_RECOMMENDATIONS_LIMIT) {
@@ -2819,7 +2842,7 @@ export const addCoins = (uid, amount, reason) => getUserService().addCoins(uid, 
 // Social
 export const followUser = (fid, tid) => getUserService().followUser(fid, tid);
 export const unfollowUser = (fid, tid) => getUserService().unfollowUser(fid, tid);
-export const getFollowStatus = (fid, tid) => getUserService().getFollowStatus(fid, tid);
+export const getFollowStatus = (fid, tid, opts) => getUserService().getFollowStatus(fid, tid, opts);
 export const cancelFollowRequest = (from, to) => getUserService().cancelFollowRequest(from, to);
 export const checkFollowStatus = (fid, tid) => getUserService().checkFollowStatus(fid, tid);
 export const getRelationshipState = (a, b) => getUserService().getRelationshipState(a, b);

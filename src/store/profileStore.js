@@ -1411,7 +1411,7 @@ export const useProfileStore = create(
       
       try {
         const userService = (await import('../services/userService.js')).getUserService();
-        const followStatus = await userService.getFollowStatus(followerId, followingId);
+        const followStatus = await userService.getFollowStatus(followerId, followingId, { includeReverse: true });
         if (!get()._isLoadCurrent('followStatus', __seq)) return;
         set((state) => {
           state.followStatus = followStatus;
