@@ -2623,6 +2623,21 @@ class ProfessionalUserService {
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
 
     const data = await callFunction(FUNCTIONS.DELETE_USER_DATA, { userId });
+    const status = data?.status || 'success';
+    const completed = data?.success !== false && status !== 'partial_with_offload';
+
+    // Only a completed cascade may sign the user out. A partial offload means
+    // the account (and its auth record) still exists — signing out and
+    // reporting "deleted" told the user their data was gone when it was not.
+    if (!completed) {
+      this._invalidateUserCache(userId);
+      return {
+        success: false,
+        status,
+        pendingCleanup: true,
+        message: data?.message || 'Deletion started but cleanup has not finished yet.',
+      };
+    }
 
     try {
       const { getAuth, signOut } = await import('firebase/auth');

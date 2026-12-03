@@ -116,7 +116,24 @@ async function deleteSubcollectionsSequentially(docRef, subNames) {
 }
 
 async function enqueueDeletionTask(userId, remainingCollections = [], cursors = {}) {
-  if (!deletionWorkerUrl) return;
+  // Persist the work item FIRST. The previous `if (!deletionWorkerUrl) return;`
+  // made the offload a silent no-op whenever the worker was not configured —
+  // the callable then reported 'partial_with_offload' and returned before
+  // deleting users/{uid} or the auth user, so the account was never deleted
+  // but the UI said it was.
+  try {
+    await db.collection('deletion_tasks').add({
+      userId, remainingCollections, cursors,
+      status: 'pending',
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  } catch (e) {
+    log('ERROR', 'Durable deletion task write failed', { error: e.message });
+  }
+  if (!deletionWorkerUrl) {
+    log('WARN', 'No deletion worker configured; task left pending for the scheduled consumer', { userId });
+    return;
+  }
   const parent = tasksClient.queuePath(projectId, location, queueName);
   const task = {
     httpRequest: {
@@ -129,12 +146,9 @@ async function enqueueDeletionTask(userId, remainingCollections = [], cursors = 
   try {
     await tasksClient.createTask({ parent, task });
   } catch (e) {
+    // The durable record above already holds the work; a Cloud Task failure is
+    // recoverable by the scheduled consumer.
     log('ERROR', 'Cloud Task enqueue failed', { error: e.message });
-    await db.collection('deletion_tasks').add({
-      userId, remainingCollections, cursors,
-      status: 'pending',
-      createdAt: FieldValue.serverTimestamp(),
-    });
   }
 }
 

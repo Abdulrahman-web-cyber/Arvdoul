@@ -488,8 +488,15 @@ export default function SettingsScreen() {
     if (!uid) return;
     setDeleting(true);
     try {
-      await userServiceDefault.deleteAccount(uid);
+      const result = await userServiceDefault.deleteAccount(uid);
       setShowDeleteConfirm(false);
+      // The server is authoritative: a partial cleanup must not be reported as
+      // a completed deletion.
+      if (result?.success === false) {
+        setDeleting(false);
+        toast.error(result.message || t('settings.accountDeleteFailed'));
+        return;
+      }
       toast.success(t('settings.accountDeleted'));
       navigate('/login');
     } catch {
