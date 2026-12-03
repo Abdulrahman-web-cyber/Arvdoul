@@ -43,7 +43,9 @@ describe('settings wiring', () => {
     const src = read('functions/notifications.js');
     expect(src).toContain('pushEnabled');
     expect(src).toContain('inAppEnabled');
-    expect(src).toMatch(/if \(pushEnabled\)/);
+    // The push gate now lives in the deferred enqueue helper (T19): the push is
+    // only queued after the inbox write has actually delivered a record.
+    expect(src).toMatch(/if \(!pushEnabled\) return;|if \(pushEnabled\)/);
     expect(src).toMatch(/if \(inAppEnabled\)/);
   });
 

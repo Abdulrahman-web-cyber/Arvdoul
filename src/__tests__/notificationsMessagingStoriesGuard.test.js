@@ -98,4 +98,24 @@ describe('trending ranking (N655)', () => {
   test("a source's own score is not overwritten by the generic fallback", () => {
     expect(feed).toContain('if (source !== \'sponsored\' && !Number.isFinite(p._score)) {');
   });
+
+});
+
+describe('notification delivery (T19, T20)', () => {
+  const fn = read('functions/notifications.js');
+
+  test('a push is only queued once a notification record was delivered (T19)', () => {
+    const enqueueAt = fn.indexOf('const enqueuePushTask = async () => {');
+    const writeAt = fn.indexOf('const notificationId = await writeNotification(recipientId');
+    expect(enqueueAt).toBeGreaterThan(-1);
+    expect(writeAt).toBeGreaterThan(-1);
+    // The helper is defined before the inbox decision and called after it.
+    expect(fn).toMatch(/if \(notificationId\) await enqueuePushTask\(\);/);
+    expect(fn).not.toMatch(/const pushQueueRef = db\.collection\('push_queue'\)\.doc\(pushId\);\n\s*await pushQueueRef\.set/);
+  });
+
+  test('dedupe runs for push-only recipients and the push id is deterministic (T20)', () => {
+    expect(fn).toMatch(/if \(deterministicId\) \{\n\s*const existing = await db\.collection\('users'\)/);
+    expect(fn).toContain('const pushId = deterministicId ? `push_${deterministicId}` : uuidv4();');
+  });
 });

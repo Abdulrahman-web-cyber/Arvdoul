@@ -994,8 +994,8 @@ blast radius; none is speculative.
 | T16 | Stories | >10k-follower accounts are skipped by fan-out ("pull model") but no pull leg exists | `functions/stories.js:286`, `storyService.js:822` |
 | T17 | Stories | expired/deleted stories leave one `users/*/feeds` doc per follower forever; `hasMore` counts tombstones | `functions/stories.js:783`, `storyService.js:879` |
 | T18 | Stories | one `viewers/{uid}` doc per unique viewer is never pruned (1M docs under one parent) | `src/services/storyService.js:2457` |
-| T19 | Notifications | push enqueued before the inbox record through a second DND gate → push with no inbox row | `functions/notifications.js:578`, `notificationWriter.js:75` |
-| T20 | Notifications | dedupe is skipped for push-only recipients (`inApp === false`), so replays push again | `functions/notifications.js:566` |
+| T19 | Notifications | **FIXED** — the push is now enqueued by a deferred helper, only after `writeNotification` returned a record id; a DND/category-suppressed notification no longer pushes a record that was never written. Guard: `notificationsMessagingStoriesGuard.test.js`. | `functions/notifications.js` |
+| T20 | Notifications | **FIXED** — the dedupe probe runs whenever a deterministic id exists (not only when the in-app channel is on) and the `push_queue` doc id is derived from it, so a replay overwrites instead of pushing twice. Guard: `notificationsMessagingStoriesGuard.test.js`. | `functions/notifications.js` |
 | T21 | Messaging | inbox listener replaces the paginated list with page 1 and resets the cursor | `src/services/messagesService.js:2110`, `MessagingScreen.jsx:276` |
 | T22 | Messaging | typing indicator: no error callback, unsubscribe handle overwritten, client-clock expiry | `src/services/messagesService.js:803` |
 | T23 | Messaging | `getMessages` `threadId: null` disables the thread filter; the listener never filters | `src/services/messagesService.js:1740`, `:1982` |
