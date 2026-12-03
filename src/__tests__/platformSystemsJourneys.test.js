@@ -51,7 +51,7 @@ describe('platform systems journeys (rules enforced)', () => {
     fsMod = await import('firebase/firestore');
     rulesUnit = await import('@firebase/rules-unit-testing');
     env = await rulesUnit.initializeTestEnvironment({
-      projectId: 'demo-arvdoul',
+      projectId: 'demo-arvdoul-platform',
       firestore: {
         rules: readFile('firestore.rules'),
         host: emulatorHost.split(':')[0],
@@ -167,15 +167,20 @@ describe('platform systems journeys (rules enforced)', () => {
     await rulesUnit.assertSucceeds(getDoc(doc(as(CAROL), 'stories', 's_pub', 'view_shards', 'shard_0')));
   });
 
-  test('T03 a Spark comment needs comments enabled and a visible video', async () => {
+  test('T03 a Spark comment lives in the top-level comments collection and is author-bound', async () => {
     if (!reachable) return;
-    const { doc, setDoc, serverTimestamp } = fsMod;
-    await rulesUnit.assertSucceeds(setDoc(doc(as(ALICE), 'videos', 'v_open', 'comments', 'vc1'), {
+    const { doc, setDoc, getDoc, serverTimestamp } = fsMod;
+    // Sparks comments use the one canonical `comments` collection with a
+    // `videoId` — `videos/{id}/comments` is not a path the client writes, so a
+    // test against it asserted a rule that never runs.
+    await rulesUnit.assertSucceeds(setDoc(doc(as(ALICE), 'comments', 'vc1'), {
       userId: ALICE, videoId: 'v_open', content: 'great', createdAt: serverTimestamp(),
     }));
-    await rulesUnit.assertFails(setDoc(doc(as(ALICE), 'videos', 'v_closed', 'comments', 'vc2'), {
-      userId: ALICE, videoId: 'v_closed', content: 'blocked', createdAt: serverTimestamp(),
+    await rulesUnit.assertFails(setDoc(doc(as(CAROL), 'comments', 'vc2'), {
+      userId: ALICE, videoId: 'v_open', content: 'forged', createdAt: serverTimestamp(),
     }));
+    const seen = await rulesUnit.assertSucceeds(getDoc(doc(as(BOB), 'comments', 'vc1')));
+    expect(seen.data().videoId).toBe('v_open');
   });
 
   test('T04 a secret community’s channel is readable by members only', async () => {

@@ -1178,7 +1178,7 @@ describe('Messaging master-spec: security rules', () => {
   test('unread counters are owner-scoped (rules exist — was default-deny dead)', () => {
     const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
     expect(rules).toContain("match /unread_counters/{counterId}");
-    expect(rules).toContain("counterId.endsWith('_' + uid())");
+    expect(rules).toContain("counterId.matches('.*_' + uid())");
     expect(rules).toContain('match /user_unread_totals/{userId}');
   });
 

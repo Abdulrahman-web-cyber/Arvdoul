@@ -99,9 +99,11 @@ describe('Posts Q&A answer_votes & Stories rules/queries', () => {
     expect(rules).toMatch(/allow write: if isSignedIn\(\) &&[\s\S]*?subcollection != 'answer_votes'/);
   });
 
-  test('firestore.rules lets story owner and admins get expired/deleted stories while preserving owner-only list', () => {
+  test('firestore.rules lets story owner and admins get expired/deleted stories, and lists only own or public-active', () => {
     expect(rules).toMatch(/allow get: if isSignedIn\(\) && \(\s*resource\.data\.userId == uid\(\) \|\|\s*isAdmin\(\)/);
-    expect(rules).toMatch(/allow list: if isSignedIn\(\) && resource\.data\.userId == uid\(\);/);
+    // N644: the discovery strip must be able to list public vibes; friends-only
+    // stays point-read, so a list can never enumerate it.
+    expect(rules).toMatch(/allow list: if isSignedIn\(\) && \([\s\S]*?resource\.data\.userId == uid\(\) \|\|[\s\S]*?resource\.data\.visibility == 'public' && resource\.data\.isDeleted == false/);
   });
 
   test('storyService resolves cross-user getUserStories via viewer feed and supports isInCloseCircle', () => {
