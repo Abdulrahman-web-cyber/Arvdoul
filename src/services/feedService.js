@@ -961,6 +961,10 @@ class UltimateFeedService {
       // seeded 0 and never written, so without this the degraded feed renders
       // fabricated zeros for likes/comments/shares (N444 class). Best-effort.
       await this._overlayFeedCounters({ fallback: page });
+      // A bare array has no `_hasMore`, and the fan-out treats "no flag" as
+      // "more available" — so at the end of the feed every extra scroll ran a
+      // full six-source fan-out and rendered nothing.
+      page._hasMore = false;
       return page;
     } catch (error) {
       logger.warn('Latest feed source failed', { userId, error: error?.message });
@@ -1724,16 +1728,27 @@ class UltimateFeedService {
       if (weights.following > 0.1) {
         addSource('following', this._getFollowingFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('following')?.o || cursorFor('following') }));
       }
+      // for_you/trending/discover all run the SAME
+      // "newest public posts" query and differ only in client-side scoring.
+      // `_scoreAndRankPostsOptimized` keeps the highest-weight source per post,
+      // so when for_you is primary the others can never win a post — running
+      // them costs 2 extra queries per page (120 reads) and changes nothing.
+      const forYouPrimary = weights.for_you > 0.1
+        && weights.for_you >= weights.trending
+        && weights.for_you >= weights.discover;
       if (weights.for_you > 0.1) {
         addSource('for_you', this._getForYouFeedFromServer(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('for_you') }));
       }
-      if (weights.trending > 0.05) {
+      if (weights.trending > 0.05 && !forYouPrimary) {
         addSource('trending', this._getTrendingFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('trending') }));
       }
-      if (weights.discover > 0.03) {
+      if (weights.discover > 0.03 && !forYouPrimary) {
         addSource('discover', this._getDiscoverFeedPaginated(userId, preferences, { ...options, limit: pageLimit, lastDoc: cursorFor('discover') }));
       }
-      if (weights.videos > 0.03 && preferences?.postTypes?.video > 0.5) {
+      // `>=`, not `>`: the default weight IS 0.03, so the strict compare made
+      // this source unreachable for every default viewer. The `postTypes`
+      // gate was removed with it — no writer ever populates that field.
+      if (weights.videos >= 0.03) {
         addSource('videos', this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
       }
       if (weights.sponsored > 0.02 && isFirstPage) {
@@ -1837,12 +1852,20 @@ class UltimateFeedService {
         const weight = dynamicWeights[source] || 0.1;
         posts.forEach(p => {
           if (!p || !p.id || hiddenPosts.has(p.id) || excludeIds?.has?.(p.id) || !isSafeFeedItem(p)) return;
-          if (!rawPostsMap.has(p.id)) {
-            rawPostsMap.set(p.id, { post: p, source, weight, seen: seenPostIds.has(p.id) });
-            if (!seenPostIds.has(p.id)) {
-              unseenPosts.push({ post: p, source, weight, seen: false });
+          const existing = rawPostsMap.get(p.id);
+          if (existing) {
+            // Deterministic: the strongest source wins regardless of which
+            // promise resolved first. Keying the weight on delivery order made
+            // the same post rank 7x higher or lower between two refreshes.
+            if (weight > existing.weight) {
+              existing.weight = weight;
+              existing.source = source;
             }
+            return;
           }
+          const entry = { post: p, source, weight, seen: seenPostIds.has(p.id) };
+          rawPostsMap.set(p.id, entry);
+          if (!entry.seen) unseenPosts.push(entry);
         });
       }
     });
@@ -2280,14 +2303,10 @@ class UltimateFeedService {
     return this._dedupePromise(cacheKey, async () => {
       try {
         await this._ensureInitialized();
-        const { doc, getDoc } = this.firestoreMethods;
-        const prefDoc = doc(this.firestore, 'user_feed_preferences', userId);
-        const snap = await getDoc(prefDoc);
-        if (snap.exists() && snap.data().weights) {
-          const w = snap.data().weights;
-          this.userPreferences.set(cacheKey, { data: w, timestamp: Date.now() });
-          return w;
-        }
+        // No surface writes `user_feed_preferences`, so this was one read per
+        // page for a document that can never exist. Weights come from the
+        // learned preference model below instead.
+        if (this.userPreferences.has(cacheKey)) return this.userPreferences.get(cacheKey).data;
       } catch (e) {
         logger.warn('Feed weight preferences read failed', { userId, error: e?.message });
       }
