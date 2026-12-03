@@ -967,3 +967,44 @@ create a separate chunk — the module is already in the entry graph. This is a
 known, harmless pattern (the dynamic call sites are for code paths that must not
 await at module-eval time); it is recorded here rather than asserted as an
 optimisation, because no measurement shows it costs anything.
+
+
+## Open defect backlog (evidence collected, not yet fixed)
+
+Each row below is an audited defect with a known file and line. They are ordered by
+blast radius; none is speculative.
+
+| Task | System | Defect | Where |
+| --- | --- | --- | --- |
+| T01 | Account deletion | no consumer drains `deletion_tasks`, so a >2,000-document account is never deleted (N652 is only partially fixed) | `functions/user.js:118`, `:232` |
+| T02 | E2EE claim | messaging has no key provisioning; no lock badge or "E2EE" label may be rendered | `src/services/messagesService.js` |
+| T03 | Coins | first subscription invoice is credited twice (callable + `invoice.payment_succeeded`, different keys) | `functions/monetization.js:1778`, `:1377` |
+| T04 | Coins | premium grants 5,000 coins ($25 withdrawable) for $19.99 — no invariant between buy and sell rate | `src/shared/levelConfig.cjs:993` |
+| T05 | Coins | `purchaseCoins` charges Stripe before crediting, with no refund / reconciliation record on failure | `functions/monetization.js:1651` |
+| T06 | Coins | `withdrawal_lock` row is never settled, so history double-counts a completed withdrawal | `functions/monetization.js:1129`, `withdrawalSettlement.js:283` |
+| T07 | Coins | `getOrCreateStripeCustomer` has no idempotency key → duplicate customers / orphaned subscriptions | `functions/monetization.js:1608` |
+| T08 | Feed | Following truncates at 120 follows (alphabetical by uid, so arbitrary) | `src/services/feedService.js:683` |
+| T09 | Feed | ads are spliced in **before** truncation to `limit`, so 5 ranked posts per page are dropped | `src/services/feedService.js:2097`, `:2375` |
+| T10 | Feed | diversity pass never backfills; page 2 can return 9 posts | `src/services/feedService.js:1992` |
+| T11 | Feed | ML branch skips diversity, ads and boosts entirely | `src/services/feedService.js:1569` |
+| T12 | Feed | realtime subscription regenerates the whole feed (≈240 reads) on every fan-out write | `src/services/feedService.js:2417` |
+| T13 | Feed | boosted posts do up to 30 per-post `getDoc` reads on every first page | `src/services/feedService.js:1304` |
+| T14 | Trending | ranks only the newest 60 posts; the persisted `trendingScore` is never read (index needed) | `src/services/feedService.js:985`, `functions/feed.js:396` |
+| T15 | Stories | fallback publish writes `stories/{id}` but never enqueues fan-out → visible to nobody | `src/services/storyService.js:729`, `functions/stories.js:1351` |
+| T16 | Stories | >10k-follower accounts are skipped by fan-out ("pull model") but no pull leg exists | `functions/stories.js:286`, `storyService.js:822` |
+| T17 | Stories | expired/deleted stories leave one `users/*/feeds` doc per follower forever; `hasMore` counts tombstones | `functions/stories.js:783`, `storyService.js:879` |
+| T18 | Stories | one `viewers/{uid}` doc per unique viewer is never pruned (1M docs under one parent) | `src/services/storyService.js:2457` |
+| T19 | Notifications | push enqueued before the inbox record through a second DND gate → push with no inbox row | `functions/notifications.js:578`, `notificationWriter.js:75` |
+| T20 | Notifications | dedupe is skipped for push-only recipients (`inApp === false`), so replays push again | `functions/notifications.js:566` |
+| T21 | Messaging | inbox listener replaces the paginated list with page 1 and resets the cursor | `src/services/messagesService.js:2110`, `MessagingScreen.jsx:276` |
+| T22 | Messaging | typing indicator: no error callback, unsubscribe handle overwritten, client-clock expiry | `src/services/messagesService.js:803` |
+| T23 | Messaging | `getMessages` `threadId: null` disables the thread filter; the listener never filters | `src/services/messagesService.js:1740`, `:1982` |
+| T24 | Messaging | server unread increment ignores the read watermark → a delayed trigger re-arms a cleared badge | `functions/messaging.js:630` |
+| T25 | Social graph | hidden-author filter fails open in the feed and story rail (spine throws, callers swallow) | `src/services/feedService.js:577`, `storyService.js:805` |
+| T26 | Social graph | `getEdgeSet` returns all-false on overflow/error → blocked state reads "not blocked" | `src/services/socialGraphService.js:380` |
+| T27 | Social graph | `friendCount` has no writer; some surfaces read the raw doc field | `firestore.rules:44`, `profileReadModel.js:391` |
+| T28 | Social graph | `deleteUserData` cascade omits `follow_requests`, `mutes`, `restricts` | `functions/user.js:219` |
+| T29 | Social graph | mutual friends caps at 200 and reports the capped number as the total | `functions/user.js:471` |
+| T30 | Profile | `getFollowStatus` never returns `isFollower`, but callers derive `isMutualFriend` from it | `src/services/userService.js:1842` |
+| T31 | Profile | `getFriends`/`getFriendCount` truncate silently with no "partial" flag | `src/services/socialGraphService.js:907` |
+| T32 | Deploy | `firestore.rules` changes (N644-N656) are not deployed; production still denies the public Vibes list and the counter writes | `firebase deploy --only firestore:rules` |
