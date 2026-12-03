@@ -153,3 +153,37 @@ Remaining risk:
 - N674 needs a real two-peer WebRTC session to verify candidate ordering on a device.
 - N676's friend check is transactional but not immune to a follow removed between the read and the commit (one gift).
 - N677 leaves a viewer counted after a client crash; there is no server sweep for stale `live_viewers` rows.
+
+## Batch N678–N685 — economy privacy, communities, notification destinations
+
+| Finding | Files | Root cause | Repair | Tests |
+| --- | --- | --- | --- | --- |
+| N678 | `functions/monetization.js` | `sendVibeGift` skipped the recipient's global gift policy | call `assertGiftPolicyAllowed` in the coin transaction | `communityAndMonetizationGuard` |
+| N679 | `CommunityChannels.jsx` | community mute had a service method but no control | `aria-pressed` mute/unmute in the channel sidebar | `communityAndMonetizationGuard` |
+| N680 | `CommunityChannels.jsx`, `communityService.js` | thread was pull-only | bounded `subscribeToChannelMessages` + id merge + deletion markers | `communityAndMonetizationGuard`, `firebaseCostGuard` |
+| N682 | `NotificationsScreen.jsx` | gift branch always navigated to `/coins` | prefer stored in-app `actionUrl` | `notificationsWiringGuard` |
+| N683 | `notifications.js`, `pushLinks.js` | push link derived only from `clickAction`/`conversationId` | `derivePushLink` covers post/video/story/community/conversation | `pushLinkDerivation`, N653 guard |
+| N684 | `CommunitySettingsScreen.jsx` | delete callable had no UI caller | owner-only Danger Zone with confirm | `communityAndMonetizationGuard`, `routeIntegrityGuard` |
+| N685 | `CommunityChannels.jsx` | moderation callable had no UI caller | pin/unpin and delete controls, server re-checks | `communityAndMonetizationGuard` |
+
+Cleared during the batch (no change made):
+
+- Vibe notifications already carry `metadata.actionUrl`; the inbox reads `fn.actionUrl || fn.metadata?.actionUrl`, so those taps were not dead. No repair needed.
+- Chat send/retry already passes the optimistic id as the idempotency key and the server uses it as the message document id, so a listener/send race cannot create a duplicate bubble in the current call paths. A speculative reconciliation helper was written and then reverted rather than shipping an unverified change.
+- `sendVibeGift` already rejected a missing creator document; the batch only added the gift-policy floor.
+
+Verification for the batch:
+
+| Command | Result |
+| --- | --- |
+| `npx eslint` (changed files) | 0 errors (pre-existing warnings only) |
+| `npm run lint` | 0 errors, 729 warnings |
+| `npm run build` | success (4.73 s) |
+| `NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false` | 284/284 suites, 2911 passed, 5 skipped, 0 failed |
+
+Remaining risk:
+
+- N680 only keeps the newest page live; older history still needs a re-open.
+- N682/N683 rely on the destination screen's own not-found handling when the target was deleted.
+- N684 is a soft delete with no restore UI.
+- N678 shares N676's one-gift race if a follow is removed between the transaction read and commit.

@@ -113,3 +113,34 @@ Every non-routed type must stamp `actionUrl` (N667 outstanding for digest/bulk).
 The `vendor` chunk is a real payload risk. It is not changed here because
 splitting it is a bundling change with no functional defect attached; it is
 recorded for a dedicated performance batch.
+
+## Community channels (batch 3)
+
+```
+CommunityChannels.jsx
+  ├─ getCommunityChannels → communities/{id}/channels
+  ├─ getChannelMessages (callable, beforeId cursor, isDeleted filter)
+  ├─ subscribeToChannelMessages (read-only, newest PAGE_SIZE, 3rd-arg error)
+  ├─ sendChannelMessage (callable; server writes lastMessageAt, fan-out, mute check)
+  ├─ moderateChannelMessage (callable; staff pin/delete or author delete)
+  └─ toggleMuteCommunity / toggleMuteChannel → user_settings/{uid}.communityMutes
+       ├─ communityMuted  → functions/communities.js#sendChannelMessage fan-out
+       └─ mutedChannels   → merged, never clobbered
+```
+
+`CommunitySettingsScreen` (owner only) → `deleteCommunity` callable → soft delete.
+The UI gate is not the authority: the callable re-checks `members[uid].role`.
+
+## Push destinations (batch 3)
+
+```
+producer (comments/stories/video/monetization/communities)
+  └─ enqueuePush(userId, payload)
+       └─ sendPushNotification → derivePushLink(payload) (functions/pushLinks.js)
+            → FCM data.url / click_action → public/sw.js notificationclick
+```
+
+`derivePushLink` accepts only same-origin `/` links and resolves
+`videoId` → `/sparks/:id`, `postId` → `/post/:id`,
+`storyId|vibeId` → `/stories?vibeId=`, `communityId` → channels deep link,
+`conversationId` → `/messages/:id`. Anything else keeps the inbox fallback.

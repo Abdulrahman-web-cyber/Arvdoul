@@ -53,11 +53,12 @@ Static halves of those suites run in the full Jest pass and are green.
 | Stories publish → view | Automated unit | N663; two-account emulator blocked |
 | Sparks playback/interaction | Not run | needs browser/device |
 | Live viewer count | Automated static | join/leave idempotency (N677); real WebRTC session needs a device |
-| Notifications navigate | Static contract | N667 outstanding for digest/bulk |
+| Notifications navigate | Static contract + unit | N682 gift destinations; N683 push deep links (9 unit cases); N667 outstanding for digest/bulk |
 | Profile views | Source read | callable is the only writer; dedupe transaction present |
 | Offline recovery | Automated unit | existing offline queue guards green |
 | Blocking / privacy | Automated unit | `userServicePrivacyProjection`, `commentBlockFiltering` green; emulator blocked |
-| Economy integrity | Automated unit | existing monetization guards green; gift policy enforced on post/chat/live/tip (N676) |
+| Communities / channels | Automated unit + static | N679/N680/N684/N685 guards green; two-account channel chat needs emulator/device |
+| Economy integrity | Automated unit | existing monetization guards green; gift policy enforced on post/chat/live/tip (N676) and Vibes (N678) |
 
 ## Manual / production verification
 

@@ -364,7 +364,12 @@ first: an unreachable path has usually never run once.
 - **Channels** live in `src/components/Community/CommunityChannels.jsx` (mounted
   as the member-only *Channels* tab on the community screen). Message history is
   cursor-paged (`beforeId` + `hasMore`); announcement channels are read-only for
-  non-staff, matching `sendChannelMessage`.
+  non-staff, matching `sendChannelMessage`. The thread also tails the newest page
+  through `subscribeToChannelMessages` (read-only, error callback, deleted docs
+  forwarded as markers so a moderated message disappears), offers the
+  community-level mute (`toggleMuteCommunity`), and exposes
+  `moderateChannelMessage` pin/delete to staff (delete also for the author). The
+  server re-checks every permission; the UI gate is not the authority.
 - **Community mutes** are a preference in `user_settings/{uid}.communityMutes`
   and must be honoured by the server fan-out (`functions/communities.js`
   `sendChannelMessage` skips a member muted at community or channel level) — a
@@ -775,7 +780,13 @@ way — `metadata.communityId` was present but nothing read it (N638). Every
 server `writeNotification`/`enqueuePush` that is not one of the routed types
 must stamp `actionUrl`, and a new routed surface must be added to the switch and
 to the guard. Deep links are real routes: `/community/{id}?tab=channels&channel={cid}`
-is honoured by `CommunityDetailScreen` (tab + channel preselection).
+is honoured by `CommunityDetailScreen` (tab + channel preselection). Push deep
+links go through `functions/pushLinks.js#derivePushLink` (`clickAction`/`actionUrl`,
+then `videoId` → `/sparks/:id`, `postId` → `/post/:id`, `storyId|vibeId` →
+`/stories?vibeId=`, `communityId` → channels, `conversationId` → `/messages/:id`);
+only same-origin `/` links are accepted. Do not re-derive the link in
+`notifications.js` — a producer that stamps only a target id would again open
+`/notifications`. A gift tap must prefer its stored `actionUrl` over `/coins`.
 
 ## Messages live in exactly one collection
 `conversations/{id}/messages` is the only message collection. Supergroups used to

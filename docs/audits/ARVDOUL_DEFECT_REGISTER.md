@@ -402,3 +402,150 @@ Blocked, Unresolved.
 | Regression test | `liveWiringGuard.test.js` → "the live viewer count is join/leave idempotent (N677)" |
 | Verification | Guard suite green (14/14) |
 | Remaining risk | A client crash without `leaveLiveStream` still leaves the viewer counted until a server sweep (no sweeper today) |
+
+---
+
+## N678 — Vibe gifts ignored the recipient's global gift policy
+
+| Field | Value |
+| --- | --- |
+| Feature | Economy / privacy settings / Vibes |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | A recipient who set "Who can send you gifts" to `none` or `friends` still received coins from any viewer allowed by the per-Vibe scope |
+| Reproduction | Set `users/{uid}.settings.privacy.whoCanSendGifts = 'none'`; a second account gifts a public Vibe owned by that user through `sendVibeGift`. The coin transfer succeeds. |
+| Root cause | `sendVibeGift` enforced only the Vibe's own `whoCanSendGifts`/`allowGifts`; unlike `sendGift`, `sendMessageGift`, `sendLiveGift` and `sendLiveTip` it never called `assertGiftPolicyAllowed`. |
+| Affected files | `functions/monetization.js` (`sendVibeGift`, `assertGiftPolicyAllowed`) |
+| Dependencies | `follows` edges (mutual follow = friends), `users.settings.privacy.whoCanSendGifts` |
+| Data risk | None; the coin ledger stays double-entry |
+| Security risk | A privacy control was bypassed on one gift path |
+| Repair | Call `assertGiftPolicyAllowed(creatorUid, senderUid, { recipientData, transaction })` inside the existing coin transaction, after the creator document is read. |
+| Regression test | `src/__tests__/communityAndMonetizationGuard.test.js` → "Vibe gifts respect the recipient's global gift policy" |
+| Verification | Guard suite 26/26; full suite 284/284 suites green |
+| Remaining risk | The mutual-follow read is transactional but a follow removed between read and commit can still allow one gift (same as N676) |
+
+---
+
+## N679 — Community-level mute was stored but not settable from the app
+
+| Field | Value |
+| --- | --- |
+| Feature | Communities / notifications |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | A member could mute a single channel but could not mute the whole community, even though the server fan-out already honoured `communityMuted` |
+| Reproduction | Open a community's Channels tab; no control exists for the community-level mute. |
+| Root cause | `communityService.toggleMuteCommunity` and the server's `sendChannelMessage` mute check existed, but no surface called the client method. |
+| Affected files | `src/components/Community/CommunityChannels.jsx`, `src/services/communityService.js` |
+| Dependencies | `user_settings/{uid}.communityMutes`, `functions/communities.js#sendChannelMessage` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Added an `aria-pressed` mute/unmute control in the channel sidebar that calls `toggleMuteCommunity` and keeps the local mute state in step. |
+| Regression test | `communityAndMonetizationGuard.test.js` → "community mute is settable and preserved (N629/N679)" |
+| Verification | Guard suite green; build and lint green |
+| Remaining risk | None identified |
+
+---
+
+## N680 — A channel thread never updated without re-opening the channel
+
+| Field | Value |
+| --- | --- |
+| Feature | Communities / channel messaging |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Members had to leave and re-enter a channel (or reload) to see messages another member had just sent |
+| Reproduction | Two accounts open the same channel; account A sends a message; account B's thread does not change until it re-opens the channel. |
+| Root cause | The screen only called `getChannelMessages` on channel selection; there was no subscription and no refresh control, although the server writes `lastMessageAt` and the rules allow signed-in reads. |
+| Affected files | `src/components/Community/CommunityChannels.jsx`, `src/services/communityService.js` |
+| Dependencies | `communities/{id}/channels/{cid}/messages`, Firestore rules (read allowed), cost baseline |
+| Data risk | None |
+| Security risk | Read-only listener; no rule change |
+| Repair | Added `subscribeToChannelMessages` (newest page, bounded `limit(PAGE_SIZE)`, third-argument error handler) and merged live docs by id. Deleted documents are forwarded as markers and removed from the rendered thread, matching the server's `isDeleted` filter. The listener replaces the previous per-mount cost (the unused `subscribeToMembers` listener was deleted), so the listener count is unchanged. |
+| Regression test | `communityAndMonetizationGuard.test.js` → "channel messages are live (N680)" + "a moderated message is removed from the live thread" |
+| Verification | Guard suite green; `firebaseCostGuard` and `orphanModuleGuard` green in the full run |
+| Remaining risk | Only the newest page is live; a message older than that page still needs a re-open to appear (same as the server's paged read) |
+
+---
+
+## N682 — Every gift notification tap opened the wallet
+
+| Field | Value |
+| --- | --- |
+| Feature | Notifications / navigation |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Tapping a post, chat or Vibe gift notification landed on `/coins` instead of the post, conversation or Vibe it was about |
+| Reproduction | Send a post gift; the recipient taps "Gift received"; the app opens `/coins`. |
+| Root cause | The `gift|coin|payment` branch of `handleNotificationClick` navigated to `/coins` unconditionally, before the generic `actionUrl` branch, even though `sendGift`, `sendMessageGift` and `sendVibeGift` persist `actionUrl` (`/post/{id}`, `/messages/{id}`, `/stories`). |
+| Affected files | `src/screens/NotificationsScreen.jsx` |
+| Dependencies | `writeNotification` persists `actionUrl`; inbox mapping reads it |
+| Data risk | None |
+| Security risk | None; the target must be an in-app `/` route |
+| Repair | The branch now prefers a stored in-app `actionUrl` and falls back to `/coins` only when none exists. |
+| Regression test | `notificationsWiringGuard.test.js` → "N682 — a gift notification opens the surface the gift happened on" |
+| Verification | Guard suite 9/9; full suite green |
+| Remaining risk | A deleted target renders the destination screen's not-found state (not a dead tap) |
+
+---
+
+## N683 — Push notifications without `clickAction` opened `/notifications`
+
+| Field | Value |
+| --- | --- |
+| Feature | Notifications / push delivery |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | Comment mentions, Spark likes/purchases/tips, Vibe activity and community announcements delivered a push whose tap always opened the inbox instead of the content |
+| Reproduction | Like a Spark from another account; on the owner's device, tap the push. The service worker opens `/notifications`. |
+| Root cause | `sendPushNotification` derived `pushLink` from `payload.clickAction`, `payload.data.clickAction` and `conversationId` only. Producers stamp `postId`/`videoId`/`storyId`/`communityId` (top-level or in `data`) and Vibe producers stamp `data.actionUrl`; all produced an empty link, so `public/sw.js` used its `/notifications` fallback. |
+| Affected files | `functions/notifications.js`, `functions/pushLinks.js` (new helper) |
+| Dependencies | FCM `data.url`, `public/sw.js`/`public/firebase-messaging-sw.js` `notificationclick` |
+| Data risk | None |
+| Security risk | Only same-origin `/` links are accepted; an off-site `actionUrl` is ignored |
+| Repair | `derivePushLink(payload)` resolves, in order: explicit in-app `clickAction`/`actionUrl` (top-level or `data`), `videoId` → `/sparks/{id}`, `postId` → `/post/{id}`, `storyId`/`vibeId` → `/stories?vibeId=…`, `communityId`/`channelId` → the channels deep link, then `conversationId` → `/messages/{id}`. |
+| Regression test | `src/__tests__/pushLinkDerivation.test.js` (9 cases) and the updated N653 guard in `notificationsMessagingStoriesGuard.test.js` |
+| Verification | 9/9 helper cases; functions contract/deploy guards green |
+| Remaining risk | A target that was deleted after the push still opens its screen's not-found state; live-stream pushes have no watch route and keep the inbox fallback |
+
+---
+
+## N684 — Community deletion existed on the server but had no UI
+
+| Field | Value |
+| --- | --- |
+| Feature | Communities / lifecycle |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | An owner could create a community but could never delete it from the app |
+| Reproduction | Open `/community/{id}/settings` as the owner; no delete/archive control exists. |
+| Root cause | `deleteCommunity` (callable + `communityService.deleteCommunity`) was implemented and owner-gated, but no screen called it. |
+| Affected files | `src/screens/Community/CommunitySettingsScreen.jsx` |
+| Dependencies | `functions/communities.js#deleteCommunity` (soft delete), `communityService.deleteCommunity` |
+| Data risk | Soft delete only; no hard data removal |
+| Security risk | Server re-checks the owner role; the UI gate is not the authority |
+| Repair | Owner-only Danger Zone in the General tab, with a confirmation dialog, calls the canonical service method and returns to `/community`. |
+| Regression test | `communityAndMonetizationGuard.test.js` → "N684 — an owner can actually delete a community" |
+| Verification | Guard suite green; `routeIntegrityGuard` green (`/community` is a defined route) |
+| Remaining risk | No archive/restore UI; deletion is one-way from the app (server keeps the soft-deleted row) |
+
+---
+
+## N685 — Channel message moderation had no UI
+
+| Field | Value |
+| --- | --- |
+| Feature | Communities / channel moderation |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Staff could not pin or delete a channel message, and an author could not delete their own, although the callable enforced exactly those permissions |
+| Reproduction | Send a channel message as a member; open the thread as an admin; no pin/delete control exists. |
+| Root cause | `moderateChannelMessage` (callable + service method) had no caller. |
+| Affected files | `src/components/Community/CommunityChannels.jsx` |
+| Dependencies | `functions/communities.js#moderateChannelMessage`, `writeAudit`, `isDeleted` filtering |
+| Data risk | Soft delete (`isDeleted: true`), reversible server-side |
+| Security risk | Server re-checks staff/author; the UI only hides controls |
+| Repair | Per-message pin/unpin (staff) and delete (staff or author) controls; optimistic removal/toggle after the callable succeeds; pinned messages show a pin marker. |
+| Regression test | `communityAndMonetizationGuard.test.js` → "N685 — staff can moderate a channel message from the thread" |
+| Verification | Guard suite green; lint/build green |
+| Remaining risk | No bulk moderation or report action from the thread |

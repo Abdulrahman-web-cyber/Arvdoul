@@ -63,18 +63,18 @@ drift), fabricated success, and silent data loss.
 | Stories / Vibes | inspected, repaired | N663 |
 | Sparks / video | inspected | One canonical video path; no duplicate implementation added |
 | Messaging | inspected, repaired | N657, N658, N665 |
-| Notifications | inspected | N667 (low) |
+| Notifications | inspected, repaired | N667 (low), N682, N683 |
 | Profile analytics | inspected | Callable is the only writer; client wired |
 | XP / levels / achievements | inspected | Server-authoritative; no client mint found |
 | Coins / wallet / monetization | inspected | Ledger and gift paths are server-authoritative |
 | Search / discovery | inspected | Private/blocked filters present |
-| Communities / events / groups | inspected | Join request callables wired |
+| Communities / events / groups | inspected, repaired | N679, N680, N684, N685 |
 | Navigation / shell | inspected | Notification routing contract mapped |
 | Settings / privacy / safety | inspected | Scopes resolve through the capability engine |
 
 ## 5. Confirmed defects
 
-See `ARVDOUL_DEFECT_REGISTER.md`. Batch 1 repaired: N657–N665, N671–N673. Batch 2 repaired: N674–N677 (live signalling, avatar reset, gift privacy, live viewer count).
+See `ARVDOUL_DEFECT_REGISTER.md`. Batch 1 repaired: N657–N665, N671–N673. Batch 2 repaired: N674–N677 (live signalling, avatar reset, gift privacy, live viewer count). Batch 3 repaired: N678–N685 (Vibe gift policy, community mute/live thread/delete/moderation, gift and push destinations).
 Suspected / unresolved: N666, N667, N668, N670.
 
 ## 6. Verification status
@@ -83,14 +83,14 @@ Suspected / unresolved: N666, N667, N668, N670.
 | --- | --- | --- |
 | Repository integrity | Passed | baseline documented, branch created from `52334c9` |
 | System coverage | Passed | inventory above |
-| Defect discovery | Passed | 20 findings recorded |
+| Defect discovery | Passed | 28 findings recorded (N657–N685) |
 | Root-cause analysis | Passed for confirmed defects | register |
 | Security | Partially verified | no rules loosened; emulator blocked (no Java) |
 | Data integrity | Passed for repaired paths | writer/reader contract tests |
 | Regression protection | Passed | new tests in feed/lifecycle/avatar suites |
-| Build | See final report | `npm run build` |
-| Lint | Passed | `eslint --quiet` exit 0 |
-| Tests | Passed | 283/283 suites, 2887 passed, 5 skipped |
+| Build | Passed | `npm run build` exit 0 (4.73 s) |
+| Lint | Passed | `npm run lint` exit 0, 0 errors / 729 warnings |
+| Tests | Passed | 284/284 suites, 2911 passed, 5 skipped |
 | Emulator / two-account | Blocked | Java 21+ unavailable |
 | Production verification | Not attempted | no deployment authorisation |
 
