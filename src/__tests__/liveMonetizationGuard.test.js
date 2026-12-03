@@ -107,6 +107,7 @@ describe('the global gift policy is enforced on every gift path (N676)', () => {
     'exports.sendMessageGift =',
     'exports.sendLiveGift =',
     'exports.sendLiveTip =',
+    'exports.sendVibeGift =',
   ]) {
     test(`${signature.replace('exports.', '').replace(' =', '')} consults the recipient's gift policy`, () => {
       const start = monetization.indexOf(signature);
@@ -116,4 +117,12 @@ describe('the global gift policy is enforced on every gift path (N676)', () => {
       expect(body).toMatch(/assertGiftPolicyAllowed\(/);
     });
   }
+
+  test('sendVibeGift keeps the per-Vibe scope and adds the global floor (N678)', () => {
+    const start = monetization.indexOf('exports.sendVibeGift =');
+    const next = monetization.indexOf('\nexports.', start + 10);
+    const body = monetization.slice(start, next === -1 ? undefined : next);
+    expect(body).toMatch(/satisfiesVibePolicyScope\(preCreatorUid, senderUid, giftPolicy/);
+    expect(body).toMatch(/assertGiftPolicyAllowed\(creatorUid, senderUid/);
+  });
 });

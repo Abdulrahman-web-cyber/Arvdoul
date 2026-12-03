@@ -2855,6 +2855,11 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
       const creatorRef = db.collection('users').doc(creatorUid);
       const creatorSnap = await t.get(creatorRef);
       if (!creatorSnap.exists) throw new functions.https.HttpsError('not-found', 'Creator not found.');
+      // The recipient's global gift policy is a floor over the per-Vibe scope.
+      await assertGiftPolicyAllowed(creatorUid, senderUid, {
+        recipientData: creatorSnap.data(),
+        transaction: t,
+      });
 
       const senderBal = await readCoinBalance(t, senderUid, { fallbackToPublic: true });
       const available = getAvailableBalance({ coins: senderBal.coins, lockedCoins: senderBal.lockedCoins });

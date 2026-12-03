@@ -898,7 +898,12 @@ export default function NotificationsScreen() {
       return;
     }
     if (notif.type?.includes('coin') || notif.type?.includes('gift') || notif.type?.includes('withdraw') || notif.type?.includes('payment') || notif.type?.includes('subscription')) {
-      navigate('/coins');
+      // A gift carries the surface it happened on (`/post/…`, `/messages/…`,
+      // `/stories`); sending every gift tap to the wallet lost that context.
+      const giftTarget = notif.actionUrl && String(notif.actionUrl).startsWith('/')
+        ? notif.actionUrl
+        : '/coins';
+      navigate(giftTarget);
       return;
     }
     if (notif.actionUrl && String(notif.actionUrl).startsWith('/')) {

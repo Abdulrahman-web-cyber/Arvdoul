@@ -21,6 +21,7 @@ const {
   CATEGORY_PREF_MAP,
   isDNDActive,
 } = require('./notificationWriter');
+const { derivePushLink } = require('./pushLinks');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -195,10 +196,7 @@ async function processPushTask(docRef, taskData, pushId) {
       // send no link at all but do send the target id. Deriving the link only
       // from `payload.clickAction` meant the tap opened /notifications instead
       // of the message/post it was about.
-      const pushConversationId = payload.conversationId || payload.data?.conversationId;
-      const pushLink = payload.clickAction
-        || payload.data?.clickAction
-        || (pushConversationId ? `/messages/${pushConversationId}` : '');
+      const pushLink = derivePushLink(payload);
 
       const message = {
         notification: {

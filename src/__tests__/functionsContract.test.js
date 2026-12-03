@@ -106,7 +106,7 @@ describe('Cloud Functions deploy contract', () => {
     // evaluateAchievements scores, required by levelSystem.js.
     // logger.js is the shared structured-logging surface (N506), required by
     // every module that logs; it exports no functions.* triggers.
-    const shared = new Set(['rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'userMetrics.js', 'logger.js']);
+    const shared = new Set(['rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'pushLinks.js', 'userMetrics.js', 'logger.js']);
     const missing = modules.filter((m) => !required.has(m) && m !== 'index.js' && m !== 'userDelete.js' && !shared.has(m));
     expect(missing).toEqual([]);
     // rateLimit.js must be required by at least the money-path modules.
