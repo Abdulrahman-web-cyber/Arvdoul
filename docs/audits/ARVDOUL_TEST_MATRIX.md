@@ -9,7 +9,7 @@ Baseline: `main` @ `52334c9`. Audit branch: `audit/platform-wide-reliability`.
 | ESLint (edited files) | `npx eslint <files> --quiet` | exit 0 |
 | Production build | `npm run build` | exit 0, built in 4.86 s |
 | Dependency install | `npm install` | exit 0 (lockfile regenerated) |
-| Full Jest suite | `NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false` | 283/283 suites, 2873 passed, 5 skipped |
+| Full Jest suite | `NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false` | 283/283 suites, 2874 passed, 5 skipped |
 
 ## Unit / contract tests added or extended
 
