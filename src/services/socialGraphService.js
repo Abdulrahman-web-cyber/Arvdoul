@@ -498,6 +498,33 @@ class SocialGraphService {
     return result;
   }
 
+  /**
+   * The viewer's following ids, newest follow first. The Following feed used
+   * the generic `listEdges` order (by uid), so once the 120/300 cap was hit the
+   * feed silently kept an arbitrary slice of follows. The server callable
+   * (`functions/feed.js#getFollowingFeed`) already orders by `createdAt desc`;
+   * this mirrors it with the same `(followerId, createdAt DESC)` index.
+   */
+  async listFollowingIdsByRecency(userId, { limit = 300 } = {}) {
+    if (!userId) return { ids: [], hasMore: false };
+    const size = Math.min(Math.max(1, Number(limit) || 300), 500);
+    const cacheKey = `following_recent_${userId}_${size}_${this._viewerScope()}`;
+    const cached = this._readCache(this.listCache, cacheKey, LIST_CACHE_TTL_MS);
+    if (cached) return cached;
+    await this._ensureInitialized();
+    const { collection, query, where, orderBy, limit: fLimit, getDocs } = await import('firebase/firestore');
+    const snap = await getDocs(query(
+      collection(this.firestore, 'follows'),
+      where('followerId', '==', userId),
+      orderBy('createdAt', 'desc'),
+      fLimit(size)
+    ));
+    const ids = snap.docs.map((d) => d.data().followingId).filter(Boolean);
+    const result = { ids, hasMore: snap.docs.length === size };
+    this._writeCache(this.listCache, cacheKey, result);
+    return result;
+  }
+
   _normalizeProfile(raw) {
     if (!raw) return null;
     const displayName = pickDisplayName([raw.displayName, raw.name], { fallback: null })
@@ -720,9 +747,15 @@ class SocialGraphService {
     return { success: true, connections, hasMore, nextCursor: pageCursor, count: connections.length };
   }
 
-  /** Mutual connections, server-authoritative when the callable is available. */
-  async getMutualConnections(viewerId, targetId, { limit = 20 } = {}) {
-    if (!viewerId || !targetId || viewerId === targetId) return [];
+  /**
+   * Mutual connections plus the server's measured total. `getMutualConnections`
+   * returns only the list; this variant keeps `totalCount`/`truncated` so a
+   * capped page is never rendered as the true friend count.
+   */
+  async getMutualConnectionsDetailed(viewerId, targetId, { limit = 20 } = {}) {
+    if (!viewerId || !targetId || viewerId === targetId) {
+      return { mutualFriends: [], totalCount: 0, truncated: false };
+    }
     // A blocked/blocked-by/muted user must never appear in the viewer's mutual
     // list — the callable and the local fallback both returned the raw set, so
     // a blocked party leaked back through the "mutual friends" surface.
@@ -734,10 +767,17 @@ class SocialGraphService {
     try {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const data = await callFunction(FUNCTIONS.GET_MUTUAL_FRIENDS, { userId: viewerId, otherUserId: targetId });
-      const mutual = data?.mutualFriends || [];
+      const mutual = (data?.mutualFriends || []).filter(isVisible);
+      const truncated = data?.truncated === true;
       // Empty successful results are authoritative; do not issue a duplicate
       // client-side query after the callable has completed.
-      return mutual.filter(isVisible);
+      return {
+        mutualFriends: mutual,
+        totalCount: truncated
+          ? Math.max(Number(data?.totalCount) || 0, mutual.length)
+          : mutual.length,
+        truncated,
+      };
     } catch (err) {
       // An authorization denial must never fall through to a local read.
       if (err?.code === 'functions/permission-denied' || err?.code === 'permission-denied') throw err;
@@ -748,8 +788,20 @@ class SocialGraphService {
       this.listEdges(targetId, 'following', { limit: 50 }),
     ]);
     const bSet = new Set(b.ids);
-    const mutualIds = a.ids.filter((id) => bSet.has(id) && id !== viewerId && !hidden.has(id)).slice(0, limit);
-    return this.hydrateProfiles(mutualIds, { viewerId });
+    const mutualIds = a.ids.filter((id) => bSet.has(id) && id !== viewerId && !hidden.has(id));
+    const page = mutualIds.slice(0, limit);
+    const mutualFriends = await this.hydrateProfiles(page, { viewerId });
+    return {
+      mutualFriends,
+      totalCount: mutualIds.length,
+      truncated: mutualIds.length > mutualFriends.length || a.hasMore === true || b.hasMore === true,
+    };
+  }
+
+  /** Mutual connections, server-authoritative when the callable is available. */
+  async getMutualConnections(viewerId, targetId, options = {}) {
+    const { mutualFriends } = await this.getMutualConnectionsDetailed(viewerId, targetId, options);
+    return mutualFriends;
   }
 
   /**
