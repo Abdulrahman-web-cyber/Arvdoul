@@ -1168,7 +1168,8 @@ class ProfessionalUserService {
       }
     }
 
-    if (sanitizedUpdates.photoURL === '') {
+    const resetAvatarRequested = sanitizedUpdates.photoURL === '';
+    if (resetAvatarRequested) {
       const current = await this.getUserProfile(userId, userId);
       const resetAvatar = this.getAvatarUrl(userId, sanitizedUpdates.displayName || current?.displayName || current?.username, null);
       sanitizedUpdates.photoURL = resetAvatar;
@@ -1240,7 +1241,11 @@ class ProfessionalUserService {
         const { updateProfile } = await import('firebase/auth');
         const authPatch = {};
         if (sanitizedUpdates.displayName) authPatch.displayName = sanitizedUpdates.displayName;
-        if (sanitizedUpdates.photoURL === '') {
+        // A reset replaced `photoURL` with a generated data URI, so comparing
+        // the sanitized value can never detect it. Clear the Auth photoURL so
+        // avatar consumers reading `auth.currentUser` fall back instead of
+        // keeping the removed custom image.
+        if (resetAvatarRequested) {
           authPatch.photoURL = '';
         } else if (sanitizedUpdates.photoURL && /^https?:\/\//i.test(sanitizedUpdates.photoURL) && sanitizedUpdates.photoURL.length < 1800) {
           authPatch.photoURL = sanitizedUpdates.photoURL;
