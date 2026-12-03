@@ -63,6 +63,15 @@ describe('Avatar upload, single offline banner, and Quick Edit removal', () => {
     expect(modal).toContain('!err?._toastShown');
   });
 
+  test('an avatar upload never reports success when the profile write did not happen', () => {
+    const userSvc = read('src/services/userService.js');
+    // The old existence read was `.catch(() => null)`, so a transient read
+    // failure looked like "no profile" and the photo URL was silently dropped.
+    expect(userSvc).not.toContain("getDoc(doc(this.firestore, 'users', userId)).catch(() => null)");
+    expect(userSvc).toContain('the new avatar could not be saved');
+    expect(userSvc).toMatch(/await this\.updateUserProfile\(userId, \{ photoURL: downloadURL \}\);/);
+  });
+
   test('TopAppBar hosts the responsive inline offline banner and OfflineIndicator avoids duplicating it', () => {
     const topBar = read('src/components/Shared/TopAppBar.jsx');
     const offlineBanner = read('src/components/UI/OfflineIndicator.jsx');

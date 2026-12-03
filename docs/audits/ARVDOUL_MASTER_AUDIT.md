@@ -1,0 +1,110 @@
+# Arvdoul — Master Platform Audit
+
+Status: in progress (batch 1 complete)
+Branch: `audit/platform-wide-reliability`
+Baseline: `main` @ `52334c9` (merge of PR #61, `audit/n634-message-shards`)
+Audit date: 2026-12-03
+
+## 1. Repository baseline
+
+| Item | Value |
+| --- | --- |
+| Remote | `Abdulrahman-web-cyber/Arvdoul` |
+| Baseline branch | `main` |
+| Baseline commit | `52334c9` |
+| Audit branch | `audit/platform-wide-reliability` |
+| Prior audit branch | `audit/n634-message-shards` (merged into `main` by PR #61) |
+| Node | v24.22.3 |
+| npm | 12.2.2 |
+| Java | not installed — Firestore emulator suites cannot run in this environment |
+
+### Prior audit work
+
+`audit/n634-message-shards` is already merged into `main`. Its history
+(`f39628c`, `9109b91`) carries T01/T03/T06/T07 and T19/T20. Those fixes are
+present in the baseline and were not re-created. The only pre-existing failure
+observed before any edit was `src/__tests__/deployIntegrity.test.js`, caused by
+`functions/` dependencies not being installed in this workspace; it passes once
+`functions/npm install` is run. No source change was needed for it.
+
+### Environment integrity
+
+`npm ci` failed against the committed lockfile because it did not contain the
+platform-optional `@parcel/watcher-*` packages required by Vite's watcher.
+`npm install` regenerated `package-lock.json` (58 entries, +1128/−53). This is a
+build-reproducibility repair, not an application change.
+
+## 2. Scope
+
+Full repository: frontend (`src/`), Cloud Functions (`functions/`), Firestore
+and Storage rules, indexes, scripts, CI, tests, and documentation. The audit
+prioritises defects that break cross-surface behaviour (writer/reader contract
+drift), fabricated success, and silent data loss.
+
+## 3. Architecture overview
+
+- **Client**: Vite + React SPA, Zustand stores, service singletons under
+  `src/services`, Firebase Auth/Firestore/Storage/RTDB.
+- **Server**: Firebase Cloud Functions (`functions/index.js` merges every
+  module), Firestore/Storage rules, composite indexes, pubsub jobs.
+- **Data spine**: `users`, `posts`, `comments`, `stories`, `conversations`,
+  `follows`, `notifications`, sharded counters, read models.
+
+## 4. System inventory and coverage
+
+| System | Status | Notes |
+| --- | --- | --- |
+| Auth / account lifecycle | inspected | MFA, reCAPTCHA, session restore covered by existing guards |
+| Profiles / avatar / editing | inspected, repaired | N664 |
+| Social graph | inspected, repaired | N661, N662, N660 |
+| Feed distribution | inspected, repaired | N659, N660 |
+| Posts / likes / saves | inspected | Idempotent transaction + sharded counters verified |
+| Comments / replies | inspected | Existing guards cover block filtering and shard overlays |
+| Stories / Vibes | inspected, repaired | N663 |
+| Sparks / video | inspected | One canonical video path; no duplicate implementation added |
+| Messaging | inspected, repaired | N657, N658, N665 |
+| Notifications | inspected | N667 (low) |
+| Profile analytics | inspected | Callable is the only writer; client wired |
+| XP / levels / achievements | inspected | Server-authoritative; no client mint found |
+| Coins / wallet / monetization | inspected | Ledger and gift paths are server-authoritative |
+| Search / discovery | inspected | Private/blocked filters present |
+| Communities / events / groups | inspected | Join request callables wired |
+| Navigation / shell | inspected | Notification routing contract mapped |
+| Settings / privacy / safety | inspected | Scopes resolve through the capability engine |
+
+## 5. Confirmed defects
+
+See `ARVDOUL_DEFECT_REGISTER.md`. Batch 1 repaired: N657–N665, N671.
+Suspected / unresolved: N666, N667, N668, N670.
+
+## 6. Verification status
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Repository integrity | Passed | baseline documented, branch created from `52334c9` |
+| System coverage | Passed | inventory above |
+| Defect discovery | Passed | 14 findings recorded |
+| Root-cause analysis | Passed for confirmed defects | register |
+| Security | Partially verified | no rules loosened; emulator blocked (no Java) |
+| Data integrity | Passed for repaired paths | writer/reader contract tests |
+| Regression protection | Passed | new tests in feed/lifecycle/avatar suites |
+| Build | See final report | `npm run build` |
+| Lint | Passed | `eslint --quiet` exit 0 |
+| Tests | Passed | 283/283 suites, 2873 passed, 5 skipped |
+| Emulator / two-account | Blocked | Java 21+ unavailable |
+| Production verification | Not attempted | no deployment authorisation |
+
+## 7. Blocked / unresolved
+
+- **N666** — ephemeral message auto-delete is an empty timer. No UI creates an
+  ephemeral conversation today; a correct fix needs a server TTL job and a
+  product decision.
+- **N667** — digest/bulk notifications carry no destination. Tapping marks them
+  read and navigates nowhere. Low impact, needs a product destination.
+- **N668** — hidden-author reads fail open on a graph error. Documented
+  availability/privacy trade-off in `AGENTS.md`; not changed.
+- **N670** — the story client fallback (callable unavailable) writes the story
+  document but cannot write `fanout_tasks` (server-only). Production uses the
+  callable, so this only affects emulator/offline dev.
+- **Emulator suites** — `twoAccountJourneys`, rules compile and adversarial
+  shard checks require Java 21+. Not run.

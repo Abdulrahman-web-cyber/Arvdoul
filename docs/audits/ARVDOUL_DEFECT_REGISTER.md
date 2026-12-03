@@ -1,0 +1,279 @@
+# Arvdoul — Defect Register
+
+Baseline: `main` @ `52334c9`. Finding ids continue above the existing maximum
+(N656). Status vocabulary: Confirmed, Suspected, Fixed, Tested, Verified,
+Blocked, Unresolved.
+
+---
+
+## N657 — Late unread trigger re-arms an already-read message
+
+| Field | Value |
+| --- | --- |
+| Feature | Messaging / unread badges |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | A conversation shows unread again after the recipient opened and read it; the badge never settles |
+| Reproduction | Send a message; open the conversation (writes `lastRead`); let the `onMessageCreated` trigger run late (retry/backlog). The unread shard is still incremented. |
+| Root cause | `functions/messaging.js#incrementUnreadForMessage` incremented every participant except the sender, ignoring `conversation.lastRead`. The delete path already honoured the watermark, the create path did not. |
+| Affected files | `functions/messaging.js` |
+| Dependencies | `notifications`/nav badge reads `unread_counters`, `user_unread_totals` |
+| Data risk | Counters drift upward; never self-correct without a manual reset |
+| Security risk | None |
+| Repair | Added a module-level `toMillis`; skip a participant whose `lastRead[uid] >= message.createdAt`. Decrement path reuses the same helper. |
+| Regression test | `src/__tests__/lifecycleIntegrityGuards.test.js` → "a late unread trigger does not re-arm…" |
+| Verification | Static guard + full suite green |
+| Remaining risk | `createdAt` missing (sentinel) falls back to incrementing everyone — correct for a brand-new message |
+
+---
+
+## N658 — Live inbox snapshot replaced a paged list and reset the cursor
+
+| Field | Value |
+| --- | --- |
+| Feature | Messaging / inbox |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | Scrolling the inbox loads page 2, then a live update snaps back to page 1; conversations disappear and `loadMore` repeats |
+| Reproduction | Open Messages, scroll to load page 2, receive any message. The inbox resets to the first page. |
+| Root cause | `MessagingScreen.applyServerConversations` called `setConversations(mapped)` and overwrote `hasMore`/`nextCursor` for every snapshot. The live subscription only carries page 1. |
+| Affected files | `src/screens/MessagingScreen.jsx` |
+| Dependencies | `messagesService.subscribeToUserConversations` |
+| Data risk | No data loss; UI loses loaded pages |
+| Security risk | None |
+| Repair | The listener passes `merge: true`; when the existing list is longer than the snapshot, page-1 entries are merged into the existing list and pagination state is preserved. Warm cache is written from the merged list. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "the live inbox snapshot merges…" |
+| Verification | Static guard + full suite green |
+| Remaining risk | A conversation deleted server-side on page 2 is only removed on the next full load |
+
+---
+
+## N659 — Feed ads pushed the last ranked posts off every page
+
+| Field | Value |
+| --- | --- |
+| Feature | Feed distribution |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Each page silently loses its lowest-ranked organic posts; with 4 ads and a 20-post page, 3–4 real posts never render |
+| Reproduction | Load a feed page where sponsored entries exist; compare the source count with the rendered count. |
+| Root cause | `_insertMonetizationOptimized` spliced ads into the already-limited page, then `_finalizeFeedOptimized` sliced the combined array back to `limit`. |
+| Affected files | `src/services/feedService.js` |
+| Dependencies | Sponsored/boosted sources |
+| Data risk | None |
+| Security risk | None |
+| Repair | `_finalizeFeedOptimized` now caps organic items at `limit` and keeps sponsored entries alongside them; ads still dedupe against an organic post with the same id. |
+| Regression test | `src/__tests__/feedService.test.js` → "keeps every organic post when sponsored entries are present" |
+| Verification | 3 new behavioural tests + full suite green |
+| Remaining risk | The rendered page can be `limit + ads`; UI lists already handle variable length |
+
+---
+
+## N660 — Following feed read an arbitrary 120 follows
+
+| Field | Value |
+| --- | --- |
+| Feature | Feed distribution / social graph |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | A user following more than 120 accounts stops seeing posts from an arbitrary subset (ordered by uid); new follows may never appear |
+| Reproduction | Follow 121+ accounts, open the Following feed. The 121st follow is not included. |
+| Root cause | `feedService._getFollowingFeedEfficient` used `socialGraphService.listEdges(..., { limit: 120 })`, whose order is `followingId` (uid). The server callable already uses `createdAt desc` with a 300 cap and the `(followerId, createdAt DESC)` index exists. |
+| Affected files | `src/services/feedService.js`, `src/services/socialGraphService.js` |
+| Dependencies | `follows` composite index `(followerId, createdAt DESC)` |
+| Data risk | None |
+| Security risk | None (viewer's own edges) |
+| Repair | Added `socialGraphService.listFollowingIdsByRecency` (bounded, cached, viewer-scoped) and used it with the server's 300 cap. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "the Following feed reads follows newest-first…" |
+| Verification | Full suite green |
+| Remaining risk | Follows beyond 300 still fall outside the cap; this now matches the authoritative server callable rather than diverging from it |
+
+---
+
+## N661 — Profile follow status never resolved the follow-back edge
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles / social graph |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | The profile cannot tell "follows you" / "friends" from a one-way follow; mutual badges and friend affordances are absent |
+| Reproduction | A follows B, B follows A, open A's profile as B. `followStatus` contains only `isFollowing`. |
+| Root cause | `userService.getFollowStatus` read only `follows/{follower}_{following}`. `profileStore.loadFollowStatus` expects `isFollower`/`isMutualFriend`. |
+| Affected files | `src/services/userService.js`, `src/store/profileStore.js` |
+| Dependencies | `follows` point reads |
+| Data risk | None |
+| Security risk | None (one extra point read of an edge the viewer can read) |
+| Repair | `getFollowStatus(followerId, followingId, { includeReverse })`; the profile store opts in. Post cards keep the single read. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "profile follow status resolves the follow-back edge" |
+| Verification | Full suite green |
+| Remaining risk | The reverse read is one extra point read per profile view, not per feed card |
+
+---
+
+## N662 — Mutual friends dropped the server total and truncation flag
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles / social graph |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | A capped mutual-friend list (50) is rendered as the true count; the "N+" affordance never appears |
+| Reproduction | Two accounts with >50 mutual friends; open the social-context card. It says "50" rather than "50+". |
+| Root cause | `userService.getMutualFriends` returned `{ success, mutualFriends }`, discarding `totalCount`/`truncated` from the callable; `profileStore` reads them. |
+| Affected files | `src/services/userService.js`, `src/services/socialGraphService.js`, `src/store/profileStore.js` |
+| Dependencies | `getMutualFriends` callable |
+| Data risk | None |
+| Security risk | None |
+| Repair | Added `getMutualConnectionsDetailed` and returned `totalCount`/`truncated` from `userService`; `getMutualConnections` remains a list-only wrapper. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "mutual friends keep the server total…" |
+| Verification | Full suite green |
+| Remaining risk | When truncated, the total is the server's capped lower bound; the UI renders "N+" |
+
+---
+
+## N663 — The Vibes pull-model callable was unreachable
+
+| Field | Value |
+| --- | --- |
+| Feature | Stories / Vibes |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | Accounts above the 10,000-follower fan-out threshold publish a Vibe that no follower can see |
+| Reproduction | Publish as an account with >10k followers; `processFanoutTask` marks the task "Skipped – celebrity account (pull model)" and no client ever pulls. |
+| Root cause | `functions/stories.js#personalizeFeed` is the pull leg, but no client called it. The functions inventory baseline even mislabelled it "superseded". |
+| Affected files | `src/services/callableService.js`, `src/services/storyService.js`, `scripts/functionsInventoryBaseline.json` |
+| Dependencies | `personalizeFeed` callable, story visibility rules |
+| Data risk | None |
+| Security risk | The callable resolves visibility server-side (`canViewerSeeStory`) |
+| Repair | Registered `GET_PERSONALIZED_VIBES`; `getStoriesFeed` merges the pull page on page 1 (deduped, hidden-author filtered, bounded and cached) and fails soft. Baseline shrunk. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "the Vibes strip consumes the pull-model callable…" |
+| Verification | Full suite green (inventory guard now passes) |
+| Remaining risk | The callable only returns `moderationStatus == 'approved'` stories; a pending story stays invisible until moderated (by design) |
+
+---
+
+## N664 — Avatar upload could report success without persisting the URL
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles / avatar |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | "Avatar updated" appears, but the profile still shows the old picture after reload |
+| Reproduction | Force the `users/{uid}` existence read to fail (offline blip) during an avatar upload. The upload succeeds and the profile write is skipped. |
+| Root cause | `userService.uploadAvatar` used `getDoc(...).catch(() => null)` and only updated when `userSnap?.exists()`. A failed read was indistinguishable from a missing profile. |
+| Affected files | `src/services/userService.js` |
+| Dependencies | Storage upload, `updateUserProfile` |
+| Data risk | The storage object is orphaned when the write fails |
+| Security risk | None |
+| Repair | The existence read is no longer swallowed; a confirmed missing profile throws, and a successful read always persists `photoURL`. |
+| Regression test | `src/__tests__/googleAuthProfileUiFixes.test.js` → "an avatar upload never reports success…" |
+| Verification | Full suite green |
+| Remaining risk | Orphaned storage objects are not garbage-collected by this change |
+
+---
+
+## N665 — Typing listener died silently
+
+| Field | Value |
+| --- | --- |
+| Feature | Messaging / typing indicator |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | "typing…" can remain on screen forever after a rules denial or dropped RTDB connection |
+| Reproduction | Revoke RTDB access (or drop the connection) while subscribed to typing. |
+| Root cause | `messagesService.subscribeToTyping` registered `onValue` with two arguments (no cancel callback). |
+| Affected files | `src/services/messagesService.js` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Added the error callback: log and emit an empty typing map. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "the typing listener has a failure callback" |
+| Verification | Full suite green |
+| Remaining risk | None identified |
+
+---
+
+## N666 — Ephemeral message auto-delete is an empty timer
+
+| Field | Value |
+| --- | --- |
+| Feature | Messaging |
+| Severity | Medium |
+| Status | Unresolved |
+| User impact | "Disappearing" messages never disappear |
+| Reproduction | Create a conversation with `ephemeral: true` and `disappearAfter`; send a message. The scheduled callback is empty. |
+| Root cause | `messagesService.sendMessage` schedules `setTimeout(() => {}, …)` with no deletion. |
+| Affected files | `src/services/messagesService.js` |
+| Data risk | Messages persist longer than promised |
+| Security risk | Privacy expectation violated |
+| Repair | Needs a server TTL job + a product decision on delete-for-everyone semantics |
+| Remaining risk | No UI currently creates an ephemeral conversation, so the path is unreachable today |
+
+---
+
+## N667 — Digest and bulk notifications have no destination
+
+| Field | Value |
+| --- | --- |
+| Feature | Notifications |
+| Severity | Low |
+| Status | Suspected |
+| User impact | Tapping a digest/bulk alert marks it read and navigates nowhere |
+| Root cause | `functions/notifications.js` writes `digest` and bulk `system` records without `actionUrl`; the inbox routes only known ids/types. |
+| Repair | Give each type a real destination (e.g. `/notifications?filter=…`) or make it non-tappable. Needs a product decision. |
+| Remaining risk | Informational notices may be intentionally non-navigating |
+
+---
+
+## N668 — Hidden-author reads fail open
+
+| Field | Value |
+| --- | --- |
+| Feature | Feed / stories / search safety |
+| Severity | Medium |
+| Status | Documented, not changed |
+| User impact | A transient graph read failure can surface a blocked/muted author's content |
+| Root cause | `getHiddenAuthorIds` and its callers swallow errors and return an empty set. |
+| Why not changed | This is an explicit availability trade-off in `AGENTS.md`; failing closed would empty the whole feed on a blip. |
+| Remaining risk | Privacy on transient failures; needs a retry/telemetry policy |
+
+---
+
+## N669 — Feed page length grows with ads
+
+| Field | Value |
+| --- | --- |
+| Feature | Feed distribution |
+| Severity | Low |
+| Status | Expected behaviour after N659 |
+| Detail | A page now contains up to `limit` organic posts plus sponsored entries. Cursor pagination is unaffected because it is source-based. |
+| Remaining risk | Analytics that assume `feed.length === limit` should be reviewed |
+
+---
+
+## N670 — Story client fallback cannot fan out
+
+| Field | Value |
+| --- | --- |
+| Feature | Stories / Vibes |
+| Severity | Low |
+| Status | Unresolved |
+| Root cause | When `publishVibe` is unavailable, the client writes `stories/{id}` directly. `fanout_tasks` is server-write-only, so no follower feed entry is created. |
+| Impact | Emulator/offline development only; production uses the callable. |
+| Remaining risk | A production deploy that loses the callable would publish invisible stories |
+
+---
+
+## N671 — Lockfile did not satisfy `npm ci`
+
+| Field | Value |
+| --- | --- |
+| Feature | Build / CI |
+| Severity | High |
+| Status | Fixed |
+| User impact | Clean CI installs fail before any test runs |
+| Root cause | `package-lock.json` lacked the platform-optional `@parcel/watcher-*` packages Vite requires |
+| Repair | `npm install` regenerated the lockfile (+1128/−53) |
+| Verification | `npm ci` and the full suite run |
+| Remaining risk | Re-run `npm ci` in CI to confirm on the target platform |

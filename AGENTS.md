@@ -1330,3 +1330,34 @@ bug worth failing on), and keep `serviceSurfaceGuard.test.js` green — it fails
 when a public class method is missing from the singleton. `serviceContract`'s
 scan now matches `service.method?.(` too, so a deleted method cannot hide behind
 the optional-call form.
+
+## Cross-surface reliability invariants (N657-N671)
+
+- **Unread triggers must honour the recipient's watermark.** A Firestore trigger
+  can run late; incrementing every non-sender re-arms a badge the recipient
+  already cleared. Skip a participant whose `conversation.lastRead[uid]` is at
+  or after `message.createdAt` (`functions/messaging.js`). The delete path uses
+  the same helper.
+- **A live inbox snapshot is page 1, not the list.** `MessagingScreen` must
+  merge a snapshot into an already-paged list (`merge: true`) and keep
+  `hasMore`/`nextCursor`; replacing the list resets pagination on every message.
+- **Ads are additive to a feed page.** `_finalizeFeedOptimized` caps organic
+  posts at `limit` and keeps sponsored entries; slicing the combined array
+  silently drops the lowest-ranked real posts.
+- **The Following feed reads follows newest-first.** Use
+  `socialGraphService.listFollowingIdsByRecency` (300 cap) to match
+  `functions/feed.js#getFollowingFeed`; an arbitrary uid-ordered slice hides
+  newer follows.
+- **Profile follow status resolves both directions.** `getFollowStatus` accepts
+  `{ includeReverse }`; `profileStore.loadFollowStatus` opts in so
+  `isFollower`/`isMutualFriend` are real.
+- **A capped list must carry its total.** `getMutualFriends` returns
+  `totalCount`/`truncated`; never render a 50-item slice as the true count.
+- **`personalizeFeed` is the Vibes pull leg.** Accounts above the 10k fan-out
+  threshold are served by `callableService.GET_PERSONALIZED_VIBES` from
+  `storyService.getStoriesFeed`; do not remove it or mark it superseded.
+- **Avatar success means the URL was persisted.** `uploadAvatar` must not
+  swallow the profile existence read; a failed write throws instead of
+  returning a URL the profile never stored.
+- **Every realtime listener takes an error callback**, including the RTDB typing
+  subscription, or a rules denial leaves stale UI forever.
