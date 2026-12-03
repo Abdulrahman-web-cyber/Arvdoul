@@ -277,3 +277,24 @@ Blocked, Unresolved.
 | Repair | `npm install` regenerated the lockfile (+1128/−53) |
 | Verification | `npm ci` and the full suite run |
 | Remaining risk | Re-run `npm ci` in CI to confirm on the target platform |
+
+---
+
+## N672 — Follow-request notification led to an unactionable profile
+
+| Field | Value |
+| --- | --- |
+| Feature | Notifications / social graph |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Tapping "New follow request" opens the requester's profile, which only offers Follow; the owner cannot approve or decline from there |
+| Reproduction | Private account A receives a follow request from B; tap the notification. It lands on `/profile/B`. |
+| Root cause | The client notification had no `actionUrl`, and `handleNotificationClick` grouped `follow_request` with ordinary `follow`, routing to the actor's profile. Approval lives on the notifications network tab. |
+| Affected files | `src/services/userService.js`, `src/screens/NotificationsScreen.jsx` |
+| Dependencies | `getFollowRequests` / `approveFollowRequest` on the network tab |
+| Data risk | None |
+| Security risk | None |
+| Repair | Stamp `actionUrl: '/notifications?tab=network'`; route `follow_request` there before the generic follow branch. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → "a follow request routes to the approval tab…" |
+| Verification | Focused suite green |
+| Remaining risk | The tab is selected on mount; a same-route navigation with a new query needs the existing mount behaviour |

@@ -153,6 +153,7 @@ describe('cross-surface reliability fixes', () => {
   const socialGraph = read('src/services/socialGraphService.js');
   const callable = read('src/services/callableService.js');
   const profileStore = read('src/store/profileStore.js');
+  const notificationsScreen = read('src/screens/NotificationsScreen.jsx');
 
   test('a late unread trigger does not re-arm a message the recipient already read', () => {
     expect(messagingFn).toMatch(/const messageMs = toMillis\(createdAt\);/);
@@ -189,6 +190,11 @@ describe('cross-surface reliability fixes', () => {
 
   test('the typing listener has a failure callback', () => {
     expect(messages).toMatch(/typing listener failed/);
+  });
+
+  test('a follow request routes to the approval tab, not the requester profile', () => {
+    expect(notificationsScreen).toMatch(/if \(notif\.type === 'follow_request'\)[\s\S]{0,220}\/notifications\?tab=network/);
+    expect(userServiceSrc).toMatch(/actionUrl: '\/notifications\?tab=network'/);
   });
 });
 

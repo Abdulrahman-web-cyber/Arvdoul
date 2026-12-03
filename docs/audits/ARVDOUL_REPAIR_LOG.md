@@ -11,6 +11,8 @@ Baseline `52334c9` → audit branch `audit/platform-wide-reliability`.
 | `9ff3fe1` | `feedService.js`, `socialGraphService.js` | N659, N660 |
 | `87c4b7d` | `userService.js`, `profileStore.js` | N661, N662, N664 |
 | `d6a1d84` | `callableService.js`, `storyService.js`, `functionsInventoryBaseline.json` | N663 |
+| `269ce6f` | tests + audit documents + `AGENTS.md` | all |
+| (follow-up) | `userService.js`, `NotificationsScreen.jsx` | N672 |
 | (docs/test commit) | new tests + audit documents | all |
 
 ## N671 — Lockfile
@@ -111,3 +113,12 @@ Baseline `52334c9` → audit branch `audit/platform-wide-reliability`.
 - **N667** digest/bulk notification destination (product decision).
 - **N668** hidden-author fail-open (documented trade-off).
 - **N670** story client fallback fan-out (dev-only path).
+
+## N672 — Follow-request destination
+
+- **Root cause**: no `actionUrl`, and `follow_request` shared the ordinary
+  follow branch that opens the actor's profile.
+- **Repair**: stamp `/notifications?tab=network`; route the type there before
+  the generic follow branch.
+- **Tests**: `lifecycleIntegrityGuards.test.js`.
+- **Remaining risk**: the tab is read on mount only.

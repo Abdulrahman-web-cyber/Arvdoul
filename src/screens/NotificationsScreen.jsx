@@ -843,6 +843,12 @@ export default function NotificationsScreen() {
       navigate('/messages?tab=requests');
       return;
     }
+    if (notif.type === 'follow_request') {
+      // Approve/decline lives on the network tab; the requester's profile only
+      // offers Follow, so routing there left the request unactionable.
+      navigate(notif.actionUrl || '/notifications?tab=network');
+      return;
+    }
     if (notif.type === 'message' || notif.type === 'group_message' || notif.type === 'story_reply' || notif.type === 'vibe_reply' || notif.type === 'voice_call' || notif.type === 'video_call' || notif.type === 'incoming_call' || notif.type === 'missed_call') {
       navigate(notif.conversationId ? `/messages/${notif.conversationId}` : (notif.actionUrl || '/messages'));
       return;

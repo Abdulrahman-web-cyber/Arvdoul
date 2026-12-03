@@ -1538,6 +1538,9 @@ class ProfessionalUserService {
           senderId: followerId,
           title: 'New follow request',
           message: `${resolveActorName([requester?.displayName, requester?.username], followerId)} requested to follow you`,
+          // Approval lives on the notifications screen's network tab, not on
+          // the requester's profile (which only offers Follow).
+          actionUrl: '/notifications?tab=network',
           metadata: { fromUserId: followerId, requestId: `${followerId}_${followingId}` },
           priority: 'normal',
         });
