@@ -1549,6 +1549,19 @@ export const useProfileStore = create(
               requestStatus: null,
             };
           }
+          // The edge already existed: the server changed nothing, so the
+          // optimistic +1 must be rolled back or the displayed count drifts
+          // by one on every stale tap (the shard is correct, the number is not).
+          if (result?.alreadyFollowing) {
+            if (isCurrentProfileTarget) {
+              if (previousFollowerCount !== null) state.profile.followerCount = previousFollowerCount;
+              if (previousProfileFriendCount !== null) state.profile.friendCount = previousProfileFriendCount;
+              if (previousStoreFriendCount !== null) state.friendCount = previousStoreFriendCount;
+            }
+            if (state.followStatusTargetId === followingId && previousFollowStatus) {
+              state.followStatus = previousFollowStatus;
+            }
+          }
         });
         invalidateProfileCache(followingId);
         invalidateProfileCache(followerId);
@@ -1632,8 +1645,8 @@ export const useProfileStore = create(
       
       try {
         const userService = (await import('../services/userService.js')).getUserService();
-        await userService.unfollowUser(followerId, followingId);
-        
+        const unfollowResult = await userService.unfollowUser(followerId, followingId);
+
         set((state) => {
           state.followLoading = false;
           if (state.followStatusTargetId === followingId) {
@@ -1643,6 +1656,18 @@ export const useProfileStore = create(
               isMutualFriend: false,
               requestStatus: null,
             };
+          }
+          // No edge existed, so the server decremented nothing: restore the
+          // optimistic -1 instead of leaving a phantom drop on screen.
+          if (unfollowResult?.alreadyNotFollowing) {
+            if (isCurrentProfileTarget) {
+              if (previousFollowerCount !== null) state.profile.followerCount = previousFollowerCount;
+              if (previousProfileFriendCount !== null) state.profile.friendCount = previousProfileFriendCount;
+              if (previousStoreFriendCount !== null) state.friendCount = previousStoreFriendCount;
+            }
+            if (state.followStatusTargetId === followingId && previousFollowStatus) {
+              state.followStatus = previousFollowStatus;
+            }
           }
         });
         invalidateProfileCache(followingId);
