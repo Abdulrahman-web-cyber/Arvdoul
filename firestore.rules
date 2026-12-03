@@ -665,7 +665,12 @@ service cloud.firestore {
       allow create: if false;
     }
     match /users/{userId}/{subcollection}/{docId} {
-      allow read, write: if isOwner(userId);
+      // `{subcollection}` also matches `notifications`, so this sibling grant
+      // re-granted create/update on the inbox and voided the explicit
+      // `allow create: if false` above — a client could mint a system_alert
+      // row into its own inbox, or set read:true without decrementing the
+      // unread shard.
+      allow read, write: if isOwner(userId) && subcollection != 'notifications';
     }
     // Message requests (spec §35): id = `${recipientId}_${senderId}`.
     // Create only by the sender; read by either party; respond (accept/

@@ -913,6 +913,11 @@ class UltimateStoryService {
             this.fs.collection(this.firestore, 'stories'),
             this.fs.where(this.fs.documentId(), 'in', chunk),
             this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+            // The `list` rule reads `isDeleted`, and a list query that omits a
+            // field the rule reads is denied as a whole. Without this every
+            // batch threw, the catch swallowed it, and each chunk degraded to
+            // up to 30 point reads (each re-evaluating the privacy predicates).
+            this.fs.where('isDeleted', '==', false),
             this.fs.limit(chunk.length)
           )
         );
@@ -2459,16 +2464,22 @@ class UltimateStoryService {
     const shardRef = this.fs.doc(this.firestore, 'stories', storyId, 'view_shards', `shard_${shardId}`);
     const viewerDocRef = this.fs.doc(this.firestore, 'stories', storyId, 'viewers', viewerId);
 
-    // Idempotent per viewer, and the claim + counter bump commit together: two
-    // concurrent view events used to both miss the viewer doc and count twice.
-    await this.fs.runTransaction(this.firestore, async (tx) => {
+    // Idempotency comes from the viewer doc, so the counter write needs no
+    // read-modify-write: a transaction on one of ten shard docs made every
+    // concurrent open contend, abort and retry on the hottest document in the
+    // system. `increment` is a blind write, and create() fails if the viewer
+    // doc already exists (the existing guard).
+    const claim = await this.fs.runTransaction(this.firestore, async (tx) => {
       const existingView = await tx.get(viewerDocRef);
-      if (existingView.exists()) return;
+      if (existingView.exists()) return false;
       tx.set(viewerDocRef, { userId: viewerId, viewedAt: this.fs.serverTimestamp() });
-      const shardSnap = await tx.get(shardRef);
-      const current = shardSnap.exists() ? Number(shardSnap.data().count || 0) : 0;
-      tx.set(shardRef, { count: current + 1, updatedAt: this.fs.serverTimestamp() }, { merge: true });
+      return true;
     });
+    if (claim !== false) {
+      // `setDoc(..., {merge:true})` with `increment` works on an absent shard
+      // (treated as 0) and on an existing one, in one blind write.
+      await this.fs.setDoc(shardRef, { count: this.fs.increment(1), updatedAt: this.fs.serverTimestamp() }, { merge: true });
+    }
     await this._markStorySeen(viewerId, storyId);
     this.metrics.storiesViewed++;
   }

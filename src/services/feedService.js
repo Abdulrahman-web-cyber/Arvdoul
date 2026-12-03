@@ -1849,7 +1849,9 @@ class UltimateFeedService {
 
     Object.entries(sources).forEach(([source, posts]) => {
       if (posts?.length) {
-        const weight = dynamicWeights[source] || 0.1;
+        // `??`, not `||`: BASE_WEIGHTS.latest is deliberately 0.0 (ranked out of
+      // the feed), and an experiment weight of 0 must mean 0.
+      const weight = dynamicWeights[source] ?? 0.1;
         posts.forEach(p => {
           if (!p || !p.id || hiddenPosts.has(p.id) || excludeIds?.has?.(p.id) || !isSafeFeedItem(p)) return;
           const existing = rawPostsMap.get(p.id);
@@ -1883,7 +1885,11 @@ class UltimateFeedService {
     pool.forEach(({ post: p, source, weight, seen }) => {
       // `??`, not `||`: a real 0 score must not be inflated to a perfect 1.0.
       let baseScore = Number.isFinite(p._score) ? p._score : 1.0;
-      if (source !== 'sponsored' && p.personalizationScore === undefined) {
+      // Only fall back when the source produced no score. The old condition
+      // keyed on `personalizationScore`, which ordinary posts never carry, so
+      // it replaced the trending source's time-decayed score with a generic
+      // recency score — the sort inside the trending source was discarded.
+      if (source !== 'sponsored' && !Number.isFinite(p._score)) {
         baseScore = this._calculateFallbackScore(p);
       }
 

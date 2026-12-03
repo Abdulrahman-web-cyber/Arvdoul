@@ -462,16 +462,25 @@ export default function ChatScreen() {
   // Conversation-level read position (spec §17): ONE debounced write marks
   // everything up to the latest message as read — never N per-message writes.
   const readTimerRef = useRef(null);
+  const lastReadMsgIdRef = useRef(null);
+  // Depend on the newest message ID, not on the array: `messages` is a new
+  // reference on every snapshot, so this ran a read transaction (10 shard
+  // reads + a conversation write on a hot doc) for every inbound message even
+  // when nothing new was unread.
+  const newestMessageId = messages.length ? messages[messages.length - 1]?.id : null;
   useEffect(() => {
-    if (!conversationId || !uid || messages.length === 0) return;
+    if (!conversationId || !uid || !newestMessageId) return;
+    if (lastReadMsgIdRef.current === newestMessageId) return;
     if (readTimerRef.current) clearTimeout(readTimerRef.current);
     readTimerRef.current = setTimeout(() => {
+      lastReadMsgIdRef.current = newestMessageId;
       getMessagingService().markConversationAsRead(conversationId, uid).catch((e) => {
+        lastReadMsgIdRef.current = null;
         console.warn('[Chat] mark-as-read failed; unread badge may be stale', e?.message);
       });
     }, 600);
     return () => { if (readTimerRef.current) clearTimeout(readTimerRef.current); };
-  }, [conversationId, uid, messages]);
+  }, [conversationId, uid, newestMessageId]);
 
   const reconcileSentMessage = useCallback((localId, res) => {
     if (res?.offlineQueued) {

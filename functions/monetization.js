@@ -652,7 +652,10 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
 
     // In-app notification for the receiver — written server-side (the gift is
     // proved here, and `gift_received` is a trusted type a client may not mint).
-    if (result && result.receiverId && result.receiverId !== senderUid) {
+    // Guarded by the fresh-commit flag like the push above: a replay re-reads
+    // the ledger result, and without this it wrote a SECOND gift_received row
+    // (fresh uuid) and bumped the unread shard twice for one gift.
+    if (isFreshGiftCommit && result && result.receiverId && result.receiverId !== senderUid) {
       const receiverSnap = await admin.firestore().collection('users').doc(senderUid).get();
       const senderName = receiverSnap.exists ? (receiverSnap.data().displayName || senderUid) : `user ${String(senderUid).slice(0, 6)}`;
       await writeNotification(result.receiverId, {

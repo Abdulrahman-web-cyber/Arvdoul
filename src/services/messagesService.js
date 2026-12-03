@@ -1369,8 +1369,16 @@ class UltimateMessagingService {
     }
 
     const idempotencyKey = options.idempotencyKey || await this._generateIdempotencyKey(messageData, currentUser.uid, conversationId);
-    if (MESSAGING_CONFIG.DEDUPLICATION.ENABLED) {
-      if (await this._checkDuplicate(idempotencyKey)) throw enhanceError({ code: 'messaging/duplicate' }, 'Duplicate message');
+    if (MESSAGING_CONFIG.DEDUPLICATION.ENABLED && await this._checkDuplicate(idempotencyKey)) {
+      // A duplicate means THIS send already committed (retry after a lost ack
+      // or a killed app). Throwing turned a persisted message into a "failed"
+      // queue item that was parked forever while the recipient already had it.
+      try {
+        const existingSnap = await this.fs.getDoc(this.fs.doc(this.firestore, 'conversations', conversationId, 'messages', idempotencyKey));
+        if (existingSnap.exists()) {
+          return { success: true, messageId: idempotencyKey, message: { id: idempotencyKey, ...existingSnap.data() }, duplicate: true };
+        }
+      } catch { /* fall through to a normal send if the read fails */ }
     }
 
     // Resolve @mentions
@@ -1968,9 +1976,11 @@ class UltimateMessagingService {
             } else {
               callback({ type: 'message_updated', message: { id: change.doc.id, ...msg }, conversationId });
             }
-          } else if (change.type === 'removed') {
-            callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
           }
+          // No 'removed' branch: Firestore emits `removed` both for a real
+          // delete and for a doc falling out of the `limit(50)` window, so every
+          // new message evicted the 50th from an open chat (it still existed).
+          // Real deletions arrive as `modified` with isDeleted above.
         });
       };
 
@@ -3895,11 +3905,26 @@ class UltimateMessagingService {
     }
   }
 
-  async _generateIdempotencyKey(_messageData, senderId, conversationId) {
-    const prefix = senderId ? String(senderId).slice(0, 6) : 'msg';
-    const convHint = conversationId ? String(conversationId).slice(0, 6) : 'conv';
-    const rand = Math.random().toString(36).slice(2, 10);
-    return `msg_${prefix}_${convHint}_${Date.now()}_${rand}`;
+  async _generateIdempotencyKey(messageData, senderId, conversationId) {
+    // Deterministic, or deduplication can never match anything: a key built
+    // from Date.now()+Math.random() is unique per call, so a double-tap or a
+    // retry after a lost ack wrote a second message and uploaded a second
+    // media object under a new key.
+    const prefix = senderId ? String(senderId).slice(0, 9) : 'msg';
+    const convHint = conversationId ? String(conversationId).slice(0, 9) : 'conv';
+    const seed = [
+      senderId || '',
+      conversationId || '',
+      messageData?.type || '',
+      messageData?.content || '',
+      messageData?.clientId || messageData?.localId || '',
+    ].join('|');
+    let hash = 2166136261;
+    for (let i = 0; i < seed.length; i++) {
+      hash ^= seed.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `msg_${prefix}_${convHint}_${(hash >>> 0).toString(36)}`;
   }
 
   async _hashFile(file) {

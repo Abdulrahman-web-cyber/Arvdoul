@@ -128,6 +128,10 @@ export function useNavBadges() {
     window.addEventListener('arvdoul:messages-read', onMessageEvent);
     window.addEventListener('arvdoul:message-sent', onMessageEvent);
     window.addEventListener('arvdoul:notification-read', onMessageEvent);
+    // The inbox broadcasts this on every new unread doc; without the matching
+    // listener the Alerts badge stayed stale until a focus event (which is
+    // itself throttled by BADGE_FOCUS_COOLDOWN_MS).
+    window.addEventListener('arvdoul:notification-incoming', onMessageEvent);
     window.addEventListener('arvdoul:notification-deleted', onMessageEvent);
     window.addEventListener('arvdoul:friend-request-changed', onMessageEvent);
     window.addEventListener('arvdoul:follow-request-changed', onMessageEvent);
@@ -138,6 +142,7 @@ export function useNavBadges() {
       window.removeEventListener('arvdoul:messages-read', onMessageEvent);
       window.removeEventListener('arvdoul:message-sent', onMessageEvent);
       window.removeEventListener('arvdoul:notification-read', onMessageEvent);
+      window.removeEventListener('arvdoul:notification-incoming', onMessageEvent);
       window.removeEventListener('arvdoul:notification-deleted', onMessageEvent);
       window.removeEventListener('arvdoul:friend-request-changed', onMessageEvent);
       window.removeEventListener('arvdoul:follow-request-changed', onMessageEvent);
