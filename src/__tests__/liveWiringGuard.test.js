@@ -76,3 +76,51 @@ describe('LiveScreen viewer count is the polled value, not the stale stream obje
     expect(index).toContain("merge(require('./live.js'))");
   });
 });
+
+describe('WebRTC ICE candidate listeners are owned and released (N674)', () => {
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+  for (const [label, file] of [
+    ['liveService', 'src/services/liveService.js'],
+    ['spacesService', 'src/services/spacesService.js'],
+  ]) {
+    test(`${label} tracks candidate subscriptions for teardown`, () => {
+      const service = read(file);
+      expect(service).toMatch(/candidateUnsubs\.push\(/);
+      expect(service).toMatch(/candidateUnsubs/);
+    });
+
+    test(`${label} never applies ICE candidates inside an async forEach`, () => {
+      // An async forEach callback is not awaited: a rejected addIceCandidate
+      // becomes an unhandled rejection and ordering is undefined.
+      const service = read(file);
+      expect(service).not.toMatch(/forEach\(async/);
+      expect(service).toMatch(/_applyIceCandidates\(snapshot\.docChanges\(\)/);
+    });
+  }
+
+  test('liveService releases candidate listeners on end and destroy', () => {
+    const service = read('src/services/liveService.js');
+    expect(service).toMatch(/_teardownSignaling\(\)\s*\{[\s\S]{0,500}candidateUnsubs/);
+    expect(service.match(/this\._teardownSignaling\(\);/g) || []).toHaveLength(2);
+  });
+});
+
+describe('the live viewer count is join/leave idempotent (N677)', () => {
+  const service = fs.readFileSync(path.join(root, 'src/services/liveService.js'), 'utf8');
+
+  test('a duplicate join does not increment the sharded count twice', () => {
+    const start = service.indexOf('async joinLiveStream');
+    const body = service.slice(start, service.indexOf('\n  async ', start + 1));
+    expect(body).toMatch(/const alreadyWatching = viewerSnap\.exists\(\) && !viewerSnap\.data\(\)\.leftAt;/);
+    expect(body).toMatch(/if \(alreadyWatching\) return;/);
+    expect(body).toMatch(/field: 'viewerCount' \}\);/);
+  });
+
+  test('a duplicate leave does not decrement again or re-add watch minutes', () => {
+    const start = service.indexOf('async leaveLiveStream');
+    const body = service.slice(start, service.indexOf('\n  async ', start + 1));
+    expect(body).toMatch(/if \(viewerData\.leftAt\) return;/);
+    expect(body).toMatch(/amount: -1/);
+  });
+});

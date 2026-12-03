@@ -19,6 +19,17 @@ class SpacesService {
     this.candidateUnsubs = [];
   }
 
+  _applyIceCandidates(changes, side) {
+    for (const change of changes) {
+      if (change.type !== 'added') continue;
+      const pc = this.peerConnection;
+      if (!pc) continue;
+      const data = change.doc.data();
+      Promise.resolve(pc.addIceCandidate(new RTCIceCandidate(data)))
+        .catch((error) => log.warn('ICE candidate rejected', { side, error: error?.message }));
+    }
+  }
+
   /**
    * Initializes RTCPeerConnection with STUN servers and links to Firestore signaling rooms.
    */
@@ -80,12 +91,7 @@ class SpacesService {
 
       const clientCandidatesCol = collection(roomRef, 'clientCandidates');
       const candUnsub = onSnapshot(clientCandidatesCol, (snapshot) => {
-        snapshot.docChanges().forEach(async (change) => {
-          if (change.type === 'added' && this.peerConnection) {
-            const data = change.doc.data();
-            await this.peerConnection.addIceCandidate(new RTCIceCandidate(data));
-          }
-        });
+        this._applyIceCandidates(snapshot.docChanges(), 'client');
       }, (err) => log.warn('[spacesService] subscription error', err));
       this.candidateUnsubs.push(candUnsub);
 
@@ -106,12 +112,7 @@ class SpacesService {
 
       const hostCandidatesCol = collection(roomRef, 'hostCandidates');
       const candUnsub = onSnapshot(hostCandidatesCol, (snapshot) => {
-        snapshot.docChanges().forEach(async (change) => {
-          if (change.type === 'added' && this.peerConnection) {
-            const data = change.doc.data();
-            await this.peerConnection.addIceCandidate(new RTCIceCandidate(data));
-          }
-        });
+        this._applyIceCandidates(snapshot.docChanges(), 'host');
       }, (err) => log.warn('[spacesService] subscription error', err));
       this.candidateUnsubs.push(candUnsub);
     }

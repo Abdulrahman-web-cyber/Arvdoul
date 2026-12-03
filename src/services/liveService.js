@@ -97,6 +97,33 @@ class UltimateLiveService {
     this.localStream = null;
     this.remoteStream = null;
     this.signalingUnsubscribe = null;
+    this.candidateUnsubs = [];
+  }
+
+  _applyIceCandidates(changes, side) {
+    for (const change of changes) {
+      if (change.type !== 'added') continue;
+      const pc = this.peerConnection;
+      if (!pc) continue;
+      const data = change.doc.data();
+      Promise.resolve(pc.addIceCandidate(new RTCIceCandidate(data)))
+        .catch((error) => logger.warn('[liveService] ICE candidate rejected', { side, error: error?.message }));
+    }
+  }
+
+  _teardownSignaling() {
+    if (this.signalingUnsubscribe) {
+      try { this.signalingUnsubscribe(); } catch (e) {
+        logger.warn('Live signaling unsubscribe failed', { error: e?.message });
+      }
+      this.signalingUnsubscribe = null;
+    }
+    for (const unsub of this.candidateUnsubs) {
+      try { unsub(); } catch (e) {
+        logger.warn('Live candidate unsubscribe failed', { error: e?.message });
+      }
+    }
+    this.candidateUnsubs = [];
   }
 
   async initialize() {
@@ -320,14 +347,9 @@ class UltimateLiveService {
 
       // Listen for client ICE Candidates
       const clientCandidatesCol = collection(roomRef, 'clientCandidates');
-      onSnapshot(clientCandidatesCol, (snapshot) => {
-        snapshot.docChanges().forEach(async (change) => {
-          if (change.type === 'added') {
-            const data = change.doc.data();
-            await this.peerConnection.addIceCandidate(new RTCIceCandidate(data));
-          }
-        });
-      }, (err) => logger.warn('[liveService] subscription error', err));
+      this.candidateUnsubs.push(onSnapshot(clientCandidatesCol, (snapshot) => {
+        this._applyIceCandidates(snapshot.docChanges(), 'client');
+      }, (err) => logger.warn('[liveService] subscription error', err)));
 
     } else {
       // Client connects to host offer
@@ -345,14 +367,9 @@ class UltimateLiveService {
 
       // Listen for host ICE Candidates
       const hostCandidatesCol = collection(roomRef, 'hostCandidates');
-      onSnapshot(hostCandidatesCol, (snapshot) => {
-        snapshot.docChanges().forEach(async (change) => {
-          if (change.type === 'added') {
-            const data = change.doc.data();
-            await this.peerConnection.addIceCandidate(new RTCIceCandidate(data));
-          }
-        });
-      }, (err) => logger.warn('[liveService] subscription error', err));
+      this.candidateUnsubs.push(onSnapshot(hostCandidatesCol, (snapshot) => {
+        this._applyIceCandidates(snapshot.docChanges(), 'host');
+      }, (err) => logger.warn('[liveService] subscription error', err)));
     }
   }
 
@@ -464,10 +481,7 @@ class UltimateLiveService {
         this.peerConnection.close();
         this.peerConnection = null;
       }
-      if (this.signalingUnsubscribe) {
-        this.signalingUnsubscribe();
-        this.signalingUnsubscribe = null;
-      }
+      this._teardownSignaling();
       
       return {
         success: true,
@@ -598,7 +612,7 @@ class UltimateLiveService {
   async joinLiveStream(streamId, viewerId) {
     try {
       await this._ensureInitialized();
-      const { doc, setDoc, getDoc, serverTimestamp, runTransaction } = await import('firebase/firestore');
+      const { doc, getDoc, serverTimestamp, runTransaction } = await import('firebase/firestore');
 
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         await offlineQueue.enqueue({
@@ -621,6 +635,11 @@ class UltimateLiveService {
       
       await runTransaction(this.firestore, async (transaction) => {
         const viewerSnap = await transaction.get(viewerRef);
+        // Rejoining an already-active viewer (StrictMode remount, reconnect,
+        // screen retry) must not increment the count a second time — the row
+        // only becomes countable again after a leave wrote `leftAt`.
+        const alreadyWatching = viewerSnap.exists() && !viewerSnap.data().leftAt;
+        if (alreadyWatching) return;
         
         if (viewerSnap.exists()) {
           transaction.update(viewerRef, {
@@ -682,6 +701,9 @@ class UltimateLiveService {
 
         if (viewerSnap.exists()) {
           const viewerData = viewerSnap.data();
+          // A second leave (effect cleanup + explicit leave, retry) must not
+          // decrement the counter again or double-count watch minutes.
+          if (viewerData.leftAt) return;
           const joinedAt = viewerData.joinedAt?.toDate?.() || new Date();
           const watchDuration = Math.floor((Date.now() - joinedAt.getTime()) / 60000);
           watchedMinutes = watchDuration;
@@ -1089,10 +1111,7 @@ class UltimateLiveService {
       this.peerConnection.close();
       this.peerConnection = null;
     }
-    if (this.signalingUnsubscribe) {
-      this.signalingUnsubscribe();
-      this.signalingUnsubscribe = null;
-    }
+    this._teardownSignaling();
 
     this.initialized = false;
     this.firestore = null;
