@@ -608,7 +608,7 @@ Blocked, Unresolved.
 | Dependencies | `BottomNav` prefetch effect, `routePrefetcher` dynamic imports |
 | Data risk | None |
 | Security risk | None |
-| Repair | Mock `prefetchRoute` and `prefetchCreatePostAll` in the suite; the assertions are about the avatar source, not prefetching. |
+| Repair | Mock `prefetchRoute`/`prefetchCreatePostAll` in the suite and add a `setImmediate`/`clearImmediate` polyfill to `tests/jest.setup.js` (jsdom omits both; gRPC needs them on a reconnect). |
 | Regression test | The suite now passes in the full local run and no longer starts a network client |
-| Verification | `profileNavigationAndFriendsFlow.test.jsx` 7/7; full suite 284/284 |
+| Verification | `profileNavigationAndFriendsFlow.test.jsx` 7/7 locally; CI Node 24 green; Node 22 re-run after the polyfill |
 | Remaining risk | A future component that prefetches on mount needs the same mock (or a global prefetcher stub) |
