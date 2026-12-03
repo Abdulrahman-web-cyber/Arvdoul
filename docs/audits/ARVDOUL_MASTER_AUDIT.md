@@ -74,7 +74,7 @@ drift), fabricated success, and silent data loss.
 
 ## 5. Confirmed defects
 
-See `ARVDOUL_DEFECT_REGISTER.md`. Batch 1 repaired: N657–N665, N671–N673. Batch 2 repaired: N674–N677 (live signalling, avatar reset, gift privacy, live viewer count). Batch 3 repaired: N678–N685 (Vibe gift policy, community mute/live thread/delete/moderation, gift and push destinations).
+See `ARVDOUL_DEFECT_REGISTER.md`. Batch 1 repaired: N657–N665, N671–N673. Batch 2 repaired: N674–N677 (live signalling, avatar reset, gift privacy, live viewer count). Batch 3 repaired: N678–N685 (Vibe gift policy, community mute/live thread/delete/moderation, gift and push destinations). Batch 4 repaired: N686–N688 (CI unit job scoping, allowDMs decline seed, jsdom prefetch isolation).
 Suspected / unresolved: N666, N667, N668, N670.
 
 ## 6. Verification status
@@ -83,14 +83,14 @@ Suspected / unresolved: N666, N667, N668, N670.
 | --- | --- | --- |
 | Repository integrity | Passed | baseline documented, branch created from `52334c9` |
 | System coverage | Passed | inventory above |
-| Defect discovery | Passed | 28 findings recorded (N657–N685) |
+| Defect discovery | Passed | 31 findings recorded (N657–N688) |
 | Root-cause analysis | Passed for confirmed defects | register |
 | Security | Partially verified | no rules loosened; emulator blocked (no Java) |
 | Data integrity | Passed for repaired paths | writer/reader contract tests |
 | Regression protection | Passed | new tests in feed/lifecycle/avatar suites |
 | Build | Passed | `npm run build` exit 0 (4.73 s) |
 | Lint | Passed | `npm run lint` exit 0, 0 errors / 729 warnings |
-| Tests | Passed | 284/284 suites, 2911 passed, 5 skipped |
+| Tests | Passed | 284/284 suites, 2911 passed, 5 skipped; CI unit job excludes the emulator-only suite (N686) |
 | Emulator / two-account | Blocked | Java 21+ unavailable |
 | Production verification | Not attempted | no deployment authorisation |
 

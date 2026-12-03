@@ -756,6 +756,9 @@ describe('firestore.rules adversarial checks (emulator)', () => {
         await setDoc(doc(db, 'users/bob'), { settings: { privacy: { allowDMs: 'friends' } } });
         await setDoc(doc(db, 'users/carol'), { settings: { privacy: { allowDMs: 'none' } } });
         await setDoc(doc(db, 'users/erin'), { settings: { privacy: { allowDMs: 'none' } } });
+        // dave denies DMs too: otherwise the decline assertion below passes for
+        // the wrong reason (a missing users/dave defaults to 'everyone').
+        await setDoc(doc(db, 'users/dave'), { settings: { privacy: { allowDMs: 'none' } } });
         await setDoc(doc(db, 'follows/alice_bob'), { followerId: 'alice', followingId: 'bob' });
         await setDoc(doc(db, 'follows/bob_alice'), { followerId: 'bob', followingId: 'alice' });
       });

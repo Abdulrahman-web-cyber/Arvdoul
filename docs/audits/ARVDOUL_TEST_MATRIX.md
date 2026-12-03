@@ -60,6 +60,9 @@ Static halves of those suites run in the full Jest pass and are green.
 | Communities / channels | Automated unit + static | N679/N680/N684/N685 guards green; two-account channel chat needs emulator/device |
 | Economy integrity | Automated unit | existing monetization guards green; gift policy enforced on post/chat/live/tip (N676) and Vibes (N678) |
 
+| CI unit job | Scoped | `platformSystemsJourneys` runs only in the `guards` emulator step (N686) |
+| CI rules (allowDMs) | Emulator-only | N029 seeded `users/dave` `none` (N687) |
+
 ## Manual / production verification
 
 Not attempted. No deployment authorisation was requested or granted, and no

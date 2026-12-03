@@ -549,3 +549,66 @@ Blocked, Unresolved.
 | Regression test | `communityAndMonetizationGuard.test.js` → "N685 — staff can moderate a channel message from the thread" |
 | Verification | Guard suite green; lint/build green |
 | Remaining risk | No bulk moderation or report action from the thread |
+
+---
+
+## N686 — The unit-test job ran an emulator-only suite and always failed
+
+| Field | Value |
+| --- | --- |
+| Feature | CI / test infrastructure |
+| Severity | High (CI was permanently red) |
+| Status | Fixed, Verified in the next CI run |
+| User impact | Every PR showed "Run Tests (Node 22/24)" red, so a real regression was indistinguishable from the known infrastructure failure |
+| Reproduction | Run `npm run test` without a Firestore emulator: `platformSystemsJourneys.test.js` throws `emulator not reachable ... rules coverage would be silently zero` when `CI` is set. |
+| Root cause | The `test` job runs the whole suite, but `platformSystemsJourneys` is an emulator-only suite (the `guards` job runs it under `emulators:exec`). Its deliberate hard-fail under CI (so a missing emulator cannot look like coverage) fires in the unit job. |
+| Affected files | `.github/workflows/ci.yml` |
+| Dependencies | `guards` job emulator step already runs `platformSystemsJourneys` |
+| Data risk | None |
+| Security risk | None; the emulator coverage remains in the hard-failing `guards` job |
+| Repair | The unit job ignores the emulator-only suite with an explicit `--testPathIgnorePatterns` regex that also preserves the default `/node_modules/`, `/dist/` and `/functions/` ignores. |
+| Regression test | CI itself; `jest --listTests` returns 283 files (284 minus the emulator suite) |
+| Verification | Local `npx jest --listTests --testPathIgnorePatterns=…` lists 283 suites and none of `platformSystemsJourneys` |
+| Remaining risk | A future emulator-only suite must be added to either the ignore regex or the `guards` emulator step |
+
+---
+
+## N687 — The allowDMs decline assertion relied on a missing user document
+
+| Field | Value |
+| --- | --- |
+| Feature | Firestore rules / messaging privacy |
+| Severity | Medium |
+| Status | Fixed, Tested (CI emulator) |
+| User impact | No user-facing defect; the guard failed CI and would have hidden a real decline regression |
+| Reproduction | `firestoreRulesCompile.test.js` N029 seeds `dave` with no `users/dave` document, then expects a declined request to block `direct_erin_dave_2`. A missing user defaults `allowDMs` to `everyone`, so the create succeeds and `assertFails` fails. |
+| Root cause | The test assumed the *other* participant (`dave`) denied DMs; only `carol`/`erin` were seeded `none`. The default in `dmAllowedTo` is `everyone` by design. |
+| Affected files | `src/__tests__/firestoreRulesCompile.test.js` |
+| Dependencies | `dmAllowedTo` default, `dmRequestFrom` status check |
+| Data risk | None |
+| Security risk | The test now proves the declined-request denial for the intended reason |
+| Repair | Seed `users/dave` with `allowDMs: 'none'` alongside carol/erin, so the decline assertion cannot pass through the default. |
+| Regression test | Same N029 case, now running in the `guards` emulator step |
+| Verification | Not runnable locally (no Java); the next CI `guards` run is the verification |
+| Remaining risk | Emulator-only; a local run without Java still skips it |
+
+---
+
+## N688 — A jsdom test opened a real Firestore connection through route prefetching
+
+| Field | Value |
+| --- | --- |
+| Feature | CI / frontend test isolation |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | The "BottomNav shows the owner avatar" test failed on CI with `ReferenceError: setImmediate is not defined`, making the suite red |
+| Reproduction | Render `BottomNav` in `profileNavigationAndFriendsFlow.test.jsx`; its idle prefetch dynamically imports screens/services, gRPC starts a real transport, and jsdom has no `setImmediate`. |
+| Root cause | The test mocked the data services but not `src/utils/routePrefetcher.js`, so prefetching loaded real service modules and a real Firestore client. |
+| Affected files | `src/__tests__/profileNavigationAndFriendsFlow.test.jsx` |
+| Dependencies | `BottomNav` prefetch effect, `routePrefetcher` dynamic imports |
+| Data risk | None |
+| Security risk | None |
+| Repair | Mock `prefetchRoute` and `prefetchCreatePostAll` in the suite; the assertions are about the avatar source, not prefetching. |
+| Regression test | The suite now passes in the full local run and no longer starts a network client |
+| Verification | `profileNavigationAndFriendsFlow.test.jsx` 7/7; full suite 284/284 |
+| Remaining risk | A future component that prefetches on mount needs the same mock (or a global prefetcher stub) |

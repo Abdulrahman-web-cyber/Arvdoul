@@ -187,3 +187,22 @@ Remaining risk:
 - N682/N683 rely on the destination screen's own not-found handling when the target was deleted.
 - N684 is a soft delete with no restore UI.
 - N678 shares N676's one-gift race if a follow is removed between the transaction read and commit.
+
+## Batch N686–N688 — CI reliability
+
+| Finding | Commit | Files | Root cause | Repair | Tests |
+| --- | --- | --- | --- | --- | --- |
+| N686 | (this batch) | `.github/workflows/ci.yml` | unit job ran the emulator-only `platformSystemsJourneys`, which hard-fails under CI | ignore that suite in the unit job, keep it in the `guards` emulator step | CI; `jest --listTests` 283 |
+| N687 | (this batch) | `src/__tests__/firestoreRulesCompile.test.js` | `users/dave` was absent, so `allowDMs` defaulted to `everyone` and the decline assertion failed | seed dave with `allowDMs: 'none'` | N029 (CI emulator) |
+| N688 | (this batch) | `src/__tests__/profileNavigationAndFriendsFlow.test.jsx` | BottomNav prefetch loaded real services/Firestore under jsdom (`setImmediate` missing) | mock `routePrefetcher` | suite 7/7 |
+
+Verification after the batch:
+
+| Command | Result |
+| --- | --- |
+| `npm run lint` | 0 errors, 729 warnings |
+| `npm run build` | success (4.76 s) |
+| `NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false` | 284/284 suites, 2911 passed, 5 skipped, 0 failed |
+| `jest --listTests --testPathIgnorePatterns=…` | 283 suites, `platformSystemsJourneys` excluded |
+
+Remaining risk: the emulator suites (rules/two-account) are only verifiable in CI; local runs skip them without Java 21+.
