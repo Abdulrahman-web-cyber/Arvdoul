@@ -46,17 +46,18 @@ Static halves of those suites run in the full Jest pass and are green.
 | Journey | Status | Evidence |
 | --- | --- | --- |
 | New account → profile → avatar | Automated unit only | avatar persistence contract (N664) |
-| Profile editing | Automated unit | `profileReadModel` / `userServicePrivacyProjection` guards green |
+| Profile editing | Automated unit | `profileReadModel` / `userServicePrivacyProjection` guards green; avatar reset syncs Auth (N675) |
 | Friend request → accept → counts | Automated unit | mutual/total contract (N662); two-account emulator blocked |
 | Post → like → comment → notify | Automated unit | existing lifecycle guards green |
 | Messaging send/receive | Automated unit + static | N657/N658/N665; two-account emulator blocked |
 | Stories publish → view | Automated unit | N663; two-account emulator blocked |
 | Sparks playback/interaction | Not run | needs browser/device |
+| Live viewer count | Automated static | join/leave idempotency (N677); real WebRTC session needs a device |
 | Notifications navigate | Static contract | N667 outstanding for digest/bulk |
 | Profile views | Source read | callable is the only writer; dedupe transaction present |
 | Offline recovery | Automated unit | existing offline queue guards green |
 | Blocking / privacy | Automated unit | `userServicePrivacyProjection`, `commentBlockFiltering` green; emulator blocked |
-| Economy integrity | Automated unit | existing monetization guards green |
+| Economy integrity | Automated unit | existing monetization guards green; gift policy enforced on post/chat/live/tip (N676) |
 
 ## Manual / production verification
 

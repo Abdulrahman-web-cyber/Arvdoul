@@ -74,7 +74,7 @@ drift), fabricated success, and silent data loss.
 
 ## 5. Confirmed defects
 
-See `ARVDOUL_DEFECT_REGISTER.md`. Batch 1 repaired: N657–N665, N671–N673.
+See `ARVDOUL_DEFECT_REGISTER.md`. Batch 1 repaired: N657–N665, N671–N673. Batch 2 repaired: N674–N677 (live signalling, avatar reset, gift privacy, live viewer count).
 Suspected / unresolved: N666, N667, N668, N670.
 
 ## 6. Verification status
@@ -83,14 +83,14 @@ Suspected / unresolved: N666, N667, N668, N670.
 | --- | --- | --- |
 | Repository integrity | Passed | baseline documented, branch created from `52334c9` |
 | System coverage | Passed | inventory above |
-| Defect discovery | Passed | 16 findings recorded |
+| Defect discovery | Passed | 20 findings recorded |
 | Root-cause analysis | Passed for confirmed defects | register |
 | Security | Partially verified | no rules loosened; emulator blocked (no Java) |
 | Data integrity | Passed for repaired paths | writer/reader contract tests |
 | Regression protection | Passed | new tests in feed/lifecycle/avatar suites |
 | Build | See final report | `npm run build` |
 | Lint | Passed | `eslint --quiet` exit 0 |
-| Tests | Passed | 283/283 suites, 2874 passed, 5 skipped |
+| Tests | Passed | 283/283 suites, 2887 passed, 5 skipped |
 | Emulator / two-account | Blocked | Java 21+ unavailable |
 | Production verification | Not attempted | no deployment authorisation |
 

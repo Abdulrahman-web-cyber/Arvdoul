@@ -318,3 +318,87 @@ Blocked, Unresolved.
 | Regression test | `lifecycleIntegrityGuards.test.js` → reverse-edge test |
 | Verification | Focused suite green |
 | Remaining risk | None identified |
+
+---
+
+## N674 — ICE candidates applied from an async `forEach` and listeners never released
+
+| Field | Value |
+| --- | --- |
+| Feature | Live streams / Spaces (WebRTC signalling) |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | A rejected `addIceCandidate` became an unhandled rejection; candidate ordering was undefined and signalling listeners outlived the call, so reconnects leaked listeners and could apply stale candidates to a new peer connection |
+| Reproduction | Join a live stream or space, force a network blip during negotiation, leave and rejoin. Console shows unhandled rejections; repeated joins accumulate `onSnapshot` listeners. |
+| Root cause | `snapshot.docChanges().forEach(async …)` — the callback is not awaited, so failures escape and ordering is not guaranteed; the returned unsubscribes were discarded. |
+| Affected files | `src/services/liveService.js`, `src/services/spacesService.js` |
+| Dependencies | `RTCPeerConnection`, Firestore `onSnapshot` |
+| Data risk | None (signalling only) |
+| Security risk | None |
+| Repair | Synchronous `_applyIceCandidates(changes, side)` helper that guards `peerConnection`, queues via `Promise.resolve(...addIceCandidate).catch(...)`, and stores each `onSnapshot` unsubscribe in `candidateUnsubs`; `_teardownSignaling()` releases them on end/destroy. |
+| Regression test | `liveWiringGuard.test.js` → "WebRTC ICE candidate listeners are owned and released (N674)" |
+| Verification | Guard suite green (14/14) |
+| Remaining risk | A real two-peer WebRTC session is not exercised by Jest; needs device verification |
+
+---
+
+## N675 — Removing the avatar left the old image in Firebase Auth
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles / avatars |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | After "Remove photo", surfaces that read `auth.currentUser.photoURL` (composer, comments, messaging header) kept showing the removed custom avatar while the Firestore profile showed the generated default |
+| Reproduction | Set a custom avatar, then remove it. Open the post composer: the old custom image still appears. |
+| Root cause | `updateUserProfile` rewrites `photoURL: ''` to a generated data URI before the Auth sync, so `sanitizedUpdates.photoURL === ''` is never true there and the `https?` branch rejects a data URI — no `authPatch.photoURL` is produced. |
+| Affected files | `src/services/userService.js` |
+| Dependencies | `firebase/auth` `updateProfile` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Capture `resetAvatarRequested` before rewriting and clear `authPatch.photoURL` for that case. |
+| Regression test | `googleAuthProfileUiFixes.test.js` → "removing the avatar also clears the Firebase Auth photoURL (N675)" |
+| Verification | 15/15 in that suite |
+| Remaining risk | None identified |
+
+---
+
+## N676 — "Who can send you gifts" was not enforced on post, live or tip gifts
+
+| Field | Value |
+| --- | --- |
+| Feature | Economy / privacy settings |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | A recipient who chose "No one" still received post and live gifts; a recipient who chose "Friends" accepted gifts from strangers in chat, posts, live streams and tips |
+| Reproduction | Set `settings.privacy.whoCanSendGifts = 'none'`; another account sends a post gift or live gift. The coin transfer succeeds. Set `'friends'`; a non-friend sends a chat gift. It succeeds. |
+| Root cause | Only `sendMessageGift` read the setting and only for `'none'`; `sendGift`, `sendLiveGift` and `sendLiveTip` never consulted it, and `'friends'` was never mapped to mutual follows. |
+| Affected files | `functions/monetization.js` |
+| Dependencies | `follows` edges (mutual follow = friends, matching `functions/calls.js`) |
+| Data risk | None; coin ledger still double-entry |
+| Security risk | Privacy control bypass |
+| Repair | One `assertGiftPolicyAllowed(recipientUid, senderUid, …)` helper enforces `none` and `friends` (both `follows` directions) inside the existing transactions; called from `sendGift`, `sendMessageGift`, `sendLiveGift`, `sendLiveTip`. |
+| Regression test | `liveMonetizationGuard.test.js` → "the global gift policy is enforced on every gift path (N676)" |
+| Verification | 10/10 in that suite |
+| Remaining risk | The friend check is evaluated inside the transaction; a follow removed mid-transaction can still allow that one gift |
+
+---
+
+## N677 — Live viewer count double-counted joins and leaves
+
+| Field | Value |
+| --- | --- |
+| Feature | Live streams |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | The "watching now" number drifted upward after reconnects/remounts and downward after a repeated leave, so it did not reflect the audience |
+| Reproduction | Open a live stream (React StrictMode remount or reconnect calls `joinLiveStream` twice without a leave); the count increases twice. Leave twice; it decreases twice. |
+| Root cause | `joinLiveStream` incremented the sharded `viewerCount` on every call even when the viewer row was already active; `leaveLiveStream` decremented whenever a row existed, even if `leftAt` was already set (and re-added watch minutes). |
+| Affected files | `src/services/liveService.js` |
+| Dependencies | `CountersManager` sharded `viewerCount`, `live_viewers/{streamId}_{viewerId}` |
+| Data risk | Counter drift only |
+| Security risk | None |
+| Repair | Join returns early when the row exists with no `leftAt`; leave returns early when `leftAt` is already set. A rejoin after a leave still increments once and refreshes `joinedAt`. |
+| Regression test | `liveWiringGuard.test.js` → "the live viewer count is join/leave idempotent (N677)" |
+| Verification | Guard suite green (14/14) |
+| Remaining risk | A client crash without `leaveLiveStream` still leaves the viewer counted until a server sweep (no sweeper today) |

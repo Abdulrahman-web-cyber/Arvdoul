@@ -731,6 +731,22 @@ subcollection guarded by `profileSectionReadable` and every reader
 (`AboutScreen`, `passportService`, search hydration) is migrated. The graph
 *list* scopes (`followersList`, `followingList`) are already enforced in rules.
 
+## Gift privacy is enforced by every coin-gift path
+`settings.privacy.whoCanSendGifts` (`everyone` | `friends` | `none`) is read by
+`functions/monetization.js#assertGiftPolicyAllowed`, which `sendGift`,
+`sendMessageGift`, `sendLiveGift` and `sendLiveTip` each call inside their
+transaction. `friends` means a mutual follow, matching `functions/calls.js`
+`whoCanCall`. Do not add a new coin-moving gift/tip path without calling the
+helper, and do not skip the check to make a transfer succeed.
+
+## Live viewer count is join/leave idempotent
+`liveService.joinLiveStream` increments the sharded `viewerCount` only when the
+`live_viewers/{streamId}_{viewerId}` row is new or was previously left
+(`leftAt` set); a duplicate join (StrictMode remount, reconnect) must not count
+again. `leaveLiveStream` decrements only when `leftAt` is still null and only
+adds watch minutes once. `stats.totalViewers` remains the distinct-viewer total
+maintained by `functions/live.js#onLiveViewerCreate`.
+
 ## Two-account verification runs on the real rules
 `src/__tests__/twoAccountJourneys.test.js` drives the Firestore emulator with
 three authenticated contexts (alice/bob/carol) and asserts the invariants that

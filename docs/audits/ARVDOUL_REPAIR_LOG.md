@@ -129,3 +129,27 @@ Baseline `52334c9` → audit branch `audit/platform-wide-reliability`.
 - **Repair**: set `requestStatus` on the existing result.
 - **Tests**: `lifecycleIntegrityGuards.test.js`.
 - **Remaining risk**: none identified.
+
+## Batch N674–N677 — live, profile, economy
+
+| Finding | Commit | Files | Root cause | Repair | Tests |
+| --- | --- | --- | --- | --- | --- |
+| N674 | (this batch) | `src/services/liveService.js`, `src/services/spacesService.js` | async `forEach` applied ICE candidates; unsubscribes discarded | synchronous `_applyIceCandidates` + `candidateUnsubs` + teardown | `liveWiringGuard` |
+| N675 | (this batch) | `src/services/userService.js` | avatar reset rewrote `photoURL` before the Auth sync, so Auth kept the old image | capture `resetAvatarRequested`; clear `authPatch.photoURL` | `googleAuthProfileUiFixes` |
+| N676 | (this batch) | `functions/monetization.js` | only chat gifts checked `whoCanSendGifts`, only for `none` | shared `assertGiftPolicyAllowed` on post/chat/live/tip paths, `friends` = mutual follows | `liveMonetizationGuard` |
+| N677 | (this batch) | `src/services/liveService.js` | join always incremented; leave always decremented | early return for active re-join / duplicate leave | `liveWiringGuard` |
+
+Verification for the batch:
+
+| Command | Result |
+| --- | --- |
+| `npx eslint` (changed files) | 0 errors (pre-existing warnings only) |
+| `npm run lint` | 0 errors, 729 warnings |
+| `npm run build` | success (5.04 s) |
+| `NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false` | 283/283 suites, 2887 passed, 5 skipped, 0 failed |
+
+Remaining risk:
+
+- N674 needs a real two-peer WebRTC session to verify candidate ordering on a device.
+- N676's friend check is transactional but not immune to a follow removed between the read and the commit (one gift).
+- N677 leaves a viewer counted after a client crash; there is no server sweep for stale `live_viewers` rows.
