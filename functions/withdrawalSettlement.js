@@ -264,6 +264,15 @@ async function settleWithdrawal(deps, withdrawalId, action) {
       const finalBal = await readCoinBalance(t, withdrawalData.userId, { fallbackToPublic: true });
       const currentBalance = finalBal.coins;
       const currentLocked = finalBal.lockedCoins;
+      // Read (not write) the lock rows here, before any write: the completion
+      // path never settled them, only the rejection path did, so every paid-out
+      // withdrawal left a live `withdrawal_lock` of the same amount behind —
+      // any history or reconciliation that sums locks double-counted it.
+      const lockSnapshot = await t.get(
+        db.collection('coin_transactions')
+          .where('metadata.withdrawalId', '==', withdrawalId)
+          .where('type', '==', 'withdrawal_lock')
+      );
 
       if (currentLocked < withdrawalData.amount || currentBalance < withdrawalData.amount) {
         t.update(withdrawalRef, { status: 'failed', failureReason: 'Insufficient balance at finalization.' });
@@ -298,6 +307,12 @@ async function settleWithdrawal(deps, withdrawalId, action) {
         transactionId: finalTxRef.id,
         payoutId: payout.id,
       });
+
+      lockSnapshot.forEach((doc) => t.update(doc.ref, {
+        status: 'settled',
+        settledAt: admin.firestore.FieldValue.serverTimestamp(),
+        metadata: { ...(doc.data().metadata || {}), payoutId: payout.id },
+      }));
 
       // Coins redeemed for fiat leave circulation, so the incremental supply
       // counter (`system/coin_supply`, bumped by every mint/burn path) must be

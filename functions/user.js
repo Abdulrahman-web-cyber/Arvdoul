@@ -122,11 +122,14 @@ async function enqueueDeletionTask(userId, remainingCollections = [], cursors = 
   // deleting users/{uid} or the auth user, so the account was never deleted
   // but the UI said it was.
   try {
-    await db.collection('deletion_tasks').add({
+    // Deterministic id: the cascade re-enqueues on every resumed run, so
+    // `.add()` created a new task each time and the queue grew without bound.
+    await db.collection('deletion_tasks').doc(`user_${userId}`).set({
       userId, remainingCollections, cursors,
       status: 'pending',
       createdAt: FieldValue.serverTimestamp(),
-    });
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
   } catch (e) {
     log('ERROR', 'Durable deletion task write failed', { error: e.message });
   }
@@ -159,9 +162,11 @@ const { getUserIdFromContext, checkIsAdmin } = require('./auth');
 // ----------------------------------------------------------------------
 //  1. deleteUserData (callable) – COMPLETE CASCADE, SUBCOLLECTIONS FIRST
 // ----------------------------------------------------------------------
-exports.deleteUserData = functions.https.onCall(async (data, context) => {
+const deleteUserDataHandler = async (data, context) => {
   const callerUid = getUserIdFromContext(context);
-  await checkRateLimit(callerUid, 'deleteUserData', 2, 3600000); // max 2 deletions/hour
+  if (!context?.arvdoulSystem) {
+    await checkRateLimit(callerUid, 'deleteUserData', 2, 3600000); // max 2 deletions/hour
+  }
   const { userId } = data;
   if (!userId) throw new functions.https.HttpsError('invalid-argument', 'userId is required.');
   if (callerUid !== userId && !(await checkIsAdmin(context))) {
@@ -401,7 +406,62 @@ exports.deleteUserData = functions.https.onCall(async (data, context) => {
     log('ERROR', 'deleteUserData failed', { userId, error: error.message });
     throw new functions.https.HttpsError('internal', error.message);
   }
-});
+};
+
+exports.deleteUserData = functions.https.onCall(deleteUserDataHandler);
+
+// Resumes offloaded deletions. The 2,000-document direct cap pushes the rest
+// into `deletion_tasks`, and until this job existed nothing ever drained that
+// queue: an account with more than 2,000 related documents kept its users/{uid}
+// document and its auth user forever while the client reported success.
+exports.processDeletionTasks = functions.pubsub
+  .schedule('every 15 minutes')
+  .timeZone('UTC')
+  .onRun(async () => {
+    const snap = await db.collection('deletion_tasks').where('status', '==', 'pending').limit(3).get();
+    if (snap.empty) return null;
+
+    const tasks = snap.docs
+      .map(doc => ({ doc, data: doc.data() }))
+      .sort((a, b) => (a.data.createdAt?.toMillis?.() || 0) - (b.data.createdAt?.toMillis?.() || 0));
+
+    for (const { doc, data } of tasks) {
+      const attempts = Number(data.attempts || 0);
+      if (attempts >= 10) {
+        await doc.ref.update({ status: 'failed', failureReason: 'Too many attempts', updatedAt: FieldValue.serverTimestamp() });
+        await db.collection('admin_notifications').add({
+          type: 'deletion_task_failed', userId: data.userId, taskId: doc.id,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+        continue;
+      }
+
+      await doc.ref.update({ status: 'running', attempts: attempts + 1, updatedAt: FieldValue.serverTimestamp() });
+      try {
+        // Admin context: the task itself is the authorisation, and the user is
+        // usually already unable to authenticate (that is why they left).
+        const result = await deleteUserDataHandler(
+          { userId: data.userId },
+          { arvdoulSystem: true, auth: { uid: data.userId, token: { admin: true } } }
+        );
+        const done = result?.status === 'completely_deleted';
+        await doc.ref.update({
+          status: done ? 'completed' : 'pending',
+          lastResult: result?.status || null,
+          updatedAt: FieldValue.serverTimestamp(),
+          ...(done ? { completedAt: FieldValue.serverTimestamp() } : {}),
+        });
+      } catch (error) {
+        log('ERROR', 'Deletion task resume failed', { userId: data.userId, error: error.message });
+        await doc.ref.update({
+          status: 'pending',
+          lastError: error.message,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+    }
+    return null;
+  });
 
 // ----------------------------------------------------------------------
 //  2. getMutualFriends (callable) – O(2) queries, capped at 200 follows

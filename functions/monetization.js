@@ -1411,15 +1411,29 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
         // that nothing writes — that silently granted 0 coins.
         const tier = subData.tier;
         const coinAmount = SUBSCRIPTION_TIERS[tier]?.coinsPerMonth || subData.coinsPerMonth || 0;
-        if (coinAmount > 0) {
+
+        // The first invoice is settled by `createSubscription` itself
+        // (`payment_behavior: 'error_if_incomplete'` charges it at creation),
+        // which fires this event too. Crediting here again paid month one
+        // twice. Only renewal + manual invoices grant; prorations for an
+        // upgrade must not hand out a full month.
+        const billingReason = invoice.billing_reason || '';
+        const grantsCoins = billingReason === 'subscription_cycle'
+          || billingReason === 'subscription_update'
+          || billingReason === 'manual';
+        // Dedupe on the INVOICE, not the event id: Stripe redelivers the same
+        // invoice with a different event id.
+        const invoiceKey = `invoice_${invoice.id}`;
+        const invoiceLedgerRef = db.collection('idempotency_ledger').doc(invoiceKey);
+        if (coinAmount > 0 && grantsCoins) {
           // Grant idempotently, keyed on the Stripe invoice id so redelivered
           // webhook events can never double-credit.
-          const ledgerRef = db.collection('idempotency_ledger').doc(`webhook_${event.id}`);
+          const ledgerRef = invoiceLedgerRef;
           const granted = await createFirestoreTransaction(async (t) => {
             const ledgerSnap = await t.get(ledgerRef);
             if (ledgerSnap.exists) return false;
             await creditSubscriptionCoins(t, {
-              userId, tier, coinsPerMonth: coinAmount, idempotencyKey: `webhook_${event.id}`,
+              userId, tier, coinsPerMonth: coinAmount, idempotencyKey: invoiceKey,
             });
             t.set(ledgerRef, {
               function: 'stripeWebhook', userId, result: { success: true, coins: coinAmount },
@@ -1620,7 +1634,13 @@ async function getOrCreateStripeCustomer(uid) {
   if (privateSnap.data()?.stripeCustomerId) return { id: privateSnap.data().stripeCustomerId };
   // PII lives on users_private; the helper falls back to the legacy public doc.
   const email = await getUserEmail(uid);
-  const customer = await stripe.customers.create({ email, metadata: { userId: uid } });
+  // Idempotent on the user: two concurrent first-time calls (double-tap
+  // purchase + subscribe) used to create two Stripe customers, orphan the
+  // first one (and anything attached to it), and overwrite the pointer.
+  const customer = await stripe.customers.create(
+    { email, metadata: { userId: uid } },
+    { idempotencyKey: `cust_${uid}` }
+  );
   await privateRef.set({ stripeCustomerId: customer.id }, { merge: true });
   return customer;
 }

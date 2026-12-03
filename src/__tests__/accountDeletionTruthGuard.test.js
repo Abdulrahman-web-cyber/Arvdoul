@@ -21,7 +21,7 @@ describe('account deletion', () => {
     const start = fn.indexOf('async function enqueueDeletionTask');
     expect(start).toBeGreaterThan(-1);
     const body = fn.slice(start, start + 2000);
-    const persistAt = body.indexOf("db.collection('deletion_tasks').add");
+    const persistAt = body.indexOf("db.collection('deletion_tasks').doc(`user_${userId}`)");
     const workerGateAt = body.indexOf('if (!deletionWorkerUrl) {');
     expect(persistAt).toBeGreaterThan(-1);
     expect(workerGateAt).toBeGreaterThan(persistAt);
@@ -39,5 +39,15 @@ describe('account deletion', () => {
   test('the settings screen does not toast success on a partial result', () => {
     expect(screen).toMatch(/if \(result\?\.success === false\) \{/);
     expect(screen).toMatch(/toast\.error\(result\.message \|\| t\('settings\.accountDeleteFailed'\)\);/);
+  });
+
+  test('a durable deletion task is drained by a scheduled consumer (T01)', () => {
+    expect(fn).toContain('exports.processDeletionTasks = functions.pubsub');
+    expect(fn).toMatch(/where\('status', '==', 'pending'\)/);
+    expect(fn).toMatch(/await deleteUserDataHandler\(/);
+    // A resumed run must not be throttled by the caller's hourly limit.
+    expect(fn).toMatch(/if \(!context\?\.arvdoulSystem\) \{/);
+    // The task id is deterministic, so re-enqueueing cannot grow the queue.
+    expect(fn).toContain('doc(`user_${userId}`)');
   });
 });

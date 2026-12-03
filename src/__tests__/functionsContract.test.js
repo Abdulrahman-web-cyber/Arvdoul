@@ -180,7 +180,9 @@ describe('Monetization server invariants (ledger + idempotency)', () => {
     // It used to read tiers from an unwritten config doc (granting 0) and only
     // sent a push. It must now write the ledger, keyed on the event id.
     expect(monetization).toContain('const coinAmount = SUBSCRIPTION_TIERS[tier]?.coinsPerMonth || subData.coinsPerMonth || 0;');
-    expect(monetization).toContain('idempotency_ledger\').doc(`webhook_${event.id}`)');
+    // Keyed on the INVOICE, not the event: Stripe redelivers the same invoice
+    // under a fresh event id, which is how the first month was paid twice.
+    expect(monetization).toContain('const invoiceKey = `invoice_${invoice.id}`;');
     expect(monetization).not.toContain("configDoc.data()?.SUBSCRIPTION_TIERS");
     expect(monetization).not.toContain("console.log(`Granting ${coinAmount} coins");
   });
