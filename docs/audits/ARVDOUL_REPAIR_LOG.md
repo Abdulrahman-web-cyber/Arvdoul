@@ -12,7 +12,7 @@ Baseline `52334c9` → audit branch `audit/platform-wide-reliability`.
 | `87c4b7d` | `userService.js`, `profileStore.js` | N661, N662, N664 |
 | `d6a1d84` | `callableService.js`, `storyService.js`, `functionsInventoryBaseline.json` | N663 |
 | `269ce6f` | tests + audit documents + `AGENTS.md` | all |
-| (follow-up) | `userService.js`, `NotificationsScreen.jsx` | N672 |
+| (follow-up) | `userService.js`, `NotificationsScreen.jsx` | N672, N673 |
 | (docs/test commit) | new tests + audit documents | all |
 
 ## N671 — Lockfile
@@ -122,3 +122,10 @@ Baseline `52334c9` → audit branch `audit/platform-wide-reliability`.
   the generic follow branch.
 - **Tests**: `lifecycleIntegrityGuards.test.js`.
 - **Remaining risk**: the tab is read on mount only.
+
+## N673 — Pending request reverse edge
+
+- **Root cause**: the pending-request branch replaced the whole result object.
+- **Repair**: set `requestStatus` on the existing result.
+- **Tests**: `lifecycleIntegrityGuards.test.js`.
+- **Remaining risk**: none identified.

@@ -170,6 +170,9 @@ describe('cross-surface reliability fixes', () => {
     expect(userServiceSrc).toMatch(/getFollowStatus\(followerId, followingId, options = \{\}\)/);
     expect(userServiceSrc).toMatch(/const includeReverse = options\.includeReverse === true;/);
     expect(profileStore).toMatch(/includeReverse: true/);
+    // A pending outgoing request must not erase the reverse edge.
+    expect(userServiceSrc).toMatch(/result\.requestStatus = 'pending';/);
+    expect(userServiceSrc).not.toMatch(/result = \{ isFollowing: false, requestStatus: 'pending' \};/);
   });
 
   test('mutual friends keep the server total and truncation flag', () => {

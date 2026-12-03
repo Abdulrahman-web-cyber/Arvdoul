@@ -1882,7 +1882,10 @@ class ProfessionalUserService {
         try {
           const reqSnap = await getDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`));
           if (reqSnap.exists() && reqSnap.data()?.status === 'pending') {
-            result = { isFollowing: false, requestStatus: 'pending' };
+            // Keep the reverse edge: a private target can follow the viewer
+            // while the viewer's request is still pending, and replacing the
+            // object dropped isFollower.
+            result.requestStatus = 'pending';
           }
         } catch { /* no request edge for this pair */ }
       }

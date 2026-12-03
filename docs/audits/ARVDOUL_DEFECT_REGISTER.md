@@ -298,3 +298,23 @@ Blocked, Unresolved.
 | Regression test | `lifecycleIntegrityGuards.test.js` → "a follow request routes to the approval tab…" |
 | Verification | Focused suite green |
 | Remaining risk | The tab is selected on mount; a same-route navigation with a new query needs the existing mount behaviour |
+
+---
+
+## N673 — A pending follow request erased the reverse edge
+
+| Field | Value |
+| --- | --- |
+| Feature | Social graph / profiles |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | A private target who follows the viewer back shows no "follows you" state while the viewer's request is pending |
+| Reproduction | B requests to follow private A; A follows B; open A's profile as B. `isFollower` is missing. |
+| Root cause | `getFollowStatus` replaced the result object with `{ isFollowing: false, requestStatus: 'pending' }`, discarding `isFollower`/`isMutualFriend`. |
+| Affected files | `src/services/userService.js` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Mutate `result.requestStatus = 'pending'` instead of replacing the object. |
+| Regression test | `lifecycleIntegrityGuards.test.js` → reverse-edge test |
+| Verification | Focused suite green |
+| Remaining risk | None identified |
