@@ -158,10 +158,24 @@ export default function NotificationsScreen() {
   const initialMainTabRef = useRef(mainTab);
   const lastNetworkLoadedAtRef = useRef({ uid: null, ts: 0 });
 
+  const prevUidRef = useRef(user?.uid || null);
   useEffect(() => {
     setPendingNetworkAction(null);
     setPendingFollowRequestAction(null);
     lastNetworkLoadedAtRef.current = { uid: null, ts: 0 };
+    if (prevUidRef.current !== (user?.uid || null)) {
+      prevUidRef.current = user?.uid || null;
+      const nextWarm = user?.uid ? readWarmNotifications(user.uid) : null;
+      setNotifications(Array.isArray(nextWarm?.notifications) ? nextWarm.notifications : []);
+      setRequests(Array.isArray(nextWarm?.requests) ? nextWarm.requests : []);
+      setFollowRequests(Array.isArray(nextWarm?.followRequests) ? nextWarm.followRequests : []);
+      setRequestsLoaded(Boolean(nextWarm));
+      setFollowRequestsLoaded(Boolean(nextWarm));
+      setNotificationsLoading(!nextWarm);
+      setNotificationsError(null);
+      setFriendActions({});
+      setFollowRequestActions({});
+    }
   }, [user?.uid]);
 
   // Preload pending friend + follow request lists on mount so the "Network & Friends"
@@ -606,10 +620,12 @@ export default function NotificationsScreen() {
       const routedType = isStoryOrConversationReply ? 'story_reply' : type;
       const category = routedType === 'message' || routedType === 'group_message' || routedType === 'message_request' || routedType === 'story_reply' || routedType === 'vibe_reply' ? 'Messages'
         : routedType?.includes('friend') ? 'Friends'
-          : routedType === 'coin_gift' ? 'Coins'
-            : routedType?.includes('story') || routedType?.includes('vibe_') ? 'Stories'
-              : SYSTEM_NOTIFICATION_TYPES.has(type) ? 'System'
-                : 'All';
+          : (routedType === 'mention' || routedType === 'channel_mention') ? 'Mentions'
+            : (routedType === 'live_stream' || routedType === 'live_gift') ? 'Live'
+              : (routedType === 'coin_gift' || routedType === 'payment_received' || routedType === 'withdrawal_approved' || routedType === 'creator_payout' || routedType === 'ad_revenue' || routedType === 'post_monetized' || routedType === 'subscription_renewal') ? 'Coins'
+                : routedType?.includes('story') || routedType?.includes('vibe_') ? 'Stories'
+                  : SYSTEM_NOTIFICATION_TYPES.has(type) ? 'System'
+                    : 'All';
       const startOfToday = new Date();
       startOfToday.setHours(0, 0, 0, 0);
       const startOfYesterday = new Date(startOfToday);
@@ -658,9 +674,14 @@ export default function NotificationsScreen() {
         unread: !fn.read,
       };
     };
-    const mergeNotifications = (incoming) => {
+    const mergeNotifications = (incoming, snapshotIdSet = null) => {
       setNotifications((prev) => {
-        const byId = new Map(prev.map((n) => [n.id, n]));
+        const byId = new Map();
+        prev.forEach((n) => {
+          if (!snapshotIdSet || snapshotIdSet.has(n.id)) {
+            byId.set(n.id, n);
+          }
+        });
         for (const n of incoming) byId.set(n.id, { ...byId.get(n.id), ...n });
         return Array.from(byId.values()).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
       });
@@ -678,6 +699,9 @@ export default function NotificationsScreen() {
         const raw = Array.isArray(payload)
           ? payload
           : [...addedItems, ...(payload?.modified || [])];
+        const snapshotIdSet = payload?.isFirstSnapshot && Array.isArray(payload?.snapshotIds)
+          ? new Set(payload.snapshotIds)
+          : null;
         setNotificationsError(null);
         setNotificationsLoading(false);
         if (removedIds.length > 0) {
@@ -688,8 +712,13 @@ export default function NotificationsScreen() {
           window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
         }
         initialSnapDone = true;
-        if (raw.length === 0) return;
-        mergeNotifications(raw.map(formatNotification));
+        if (raw.length === 0) {
+          if (snapshotIdSet && snapshotIdSet.size === 0) {
+            setNotifications([]);
+          }
+          return;
+        }
+        mergeNotifications(raw.map(formatNotification), snapshotIdSet);
       });
     } catch (err) {
       console.warn('Notifications stream warning:', err);
@@ -926,10 +955,10 @@ export default function NotificationsScreen() {
       if (activeFilter !== 'All') {
         if (activeFilter === 'Messages' && notif.category !== 'Messages' && notif.type !== 'story_reply' && notif.type !== 'vibe_reply') return false;
         if (activeFilter === 'Friends' && notif.category !== 'Friends' && notif.type !== 'friend_request') return false;
-        if (activeFilter === 'Mentions' && notif.category !== 'Mentions' && notif.type !== 'mention') return false;
+        if (activeFilter === 'Mentions' && notif.category !== 'Mentions' && notif.type !== 'mention' && notif.type !== 'channel_mention') return false;
         if (activeFilter === 'Stories' && notif.category !== 'Stories' && !notif.type?.includes('story') && !notif.type?.includes('vibe_')) return false;
         if (activeFilter === 'Coins' && notif.category !== 'Coins' && !notif.type?.includes('coin')) return false;
-        if (activeFilter === 'Live' && notif.category !== 'Live' && notif.type !== 'live_stream') return false;
+        if (activeFilter === 'Live' && notif.category !== 'Live' && notif.type !== 'live_stream' && notif.type !== 'live_gift') return false;
         if (activeFilter === 'System' && notif.category !== 'System') return false;
       }
       if (searchQuery.trim()) {

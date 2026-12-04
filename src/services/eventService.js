@@ -182,12 +182,16 @@ class EventService {
    * @param {string} ticketTier - Selected ticket tier
    * @returns {Promise<Object>} Registration result
    */
-  async registerForEvent(eventId, userId, ticketTier = 'general') {
+  async registerForEvent(eventId, userId, ticketTier = 'general', status = 'going') {
     await this.initialize();
     // Server-authoritative: the rule only lets the organizer update the event,
     // so a direct write here was denied and registration silently did nothing.
-    const result = await callFunction(FUNCTIONS.REGISTER_FOR_EVENT, { eventId, ticketTier });
-    return { success: true, status: result?.status || 'registered' };
+    const result = await callFunction(FUNCTIONS.REGISTER_FOR_EVENT, {
+      eventId,
+      ticketTier,
+      status: status === 'interested' ? 'interested' : 'going',
+    });
+    return { success: true, status: result?.status || (status === 'interested' ? 'interested' : 'registered') };
   }
 
   /**

@@ -523,8 +523,34 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
     }
   }
 
-  const senderName = senderSnap.exists ? (senderData.displayName || senderSnap.id) : `user ${String(senderId).slice(0, 6)}`;
-  const rawMessage = notificationData.message
+  const senderName = senderSnap.exists
+    ? (
+        (senderData.displayName && senderData.displayName !== 'User' ? senderData.displayName : null)
+        || senderData.username
+        || senderSnap.id
+      )
+    : `user ${String(senderId).slice(0, 6)}`;
+  const DEFAULT_TYPE_MESSAGES = {
+    like: `${senderName} liked your post`,
+    comment: `${senderName} commented on your post`,
+    reply: `${senderName} replied to your comment`,
+    mention: `${senderName} mentioned you`,
+    channel_mention: `${senderName} mentioned you in a channel`,
+    share: `${senderName} shared your post`,
+    repost: `${senderName} reposted your post`,
+    quote: `${senderName} quoted your post`,
+    follow: `${senderName} started following you`,
+    follow_request: `${senderName} requested to follow you`,
+    follow_accepted: `${senderName} accepted your follow request`,
+    friend_request: `${senderName} sent you a friend request`,
+    friend_accepted: `${senderName} accepted your friend request`,
+    message: `${senderName} sent you a message`,
+    group_message: `${senderName} sent a group message`,
+    message_request: `${senderName} sent you a message request`,
+  };
+  const trimmedMsg = typeof notificationData.message === 'string' ? notificationData.message.trim() : '';
+  const rawMessage = trimmedMsg
+    || DEFAULT_TYPE_MESSAGES[type]
     || (senderSnap.exists ? `${senderName} sent you a notification` : 'You have a new notification');
   // `data` (the shape callers like eventService send) and `metadata` (the shape
   // the inbox reads) are both accepted, merged into the single stored map.
@@ -549,28 +575,37 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   }
   const hidePreview = Boolean(prefs?.hidePreview);
   const pushBody = isMessageType && hidePreview ? 'Sent you a new message' : rawMessage;
+  const inferredRoute = (() => {
+    if (type === 'friend_request' || type === 'follow_request') return '/notifications?tab=network';
+    if (type === 'follow' || type === 'follow_accepted' || type === 'friend_accepted') return `/profile/${senderId}`;
+    if (type === 'message_request') return '/messages?tab=requests';
+    return derivePushLink({ type, conversationId, data: metadata }) || null;
+  })();
   // In-app routing target: same-origin absolute path only. A client cannot use
   // this to hand a recipient an external/scheme URL.
-  const actionUrl = normalizeActionUrl(notificationData.actionUrl || metadata.actionUrl || null);
+  const actionUrl = normalizeActionUrl(notificationData.actionUrl || metadata.actionUrl || inferredRoute || null);
   const clickAction = isMessageType && conversationId
     ? (metadata.kind === 'message_request' ? '/messages?tab=requests' : `/messages/${conversationId}`)
     : (normalizeActionUrl(metadata.clickAction) || actionUrl);
   const message = rawMessage;
   const payload = {
-    title: notificationData.title,
+    title: (typeof notificationData.title === 'string' && notificationData.title.trim()) || 'New Notification',
     body: pushBody,
-    type: notificationData.type,
-    targetId: metadata.postId || conversationId || null,
-    conversationId,
-    clickAction,
+    type: notificationData.type || 'general',
+    targetId: metadata.postId || metadata.videoId || conversationId || null,
+    conversationId: conversationId || null,
+    clickAction: clickAction || null,
     priority: notificationData.priority || 'normal',
+    data: Object.fromEntries(
+      Object.entries(metadata).filter(([, v]) => v !== undefined)
+    ),
   };
 
   // A replayed call (server committed, response lost, client re-queued it) must
   // not push twice or create a second inbox row: the id is derived from the
   // event, and an existing row short-circuits before the push is queued.
-  const dedupeTarget = metadata.messageId || metadata.commentId || metadata.postId
-    || conversationId || metadata.eventId || metadata.requestId || null;
+  const dedupeTarget = metadata.messageId || metadata.commentId || metadata.requestNonce
+    || metadata.postId || conversationId || metadata.eventId || metadata.requestId || null;
   const deterministicId = dedupeTarget
     ? crypto.createHash('sha256').update(`${senderId}:${recipientId}:${type}:${dedupeTarget}`).digest('hex').slice(0, 32)
     : null;
@@ -699,6 +734,15 @@ exports.markAllNotificationsRead = functions.https.onCall(async (data, context) 
   }
   await runTransactionWithRetry(async (t) => {
     const snaps = await t.getAll(...shardRefs);
+    if (remaining === 0) {
+      snaps.forEach((snap, i) => {
+        const current = snap.exists ? (snap.data().count || 0) : 0;
+        if (current !== 0) {
+          t.set(shardRefs[i], { count: 0 }, { merge: true });
+        }
+      });
+      return;
+    }
     let toRemove = marked;
     snaps.forEach((snap, i) => {
       if (toRemove <= 0) return;
@@ -753,11 +797,27 @@ exports.getUserNotifications = functions.https.onCall(async (data, context) => {
     if (cursorDoc.exists) q = q.startAfter(cursorDoc);
   }
   const snapshot = await q.get();
-  const notifications = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-  // Rank client side (or server side) – we add score
-  const weights = { message: 100, mention: 90, comment: 80, reply: 80, follow: 70, gift: 65, coin: 60, like: 50, share: 40, system: 30 };
-  const ranked = notifications.map(n => ({ ...n, _score: weights[n.type] || 30 }));
-  ranked.sort((a, b) => b._score - a._score);
+  const notifications = snapshot.docs.map(doc => {
+    const d = doc.data();
+    const createdAtIso = d.createdAt?.toDate ? d.createdAt.toDate().toISOString() : (d.createdAt || null);
+    const createdAtMs = createdAtIso ? new Date(createdAtIso).getTime() : 0;
+    return {
+      id: doc.id,
+      ...d,
+      createdAt: createdAtIso,
+      _createdAtMs: Number.isFinite(createdAtMs) ? createdAtMs : 0,
+    };
+  });
+  // Rank combining type weight + recency decay (newer notifications stay first,
+  // while high-priority alerts get a gentle boost within the same window).
+  const weights = { message: 100, mention: 90, comment: 80, reply: 80, follow: 70, gift: 65, gift_received: 65, coin: 60, like: 50, share: 40, system: 30 };
+  const ranked = notifications.map(n => {
+    const baseWeight = weights[n.type] || 30;
+    const ageHours = n._createdAtMs ? Math.max(0, (Date.now() - n._createdAtMs) / 3600000) : 999;
+    const recencyScore = Math.max(0, 1000 - ageHours * 10);
+    return { ...n, _score: baseWeight + recencyScore };
+  });
+  ranked.sort((a, b) => (b._createdAtMs - a._createdAtMs) || (b._score - a._score));
   const lastDoc = snapshot.docs[snapshot.docs.length - 1];
   const nextCursor = lastDoc ? lastDoc.id : null;
   return { success: true, notifications: ranked, nextCursor, hasMore: snapshot.size === limit };
@@ -772,15 +832,21 @@ exports.getNotificationStats = functions.https.onCall(async (data, context) => {
   }
   const userId = context.auth.uid;
   const shardCount = 10;
-  let unread = 0;
+  const shardRefs = [];
   for (let i = 0; i < shardCount; i++) {
-    const counterRef = db.collection('notification_counters').doc(`${userId}_shard_${i}`);
-    const snap = await counterRef.get();
-    if (snap.exists) unread += snap.data().count || 0;
+    shardRefs.push(db.collection('notification_counters').doc(`${userId}_shard_${i}`));
   }
-  const totalSnap = await db.collection('users').doc(userId).collection('notifications').count().get();
+  const [shardSnaps, totalSnap] = await Promise.all([
+    db.getAll(...shardRefs),
+    db.collection('users').doc(userId).collection('notifications').count().get(),
+  ]);
+  let unread = 0;
+  shardSnaps.forEach((snap) => {
+    if (snap.exists) unread += Number(snap.data()?.count || 0);
+  });
   const total = totalSnap.data().count;
-  const read = total - unread;
+  unread = Math.max(0, Math.min(unread, total));
+  const read = Math.max(0, total - unread);
   return { success: true, stats: { total, read, unread, openRate: total ? (read / total) : 0 } };
 });
 
@@ -863,7 +929,7 @@ exports.processBulkNotifications = functions.firestore
           if (snap?.exists) prefsByRecipient.set(snap.id, snap.data()?.notificationPreferences || null);
         });
       } catch (err) {
-        log.warn('bulk notification preference batch read failed', { error: err.message });
+        log('WARNING', 'bulk notification preference batch read failed', { error: err.message });
       }
     }
 

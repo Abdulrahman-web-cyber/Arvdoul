@@ -12,7 +12,9 @@ import { sanitizeProfileUrl } from '../../config/profileContracts.js';
 import { toast } from 'sonner';
 import ProfileCitizenshipCard from './ProfileCitizenshipCard';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { RichText } from '../../components/Shared/RichText';
 import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar.jsx';
+import { ProfileContentSkeleton } from '../../components/UI/Skeleton.jsx';
 
 function resolvePrimaryMediaUrl(item) {
   if (!item) return null;
@@ -388,7 +390,16 @@ const ProfileFeedGrid = memo(({
         <div>
           <h3 className="font-display text-base sm:text-lg font-bold mb-2 tracking-tight">About Citizen</h3>
           <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            {profile?.bio || 'No bio written yet.'}
+            {profile?.bio ? (
+              <RichText
+                text={profile.bio}
+                mentionClassName="font-semibold text-purple-600 dark:text-sky-400 hover:underline"
+                hashtagClassName="font-semibold text-purple-600 dark:text-purple-400 hover:underline"
+                linkClassName="underline text-blue-600 dark:text-sky-400 hover:opacity-85 break-all"
+              />
+            ) : (
+              'No bio written yet.'
+            )}
           </p>
         </div>
 
@@ -556,11 +567,12 @@ const ProfileFeedGrid = memo(({
     displayItems = displayItems.filter(p => p.type !== 'audio' && p.type !== 'track' && p.type !== 'story' && p.type !== 'vibe');
   }
 
-  // Background loading banner before empty state so initial load never flashes "No Posts Yet" or grey skeleton boxes
+  // Dual-theme content skeleton matching activeTab/viewMode during initial tab load
   if (loading && displayItems.length === 0) {
     return (
-      <div aria-label="Loading profile content" className="w-full py-2">
+      <div aria-label="Loading profile content" aria-busy="true" className="w-full py-2 space-y-3">
         <TopAppLoadingBanner isAnimating={true} label="Loading profile content..." />
+        <ProfileContentSkeleton isDark={isDark} viewMode={viewMode} activeTab={activeTab} />
       </div>
     );
   }

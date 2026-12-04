@@ -315,7 +315,7 @@ class UltimateCommentService {
         await this.firestoreMethods.updateDoc(parentRef, {
           updatedAt: this.firestoreMethods.serverTimestamp(),
           lastActivityAt: this.firestoreMethods.serverTimestamp()
-        });
+        }).catch((e) => logger.warn('Parent comment timestamp update skipped', { parentId: options.parentId, error: e?.message }));
       }
 
       if (extracted.mentions.length > 0) {
@@ -340,9 +340,25 @@ class UltimateCommentService {
 
       this._invalidatePostCache(postId);
 
+      const clientNow = new Date();
+      const clientNowIso = clientNow.toISOString();
+      const resolvedComment = {
+        ...commentData,
+        id: commentId,
+        createdAt: clientNow,
+        updatedAt: clientNow,
+        lastActivityAt: clientNow,
+      };
+
       if (typeof window !== 'undefined') {
         if (LOCAL_COMMENTS_PREFIX) {
-          saveLocalComment(postId, { ...commentData, id: commentId, createdAt: new Date().toISOString() }, userId);
+          saveLocalComment(postId, {
+            ...commentData,
+            id: commentId,
+            createdAt: clientNowIso,
+            updatedAt: clientNowIso,
+            lastActivityAt: clientNowIso,
+          }, userId);
         }
         try {
           window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
@@ -362,7 +378,7 @@ class UltimateCommentService {
       return {
         success: true,
         commentId,
-        comment: { ...commentData, id: commentId },
+        comment: resolvedComment,
         operationId,
         duration: Date.now() - startTime
       };
@@ -524,6 +540,12 @@ class UltimateCommentService {
       let fallbackHasMore = false;
       if (usedFallback) {
         comments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        if (afterId) {
+          const cursorIndex = comments.findIndex((c) => c.id === afterId);
+          if (cursorIndex !== -1) {
+            comments.splice(0, cursorIndex + 1);
+          }
+        }
         if (comments.length > pageSize) {
           comments.length = pageSize;
           fallbackHasMore = true;

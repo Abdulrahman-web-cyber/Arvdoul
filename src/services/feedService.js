@@ -191,6 +191,8 @@ class UltimateFeedService {
     this.mlCache = new Map();
     this._inflightPromises = new Map();
     this._activeScrollSeen = new Map();
+    this.sessionStateCache = new Map();
+    this._emptyAdCheckAt = 0;
 
     this._readyPromise = this._initWithTimeout();
   }
@@ -508,6 +510,10 @@ class UltimateFeedService {
 
   async _loadSessionState(userId) {
     if (this.offlineMode) return { sessionSeed: Math.random(), lastAuthor: null, seenPosts: [], hiddenPosts: [], notInterested: [], topicStreaks: {} };
+    const cached = this.sessionStateCache.get(userId);
+    if (cached && (Date.now() - cached.ts) < 5 * 60 * 1000) {
+      return cached.state;
+    }
     return this._dedupePromise(`session_${userId}`, async () => {
       try {
         await this._ensureInitialized();
@@ -515,7 +521,7 @@ class UltimateFeedService {
         const snap = await getDoc(doc(this.firestore, FEED_CONFIG.SESSION.COLLECTION, userId));
         if (snap.exists()) {
           const data = snap.data();
-          return {
+          const state = {
             sessionSeed: data.sessionSeed ?? Math.random(),
             lastAuthor: data.lastAuthor ?? null,
             seenPosts: data.seenPosts ?? [],
@@ -523,17 +529,22 @@ class UltimateFeedService {
             notInterested: data.notInterested ?? [],
             topicStreaks: data.topicStreaks ?? {},
           };
+          this.sessionStateCache.set(userId, { state, ts: Date.now() });
+          return state;
         }
       } catch (e) {
         logger.warn('Feed session state read failed; starting a fresh session', { userId, error: e?.message });
       }
-      return { sessionSeed: Math.random(), lastAuthor: null, seenPosts: [], hiddenPosts: [], notInterested: [], topicStreaks: {} };
+      const fallback = { sessionSeed: Math.random(), lastAuthor: null, seenPosts: [], hiddenPosts: [], notInterested: [], topicStreaks: {} };
+      this.sessionStateCache.set(userId, { state: fallback, ts: Date.now() });
+      return fallback;
     });
   }
 
   async _saveSessionState(userId, state, immediate = false) {
     if (this.offlineMode) return;
     if (!state) return;
+    this.sessionStateCache.set(userId, { state, ts: Date.now() });
     const save = async () => {
       try {
         await this._ensureInitialized();
@@ -1290,6 +1301,7 @@ class UltimateFeedService {
    * `isBoosted` for the ranking multiplier in `_scoreAndRankPostsOptimized`.
    */
   async _getBoostedPosts(userId, options) {
+    if (options?.prefetchedPromise) return options.prefetchedPromise;
     if (this.offlineMode) return [];
     const limit = options?.limit || FEED_CONFIG.MONETISATION.BOOST_FETCH_LIMIT;
     try {
@@ -1522,6 +1534,55 @@ class UltimateFeedService {
       if (cached) return { ...cached, cached: true, operationId, duration: Date.now() - startTime };
     }
 
+    const expGroup = this._getUserExperimentGroup(userId);
+    const decodedCursor = lastDoc ? this._decodeCursor(lastDoc) : null;
+    const sourceCursors = decodedCursor ? (decodedCursor.s || decodedCursor.sources || null) : null;
+    const pageLimit = Math.min(limit || 20, FEED_CONFIG.ALGORITHM.MAX_POSTS_PER_SOURCE);
+    const cursorFor = (name) => sourceCursors?.[name] || sourceCursors?.sources?.[name] || null;
+    const isForYouTab = feedType === 'for_you' || feedType === 'foryou';
+    const isMlPath = expGroup === 'ml_personalized' && featureFlagService.isEnabled('feed.ml_ranking');
+
+    // Start primary source queries concurrently with session/prefs/interest metadata
+    // instead of serializing a full Firestore RTT before querying posts.
+    const prefetchedSources = {};
+    if (!isMlPath) {
+      const prefetchOpts = {
+        ...options,
+        limit: pageLimit,
+        isFirstPage: !lastDoc,
+        feedType,
+      };
+      if (feedType === 'following') {
+        prefetchedSources.following = this._getFollowingFeedEfficient(userId, { ...prefetchOpts, lastDoc: cursorFor('following')?.o || cursorFor('following') });
+      } else if (feedType === 'friends') {
+        prefetchedSources.friends = this._getFriendsFeedEfficient(userId, { ...prefetchOpts, lastDoc: cursorFor('friends') });
+      } else if (feedType === 'trending') {
+        prefetchedSources.trending = this._getTrendingFeedPaginated(userId, { ...prefetchOpts, lastDoc: cursorFor('trending') });
+      } else if (feedType === 'discover') {
+        prefetchedSources.discover = this._getDiscoverFeedPaginated(userId, {}, { ...prefetchOpts, lastDoc: cursorFor('discover') });
+      } else if (feedType === 'media') {
+        prefetchedSources.media = this._getMediaFeedPaginated(userId, { ...prefetchOpts, lastDoc: cursorFor('media') });
+        prefetchedSources.videos = this._getVideoFeedPaginated(userId, { ...prefetchOpts, lastDoc: cursorFor('videos') });
+      } else if (feedType === 'videos' || feedType === 'sparks') {
+        prefetchedSources.videos = this._getVideoFeedPaginated(userId, { ...prefetchOpts, lastDoc: cursorFor('videos') });
+      } else if (isForYouTab) {
+        const earlyWeights = this.configCache.weights || FEED_CONFIG.ALGORITHM.BASE_WEIGHTS;
+        if (earlyWeights.following > 0.1) {
+          prefetchedSources.following = this._getFollowingFeedEfficient(userId, { ...prefetchOpts, lastDoc: cursorFor('following')?.o || cursorFor('following') });
+        }
+        if (earlyWeights.for_you > 0.1) {
+          prefetchedSources.for_you = this._getForYouFeedFromServer(userId, { ...prefetchOpts, lastDoc: cursorFor('for_you') });
+        }
+        if (earlyWeights.videos >= 0.03) {
+          prefetchedSources.videos = this._getVideoFeedPaginated(userId, { ...prefetchOpts, lastDoc: cursorFor('videos') });
+        }
+        if (!lastDoc) {
+          prefetchedSources.boosted = this._getBoostedPosts(userId, { limit: pageLimit });
+        }
+      }
+    }
+
+    const needFollowingAffinity = isForYouTab && !prefetchedSources.following;
     const [sessionRes, weightsRes, userWeightsRes, userPrefsRes, , interestVectorRes, followingEdgesRes] = await Promise.allSettled([
       this._loadSessionState(userId),
       this._loadWeightsFromConfig(),
@@ -1529,9 +1590,11 @@ class UltimateFeedService {
       this._getUserPreferencesCached(userId),
       this._getHiddenAuthorsCached(userId),
       this.getUserInterestVector(userId),
-      import('./socialGraphService.js')
-        .then(({ getSocialGraphService }) => getSocialGraphService().listEdges(userId, 'following', { limit: 120 }))
-        .catch(() => ({ ids: [] })),
+      needFollowingAffinity
+        ? import('./socialGraphService.js')
+            .then(({ getSocialGraphService }) => getSocialGraphService().listEdges(userId, 'following', { limit: 120 }))
+            .catch(() => ({ ids: [] }))
+        : Promise.resolve({ ids: [] }),
     ]);
 
     const interestVector = interestVectorRes.status === 'fulfilled' && interestVectorRes.value
@@ -1551,7 +1614,7 @@ class UltimateFeedService {
     let notInterestedPosts = new Set(sessionState.notInterested || []);
     let topicStreaks = sessionState.topicStreaks || {};
     const seenKey = `${userId}:${feedType}`;
-    if (feedType === 'for_you' || feedType === 'foryou') {
+    if (isForYouTab) {
       this._mergeSeenPosts(seenKey, sessionState.seenPosts);
     }
     this.notInterestedPosts.set(userId, notInterestedPosts);
@@ -1561,7 +1624,6 @@ class UltimateFeedService {
       scrollSeenIds = new Set();
       this._activeScrollSeen.set(seenKey, scrollSeenIds);
     }
-    const expGroup = await this._getUserExperimentGroup(userId);
     let dynamicWeights = weightsRes.status === 'fulfilled' && weightsRes.value
       ? { ...weightsRes.value }
       : { ...FEED_CONFIG.ALGORITHM.BASE_WEIGHTS };
@@ -1570,7 +1632,7 @@ class UltimateFeedService {
       dynamicWeights = { ...dynamicWeights, following: Math.min(0.6, dynamicWeights.following + 0.05) };
       const total = Object.values(dynamicWeights).reduce((s, w) => s + w, 0);
       Object.keys(dynamicWeights).forEach(k => dynamicWeights[k] /= total);
-    } else if (expGroup === 'ml_personalized' && featureFlagService.isEnabled('feed.ml_ranking')) {
+    } else if (isMlPath) {
       const mlFeed = await this._getMLPersonalizedFeed(userId, { limit, lastDoc });
       if (mlFeed && mlFeed.feed && mlFeed.feed.length > 0) {
         const excludeOnPage = lastDoc ? scrollSeenIds : new Set();
@@ -1610,16 +1672,18 @@ class UltimateFeedService {
 
     const userPreferences = userPrefsRes.status === 'fulfilled' && userPrefsRes.value ? userPrefsRes.value : {};
 
-    let decodedCursor = lastDoc ? this._decodeCursor(lastDoc) : null;
-    const sourceCursors = decodedCursor ? (decodedCursor.s || decodedCursor.sources || null) : null;
-
     const feedSources = await this._fetchOptimizedSources(userId, userPreferences, dynamicWeights, {
       ...options,
       limit,
       lastDoc: sourceCursors,
       isFirstPage: !lastDoc,
-      feedType
+      feedType,
+      _prefetched: prefetchedSources,
     });
+
+    if (followingSet.size === 0 && Array.isArray(feedSources.following)) {
+      feedSources.following.forEach((p) => { if (p?.authorId) followingSet.add(p.authorId); });
+    }
 
     let scoredPosts = this._scoreAndRankPostsOptimized(feedSources, userId, dynamicWeights, sessionSeed, hiddenPosts, seenPostIds, {
       allowSeenFallback: !lastDoc,
@@ -1699,7 +1763,7 @@ class UltimateFeedService {
 
   async _fetchOptimizedSources(userId, preferences, weights, options) {
     const sources = {};
-    const { limit, lastDoc, feedType, isFirstPage } = options;
+    const { limit, lastDoc, feedType, isFirstPage, _prefetched = {} } = options;
     const pageLimit = Math.min(limit || 20, FEED_CONFIG.ALGORITHM.MAX_POSTS_PER_SOURCE);
     const sourcePromises = [];
     const cursorFor = (name) => lastDoc?.[name] || lastDoc?.sources?.[name] || null;
@@ -1712,21 +1776,21 @@ class UltimateFeedService {
     };
 
     if (feedType === 'following') {
-      addSource('following', this._getFollowingFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('following')?.o || cursorFor('following') }));
+      addSource('following', _prefetched.following || this._getFollowingFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('following')?.o || cursorFor('following') }));
     } else if (feedType === 'friends') {
-      addSource('friends', this._getFriendsFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('friends') }));
+      addSource('friends', _prefetched.friends || this._getFriendsFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('friends') }));
     } else if (feedType === 'trending') {
-      addSource('trending', this._getTrendingFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('trending') }));
+      addSource('trending', _prefetched.trending || this._getTrendingFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('trending') }));
     } else if (feedType === 'discover') {
-      addSource('discover', this._getDiscoverFeedPaginated(userId, preferences, { ...options, limit: pageLimit, lastDoc: cursorFor('discover') }));
+      addSource('discover', _prefetched.discover || this._getDiscoverFeedPaginated(userId, preferences, { ...options, limit: pageLimit, lastDoc: cursorFor('discover') }));
     } else if (feedType === 'media') {
-      addSource('media', this._getMediaFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('media') }));
-      addSource('videos', this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
+      addSource('media', _prefetched.media || this._getMediaFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('media') }));
+      addSource('videos', _prefetched.videos || this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
     } else if (feedType === 'videos' || feedType === 'sparks') {
-      addSource('videos', this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
+      addSource('videos', _prefetched.videos || this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
     } else {
       if (weights.following > 0.1) {
-        addSource('following', this._getFollowingFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('following')?.o || cursorFor('following') }));
+        addSource('following', _prefetched.following || this._getFollowingFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('following')?.o || cursorFor('following') }));
       }
       // for_you/trending/discover all run the SAME
       // "newest public posts" query and differ only in client-side scoring.
@@ -1737,7 +1801,7 @@ class UltimateFeedService {
         && weights.for_you >= weights.trending
         && weights.for_you >= weights.discover;
       if (weights.for_you > 0.1) {
-        addSource('for_you', this._getForYouFeedFromServer(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('for_you') }));
+        addSource('for_you', _prefetched.for_you || this._getForYouFeedFromServer(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('for_you') }));
       }
       if (weights.trending > 0.05 && !forYouPrimary) {
         addSource('trending', this._getTrendingFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('trending') }));
@@ -1749,7 +1813,7 @@ class UltimateFeedService {
       // this source unreachable for every default viewer. The `postTypes`
       // gate was removed with it — no writer ever populates that field.
       if (weights.videos >= 0.03) {
-        addSource('videos', this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
+        addSource('videos', _prefetched.videos || this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
       }
       if (weights.sponsored > 0.02 && isFirstPage) {
         addSource('sponsored', this._getSponsoredPosts(userId, { limit: Math.min(2, pageLimit) }));
@@ -1761,7 +1825,7 @@ class UltimateFeedService {
     // a private/blocked author is dropped inside the helper). Only inject on the
     // first page so pagination does not repeat the same boosted pool.
     if (isFirstPage && feedType !== 'following' && feedType !== 'friends') {
-      addSource('boosted', this._getBoostedPosts(userId, { limit: pageLimit }));
+      addSource('boosted', this._getBoostedPosts(userId, { limit: pageLimit, prefetchedPromise: _prefetched.boosted }));
     }
 
     const timedPromises = sourcePromises.map(p =>
@@ -2134,9 +2198,27 @@ class UltimateFeedService {
     const adPositions = [];
     for (let i = adInterval; i <= posts.length; i += adInterval) adPositions.push(i);
     if (adPositions.length === 0) return posts;
-    const adPromises = adPositions.map((pos, index) => this._getCachedOrFreshAd(userId, index));
-    const ads = await Promise.all(adPromises);
-    const validAds = ads.filter(ad => ad !== null);
+
+    // Fetch eligible feed ads at most once per page (with 60s negative cache when empty)
+    // instead of querying advertising/monetization independently per ad slot.
+    let validAds = [];
+    const now = Date.now();
+    if (now - (this._emptyAdCheckAt || 0) >= 60 * 1000) {
+      const firstAd = await this._getCachedOrFreshAd(userId, 0);
+      if (firstAd) {
+        validAds.push(firstAd);
+        if (adPositions.length > 1) {
+          const rest = await Promise.all(
+            adPositions.slice(1).map((_, idx) => this._getCachedOrFreshAd(userId, idx + 1))
+          );
+          validAds = validAds.concat(rest.filter((ad) => ad !== null));
+        }
+      } else {
+        this._emptyAdCheckAt = now;
+      }
+    }
+    if (validAds.length === 0) return posts;
+
     const monetised = [];
     let adIndex = 0;
     for (let i = 0; i < posts.length; i++) {
@@ -2551,6 +2633,7 @@ class UltimateFeedService {
   clearUserCache(userId) {
     for (const [key] of this.cache.entries()) if (key.includes(`_${userId}_`)) this.cache.delete(key);
     for (const key of this._activeScrollSeen.keys()) if (key.startsWith(`${userId}:`)) this._activeScrollSeen.delete(key);
+    this.sessionStateCache.delete(userId);
     this.userPreferences.delete(userId);
     this.userFeedState.delete(userId);
     this.feedHistory.delete(userId);
@@ -2567,6 +2650,8 @@ class UltimateFeedService {
   clearCache() {
     this.cache.clear();
     this._activeScrollSeen.clear();
+    this.sessionStateCache.clear();
+    this._emptyAdCheckAt = 0;
     this.userPreferences.clear();
     this.userFeedState.clear();
     this.feedHistory.clear();

@@ -429,10 +429,17 @@ class UltimateNotificationsService {
             if (this.messaging && hasNotification && Notification.permission === 'granted') {
               await this._refreshPushToken(user.uid);
               this._startPeriodicTokenRefresh(user.uid);
+              this._setupPushMessageListener();
             }
-          } else if (!user && this.tokenRefreshInterval) {
-            clearInterval(this.tokenRefreshInterval);
-            this.tokenRefreshInterval = null;
+          } else {
+            if (this.tokenRefreshInterval) {
+              clearInterval(this.tokenRefreshInterval);
+              this.tokenRefreshInterval = null;
+            }
+            if (typeof this._pushMessageUnsub === 'function') {
+              try { this._pushMessageUnsub(); } catch (unsubErr) { logger.warn('Push listener cleanup failed', { error: unsubErr?.message }); }
+              this._pushMessageUnsub = null;
+            }
           }
         });
 
@@ -558,7 +565,16 @@ class UltimateNotificationsService {
       this._notifyCountChanged();
       return result.data;
     } catch (err) {
-      await this.offlineQueue.add('markAsRead', { notificationId, userId });
+      const code = String(err?.code || '').toLowerCase();
+      const nonRetryable =
+        code.includes('permission-denied') ||
+        code.includes('invalid-argument') ||
+        code.includes('unauthenticated') ||
+        code.includes('failed-precondition') ||
+        code.includes('not-found');
+      if (!nonRetryable) {
+        await this.offlineQueue.add('markAsRead', { notificationId, userId });
+      }
       throw enhanceError(err, 'Failed to mark read');
     }
   }
@@ -764,14 +780,15 @@ class UltimateNotificationsService {
   }
 
   _setupPushMessageListener() {
-    if (!this.messaging || !this.messagingMethods.onMessage) return;
-    this.messagingMethods.onMessage(this.messaging, (payload) => {
+    if (!this.messaging || !this.messagingMethods?.onMessage) return;
+    if (typeof this._pushMessageUnsub === 'function') return;
+    this._pushMessageUnsub = this.messagingMethods.onMessage(this.messaging, (payload) => {
       if (payload.notification) {
         this._showNativeNotification({
           id: payload.data?.notificationId || Date.now().toString(),
           title: payload.notification.title,
           message: payload.notification.body,
-          actionUrl: this._validateActionUrl(payload.data?.click_action),
+          actionUrl: this._validateActionUrl(payload.data?.click_action || payload.data?.url),
           actions: this._safeParseActions(payload.data?.actions),
         });
       }
@@ -898,6 +915,7 @@ class UltimateNotificationsService {
   subscribeToUserNotifications(userId, callback) {
     const subscriptionId = `notif_${userId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     let cancelled = false;
+    let firstEmission = true;
     const setup = async () => {
       if (cancelled) return;
       await this.ensureInitialized();
@@ -906,10 +924,13 @@ class UltimateNotificationsService {
       const q = this.fs.query(notifsRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(50));
       const unsubscribe = this.fs.onSnapshot(q, async (snapshot) => {
         if (cancelled) return;
+        const isFirstSnapshot = firstEmission;
+        firstEmission = false;
         const changes = snapshot.docChanges();
         const added = [];
         const modified = [];
         const removed = [];
+        const snapshotIds = snapshot.docs.map((d) => d.id);
         changes.forEach(change => {
           if (change.type === 'removed') {
             removed.push(change.doc.id);
@@ -933,6 +954,8 @@ class UltimateNotificationsService {
           added: this._filterHiddenSenders(added, hidden),
           modified: this._filterHiddenSenders(modified, hidden),
           removed,
+          snapshotIds,
+          isFirstSnapshot,
           subscriptionId,
         });
       }, (err) => {
@@ -999,6 +1022,7 @@ class UltimateNotificationsService {
       senderId: likerId,
       title: 'New like',
       message: '',
+      actionUrl: postId ? `/post/${postId}` : null,
       metadata: { postId },
       priority: 'normal',
     });
@@ -1012,6 +1036,7 @@ class UltimateNotificationsService {
       senderId: commenterId,
       title: 'New comment',
       message: '',
+      actionUrl: postId ? `/post/${postId}` : null,
       metadata: { postId, commentId },
       priority: 'normal',
     });
@@ -1025,6 +1050,7 @@ class UltimateNotificationsService {
       senderId: followerId,
       title: 'New follower',
       message: '',
+      actionUrl: followerId ? `/profile/${followerId}` : null,
       metadata: { followerId, userId: followerId },
       priority: 'normal',
     });
@@ -1038,9 +1064,11 @@ class UltimateNotificationsService {
       senderId: fromUserId,
       title: 'New friend request',
       message: `${fromDisplayName || `user ${String(fromUserId).slice(0, 6)}`} sent you a friend request`,
+      actionUrl: '/notifications?tab=network',
       // requestId is the friend_requests doc id, so the recipient's Accept /
-      // Decline buttons act on the real request document.
-      metadata: { fromUserId, requestId: `${fromUserId}_${toUserId}` },
+      // Decline buttons act on the real request document. requestNonce lets
+      // a re-sent request notify after a prior decline/cancel.
+      metadata: { fromUserId, requestId: `${fromUserId}_${toUserId}`, requestNonce: Date.now() },
       priority: 'normal',
     });
   }

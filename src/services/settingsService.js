@@ -220,8 +220,17 @@ class SettingsService {
     this._cache.set(this._cacheKey(userId), { settings: merged, at: Date.now() });
     writeWarmSettings(userId, merged);
     try {
-      const { fstore, ref } = await this._settingsRef(userId);
+      const { fstore, ref, db } = await this._settingsRef(userId);
       await fstore.setDoc(ref, { settings: merged }, { merge: true });
+      if (merged?.notifications) {
+        await fstore.setDoc(
+          fstore.doc(db, 'user_settings', userId),
+          { notificationPreferences: merged.notifications },
+          { merge: true }
+        ).catch((syncErr) => {
+          logger.warn('[Settings] notificationPreferences replace sync skipped:', { error: syncErr?.message });
+        });
+      }
       return { success: true, settings: merged };
     } catch (err) {
       throw new Error(`SETTINGS_SAVE_FAILED: ${err.message}`);

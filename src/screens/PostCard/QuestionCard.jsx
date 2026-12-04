@@ -10,6 +10,7 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { getReputationBand } from '../../services/levelSystemService.js';
 import { resolveActorName } from '../../services/profileReadModel.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import RichText from '../../components/Shared/RichText.jsx';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -55,12 +56,18 @@ const ExpandableText = React.memo(({ text, maxLength = 200, tokens }) => {
   }, [safeText]);
 
   if (safeText.length <= maxLength) {
-    return <span className="text-sm whitespace-pre-wrap break-words" style={{ color: tokens.textSecondary }}>{safeText}</span>;
+    return (
+      <span className="text-sm whitespace-pre-wrap break-words" style={{ color: tokens.textSecondary }}>
+        <RichText text={safeText} stopPropagation />
+      </span>
+    );
   }
   const displayText = expanded ? safeText : safeText.slice(0, maxLength) + '…';
   return (
     <div>
-      <span className="text-sm whitespace-pre-wrap break-words" style={{ color: tokens.textSecondary }}>{displayText}</span>
+      <span className="text-sm whitespace-pre-wrap break-words" style={{ color: tokens.textSecondary }}>
+        <RichText text={displayText} stopPropagation />
+      </span>
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
@@ -94,6 +101,7 @@ const AnswerItem = React.memo(({
   const isAnswerAuthor = answer.userId === currentUserId;
   const canMarkBest = isAuthor && !isBest && !answer.isBest;
   const voteLock = useRef(false);
+  const [markingBest, setMarkingBest] = useState(false);
 
   useEffect(() => {
     setUserVote(answer.userVote || null);
@@ -145,6 +153,19 @@ const AnswerItem = React.memo(({
       } catch (err) {
         toast.error('Delete failed');
       }
+    }
+  };
+
+  const handleMarkBest = async () => {
+    if (markingBest || typeof onMarkBest !== 'function') return;
+    setMarkingBest(true);
+    try {
+      await onMarkBest(answer.id);
+      toast.success('Marked as best answer');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to mark best answer');
+    } finally {
+      setMarkingBest(false);
     }
   };
 
@@ -241,8 +262,13 @@ const AnswerItem = React.memo(({
           </>
         )}
         {canMarkBest && (
-          <button type="button" onClick={() => onMarkBest(answer.id)} className="min-h-[44px] px-2 text-arvdoul-purple dark:text-purple-400 hover:opacity-80 transition flex items-center gap-1 text-xs">
-            <Star className="w-3.5 h-3.5" /> Mark Best
+          <button
+            type="button"
+            disabled={markingBest}
+            onClick={handleMarkBest}
+            className="min-h-[44px] px-2 text-arvdoul-purple dark:text-purple-400 hover:opacity-80 transition flex items-center gap-1 text-xs disabled:opacity-50"
+          >
+            <Star className="w-3.5 h-3.5" /> {markingBest ? 'Marking…' : 'Mark Best'}
           </button>
         )}
         <button type="button" onClick={() => onReport(answer.id)} className="ml-auto min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-red-500 transition" aria-label="Report">

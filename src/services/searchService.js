@@ -5,7 +5,7 @@
 import { getMonetizationService } from './monetizationService.js';
 import { featureFlagService } from './featureFlagService.js';
 import { isSafeFeedItem } from '../utils/contentSafety.js';
-import { collection, query as firestoreQuery, where, limit as firestoreLimit, getDocs, startAfter } from "firebase/firestore";
+import { collection, query as firestoreQuery, where, orderBy, limit as firestoreLimit, getDocs, startAfter } from "firebase/firestore";
 
 function enhanceError(error, defaultMessage) {
   const code = error?.code || 'unknown';
@@ -47,6 +47,14 @@ const SEARCH_CONFIG = {
     users: 'user',
     posts: 'post',
     videos: 'video',
+    images: 'image',
+    communities: 'community',
+    live: 'live',
+    events: 'event',
+    polls: 'poll',
+    questions: 'question',
+    audio: 'audio',
+    places: 'place',
   },
 
   SORT_REPLICAS: {
@@ -131,7 +139,7 @@ const SEARCH_CONFIG = {
 
   PERSONALIZATION: {
     ENABLED: true,
-    TYPE_BOOST: { users: 1.0, posts: 1.2, videos: 1.5 },
+    TYPE_BOOST: { users: 1.0, posts: 1.2, videos: 1.5, communities: 1.2, events: 1.2, live: 1.4, polls: 1.15, questions: 1.15, images: 1.2, audio: 1.15, places: 1.1 },
     FRESHNESS_DAYS: 7,
     FRESHNESS_BOOST: 1.3,
     ENGAGEMENT_BOOST_CAP: 2.0,
@@ -139,7 +147,7 @@ const SEARCH_CONFIG = {
 
   RANKING_FUSION: {
     ENABLED: true,
-    TYPE_WEIGHTS: { users: 0.3, posts: 0.4, videos: 0.3 },
+    TYPE_WEIGHTS: { users: 0.3, posts: 0.4, videos: 0.3, communities: 0.35, events: 0.35, live: 0.4, polls: 0.35, questions: 0.35, images: 0.35, audio: 0.3, places: 0.3 },
     DIVERSITY_FACTOR: 0.15,
     TRENDING_BOOST: 0.2,
     MAX_FUSED_HITS: 1000,
@@ -319,6 +327,7 @@ class UltimateSearchService {
     this.currentRequestId = 0;
     this.debounceTimer = null;
     this.pendingSearchPromise = null;
+    this.pendingSearchResolve = null;
     this.lastSearchKey = null;
     this.insightsClient = null;
     this.blockCache = new Map();
@@ -462,9 +471,11 @@ class UltimateSearchService {
     const resolvedPage = options.cursor !== undefined && options.cursor !== null
       ? Number(options.cursor)
       : (options.page || SEARCH_CONFIG.DEFAULT_PAGE);
+    const isBackground = Boolean(options.background);
+    const isImmediate = Boolean(options.immediate || isBackground || options.cursor !== undefined);
     const cacheKeyObj = {
       q: normalizedQuery,
-      i: (options.indices || Object.values(SEARCH_CONFIG.BASE_INDICES)).sort(),
+      i: (options.indices || Object.values(SEARCH_CONFIG.BASE_INDICES)).slice().sort(),
       p: resolvedPage,
       h: options.hitsPerPage || SEARCH_CONFIG.DEFAULT_HITS_PER_PAGE,
       f: options.filters || '',
@@ -476,28 +487,43 @@ class UltimateSearchService {
     };
     const cacheKey = fastHash(cacheKeyObj);
 
-    if (this.pendingSearchPromise && this.lastSearchKey === cacheKey) {
+    if (!isBackground && this.pendingSearchPromise && this.lastSearchKey === cacheKey) {
       return this.pendingSearchPromise;
     }
 
-    const requestId = ++this.currentRequestId;
+    const requestId = isBackground ? this.currentRequestId : ++this.currentRequestId;
 
     const execute = async () => {
       try {
-        const result = await this._executeSearch(normalizedQuery, { ...options, page: resolvedPage }, cacheKey, requestId);
+        const result = await this._executeSearch(normalizedQuery, { ...options, page: resolvedPage, isBackground }, cacheKey, requestId);
         return result;
       } finally {
-        if (this.pendingSearchPromise && this.lastSearchKey === cacheKey) {
+        if (!isBackground && this.pendingSearchPromise && this.lastSearchKey === cacheKey) {
           this.pendingSearchPromise = null;
+          this.pendingSearchResolve = null;
           this.lastSearchKey = null;
         }
       }
     };
 
-    if (SEARCH_CONFIG.DEBOUNCE_MS > 0) {
-      if (this.debounceTimer) clearTimeout(this.debounceTimer);
+    if (isBackground) {
+      return execute();
+    }
+
+    if (SEARCH_CONFIG.DEBOUNCE_MS > 0 && !isImmediate) {
+      if (this.debounceTimer) {
+        clearTimeout(this.debounceTimer);
+        this.debounceTimer = null;
+      }
+      if (this.pendingSearchResolve) {
+        this.pendingSearchResolve({ success: false, aborted: true, items: [] });
+        this.pendingSearchResolve = null;
+      }
       this.pendingSearchPromise = new Promise((resolve, reject) => {
+        this.pendingSearchResolve = resolve;
         this.debounceTimer = setTimeout(async () => {
+          this.debounceTimer = null;
+          this.pendingSearchResolve = null;
           try {
             const res = await execute();
             resolve(res);
@@ -508,11 +534,19 @@ class UltimateSearchService {
       });
       this.lastSearchKey = cacheKey;
       return this.pendingSearchPromise;
-    } else {
-      this.pendingSearchPromise = execute();
-      this.lastSearchKey = cacheKey;
-      return this.pendingSearchPromise;
     }
+
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    if (this.pendingSearchResolve) {
+      this.pendingSearchResolve({ success: false, aborted: true, items: [] });
+      this.pendingSearchResolve = null;
+    }
+    this.pendingSearchPromise = execute();
+    this.lastSearchKey = cacheKey;
+    return this.pendingSearchPromise;
   }
 
   async _executeSearch(query, options, cacheKey, requestId) {
@@ -526,7 +560,10 @@ class UltimateSearchService {
       cache = true,
       userId = null,
       cursorByIndex = null,
+      isBackground = false,
     } = options;
+
+    const isStale = () => !isBackground && this.currentRequestId !== requestId;
 
     if (cache) {
       let cached = null;
@@ -535,7 +572,7 @@ class UltimateSearchService {
       }
       if (!cached) cached = this.localCache.get(cacheKey);
       if (cached) {
-        if (this.currentRequestId !== requestId) return { success: false, aborted: true };
+        if (isStale()) return { success: false, aborted: true, items: [] };
         const viewerId = this._resolveViewerId(options);
         const blocked = await this._getBlockedUserIds(viewerId);
         const filteredItems = this._filterBlockedItems(cached.items, blocked);
@@ -563,16 +600,17 @@ class UltimateSearchService {
     const windowPage = Math.floor((page * hitsPerPage) / windowSize);
 
     try {
-      if (this.client) {
+      const algoliaSupported = indices.every((idx) => ['users', 'posts', 'videos'].includes(idx));
+      if (this.client && algoliaSupported) {
         try {
           resultsByType = await this._algoliaSearch(query, indices, windowPage, windowSize, filters, facetFilters, sortBy, userId, resolvedIndexMap);
-          if (this.currentRequestId !== requestId) return { success: false, aborted: true };
+          if (isStale()) return { success: false, aborted: true, items: [] };
           source = 'algolia';
         } catch (algoliaError) {
-          if (this.currentRequestId !== requestId) return { success: false, aborted: true };
+          if (isStale()) return { success: false, aborted: true, items: [] };
           if (SEARCH_CONFIG.FIRESTORE_FALLBACK.ENABLED) {
-            const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: windowSize, cursorByIndex });
-            if (this.currentRequestId !== requestId) return { success: false, aborted: true };
+            const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: windowSize, cursorByIndex, filters, facetFilters, sortBy });
+            if (isStale()) return { success: false, aborted: true, items: [] };
             resultsByType = fallbackResult.resultsByType;
             nextCursorByIndex = fallbackResult.nextCursorByIndex;
             source = 'firestore';
@@ -581,9 +619,9 @@ class UltimateSearchService {
           }
         }
       } else {
-        // Strict fallback when credentials aren't defined
-        const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: windowSize, cursorByIndex });
-        if (this.currentRequestId !== requestId) return { success: false, aborted: true };
+        // Strict fallback when credentials aren't defined or category is Firestore-native
+        const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: windowSize, cursorByIndex, filters, facetFilters, sortBy });
+        if (isStale()) return { success: false, aborted: true, items: [] };
         resultsByType = fallbackResult.resultsByType;
         nextCursorByIndex = fallbackResult.nextCursorByIndex;
         source = 'firestore';
@@ -720,30 +758,115 @@ class UltimateSearchService {
     return resultsByType;
   }
 
+  _resolveDateCutoffMs(filters) {
+    const dateFilter = typeof filters === 'object' ? filters?.date : null;
+    if (!dateFilter || dateFilter === 'any') return null;
+    const now = Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    if (dateFilter === 'today') return now - day;
+    if (dateFilter === 'week') return now - 7 * day;
+    if (dateFilter === 'month') return now - 30 * day;
+    if (dateFilter === 'year') return now - 365 * day;
+    return null;
+  }
+
+  _itemTimestampMs(item) {
+    const raw = item?.createdAt ?? item?.startTime ?? item?.startDate ?? item?.updatedAt;
+    if (!raw) return 0;
+    if (typeof raw?.toMillis === 'function') return raw.toMillis();
+    if (typeof raw?.toDate === 'function') return raw.toDate().getTime();
+    if (typeof raw === 'number') return raw;
+    const ms = new Date(raw).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  _applySortAndFilters(hits, { filters, facetFilters, sortBy } = {}) {
+    let list = Array.isArray(hits) ? [...hits] : [];
+    const verifiedOnly = Array.isArray(facetFilters) && facetFilters.includes('isVerified:true');
+    if (verifiedOnly) {
+      list = list.filter((h) => h.isVerified === true);
+    }
+    const cutoffMs = this._resolveDateCutoffMs(filters);
+    if (cutoffMs) {
+      list = list.filter((h) => {
+        const ts = this._itemTimestampMs(h);
+        return !ts || ts >= cutoffMs;
+      });
+    }
+    const effectiveSort = (typeof filters === 'object' && filters?.sortBy) || sortBy || 'relevance';
+    if (effectiveSort === 'newest') {
+      list.sort((a, b) => this._itemTimestampMs(b) - this._itemTimestampMs(a));
+    } else if (effectiveSort === 'oldest') {
+      list.sort((a, b) => this._itemTimestampMs(a) - this._itemTimestampMs(b));
+    } else if (effectiveSort === 'popular' || effectiveSort === 'followers_desc') {
+      list.sort((a, b) => {
+        const engA = (a.followerCount ?? a.stats?.likes ?? a.likeCount ?? a.stats?.memberCount ?? 0);
+        const engB = (b.followerCount ?? b.stats?.likes ?? b.likeCount ?? b.stats?.memberCount ?? 0);
+        return engB - engA;
+      });
+    } else if (effectiveSort === 'viewed' || effectiveSort === 'most_viewed') {
+      list.sort((a, b) => (b.stats?.views ?? b.viewCount ?? b.views ?? 0) - (a.stats?.views ?? a.viewCount ?? a.views ?? 0));
+    } else if (effectiveSort === 'commented') {
+      list.sort((a, b) => (b.stats?.comments ?? b.commentCount ?? b.comments ?? 0) - (a.stats?.comments ?? a.commentCount ?? a.comments ?? 0));
+    }
+    return list;
+  }
+
   // FIRESTORE FALLBACK
-  async _firestoreFallbackSearch(query, indices, { hitsPerPage, cursorByIndex }) {
+  async _firestoreFallbackSearch(query, indices, { hitsPerPage, cursorByIndex, filters, facetFilters, sortBy } = {}) {
     const limitCount = Math.min(hitsPerPage, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_RESULTS);
     const resultsByType = {};
     const nextCursorByIndex = {};
+    const filterOpts = { filters, facetFilters, sortBy };
 
-    for (const baseIndex of indices) {
+    const indexTasks = indices.map(async (baseIndex) => {
       let hits = [];
       let lastSnapshot = null;
       const indexCursor = cursorByIndex?.[baseIndex] || null;
 
       switch (baseIndex) {
         case SEARCH_CONFIG.BASE_INDICES.USERS:
-          ({ hits, lastSnapshot } = await this._firestoreSearchUsers(query, limitCount, indexCursor));
+          ({ hits, lastSnapshot } = await this._firestoreSearchUsers(query, limitCount, indexCursor, filterOpts));
           break;
         case SEARCH_CONFIG.BASE_INDICES.POSTS:
-          ({ hits, lastSnapshot } = await this._firestoreSearchPosts(query, limitCount, indexCursor));
+          ({ hits, lastSnapshot } = await this._firestoreSearchPosts(query, limitCount, indexCursor, filterOpts));
           break;
         case SEARCH_CONFIG.BASE_INDICES.VIDEOS:
-          ({ hits, lastSnapshot } = await this._firestoreSearchVideos(query, limitCount, indexCursor));
+          ({ hits, lastSnapshot } = await this._firestoreSearchVideos(query, limitCount, indexCursor, filterOpts));
+          break;
+        case 'images':
+          ({ hits, lastSnapshot } = await this._firestoreSearchPosts(query, limitCount, indexCursor, { ...filterOpts, typeFilter: 'image' }));
+          break;
+        case 'polls':
+          ({ hits, lastSnapshot } = await this._firestoreSearchPosts(query, limitCount, indexCursor, { ...filterOpts, typeFilter: 'poll' }));
+          break;
+        case 'questions':
+          ({ hits, lastSnapshot } = await this._firestoreSearchPosts(query, limitCount, indexCursor, { ...filterOpts, typeFilter: 'question' }));
+          break;
+        case 'audio':
+          ({ hits, lastSnapshot } = await this._firestoreSearchPosts(query, limitCount, indexCursor, { ...filterOpts, typeFilter: 'audio' }));
+          break;
+        case 'communities':
+          ({ hits, lastSnapshot } = await this._firestoreSearchCommunities(query, limitCount, indexCursor, filterOpts));
+          break;
+        case 'events':
+          ({ hits, lastSnapshot } = await this._firestoreSearchEvents(query, limitCount, indexCursor, filterOpts));
+          break;
+        case 'live':
+          ({ hits, lastSnapshot } = await this._firestoreSearchLive(query, limitCount, indexCursor, filterOpts));
+          break;
+        case 'places':
+          ({ hits, lastSnapshot } = await this._firestoreSearchPlaces(query, limitCount, indexCursor, filterOpts));
           break;
         default:
           hits = [];
       }
+      hits = this._applySortAndFilters(hits, filterOpts);
+      return { baseIndex, hits, lastSnapshot };
+    });
+
+    const settled = await Promise.all(indexTasks);
+    for (const { baseIndex, hits, lastSnapshot } of settled) {
       const type = SEARCH_CONFIG.TYPE_MAP[baseIndex] || baseIndex.slice(0, -1);
       const maxScore = Math.max(...(hits.map(h => h._score || 0.1).concat(0.1)));
       resultsByType[baseIndex] = hits.map(hit => ({
@@ -760,31 +883,63 @@ class UltimateSearchService {
     return { resultsByType, nextCursorByIndex };
   }
 
-  async _firestoreSearchUsers(queryStr, limitCount, cursorSnapshot) {
+  async _firestoreSearchUsers(queryStr, limitCount, cursorSnapshot, { facetFilters, sortBy } = {}) {
     const usersRef = collection(this.firestore, 'users');
     const cleanQ = String(queryStr || '').trim().toLowerCase().replace(/^@/, '');
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
+    const verifiedOnly = Array.isArray(facetFilters) && facetFilters.includes('isVerified:true');
     let docs = [];
     let lastSnapshot = null;
 
     if (tokens.length > 0) {
+      const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
       try {
-        let tokenQ = firestoreQuery(usersRef, where('searchTokens', 'array-contains', tokens[0]), firestoreLimit(limitCount));
-        if (cursorSnapshot) tokenQ = firestoreQuery(tokenQ, startAfter(cursorSnapshot));
+        const tokenQ = cursorSnapshot
+          ? firestoreQuery(usersRef, where('searchTokens', 'array-contains', searchToken), startAfter(cursorSnapshot), firestoreLimit(limitCount))
+          : firestoreQuery(usersRef, where('searchTokens', 'array-contains', searchToken), firestoreLimit(limitCount));
         const tokenSnap = await getDocs(tokenQ);
         if (!tokenSnap.empty) {
           docs = tokenSnap.docs;
           lastSnapshot = docs[docs.length - 1];
         }
       } catch (_e) {
-        logger.debug('[Search] token query failed; falling back to unfiltered page', { error: _e?.message });
+        logger.debug('[Search] user token query failed; trying username prefix', { error: _e?.message });
+      }
+
+      if (docs.length === 0) {
+        try {
+          const prefixQ = cursorSnapshot
+            ? firestoreQuery(usersRef, where('username', '>=', tokens[0]), where('username', '<=', tokens[0] + '\uf8ff'), orderBy('username'), startAfter(cursorSnapshot), firestoreLimit(limitCount))
+            : firestoreQuery(usersRef, where('username', '>=', tokens[0]), where('username', '<=', tokens[0] + '\uf8ff'), orderBy('username'), firestoreLimit(limitCount));
+          const prefixSnap = await getDocs(prefixQ);
+          if (!prefixSnap.empty) {
+            docs = prefixSnap.docs;
+            lastSnapshot = docs[docs.length - 1];
+          }
+        } catch (_e) {
+          logger.debug('[Search] username prefix query failed; falling back to bounded page', { error: _e?.message });
+        }
+      }
+    } else if (sortBy === 'followers_desc') {
+      try {
+        const creatorsQ = cursorSnapshot
+          ? firestoreQuery(usersRef, where('isCreator', '==', true), orderBy('followerCount', 'desc'), startAfter(cursorSnapshot), firestoreLimit(limitCount))
+          : firestoreQuery(usersRef, where('isCreator', '==', true), orderBy('followerCount', 'desc'), firestoreLimit(limitCount));
+        const creatorsSnap = await getDocs(creatorsQ);
+        if (!creatorsSnap.empty) {
+          docs = creatorsSnap.docs;
+          lastSnapshot = docs.length === limitCount ? docs[docs.length - 1] : null;
+        }
+      } catch (_e) {
+        logger.debug('[Search] trending creators query fallback', { error: _e?.message });
       }
     }
 
     if (docs.length === 0) {
       try {
-        let q = firestoreQuery(usersRef, firestoreLimit(limitCount));
-        if (cursorSnapshot) q = firestoreQuery(q, startAfter(cursorSnapshot));
+        const q = cursorSnapshot
+          ? firestoreQuery(usersRef, startAfter(cursorSnapshot), firestoreLimit(limitCount))
+          : firestoreQuery(usersRef, firestoreLimit(limitCount));
         const snap = await getDocs(q);
         docs = snap.docs;
         lastSnapshot = docs.length === limitCount ? docs[docs.length - 1] : null;
@@ -800,7 +955,9 @@ class UltimateSearchService {
       const uName = String(data.username || '').toLowerCase();
       const dName = String(data.displayName || '').toLowerCase();
       const bio = String(data.bio || '').toLowerCase();
-      const text = `${uName} ${dName} ${bio}`;
+      const prof = String(data.profession || '').toLowerCase();
+      const loc = String(data.location || '').toLowerCase();
+      const text = `${uName} ${dName} ${bio} ${prof} ${loc}`;
 
       if (cleanQ) {
         if (uName.startsWith(cleanQ)) score += 10;
@@ -811,45 +968,47 @@ class UltimateSearchService {
       for (const token of tokens) {
         if (text.includes(token)) score += 2;
       }
-      if (tokens.length === 0) score = 1;
+      if (tokens.length === 0) score = 1 + Math.log10((data.followerCount || 0) + 1);
 
       return { objectID: doc.id, id: doc.id, ...data, _score: score };
     });
 
     if (tokens.length > 0) {
       hits.sort((a, b) => b._score - a._score);
+    } else {
+      hits.sort((a, b) => (b.followerCount || 0) - (a.followerCount || 0));
     }
-    // The unfiltered fallback page exists only because the token query can fail
-    // (a missing index, an offline blip). Returning every document on that page
-    // meant a search for a term nobody matches still listed arbitrary accounts,
-    // so a real "no results" state was unreachable.
-    const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0) : hits;
+    let matched = tokens.length > 0 ? hits.filter((h) => h._score > 0) : hits;
+    if (verifiedOnly) {
+      matched = matched.filter((h) => h.isVerified === true);
+    }
     const limited = matched.slice(0, limitCount);
     return { hits: limited, lastSnapshot };
   }
 
-  async _firestoreSearchPosts(queryStr, limitCount, cursorSnapshot) {
+  async _firestoreSearchPosts(queryStr, limitCount, cursorSnapshot, { typeFilter, filters } = {}) {
     const postsRef = collection(this.firestore, 'posts');
     const rawQ = String(queryStr || '').trim();
     const isHashtagQuery = rawQ.startsWith('#');
     const cleanQ = rawQ.toLowerCase().replace(/^#/, '');
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
+    const resolvedType = typeFilter || (typeof filters === 'object' && filters?.contentType && filters.contentType !== 'all' ? filters.contentType.replace(/s$/, '') : null);
     let docs = [];
     let lastSnapshot = null;
 
     if (isHashtagQuery && tokens.length > 0) {
       try {
-        let tagQ = firestoreQuery(
-          postsRef,
+        const tagConstraints = [
           where('authorIsPrivate', '==', false),
           where('visibility', '==', 'public'),
           where('status', '==', 'published'),
           where('isDeleted', '==', false),
+          ...(resolvedType ? [where('type', '==', resolvedType)] : []),
           where('hashtags', 'array-contains', tokens[0]),
-          firestoreLimit(limitCount)
-        );
-        if (cursorSnapshot) tagQ = firestoreQuery(tagQ, startAfter(cursorSnapshot));
-        const tagSnap = await getDocs(firestoreQuery(tagQ, firestoreLimit(limitCount)));
+          ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
+          firestoreLimit(limitCount),
+        ];
+        const tagSnap = await getDocs(firestoreQuery(postsRef, ...tagConstraints));
         if (!tagSnap.empty) {
           docs = tagSnap.docs;
           lastSnapshot = docs[docs.length - 1];
@@ -860,29 +1019,83 @@ class UltimateSearchService {
     }
 
     if (docs.length === 0 && tokens.length > 0) {
+      const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
       try {
-        let tokenQ = firestoreQuery(postsRef, where('authorIsPrivate', '==', false), where('visibility', '==', 'public'), where('status', '==', 'published'), where('isDeleted', '==', false), where('searchTokens', 'array-contains', tokens[0]), firestoreLimit(limitCount));
-        if (cursorSnapshot) tokenQ = firestoreQuery(tokenQ, startAfter(cursorSnapshot));
-        const tokenSnap = await getDocs(tokenQ);
+        const tokenConstraints = [
+          where('authorIsPrivate', '==', false),
+          where('visibility', '==', 'public'),
+          where('status', '==', 'published'),
+          where('isDeleted', '==', false),
+          ...(resolvedType ? [where('type', '==', resolvedType)] : []),
+          where('searchTokens', 'array-contains', searchToken),
+          ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
+          firestoreLimit(limitCount),
+        ];
+        const tokenSnap = await getDocs(firestoreQuery(postsRef, ...tokenConstraints));
         if (!tokenSnap.empty) {
           docs = tokenSnap.docs;
           lastSnapshot = docs[docs.length - 1];
         }
       } catch (_e) {
-        logger.debug('[Search] token query failed; falling back to unfiltered page', { error: _e?.message });
+        logger.debug('[Search] token query failed; falling back to recent public posts', { error: _e?.message });
       }
     }
 
     if (docs.length === 0) {
       try {
-        let q = firestoreQuery(postsRef, where('authorIsPrivate', '==', false), where('visibility', '==', 'public'), where('status', '==', 'published'), where('isDeleted', '==', false), firestoreLimit(limitCount));
-        if (cursorSnapshot) q = firestoreQuery(q, startAfter(cursorSnapshot));
-        const snap = await getDocs(q);
+        const orderedConstraints = [
+          where('authorIsPrivate', '==', false),
+          where('visibility', '==', 'public'),
+          where('status', '==', 'published'),
+          where('isDeleted', '==', false),
+          ...(resolvedType ? [where('type', '==', resolvedType)] : []),
+          orderBy('createdAt', 'desc'),
+          ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
+          firestoreLimit(limitCount),
+        ];
+        const snap = await getDocs(firestoreQuery(postsRef, ...orderedConstraints));
         docs = snap.docs;
         lastSnapshot = docs.length === limitCount ? docs[docs.length - 1] : null;
       } catch (_e) {
-        logger.debug('[Search] fallback page query failed; returning empty', { error: _e?.message });
-        docs = [];
+        try {
+          const fallbackConstraints = [
+            where('authorIsPrivate', '==', false),
+            where('visibility', '==', 'public'),
+            where('status', '==', 'published'),
+            where('isDeleted', '==', false),
+            ...(resolvedType ? [where('type', '==', resolvedType)] : []),
+            ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
+            firestoreLimit(limitCount),
+          ];
+          const snap = await getDocs(firestoreQuery(postsRef, ...fallbackConstraints));
+          docs = snap.docs;
+          lastSnapshot = docs.length === limitCount ? docs[docs.length - 1] : null;
+        } catch (_fallbackErr) {
+          logger.debug('[Search] fallback page query failed; returning empty', { error: _fallbackErr?.message });
+          docs = [];
+        }
+      }
+    }
+
+    // Legacy image posts may have been saved as type='media' or type='post' with image attachments.
+    if (docs.length === 0 && resolvedType === 'image') {
+      try {
+        const imgFallbackSnap = await getDocs(firestoreQuery(
+          postsRef,
+          where('authorIsPrivate', '==', false),
+          where('visibility', '==', 'public'),
+          where('status', '==', 'published'),
+          where('isDeleted', '==', false),
+          orderBy('createdAt', 'desc'),
+          firestoreLimit(limitCount)
+        ));
+        docs = imgFallbackSnap.docs.filter((d) => {
+          const data = d.data() || {};
+          return data.type === 'image' || data.type === 'media' || Boolean(data.imageUrl) ||
+            (Array.isArray(data.media) && data.media.some((m) => m && (!m.type || m.type === 'image')));
+        });
+      } catch (_imgErr) {
+        logger.debug('[Search] image fallback skipped', { error: _imgErr?.message });
       }
     }
 
@@ -890,7 +1103,19 @@ class UltimateSearchService {
       const data = doc.data();
       let score = 0;
       const hashtagsText = (data.hashtags || []).map((t) => String(t || '').replace(/^#/, '')).join(' ');
-      const text = `${data.title || ''} ${data.content || ''} ${(data.tags || []).join(' ')} ${hashtagsText}`.toLowerCase();
+      const extraText = [
+        data.authorName,
+        data.authorUsername,
+        data.poll?.question,
+        data.question?.title,
+        data.question?.body,
+        data.event?.title,
+        data.event?.location,
+        data.audio?.title,
+        data.audio?.artist,
+        data.location?.displayName || (typeof data.location === 'string' ? data.location : ''),
+      ].filter(Boolean).join(' ');
+      const text = `${data.title || ''} ${data.content || ''} ${data.description || ''} ${(data.tags || []).join(' ')} ${hashtagsText} ${extraText}`.toLowerCase();
       if (cleanQ && (data.hashtags || []).some((t) => String(t || '').replace(/^#/, '').toLowerCase() === cleanQ)) score += 8;
       if (cleanQ && text.includes(cleanQ)) score += 5;
       for (const token of tokens) {
@@ -921,18 +1146,17 @@ class UltimateSearchService {
 
     if (isHashtagQuery && tokens.length > 0) {
       try {
-        let tagPostQ = firestoreQuery(
-          postsRef,
+        const tagConstraints = [
           where('authorIsPrivate', '==', false),
           where('visibility', '==', 'public'),
           where('status', '==', 'published'),
           where('isDeleted', '==', false),
           where('type', '==', 'video'),
           where('hashtags', 'array-contains', tokens[0]),
-          firestoreLimit(limitCount)
-        );
-        if (cursorSnapshot) tagPostQ = firestoreQuery(tagPostQ, startAfter(cursorSnapshot));
-        const tagPostSnap = await getDocs(firestoreQuery(tagPostQ, firestoreLimit(limitCount)));
+          ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
+          firestoreLimit(limitCount),
+        ];
+        const tagPostSnap = await getDocs(firestoreQuery(postsRef, ...tagConstraints));
         if (!tagPostSnap.empty) {
           postDocs = tagPostSnap.docs;
           lastSnapshot = postDocs[postDocs.length - 1];
@@ -943,19 +1167,19 @@ class UltimateSearchService {
     }
 
     if (postDocs.length === 0 && tokens.length > 0) {
+      const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
       try {
-        let tokenPostQ = firestoreQuery(
-          postsRef,
+        const tokenConstraints = [
           where('authorIsPrivate', '==', false),
           where('visibility', '==', 'public'),
           where('status', '==', 'published'),
           where('isDeleted', '==', false),
           where('type', '==', 'video'),
-          where('searchTokens', 'array-contains', tokens[0]),
-          firestoreLimit(limitCount)
-        );
-        if (cursorSnapshot) tokenPostQ = firestoreQuery(tokenPostQ, startAfter(cursorSnapshot));
-        const tokenPostSnap = await getDocs(firestoreQuery(tokenPostQ, firestoreLimit(limitCount)));
+          where('searchTokens', 'array-contains', searchToken),
+          ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
+          firestoreLimit(limitCount),
+        ];
+        const tokenPostSnap = await getDocs(firestoreQuery(postsRef, ...tokenConstraints));
         if (!tokenPostSnap.empty) {
           postDocs = tokenPostSnap.docs;
           lastSnapshot = postDocs[postDocs.length - 1];
@@ -967,31 +1191,46 @@ class UltimateSearchService {
 
     if (postDocs.length === 0) {
       try {
-        let fallbackPostQ = firestoreQuery(
-          postsRef,
+        const fallbackConstraints = [
           where('authorIsPrivate', '==', false),
           where('visibility', '==', 'public'),
           where('status', '==', 'published'),
           where('isDeleted', '==', false),
           where('type', '==', 'video'),
-          firestoreLimit(limitCount)
-        );
-        if (cursorSnapshot) fallbackPostQ = firestoreQuery(fallbackPostQ, startAfter(cursorSnapshot));
-        const fallbackSnap = await getDocs(firestoreQuery(fallbackPostQ, firestoreLimit(limitCount)));
+          orderBy('createdAt', 'desc'),
+          ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
+          firestoreLimit(limitCount),
+        ];
+        const fallbackSnap = await getDocs(firestoreQuery(postsRef, ...fallbackConstraints));
         postDocs = fallbackSnap.docs;
         lastSnapshot = postDocs.length === limitCount ? postDocs[postDocs.length - 1] : null;
       } catch (_e) {
-        logger.debug('[Search] canonical video page query note:', { error: _e?.message });
-        postDocs = [];
+        try {
+          const fallbackSnap = await getDocs(firestoreQuery(
+            postsRef,
+            where('authorIsPrivate', '==', false),
+            where('visibility', '==', 'public'),
+            where('status', '==', 'published'),
+            where('isDeleted', '==', false),
+            where('type', '==', 'video'),
+            firestoreLimit(limitCount)
+          ));
+          postDocs = fallbackSnap.docs;
+          lastSnapshot = postDocs.length === limitCount ? postDocs[postDocs.length - 1] : null;
+        } catch (_fallbackErr) {
+          logger.debug('[Search] canonical video page query note:', { error: _fallbackErr?.message });
+          postDocs = [];
+        }
       }
     }
 
     if (postDocs.length < limitCount) {
+      const searchToken = tokens[0]?.replace(/[^a-z0-9]/g, '') || tokens[0];
       try {
         const legacyQ = tokens.length > 0
-          ? firestoreQuery(videosRef, where('isDeleted', '==', false), where('status', '==', 'ready'), where('visibility', '==', 'public'), where('searchTokens', 'array-contains', tokens[0]), firestoreLimit(limitCount))
+          ? firestoreQuery(videosRef, where('isDeleted', '==', false), where('status', '==', 'ready'), where('visibility', '==', 'public'), where('searchTokens', 'array-contains', searchToken), firestoreLimit(limitCount))
           : firestoreQuery(videosRef, where('isDeleted', '==', false), where('status', '==', 'ready'), where('visibility', '==', 'public'), firestoreLimit(limitCount));
-        const legacySnap = await getDocs(firestoreQuery(legacyQ, firestoreLimit(limitCount)));
+        const legacySnap = await getDocs(legacyQ);
         legacyDocs = legacySnap.docs;
       } catch (_e) {
         legacyDocs = [];
@@ -1016,7 +1255,7 @@ class UltimateSearchService {
     const hits = docs.map(d => {
       const data = d.data();
       let score = 0;
-      const text = `${data.title || ''} ${data.description || data.content || ''} ${(data.tags || data.hashtags || []).join(' ')}`.toLowerCase();
+      const text = `${data.title || ''} ${data.description || data.content || ''} ${data.authorName || ''} ${(data.tags || data.hashtags || []).join(' ')}`.toLowerCase();
       if (cleanQ && (data.hashtags || []).some((t) => String(t || '').replace(/^#/, '').toLowerCase() === cleanQ)) score += 8;
       if (cleanQ && text.includes(cleanQ)) score += 5;
       for (const token of tokens) {
@@ -1035,8 +1274,131 @@ class UltimateSearchService {
     if (tokens.length > 0) {
       hits.sort((a, b) => b._score - a._score);
     }
-    const limited = hits.slice(0, limitCount);
+    const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0) : hits;
+    const limited = matched.slice(0, limitCount);
     return { hits: limited, lastSnapshot };
+  }
+
+  async _firestoreSearchCommunities(queryStr, limitCount) {
+    const communitiesRef = collection(this.firestore, 'communities');
+    const cleanQ = String(queryStr || '').trim().toLowerCase();
+    const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
+    try {
+      const snap = await getDocs(firestoreQuery(
+        communitiesRef,
+        where('isDeleted', '==', false),
+        where('discoveryEnabled', '==', true),
+        where('privacy', 'in', ['public', 'private']),
+        orderBy('stats.memberCount', 'desc'),
+        firestoreLimit(limitCount)
+      ));
+      const hits = snap.docs.map((d) => {
+        const data = d.data();
+        const text = `${data.name || ''} ${data.description || ''} ${data.category || ''} ${(data.tags || []).join(' ')}`.toLowerCase();
+        let score = tokens.length === 0 ? 1 + Math.log10((data.stats?.memberCount || 0) + 1) : 0;
+        if (cleanQ && text.includes(cleanQ)) score += 5;
+        for (const t of tokens) {
+          if (text.includes(t)) score += 1;
+        }
+        return { objectID: d.id, id: d.id, title: data.name, ...data, _score: score };
+      });
+      const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0).sort((a, b) => b._score - a._score) : hits;
+      return { hits: matched.slice(0, limitCount), lastSnapshot: null };
+    } catch (err) {
+      logger.debug('[Search] communities query skipped', { error: err?.message });
+      return { hits: [], lastSnapshot: null };
+    }
+  }
+
+  async _firestoreSearchEvents(queryStr, limitCount) {
+    const eventsRef = collection(this.firestore, 'events');
+    const cleanQ = String(queryStr || '').trim().toLowerCase();
+    const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
+    const hits = [];
+    try {
+      const snap = await getDocs(firestoreQuery(
+        eventsRef,
+        where('status', 'in', ['published', 'open', 'live', 'ended']),
+        orderBy('startDate', 'asc'),
+        firestoreLimit(limitCount)
+      ));
+      snap.docs.forEach((d) => {
+        const data = d.data();
+        const locText = typeof data.location === 'string' ? data.location : (data.location?.displayName || data.location?.address || '');
+        const text = `${data.title || ''} ${data.description || ''} ${data.category || ''} ${locText}`.toLowerCase();
+        let score = tokens.length === 0 ? 1 : 0;
+        if (cleanQ && text.includes(cleanQ)) score += 5;
+        for (const t of tokens) {
+          if (text.includes(t)) score += 1;
+        }
+        if (score > 0) hits.push({ objectID: d.id, id: d.id, ...data, _score: score });
+      });
+    } catch (err) {
+      logger.debug('[Search] events collection query note', { error: err?.message });
+    }
+    try {
+      const postEvents = await this._firestoreSearchPosts(queryStr, limitCount, null, { typeFilter: 'event' });
+      const seen = new Set(hits.map((h) => h.id));
+      for (const pe of postEvents.hits || []) {
+        if (!seen.has(pe.id)) {
+          hits.push({
+            ...pe,
+            title: pe.event?.title || pe.title || pe.content?.slice(0, 80) || 'Event',
+            description: pe.event?.description || pe.content || '',
+            _isPostEvent: true,
+          });
+        }
+      }
+    } catch (err) {
+      logger.debug('[Search] post events query note', { error: err?.message });
+    }
+    if (tokens.length > 0) hits.sort((a, b) => b._score - a._score);
+    return { hits: hits.slice(0, limitCount), lastSnapshot: null };
+  }
+
+  async _firestoreSearchLive(queryStr, limitCount) {
+    const liveRef = collection(this.firestore, 'live_streams');
+    const cleanQ = String(queryStr || '').trim().toLowerCase();
+    const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
+    try {
+      const snap = await getDocs(firestoreQuery(
+        liveRef,
+        where('status', '==', 'live'),
+        where('isDeleted', '==', false),
+        where('visibility', '==', 'public'),
+        orderBy('startTime', 'desc'),
+        firestoreLimit(limitCount)
+      ));
+      const hits = snap.docs.map((d) => {
+        const data = d.data();
+        const text = `${data.title || ''} ${data.description || ''} ${data.hostName || data.authorName || ''} ${data.category || ''}`.toLowerCase();
+        let score = tokens.length === 0 ? 1 + (data.viewerCount || 0) : 0;
+        if (cleanQ && text.includes(cleanQ)) score += 5;
+        for (const t of tokens) {
+          if (text.includes(t)) score += 1;
+        }
+        return { objectID: d.id, id: d.id, ...data, _score: score };
+      });
+      const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0).sort((a, b) => b._score - a._score) : hits;
+      return { hits: matched.slice(0, limitCount), lastSnapshot: null };
+    } catch (err) {
+      logger.debug('[Search] live streams query skipped', { error: err?.message });
+      return { hits: [], lastSnapshot: null };
+    }
+  }
+
+  async _firestoreSearchPlaces(queryStr, limitCount) {
+    const cleanQ = String(queryStr || '').trim().toLowerCase();
+    const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
+    const { hits } = await this._firestoreSearchPosts(queryStr, limitCount, null, {});
+    const withPlaces = hits.filter((h) => {
+      const loc = h.location?.displayName || h.location?.city || (typeof h.location === 'string' ? h.location : '') || h.event?.location || '';
+      if (!loc) return false;
+      if (tokens.length === 0) return true;
+      const locLower = String(loc).toLowerCase();
+      return tokens.some((t) => locLower.includes(t)) || h._score > 0;
+    });
+    return { hits: withPlaces.slice(0, limitCount), lastSnapshot: null };
   }
 
   async _vectorSearch(query, userId) {

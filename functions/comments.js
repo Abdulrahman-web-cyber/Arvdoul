@@ -241,10 +241,17 @@ exports.processMentions = functions.firestore
 
     if (!content || typeof content !== 'string') return;
 
-    const mentions = content.match(/@(\w+)/g);
+    const mentions = content.match(/(?:^|[\s([{"'.,!?;:\n\r])@([a-zA-Z0-9_][a-zA-Z0-9_.]*)/g);
     if (!mentions || mentions.length === 0) return;
 
-    let uniqueMentions = [...new Set(mentions.map(m => m.substring(1).toLowerCase()))];
+    let uniqueMentions = [
+      ...new Set(
+        mentions
+          .map((m) => m.replace(/^.*@/, '').replace(/\.+$/, '').toLowerCase())
+          .filter((h) => h.length >= 2 && h.length <= 30)
+      ),
+    ];
+    if (uniqueMentions.length === 0) return;
 
     // Strict enforcement: reject if more than 5 unique mentions
     if (uniqueMentions.length > 5) {

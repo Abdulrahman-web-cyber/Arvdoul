@@ -81,8 +81,11 @@ export function useSearch() {
     const reqSeq = ++requestSeqRef.current;
 
     const normalizedQuery = normalizeQuery(searchQuery);
-    
-    if (!isValidQuery(normalizedQuery)) {
+    const effectiveTab = options.tab || selectedTab;
+    const category = parseCategory(effectiveTab);
+    const allowCategoryBrowse = category !== 'all' || Boolean(options.allowEmpty);
+
+    if (!isValidQuery(normalizedQuery) && !allowCategoryBrowse) {
       setResults([]);
       setLoading(false);
       setIsSearching(false);
@@ -94,7 +97,7 @@ export function useSearch() {
     setShowSuggestions(false);
 
     try {
-      const category = parseCategory(selectedTab);
+      const effectiveFilters = options.filters || filters;
       const indices = category === 'all'
         ? ['users', 'posts', 'videos']
         : category === 'hashtags'
@@ -105,21 +108,21 @@ export function useSearch() {
         indices,
         hitsPerPage: 20,
         signal: controller.signal,
+        filters: effectiveFilters,
+        sortBy: options.sortBy || effectiveFilters?.sortBy,
         ...options,
-        facetFilters: options.facetFilters || buildFacetFilters(filters),
+        facetFilters: options.facetFilters || buildFacetFilters(effectiveFilters),
       });
 
-      if (controller.signal.aborted || reqSeq !== requestSeqRef.current) return;
+      if (controller.signal.aborted || reqSeq !== requestSeqRef.current || response?.aborted) return;
 
       if (response.success) {
         setResults(response.items || []);
-        // `searchService.search` returns `hasMore`/`nextCursor` (not
-        // `hasNextPage`/`cursor`). Reading the wrong keys left `hasMore` pinned
-        // to `false`, so `SearchScreen`'s load-more never fired and `loadMore`
-        // always passed a null cursor.
         setHasMore(response.hasMore || false);
         setCursor(response.nextCursor || null);
-        addRecent(normalizedQuery);
+        if (normalizedQuery) {
+          addRecent(normalizedQuery);
+        }
       } else {
         setResults([]);
         setHasMore(false);
@@ -160,10 +163,13 @@ export function useSearch() {
         hitsPerPage: 20,
         signal,
         cursor: useSearchStore.getState().cursor,
+        filters,
+        sortBy: filters?.sortBy,
         facetFilters: buildFacetFilters(filters),
+        immediate: true,
       });
 
-      if (signal?.aborted || reqSeq !== requestSeqRef.current) return;
+      if (signal?.aborted || reqSeq !== requestSeqRef.current || response?.aborted) return;
 
       if (response.success) {
         appendResults(response.items || []);
@@ -187,22 +193,35 @@ export function useSearch() {
   // Load trending content
   const loadTrending = useCallback(async () => {
     try {
-      // Fetch trending hashtags
-      const hashtagsResponse = await searchService.getFacetValues('posts', 'hashtags', '', {
-        hitsPerPage: 10,
-      });
-      
-      // Fetch trending creators
-      const creatorsResponse = await searchService.search('', {
-        indices: ['users'],
-        hitsPerPage: 5,
-        sortBy: 'followers_desc',
-        facetFilters: ['isVerified:true'],
-      });
+      const [hashtagsResponse, creatorsResponse] = await Promise.all([
+        searchService.getFacetValues('posts', 'hashtags', '', {
+          hitsPerPage: 10,
+        }),
+        searchService.search('', {
+          indices: ['users'],
+          hitsPerPage: 8,
+          sortBy: 'followers_desc',
+          immediate: true,
+          background: true,
+        }),
+      ]);
+
+      const normalizedCreators = creatorsResponse?.success && Array.isArray(creatorsResponse.items)
+        ? creatorsResponse.items.slice(0, 10).map((item) => (
+            item?.raw
+              ? {
+                  ...item.raw,
+                  id: item.id || item.raw.id || item.raw.objectID,
+                  uid: item.id || item.raw.uid || item.raw.id || item.raw.objectID,
+                  followers: item.raw.followers ?? item.raw.followerCount ?? null,
+                }
+              : item
+          ))
+        : [];
 
       setTrending({
-        hashtags: hashtagsResponse.success ? hashtagsResponse.facetValues.slice(0, 10) : [],
-        creators: creatorsResponse.success ? creatorsResponse.items.slice(0, 10) : [],
+        hashtags: hashtagsResponse?.success ? hashtagsResponse.facetValues.slice(0, 10) : [],
+        creators: normalizedCreators,
       });
     } catch (error) {
       console.error('[useSearch] Load trending error:', error);

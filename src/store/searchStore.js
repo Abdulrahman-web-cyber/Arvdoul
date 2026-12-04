@@ -17,7 +17,7 @@ export const useSearchStore = create(
       query: '',
       results: [],
       suggestions: [],
-      trending: [],
+      trending: { hashtags: [], creators: [] },
       recent: [],
       filters: DEFAULT_FILTERS,
       loading: false,

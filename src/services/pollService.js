@@ -11,8 +11,20 @@ const log = svcLogger('pollService');
 
 class PollService {
   constructor() {
-    this.votedHistory = new Map(); // pollId -> optionId
-    this._initPromise = this._initVotes();
+    this.votedByUser = new Map(); // userId -> Map<pollId, optionId>
+    this._loadedUsers = new Set();
+  }
+
+  _storageKey(userId) {
+    return `arvdoul_polls_voted_history_${userId || 'anon'}`;
+  }
+
+  _getUserMap(userId) {
+    const key = userId || 'anon';
+    if (!this.votedByUser.has(key)) {
+      this.votedByUser.set(key, new Map());
+    }
+    return this.votedByUser.get(key);
   }
 
   _generateSecureHex(bytes = 4) {
@@ -23,12 +35,16 @@ class PollService {
     return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  async _initVotes() {
+  async _initVotes(userId) {
+    const key = userId || 'anon';
+    if (this._loadedUsers.has(key)) return;
+    this._loadedUsers.add(key);
     try {
-      const saved = await localforage.getItem('arvdoul_polls_voted_history');
+      const saved = await localforage.getItem(this._storageKey(key));
       if (saved && typeof saved === 'object') {
-        Object.entries(saved).forEach(([key, val]) => {
-          this.votedHistory.set(key, val);
+        const map = this._getUserMap(key);
+        Object.entries(saved).forEach(([pollId, val]) => {
+          map.set(pollId, val);
         });
       }
     } catch (e) {
@@ -36,13 +52,14 @@ class PollService {
     }
   }
 
-  async _saveVotes() {
+  async _saveVotes(userId) {
+    const key = userId || 'anon';
     try {
       const obj = {};
-      this.votedHistory.forEach((val, key) => {
-        obj[key] = val;
+      this._getUserMap(key).forEach((val, pollId) => {
+        obj[pollId] = val;
       });
-      await localforage.setItem('arvdoul_polls_voted_history', obj);
+      await localforage.setItem(this._storageKey(key), obj);
     } catch (e) {
       log.warn('Poll vote history write failed', { error: e?.message });
     }
@@ -69,7 +86,10 @@ class PollService {
       const firestore = await getFirestoreInstance();
       const { collection, getDocs, query, where, orderBy, limit } = await import('firebase/firestore');
 
-      await this._initPromise;
+      const userVotes = viewerId ? this._getUserMap(viewerId) : new Map();
+      if (viewerId) {
+        await this._initVotes(viewerId);
+      }
       const hiddenAuthors = await this._getHiddenAuthors(viewerId);
       const colRef = collection(firestore, 'polls');
       let q = query(colRef, orderBy('createdAt', 'desc'), limit(40));
@@ -96,7 +116,7 @@ class PollService {
       });
 
       const missingReceiptIds = viewerId
-        ? rawDocs.map(({ id }) => id).filter((id) => !this.votedHistory.get(id))
+        ? rawDocs.map(({ id }) => id).filter((id) => !userVotes.get(id))
         : [];
       let remoteVotes = {};
       if (viewerId && missingReceiptIds.length > 0) {
@@ -113,15 +133,15 @@ class PollService {
 
       const items = rawDocs.map(({ id, data }) => {
         const remoteOptionId = remoteVotes[id] || null;
-        if (remoteOptionId) {
-          this.votedHistory.set(id, remoteOptionId);
+        if (remoteOptionId && viewerId) {
+          userVotes.set(id, remoteOptionId);
         }
-        const hasVoted = this.votedHistory.get(id) || remoteOptionId || null;
+        const hasVoted = viewerId ? (userVotes.get(id) || remoteOptionId || null) : null;
         return { id, ...data, hasVoted };
       });
 
       if (viewerId && Object.keys(remoteVotes).length > 0) {
-        this._saveVotes().catch(logIgnored('src/services/pollService.js:124'));
+        this._saveVotes(viewerId).catch(logIgnored('src/services/pollService.js:124'));
       }
 
       items.sort((a, b) => {
@@ -161,16 +181,25 @@ class PollService {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const data = await callFunction(FUNCTIONS.VOTE_POLL, { pollId, optionId });
       const poll = data?.poll || {};
-      this.votedHistory.set(pollId, optionId);
-      await this._saveVotes();
+      await this._initVotes(user.uid);
+      this._getUserMap(user.uid).set(pollId, optionId);
+      await this._saveVotes(user.uid);
       return poll;
     } catch (err) {
       const code = String(err?.code || '');
       const msg = err?.message || String(err);
       if (code.includes('already-exists') || msg.toLowerCase().includes('already voted')) {
-        if (!this.votedHistory.get(pollId)) {
-          this.votedHistory.set(pollId, optionId);
-          await this._saveVotes();
+        try {
+          const { callFunction, FUNCTIONS } = await import('./callableService.js');
+          const receipt = await callFunction(FUNCTIONS.GET_MY_POLL_VOTES, { pollIds: [pollId] });
+          const actualOptionId = receipt?.votes?.[pollId];
+          if (actualOptionId) {
+            await this._initVotes(user.uid);
+            this._getUserMap(user.uid).set(pollId, actualOptionId);
+            await this._saveVotes(user.uid);
+          }
+        } catch (receiptErr) {
+          log.warn('Vote receipt lookup after duplicate vote failed', { pollId, error: receiptErr?.message });
         }
         throw new Error('You have already voted on this poll');
       }

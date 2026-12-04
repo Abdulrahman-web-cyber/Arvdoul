@@ -102,10 +102,11 @@ function mapServiceConversation(c, uid) {
     };
   }
 
-  const other = (c.participantDetails || []).find((p) => p.id !== uid);
+  const other = (c.participantDetails || []).find((p) => p && (p.id || p.uid) !== uid);
   const lastMsg = c.lastMessage || {};
   const isGroup = c.type === 'group';
   const isChannel = c.type === 'channel';
+  const otherUid = other?.id || other?.uid || null;
   const otherName =
     c.title ||
     c.name ||
@@ -114,8 +115,8 @@ function mapServiceConversation(c, uid) {
       ? 'Group chat'
       : isChannel
         ? 'Channel'
-        : other?.id
-          ? `user ${String(other.id).slice(0, 6)}`
+        : otherUid
+          ? `user ${String(otherUid).slice(0, 6)}`
           : 'Direct message');
 
   const rawTime = c.lastActivity?.toDate
@@ -174,7 +175,7 @@ function mapServiceConversation(c, uid) {
     avatar: getSafeAvatarUrl(
       isGroup || isChannel ? c.photoURL || other?.photoURL : other?.photoURL || other?.avatar,
       otherName,
-      isGroup || isChannel ? c.id : other?.id
+      isGroup || isChannel ? c.id : otherUid
     ),
     verified: Boolean(other?.isVerified),
     preview: typeof lastMsg.text === 'string' ? lastMsg.text : '',

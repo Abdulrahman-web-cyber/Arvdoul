@@ -83,11 +83,17 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
             const users = await searchUsers(query);
             if (!currentController.signal.aborted) {
               resolve(
-                (Array.isArray(users) ? users : []).slice(0, limit).map((u) => ({
-                  id: u.id,
-                  label: u.username || u.displayName || 'member',
-                  avatar: u.photoURL || '',
-                }))
+                (Array.isArray(users) ? users : []).slice(0, limit).map((u) => {
+                  const cleanHandle = String(u.username || '').trim().replace(/^@+/, '');
+                  const fallbackLabel = String(u.displayName || 'member').trim().replace(/\s+/g, '');
+                  const label = cleanHandle || fallbackLabel || 'member';
+                  return {
+                    id: u.id || u.uid || label,
+                    label,
+                    displayName: u.displayName || '',
+                    avatar: u.photoURL || '',
+                  };
+                })
               );
             }
           } catch (err) {
@@ -110,7 +116,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
           component = document.createElement('div');
           component.setAttribute('role', 'listbox');
           component.className =
-            'mention-dropdown bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/12 rounded-xl shadow-xl p-1.5 min-w-[220px]';
+            'mention-dropdown z-[70] bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/12 rounded-xl shadow-xl p-1.5 min-w-[220px]';
           const instances = tippy(document.body, {
             getReferenceClientRect: props.clientRect,
             appendTo: () => document.body,
@@ -119,6 +125,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
             interactive: true,
             trigger: 'manual',
             placement: 'bottom-start',
+            zIndex: 9999,
             onShow: () => {
               isVisible = true;
             },
@@ -166,10 +173,19 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
                 row.appendChild(fallback);
               }
 
-              const labelSpan = document.createElement('span');
-              labelSpan.className = 'truncate';
+              const textWrap = document.createElement('div');
+              textWrap.className = 'min-w-0 flex-1';
+              if (item.displayName && item.displayName.toLowerCase() !== safeLabel.toLowerCase()) {
+                const nameSpan = document.createElement('div');
+                nameSpan.className = 'truncate text-xs font-semibold';
+                nameSpan.textContent = item.displayName;
+                textWrap.appendChild(nameSpan);
+              }
+              const labelSpan = document.createElement('div');
+              labelSpan.className = item.displayName ? 'truncate text-[11px] opacity-75' : 'truncate';
               labelSpan.textContent = `@${safeLabel}`;
-              row.appendChild(labelSpan);
+              textWrap.appendChild(labelSpan);
+              row.appendChild(textWrap);
 
               row.addEventListener('click', () => {
                 props.command({ id: item.id, label: safeLabel });
@@ -244,7 +260,7 @@ export function createHashtagSuggestion(
           component = document.createElement('div');
           component.setAttribute('role', 'listbox');
           component.className =
-            'hashtag-dropdown bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/12 rounded-xl shadow-xl p-1.5 min-w-[180px]';
+            'hashtag-dropdown z-[70] bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/12 rounded-xl shadow-xl p-1.5 min-w-[180px]';
           const instances = tippy(document.body, {
             getReferenceClientRect: props.clientRect,
             appendTo: () => document.body,
@@ -253,6 +269,7 @@ export function createHashtagSuggestion(
             interactive: true,
             trigger: 'manual',
             placement: 'bottom-start',
+            zIndex: 9999,
             onShow: () => {
               isVisible = true;
             },

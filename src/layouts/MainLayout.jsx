@@ -43,8 +43,18 @@ export default function MainLayout({ children }) {
       const path = safeInternalPath(event?.detail?.url);
       if (path) navigate(path);
     };
+    const handleSwMessage = (event) => {
+      if (event?.data?.type === "ARVDOUL_NAVIGATE") {
+        const path = safeInternalPath(event.data.url);
+        if (path) navigate(path);
+      }
+    };
     window.addEventListener("arvdoul:navigate", handleNavigate);
-    return () => window.removeEventListener("arvdoul:navigate", handleNavigate);
+    navigator?.serviceWorker?.addEventListener?.("message", handleSwMessage);
+    return () => {
+      window.removeEventListener("arvdoul:navigate", handleNavigate);
+      navigator?.serviceWorker?.removeEventListener?.("message", handleSwMessage);
+    };
   }, [navigate]);
 
   const isImmersiveVideo = (

@@ -123,31 +123,77 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'registerForEvent', 30, 60000);
 
-  const { eventId, ticketTier = 'general' } = data || {};
+  const { eventId, ticketTier = 'general', status: requestedRsvp = 'going' } = data || {};
+  const isInterestedRequest = requestedRsvp === 'interested';
   const { ref, data: event } = await requireEvent(eventId);
   if (!isOpenForRegistration(event)) throw httpError('failed-precondition', 'This event is not open for registration.');
-  if (event.attendees?.[uid]) throw httpError('already-exists', 'You are already registered for this event.');
 
-  const capacity = Number(event.capacity) || 0;
-  const registered = Number(event.stats?.attendeeCount) || 0;
-  const status = capacity > 0 && registered >= capacity ? 'waitlisted' : 'registered';
+  const existing = event.attendees?.[uid] || null;
+  const existingStatus = existing?.status || null;
+  if (!isInterestedRequest && (existingStatus === 'registered' || existingStatus === 'checked_in' || existingStatus === 'waitlisted')) {
+    throw httpError('already-exists', 'You are already registered for this event.');
+  }
+  if (isInterestedRequest && existingStatus === 'interested') {
+    return { success: true, status: 'interested' };
+  }
 
-  await ref.update({
+  let status;
+  if (isInterestedRequest) {
+    status = 'interested';
+  } else {
+    const capacity = Number(event.capacity) || 0;
+    const registered = Number(event.stats?.attendeeCount) || 0;
+    status = capacity > 0 && registered >= capacity ? 'waitlisted' : 'registered';
+  }
+
+  const updatePatch = {
     [`attendees.${uid}`]: {
       status,
       ticketTier: typeof ticketTier === 'string' ? ticketTier : 'general',
       registeredAt: FieldValue.serverTimestamp(),
       checkedInAt: null,
     },
-    'stats.attendeeCount': status === 'registered' ? FieldValue.increment(1) : FieldValue.increment(0),
-    'stats.waitlistCount': status === 'waitlisted' ? FieldValue.increment(1) : FieldValue.increment(0),
     updatedAt: FieldValue.serverTimestamp(),
-  });
-  await db.doc(`users/${uid}`).set(
-    { attendingEvents: FieldValue.arrayUnion(eventId), updatedAt: FieldValue.serverTimestamp() },
-    { merge: true }
-  );
-  if (status === 'registered') {
+  };
+
+  if (existingStatus === 'interested' && status !== 'interested') {
+    updatePatch['stats.interestedCount'] = FieldValue.increment(-1);
+  } else if (existingStatus !== 'interested' && status === 'interested') {
+    updatePatch['stats.interestedCount'] = FieldValue.increment(1);
+  }
+
+  const wasRegistered = existingStatus === 'registered' || existingStatus === 'checked_in';
+  const wasWaitlisted = existingStatus === 'waitlisted';
+  if (!wasRegistered && status === 'registered') {
+    updatePatch['stats.attendeeCount'] = FieldValue.increment(1);
+  } else if (wasRegistered && status !== 'registered') {
+    updatePatch['stats.attendeeCount'] = FieldValue.increment(-1);
+  }
+  if (!wasWaitlisted && status === 'waitlisted') {
+    updatePatch['stats.waitlistCount'] = FieldValue.increment(1);
+  } else if (wasWaitlisted && status !== 'waitlisted') {
+    updatePatch['stats.waitlistCount'] = FieldValue.increment(-1);
+  }
+
+  await ref.update(updatePatch);
+
+  if (status === 'registered' || status === 'waitlisted') {
+    await db.doc(`users/${uid}`).set(
+      { attendingEvents: FieldValue.arrayUnion(eventId), updatedAt: FieldValue.serverTimestamp() },
+      { merge: true }
+    );
+  } else if (wasRegistered || wasWaitlisted) {
+    await db.doc(`users/${uid}`).set(
+      { attendingEvents: FieldValue.arrayRemove(eventId), updatedAt: FieldValue.serverTimestamp() },
+      { merge: true }
+    );
+  }
+
+  if (wasRegistered && status !== 'registered') {
+    const fresh = await ref.get();
+    await promoteNextWaitlisted(ref, fresh.data() || {});
+  }
+  if (status === 'registered' && !wasRegistered) {
     await awardXpSafe(uid, 'event_rsvp', { source: eventId });
   }
   return { success: true, status };
@@ -162,12 +208,14 @@ exports.cancelEventRegistration = functions.https.onCall(async (data, context) =
   const registration = event.attendees?.[uid];
   if (!registration) throw httpError('failed-precondition', 'You are not registered for this event.');
 
-  const wasRegistered = registration.status === 'registered';
+  const wasRegistered = registration.status === 'registered' || registration.status === 'checked_in';
   const wasWaitlisted = registration.status === 'waitlisted';
+  const wasInterested = registration.status === 'interested';
 
   const patch = { [`attendees.${uid}`]: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() };
   if (wasRegistered) patch['stats.attendeeCount'] = FieldValue.increment(-1);
   if (wasWaitlisted) patch['stats.waitlistCount'] = FieldValue.increment(-1);
+  if (wasInterested) patch['stats.interestedCount'] = FieldValue.increment(-1);
   await ref.update(patch);
   await db.doc(`users/${uid}`).set(
     { attendingEvents: FieldValue.arrayRemove(eventId), updatedAt: FieldValue.serverTimestamp() },
@@ -253,7 +301,7 @@ exports.notifyEventAttendees = functions.https.onCall(async (data, context) => {
   }
   const attendees = event.attendees || {};
   const recipientIds = Object.entries(attendees)
-    .filter(([, a]) => a && a.status !== 'waitlisted' && a.status !== 'cancelled')
+    .filter(([, a]) => a && a.status !== 'waitlisted' && a.status !== 'cancelled' && a.status !== 'interested')
     .map(([id]) => id)
     .slice(0, EVENT_NOTIFY_MAX);
 
@@ -297,7 +345,7 @@ exports.getEventAttendees = functions.https.onCall(async (data, context) => {
   }
 
   const entries = Object.entries(attendees)
-    .filter(([, a]) => a && (includeWaitlist || a.status !== 'waitlisted'))
+    .filter(([, a]) => a && a.status !== 'interested' && (includeWaitlist || a.status !== 'waitlisted'))
     .slice(0, 200);
   const uids = entries.map(([id]) => id);
 

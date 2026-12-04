@@ -1134,9 +1134,21 @@ class UltimateMessagingService {
         if (existingSnap.exists()) {
           const rawExisting = typeof existingSnap.data === 'function' ? existingSnap.data() : {};
           const existingData = { id: existingSnap.id, ...rawExisting };
-          if (Array.isArray(existingData.hiddenFor) && existingData.hiddenFor.includes(currentUser.uid)) {
+          const needsRevive = existingData.isActive === false;
+          const isHidden = Array.isArray(existingData.hiddenFor) && existingData.hiddenFor.includes(currentUser.uid);
+          if (isHidden) {
             await this.unhideConversation(conversationId, currentUser.uid).catch(logIgnored('src/services/messagesService.js:1133'));
             existingData.hiddenFor = existingData.hiddenFor.filter((id) => id !== currentUser.uid);
+          }
+          if (needsRevive && typeof this.fs.updateDoc === 'function') {
+            await this.fs.updateDoc(convRef, {
+              isActive: true,
+              updatedAt: this.fs.serverTimestamp(),
+            }).catch(logIgnored('src/services/messagesService.js:1143'));
+            existingData.isActive = true;
+          }
+          if (isHidden || needsRevive) {
+            this._invalidateUserConversationsCache(currentUser.uid);
           }
           this.conversationsCache.set(conversationId, existingData);
           return { success: true, conversation: existingData, alreadyExisted: true };
@@ -1158,6 +1170,7 @@ class UltimateMessagingService {
     }
 
     this.conversationsCache.set(conversationId, conversationData);
+    this._invalidateUserConversationsCache(currentUser.uid);
     return { success: true, conversation: conversationData };
   }
 
@@ -1561,7 +1574,11 @@ class UltimateMessagingService {
     const recipients = conv.conversation.participants.filter(p => p !== currentUser.uid);
     const mentionedIds = message.mentions || [];
     const isGroupWithMentions = conv.conversation.type === 'group' && mentionedIds.length > 0;
-    const senderName = pickDisplayName([currentUser.displayName], { fallback: `user ${String(currentUser.uid).slice(0, 6)}` });
+    const cachedSelfProfile = this.profileCache.get(`profile_${currentUser.uid}`) || this.profileCache.get(currentUser.uid) || null;
+    const senderName = pickDisplayName(
+      [cachedSelfProfile?.displayName, currentUser.displayName, cachedSelfProfile?.username],
+      { fallback: `user ${String(currentUser.uid).slice(0, 6)}` }
+    );
     const preview = this._getMessagePreview(message);
     Promise.allSettled(recipients.map(async (uid) => {
       try {
@@ -3143,29 +3160,24 @@ class UltimateMessagingService {
     await this.ensureInitialized();
     const conv = await this.getConversation(conversationId);
     if (!conv.success) throw new Error('Conversation not found');
+    const activeUid = this.auth?.currentUser?.uid || null;
+    const boundedLimit = Math.min(Math.max(1, Number(options.limit) || 50), 100);
+    const shardPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, new Date());
+    const messagesRef = this.fs.collection(this.firestore, ...shardPath.split('/'));
+    const q = this.fs.query(
+      messagesRef,
+      this.fs.where('type', 'in', ['image', 'video', 'gif']),
+      this.fs.where('isDeleted', '==', false),
+      this.fs.orderBy('createdAt', 'desc'),
+      this.fs.limit(boundedLimit)
+    );
+    const snap = await this.fs.getDocs(q);
     const media = [];
-    let remaining = options.limit || 50;
-    let currentDate = new Date();
-
-    while (remaining > 0) {
-      const shardPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, currentDate);
-      const messagesRef = this.fs.collection(this.firestore, ...shardPath.split('/'));
-      const q = this.fs.query(
-        messagesRef,
-        this.fs.where('type', 'in', ['image', 'video', 'gif']),
-        this.fs.where('isDeleted', '==', false),
-        this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(remaining + 1)
-      );
-      const snap = await this.fs.getDocs(q);
-      const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      if (docs.length === 0) break;
-      media.push(...docs.slice(0, remaining));
-      remaining -= docs.slice(0, remaining).length;
-      if (remaining > 0) {
-        currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1);
-      }
-    }
+    snap.forEach((d) => {
+      const m = { id: d.id, ...d.data() };
+      if (activeUid && Array.isArray(m.deletedFor) && m.deletedFor.includes(activeUid)) return;
+      media.push(m);
+    });
     return { success: true, media };
   }
 
@@ -3322,9 +3334,22 @@ class UltimateMessagingService {
     try {
       const existing = await this.fs.getDoc(this.fs.doc(this.firestore, 'conversations', directId));
       if (existing.exists()) {
-        const hiddenFor = typeof existing.data === 'function' ? existing.data()?.hiddenFor : null;
-        if (Array.isArray(hiddenFor) && hiddenFor.includes(senderId)) {
+        const existingData = typeof existing.data === 'function' ? existing.data() : {};
+        const hiddenFor = existingData?.hiddenFor;
+        const isHidden = Array.isArray(hiddenFor) && hiddenFor.includes(senderId);
+        const needsRevive = existingData?.isActive === false;
+        if (isHidden) {
           await this.unhideConversation(directId, senderId).catch(logIgnored('src/services/messagesService.js:3312'));
+        }
+        if (needsRevive && typeof this.fs.updateDoc === 'function') {
+          await this.fs.updateDoc(this.fs.doc(this.firestore, 'conversations', directId), {
+            isActive: true,
+            updatedAt: this.fs.serverTimestamp(),
+          }).catch(logIgnored('src/services/messagesService.js:3331'));
+        }
+        if (isHidden || needsRevive) {
+          this.conversationsCache.delete(directId);
+          this._invalidateUserConversationsCache(senderId);
         }
         return { status: 'conversation', conversationId: directId };
       }
@@ -3388,6 +3413,7 @@ class UltimateMessagingService {
       // dedupe handled server-side by createConversation).
       const conv = await this.createConversation([data.senderId, data.recipientId]);
       await this.fs.updateDoc(ref, { status: 'accepted', handledAt: this.fs.serverTimestamp() });
+      this._invalidateUserConversationsCache(recipientId);
       return { success: true, accepted: true, conversationId: conv.conversation.id };
     }
     await this.fs.updateDoc(ref, { status: 'declined', handledAt: this.fs.serverTimestamp() });

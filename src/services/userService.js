@@ -17,6 +17,7 @@ import { resolveCapabilities, canReadPresence } from './profileCapabilityEngine.
 import { projectProfileForViewer, resolveActorName, IDENTITY_INFO_FIELDS } from './profileReadModel.js';
 import { socialGraphService } from './socialGraphService.js';
 import { invalidateWarmConnections, invalidateWarmFeedsForAuthor } from '../utils/localContentCache.js';
+import { buildUserSearchTokens } from '../utils/searchTokens.js';
 
 const USER_CONFIG = {
   MAX_USERNAME_ATTEMPTS: 50,
@@ -907,6 +908,7 @@ class ProfessionalUserService {
       emailVerified: Boolean(profileData.emailVerified),
       phoneVerified: Boolean(profileData.phoneVerified)
     };
+    profile.searchTokens = buildUserSearchTokens(profile);
 
     // The users_private rules compare these booleans against ID-token claims,
     // not the User object's potentially stale metadata. Refresh and read the
@@ -997,6 +999,10 @@ class ProfessionalUserService {
           if (publicFields.gender !== undefined) userUpdate.gender = publicFields.gender;
           if (publicFields.dob !== undefined) userUpdate.dob = publicFields.dob;
           if (publicFields.photoURL !== undefined && publicFields.photoURL) userUpdate.photoURL = publicFields.photoURL;
+          userUpdate.searchTokens = buildUserSearchTokens({
+            ...(existingUser.data() || {}),
+            ...publicFields,
+          });
           if (oldUsernameDoc && existingOldUsernameSnap?.exists() && existingOldUsernameSnap.data()?.userId === userId) {
             transaction.delete(oldUsernameDoc);
           }
@@ -1191,9 +1197,22 @@ class ProfessionalUserService {
       }
     }
 
+    const SEARCHABLE_USER_KEYS = ['username', 'displayName', 'firstName', 'lastName', 'bio', 'location', 'profession', 'creatorCategory'];
+    const touchesSearchable = Boolean(resolvedRenamedUsername) || SEARCHABLE_USER_KEYS.some((k) => sanitizedUpdates[k] !== undefined);
+    let searchTokensUpdate = null;
+    if (touchesSearchable) {
+      const existingProfile = await this.getUserProfile(userId, userId).catch(() => null);
+      searchTokensUpdate = buildUserSearchTokens({
+        ...(existingProfile || {}),
+        ...sanitizedUpdates,
+        ...(resolvedRenamedUsername ? { username: resolvedRenamedUsername } : {}),
+      });
+    }
+
     const userRef = doc(this.firestore, 'users', userId);
     const updatePayload = {
       ...sanitizedUpdates,
+      ...(searchTokensUpdate ? { searchTokens: searchTokensUpdate } : {}),
       updatedAt: serverTimestamp()
       // `lastActive` is intentionally NOT written here — presence lives in
       // `user_presence/{uid}` (see updateLastActive) so the `presence` scope can
@@ -1204,7 +1223,7 @@ class ProfessionalUserService {
     if (sanitizedUpdates.locationCoordinates === null) {
       updatePayload.locationCoordinates = deleteField();
     }
-    if (Object.keys(sanitizedUpdates).length > 0) {
+    if (Object.keys(sanitizedUpdates).length > 0 || searchTokensUpdate) {
       await updateDoc(userRef, updatePayload);
     }
 
@@ -1546,7 +1565,7 @@ class ProfessionalUserService {
           // Approval lives on the notifications screen's network tab, not on
           // the requester's profile (which only offers Follow).
           actionUrl: '/notifications?tab=network',
-          metadata: { fromUserId: followerId, requestId: `${followerId}_${followingId}` },
+          metadata: { fromUserId: followerId, requestId: `${followerId}_${followingId}`, requestNonce: Date.now() },
           priority: 'normal',
         });
       } catch (e) {
@@ -1785,6 +1804,7 @@ class ProfessionalUserService {
           senderId: ownerId,
           title: 'Follow request accepted',
           message: `${resolveActorName([owner?.displayName, owner?.username], ownerId)} accepted your follow request`,
+          actionUrl: `/profile/${ownerId}`,
           metadata: { userId: ownerId },
         });
       } catch (e) {
@@ -2241,6 +2261,7 @@ class ProfessionalUserService {
           type: 'friend_accepted', recipientId: requesterId, senderId: userId,
           title: 'Friend request accepted',
           message: `${resolveActorName([accepter?.displayName, accepter?.username], userId)} accepted your request`,
+          actionUrl: `/profile/${userId}`,
           metadata: { friendId: userId }
         });
       } catch (e) {

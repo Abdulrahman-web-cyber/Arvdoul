@@ -20,7 +20,8 @@ import cacheManager from './CacheManager.js';
 import { Logger } from './Logger.js';
 
 const COUNTER_SHARDS_COLLECTION = 'counter_shards';
-const SUM_CACHE_TTL_MS = 15 * 1000; // 15s cache for summed counters
+const SUM_CACHE_TTL_MS = 45 * 1000; // 45s cache for summed counters
+const APPLY_CHUNK_CONCURRENCY = 3;
 
 function hashString(str) {
   let h = 5381;
@@ -43,6 +44,7 @@ class CountersManager {
     this._firestore = null;
     this._methods = null;
     this._sumCache = new Map();
+    this._inflightApply = new Map();
   }
 
   async _ensure() {
@@ -218,7 +220,7 @@ class CountersManager {
     try {
       const { firestore, m } = await this._withTimeout(
         this._ensure(),
-        3000,
+        2000,
         () => ({ timedOut: true })
       );
       if (!firestore || !m) return items;
@@ -228,13 +230,18 @@ class CountersManager {
       const refsPerItem = fields.length * this.shards;
       const effectiveChunk = chunkSize || Math.max(1, Math.floor(400 / refsPerItem));
 
-      const now = Date.now();
+      const chunks = [];
       for (let start = 0; start < items.length; start += effectiveChunk) {
-        const chunk = items.slice(start, start + effectiveChunk);
+        chunks.push(items.slice(start, start + effectiveChunk));
+      }
+
+      const processChunk = async (chunk) => {
+        const now = Date.now();
         const refs = [];
         const meta = [];
         const cachedHits = new Map();
         const uncachedPairs = [];
+        const inflightPairs = [];
         chunk.forEach((item, localIdx) => {
           const id = item && item[idField];
           if (!id) return;
@@ -245,7 +252,15 @@ class CountersManager {
               cachedHits.set(`${localIdx}\u0000${field}`, cached);
               return;
             }
-            uncachedPairs.push({ localIdx, field, docKey });
+            const inflight = this._inflightApply.get(docKey);
+            if (inflight) {
+              inflightPairs.push({ localIdx, field, promise: inflight });
+              return;
+            }
+            let resolvePair;
+            const pairPromise = new Promise((res) => { resolvePair = res; });
+            this._inflightApply.set(docKey, pairPromise);
+            uncachedPairs.push({ localIdx, field, docKey, resolvePair });
             for (let s = 0; s < this.shards; s++) {
               refs.push(this._shardRef(firestore, `${collection}/${id}`, field, s));
               meta.push({ localIdx, field });
@@ -255,29 +270,47 @@ class CountersManager {
 
         const sums = new Map();
         if (refs.length > 0) {
-          // Web SDK v12 has no getAll(); read bounded chunk refs concurrently via getDoc.
-          const snaps = await this._withTimeout(
-            Promise.all(refs.map((r) => m.getDoc(r))),
-            3500,
-            () => null
-          );
-          if (Array.isArray(snaps)) {
-            snaps.forEach((snap, k) => {
-              if (!snap.exists()) return;
-              const { localIdx, field } = meta[k];
-              const key = `${localIdx}\u0000${field}`;
-              sums.set(key, (sums.get(key) || 0) + (snap.data().value || 0));
-            });
-            const writeTs = Date.now();
-            uncachedPairs.forEach(({ localIdx, field, docKey }) => {
-              const key = `${localIdx}\u0000${field}`;
-              this._sumCache.set(docKey, {
-                found: sums.has(key),
-                value: sums.get(key) ?? 0,
-                ts: writeTs,
+          try {
+            // Web SDK v12 has no getAll(); read bounded chunk refs concurrently via getDoc.
+            const snaps = await this._withTimeout(
+              Promise.all(refs.map((r) => m.getDoc(r))),
+              1800,
+              () => null
+            );
+            if (Array.isArray(snaps)) {
+              snaps.forEach((snap, k) => {
+                if (!snap.exists()) return;
+                const { localIdx, field } = meta[k];
+                const key = `${localIdx}\u0000${field}`;
+                sums.set(key, (sums.get(key) || 0) + (snap.data().value || 0));
               });
+              const writeTs = Date.now();
+              uncachedPairs.forEach(({ localIdx, field, docKey, resolvePair }) => {
+                const key = `${localIdx}\u0000${field}`;
+                const entry = {
+                  found: sums.has(key),
+                  value: sums.get(key) ?? 0,
+                  ts: writeTs,
+                };
+                this._sumCache.set(docKey, entry);
+                resolvePair(entry);
+              });
+            } else {
+              uncachedPairs.forEach(({ resolvePair }) => resolvePair(null));
+            }
+          } finally {
+            uncachedPairs.forEach(({ docKey, resolvePair }) => {
+              this._inflightApply.delete(docKey);
+              resolvePair(null);
             });
           }
+        }
+
+        if (inflightPairs.length > 0) {
+          const awaited = await Promise.all(inflightPairs.map((p) => p.promise));
+          inflightPairs.forEach(({ localIdx, field }, idx) => {
+            if (awaited[idx]) cachedHits.set(`${localIdx}\u0000${field}`, awaited[idx]);
+          });
         }
 
         chunk.forEach((item, localIdx) => {
@@ -304,6 +337,10 @@ class CountersManager {
             }
           });
         });
+      };
+
+      for (let i = 0; i < chunks.length; i += APPLY_CHUNK_CONCURRENCY) {
+        await Promise.all(chunks.slice(i, i + APPLY_CHUNK_CONCURRENCY).map(processChunk));
       }
     } catch (e) {
       this.logger.warn('applyAll shard read skipped; keeping legacy counts', { collection, error: e?.message });

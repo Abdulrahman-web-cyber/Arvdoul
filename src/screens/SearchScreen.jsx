@@ -106,13 +106,14 @@ const SearchScreen = memo(() => {
     if (!urlQueryParam || lastHandledUrlQueryRef.current === urlQueryParam) return;
     lastHandledUrlQueryRef.current = urlQueryParam;
     updateQuery(urlQueryParam);
+    const nextTab = urlQueryParam.startsWith('#') ? 'hashtags' : selectedTab;
     if (urlQueryParam.startsWith('#')) {
       setTab('hashtags');
     }
-    search(urlQueryParam);
+    search(urlQueryParam, { tab: nextTab, immediate: true });
     setHasSearched(true);
     window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: urlQueryParam }));
-  }, [urlQueryParam, updateQuery, setTab, search]);
+  }, [urlQueryParam, updateQuery, setTab, search, selectedTab]);
 
   // Listen for search events from unified TopAppBar
   useEffect(() => {
@@ -197,12 +198,12 @@ const SearchScreen = memo(() => {
 
   // Handle search submission
   const handleSearch = useCallback((searchQuery = query) => {
-    if (searchQuery.trim()) {
-      search(searchQuery);
+    if (searchQuery.trim() || selectedTab !== 'all') {
+      search(searchQuery, { immediate: true });
       setHasSearched(true);
       window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: searchQuery }));
     }
-  }, [query, search]);
+  }, [query, selectedTab, search]);
 
   // Handle suggestion selection
   const handleSuggestionSelect = useCallback((text, isEscape) => {
@@ -211,22 +212,35 @@ const SearchScreen = memo(() => {
       return;
     }
     if (text) {
+      const nextTab = String(text).trim().startsWith('#') ? 'hashtags' : 'all';
+      setTab(nextTab);
       updateQuery(text);
-      search(text);
+      search(text, { tab: nextTab, immediate: true });
       setHasSearched(true);
       window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: text }));
     }
     handleBlur();
-  }, [updateQuery, search, handleBlur]);
+  }, [updateQuery, search, setTab, handleBlur]);
 
-  // Handle category click
+  // Handle category click — browse that category without overwriting the user's text query
   const handleCategoryClick = useCallback((categoryId) => {
-    updateQuery(categoryId);
     setTab(categoryId);
-    search(categoryId);
+    search(query, { tab: categoryId, immediate: true, allowEmpty: true });
     setHasSearched(true);
-    window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: categoryId }));
-  }, [updateQuery, setTab, search]);
+  }, [query, setTab, search]);
+
+  const handleTabChange = useCallback((nextTab) => {
+    setTab(nextTab);
+    search(query, { tab: nextTab, immediate: true, allowEmpty: nextTab !== 'all' });
+    setHasSearched(true);
+  }, [query, setTab, search]);
+
+  const handleApplyFilters = useCallback((nextFilters) => {
+    setFilters(nextFilters);
+    if (hasSearched || query.trim() || selectedTab !== 'all') {
+      search(query, { filters: nextFilters, immediate: true, allowEmpty: selectedTab !== 'all' });
+    }
+  }, [setFilters, hasSearched, query, selectedTab, search]);
 
   // Voice search — real Web Speech API through the hook; the transcript fills
   // the query and runs a search. A browser without support gets an honest error
@@ -239,7 +253,7 @@ const SearchScreen = memo(() => {
       const text = String(transcript || '').trim();
       if (text) {
         updateQuery(text);
-        search(text);
+        search(text, { immediate: true });
         setHasSearched(true);
         window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: text }));
       }
@@ -252,11 +266,15 @@ const SearchScreen = memo(() => {
 
   // Handle result click
   const handleResultClick = useCallback((result) => {
-    const targetId = result.canonicalPostId || result.id || result.objectID;
-    switch (result.type?.toLowerCase()) {
+    const item = result?.raw && typeof result.raw === 'object' ? { ...result.raw, ...result } : result;
+    if (!item) return;
+    const targetId = item.canonicalPostId || item.id || item.objectID;
+    const type = String(item.type || '').toLowerCase();
+    switch (type) {
       case 'user':
       case 'users':
-        navigate(`/profile/${result.id || result.objectID}`);
+      case 'people':
+        if (targetId) navigate(`/profile/${targetId}`);
         break;
       case 'video':
       case 'videos':
@@ -264,17 +282,46 @@ const SearchScreen = memo(() => {
       case 'sparks':
       case 'reel':
       case 'reels':
-        navigate(`/sparks/${targetId}`);
+        if (targetId) navigate(`/sparks/${targetId}`);
+        break;
+      case 'community':
+      case 'communities':
+      case 'group':
+        if (targetId) navigate(`/community/${targetId}`);
+        break;
+      case 'event':
+      case 'events':
+        if (item._isPostEvent || item.authorId) {
+          if (targetId) navigate(`/post/${targetId}`);
+        } else if (targetId) {
+          navigate(`/event/${targetId}`);
+        }
+        break;
+      case 'live':
+        navigate('/live');
+        break;
+      case 'hashtag':
+        handleSuggestionSelect(`#${item.hashtag || item.value || item.label || ''}`);
         break;
       case 'post':
       case 'posts':
-        navigate(`/post/${result.id || result.objectID}`);
+      case 'image':
+      case 'images':
+      case 'poll':
+      case 'polls':
+      case 'question':
+      case 'questions':
+      case 'audio':
+      case 'place':
+      case 'places':
+      case 'article':
+        if (targetId) navigate(`/post/${targetId}`);
         break;
       default:
-        // Unknown result types have no route; nothing to navigate to.
+        if (targetId) navigate(`/post/${targetId}`);
         break;
     }
-  }, [navigate]);
+  }, [navigate, handleSuggestionSelect]);
 
   // Handle creator click
   const handleCreatorClick = useCallback((creator) => {
@@ -332,14 +379,14 @@ const SearchScreen = memo(() => {
 
   // Show search results or home content
   const renderContent = () => {
-    if (hasSearched && query.trim()) {
+    if (hasSearched && (query.trim() || selectedTab !== 'all')) {
       return (
         <SearchResults
           results={results}
           loading={loading}
           hasMore={hasMore}
           selectedTab={selectedTab}
-          onTabChange={setTab}
+          onTabChange={handleTabChange}
           onLoadMore={loadMore}
           onResultClick={handleResultClick}
           query={query}
@@ -545,7 +592,7 @@ const SearchScreen = memo(() => {
       <SearchFilters
         visible={showFilters}
         onClose={() => setShowFilters(false)}
-        onApply={setFilters}
+        onApply={handleApplyFilters}
         filters={filters}
         onReset={resetFilters}
       />

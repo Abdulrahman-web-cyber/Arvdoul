@@ -1,0 +1,98 @@
+// src/utils/searchTokens.js
+//
+// Builds compact, normalized prefix & word search tokens (`searchTokens`) for
+// Firestore `array-contains` matching across users, posts, and videos.
+
+const DEFAULT_MAX_TOKENS = 60;
+const MIN_PREFIX_LEN = 2;
+const MAX_PREFIX_LEN = 14;
+
+/**
+ * Normalize a single string value and append full words + prefixes to `outSet`.
+ */
+function collectTokensFromText(raw, outSet, maxTokens) {
+  if (!raw || outSet.size >= maxTokens) return;
+  const text = String(raw).trim().toLowerCase();
+  if (!text) return;
+
+  // Split on whitespace & common separators while keeping compact handle segments
+  const rawParts = text.split(/[\s,;/|()[\]{}<>!?:"'“”‘’]+/);
+  for (const part of rawParts) {
+    if (outSet.size >= maxTokens) break;
+    const stripped = part.replace(/^[#@]+/, '').replace(/[^a-z0-9._-]+/g, '');
+    if (!stripped) continue;
+
+    // Split dotted/underscored/hyphenated handles & compound identifiers
+    const subParts = stripped.split(/[._-]+/).filter(Boolean);
+    const compact = subParts.join('');
+
+    const candidates = new Set([stripped]);
+    if (compact && compact !== stripped) candidates.add(compact);
+    for (const sp of subParts) candidates.add(sp);
+
+    for (const word of candidates) {
+      if (outSet.size >= maxTokens) break;
+      const cleanWord = word.replace(/[^a-z0-9]/g, '');
+      if (!cleanWord) continue;
+      outSet.add(cleanWord);
+      const maxLen = Math.min(cleanWord.length, MAX_PREFIX_LEN);
+      for (let len = MIN_PREFIX_LEN; len <= maxLen; len++) {
+        if (outSet.size >= maxTokens) break;
+        outSet.add(cleanWord.slice(0, len));
+      }
+    }
+  }
+}
+
+export function buildSearchTokens(values = [], { maxTokens = DEFAULT_MAX_TOKENS } = {}) {
+  const tokens = new Set();
+  for (const val of values) {
+    if (tokens.size >= maxTokens) break;
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        if (tokens.size >= maxTokens) break;
+        collectTokensFromText(item, tokens, maxTokens);
+      }
+    } else if (val !== null && val !== undefined) {
+      collectTokensFromText(val, tokens, maxTokens);
+    }
+  }
+  return Array.from(tokens).slice(0, maxTokens);
+}
+
+export function buildUserSearchTokens(profile = {}) {
+  if (!profile || typeof profile !== 'object') return [];
+  return buildSearchTokens([
+    profile.username,
+    profile.displayName,
+    profile.firstName,
+    profile.lastName,
+    profile.profession,
+    profile.creatorCategory,
+    profile.location,
+    profile.bio,
+  ]);
+}
+
+export function buildPostSearchTokens(post = {}) {
+  if (!post || typeof post !== 'object') return [];
+  return buildSearchTokens([
+    post.title,
+    post.content,
+    post.description,
+    post.authorName,
+    post.authorUsername,
+    post.hashtags,
+    post.tags,
+    post.question?.title,
+    post.question?.body,
+    post.poll?.question,
+    post.event?.title,
+    post.event?.location,
+    post.audio?.title,
+    post.audio?.artist,
+    post.link?.title,
+  ]);
+}
+
+export default buildSearchTokens;

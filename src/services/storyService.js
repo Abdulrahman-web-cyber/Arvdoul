@@ -13,7 +13,13 @@ import {
   documentId
 } from 'firebase/firestore';
 import { ref as storageRef, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
-import { extractHashtags, resolveHandleToUser } from '../utils/entityParser.js';
+import {
+  extractHashtags,
+  extractMentions,
+  resolveHandleToUser,
+  resolveHandlesToUsers,
+  mergeTaggedUsers,
+} from '../utils/entityParser.js';
 
 import {
   VIBE_AUDIENCES,
@@ -600,10 +606,33 @@ class UltimateStoryService {
     const overlayHashtagText = Array.isArray(storyData.textOverlays)
       ? storyData.textOverlays.map((o) => o?.text || '').join(' ')
       : '';
+    const eventText = [storyData.eventData?.title, storyData.eventData?.description]
+      .filter(Boolean)
+      .join(' ');
+    const combinedEntityText = `${storyData.content || ''} ${overlayHashtagText} ${eventText}`.trim();
     const hashtags = extractHashtags(
-      `${storyData.content || ''} ${overlayHashtagText}`.trim(),
+      combinedEntityText,
       Array.isArray(storyData.hashtags) ? storyData.hashtags : []
     ).map((t) => `#${t}`);
+    const extractedMentions = extractMentions(
+      combinedEntityText,
+      Array.isArray(storyData.mentions) ? storyData.mentions : []
+    );
+    let resolvedMentionUsers = [];
+    if (extractedMentions.length > 0) {
+      resolvedMentionUsers = await resolveHandlesToUsers(extractedMentions, {
+        excludeUid: currentUser.uid,
+      }).catch((err) => {
+        logger.warn('Story mention handle resolution failed', { error: err?.message });
+        return [];
+      });
+    }
+    const resolvedTaggedUsers = mergeTaggedUsers(
+      resolvedMentionUsers,
+      Array.isArray(storyData.taggedUsers) ? storyData.taggedUsers : [],
+      [],
+      currentUser.uid
+    );
     const expiresAt = new Date(Date.now() + STORY_CONFIG.EXPIRY_HOURS * 3600000);
     const now = this.fs.serverTimestamp();
 
@@ -615,6 +644,7 @@ class UltimateStoryService {
       type: storyData.type,
       content: storyData.content || '',
       hashtags,
+      mentions: extractedMentions,
       media: mediaInfo,
       mediaEdits: storyData.mediaEdits || null,
       textOverlays: sanitizedOverlays,
@@ -632,7 +662,7 @@ class UltimateStoryService {
       whoCanSendGifts,
       music: storyData.music || null,
       location: storyData.location || null,
-      taggedUsers: storyData.taggedUsers || [],
+      taggedUsers: resolvedTaggedUsers,
       backgroundColor: storyData.backgroundColor || '#000000',
       textColor: storyData.textColor || '#FFFFFF',
       font: storyData.font || 'display',
@@ -683,6 +713,8 @@ class UltimateStoryService {
         whoCanSendGifts: story.whoCanSendGifts,
         music: story.music,
         location: story.location,
+        hashtags: story.hashtags,
+        mentions: story.mentions,
         taggedUsers: story.taggedUsers,
         backgroundColor: story.backgroundColor,
         textColor: story.textColor,
@@ -776,7 +808,7 @@ class UltimateStoryService {
       this.archivedStoriesCache.delete(currentUser.uid);
     }
 
-    if (storyData.taggedUsers?.length) this._notifyTaggedUsers(story.id, currentUser.uid, storyData.taggedUsers);
+    if (story.taggedUsers?.length) this._notifyTaggedUsers(story.id, currentUser.uid, story.taggedUsers);
     this.metrics.storiesCreated++;
     auditLogger.log('story.created', { userId: currentUser.uid, meta: { storyId: story.id, type: storyData.type || null } });
     try {

@@ -1101,24 +1101,29 @@ export default function HomeScreen() {
       return blockedCacheRef.current.ids;
     }
     try {
-      // Both block directions + muted authors so warm/IDB caches never leak
-      // blocked or muted content.
-      const [blockedRes, hiddenSet] = await Promise.all([
-        userService.getBlockedUserIds?.(user?.uid).catch(() => ({ ids: [] })),
-        user?.uid
-          ? import('../services/socialGraphService.js')
-              .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(user.uid))
-              .catch(() => new Set())
-          : Promise.resolve(new Set()),
-      ]);
-      const ids = new Set(blockedRes?.ids || []);
-      if (hiddenSet && typeof hiddenSet[Symbol.iterator] === 'function') {
-        for (const id of hiddenSet) ids.add(id);
+      // Single graph reader: `getHiddenAuthorIds` already unions blocked +
+      // blocked_by + muted with an internal cache, avoiding duplicate queries.
+      let ids;
+      if (user?.uid) {
+        try {
+          const { getSocialGraphService } = await import('../services/socialGraphService.js');
+          ids = await getSocialGraphService().getHiddenAuthorIds(user.uid);
+        } catch (graphErr) {
+          console.warn('socialGraphService hidden author read failed, falling back:', graphErr?.message);
+          const blockedRes = await userService.getBlockedUserIds?.(user.uid).catch(() => ({ ids: [] }));
+          ids = new Set(blockedRes?.ids || []);
+        }
+      } else {
+        ids = new Set();
       }
+      if (!(ids instanceof Set)) ids = new Set(ids || []);
       blockedCacheRef.current = { ids, lastFetched: now };
       feedRuntimeRef.current.blockedIds = ids;
       return ids;
-    } catch { return new Set(); }
+    } catch (e) {
+      console.warn('getBlockedUserIds failed:', e?.message);
+      return new Set();
+    }
   }, [user?.uid]);
 
   // Cleanup & Smart Auto-Cache Sweep
@@ -1302,7 +1307,9 @@ export default function HomeScreen() {
                 writeWarmFeed(effectiveUserId, newPosts, activeFeedTab);
               }
               if (effectiveUserId !== 'guest_user') {
-                await saveFeedSnapshot(effectiveUserId, newPosts);
+                Promise.resolve(saveFeedSnapshot(effectiveUserId, newPosts)).catch((snapErr) => {
+                  console.warn('Feed IDB snapshot write failed:', snapErr?.message);
+                });
               }
               setFallbackMode(false);
             } else {

@@ -34,6 +34,8 @@ import {
 import { RichText } from '../components/Shared/RichText.jsx';
 import { writeWarmProfile, readWarmProfile } from '../utils/localContentCache.js';
 import ProfileFeedGrid from '../components/profile/ProfileFeedGrid.jsx';
+import ProfileAbout from '../components/profile/ProfileAbout.jsx';
+import { ProfileSkeleton, ProfileContentSkeleton } from '../components/UI/Skeleton.jsx';
 
 describe('entityParser - @mentions, #hashtags, and safe URLs', () => {
   test('tokenizes mentions (including dotted handles), hashtags, and URLs cleanly without matching emails', () => {
@@ -223,5 +225,59 @@ describe('Post entity helpers & ProfileFeedGrid Tagged tab', () => {
     });
     expect(screen.getAllByTestId('like-button-tagged-1')).toHaveLength(1);
     expect(screen.getByTestId('like-button-tagged-2')).toBeInTheDocument();
+  });
+
+  test('ProfileSkeleton and ProfileContentSkeleton render portrait hero and tab skeletons cleanly', () => {
+    const { rerender, container } = render(<ProfileSkeleton isDark={true} />);
+    const heroLoader = screen.getByLabelText('Loading profile');
+    expect(heroLoader).toHaveAttribute('aria-busy', 'true');
+    expect(container.firstChild.className).toContain('#03071B');
+
+    rerender(<ProfileSkeleton isDark={false} />);
+    expect(container.firstChild.className).toContain('#F6F8FC');
+
+    const { container: contentContainer } = render(
+      <ProfileContentSkeleton isDark={true} activeTab="posts" viewMode="grid" />
+    );
+    expect(contentContainer.firstChild).toBeTruthy();
+  });
+
+  test('ProfileAbout renders clickable @mentions and #hashtags inside bio via RichText', () => {
+    render(
+      <MemoryRouter>
+        <ProfileAbout
+          profile={{
+            uid: 'u-bio-2',
+            displayName: 'Nadia',
+            bio: 'Designing #Arvdoul with @sam.k',
+          }}
+          isOwner={false}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('button', { name: '#Arvdoul' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '@sam.k' })).toBeInTheDocument();
+  });
+
+  test('extractSanitizedContent serializes TipTap userMention and hashtagMention nodes', async () => {
+    const { extractSanitizedContent } = await import('../screens/CreatePost/postPublishPipeline.js');
+    const json = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Collab with ' },
+            { type: 'userMention', attrs: { id: 'uid-alex', label: 'alex.m' } },
+            { type: 'text', text: ' for ' },
+            { type: 'hashtagMention', attrs: { id: 'launch2026', label: 'launch2026' } },
+          ],
+        },
+      ],
+    };
+    const out = extractSanitizedContent('', json);
+    expect(out.effectiveText).toContain('@alex.m');
+    expect(out.effectiveText).toContain('#launch2026');
   });
 });

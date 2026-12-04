@@ -16,6 +16,7 @@ import {
   VIBE_LIMITS,
 } from '../../config/vibeContracts.js';
 import { LazyImage } from '../Shared/LazyImage';
+import RichText from '../Shared/RichText.jsx';
 
 /**
  * Renders non-destructive freehand brush & eraser strokes onto a transparent
@@ -376,7 +377,12 @@ export const VibeRenderer = memo(function VibeRenderer({
               fontFamily: textFontCss,
             }}
           >
-            {vibe?.caption ?? vibe?.content ?? ''}
+            <RichText
+              text={vibe?.caption ?? vibe?.content ?? ''}
+              stopPropagation
+              mentionClassName="font-extrabold text-sky-200 underline-offset-2 hover:underline"
+              hashtagClassName="font-extrabold text-purple-200 underline-offset-2 hover:underline"
+            />
           </p>
         </div>
       )}
@@ -449,7 +455,12 @@ export const VibeRenderer = memo(function VibeRenderer({
           </div>
           {(vibe?.caption || vibe?.content) && (
             <p className="text-lg font-bold max-w-xs break-words" style={{ color: textColor }}>
-              {vibe?.caption || vibe?.content}
+              <RichText
+                text={vibe?.caption || vibe?.content}
+                stopPropagation
+                mentionClassName="font-semibold text-sky-300 underline-offset-2 hover:underline"
+                hashtagClassName="font-semibold text-purple-300 underline-offset-2 hover:underline"
+              />
             </p>
           )}
           <span
@@ -506,7 +517,12 @@ export const VibeRenderer = memo(function VibeRenderer({
 
               {resolvedEventDescription && (
                 <p className="text-xs sm:text-sm text-white/80 leading-relaxed break-words">
-                  {resolvedEventDescription}
+                  <RichText
+                    text={resolvedEventDescription}
+                    stopPropagation
+                    mentionClassName="font-semibold text-sky-300 underline-offset-2 hover:underline"
+                    hashtagClassName="font-semibold text-purple-300 underline-offset-2 hover:underline"
+                  />
                 </p>
               )}
 
@@ -704,7 +720,12 @@ export const VibeRenderer = memo(function VibeRenderer({
                   bgClass
                 )}
               >
-                {overlay.text}
+                <RichText
+                  text={overlay.text}
+                  stopPropagation
+                  mentionClassName="font-bold text-sky-300 underline-offset-2 hover:underline pointer-events-auto"
+                  hashtagClassName="font-bold text-purple-300 underline-offset-2 hover:underline pointer-events-auto"
+                />
               </div>
             );
           })}
@@ -720,7 +741,12 @@ export const VibeRenderer = memo(function VibeRenderer({
           )}
         >
           <div className="bg-black/60 backdrop-blur-md px-3.5 py-2 rounded-xl border border-white/10 text-white text-xs sm:text-sm max-w-full break-words">
-            {vibe?.caption || vibe?.content}
+            <RichText
+              text={vibe?.caption || vibe?.content}
+              stopPropagation
+              mentionClassName="font-semibold text-sky-300 underline-offset-2 hover:underline pointer-events-auto"
+              hashtagClassName="font-semibold text-purple-300 underline-offset-2 hover:underline pointer-events-auto"
+            />
           </div>
         </div>
       )}

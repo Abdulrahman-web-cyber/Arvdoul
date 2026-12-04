@@ -31,7 +31,13 @@ import GIFPicker from '../components/Shared/GIFPicker';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
-import { extractHashtags, resolveHandleToUser } from '../utils/entityParser.js';
+import {
+  extractHashtags,
+  extractMentions,
+  resolveHandleToUser,
+  resolveHandlesToUsers,
+  mergeTaggedUsers,
+} from '../utils/entityParser.js';
 import {
   VIBE_AUDIENCES,
   VIBE_TEXT_BACKGROUNDS,
@@ -175,6 +181,8 @@ export default function CreateStory() {
   const [linkUrl, setLinkUrl] = useState('');
   const [storyLocation, setStoryLocation] = useState('');
   const [mentionHandle, setMentionHandle] = useState('');
+  const [mentionSuggestions, setMentionSuggestions] = useState([]);
+  const [mentionSearchLoading, setMentionSearchLoading] = useState(false);
   const [storyTimer, setStoryTimer] = useState(0);
   const [countdownTitle, setCountdownTitle] = useState('');
 
@@ -219,6 +227,48 @@ export default function CreateStory() {
   const abortControllerRef = useRef(null);
 
   const cameraActive = cameraPermission === 'granted';
+
+  useEffect(() => {
+    if (activeTool !== 'mention') {
+      setMentionSuggestions([]);
+      setMentionSearchLoading(false);
+      return undefined;
+    }
+    const q = mentionHandle.trim().replace(/^@+/, '');
+    if (q.length < 1) {
+      setMentionSuggestions([]);
+      setMentionSearchLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setMentionSearchLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const { getSearchService } = await import('../services/searchService.js');
+        const res = await getSearchService().searchUsers?.(q, {
+          limit: 6,
+          currentUserId: user?.uid || null,
+        });
+        const rows = Array.isArray(res) ? res : (Array.isArray(res?.users) ? res.users : []);
+        if (!cancelled) {
+          setMentionSuggestions(
+            rows.filter((item) => item && (item.id || item.uid) !== user?.uid).slice(0, 6)
+          );
+        }
+      } catch (err) {
+        console.warn('[CreateStory] Mention lookup failed:', err?.message);
+        if (!cancelled) {
+          setMentionSuggestions([]);
+        }
+      } finally {
+        if (!cancelled) setMentionSearchLoading(false);
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeTool, mentionHandle, user?.uid]);
 
   const setPreviewSafely = useCallback((url) => {
     if (previewUrlRef.current && previewUrlRef.current.startsWith('blob:')) {
@@ -1212,11 +1262,36 @@ export default function CreateStory() {
             : mediaDuration;
 
       const rawMentionHandle = mentionHandle.trim().replace(/^@/, '');
-      const resolvedMention = rawMentionHandle
-        ? await resolveHandleToUser(rawMentionHandle, { excludeUid: user?.uid }).catch(() => null)
-        : null;
       const overlayText = (textOverlays || []).map((o) => o?.text || '').join(' ');
-      const extractedHashtags = extractHashtags(`${storyText.trim()} ${overlayText}`.trim());
+      const eventEntityText = isEventMode
+        ? `${validatedEvent?.title || ''} ${validatedEvent?.description || ''}`.trim()
+        : '';
+      const combinedText = `${storyText.trim()} ${overlayText} ${eventEntityText}`.trim();
+      const extractedHashtags = extractHashtags(combinedText);
+      const extractedMentions = extractMentions(
+        combinedText,
+        rawMentionHandle ? [rawMentionHandle] : []
+      );
+      const [resolvedMention, resolvedBodyMentionUsers] = await Promise.all([
+        rawMentionHandle
+          ? resolveHandleToUser(rawMentionHandle, { excludeUid: user?.uid }).catch((err) => {
+              logIgnored('src/screens/CreateStory.jsx:resolveHandle')(err);
+              return null;
+            })
+          : Promise.resolve(null),
+        extractedMentions.length > 0
+          ? resolveHandlesToUsers(extractedMentions, { excludeUid: user?.uid }).catch((err) => {
+              logIgnored('src/screens/CreateStory.jsx:resolveHandles')(err);
+              return [];
+            })
+          : Promise.resolve([]),
+      ]);
+      const taggedUsers = mergeTaggedUsers(
+        resolvedBodyMentionUsers,
+        resolvedMention?.uid ? [resolvedMention.uid] : [],
+        [],
+        user?.uid
+      );
 
       const storyPayload = {
         type: targetType,
@@ -1236,7 +1311,8 @@ export default function CreateStory() {
         music: selectedMusic || null,
         linkUrl: (isEventMode ? validatedEvent?.ctaUrl : linkUrl.trim()) || null,
         location: (isEventMode ? (validatedEvent?.location || storyLocation.trim()) : storyLocation.trim()) || null,
-        taggedUsers: resolvedMention?.uid ? [resolvedMention.uid] : [],
+        taggedUsers: taggedUsers,
+        mentions: extractedMentions,
         hashtags: extractedHashtags,
         stickers: buildStickers(resolvedMention, false),
         visibility: audience,
@@ -2199,6 +2275,32 @@ export default function CreateStory() {
                   placeholder="@username"
                   className="w-full text-sm bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
+                {mentionSearchLoading && (
+                  <p className="text-[11px] text-white/60 text-center">Searching creators…</p>
+                )}
+                {mentionSuggestions.length > 0 && (
+                  <div className="max-h-36 overflow-y-auto divide-y divide-white/10 rounded-xl bg-white/5 border border-white/10">
+                    {mentionSuggestions.map((creator) => {
+                      const handle = String(creator.username || '').replace(/^@+/, '');
+                      const display = creator.displayName || handle || 'Creator';
+                      return (
+                        <button
+                          key={creator.id || creator.uid || handle}
+                          type="button"
+                          onClick={() => {
+                            if (handle) setMentionHandle(`@${handle}`);
+                            setMentionSuggestions([]);
+                            setActiveTool(null);
+                          }}
+                          className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-white/10 transition-colors text-xs"
+                        >
+                          <span className="font-semibold text-white truncate">{display}</span>
+                          {handle && <span className="text-sky-300 shrink-0">@{handle}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 

@@ -908,8 +908,68 @@ const EmptyState = React.memo(({ onUpload }) => (
 ));
 
 // ─── CAPTION COMPOSER ────────────────────────────────────────────────────────
-const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark }) => {
+const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, searchUsers }) => {
   const textareaRef = useRef(null);
+  const [mentionMatches, setMentionMatches] = useState([]);
+  const [activeTrigger, setActiveTrigger] = useState(null);
+
+  const detectMentionTrigger = useCallback((text, caretPos) => {
+    const uptoCaret = String(text || '').slice(0, caretPos);
+    const match = uptoCaret.match(/(?:^|\s)@([a-zA-Z0-9_.-]{1,30})$/);
+    if (!match) {
+      setActiveTrigger(null);
+      setMentionMatches([]);
+      return;
+    }
+    const queryText = match[1];
+    const startOffset = uptoCaret.length - queryText.length - 1;
+    setActiveTrigger({ query: queryText, start: startOffset, end: caretPos });
+  }, []);
+
+  useEffect(() => {
+    if (!activeTrigger?.query || typeof searchUsers !== 'function') {
+      setMentionMatches([]);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const users = await searchUsers(activeTrigger.query);
+        if (!cancelled) {
+          setMentionMatches(Array.isArray(users) ? users.slice(0, 6) : []);
+        }
+      } catch (err) {
+        console.warn('[CreateImage] Mention lookup failed:', err?.message);
+        if (!cancelled) setMentionMatches([]);
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeTrigger?.query, searchUsers]);
+
+  const applyMentionSuggestion = useCallback(
+    (u) => {
+      const handle = String(u?.username || u?.displayName || '').trim().replace(/^@+/, '').replace(/\s+/g, '');
+      if (!handle || !activeTrigger) return;
+      const current = value || '';
+      const inserted = `@${handle} `;
+      const next = `${current.slice(0, activeTrigger.start)}${inserted}${current.slice(activeTrigger.end)}`;
+      if (next.length > maxLength) return;
+      onChange({ target: { value: next } });
+      setActiveTrigger(null);
+      setMentionMatches([]);
+      requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus();
+        const caret = activeTrigger.start + inserted.length;
+        el.setSelectionRange(caret, caret);
+      });
+    },
+    [activeTrigger, value, maxLength, onChange]
+  );
 
   const insertToken = useCallback(
     (token) => {
@@ -932,7 +992,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark }) => {
 
   return (
     <div
-      className={`rounded-2xl border p-3.5 focus-within:ring-2 focus-within:ring-arvdoul-purple transition-shadow ${
+      className={`relative rounded-2xl border p-3.5 focus-within:ring-2 focus-within:ring-arvdoul-purple transition-shadow ${
         isDark ? 'bg-[#03071B]/60 border-white/10' : 'bg-white/80 border-slate-200/80'
       }`}
     >
@@ -940,12 +1000,41 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark }) => {
         ref={textareaRef}
         aria-label="Photo caption"
         value={value}
-        onChange={onChange}
+        onChange={(e) => {
+          onChange(e);
+          detectMentionTrigger(e.target.value, e.target.selectionStart ?? e.target.value.length);
+        }}
         placeholder="Write a caption, add #hashtags or @mentions..."
         maxLength={maxLength}
         rows={3}
         className="w-full bg-transparent border-0 resize-none text-sm outline-none text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500"
       />
+      {mentionMatches.length > 0 && (
+        <div
+          role="listbox"
+          aria-label="Mention suggestions"
+          className="mt-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#080F2E] shadow-xl p-1 max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-white/10"
+        >
+          {mentionMatches.map((u) => {
+            const cleanHandle = String(u.username || '').replace(/^@+/, '');
+            return (
+              <button
+                key={u.id || u.uid || cleanHandle}
+                type="button"
+                role="option"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  applyMentionSuggestion(u);
+                }}
+                className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs hover:bg-slate-100 dark:hover:bg-white/10 rounded-lg text-slate-900 dark:text-white"
+              >
+                <span className="font-semibold truncate">{u.displayName || cleanHandle || 'Member'}</span>
+                {cleanHandle && <span className="text-arvdoul-purple shrink-0">@{cleanHandle}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-white/10 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
         <div className="flex items-center gap-2">
           <button
@@ -1178,7 +1267,7 @@ const FullscreenViewer = React.memo(({ items, selectedId, onSelect, onClose, onD
 // ─── MAIN COMPONENT ──────────────────────────────────────────────────────────
 export default function CreateImage() {
   const { state, dispatch } = useCreatePostState();
-  const { saveDraft, isDark, isOffline, dbRef, autoSaveStatus, lastSavedAt } =
+  const { saveDraft, isDark, isOffline, dbRef, searchUsers, autoSaveStatus, lastSavedAt } =
     useCreatePostServices();
   const { user } = useAuth();
   const fileInputRef = useRef(null);
@@ -1804,6 +1893,7 @@ export default function CreateImage() {
               }}
               maxLength={MAX_CAPTION_LENGTH}
               isDark={isDark}
+              searchUsers={searchUsers}
             />
 
             {mediaItems.some((m) => m.state === UPLOAD_STATES.ERROR) && (

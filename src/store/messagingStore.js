@@ -55,6 +55,7 @@ export const useMessagingStore = create((set, get) => ({
       const result = await messagingService.getUserConversations(userId, {
         limit: options.limit || 20,
         startAfter: options.startAfter || null,
+        cacheFirst: options.cacheFirst !== undefined ? options.cacheFirst : !options.force,
       });
 
       if (get().conversationsRequestSeq !== reqSeq) return;

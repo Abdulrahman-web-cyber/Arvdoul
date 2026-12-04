@@ -611,7 +611,7 @@ exports.cleanupOldCalls = functions.pubsub
 // ======================================================================
 const UNREAD_INCREMENT_MAX_PARTICIPANTS = 200;
 const UNREAD_SHARD_COUNT = 10;
-const UNREAD_TOTAL_SHARD_COUNT = 8;
+const UNREAD_TOTAL_SHARD_COUNT = 10;
 
 function toMillis(value) {
   if (!value) return null;

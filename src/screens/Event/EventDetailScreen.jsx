@@ -13,6 +13,7 @@ import { getSafeAvatarUrl } from '../../utils/avatarUtils';
 import { resolveActorName } from '../../services/profileReadModel.js';
 import { format, isPast, isFuture, isToday } from "date-fns";
 import { LazyImage } from '../../components/Shared/LazyImage';
+import RichText from '../../components/Shared/RichText.jsx';
 
 const EventDetailScreen = () => {
   const confirm = useConfirm();
@@ -152,13 +153,37 @@ const EventDetailScreen = () => {
   const handleCancelRegistration = useCallback(async () => {
     try {
       await eventService.cancelRegistration(eventId, user.uid);
-      toast.success('Registration cancelled');
+      toast.success('RSVP updated');
       loadEvent();
     } catch (error) {
       console.error('Cancellation failed:', error);
       toast.error(error.message || 'Failed to cancel registration');
     }
   }, [eventId, user?.uid, eventService, loadEvent]);
+
+  // Handle Interested toggle
+  const handleToggleInterested = useCallback(async (currentlyInterested) => {
+    if (!isAuthenticated) {
+      toast.error('Please sign in to RSVP');
+      return;
+    }
+    setRegistering(true);
+    try {
+      if (currentlyInterested) {
+        await eventService.cancelRegistration(eventId, user.uid);
+        toast.success('Removed from Interested');
+      } else {
+        await eventService.registerForEvent(eventId, user.uid, 'general', 'interested');
+        toast.success('Marked as Interested!');
+      }
+      loadEvent();
+    } catch (error) {
+      console.error('Interested toggle failed:', error);
+      toast.error(error.message || 'Could not update RSVP');
+    } finally {
+      setRegistering(false);
+    }
+  }, [isAuthenticated, eventId, user?.uid, eventService, loadEvent]);
 
   // Organizer: cancel (soft-delete) the event. `deleteEvent` is the only path
   // that sets status:'cancelled', which the registration card already renders.
@@ -253,6 +278,7 @@ const EventDetailScreen = () => {
   // Check registration status
   const isRegistered = ['registered', 'checked_in'].includes(event?.attendees?.[user?.uid]?.status);
   const isWaitlisted = ['waitlist', 'waitlisted'].includes(event?.attendees?.[user?.uid]?.status);
+  const isInterested = event?.attendees?.[user?.uid]?.status === 'interested';
   const handleNotifyAttendees = useCallback(async () => {
     const title = notifyTitle.trim();
     const message = notifyMessage.trim();
@@ -440,7 +466,7 @@ const EventDetailScreen = () => {
                     
                     {event.description ? (
                       <p className="text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
-                        {event.description}
+                        <RichText text={event.description} />
                       </p>
                     ) : (
                       <p className="text-gray-500 italic">No description provided</p>
@@ -454,6 +480,14 @@ const EventDetailScreen = () => {
                         </div>
                         <div className="text-sm text-gray-500">Attending</div>
                       </div>
+                      {typeof event.stats?.interestedCount === 'number' && event.stats.interestedCount > 0 && (
+                        <div className="text-center p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
+                          <div className="text-2xl font-bold text-indigo-600">
+                            {event.stats.interestedCount}
+                          </div>
+                          <div className="text-sm text-gray-500">Interested</div>
+                        </div>
+                      )}
                       {event.capacity > 0 && (
                         <div className="text-center p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
                           <div className="text-2xl font-bold text-indigo-600">
@@ -825,8 +859,33 @@ const EventDetailScreen = () => {
                     <Ticket className="w-5 h-5" />
                     {registering ? 'Processing...' : 
                       stats?.isFull ? 'Join Waitlist' : 
-                      event.tickets?.isFree ? 'Register (Free)' : `Register - ${selectedTicket}`}
+                      event.tickets?.isFree ? 'Register (Free)' : `Register - ${selectedTicket || 'General'}`}
                   </button>
+
+                  {isInterested ? (
+                    <div className="space-y-2">
+                      <div className="p-3 bg-indigo-50 dark:bg-indigo-900/20 rounded-xl text-sm text-indigo-700 dark:text-indigo-300 font-medium text-center">
+                        You're marked Interested
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleInterested(true)}
+                        disabled={registering}
+                        className="w-full py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-xl text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
+                      >
+                        Remove Interested
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleInterested(false)}
+                      disabled={registering}
+                      className="w-full py-2.5 border border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 rounded-xl text-sm font-medium hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors disabled:opacity-50"
+                    >
+                      Mark Interested
+                    </button>
+                  )}
 
                   <p className="text-xs text-center text-gray-500">
                     By registering, you agree to the event terms

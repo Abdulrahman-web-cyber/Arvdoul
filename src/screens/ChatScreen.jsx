@@ -436,7 +436,7 @@ export default function ChatScreen() {
       setMessages((prev) => prev.filter((m) => !m._local || m._failed));
       const svc = getMessagingService();
       svc.offlineQueue?.sync?.().catch?.(() => {});
-      svc.getMessages(conversationId, { limit: 50, deferReactions: true }).then((res) => {
+      svc.getMessages(conversationId, { limit: 50, deferReactions: true, cacheFirst: false }).then((res) => {
         if (res?.success) {
           setMessages(res.messages || []);
           setStreamState('live');
@@ -816,10 +816,11 @@ export default function ChatScreen() {
   }, [conversationId, uid]);
 
   // Derived UI
+  const participantsKey = (conversation?.participants || []).join(',');
   const otherParticipants = useMemo(() => {
-    if (!conversation || !uid) return [];
-    return (conversation.participants || []).filter((p) => p !== uid);
-  }, [conversation, uid]);
+    if (!participantsKey || !uid) return [];
+    return participantsKey.split(',').filter((p) => p && p !== uid);
+  }, [participantsKey, uid]);
 
   const [participantProfiles, setParticipantProfiles] = useState({});
   useEffect(() => {
@@ -1486,7 +1487,7 @@ export default function ChatScreen() {
       }
       // Not in the loaded window — reload the latest batch (it may contain
       // the message) and try again; otherwise the user can search for it.
-      getMessagingService().getMessages(conversationId, { limit: 50 }).then((res) => {
+      getMessagingService().getMessages(conversationId, { limit: 50, cacheFirst: false }).then((res) => {
         if (res?.success) setMessages(res.messages || []);
       }).catch((e) => {
         console.warn('Message search reload failed', e?.message);

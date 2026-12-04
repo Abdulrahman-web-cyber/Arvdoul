@@ -157,13 +157,16 @@ const useCommentsStore = create(
           if (!existing) return state;
           if (existing.byId[comment.id]) return state;
           const entry = { ...comment, childrenIds: comment.childrenIds ?? [] };
+          const nextIds = existing.ids.includes(comment.id)
+            ? existing.ids
+            : [comment.id, ...existing.ids];
           return {
             commentsByPost: {
               ...state.commentsByPost,
               [postId]: {
                 ...existing,
                 byId: { [comment.id]: entry, ...existing.byId },
-                ids: [comment.id, ...existing.ids],
+                ids: nextIds,
               },
             },
           };
@@ -178,7 +181,8 @@ const useCommentsStore = create(
           const newBy = { ...existing.byId, [reply.id]: { ...reply, childrenIds: reply.childrenIds ?? [] } };
           if (reply.parentId && newBy[reply.parentId]) {
             const parent = newBy[reply.parentId];
-            const childrenIds = parent.childrenIds ? [...parent.childrenIds, reply.id] : [reply.id];
+            const prevChildren = parent.childrenIds || [];
+            const childrenIds = prevChildren.includes(reply.id) ? prevChildren : [...prevChildren, reply.id];
             newBy[reply.parentId] = { ...parent, childrenIds };
           }
           return { commentsByPost: { ...state.commentsByPost, [postId]: { ...existing, byId: newBy } } };
@@ -191,18 +195,30 @@ const useCommentsStore = create(
           if (!existing) return state;
           const temp = existing.byId[tempId];
           if (!temp) return state;
+          const alreadyExists = existing.byId[realComment.id];
           const newById = { ...existing.byId };
           delete newById[tempId];
-          newById[realComment.id] = { ...realComment, childrenIds: realComment.childrenIds ?? [] };
+          newById[realComment.id] = {
+            ...alreadyExists,
+            ...realComment,
+            childrenIds: alreadyExists?.childrenIds ?? realComment.childrenIds ?? [],
+            repliesCount: Math.max(alreadyExists?.repliesCount || 0, realComment.repliesCount || 0),
+          };
           let newIds = [...existing.ids];
           if (!temp.parentId) {
-            const idx = newIds.indexOf(tempId);
-            if (idx !== -1) newIds[idx] = realComment.id;
+            if (newIds.includes(realComment.id)) {
+              newIds = newIds.filter(id => id !== tempId);
+            } else {
+              const idx = newIds.indexOf(tempId);
+              if (idx !== -1) newIds[idx] = realComment.id;
+            }
           } else if (temp.parentId && newById[temp.parentId]) {
             const parent = newById[temp.parentId];
             if (parent.childrenIds) {
-              const childrenIds = parent.childrenIds.map(id => (id === tempId ? realComment.id : id));
-              newById[temp.parentId] = { ...parent, childrenIds };
+              const mapped = parent.childrenIds.includes(realComment.id)
+                ? parent.childrenIds.filter(id => id !== tempId)
+                : parent.childrenIds.map(id => (id === tempId ? realComment.id : id));
+              newById[temp.parentId] = { ...parent, childrenIds: mapped };
             }
           }
           return { commentsByPost: { ...state.commentsByPost, [postId]: { ...existing, byId: newById, ids: newIds } } };
@@ -295,7 +311,39 @@ const useCommentsStore = create(
           return { commentsByPost: rest };
         }),
     }),
-    { name: 'arvdoul_comments_store_v63', partialize: (state) => ({ ownerUid: state.ownerUid, commentsByPost: state.commentsByPost }) }
+    {
+      name: 'arvdoul_comments_store_v63',
+      partialize: (state) => {
+        const entries = Object.entries(state.commentsByPost || {}).slice(-12);
+        const sanitized = {};
+        for (const [pid, postEntry] of entries) {
+          if (!postEntry) continue;
+          sanitized[pid] = {
+            ...postEntry,
+            loadingInitial: false,
+            loadingMore: false,
+          };
+        }
+        return { ownerUid: state.ownerUid, commentsByPost: sanitized };
+      },
+      merge: (persistedState, currentState) => {
+        const incoming = persistedState?.commentsByPost || {};
+        const sanitized = {};
+        for (const [pid, postEntry] of Object.entries(incoming)) {
+          if (!postEntry) continue;
+          sanitized[pid] = {
+            ...postEntry,
+            loadingInitial: false,
+            loadingMore: false,
+          };
+        }
+        return {
+          ...currentState,
+          ...(persistedState || {}),
+          commentsByPost: sanitized,
+        };
+      },
+    }
   )
 );
 
@@ -918,7 +966,8 @@ const CommentItem = memo(({
 
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(comment?.content || '');
-  const [showReplies, setShowReplies] = useState(depth === 0 || expandedReplies.has(commentId));
+  const [showReplies, setShowReplies] = useState(() => expandedReplies.has(commentId) || childrenIds.length > 0);
+  const prevChildrenCountRef = useRef(childrenIds.length);
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [showActionSheet, setShowActionSheet] = useState(false);
   const touchStartX = useRef(0);
@@ -926,6 +975,13 @@ const CommentItem = memo(({
   const isAuthor = comment?.userId === currentUser?.uid;
   const canTogglePin = Boolean(currentUser?.uid && postAuthorId === currentUser.uid && depth === 0);
   const loadingReplies = replyLoadingMap?.[commentId] || false;
+
+  useEffect(() => {
+    if (expandedReplies.has(commentId) || childrenIds.length > prevChildrenCountRef.current) {
+      setShowReplies(true);
+    }
+    prevChildrenCountRef.current = childrenIds.length;
+  }, [expandedReplies, commentId, childrenIds.length]);
 
   useEffect(() => {
     if (isEditing) {
@@ -1116,11 +1172,15 @@ const CommentItem = memo(({
           {comment.repliesCount > 0 && (
             <button
               type="button"
-              onClick={() => { setShowReplies(!showReplies); if (!showReplies && replies.length === 0) onLoadReplies(commentId); }}
+              onClick={() => {
+                const next = !showReplies;
+                setShowReplies(next);
+                if (next && replies.length === 0) onLoadReplies(commentId);
+              }}
               className="min-h-[44px] px-1 text-xs text-purple-400 flex items-center gap-1 hover:text-purple-600 transition-colors"
             >
               {showReplies ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-              {comment.repliesCount} replies
+              {comment.repliesCount} {comment.repliesCount === 1 ? 'reply' : 'replies'}
             </button>
           )}
           {showReplies && (
@@ -1243,14 +1303,23 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   useEffect(() => {
     replyCursorRef.current = {};
     revalidatedOnOpenRef.current = false;
+    initialLoadLockRef.current = false;
+    fetchLockRef.current = false;
+    setSearchResultsState(null);
+    setShowSearch(false);
+    setReplyTarget(null);
+    setRankingLocal(useCommentsStore.getState().getPostState(postId).ranking || 'best');
   }, [postId]);
   useEffect(() => {
     if (isOpen) {
       initialLoadLockRef.current = false;
       revalidatedOnOpenRef.current = false;
       deepLinkScrolledRef.current = false;
+      if (postId && !fetchLockRef.current && useCommentsStore.getState().getPostState(postId).loadingInitial) {
+        setLoadingInitial(postId, false);
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, postId, setLoadingInitial]);
 
   // ── Load blocked users & comment eligibility ────────
   const [commentAccessAllowed, setCommentAccessAllowed] = useState(true);
@@ -1328,7 +1397,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   }, [currentUser?.uid]);
 
   // ── Load Comments ────────────────────────────────────
-  const loadComments = useCallback(async (reset = false, { silent = false } = {}) => {
+  const loadComments = useCallback(async (reset = false, { silent = false, sortBy: sortByOverride = null } = {}) => {
     if (!postId || !isOpen || fetchLockRef.current) return;
     fetchLockRef.current = true;
     if (fetchLockTimeoutRef.current) clearTimeout(fetchLockTimeoutRef.current);
@@ -1336,6 +1405,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       fetchLockRef.current = false;
       console.warn('Fetch lock released by timeout');
     }, FETCH_TIMEOUT);
+
+    const effectiveRanking = sortByOverride || ranking;
 
     if (reset && !silent) {
       setLoadingInitial(postId, true);
@@ -1349,14 +1420,14 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       const result = await commentService.getCommentsByPost(postId, {
         parentId: null,
         limit: COMMENTS_PAGE_SIZE,
-        sortBy: ranking,
+        sortBy: effectiveRanking,
         startAfter: reset ? null : postState.nextCursor,
         viewerId: currentUser?.uid,
         cacheFirst: false,
       });
       if (!mountedRef.current) return;
       if (result.success) {
-        if (reset) setComments(postId, result.comments, ranking, preservedPinnedId, result.hasMore, result.nextCursor);
+        if (reset) setComments(postId, result.comments, effectiveRanking, preservedPinnedId, result.hasMore, result.nextCursor);
         else appendComments(postId, result.comments, result.hasMore, result.nextCursor);
         setLoadMoreError(false);
         setInitialLoadError(false);
@@ -1378,7 +1449,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             : localStored;
           if (filteredLocal.length > 0) {
             recoveredLocal = true;
-            if (reset) setComments(postId, filteredLocal, ranking, preservedPinnedId, false, null);
+            if (reset) setComments(postId, filteredLocal, effectiveRanking, preservedPinnedId, false, null);
             else appendComments(postId, filteredLocal, false, null);
           }
         }
@@ -1869,7 +1940,10 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   // ── Search ────────────────────────────────────────
   const handleSearch = useCallback(async (query, filterUser, dateRange) => {
     const all = Object.values(useCommentsStore.getState().getPostState(postId).byId);
-    let filtered = all.filter(c => c.content.toLowerCase().includes(query.toLowerCase()));
+    const normalizedQuery = (query || '').toLowerCase();
+    let filtered = normalizedQuery
+      ? all.filter(c => (c.content || '').toLowerCase().includes(normalizedQuery))
+      : all;
     if (filterUser) filtered = filtered.filter(c => c.userName?.toLowerCase().includes(filterUser.toLowerCase()));
     if (dateRange === 'today') filtered = filtered.filter(c => new Date(c.createdAt).toDateString() === new Date().toDateString());
     else if (dateRange === 'week') {
@@ -1906,7 +1980,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     setRankingLocal(newRank);
     setRankingStore(postId, newRank);
     initialLoadLockRef.current = false;
-    loadComments(true);
+    loadComments(true, { sortBy: newRank });
   }, [postId, setRankingStore, loadComments]);
 
   // ── Drag handlers ─────────────────────────────────

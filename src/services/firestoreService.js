@@ -12,6 +12,7 @@ import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { pickDisplayName, deriveHandle } from './profileReadModel.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { extractHashtags as parseHashtags, extractMentions as parseMentions } from '../utils/entityParser.js';
+import { buildPostSearchTokens } from '../utils/searchTokens.js';
 
 class LRUCache {
   constructor(maxSize = 100, ttl = 60000) {
@@ -417,6 +418,19 @@ class EnterpriseFirestoreService {
         hashtags: mergedHashtags,
         mentions: mergedMentions,
         taggedUsers: mergedTaggedUsers,
+        searchTokens: buildPostSearchTokens({
+          title: postData.title,
+          content: postData.content,
+          description: postData.description,
+          authorName: pickDisplayName([postData.authorName, currentUser.displayName]),
+          authorUsername: deriveHandle(postData.authorUsername) || '',
+          hashtags: mergedHashtags,
+          tags: postData.tags || [],
+          event: postData.event,
+          audio: postData.audio,
+          question: postData.question,
+          poll: postData.poll,
+        }),
         status,
         isDeleted: false,
         identityMeta: postData.identityMeta || null,
@@ -651,13 +665,24 @@ class EnterpriseFirestoreService {
         limit(effectiveLimit)
       );
       const snap = await getDocs(q);
-      const posts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      let posts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (options.viewerId) {
+        try {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          const hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(options.viewerId);
+          if (hiddenAuthors.size > 0) {
+            posts = posts.filter((p) => !p?.authorId || !hiddenAuthors.has(p.authorId));
+          }
+        } catch (err) {
+          logger.warn('[FirestoreService] Tagged posts hidden-author read failed; skipping filter', { error: err?.message });
+        }
+      }
       await countersManager.applyAll({
         items: posts,
         collection: 'posts',
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
       });
-      const result = { success: true, posts, hasMore: posts.length === effectiveLimit };
+      const result = { success: true, posts, hasMore: snap.docs.length === effectiveLimit };
       this.cache.set(cacheKey, result);
       return result;
     } catch (error) {
@@ -873,6 +898,17 @@ class EnterpriseFirestoreService {
             : null;
       }
       const postRef = doc(this.firestore, 'posts', postId);
+      const SEARCHABLE_POST_KEYS = ['title', 'content', 'description', 'hashtags', 'tags', 'event', 'audio', 'question', 'poll'];
+      if (SEARCHABLE_POST_KEYS.some((k) => cleanUpdates[k] !== undefined)) {
+        let baseData = {};
+        try {
+          const existingSnap = await this.firestoreMethods.getDoc(postRef);
+          if (existingSnap.exists()) baseData = existingSnap.data() || {};
+        } catch (err) {
+          logger.debug('updatePost existing doc read skipped for searchTokens', { postId, error: err?.message });
+        }
+        cleanUpdates.searchTokens = buildPostSearchTokens({ ...baseData, ...cleanUpdates });
+      }
       await updateDoc(postRef, { ...cleanUpdates, updatedAt: serverTimestamp(), _clientUpdatedAt: new Date().toISOString() });
       this.cache.delete(postId);
       this.invalidateCachePattern(`user_posts_*`);
@@ -1278,6 +1314,24 @@ class EnterpriseFirestoreService {
       } catch (e) {
         logger.warn('Share XP award failed', { postId, error: e?.message });
       }
+      // Best-effort share notification to post author
+      if (isNewShare) {
+        getDoc(doc(this.firestore, 'posts', postId)).then((postSnap) => {
+          const authorId = postSnap.exists() ? (postSnap.data().authorId || postSnap.data().userId) : null;
+          if (!authorId || authorId === userId) return;
+          return import('./notificationsService.js').then(({ getNotificationsService }) =>
+            getNotificationsService().sendNotification({
+              type: 'share',
+              recipientId: authorId,
+              senderId: userId,
+              title: 'Post shared',
+              message: '',
+              actionUrl: `/post/${postId}`,
+              metadata: { postId },
+            })
+          );
+        }).catch((err) => logger.warn('Share notification failed', { postId, error: err?.message }));
+      }
       return { success: true };
     } catch (error) { throw enhanceError(error, 'Failed to share post'); }
   }
@@ -1385,6 +1439,21 @@ class EnterpriseFirestoreService {
         logger.warn('Repost XP award failed', { repostId, error: e?.message });
       }
 
+      if (original.authorId && original.authorId !== uid) {
+        import('./notificationsService.js')
+          .then(({ getNotificationsService }) =>
+            getNotificationsService().sendNotification({
+              type: 'repost',
+              recipientId: original.authorId,
+              senderId: uid,
+              title: 'New repost',
+              message: `${myName} reposted your post`,
+              actionUrl: `/post/${repostId}`,
+              metadata: { postId: repostId, originalPostId: postId },
+            })
+          )
+          .catch((err) => logger.warn('Repost notification failed', { postId, error: err?.message }));
+      }
       auditLogger.log('content.repost', { userId: uid, meta: { postId, repostId } });
       return { success: true, alreadyReposted: false, postId: repostId };
     } catch (error) {

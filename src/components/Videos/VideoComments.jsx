@@ -162,6 +162,7 @@ const VideoComments = memo(({
       const res = await getCommentService().getCommentsByPost(canonicalTargetId, {
         parentId: null,
         limit: 30,
+        sortBy,
         cacheFirst: reset && !cursor && !silent,
         viewerId: viewerUid,
         ...(cursor ? { startAfter: cursor } : {}),
@@ -185,7 +186,7 @@ const VideoComments = memo(({
       if (reset) setLoading(false);
       else setLoadingMore(false);
     }
-  }, [canonicalTargetId, mapComment]);
+  }, [canonicalTargetId, mapComment, sortBy]);
 
   useEffect(() => {
     if (!isOpen || !canonicalTargetId) return undefined;
@@ -358,7 +359,9 @@ const VideoComments = memo(({
         setComments((prev) =>
           prev.map((c) => {
             if (c.id !== targetReply.id) return c;
-            const nextReplies = [...(c.replies || []), postedItem];
+            const prevReplies = c.replies || [];
+            if (prevReplies.some((r) => r.id === postedItem.id)) return c;
+            const nextReplies = [...prevReplies, postedItem];
             return {
               ...c,
               replies: nextReplies,
@@ -368,7 +371,7 @@ const VideoComments = memo(({
         );
         setExpandedReplyParentId(targetReply.id);
       } else {
-        setComments((prev) => [postedItem, ...prev]);
+        setComments((prev) => (prev.some((c) => c.id === postedItem.id) ? prev : [postedItem, ...prev]));
       }
 
       setNewComment('');
@@ -652,8 +655,12 @@ const VideoComments = memo(({
       case 'newest':
         return new Date(b.createdAt) - new Date(a.createdAt);
       case 'best':
-      default:
-        return (b.likes ?? 0) - (a.likes ?? 0);
+      default: {
+        const scoreA = ((a.likes ?? 0) * 2) + ((a.repliesCount ?? 0) * 3);
+        const scoreB = ((b.likes ?? 0) * 2) + ((b.repliesCount ?? 0) * 3);
+        if (scoreB !== scoreA) return scoreB - scoreA;
+        return new Date(b.createdAt) - new Date(a.createdAt);
+      }
     }
   });
 

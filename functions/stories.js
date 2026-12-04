@@ -1182,7 +1182,29 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
   const nowMs = Date.now();
   const expiresAtTs = Timestamp.fromMillis(nowMs + 24 * 3600000);
   const nowTs = FieldValue.serverTimestamp();
-  const hashtags = (content.match(/#\w+/g) || []).slice(0, 15);
+  const overlayText = Array.isArray(payload.textOverlays)
+    ? payload.textOverlays.map((ov) => (ov && typeof ov.text === 'string' ? ov.text : '')).join(' ')
+    : '';
+  const combinedEntityText = `${content} ${overlayText}`.trim();
+  const explicitHashtags = Array.isArray(payload.hashtags) ? payload.hashtags : [];
+  const extractedTagMatches = combinedEntityText.match(/#([a-zA-Z0-9_]{1,50})/g) || [];
+  const hashtags = [...new Set(
+    [...explicitHashtags, ...extractedTagMatches]
+      .map((t) => String(t || '').trim().replace(/^#+/, '').toLowerCase().replace(/[^a-z0-9_]/g, ''))
+      .filter((t) => t.length > 0 && t.length <= 50)
+  )]
+    .slice(0, 30)
+    .map((t) => `#${t}`);
+
+  const explicitMentions = Array.isArray(payload.mentions) ? payload.mentions : [];
+  const extractedMentionMatches =
+    combinedEntityText.match(/(?:^|[\s([{"'.,!?;:\n\r])@([a-zA-Z0-9_][a-zA-Z0-9_.]*)/g) || [];
+  const mentions = [...new Set(
+    [...explicitMentions, ...extractedMentionMatches.map((m) => m.replace(/^.*@/, ''))]
+      .map((m) => String(m || '').trim().replace(/^@+/, '').replace(/\.+$/, '').toLowerCase())
+      .filter((m) => m.length >= 2 && m.length <= 30 && /^[a-z0-9_.]+$/.test(m))
+  )].slice(0, 20);
+
   const durationNum = Number(payload.duration);
   const duration = Number.isFinite(durationNum) && durationNum > 0
     ? Math.min(60, Math.max(1, durationNum))
@@ -1196,6 +1218,7 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
     type,
     content,
     hashtags,
+    mentions,
     media,
     mediaEdits: payload.mediaEdits && typeof payload.mediaEdits === 'object' ? payload.mediaEdits : null,
     textOverlays: Array.isArray(payload.textOverlays) ? payload.textOverlays.slice(0, 10) : [],

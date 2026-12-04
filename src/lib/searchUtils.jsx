@@ -168,7 +168,7 @@ export function formatCount(num) {
  * @returns {string} Normalized query
  */
 export function normalizeQuery(query) {
-  return query
+  return String(query || '')
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ');
@@ -180,7 +180,13 @@ export function normalizeQuery(query) {
  * @returns {boolean} Is valid
  */
 export function isValidQuery(query) {
-  return query && query.trim().length >= 2;
+  if (typeof query !== 'string') return false;
+  const trimmed = query.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('@') || trimmed.startsWith('#')) {
+    return trimmed.slice(1).trim().length >= 1;
+  }
+  return trimmed.length >= 2;
 }
 
 /**

@@ -178,6 +178,9 @@ export function reducer(state, action) {
         draft.postType = action.payload;
         draft.step = 1;
         draft.isDraftLoaded = false;
+        if (action.payload === 'event' && !draft.editPostId && !draft.typeData?.event?.date) {
+          draft.typeData.event.rsvpEnabled = true;
+        }
         pushHistory = true;
         break;
       case 'SET_CONTENT': {

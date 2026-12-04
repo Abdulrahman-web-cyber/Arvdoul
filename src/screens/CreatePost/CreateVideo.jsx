@@ -13,12 +13,19 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import LinkExtension from '@tiptap/extension-link';
 import CharacterCount from '@tiptap/extension-character-count';
+import 'tippy.js/dist/tippy.css';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { useAuth } from '../../context/AuthContext';
 import { getAuthService } from '../../services/authService';
 import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
+import {
+  UserMention,
+  HashtagMention,
+  createMentionSuggestion,
+  createHashtagSuggestion,
+} from './tiptapShared.js';
 import {
   MEDIA_LIMITS,
   MAX_FILE_SIZE_BYTES,
@@ -268,12 +275,18 @@ const EmptyState = React.memo(({ onUpload }) => (
 ));
 
 // ── Caption Composer (TipTap) ────────────────────────────────────────────────
-const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark }) => {
-  const editor = useEditor({
-    extensions: [
+const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, searchUsers }) => {
+  const mentionSuggestion = useMemo(
+    () => (typeof searchUsers === 'function' ? createMentionSuggestion(searchUsers) : null),
+    [searchUsers]
+  );
+  const hashtagSuggestion = useMemo(() => createHashtagSuggestion(), []);
+
+  const extensions = useMemo(
+    () => [
       StarterKit.configure({ heading: false, link: false }),
       Placeholder.configure({
-        placeholder: "What's happening in this video? Write a caption...",
+        placeholder: "What's happening in this video? Type @ to mention or # for hashtags...",
         emptyEditorClass: 'is-editor-empty',
       }),
       LinkExtension.configure({
@@ -284,11 +297,41 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark }) => {
           target: '_blank',
         },
       }),
+      ...(mentionSuggestion
+        ? [
+            UserMention.configure({
+              HTMLAttributes: { class: 'text-arvdoul-purple font-semibold' },
+              suggestion: mentionSuggestion,
+              renderLabel({ node }) {
+                return `@${node.attrs.label ?? node.attrs.id}`;
+              },
+              renderText({ node }) {
+                return `@${node.attrs.label ?? node.attrs.id}`;
+              },
+            }),
+          ]
+        : []),
+      HashtagMention.configure({
+        char: '#',
+        HTMLAttributes: { class: 'text-arvdoul-purple font-semibold' },
+        suggestion: hashtagSuggestion,
+        renderLabel({ node }) {
+          return `#${node.attrs.label ?? node.attrs.id}`;
+        },
+        renderText({ node }) {
+          return `#${node.attrs.label ?? node.attrs.id}`;
+        },
+      }),
       CharacterCount.configure({ limit: maxLength }),
     ],
+    [mentionSuggestion, hashtagSuggestion, maxLength]
+  );
+
+  const editor = useEditor({
+    extensions,
     content: value || '',
-    onUpdate: ({ editor: ed }) => {
-      onChange(ed.getJSON(), ed.getText());
+    onUpdate: (ctx) => {
+      onChange(ctx.editor.getJSON(), ctx.editor.getText());
     },
     editorProps: {
       attributes: {
@@ -335,7 +378,7 @@ export default function CreateVideo() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { state, dispatch } = useCreatePostState();
-  const { saveDraft, isDark, isOffline, services, autoSaveStatus, lastSavedAt } =
+  const { saveDraft, isDark, isOffline, services, searchUsers, autoSaveStatus, lastSavedAt } =
     useCreatePostServices();
   const fileInputRef = useRef(null);
 
@@ -761,6 +804,7 @@ export default function CreateVideo() {
               onChange={handleCaptionChange}
               maxLength={MAX_CAPTION_LENGTH}
               isDark={isDark}
+              searchUsers={searchUsers}
             />
 
             {/* Spark Format & Remix Controls */}

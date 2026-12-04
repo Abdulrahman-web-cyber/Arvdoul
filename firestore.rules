@@ -147,8 +147,8 @@ service cloud.firestore {
       let pref = (settings is map && settings.get('privacy', {}) is map)
         ? userData.get('settings', {}).get('privacy', {}).get('allowDMs', 'everyone')
         : 'everyone';
-      return pref == 'everyone' ||
-        (pref == 'friends' &&
+      return pref == null || pref == 'everyone' ||
+        ((pref == 'friends' || pref == 'friends_only') &&
           followEdgeExists(senderUid, recipientUid) &&
           followEdgeExists(recipientUid, senderUid));
     }

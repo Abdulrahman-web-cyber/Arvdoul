@@ -117,6 +117,85 @@ export function FeedSkeleton({ isDark, count = 3 }) {
   );
 }
 
+export function ProfileContentSkeleton({ isDark, viewMode = 'grid', activeTab = 'posts' }) {
+  const dark = resolveIsDark(isDark);
+  const surface = dark
+    ? 'bg-[#080E2B]/90 border-white/[0.07]'
+    : 'bg-white border-slate-200/80 shadow-sm';
+  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+
+  if (activeTab === 'audio') {
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 w-full animate-pulse">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className={cn('rounded-[22px] p-4 border space-y-3', surface)}>
+            <div className="flex items-center gap-3">
+              <div className={cn('w-12 h-12 rounded-2xl shrink-0', block)} />
+              <div className="flex-1 space-y-2">
+                <div className={cn('h-3.5 w-36 rounded-md', block)} />
+                <div className={cn('h-3 w-24 rounded-md', blockSoft)} />
+              </div>
+              <div className={cn('w-9 h-9 rounded-xl shrink-0', blockSoft)} />
+            </div>
+            <div className={cn('h-8 w-full rounded-xl', blockSoft)} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (viewMode === 'feed') {
+    return (
+      <div className="space-y-4 max-w-2xl mx-auto w-full animate-pulse">
+        {[1, 2].map((i) => (
+          <div key={i} className={cn('rounded-3xl border p-4 space-y-3.5', surface)}>
+            <div className="flex items-center gap-3">
+              <div className={cn('w-10 h-10 rounded-full shrink-0', block)} />
+              <div className="flex-1 space-y-2">
+                <div className={cn('h-3.5 w-32 rounded-md', block)} />
+                <div className={cn('h-3 w-20 rounded-md', blockSoft)} />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <div className={cn('h-3.5 w-full rounded-md', block)} />
+              <div className={cn('h-3.5 w-4/5 rounded-md', blockSoft)} />
+            </div>
+            <div className={cn('w-full h-52 rounded-2xl', blockSoft)} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (viewMode === 'masonry') {
+    const heights = ['aspect-[4/5]', 'aspect-square', 'aspect-[3/4]', 'aspect-[4/5]', 'aspect-[5/4]', 'aspect-[4/5]'];
+    return (
+      <div className="columns-2 sm:columns-3 gap-3 space-y-3 animate-pulse">
+        {heights.map((aspectClass, idx) => (
+          <div key={idx} className={cn('w-full break-inside-avoid rounded-2xl border', aspectClass, surface)} />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 animate-pulse">
+      {[1, 2, 3, 4, 5, 6].map((i) => (
+        <div key={i} className={cn('aspect-[4/5] rounded-2xl border p-3 flex flex-col justify-between', surface)}>
+          <div className="flex justify-end">
+            <div className={cn('w-7 h-7 rounded-full', blockSoft)} />
+          </div>
+          <div className="space-y-2">
+            <div className={cn('h-3 w-3/4 rounded-md', block)} />
+            <div className={cn('h-2.5 w-1/2 rounded-md', blockSoft)} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ProfileSkeleton({ isDark }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
@@ -127,50 +206,72 @@ export function ProfileSkeleton({ isDark }) {
 
   return (
     <div
-      className="w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-4 pb-20 space-y-4 animate-pulse"
+      className={cn(
+        'w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-4 pb-20 space-y-4 animate-pulse',
+        dark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+      )}
       aria-busy="true"
       aria-label="Loading profile"
     >
-      <div className={cn('rounded-3xl border overflow-hidden', surface)}>
-        <div className={cn('h-36 sm:h-48 w-full', blockSoft)} />
-        <div className="px-4 sm:px-6 pb-5">
-          <div className="flex items-end justify-between -mt-12 mb-3">
-            <div
-              className={cn(
-                'w-24 h-24 rounded-full border-4',
-                dark ? 'border-[#080E2B]' : 'border-white',
-                block
-              )}
-            />
-            <div className="flex gap-2 pb-1">
-              <div className={cn('h-10 w-28 rounded-full', block)} />
-              <div className={cn('h-10 w-10 rounded-full', blockSoft)} />
-            </div>
-          </div>
-          <div className="space-y-2.5">
-            <div className={cn('h-5 w-44 rounded-md', block)} />
-            <div className={cn('h-3.5 w-28 rounded-md', blockSoft)} />
-            <div className={cn('h-3.5 w-full max-w-md rounded-md', blockSoft)} />
-          </div>
-          <div className="grid grid-cols-4 gap-2.5 mt-5">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className={cn('h-16 rounded-2xl', blockSoft)} />
-            ))}
-          </div>
+      {/* Centered Portrait Hero Card matching ProfileHeroSection */}
+      <div className={cn('rounded-[26px] border px-4 sm:px-6 py-6 flex flex-col items-center text-center', surface)}>
+        <div className={cn('w-24 h-24 sm:w-28 sm:h-28 rounded-full mb-3.5', block)} />
+        <div className={cn('h-6 w-44 rounded-lg mb-2', block)} />
+        <div className={cn('h-3.5 w-28 rounded-md mb-3', blockSoft)} />
+
+        {/* Level & designation pills */}
+        <div className="flex items-center justify-center gap-2 mb-3.5">
+          <div className={cn('h-7 w-24 rounded-full', block)} />
+          <div className={cn('h-7 w-20 rounded-full', blockSoft)} />
+        </div>
+
+        {/* Location / website / bio lines */}
+        <div className="flex items-center justify-center gap-3 mb-3">
+          <div className={cn('h-3 w-20 rounded-md', blockSoft)} />
+          <div className={cn('h-3 w-24 rounded-md', blockSoft)} />
+        </div>
+        <div className="w-full max-w-md space-y-2 mb-5">
+          <div className={cn('h-3.5 w-5/6 mx-auto rounded-md', blockSoft)} />
+          <div className={cn('h-3.5 w-3/5 mx-auto rounded-md', blockSoft)} />
+        </div>
+
+        {/* Action row: primary button + icon circles */}
+        <div className="flex items-center justify-center gap-2.5">
+          <div className={cn('h-11 w-32 rounded-full', block)} />
+          <div className={cn('w-11 h-11 rounded-full', blockSoft)} />
+          <div className={cn('w-11 h-11 rounded-full', blockSoft)} />
+          <div className={cn('w-11 h-11 rounded-full', blockSoft)} />
+          <div className={cn('w-11 h-11 rounded-full', blockSoft)} />
         </div>
       </div>
 
+      {/* Metrics Strip + Progression */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className={cn('h-[74px] rounded-2xl border p-3 flex flex-col justify-between', surface)}>
+            <div className={cn('h-3 w-16 rounded-md', blockSoft)} />
+            <div className={cn('h-5 w-12 rounded-md', block)} />
+          </div>
+        ))}
+      </div>
+
+      <div className={cn('rounded-2xl border p-4 space-y-2.5', surface)}>
+        <div className="flex items-center justify-between">
+          <div className={cn('h-4 w-32 rounded-md', block)} />
+          <div className={cn('h-4 w-16 rounded-md', blockSoft)} />
+        </div>
+        <div className={cn('h-2.5 w-full rounded-full', blockSoft)} />
+      </div>
+
+      {/* Tabs Bar */}
       <div className={cn('rounded-2xl border p-2 flex gap-2', surface)}>
         {[1, 2, 3, 4].map((i) => (
           <div key={i} className={cn('h-9 flex-1 rounded-xl', blockSoft)} />
         ))}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        {[1, 2, 3, 4, 5, 6].map((i) => (
-          <div key={i} className={cn('aspect-[4/5] rounded-2xl border', surface)} />
-        ))}
-      </div>
+      {/* Content Grid */}
+      <ProfileContentSkeleton isDark={dark} viewMode="grid" activeTab="posts" />
     </div>
   );
 }

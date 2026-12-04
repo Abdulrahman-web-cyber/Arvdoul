@@ -120,8 +120,8 @@ describe('Messaging hiddenFor revival & commentService targetType/delete forward
   const commentService = read('src/services/commentService.js');
 
   test('createConversation, startDirectConversation, and replyToVibe/shareVibe clear hiddenFor when reviving DMs', () => {
-    expect(messagesService).toMatch(/if \(Array\.isArray\(existingData\.hiddenFor\) && existingData\.hiddenFor\.includes\(currentUser\.uid\)\)[\s\S]*?unhideConversation/);
-    expect(messagesService).toMatch(/if \(Array\.isArray\(hiddenFor\) && hiddenFor\.includes\(senderId\)\)[\s\S]*?unhideConversation\(directId, senderId\)/);
+    expect(messagesService).toMatch(/isHidden = Array\.isArray\(existingData\.hiddenFor\) && existingData\.hiddenFor\.includes\(currentUser\.uid\)[\s\S]*?unhideConversation/);
+    expect(messagesService).toMatch(/isHidden = Array\.isArray\(hiddenFor\) && hiddenFor\.includes\(senderId\)[\s\S]*?unhideConversation\(directId, senderId\)/);
     expect(fnStories).toContain('hiddenFor: FieldValue.arrayRemove(uid, story.userId)');
     expect(fnStories).toContain('hiddenFor: FieldValue.arrayRemove(...unhideTargets)');
   });
@@ -132,5 +132,48 @@ describe('Messaging hiddenFor revival & commentService targetType/delete forward
     expect(commentService).toContain(
       'deleteComment: (commentId, userId, isAdmin, options) =>\n    getCommentService().deleteComment(commentId, userId, isAdmin, options)'
     );
+  });
+});
+
+describe('Events RSVP Interested, Poll user isolation, Q&A, and Tags/Mentions integration', () => {
+  test('Events RSVP supports server-persisted Interested status without PostCard localStorage fallback', () => {
+    const fnEvents = read('functions/events.js');
+    const eventService = read('src/services/eventService.js');
+    const postCard = read('src/screens/PostCard.jsx');
+    const eventDetail = read('src/screens/Event/EventDetailScreen.jsx');
+    const reducer = read('src/screens/CreatePost/createPostReducer.js');
+
+    expect(fnEvents).toContain("'interested'");
+    expect(fnEvents).toContain('interestedCount');
+    expect(eventService).toContain("status = 'going'");
+    expect(postCard).not.toContain('arvdoul_event_interest_');
+    expect(postCard).toContain("regStatus === 'interested'");
+    expect(eventDetail).toContain('handleToggleInterested');
+    expect(reducer).toContain('draft.typeData.event.rsvpEnabled = true');
+  });
+
+  test('PollService isolates vote history per userId and reconciles already-exists via GET_MY_POLL_VOTES', () => {
+    const pollSvc = read('src/services/pollService.js');
+    expect(pollSvc).toContain('this.votedByUser = new Map()');
+    expect(pollSvc).toContain('arvdoul_polls_voted_history_${userId ||');
+    expect(pollSvc).toContain('FUNCTIONS.GET_MY_POLL_VOTES');
+  });
+
+  test('QuestionCard handles mark-best feedback safely and CreatePost/Story/Vibes wire mentions end-to-end', () => {
+    const qCard = read('src/screens/PostCard/QuestionCard.jsx');
+    const createVideo = read('src/screens/CreatePost/CreateVideo.jsx');
+    const createImage = read('src/screens/CreatePost/CreateImage.jsx');
+    const storyService = read('src/services/storyService.js');
+    const fnStories = read('functions/stories.js');
+    const vibeRenderer = read('src/components/vibes/VibeRenderer.jsx');
+
+    expect(qCard).toContain('handleMarkBest');
+    expect(qCard).toContain('RichText');
+    expect(createVideo).toContain('UserMention');
+    expect(createVideo).toContain('HashtagMention');
+    expect(createImage).toContain('mentionMatches');
+    expect(storyService).toContain('resolveHandlesToUsers');
+    expect(fnStories).toContain('explicitMentions');
+    expect(vibeRenderer).toContain('<RichText');
   });
 });

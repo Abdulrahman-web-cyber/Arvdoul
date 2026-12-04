@@ -119,12 +119,18 @@ export default function CreateQuestion() {
         renderLabel({ node }) {
           return `@${node.attrs.label ?? node.attrs.id}`;
         },
+        renderText({ node }) {
+          return `@${node.attrs.label ?? node.attrs.id}`;
+        },
       }),
       HashtagMention.configure({
         char: '#',
         HTMLAttributes: { class: 'text-arvdoul-purple font-semibold' },
         suggestion: hashtagSuggestion,
         renderLabel({ node }) {
+          return `#${node.attrs.label ?? node.attrs.id}`;
+        },
+        renderText({ node }) {
           return `#${node.attrs.label ?? node.attrs.id}`;
         },
       }),

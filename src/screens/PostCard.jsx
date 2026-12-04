@@ -918,16 +918,10 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
           setEventUserStatus('going');
         } else if (regStatus === 'waitlist' || regStatus === 'waitlisted') {
           setEventUserStatus('waitlisted');
+        } else if (regStatus === 'interested') {
+          setEventUserStatus('interested');
         } else {
-          let isInterested = false;
-          if (uid && typeof window !== 'undefined') {
-            try {
-              isInterested = localStorage.getItem(`arvdoul_event_interest_${uid}_${linkedId}`) === '1';
-            } catch {
-              isInterested = false;
-            }
-          }
-          setEventUserStatus(isInterested ? 'interested' : null);
+          setEventUserStatus(null);
         }
         if (ev.stats) setEventStatsOverride(ev.stats);
       })
@@ -946,70 +940,99 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
         return;
       }
       const prevStatus = eventUserStatusRef.current;
-      const interestKey = `arvdoul_event_interest_${uid}_${linkedId}`;
       const { getEventService } = await import('../services/eventService.js');
       const eventSvc = getEventService();
 
-      if (newStatus === 'interested') {
-        if (prevStatus === 'going' || prevStatus === 'waitlisted') {
+      if (newStatus === null) {
+        if (prevStatus === 'going' || prevStatus === 'waitlisted' || prevStatus === 'interested') {
           await eventSvc.cancelRegistration(linkedId, uid);
-          if (prevStatus === 'going') {
-            setEventStatsOverride((prev) =>
-              prev ? { ...prev, attendeeCount: Math.max(0, (prev.attendeeCount || 1) - 1) } : prev
-            );
-          }
+          setEventStatsOverride((prev) => {
+            if (!prev) return prev;
+            const next = { ...prev };
+            if (prevStatus === 'going') {
+              next.attendeeCount = Math.max(0, (prev.attendeeCount || 1) - 1);
+            } else if (prevStatus === 'interested') {
+              next.interestedCount = Math.max(0, (prev.interestedCount || 1) - 1);
+            } else if (prevStatus === 'waitlisted') {
+              next.waitlistCount = Math.max(0, (prev.waitlistCount || 1) - 1);
+            }
+            return next;
+          });
         }
-        try { localStorage.setItem(interestKey, '1'); } catch { /* noop */ }
-        setEventUserStatus('interested');
+        setEventUserStatus(null);
         return;
       }
 
-      try { localStorage.removeItem(interestKey); } catch { /* noop */ }
-
-      if (newStatus === null) {
-        if (prevStatus === 'going' || prevStatus === 'waitlisted') {
-          await eventSvc.cancelRegistration(linkedId, uid);
+      if (newStatus === 'interested') {
+        await eventSvc.registerForEvent(linkedId, uid, 'general', 'interested');
+        setEventUserStatus('interested');
+        setEventStatsOverride((prev) => {
+          if (!prev) return prev;
+          const next = { ...prev };
+          if (prevStatus !== 'interested') {
+            next.interestedCount = (prev.interestedCount || 0) + 1;
+          }
           if (prevStatus === 'going') {
-            setEventStatsOverride((prev) =>
-              prev ? { ...prev, attendeeCount: Math.max(0, (prev.attendeeCount || 1) - 1) } : prev
-            );
+            next.attendeeCount = Math.max(0, (prev.attendeeCount || 1) - 1);
+          } else if (prevStatus === 'waitlisted') {
+            next.waitlistCount = Math.max(0, (prev.waitlistCount || 1) - 1);
           }
-        }
-        setEventUserStatus(null);
+          return next;
+        });
+        return;
+      }
+
+      const res = await eventSvc.registerForEvent(linkedId, uid, 'general', 'going');
+      if (res?.status === 'waitlisted') {
+        setEventUserStatus('waitlisted');
+        setEventStatsOverride((prev) => {
+          if (!prev) return prev;
+          const next = { ...prev, waitlistCount: (prev.waitlistCount || 0) + (prevStatus === 'waitlisted' ? 0 : 1) };
+          if (prevStatus === 'interested') {
+            next.interestedCount = Math.max(0, (prev.interestedCount || 1) - 1);
+          }
+          return next;
+        });
+        toast.info('Event is full — added to waitlist');
       } else {
-        const res = await eventSvc.registerForEvent(linkedId, uid, 'general');
-        if (res?.status === 'waitlisted') {
-          setEventUserStatus('waitlisted');
-          toast.info('Event is full — added to waitlist');
-        } else {
-          setEventUserStatus('going');
-          if (prevStatus !== 'going') {
-            setEventStatsOverride((prev) =>
-              prev ? { ...prev, attendeeCount: (prev.attendeeCount || 0) + 1 } : prev
-            );
+        setEventUserStatus('going');
+        setEventStatsOverride((prev) => {
+          if (!prev) return prev;
+          const next = {
+            ...prev,
+            attendeeCount: (prev.attendeeCount || 0) + (prevStatus === 'going' ? 0 : 1),
+          };
+          if (prevStatus === 'interested') {
+            next.interestedCount = Math.max(0, (prev.interestedCount || 1) - 1);
           }
-        }
+          return next;
+        });
       }
     },
     [currentUser?.uid, post.event?.id, navigate]
   );
 
   // Q&A state & live refresh after mutations
-  const [liveQuestion, setLiveQuestion] = useState(post.question || null);
+  const normalizePostQuestion = useCallback((raw) => {
+    if (!raw) return null;
+    if (typeof raw === 'string') return { text: raw, bounty: 0, closed: false, answers: [] };
+    return raw;
+  }, []);
+  const [liveQuestion, setLiveQuestion] = useState(() => normalizePostQuestion(post.question));
   useEffect(() => {
-    setLiveQuestion(post.question || null);
-  }, [post.question]);
+    setLiveQuestion(normalizePostQuestion(post.question));
+  }, [post.question, normalizePostQuestion]);
 
   const refreshQuestionFromServer = useCallback(async () => {
     if (!post.id) return;
     try {
       const fresh = await firestoreService.getPost?.(post.id, { cacheFirst: false });
       const updatedQuestion = fresh?.post?.question || fresh?.question;
-      if (updatedQuestion) setLiveQuestion(updatedQuestion);
-    } catch {
-      /* noop */
+      if (updatedQuestion) setLiveQuestion(normalizePostQuestion(updatedQuestion));
+    } catch (err) {
+      logIgnored('src/screens/PostCard.jsx:refreshQuestionFromServer')(err);
     }
-  }, [post.id]);
+  }, [post.id, normalizePostQuestion]);
 
   // The viewer's own up/down votes on this question's answers.
   const [answerVotes, setAnswerVotes] = useState({});

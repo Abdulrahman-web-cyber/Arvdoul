@@ -61,6 +61,8 @@ const NewConversationScreen = () => {
         const result = await messagingService.startDirectConversation(toUserId, user.uid);
         if (result.status === 'blocked') {
           toast.error('You cannot message this user.');
+          setLoading(false);
+          navigate('/messages', { replace: true });
           return;
         }
         if (result.status === 'request') {
@@ -95,7 +97,7 @@ const NewConversationScreen = () => {
           };
           if (sharePostId) await sharePost();
           if (shareProfileId) await shareProfile();
-          await loadConversations(user.uid);
+          await loadConversations(user.uid, { force: true });
           navigate(`/messages/${conversation.id}`, { replace: true });
         } else {
           toast.error('Could not start conversation');
@@ -250,7 +252,7 @@ const NewConversationScreen = () => {
             }
           }
         }
-        await loadConversations(user.uid);
+        await loadConversations(user.uid, { force: true });
         navigate(`/messages/${direct.conversationId}`);
         return;
       }
@@ -282,7 +284,8 @@ const NewConversationScreen = () => {
           }
         }
       } catch (callableErr) {
-        if (callableErr?.code && ['permission-denied', 'invalid-argument', 'failed-precondition', 'resource-exhausted'].includes(String(callableErr.code))) {
+        const normalizedCode = String(callableErr?.code || '').replace(/^functions\//, '');
+        if (normalizedCode && ['permission-denied', 'invalid-argument', 'failed-precondition', 'resource-exhausted'].includes(normalizedCode)) {
           throw callableErr;
         }
       }
@@ -323,7 +326,7 @@ const NewConversationScreen = () => {
             toast.error('Conversation created, but profile could not be sent');
           }
         }
-        await loadConversations(user.uid);
+        await loadConversations(user.uid, { force: true });
         if (!sharePostId && !shareProfileId) toast.success('Conversation created');
         navigate(`/messages/${createdConvId}`);
       } else {

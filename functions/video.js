@@ -21,6 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { buildPostSearchTokens } = require('./searchTokens');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -465,6 +466,15 @@ exports.createMuxUpload = onCall({
       description: safeDesc,
       tags: cleanTags,
       hashtags: cleanTags,
+      searchTokens: buildPostSearchTokens({
+        title: safeTitle,
+        content: safeDesc || safeTitle,
+        description: safeDesc,
+        authorName: userData.displayName || userData.username || '',
+        authorUsername: userData.username || '',
+        hashtags: cleanTags,
+        tags: cleanTags,
+      }),
       visibility: normalizedVis,
       communityId: normalizedVis === 'community' ? (communityId || null) : null,
       status: 'processing',
@@ -519,6 +529,11 @@ exports.createMuxUpload = onCall({
       title: safeTitle,
       description: safeDesc,
       tags: cleanTags,
+      searchTokens: buildPostSearchTokens({
+        title: safeTitle,
+        description: safeDesc,
+        tags: cleanTags,
+      }),
       visibility: normalizedVis,
       allowDownload: allowDownload !== false && distributionSettings?.allowDownloads !== false,
       enableComments: resolvedEnableComments,

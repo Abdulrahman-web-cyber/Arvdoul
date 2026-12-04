@@ -3,10 +3,10 @@
 // Never uses dangerouslySetInnerHTML.
 
 import React, { useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { tokenizeRichText } from '../../utils/entityParser.js';
 
-export function RichText({
+function RichTextContent({
   text = '',
   className = '',
   style,
@@ -16,12 +16,9 @@ export function RichText({
   stopPropagation = true,
   onMentionClick,
   onHashtagClick,
-  onNavigate: customNavigate,
+  navigateFn = null,
   as: Component = 'span',
 }) {
-  const routerNavigate = useNavigate();
-  const navigateFn = customNavigate || routerNavigate;
-
   const tokens = useMemo(() => tokenizeRichText(typeof text === 'string' ? text : ''), [text]);
 
   if (!tokens.length) return null;
@@ -94,6 +91,19 @@ export function RichText({
       })}
     </Component>
   );
+}
+
+function RichTextWithRouter(props) {
+  const routerNavigate = useNavigate();
+  return <RichTextContent {...props} navigateFn={props.onNavigate || routerNavigate} />;
+}
+
+export function RichText(props) {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <RichTextWithRouter {...props} />;
+  }
+  return <RichTextContent {...props} navigateFn={props.onNavigate || null} />;
 }
 
 export default RichText;

@@ -79,6 +79,9 @@ const EventCard = React.memo(({
   const attendeeCount = typeof event?.stats?.attendeeCount === 'number'
     ? event.stats.attendeeCount
     : (typeof event?.attendeeCount === 'number' ? event.attendeeCount : null);
+  const interestedCount = typeof event?.interestedCount === 'number'
+    ? event.interestedCount
+    : (event && event.stats && typeof event.stats.interestedCount === 'number' ? event.stats.interestedCount : null);
   const hostDisplay = hostUsername || hostName || event?.host?.username || event?.host?.name || event?.authorUsername || event?.authorName || null;
   const isVerified = hostVerified || event?.host?.verified || false;
   const shortDescription = event?.shortDescription || (event?.content ? truncateSafe(event.content, 80) : '');
@@ -276,48 +279,65 @@ const EventCard = React.memo(({
 
         {/* Social proof row */}
         <div className="flex flex-wrap items-center justify-between gap-1">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <span className="text-[9px]" style={{ color: tokens.textSecondary }}>
               <span className="font-semibold tabular-nums" style={{ color: tokens.text }}>
                 {attendeeCount === null ? '—' : attendeeCount}
               </span>{' '}
               going
             </span>
+            {interestedCount !== null && interestedCount > 0 && (
+              <span className="text-[9px]" style={{ color: tokens.textSecondary }}>
+                · <span className="font-semibold tabular-nums" style={{ color: tokens.text }}>{interestedCount}</span>{' '}
+                interested
+              </span>
+            )}
           </div>
 
           {/* RSVP BUTTONS – with loading state + micro animation */}
-          <div className="flex gap-1.5">
+          {event?.rsvpEnabled === false || typeof onRSVP !== 'function' ? (
             <button
               type="button"
-              onClick={() => handleRSVP(optimisticStatus === 'waitlisted' ? 'waitlisted' : 'going')}
-              disabled={isLoading || isEnded}
-              aria-pressed={optimisticStatus === 'going' || optimisticStatus === 'waitlisted'}
-              aria-label={optimisticStatus === 'waitlisted' ? 'On waitlist' : 'Mark as going'}
-              aria-busy={isLoading}
-              className={`px-2 py-0.5 rounded-full text-[9px] font-semibold transition-all flex items-center gap-1 text-white shadow-md ${
-                optimisticStatus === 'going' || optimisticStatus === 'waitlisted' ? 'opacity-100 scale-105' : 'opacity-85'
-              } ${isLoading ? 'opacity-50 cursor-wait' : ''}`}
+              onClick={() => onOpenEvent?.(event)}
+              className="px-2.5 py-0.5 rounded-full text-[9px] font-semibold transition-all flex items-center gap-1 text-white shadow-md"
               style={{ background: neonGradient, boxShadow: buttonGlow }}
             >
-              {optimisticStatus === 'going' || optimisticStatus === 'waitlisted' ? <CheckCircle className="w-2.5 h-2.5" /> : <UserCheck className="w-2.5 h-2.5" />}
-              {optimisticStatus === 'waitlisted' ? 'Waitlisted' : 'Going'}
+              View Event
             </button>
-            <button
-              type="button"
-              onClick={() => handleRSVP('interested')}
-              disabled={isLoading || isEnded}
-              aria-pressed={optimisticStatus === 'interested'}
-              aria-label="Mark as interested"
-              aria-busy={isLoading}
-              className={`px-2 py-0.5 rounded-full text-[9px] font-semibold transition-all flex items-center gap-1 text-white shadow-md ${
-                optimisticStatus === 'interested' ? 'opacity-100 scale-105' : 'opacity-85'
-              } ${isLoading ? 'opacity-50 cursor-wait' : ''}`}
-              style={{ background: neonGradient, boxShadow: buttonGlow }}
-            >
-              {optimisticStatus === 'interested' ? <CheckCircle className="w-2.5 h-2.5" /> : <UserPlus className="w-2.5 h-2.5" />}
-              Interested
-            </button>
-          </div>
+          ) : (
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleRSVP(optimisticStatus === 'waitlisted' ? 'waitlisted' : 'going')}
+                disabled={isLoading || isEnded}
+                aria-pressed={optimisticStatus === 'going' || optimisticStatus === 'waitlisted'}
+                aria-label={optimisticStatus === 'waitlisted' ? 'On waitlist' : 'Mark as going'}
+                aria-busy={isLoading}
+                className={`px-2 py-0.5 rounded-full text-[9px] font-semibold transition-all flex items-center gap-1 text-white shadow-md ${
+                  optimisticStatus === 'going' || optimisticStatus === 'waitlisted' ? 'opacity-100 scale-105' : 'opacity-85'
+                } ${isLoading ? 'opacity-50 cursor-wait' : ''}`}
+                style={{ background: neonGradient, boxShadow: buttonGlow }}
+              >
+                {optimisticStatus === 'going' || optimisticStatus === 'waitlisted' ? <CheckCircle className="w-2.5 h-2.5" /> : <UserCheck className="w-2.5 h-2.5" />}
+                {optimisticStatus === 'waitlisted' ? 'Waitlisted' : 'Going'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRSVP('interested')}
+                disabled={isLoading || isEnded}
+                aria-pressed={optimisticStatus === 'interested'}
+                aria-label="Mark as interested"
+                aria-busy={isLoading}
+                className={`px-2 py-0.5 rounded-full text-[9px] font-semibold transition-all flex items-center gap-1 text-white shadow-md ${
+                  optimisticStatus === 'interested' ? 'opacity-100 scale-105' : 'opacity-85'
+                } ${isLoading ? 'opacity-50 cursor-wait' : ''}`}
+                style={{ background: neonGradient, boxShadow: buttonGlow }}
+              >
+                {optimisticStatus === 'interested' ? <CheckCircle className="w-2.5 h-2.5" /> : <UserPlus className="w-2.5 h-2.5" />}
+                Interested
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </motion.div>

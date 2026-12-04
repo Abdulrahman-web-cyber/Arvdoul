@@ -108,14 +108,46 @@ export function extractMergedHashtags(text, explicitHashtags = []) {
   return extractParsedHashtags(text, explicitHashtags, 30);
 }
 
+function extractTipTapMentionEntities(contentJSON) {
+  const handles = [];
+  const uids = [];
+  if (!contentJSON || typeof contentJSON !== 'object') {
+    return { handles, uids };
+  }
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'userMention' || node.type === 'mention') {
+      const label = String(node.attrs?.label || '').replace(/^@+/, '').trim();
+      const rawId = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+      if (label) handles.push(label);
+      else if (rawId) handles.push(rawId);
+      if (rawId && (!label || rawId.toLowerCase() !== label.toLowerCase())) {
+        uids.push(rawId);
+      }
+      return;
+    }
+    if (Array.isArray(node.content)) {
+      node.content.forEach(walk);
+    }
+  };
+  walk(contentJSON);
+  return { handles, uids };
+}
+
 async function resolvePostEntityFields({
   effectiveText = '',
+  contentJSON = null,
   distributionSettings = {},
   identityMeta = {},
   authorUid = null,
   services = null,
 } = {}) {
-  const mentions = extractMentions(effectiveText, distributionSettings?.mentions || [], 20);
+  const tiptapEntities = extractTipTapMentionEntities(contentJSON);
+  const mentions = extractMentions(
+    effectiveText,
+    [...(distributionSettings?.mentions || []), ...tiptapEntities.handles],
+    20
+  );
   let resolvedUsers = [];
   if (mentions.length > 0) {
     try {
@@ -130,7 +162,7 @@ async function resolvePostEntityFields({
   const taggedUsers = mergeTaggedUsers(
     resolvedUsers,
     identityMeta?.collaborators || [],
-    [],
+    tiptapEntities.uids,
     authorUid
   );
   return { mentions, taggedUsers, resolvedUsers };
@@ -214,6 +246,14 @@ export function extractSanitizedContent(content, contentJSON) {
       const walk = (node) => {
         if (!node) return '';
         if (typeof node.text === 'string') return node.text;
+        if (node.type === 'userMention' || node.type === 'mention') {
+          const label = String(node.attrs?.label || node.attrs?.id || '').replace(/^@+/, '').trim();
+          return label ? `@${label}` : '';
+        }
+        if (node.type === 'hashtagMention') {
+          const label = String(node.attrs?.label || node.attrs?.id || '').replace(/^#+/, '').trim();
+          return label ? `#${label}` : '';
+        }
         if (Array.isArray(node.content)) return node.content.map(walk).join(' ');
         return '';
       };
@@ -412,8 +452,13 @@ export async function executePostPublish({
         : '';
 
     const controlMeta = buildControlMetadata(current);
+    const entityText =
+      effectiveType === 'event' && current.typeData?.event?.description
+        ? `${effectiveText} ${current.typeData.event.description}`.trim()
+        : effectiveText;
     const { mentions: resolvedMentions, taggedUsers: resolvedTaggedUsers } = await resolvePostEntityFields({
-      effectiveText,
+      effectiveText: entityText,
+      contentJSON: sanitizedJSON,
       distributionSettings: controlMeta.distributionSettings,
       identityMeta: controlMeta.identityMeta,
       authorUid: userNow.uid,
@@ -428,7 +473,7 @@ export async function executePostPublish({
       videoUrl: uploadedMedia.find((m) => m.type === 'video')?.url || '',
       thumbnailUrl: uploadedMedia[0]?.thumbnail || uploadedMedia[0]?.url || '',
       visibility: current.visibility || 'public',
-      hashtags: extractMergedHashtags(effectiveText, current.hashtags),
+      hashtags: extractMergedHashtags(entityText, current.hashtags),
       mentions: resolvedMentions,
       taggedUsers: resolvedTaggedUsers,
       location: current.location || null,
@@ -437,12 +482,9 @@ export async function executePostPublish({
     };
 
     if (effectiveType === 'poll') {
-      updatePayload.poll = {
-        question: effectiveText,
-        options: (current.typeData?.poll?.options || []).filter((o) => o && o.trim()),
-        allowMultiple: !!current.typeData?.poll?.allowMultiple,
-        closesAt: current.pollClosesAt || null,
-      };
+      // `poll` is server-authoritative in firestore.rules (forbidden on direct
+      // client update once created so tallies/options cannot be tampered with).
+      // Updating `content` / hashtags / mentions / audience still succeeds.
     } else if (effectiveType === 'question') {
       updatePayload['question.text'] = effectiveText;
     } else if (effectiveType === 'event') {
@@ -594,6 +636,7 @@ export async function executePostPublish({
       const controlMeta = buildControlMetadata(current);
       const { mentions: resolvedMentions, taggedUsers: resolvedTaggedUsers } = await resolvePostEntityFields({
         effectiveText,
+        contentJSON: sanitizedJSON,
         distributionSettings: controlMeta.distributionSettings,
         identityMeta: controlMeta.identityMeta,
         authorUid: userNow.uid,
@@ -757,15 +800,21 @@ export async function executePostPublish({
             }
           }
         } catch (eventCreateErr) {
-          console.warn('[postPublishPipeline] Linked event creation skipped:', eventCreateErr?.message);
+          eventPublishError = eventCreateErr?.message || 'Could not create the linked event';
+          console.warn('[postPublishPipeline] Linked event creation failed:', eventCreateErr?.message);
         }
       }
 
       const rawLink = current.typeData?.link || {};
       const linkMeta = rawLink.metadata || null;
       const controlMeta = buildControlMetadata(current);
+      const entityText =
+        effectiveType === 'event' && current.typeData?.event?.description
+          ? `${effectiveText} ${current.typeData.event.description}`.trim()
+          : effectiveText;
       const { mentions: resolvedMentions, taggedUsers: resolvedTaggedUsers } = await resolvePostEntityFields({
-        effectiveText,
+        effectiveText: entityText,
+        contentJSON: sanitizedJSON,
         distributionSettings: controlMeta.distributionSettings,
         identityMeta: controlMeta.identityMeta,
         authorUid: userNow.uid,
@@ -791,7 +840,7 @@ export async function executePostPublish({
         visibility: communityId ? 'community' : current.visibility || 'public',
         communityId: communityId || null,
         location: current.location || null,
-        hashtags: extractMergedHashtags(effectiveText, current.hashtags),
+        hashtags: extractMergedHashtags(entityText, current.hashtags),
         mentions: resolvedMentions,
         taggedUsers: resolvedTaggedUsers,
         scheduledTime: current.scheduledTime || null,

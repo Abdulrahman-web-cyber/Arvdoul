@@ -8,6 +8,7 @@ import { memo } from "react";
 import { cn } from '../../lib/utils';
 import { sanitizeProfileUrl } from '../../config/profileContracts.js';
 import { MapPin, Link as LinkIcon, Calendar, User, Globe, Briefcase, GraduationCap, Star } from "lucide-react";
+import { RichText } from '../Shared/RichText';
 
 /**
  * ProfileAbout Component
@@ -85,8 +86,13 @@ const ProfileAbout = ({
 
       {/* Bio */}
       {bio && (
-        <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
-          {bio}
+        <p className="text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap break-words">
+          <RichText
+            text={bio}
+            mentionClassName="font-semibold text-purple-600 dark:text-sky-400 hover:underline"
+            hashtagClassName="font-semibold text-purple-600 dark:text-purple-400 hover:underline"
+            linkClassName="underline text-blue-600 dark:text-sky-400 hover:opacity-85 break-all"
+          />
         </p>
       )}
 
