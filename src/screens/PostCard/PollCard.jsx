@@ -206,9 +206,20 @@ const PollCard = React.memo(({
     try {
       const voteResult = await onVote(postId, optionId);
       if (version !== voteVersionRef.current) return; // stale response
-      if (voteResult?.alreadyVoted) {
+      if (Array.isArray(voteResult?.options)) {
+        setOptimisticOptions(normaliseOptions(voteResult.options));
+      } else if (voteResult?.alreadyVoted) {
         setOptimisticOptions(prevOptions);
+      }
+      if (typeof voteResult?.totalVotes === 'number') {
+        setOptimisticTotal(voteResult.totalVotes);
+      } else if (voteResult?.alreadyVoted) {
         setOptimisticTotal(prevTotal);
+      }
+      if (Array.isArray(voteResult?.userVote) && voteResult.userVote.length > 0) {
+        setOptimisticUserVote(voteResult.userVote);
+      }
+      if (voteResult?.alreadyVoted) {
         return;
       }
       onAnalytics?.('poll_vote_success', { postId, optionId });
@@ -283,6 +294,8 @@ const PollCard = React.memo(({
         {results.map((opt) => {
           const isLeader = leaderIds.includes(opt.id);
           const isSelected = optimisticUserVote ? optimisticUserVote.includes(opt.id) : false;
+          const hasSingleVoted = !isMulti && Array.isArray(optimisticUserVote) && optimisticUserVote.length > 0;
+          const optionDisabled = !canVote || isSelected || hasSingleVoted;
           const percentage = hasVotes ? opt.percentage : 0;
           const isLocked = isVoting || pendingVoteRef.current;
 
@@ -297,11 +310,11 @@ const PollCard = React.memo(({
           return (
             <motion.button
               key={opt.id}
-              onClick={isLocked ? undefined : () => handleVote(opt.id)}
-              disabled={!canVote || isSelected}
+              onClick={isLocked || optionDisabled ? undefined : () => handleVote(opt.id)}
+              disabled={optionDisabled}
               className={cn(
                 "w-full rounded-xl p-3 text-left transition-all relative overflow-hidden",
-                (!canVote || isSelected) && "opacity-80 cursor-not-allowed",
+                optionDisabled && "opacity-80 cursor-not-allowed",
                 isSelected && "ring-2 ring-pink-500 shadow-xl"
               )}
               style={{
@@ -309,8 +322,8 @@ const PollCard = React.memo(({
                 boxShadow: isSelected ? selectedGlow : buttonGlow,
                 color: '#fff',
               }}
-              whileTap={canVote ? { scale: 0.98, boxShadow: hoverShadow } : {}}
-              whileHover={canVote ? { scale: 1.01, boxShadow: hoverShadow } : {}}
+              whileTap={!optionDisabled ? { scale: 0.98, boxShadow: hoverShadow } : {}}
+              whileHover={!optionDisabled ? { scale: 1.01, boxShadow: hoverShadow } : {}}
               aria-pressed={isSelected}
               aria-label={`Vote for ${opt.text}`}
             >

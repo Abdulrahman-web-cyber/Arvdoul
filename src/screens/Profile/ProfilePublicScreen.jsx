@@ -9,7 +9,7 @@ import { logIgnored } from '../../utils/logIgnored.js';
  * @component
  */
 
-import React, { useState, useEffect, useCallback, useMemo, lazy, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { useParams, useNavigate } from 'react-router-dom';
 import { Lock, UserPlus, UserX, ShieldAlert, RefreshCw, Coins, Gift } from 'lucide-react';
 import { toast } from 'sonner';
@@ -141,7 +141,9 @@ export default function ProfilePublicScreen() {
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
   const [showVerificationModal, setShowVerificationModal] = useState(false);
 
-  const loadPublicProfile = useCallback(async (isMountedRef = { current: true }) => {
+  const activeTargetKeyRef = useRef(null);
+
+  const loadPublicProfile = useCallback(async (isMountedRef = { current: true }, { refresh = false } = {}) => {
     if (!authInitialized) {
       setLocalLoading(true);
       return;
@@ -153,6 +155,10 @@ export default function ProfilePublicScreen() {
     }
 
     const normalizedTarget = cleanUserId.toLowerCase();
+    const isSameTargetRefresh = Boolean(
+      activeTargetKeyRef.current === normalizedTarget
+    );
+    activeTargetKeyRef.current = normalizedTarget;
     const currentStore = useProfileStore.getState();
     const cachedProfile = currentStore.profile;
     const hasMatchedStore = Boolean(
@@ -167,18 +173,24 @@ export default function ProfilePublicScreen() {
 
     if (!hasMatchedStore) {
       setLocalLoading(true);
+    } else if (refresh) {
+      setLocalLoading(true);
     }
-    setRelationship(null);
-    setRelationshipResolved(false);
-    setRelationshipError(false);
-    setFriendshipStatus('none');
-    setPendingRequestId(null);
-    setFriendRequestLoading(false);
-    setShowTipModal(false);
-    setShowQrModal(false);
-    setShowScannerModal(false);
-    setShowOptionsMenu(false);
-    setShowVerificationModal(false);
+    if (!isSameTargetRefresh) {
+      setRelationship(null);
+      setRelationshipResolved(false);
+      setRelationshipError(false);
+      setFriendshipStatus('none');
+      setPendingRequestId(null);
+      setFriendRequestLoading(false);
+      setShowTipModal(false);
+      setShowQrModal(false);
+      setShowScannerModal(false);
+      setShowOptionsMenu(false);
+      setShowVerificationModal(false);
+    } else if (relationshipError) {
+      setRelationshipError(false);
+    }
 
     const safetyTimer = setTimeout(() => {
       if (isMountedRef.current) setLocalLoading(false);
@@ -192,8 +204,8 @@ export default function ProfilePublicScreen() {
         ? userService.getRelationshipState(currentUserId, speculativeUid).catch(() => null)
         : null;
 
-      // 1. Fetch user profile via store (returns immediately on SWR hit)
-      await useProfileStore.getState().loadProfile(cleanUserId, currentUserId);
+      // 1. Fetch user profile via store (returns immediately on SWR hit unless explicit refresh)
+      await useProfileStore.getState().loadProfile(cleanUserId, currentUserId, refresh ? { force: true } : {});
       const { profile: currentProfile, error: profileError } = useProfileStore.getState();
       if (profileError && !currentProfile?.username) {
         return;
@@ -288,10 +300,14 @@ export default function ProfilePublicScreen() {
     }
   }, [userId, currentUserId, authInitialized]);
 
+  const handleRefreshPublicProfile = useCallback(() => {
+    return loadPublicProfile({ current: true }, { refresh: true });
+  }, [loadPublicProfile]);
+
   // Load profile and related data using useProfileStore
   useEffect(() => {
     const isMountedRef = { current: true };
-    loadPublicProfile(isMountedRef);
+    loadPublicProfile(isMountedRef, { refresh: false });
     return () => { isMountedRef.current = false; };
   }, [loadPublicProfile]);
 
@@ -723,7 +739,7 @@ export default function ProfilePublicScreen() {
           </p>
           <button
             type="button"
-            onClick={() => loadPublicProfile()}
+            onClick={handleRefreshPublicProfile}
             className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-arvdoul-gradient hover:opacity-90 shadow-md transition-opacity inline-flex items-center gap-2 cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" />
@@ -905,7 +921,7 @@ export default function ProfilePublicScreen() {
               <span className="truncate">{storeError}</span>
               <button
                 type="button"
-                onClick={() => loadPublicProfile()}
+                onClick={handleRefreshPublicProfile}
                 className={cn(
                   "min-h-[40px] px-3.5 py-1.5 rounded-xl font-bold transition-colors shrink-0 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                   isDark ? "bg-white/10 hover:bg-white/15 text-white" : "bg-white hover:bg-slate-100 text-red-700 border border-red-200"
@@ -927,7 +943,7 @@ export default function ProfilePublicScreen() {
             level={effectiveProfile.level}
             theme={theme}
             onBack={() => navigate(-1)}
-            onRefresh={() => loadPublicProfile()}
+            onRefresh={handleRefreshPublicProfile}
             isRefreshing={localLoading}
             onOpenMessages={() => {
               if (capabilities && capabilities.canMessage === false) {

@@ -2241,9 +2241,18 @@ class UltimateFeedService {
   }
 
   async _getAdOptimized(userId, adIndex) {
+    const fastTimeout = (promise, ms = 1800) =>
+      Promise.race([
+        promise,
+        new Promise((resolve) => setTimeout(() => resolve(null), ms)),
+      ]);
+
     try {
       const { default: advertisingService } = await import('./advertisingService.js');
-      const res = await advertisingService.getEligibleFeedAds('home', 5).catch(() => null);
+      const res = await fastTimeout(
+        advertisingService.getEligibleFeedAds('home', 5).catch(() => null),
+        1800
+      );
       const campaigns = Array.isArray(res?.ads) ? res.ads : [];
       if (campaigns.length > 0) {
         const picked = campaigns[adIndex % campaigns.length];
@@ -2275,7 +2284,10 @@ class UltimateFeedService {
 
     try {
       const mon = await _getMonetization();
-      const ad = await mon.getAd(FEED_CONFIG.MONETISATION.AD_PLACEMENT, userId, { feedPosition: adIndex });
+      const ad = await fastTimeout(
+        mon.getAd(FEED_CONFIG.MONETISATION.AD_PLACEMENT, userId, { feedPosition: adIndex }),
+        1800
+      );
       if (!ad) return null;
       const mediaUrl = ad.media?.url || ad.imageUrl || ad.image || ad.mediaUrl || null;
       const link = ad.link || ad.targetUrl || ad.url || null;
@@ -2537,11 +2549,20 @@ class UltimateFeedService {
         if (cancelled) return () => {};
         const { collection, query, orderBy, limit, onSnapshot } = this.firestoreMethods;
         const feedRef = collection(this.firestore, 'users', userId, 'feeds');
+        let initialDelivered = false;
+        let knownHeadId = null;
         const unsub = onSnapshot(query(feedRef, orderBy('createdAt', 'desc'), limit(1)), (snap) => {
           if (cancelled) return;
-          if (!snap.empty) {
+          const headId = snap.docs?.[0]?.id || null;
+          if (!initialDelivered) {
+            initialDelivered = true;
+            knownHeadId = headId;
+            return;
+          }
+          if (!snap.empty && headId !== knownHeadId) {
+            knownHeadId = headId;
             this.getSmartFeed(userId, { ...options, forceRefresh: true, limit: 10 }).then(feed => {
-              if (!cancelled) {
+              if (!cancelled && feed?.feed?.length) {
                 callback({ type: 'feed_updated', feed: feed.feed, metadata: feed.metadata, subscriptionId });
               }
             });

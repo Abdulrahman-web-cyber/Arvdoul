@@ -1217,6 +1217,8 @@ class EnterpriseFirestoreService {
           ...p,
           poll: { ...(p.poll || {}), ...detail.poll },
         }));
+      } else if (detail.type === 'question_updated' && detail.question) {
+        patchWarmFeedPost(uid, detail.postId, { question: detail.question });
       }
       window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', { detail }));
     } catch { /* ignore */ }
@@ -1720,30 +1722,45 @@ class EnterpriseFirestoreService {
   async addAnswer(postId, answer, idempotencyKey) {
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
     const result = await callFunction(FUNCTIONS.ADD_ANSWER, { postId, answer, idempotencyKey });
+    this.cache.delete(postId);
+    this.invalidateCachePattern('user_posts_*');
+    this._emitPostMutation({ type: 'question_updated', postId });
     return { success: true, answerId: result?.answerId ?? null };
   }
 
   async editAnswer(postId, answerId, answer) {
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
     await callFunction(FUNCTIONS.EDIT_ANSWER, { postId, answerId, answer });
+    this.cache.delete(postId);
+    this.invalidateCachePattern('user_posts_*');
+    this._emitPostMutation({ type: 'question_updated', postId });
     return { success: true };
   }
 
   async deleteAnswer(postId, answerId) {
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
     await callFunction(FUNCTIONS.DELETE_ANSWER, { postId, answerId });
+    this.cache.delete(postId);
+    this.invalidateCachePattern('user_posts_*');
+    this._emitPostMutation({ type: 'question_updated', postId });
     return { success: true };
   }
 
   async voteAnswer(postId, answerId, direction) {
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
     const result = await callFunction(FUNCTIONS.CAST_ANSWER_VOTE, { postId, answerId, direction });
+    this.cache.delete(postId);
+    this.invalidateCachePattern('user_posts_*');
+    this._emitPostMutation({ type: 'question_updated', postId });
     return { success: true, answer: result?.answer ?? null, vote: result?.vote ?? null };
   }
 
   async acceptAnswer(postId, answerId) {
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
     await callFunction(FUNCTIONS.ACCEPT_ANSWER, { postId, answerId });
+    this.cache.delete(postId);
+    this.invalidateCachePattern('user_posts_*');
+    this._emitPostMutation({ type: 'question_updated', postId });
     return { success: true };
   }
 
@@ -1793,7 +1810,35 @@ class EnterpriseFirestoreService {
     } catch (error) {
       const code = error?.code || '';
       if (String(code).includes('already-exists')) {
-        return { success: true, alreadyVoted: true };
+        this.cache.delete(postId);
+        try {
+          const freshPostRes = await this.getPost(postId, { cacheFirst: false });
+          const freshPoll = freshPostRes?.post?.poll || null;
+          const voteRes = await this.getUserPollVote(postId, userId, {
+            allowMultiple: isMultiple,
+            optionCount: Array.isArray(freshPoll?.options) ? freshPoll.options.length : 10,
+            optionIds: Array.isArray(freshPoll?.options)
+              ? freshPoll.options.map((opt) => opt?.id).filter(Boolean)
+              : [],
+          });
+          if (freshPoll) {
+            this._emitPostMutation({
+              type: 'poll_voted',
+              postId,
+              viewerId: userId,
+              poll: { options: freshPoll.options, totalVotes: freshPoll.totalVotes },
+            });
+          }
+          return {
+            success: true,
+            alreadyVoted: true,
+            options: freshPoll?.options,
+            totalVotes: freshPoll?.totalVotes,
+            existingOptionIds: voteRes?.optionIds || [],
+          };
+        } catch {
+          return { success: true, alreadyVoted: true };
+        }
       }
       throw enhanceError(error, 'Failed to vote on poll');
     }

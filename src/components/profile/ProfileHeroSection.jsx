@@ -43,6 +43,7 @@ import {
   BadgeCheck,
   MapPin,
   Link2,
+  ExternalLink,
   Briefcase,
   Calendar,
   Crown,
@@ -557,6 +558,13 @@ button.phs-pill:active{transform:scale(.97)}
 .phs-more::after{content:"";position:absolute;inset:-11px -6px}
 .phs-more svg{width:14px;height:14px;transition:transform .15s}
 .phs-more[aria-expanded="true"] svg{transform:rotate(180deg)}
+.phs-biolinks{margin-top:7px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px}
+.phs-biolink{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:28px;padding:2px 9px;border-radius:10px;border:1px solid rgba(var(--b),.22);background:var(--g-hover);color:var(--g-link);font-size:12px;font-weight:600;text-decoration:none;transition:background-color .15s,border-color .15s}
+.phs-biolink:hover{border-color:rgba(var(--b),.45);text-decoration:underline;text-underline-offset:2px}
+.phs-biolink svg{flex:none;width:12.5px;height:12.5px}
+.phs-biolink span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+.phs-biolink-toggle{display:inline-flex;align-items:center;gap:3px;min-height:26px;padding:0 6px;border:0;border-radius:8px;background:none;font:inherit;font-size:11.5px;font-weight:650;color:var(--g-muted);cursor:pointer}
+.phs-biolink-toggle:hover{color:var(--g-title);text-decoration:underline;text-underline-offset:2px}
 .phs-add{margin-top:6px;min-height:28px;padding:0 10px;border:0;border-radius:8px;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--g-link);cursor:pointer}
 .phs-add:hover{text-decoration:underline;text-underline-offset:2px}
 
@@ -873,6 +881,7 @@ export const ProfileHeroSection = memo(({
 
   const [copiedHandle, setCopiedHandle] = useState(false);
   const [bioExpanded, setBioExpanded] = useState(false);
+  const [showAllBioLinks, setShowAllBioLinks] = useState(false);
   const [callPending, setCallPending] = useState(false);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState(null);
 
@@ -903,6 +912,7 @@ export const ProfileHeroSection = memo(({
   const creatorAllowed = isOwner || caps.canViewCreatorInfo === true;
   const presenceAllowed = isOwner || caps.canViewPresence === true;
   const levelAllowed = isOwner || (profile?.showLevel !== false && caps.canViewActivity === true);
+  const linksAllowed = isOwner || (caps.canViewIdentity === true && caps.canViewLinks === true);
 
   // --- Action permissions: visitors need an explicit grant AND a callback ---
   const canShareAction = Boolean(onShare) && (isOwner || caps.canShare === true);
@@ -1008,9 +1018,56 @@ export const ProfileHeroSection = memo(({
   const tagline = rawTagline && !sameText(rawTagline, motto) && !sameText(rawTagline, bio) ? rawTagline : '';
   const profession = cleanString(profile?.profession);
   const location = cleanString(profile?.location);
-  const website = cleanString(profile?.website);
-  const websiteHref = website ? sanitizeProfileUrl(website) : null;
-  const websiteLabel = toDomainLabel(website, websiteHref);
+  const rawWebsite = linksAllowed ? (cleanString(profile?.website) || cleanString(profile?.websiteUrl)) : '';
+  const bioLinks = useMemo(() => {
+    if (!linksAllowed || !Array.isArray(profile?.links)) return [];
+    const seen = new Set();
+    const list = [];
+    const sorted = [...profile.links].sort((a, b) => (b?.isPrimary ? 1 : 0) - (a?.isPrimary ? 1 : 0));
+    for (const item of sorted) {
+      const raw = cleanString(typeof item === 'string' ? item : item?.url);
+      if (!raw) continue;
+      const href = sanitizeProfileUrl(raw);
+      if (!href) continue;
+      const normKey = href.toLowerCase().replace(/\/+$/, '');
+      if (seen.has(normKey)) continue;
+      seen.add(normKey);
+      const title = cleanString(typeof item === 'object' ? item?.title : '');
+      const domain = toDomainLabel(raw, href);
+      list.push({
+        id: (typeof item === 'object' && item?.id) || normKey,
+        href,
+        title,
+        domain,
+        label: title || domain || raw,
+        isPrimary: Boolean(typeof item === 'object' && item?.isPrimary),
+      });
+    }
+    return list;
+  }, [linksAllowed, profile?.links]);
+
+  const effectiveWebsiteRaw = rawWebsite || bioLinks[0]?.href || '';
+  const websiteHref = effectiveWebsiteRaw ? sanitizeProfileUrl(effectiveWebsiteRaw) : null;
+  const websiteLabel = effectiveWebsiteRaw
+    ? (!rawWebsite && bioLinks[0]?.title ? bioLinks[0].title : toDomainLabel(effectiveWebsiteRaw, websiteHref))
+    : '';
+  const websiteNorm = websiteHref ? websiteHref.toLowerCase().replace(/\/+$/, '') : '';
+  const displayBioLinks = useMemo(() => {
+    if (!bioLinks.length) return [];
+    if (bioLinks.length === 1) {
+      const only = bioLinks[0];
+      const onlyNorm = only.href.toLowerCase().replace(/\/+$/, '');
+      if (!rawWebsite && websiteNorm === onlyNorm && !only.title) {
+        return [];
+      }
+      if (rawWebsite && websiteNorm === onlyNorm && !only.title) {
+        return [];
+      }
+    }
+    return bioLinks;
+  }, [bioLinks, rawWebsite, websiteNorm]);
+  const visibleBioLinks = showAllBioLinks ? displayBioLinks : displayBioLinks.slice(0, 2);
+  const hiddenBioLinksCount = Math.max(0, displayBioLinks.length - visibleBioLinks.length);
   const joinedDate = profile?.createdAt ? formatJoinedDate(profile.createdAt) : null;
   const isLongBio = bio.length > BIO_CLAMP_THRESHOLD;
 
@@ -1302,8 +1359,8 @@ export const ProfileHeroSection = memo(({
           </span>
         )}
 
-        {/* 6. Bio, then distinct tagline / motto */}
-        {(bio || tagline || motto) && (
+        {/* 6. Bio, distinct tagline / motto, and Bio Links */}
+        {(bio || tagline || motto || displayBioLinks.length > 0) && (
           <div className="phs-bio">
             {bio && (
               <p data-clamp={isLongBio && !bioExpanded ? 'true' : 'false'}>
@@ -1325,6 +1382,35 @@ export const ProfileHeroSection = memo(({
             )}
             {tagline && <p className="phs-tag">{tagline}</p>}
             {motto && <p className="phs-motto">{motto}</p>}
+            {displayBioLinks.length > 0 && (
+              <div className="phs-biolinks" aria-label="Bio links">
+                {visibleBioLinks.map((link) => (
+                  <a
+                    key={link.id}
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="phs-biolink"
+                    title={link.href}
+                  >
+                    <Link2 aria-hidden="true" />
+                    <span>{link.label}</span>
+                    <ExternalLink aria-hidden="true" />
+                    <span className="phs-sr"> (opens in a new tab)</span>
+                  </a>
+                ))}
+                {displayBioLinks.length > 2 && (
+                  <button
+                    type="button"
+                    className="phs-biolink-toggle"
+                    onClick={() => setShowAllBioLinks((v) => !v)}
+                    aria-expanded={showAllBioLinks}
+                  >
+                    {showAllBioLinks ? 'Show fewer links' : `+${hiddenBioLinksCount} more`}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 

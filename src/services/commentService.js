@@ -437,6 +437,14 @@ class UltimateCommentService {
 
       let snapshot;
       let usedFallback = false;
+      const runSimpleCommentsQuery = async () => {
+        const simpleQ = this.firestoreMethods.query(
+          commentsRef,
+          this.firestoreMethods.where('postId', '==', postId),
+          this.firestoreMethods.limit(COMMENTS_CONFIG.MAX_FETCH_LIMIT)
+        );
+        return this.firestoreMethods.getDocs(simpleQ);
+      };
       try {
         const conditions = [
           this.firestoreMethods.where('postId', '==', postId),
@@ -460,16 +468,24 @@ class UltimateCommentService {
         conditions.push(this.firestoreMethods.limit(pageSize));
         const q = this.firestoreMethods.query(commentsRef, ...conditions);
         snapshot = await this.firestoreMethods.getDocs(q);
+        // Legacy/imported comment docs may omit `isHidden`, `moderationStatus`, or explicit `parentId: null`,
+        // causing the strict compound query to return 0 rows even when post.stats.comments > 0.
+        if (!afterId && snapshot?.empty && options.expectedCount !== 0) {
+          try {
+            const simpleSnap = await runSimpleCommentsQuery();
+            if (simpleSnap && !simpleSnap.empty) {
+              snapshot = simpleSnap;
+              usedFallback = true;
+            }
+          } catch (fallbackErr) {
+            logger.debug('Empty-page comment fallback skipped', { postId, error: fallbackErr?.message });
+          }
+        }
       } catch (indexErr) {
         logger.warn('Compound index query failed, using resilient simple query:', indexErr.message);
         usedFallback = true;
         try {
-          const simpleQ = this.firestoreMethods.query(
-            commentsRef,
-            this.firestoreMethods.where('postId', '==', postId),
-            this.firestoreMethods.limit(COMMENTS_CONFIG.MAX_FETCH_LIMIT)
-          );
-          snapshot = await this.firestoreMethods.getDocs(simpleQ);
+          snapshot = await runSimpleCommentsQuery();
         } catch (innerErr) {
           logger.warn('Simple query error, continuing to local cache:', innerErr.message);
           snapshot = { forEach: () => {}, size: 0, empty: true };
@@ -1358,6 +1374,9 @@ class UltimateCommentService {
 
           if (applyClientFilter) {
             comments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+            if (options.limit && comments.length > options.limit) {
+              comments.length = options.limit;
+            }
           }
 
           // The numeric reaction fields on the doc are never written (the counts
@@ -1410,7 +1429,7 @@ class UltimateCommentService {
               const simpleQ = this.firestoreMethods.query(
                 commentsRef,
                 this.firestoreMethods.where('postId', '==', postId),
-                this.firestoreMethods.limit(options.limit || COMMENTS_CONFIG.PAGINATION_LIMIT)
+                this.firestoreMethods.limit(COMMENTS_CONFIG.MAX_FETCH_LIMIT)
               );
               activeUnsub = subscribeQuery(simpleQ, true, (innerError) => {
                 logger.error(`❌ Comment subscription error for post ${postId}:`, innerError);

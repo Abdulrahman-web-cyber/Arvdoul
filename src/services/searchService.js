@@ -376,8 +376,9 @@ class UltimateSearchService {
    */
   _filterPrivateAuthors(resultsByType) {
     const out = {};
+    const postBacked = new Set(['posts', 'videos', 'images', 'polls', 'questions', 'audio', 'places']);
     for (const [type, hits] of Object.entries(resultsByType)) {
-      if ((type !== 'posts' && type !== 'videos') || !Array.isArray(hits)) {
+      if (!postBacked.has(type) || !Array.isArray(hits)) {
         out[type] = hits;
         continue;
       }
@@ -920,6 +921,24 @@ class UltimateSearchService {
           logger.debug('[Search] username prefix query failed; falling back to bounded page', { error: _e?.message });
         }
       }
+
+      if (docs.length === 0) {
+        const capPrefix = tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1);
+        if (capPrefix !== tokens[0]) {
+          try {
+            const capQ = cursorSnapshot
+              ? firestoreQuery(usersRef, where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username'), startAfter(cursorSnapshot), firestoreLimit(limitCount))
+              : firestoreQuery(usersRef, where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username'), firestoreLimit(limitCount));
+            const capSnap = await getDocs(capQ);
+            if (!capSnap.empty) {
+              docs = capSnap.docs;
+              lastSnapshot = docs[docs.length - 1];
+            }
+          } catch (_e) {
+            logger.debug('[Search] capitalized username prefix query note', { error: _e?.message });
+          }
+        }
+      }
     } else if (sortBy === 'followers_desc') {
       try {
         const creatorsQ = cursorSnapshot
@@ -936,13 +955,14 @@ class UltimateSearchService {
     }
 
     if (docs.length === 0) {
+      const scanLimit = tokens.length > 0 ? Math.min(Math.max(limitCount * 3, 60), 80) : limitCount;
       try {
         const q = cursorSnapshot
-          ? firestoreQuery(usersRef, startAfter(cursorSnapshot), firestoreLimit(limitCount))
-          : firestoreQuery(usersRef, firestoreLimit(limitCount));
+          ? firestoreQuery(usersRef, startAfter(cursorSnapshot), firestoreLimit(scanLimit))
+          : firestoreQuery(usersRef, firestoreLimit(scanLimit));
         const snap = await getDocs(q);
         docs = snap.docs;
-        lastSnapshot = docs.length === limitCount ? docs[docs.length - 1] : null;
+        lastSnapshot = docs.length === scanLimit ? docs[docs.length - 1] : null;
       } catch (_e) {
         logger.debug('[Search] fallback page query failed; returning empty', { error: _e?.message });
         docs = [];
@@ -996,7 +1016,7 @@ class UltimateSearchService {
     let docs = [];
     let lastSnapshot = null;
 
-    if (isHashtagQuery && tokens.length > 0) {
+    if (tokens.length > 0 && (isHashtagQuery || docs.length === 0)) {
       try {
         const tagConstraints = [
           where('authorIsPrivate', '==', false),
@@ -1284,24 +1304,36 @@ class UltimateSearchService {
     const cleanQ = String(queryStr || '').trim().toLowerCase();
     const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     try {
-      const snap = await getDocs(firestoreQuery(
-        communitiesRef,
-        where('isDeleted', '==', false),
-        where('discoveryEnabled', '==', true),
-        where('privacy', 'in', ['public', 'private']),
-        orderBy('stats.memberCount', 'desc'),
-        firestoreLimit(limitCount)
-      ));
-      const hits = snap.docs.map((d) => {
-        const data = d.data();
-        const text = `${data.name || ''} ${data.description || ''} ${data.category || ''} ${(data.tags || []).join(' ')}`.toLowerCase();
-        let score = tokens.length === 0 ? 1 + Math.log10((data.stats?.memberCount || 0) + 1) : 0;
-        if (cleanQ && text.includes(cleanQ)) score += 5;
-        for (const t of tokens) {
-          if (text.includes(t)) score += 1;
-        }
-        return { objectID: d.id, id: d.id, title: data.name, ...data, _score: score };
-      });
+      let snap;
+      try {
+        snap = await getDocs(firestoreQuery(
+          communitiesRef,
+          where('isDeleted', '==', false),
+          where('discoveryEnabled', '==', true),
+          where('privacy', 'in', ['public', 'private']),
+          orderBy('stats.memberCount', 'desc'),
+          firestoreLimit(limitCount)
+        ));
+      } catch (_idxErr) {
+        snap = await getDocs(firestoreQuery(
+          communitiesRef,
+          where('isDeleted', '==', false),
+          firestoreLimit(limitCount)
+        ));
+      }
+      const hits = snap.docs
+        .map((d) => {
+          const data = d.data();
+          if (data.discoveryEnabled === false || data.privacy === 'secret') return null;
+          const text = `${data.name || ''} ${data.description || ''} ${data.category || ''} ${(data.tags || []).join(' ')}`.toLowerCase();
+          let score = tokens.length === 0 ? 1 + Math.log10((data.stats?.memberCount || 0) + 1) : 0;
+          if (cleanQ && text.includes(cleanQ)) score += 5;
+          for (const t of tokens) {
+            if (text.includes(t)) score += 1;
+          }
+          return { objectID: d.id, id: d.id, title: data.name, ...data, _score: score };
+        })
+        .filter(Boolean);
       const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0).sort((a, b) => b._score - a._score) : hits;
       return { hits: matched.slice(0, limitCount), lastSnapshot: null };
     } catch (err) {
@@ -1361,24 +1393,36 @@ class UltimateSearchService {
     const cleanQ = String(queryStr || '').trim().toLowerCase();
     const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     try {
-      const snap = await getDocs(firestoreQuery(
-        liveRef,
-        where('status', '==', 'live'),
-        where('isDeleted', '==', false),
-        where('visibility', '==', 'public'),
-        orderBy('startTime', 'desc'),
-        firestoreLimit(limitCount)
-      ));
-      const hits = snap.docs.map((d) => {
-        const data = d.data();
-        const text = `${data.title || ''} ${data.description || ''} ${data.hostName || data.authorName || ''} ${data.category || ''}`.toLowerCase();
-        let score = tokens.length === 0 ? 1 + (data.viewerCount || 0) : 0;
-        if (cleanQ && text.includes(cleanQ)) score += 5;
-        for (const t of tokens) {
-          if (text.includes(t)) score += 1;
-        }
-        return { objectID: d.id, id: d.id, ...data, _score: score };
-      });
+      let snap;
+      try {
+        snap = await getDocs(firestoreQuery(
+          liveRef,
+          where('status', '==', 'live'),
+          where('isDeleted', '==', false),
+          where('visibility', '==', 'public'),
+          orderBy('startTime', 'desc'),
+          firestoreLimit(limitCount)
+        ));
+      } catch (_idxErr) {
+        snap = await getDocs(firestoreQuery(
+          liveRef,
+          where('status', '==', 'live'),
+          firestoreLimit(limitCount)
+        ));
+      }
+      const hits = snap.docs
+        .map((d) => {
+          const data = d.data();
+          if (data.isDeleted === true || (data.visibility && data.visibility !== 'public')) return null;
+          const text = `${data.title || ''} ${data.description || ''} ${data.hostName || data.authorName || ''} ${data.category || ''}`.toLowerCase();
+          let score = tokens.length === 0 ? 1 + (data.viewerCount || 0) : 0;
+          if (cleanQ && text.includes(cleanQ)) score += 5;
+          for (const t of tokens) {
+            if (text.includes(t)) score += 1;
+          }
+          return { objectID: d.id, id: d.id, ...data, _score: score };
+        })
+        .filter(Boolean);
       const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0).sort((a, b) => b._score - a._score) : hits;
       return { hits: matched.slice(0, limitCount), lastSnapshot: null };
     } catch (err) {
@@ -1547,9 +1591,16 @@ class UltimateSearchService {
       const suggestions = res.hits.map(h => h.query);
       return { success: true, suggestions, query: normalized };
     } catch (err) {
-      const searchRes = await this.search(normalized, { ...options, hitsPerPage: 5, cache: false });
+      const searchRes = await this.search(normalized, {
+        ...options,
+        hitsPerPage: 6,
+        cache: true,
+        background: true,
+      });
       if (!searchRes.success) return { success: false, suggestions: [] };
-      const suggestions = searchRes.items.map(item => item.raw?.displayName || item.raw?.title || item.raw?.content?.slice(0, 50));
+      const suggestions = searchRes.items
+        .map((item) => item.raw?.displayName || item.raw?.username || item.raw?.title || item.raw?.content?.slice(0, 50))
+        .filter(Boolean);
       return { success: true, suggestions: [...new Set(suggestions)], query: normalized };
     }
   }

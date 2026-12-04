@@ -712,7 +712,10 @@ export default function ProfileMyScreen() {
       ...(overrideUrl !== null ? { photoURL: overrideUrl } : {}),
       bio: typeof base.bio === 'string' ? cleanText(base.bio) : cleanText(ownerFallback.bio),
       location: typeof base.location === 'string' ? cleanText(base.location) : cleanText(ownerFallback.location),
-      website: typeof base.website === 'string' ? cleanText(base.website) : cleanText(ownerFallback.website),
+      website: cleanText(base.website) || cleanText(ownerFallback.website) || cleanText(base.websiteUrl) || cleanText(ownerFallback.websiteUrl),
+      links: Array.isArray(base.links) && base.links.length > 0
+        ? base.links
+        : (Array.isArray(ownerFallback.links) ? ownerFallback.links : []),
     };
   }, [
     ownedProfile, currentUser, currentUserId, isOwnerView, postsReady, profileReady, levelReady, balanceReady,
@@ -880,7 +883,13 @@ export default function ProfileMyScreen() {
       loadContext(currentUserId, viewAs, gen, { quiet: true });
       return;
     }
-    const latestAuthProfile = authUserProfileRef.current || (viewAs === 'owner' ? readWarmProfile(currentUserId) : null);
+    const rawAuthProf = authUserProfileRef.current;
+    const warmOwnerProf = viewAs === 'owner' ? readWarmProfile(currentUserId) : null;
+    const latestAuthProfile = rawAuthProf
+      ? ((warmOwnerProf && !rawAuthProf.username && typeof rawAuthProf.bio !== 'string')
+          ? { ...warmOwnerProf, ...rawAuthProf }
+          : rawAuthProf)
+      : warmOwnerProf;
     const authProfileMatchesOwner = Boolean(
       viewAs === 'owner' &&
       latestAuthProfile &&

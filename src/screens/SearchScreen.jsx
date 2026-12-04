@@ -120,7 +120,11 @@ const SearchScreen = memo(() => {
     const handleQueryChange = (e) => {
       const newQ = e.detail ?? '';
       updateQuery(newQ);
-      if (newQ && newQ.trim()) {
+      const trimmed = String(newQ).trim();
+      const valid = trimmed.startsWith('@') || trimmed.startsWith('#')
+        ? trimmed.slice(1).trim().length >= 1
+        : trimmed.length >= 2;
+      if (valid) {
         search(newQ);
         setHasSearched(true);
       } else {
@@ -130,8 +134,8 @@ const SearchScreen = memo(() => {
 
     const handleSearchSubmit = (e) => {
       const q = e.detail || query;
-      if (q && q.trim()) {
-        search(q);
+      if (q && String(q).trim()) {
+        search(q, { immediate: true, allowEmpty: true });
         setHasSearched(true);
       }
     };

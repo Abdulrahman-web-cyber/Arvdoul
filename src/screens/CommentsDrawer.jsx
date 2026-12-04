@@ -153,8 +153,7 @@ const useCommentsStore = create(
 
       prependRoot: (postId, comment) => {
         set((state) => {
-          const existing = state.commentsByPost[postId];
-          if (!existing) return state;
+          const existing = state.commentsByPost[postId] || get().getPostState(postId);
           if (existing.byId[comment.id]) return state;
           const entry = { ...comment, childrenIds: comment.childrenIds ?? [] };
           const nextIds = existing.ids.includes(comment.id)
@@ -175,8 +174,7 @@ const useCommentsStore = create(
 
       addReply: (postId, reply) => {
         set((state) => {
-          const existing = state.commentsByPost[postId];
-          if (!existing) return state;
+          const existing = state.commentsByPost[postId] || get().getPostState(postId);
           if (existing.byId[reply.id]) return state;
           const newBy = { ...existing.byId, [reply.id]: { ...reply, childrenIds: reply.childrenIds ?? [] } };
           if (reply.parentId && newBy[reply.parentId]) {
@@ -1376,13 +1374,19 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   }, [currentUser?.uid, post?.authorId, post?.enableComments, post?.commentsEnabled, post?.allowComments, post?.engagementControls]);
 
   useEffect(() => {
-    if (!currentUser?.uid) { setBlockedLoading(false); return; }
+    if (!currentUser?.uid) {
+      setBlockedUserIds(new Set());
+      setBlockedLoading(false);
+      return;
+    }
+    let cancelled = false;
     (async () => {
       try {
         // Both block directions: a user who blocked the viewer must not have
         // their comments rendered to the viewer (reading only the outgoing
         // direction leaked the blocker's comments — N226).
         const res = await userService.getBlockedUserIds(currentUser.uid);
+        if (cancelled) return;
         const ids = res instanceof Set
           ? res
           : new Set(Array.isArray(res) ? res : (res?.ids || []));
@@ -1391,9 +1395,11 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         // Without the block list, blocked users' comments would render; log so
         // the degraded state is diagnosable.
         console.warn('[Comments] blocked-users load failed', err);
+      } finally {
+        if (!cancelled) setBlockedLoading(false);
       }
-      setBlockedLoading(false);
     })();
+    return () => { cancelled = true; };
   }, [currentUser?.uid]);
 
   // ── Load Comments ────────────────────────────────────
@@ -1424,6 +1430,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         startAfter: reset ? null : postState.nextCursor,
         viewerId: currentUser?.uid,
         cacheFirst: false,
+        expectedCount: post?.stats?.comments,
       });
       if (!mountedRef.current) return;
       if (result.success) {
@@ -1468,7 +1475,14 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   }, [postId, post?.pinnedCommentId, ranking, postState.nextCursor, currentUser?.uid, isOpen, setLoadingInitial, setComments, appendComments]);
 
   useEffect(() => {
-    useCommentsStore.getState().syncOwner(currentUser?.uid || null);
+    const prevOwner = useCommentsStore.getState().ownerUid;
+    const nextOwner = currentUser?.uid || null;
+    useCommentsStore.getState().syncOwner(nextOwner);
+    if (prevOwner !== nextOwner) {
+      initialLoadLockRef.current = false;
+      revalidatedOnOpenRef.current = false;
+      fetchLockRef.current = false;
+    }
   }, [currentUser?.uid]);
 
   useEffect(() => {
@@ -2136,7 +2150,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             )}
 
             {/* Content area */}
-            <div className="flex-1 overflow-hidden">
+            <div className="flex-1 min-h-0 flex flex-col relative overflow-hidden">
               {(isLoadingInitial || (blockedLoading && displayComments.length === 0)) && displayComments.length === 0 ? (
                 <div className="flex justify-center items-center h-full">
                   <LoadingSpinner size="lg" color="purple" />
@@ -2159,57 +2173,59 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                   <p className="text-xs text-gray-400 mt-1">Be the first to share your thoughts</p>
                 </div>
               ) : (
-                <ErrorBoundary fallback={({ reset }) => <CommentsErrorFallback resetErrorBoundary={reset} />}>
-                  <Virtuoso
-                    ref={virtuosoRef}
-                    data={displayComments}
-                    endReached={!searchResults && postState.hasMore && !postState.loadingMore ? handleLoadMore : undefined}
-                    overscan={overscan}
-                    style={{ height: '100%' }}
-                    defaultItemHeight={120}
-                    computeItemKey={(index, comment) => comment.id}
-                    itemContent={(index, comment) => (
-                      <div className="px-4 py-2">
-                        <CommentItem
-                          postId={postId}
-                          commentId={comment.id}
-                          depth={0}
-                          currentUser={currentUser}
-                          postAuthorId={post?.authorId}
-                          onReply={setReplyTarget}
-                          onEdit={handleEdit}
-                          onDelete={handleDelete}
-                          onReport={setReportingComment}
-                          onPin={handlePin}
-                          onLike={handleLike}
-                          onReact={handleReact}
-                          onLoadReplies={loadReplies}
-                          onToggleHistory={(c) => setHistoryComment(c)}
-                          onCopyLink={handleCopyLink}
-                          blockedUserIds={blockedUserIds}
-                          replyLoadingMap={replyLoadingMap}
-                          isPinned={comment.id === postState.pinnedId}
-                          expandedReplies={expandedReplies}
-                        />
-                      </div>
-                    )}
-                    components={{
-                      Footer: () => {
-                        if (postState.loadingMore) return <div className="flex justify-center py-4"><LoadingSpinner size="sm" color="purple" /></div>;
-                        if (loadMoreError) return (
-                          <div className="flex justify-center py-4">
-                            <button onClick={handleLoadMore} className="flex items-center gap-2 text-purple-500 text-sm hover:text-purple-600 transition-colors">
-                              <RefreshCw className="w-4 h-4" /> Retry
-                            </button>
-                          </div>
-                        );
-                        if (!postState.hasMore && displayComments.length > 0 && !searchResults)
-                          return <p className="text-center text-gray-400 text-xs py-4">End of comments</p>;
-                        return null;
-                      },
-                    }}
-                  />
-                </ErrorBoundary>
+                <div className="flex-1 min-h-0 w-full relative">
+                  <ErrorBoundary fallback={({ reset }) => <CommentsErrorFallback resetErrorBoundary={reset} />}>
+                    <Virtuoso
+                      ref={virtuosoRef}
+                      data={displayComments}
+                      endReached={!searchResults && postState.hasMore && !postState.loadingMore ? handleLoadMore : undefined}
+                      overscan={overscan}
+                      style={{ height: '100%', width: '100%' }}
+                      defaultItemHeight={120}
+                      computeItemKey={(index, comment) => comment.id}
+                      itemContent={(index, comment) => (
+                        <div className="px-4 py-2">
+                          <CommentItem
+                            postId={postId}
+                            commentId={comment.id}
+                            depth={0}
+                            currentUser={currentUser}
+                            postAuthorId={post?.authorId}
+                            onReply={setReplyTarget}
+                            onEdit={handleEdit}
+                            onDelete={handleDelete}
+                            onReport={setReportingComment}
+                            onPin={handlePin}
+                            onLike={handleLike}
+                            onReact={handleReact}
+                            onLoadReplies={loadReplies}
+                            onToggleHistory={(c) => setHistoryComment(c)}
+                            onCopyLink={handleCopyLink}
+                            blockedUserIds={blockedUserIds}
+                            replyLoadingMap={replyLoadingMap}
+                            isPinned={comment.id === postState.pinnedId}
+                            expandedReplies={expandedReplies}
+                          />
+                        </div>
+                      )}
+                      components={{
+                        Footer: () => {
+                          if (postState.loadingMore) return <div className="flex justify-center py-4"><LoadingSpinner size="sm" color="purple" /></div>;
+                          if (loadMoreError) return (
+                            <div className="flex justify-center py-4">
+                              <button onClick={handleLoadMore} className="flex items-center gap-2 text-purple-500 text-sm hover:text-purple-600 transition-colors">
+                                <RefreshCw className="w-4 h-4" /> Retry
+                              </button>
+                            </div>
+                          );
+                          if (!postState.hasMore && displayComments.length > 0 && !searchResults)
+                            return <p className="text-center text-gray-400 text-xs py-4">End of comments</p>;
+                          return null;
+                        },
+                      }}
+                    />
+                  </ErrorBoundary>
+                </div>
               )}
             </div>
 

@@ -26,7 +26,7 @@ import {
   Inbox,
 } from "lucide-react";
 import FollowButton from '../../components/profile/FollowButton';
-import { useProfileStore } from '../../store/profileStore';
+import { useProfileStore, patchCachedProfile } from '../../store/profileStore';
 import { getSafeAvatarUrl } from '../../utils/avatarUtils';
 import { pickHandle, deriveHandle, resolveActorName } from '../../services/profileReadModel.js';
 import { resolveCapabilities } from '../../services/profileCapabilityEngine';
@@ -34,7 +34,7 @@ import { getRankTitle, LEVEL_GATES } from "../../shared/levelConfig.cjs";
 import { toast } from 'sonner';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { ConnectionsSkeleton } from '../../components/UI/Skeleton.jsx';
-import { readWarmConnections, writeWarmConnections } from '../../utils/localContentCache.js';
+import { readWarmConnections, writeWarmConnections, readWarmProfile, writeWarmProfile } from '../../utils/localContentCache.js';
 import { getUserService } from '../../services/userService.js';
 
 const PAGE_SIZE = 30;
@@ -140,6 +140,52 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     if (!currentUserId || !patch || typeof patch !== 'object') return;
     const latest = readWarmConnections(currentUserId, currentUserId) || {};
     writeWarmConnections(currentUserId, currentUserId, { ...latest, ...patch });
+  }, [currentUserId]);
+
+  const applyOwnerCountDeltas = useCallback(({ followerDelta = 0, followingDelta = 0, friendDelta = 0 } = {}) => {
+    if (!currentUserId) return;
+    if (!followerDelta && !followingDelta && !friendDelta) return;
+    const storeState = useProfileStore.getState();
+    const prof = storeState.profile;
+    const nextCounts = {};
+    if (prof && (prof.uid === currentUserId || prof.id === currentUserId)) {
+      if (followerDelta && typeof prof.followerCount === 'number' && Number.isFinite(prof.followerCount)) {
+        nextCounts.followerCount = Math.max(0, prof.followerCount + followerDelta);
+      }
+      if (followingDelta && typeof prof.followingCount === 'number' && Number.isFinite(prof.followingCount)) {
+        nextCounts.followingCount = Math.max(0, prof.followingCount + followingDelta);
+      }
+      if (friendDelta && typeof prof.friendCount === 'number' && Number.isFinite(prof.friendCount)) {
+        nextCounts.friendCount = Math.max(0, prof.friendCount + friendDelta);
+      }
+      if (Object.keys(nextCounts).length > 0) {
+        useProfileStore.setState((s) => ({
+          profile: s.profile ? { ...s.profile, ...nextCounts } : s.profile,
+          ...(nextCounts.friendCount !== undefined ? { friendCount: nextCounts.friendCount } : {}),
+        }));
+      }
+    } else if (friendDelta && typeof storeState.friendCount === 'number' && Number.isFinite(storeState.friendCount)) {
+      useProfileStore.setState({ friendCount: Math.max(0, storeState.friendCount + friendDelta) });
+    }
+
+    const warmProf = readWarmProfile(currentUserId);
+    if (warmProf) {
+      const nextWarm = { ...warmProf };
+      if (followerDelta && typeof warmProf.followerCount === 'number') {
+        nextWarm.followerCount = Math.max(0, warmProf.followerCount + followerDelta);
+        nextWarm.followersCount = nextWarm.followerCount;
+      }
+      if (followingDelta && typeof warmProf.followingCount === 'number') {
+        nextWarm.followingCount = Math.max(0, warmProf.followingCount + followingDelta);
+      }
+      if (friendDelta && typeof warmProf.friendCount === 'number') {
+        nextWarm.friendCount = Math.max(0, warmProf.friendCount + friendDelta);
+      }
+      writeWarmProfile(currentUserId, nextWarm);
+      patchCachedProfile(currentUserId, nextCounts);
+    } else if (Object.keys(nextCounts).length > 0) {
+      patchCachedProfile(currentUserId, nextCounts);
+    }
   }, [currentUserId]);
 
   useEffect(() => {
@@ -854,16 +900,27 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             return exists ? prev.map((u) => ((u.id || u.uid) === targetId ? nextRow : u)) : [nextRow, ...prev];
           });
         }
-        if (isOwner && existingRow) {
-          const nextRow = { ...existingRow, isFollowing: true, isMutualFriend: optimisticMutual, requestStatus: null };
+        if (isOwner) {
+          const nextFollowing = existingRow
+            ? (following.some((u) => (u.id || u.uid) === targetId)
+                ? updater(following)
+                : [{ ...existingRow, isFollowing: true, isMutualFriend: optimisticMutual, requestStatus: null }, ...following])
+            : updater(following);
+          if (existingRow) setFollowing(nextFollowing);
+          const nextFriends = existingRow && optimisticMutual && !friends.some((u) => (u.id || u.uid) === targetId)
+            ? [{ ...existingRow, isFollowing: true, isMutualFriend: true, requestStatus: null }, ...friends]
+            : updater(friends);
           writeWarmConnections(currentUserId, currentUserId, {
             followers: updater(followers),
-            following: following.some((u) => (u.id || u.uid) === targetId) ? updater(following) : [nextRow, ...following],
-            friends: optimisticMutual && !friends.some((u) => (u.id || u.uid) === targetId) ? [nextRow, ...friends] : updater(friends),
+            following: nextFollowing,
+            friends: nextFriends,
             suggestions: updater(suggestions),
             receivedFriendRequests,
             followRequests,
           });
+          if (!result?.alreadyFollowing) {
+            applyOwnerCountDeltas({ followingDelta: 1, friendDelta: optimisticMutual ? 1 : 0 });
+          }
         }
       } else {
         const result = await unfollow(currentUserId, targetId);
@@ -872,21 +929,27 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           return;
         }
         if (isOwner) {
-          setFriends((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
+          const nextFollowing = following.filter((u) => (u.id || u.uid) !== targetId);
+          const nextFriends = friends.filter((u) => (u.id || u.uid) !== targetId);
+          setFollowing(nextFollowing);
+          setFriends(nextFriends);
           writeWarmConnections(currentUserId, currentUserId, {
             followers: updater(followers),
-            following: updater(following),
-            friends: friends.filter((u) => (u.id || u.uid) !== targetId),
+            following: nextFollowing,
+            friends: nextFriends,
             suggestions: updater(suggestions),
             receivedFriendRequests,
             followRequests,
           });
+          if (!result?.alreadyNotFollowing) {
+            applyOwnerCountDeltas({ followingDelta: -1, friendDelta: prevSnapshot.isMutualFriend ? -1 : 0 });
+          }
         }
       }
     } catch {
       rollback();
     }
-  }, [currentUserId, isOwner, follow, unfollow, followers, following, friends, suggestions, receivedFriendRequests, followRequests]);
+  }, [currentUserId, isOwner, follow, unfollow, followers, following, friends, suggestions, receivedFriendRequests, followRequests, applyOwnerCountDeltas]);
 
   // Withdraw a pending follow request (private target).
   const handleCancelRequest = useCallback(async (targetId) => {
@@ -945,17 +1008,63 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
 
   const handleRespondFriendRequest = useCallback(async (requestId, accept) => {
     if (!currentUserId || !requestId || requestBusyIds.has(requestId)) return;
+    const req = receivedFriendRequests.find((r) => r.id === requestId) || null;
     setRequestBusyIds((prev) => new Set(prev).add(requestId));
     try {
       const svc = getUserService();
+      let res = null;
       if (accept) {
-        await svc.acceptFriendRequest(requestId, currentUserId);
-        toast.success('Friend request accepted');
+        res = await svc.acceptFriendRequest(requestId, currentUserId);
+        if (res?.blocked) toast.info('Blocked user request closed');
+        else toast.success('Friend request accepted');
       } else {
         await svc.declineFriendRequest(requestId, currentUserId);
         toast.info('Friend request declined');
       }
-      setReceivedFriendRequests((prev) => prev.filter((r) => r.id !== requestId));
+      const nextReqs = receivedFriendRequests.filter((r) => r.id !== requestId);
+      setReceivedFriendRequests(nextReqs);
+
+      const peerId = req?.fromUserId || req?.peerProfile?.uid || req?.peerProfile?.id || null;
+      if (accept && res?.success !== false && !res?.blocked && peerId) {
+        const peerBase = req?.peerProfile || {
+          id: peerId,
+          uid: peerId,
+          displayName: req?.fromUserDisplayName || null,
+          username: req?.fromUserUsername || '',
+          photoURL: req?.fromUserPhotoURL || null,
+          level: req?.fromUserLevel ?? null,
+        };
+        const mutualRow = { ...peerBase, id: peerId, uid: peerId, isFollowing: true, isFollower: true, isMutualFriend: true, requestStatus: null };
+        const upsertRow = (list) => {
+          const exists = list.some((u) => (u.id || u.uid) === peerId);
+          return exists
+            ? list.map((u) => ((u.id || u.uid) === peerId ? { ...u, ...mutualRow } : u))
+            : [mutualRow, ...list];
+        };
+        const alreadyFollower = followers.some((u) => (u.id || u.uid) === peerId);
+        const alreadyFollowing = following.some((u) => (u.id || u.uid) === peerId);
+        const alreadyFriend = friends.some((u) => (u.id || u.uid) === peerId);
+        const nextFollowers = upsertRow(followers);
+        const nextFollowing = upsertRow(following);
+        const nextFriends = upsertRow(friends);
+        setFollowers(nextFollowers);
+        setFollowing(nextFollowing);
+        setFriends(nextFriends);
+        setSuggestions(upsertRow(suggestions));
+        persistWarmPatch({
+          followers: nextFollowers,
+          following: nextFollowing,
+          friends: nextFriends,
+          receivedFriendRequests: nextReqs,
+        });
+        applyOwnerCountDeltas({
+          followerDelta: res?.createdForward && !alreadyFollower ? 1 : (!alreadyFollower && !res ? 1 : 0),
+          followingDelta: res?.createdReverse && !alreadyFollowing ? 1 : (!alreadyFollowing && !res ? 1 : 0),
+          friendDelta: alreadyFriend ? 0 : 1,
+        });
+      } else {
+        persistWarmPatch({ receivedFriendRequests: nextReqs });
+      }
       setRefreshNonce((n) => n + 1);
     } catch (err) {
       toast.error(err?.message || 'Could not update friend request');
@@ -966,22 +1075,70 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         return next;
       });
     }
-  }, [currentUserId, requestBusyIds]);
+  }, [currentUserId, requestBusyIds, receivedFriendRequests, followers, following, friends, suggestions, persistWarmPatch, applyOwnerCountDeltas]);
 
   const handleRespondFollowRequest = useCallback(async (requestId, approve) => {
     if (!currentUserId || !requestId || requestBusyIds.has(requestId)) return;
+    const req = followRequests.find((r) => r.id === requestId) || null;
     setRequestBusyIds((prev) => new Set(prev).add(requestId));
     try {
       const svc = getUserService();
+      let res = null;
       if (approve) {
-        const res = await svc.approveFollowRequest(requestId, currentUserId);
+        res = await svc.approveFollowRequest(requestId, currentUserId);
         if (res?.blocked) toast.info('Blocked user request closed');
         else toast.success('Follow request approved');
       } else {
         await svc.declineFollowRequest(requestId, currentUserId);
         toast.info('Follow request declined');
       }
-      setFollowRequests((prev) => prev.filter((r) => r.id !== requestId));
+      const nextFollowReqs = followRequests.filter((r) => r.id !== requestId);
+      setFollowRequests(nextFollowReqs);
+
+      const peerId = req?.fromUserId || req?.peerProfile?.uid || req?.peerProfile?.id || null;
+      if (approve && res?.success !== false && !res?.blocked && peerId) {
+        const isAlsoFollowing = following.some((u) => (u.id || u.uid) === peerId);
+        const alreadyFollower = followers.some((u) => (u.id || u.uid) === peerId);
+        const alreadyFriend = friends.some((u) => (u.id || u.uid) === peerId);
+        const peerBase = req?.peerProfile || {
+          id: peerId,
+          uid: peerId,
+          displayName: req?.fromUserDisplayName || null,
+          username: req?.fromUserUsername || '',
+          photoURL: req?.fromUserPhotoURL || null,
+          level: req?.fromUserLevel ?? null,
+        };
+        const followerRow = {
+          ...peerBase,
+          id: peerId,
+          uid: peerId,
+          isFollower: true,
+          isFollowing: isAlsoFollowing,
+          isMutualFriend: isAlsoFollowing,
+        };
+        const nextFollowers = alreadyFollower
+          ? followers.map((u) => ((u.id || u.uid) === peerId ? { ...u, ...followerRow } : u))
+          : [followerRow, ...followers];
+        const nextFollowing = following.map((u) => ((u.id || u.uid) === peerId ? { ...u, isFollower: true, isMutualFriend: true } : u));
+        const nextFriends = isAlsoFollowing && !alreadyFriend
+          ? [followerRow, ...friends]
+          : friends;
+        setFollowers(nextFollowers);
+        setFollowing(nextFollowing);
+        setFriends(nextFriends);
+        persistWarmPatch({
+          followers: nextFollowers,
+          following: nextFollowing,
+          friends: nextFriends,
+          followRequests: nextFollowReqs,
+        });
+        applyOwnerCountDeltas({
+          followerDelta: alreadyFollower ? 0 : 1,
+          friendDelta: isAlsoFollowing && !alreadyFriend ? 1 : 0,
+        });
+      } else {
+        persistWarmPatch({ followRequests: nextFollowReqs });
+      }
       setRefreshNonce((n) => n + 1);
     } catch (err) {
       toast.error(err?.message || 'Could not update follow request');
@@ -992,7 +1149,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         return next;
       });
     }
-  }, [currentUserId, requestBusyIds]);
+  }, [currentUserId, requestBusyIds, followRequests, followers, following, friends, persistWarmPatch, applyOwnerCountDeltas]);
 
   const followersUnlocked = Boolean(isOwner || isCreatorOrAdvanced || effectiveLevel === null);
 

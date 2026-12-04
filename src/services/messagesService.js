@@ -1227,21 +1227,37 @@ class UltimateMessagingService {
     const dedupeKey = `user_convs:${userId}:${options.limit || 50}:${options.startAfter || ''}`;
     return this._runDeduped(dedupeKey, async () => {
       const convsRef = this.fs.collection(this.firestore, 'conversations');
-      let q = this.fs.query(
-        convsRef,
-        this.fs.where('participants', 'array-contains', userId),
-        this.fs.where('isActive', '==', true),
-        this.fs.orderBy('lastActivity', 'desc'),
-        this.fs.limit((options.limit || 50) * 2)
-      );
-      if (options.startAfter) {
-        const cursorSnap = await this.fs.getDoc(
-          this.fs.doc(this.firestore, 'conversations', String(options.startAfter))
+      let snap;
+      try {
+        let q = this.fs.query(
+          convsRef,
+          this.fs.where('participants', 'array-contains', userId),
+          this.fs.where('isActive', '==', true),
+          this.fs.orderBy('lastActivity', 'desc'),
+          this.fs.limit((options.limit || 50) * 2)
         );
-        if (cursorSnap.exists()) q = this.fs.query(q, this.fs.startAfter(cursorSnap));
-      }
+        if (options.startAfter) {
+          const cursorSnap = await this.fs.getDoc(
+            this.fs.doc(this.firestore, 'conversations', String(options.startAfter))
+          );
+          if (cursorSnap.exists()) q = this.fs.query(q, this.fs.startAfter(cursorSnap));
+        }
 
-      const snap = await this.fs.getDocs(q);
+        snap = await this.fs.getDocs(q);
+      } catch (indexErr) {
+        const msg = String(indexErr?.message || '').toLowerCase();
+        const code = String(indexErr?.code || '').toLowerCase();
+        if (!code.includes('failed-precondition') && !msg.includes('index')) {
+          throw indexErr;
+        }
+        logger.warn('[messagesService] getUserConversations falling back without isActive index filter', { error: indexErr?.message });
+        const fallbackQ = this.fs.query(
+          convsRef,
+          this.fs.where('participants', 'array-contains', userId),
+          this.fs.limit((options.limit || 50) * 2)
+        );
+        snap = await this.fs.getDocs(fallbackQ);
+      }
       this._trackRead('getUserConversations', 1);
       const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
       const blockedPairs = (!options.includeHidden && hasDirect)
@@ -1250,6 +1266,7 @@ class UltimateMessagingService {
       let conversations = [];
       snap.forEach(doc => {
         const conv = { id: doc.id, ...doc.data() };
+        if (conv.isActive === false) return;
         if (!options.includeHidden && conv.hiddenFor?.includes(userId)) return;
         if (blockedPairs.size && conv.type === 'direct' && Array.isArray(conv.participants)) {
           const other = conv.participants.find(p => p !== userId);
@@ -1257,6 +1274,7 @@ class UltimateMessagingService {
         }
         conversations.push(conv);
       });
+      conversations.sort((a, b) => (this._toMillis(b.lastActivity) || 0) - (this._toMillis(a.lastActivity) || 0));
 
       const allParticipantIds = new Set();
       conversations.forEach(c => (c.participants || []).forEach(p => allParticipantIds.add(p)));
@@ -3378,14 +3396,32 @@ class UltimateMessagingService {
   async getMessageRequests(userId, options = {}) {
     await this.ensureInitialized();
     const colRef = this.fs.collection(this.firestore, 'message_requests');
-    const q = this.fs.query(
-      colRef,
-      this.fs.where('recipientId', '==', userId),
-      this.fs.where('status', '==', 'pending'),
-      this.fs.orderBy('createdAt', 'desc'),
-      this.fs.limit(options.limit || 20)
-    );
-    const snap = await this.fs.getDocs(q);
+    const reqLimit = options.limit || 20;
+    let snap;
+    let usedFallback = false;
+    try {
+      const q = this.fs.query(
+        colRef,
+        this.fs.where('recipientId', '==', userId),
+        this.fs.where('status', '==', 'pending'),
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(reqLimit)
+      );
+      snap = await this.fs.getDocs(q);
+    } catch (indexErr) {
+      const msg = String(indexErr?.message || '').toLowerCase();
+      const code = String(indexErr?.code || '').toLowerCase();
+      if (!code.includes('failed-precondition') && !msg.includes('index')) {
+        throw indexErr;
+      }
+      usedFallback = true;
+      const fallbackQ = this.fs.query(
+        colRef,
+        this.fs.where('recipientId', '==', userId),
+        this.fs.limit(Math.max(reqLimit * 2, 40))
+      );
+      snap = await this.fs.getDocs(fallbackQ);
+    }
     // A pending request from a user the recipient has since blocked (or who
     // blocked them) must not render — otherwise the block leaves an actionable
     // "accept" affordance for the very person it should hide.
@@ -3393,9 +3429,14 @@ class UltimateMessagingService {
     const items = [];
     snap.forEach((d) => {
       const data = d.data();
+      if (data.status && data.status !== 'pending') return;
       if (blockedPairs.has(data.senderId)) return;
       items.push({ id: d.id, ...data });
     });
+    if (usedFallback) {
+      items.sort((a, b) => (this._toMillis(b.createdAt) || 0) - (this._toMillis(a.createdAt) || 0));
+      if (items.length > reqLimit) items.length = reqLimit;
+    }
     return { success: true, requests: items };
   }
 
@@ -4090,11 +4131,48 @@ class UltimateMessagingService {
       this._buildMessageQuery(ref, limit + 1, startAfterDate, threadId),
       this.fs.limit(limit + 1)
     );
-    const snapshot = await this.fs.getDocs(pageQuery);
-    const messages = snapshot.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .slice(0, limit);
-    return { messages, hasMore: snapshot.docs.length > limit };
+    try {
+      const snapshot = await this.fs.getDocs(pageQuery);
+      const messages = snapshot.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .slice(0, limit);
+      return { messages, hasMore: snapshot.docs.length > limit };
+    } catch (indexErr) {
+      const msg = String(indexErr?.message || '').toLowerCase();
+      const code = String(indexErr?.code || '').toLowerCase();
+      if (!code.includes('failed-precondition') && !msg.includes('index')) {
+        throw indexErr;
+      }
+      // Graceful fallback while composite (isDeleted, threadId, createdAt) index builds:
+      // query on (isDeleted, createdAt) (already indexed) and filter threadId in JS.
+      logger.warn('[messagesService] _fetchMessagesFromShards falling back without threadId index constraint', {
+        conversationId,
+        error: indexErr?.message,
+      });
+      const fallbackWindow = Math.min(Math.max((limit + 1) * 3, 60), 200);
+      let fallbackQ = this.fs.query(
+        ref,
+        this.fs.where('isDeleted', '==', false),
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(fallbackWindow)
+      );
+      if (startAfterDate) {
+        fallbackQ = this.fs.query(
+          fallbackQ,
+          this.fs.startAt(this.fs.Timestamp.fromDate(startAfterDate)),
+          this.fs.limit(fallbackWindow)
+        );
+      }
+      const fallbackSnap = await this.fs.getDocs(fallbackQ);
+      const targetThreadId = threadId || null;
+      const filtered = fallbackSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((m) => (targetThreadId ? m.threadId === targetThreadId : !m.threadId));
+      return {
+        messages: filtered.slice(0, limit),
+        hasMore: filtered.length > limit || fallbackSnap.docs.length === fallbackWindow,
+      };
+    }
   }
 
   async _shouldSendPushNotification(userId) {

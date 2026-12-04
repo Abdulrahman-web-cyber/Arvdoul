@@ -40,6 +40,7 @@ import { FeedSkeleton } from '../components/UI/Skeleton.jsx';
 import { getAdaptiveTuning } from '../utils/deviceCapabilities.js';
 import { usePullToRefresh } from '../hooks/usePullToRefresh';
 import { useAuthorStanding } from '../hooks/useAuthorStanding';
+import { useFeedCardHydration } from '../hooks/useFeedCardHydration';
 import PullToRefresh from '../components/Shared/PullToRefresh';
 import { scheduleIdleTask, cancelIdleTask } from '../performance/optimizer.js';
 import { isSafeFeedItem } from '../utils/contentSafety.js';
@@ -721,6 +722,8 @@ const PostWithTracking = React.memo(({
   onOpenOptions,
   onRetry,
   authorStanding,
+  viewerState,
+  initialFollowState,
 }) => {
   const { register, unregister } = useContext(VisibilityContext);
   const [isVisible, setIsVisible] = useState(false);
@@ -772,6 +775,8 @@ const PostWithTracking = React.memo(({
           onRetry={onRetry}
           isVisible={isVisible}
           authorStanding={authorStanding}
+          viewerState={viewerState}
+          initialFollowState={initialFollowState}
         />
       </ErrorBoundary>
     </div>
@@ -835,6 +840,7 @@ export default function HomeScreen() {
   // bounded batch so PostCard can render real badges instead of the dead
   // `post.authorLevel`/`post.isVerified` reads.
   const authorStanding = useAuthorStanding(feed);
+  const { viewerStatesByPostId, followStateByAuthorId } = useFeedCardHydration(feed, user?.uid || null);
   const feedRef = useRef([]);
   useEffect(() => { feedRef.current = feed; }, [feed]);
   useEffect(() => { feedRuntimeRef.current.feed = feed; }, [feed]);
@@ -1751,7 +1757,7 @@ export default function HomeScreen() {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [user?.uid, authInitialized]);
 
-  // Tab switch reload (instantly swap to cached tab slice if warm, then refresh silently)
+  // Tab switch reload (instantly swap to cached tab slice if warm, else show clean loading state)
   const prevTabRef = useRef(activeFeedTab);
   useEffect(() => {
     if (prevTabRef.current !== activeFeedTab) {
@@ -1760,6 +1766,7 @@ export default function HomeScreen() {
       setHasMore(false);
       sessionEngineRef.current.reset();
       feedRuntimeRef.current.insertedIds.clear();
+      let swappedWarm = false;
       if (initialCacheUid) {
         const warmTabPosts = readWarmFeed(initialCacheUid, activeFeedTab);
         const visibleWarm = Array.isArray(warmTabPosts)
@@ -1768,7 +1775,12 @@ export default function HomeScreen() {
         if (visibleWarm.length > 0) {
           dispatchFeed({ type: 'SET_FEED', payload: visibleWarm.map(p => hydratePost(p)) });
           setStatus(STATUS.SUCCESS);
+          swappedWarm = true;
         }
+      }
+      if (!swappedWarm) {
+        dispatchFeed({ type: 'CLEAR' });
+        setStatus(STATUS.LOADING);
       }
       if (authInitialized) {
         sessionIdRef.current = Date.now();
@@ -1873,7 +1885,7 @@ export default function HomeScreen() {
         'h-full min-h-0 w-full flex flex-col overflow-hidden max-w-6xl mx-auto px-4 py-6',
         isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
       )}>
-        <FeedLoadingBanner />
+        <FeedLoadingBanner isDark={isDark} />
       </div>
     );
   }
@@ -2011,6 +2023,8 @@ export default function HomeScreen() {
                       onOpenOptions={openOptions}
                       onRetry={handleRetry}
                       authorStanding={authorStanding[post.authorId]}
+                      viewerState={viewerStatesByPostId[post.id]}
+                      initialFollowState={followStateByAuthorId[post.authorId]}
                     />
                   </div>
                 )}

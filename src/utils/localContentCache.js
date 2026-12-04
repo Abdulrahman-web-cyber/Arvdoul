@@ -297,6 +297,14 @@ export function readWarmProfile(userId) {
 
 export function writeWarmProfile(userId, profile) {
   if (!userId || !profile || typeof profile !== 'object') return;
+  const rawFollowers = profile.followerCount ?? profile.followersCount;
+  const followerNum = rawFollowers != null && Number.isFinite(Number(rawFollowers)) ? Number(rawFollowers) : 0;
+  const rawPosts = profile.postCount ?? profile.postsCount;
+  const postNum = rawPosts != null && Number.isFinite(Number(rawPosts)) ? Number(rawPosts) : 0;
+  const rawFriends = profile.friendCount ?? profile.friendsCount;
+  const friendNum = rawFriends != null && Number.isFinite(Number(rawFriends)) ? Number(rawFriends) : null;
+  const levelNum = profile.level != null && Number.isFinite(Number(profile.level)) ? Number(profile.level) : null;
+
   const compact = {
     uid: profile.uid || profile.id || userId,
     id: profile.id || profile.uid || userId,
@@ -308,13 +316,16 @@ export function writeWarmProfile(userId, profile) {
     coverPhoto: profile.coverPhoto || null,
     bio: typeof profile.bio === 'string' ? profile.bio : '',
     tagline: typeof profile.tagline === 'string' ? profile.tagline : '',
+    heraldicMotto: typeof profile.heraldicMotto === 'string' ? profile.heraldicMotto : '',
+    crestAura: profile.crestAura || null,
     location: typeof profile.location === 'string' ? profile.location : '',
     locationPrivacy: profile.locationPrivacy || 'public',
-    website: typeof profile.website === 'string' ? profile.website : '',
+    website: typeof profile.website === 'string' ? profile.website : (typeof profile.websiteUrl === 'string' ? profile.websiteUrl : ''),
     pronouns: typeof profile.pronouns === 'string' ? profile.pronouns : '',
     profession: typeof profile.profession === 'string' ? profile.profession : '',
     education: typeof profile.education === 'string' ? profile.education : '',
     gender: typeof profile.gender === 'string' ? profile.gender : '',
+    creatorCategory: profile.creatorCategory || null,
     links: Array.isArray(profile.links) ? profile.links : [],
     defaultTab: profile.defaultTab || 'posts',
     verified: Boolean(profile.verified || profile.isVerified),
@@ -325,11 +336,14 @@ export function writeWarmProfile(userId, profile) {
     authProvider: profile.authProvider || null,
     xp: Number(profile.xp) || 0,
     experience: Number(profile.experience ?? profile.xp) || 0,
-    level: Number(profile.level) || 1,
+    ...(levelNum !== null ? { level: levelNum } : {}),
     coins: Number(profile.coins) || 0,
-    followersCount: Number(profile.followersCount ?? profile.followerCount) || 0,
+    followerCount: followerNum,
+    followersCount: followerNum,
     followingCount: Number(profile.followingCount) || 0,
-    postsCount: Number(profile.postsCount) || 0,
+    postCount: postNum,
+    postsCount: postNum,
+    ...(friendNum !== null ? { friendCount: friendNum } : {}),
     activeStreak: profile.activeStreak ?? null,
     activeDaysCount: profile.activeDaysCount ?? null,
     activeTitle: profile.activeTitle ?? null,
@@ -337,6 +351,9 @@ export function writeWarmProfile(userId, profile) {
     isRoyal: Boolean(profile.isRoyal),
     isPrivate: Boolean(profile.isPrivate),
     privacy: profile.privacy || null,
+    showLevel: profile.showLevel,
+    showReputation: profile.showReputation,
+    showStreak: profile.showStreak,
     lastActiveDay: profile.lastActiveDay || null,
   };
   writeWarmJson(`${LOCAL_PROFILE_WARM_PREFIX}${userId}`, compact);

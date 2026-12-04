@@ -338,9 +338,14 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
 
     if (user?.uid) {
       const warm = readWarmConversations(user.uid);
-      if (warm && conversationsRef.current.length === 0 && Array.isArray(warm.conversations)) {
-        setConversations(warm.conversations);
-        setLoadingConversations(false);
+      if (warm) {
+        if (conversationsRef.current.length === 0 && Array.isArray(warm.conversations)) {
+          setConversations(warm.conversations);
+          setLoadingConversations(false);
+        }
+        if (requestsRef.current.length === 0 && Array.isArray(warm.messageRequests)) {
+          setMessageRequests(warm.messageRequests);
+        }
       }
       import('../services/messagesService.js')
         .then(({ getMessagingService }) => {
@@ -353,6 +358,10 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 if (cancelled) return;
                 if (!payload?.success) {
                   setStreamStatus(payload?.state === 'reconnecting' ? 'reconnecting' : 'error');
+                  if (!initialSnapshotReceived) {
+                    load(true);
+                    return;
+                  }
                   if (conversationsRef.current.length === 0 && payload?.error) {
                     setConversationsError(payload.error);
                     setLoadingConversations(false);
@@ -508,18 +517,22 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     async (conversationId, currentlyPinned) => {
       if (!user?.uid) return;
       setOpenMenuId(null);
-      setConversations((prev) =>
-        prev.map((c) => (c.id === conversationId ? { ...c, pinned: !currentlyPinned } : c))
-      );
+      setConversations((prev) => {
+        const next = prev.map((c) => (c.id === conversationId ? { ...c, pinned: !currentlyPinned } : c));
+        writeWarmConversations(user.uid, { conversations: next, messageRequests: requestsRef.current });
+        return next;
+      });
       try {
         const { getMessagingService } = await import('../services/messagesService.js');
         if (currentlyPinned) await getMessagingService().unpinConversation(conversationId, user.uid);
         else await getMessagingService().pinConversation(conversationId, user.uid);
         toast.success(currentlyPinned ? 'Conversation unpinned' : 'Conversation pinned');
       } catch (err) {
-        setConversations((prev) =>
-          prev.map((c) => (c.id === conversationId ? { ...c, pinned: currentlyPinned } : c))
-        );
+        setConversations((prev) => {
+          const rolledBack = prev.map((c) => (c.id === conversationId ? { ...c, pinned: currentlyPinned } : c));
+          writeWarmConversations(user.uid, { conversations: rolledBack, messageRequests: requestsRef.current });
+          return rolledBack;
+        });
         toast.error(err?.message || 'Could not update pin');
       }
     },
@@ -530,18 +543,22 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     async (conversationId, currentlyMuted) => {
       if (!user?.uid) return;
       setOpenMenuId(null);
-      setConversations((prev) =>
-        prev.map((c) => (c.id === conversationId ? { ...c, muted: !currentlyMuted } : c))
-      );
+      setConversations((prev) => {
+        const next = prev.map((c) => (c.id === conversationId ? { ...c, muted: !currentlyMuted } : c));
+        writeWarmConversations(user.uid, { conversations: next, messageRequests: requestsRef.current });
+        return next;
+      });
       try {
         const { getMessagingService } = await import('../services/messagesService.js');
         if (currentlyMuted) await getMessagingService().unmuteConversation(conversationId, user.uid);
         else await getMessagingService().muteConversation(conversationId, user.uid);
         toast.success(currentlyMuted ? 'Notifications unmuted' : 'Notifications muted');
       } catch (err) {
-        setConversations((prev) =>
-          prev.map((c) => (c.id === conversationId ? { ...c, muted: currentlyMuted } : c))
-        );
+        setConversations((prev) => {
+          const rolledBack = prev.map((c) => (c.id === conversationId ? { ...c, muted: currentlyMuted } : c));
+          writeWarmConversations(user.uid, { conversations: rolledBack, messageRequests: requestsRef.current });
+          return rolledBack;
+        });
         toast.error(err?.message || 'Could not update mute setting');
       }
     },
@@ -567,18 +584,22 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
             ? 'channels'
             : 'personal';
 
-      setConversations((prev) =>
-        prev.map((c) => (c.id === conversationId ? { ...c, category: nextCategory } : c))
-      );
+      setConversations((prev) => {
+        const next = prev.map((c) => (c.id === conversationId ? { ...c, category: nextCategory } : c));
+        writeWarmConversations(user.uid, { conversations: next, messageRequests: requestsRef.current });
+        return next;
+      });
       try {
         const { getMessagingService } = await import('../services/messagesService.js');
         if (currentlyArchived) await getMessagingService().unarchiveConversation(conversationId, user.uid);
         else await getMessagingService().archiveConversation(conversationId, user.uid);
         toast.success(currentlyArchived ? 'Moved back to inbox' : 'Conversation archived');
       } catch (err) {
-        setConversations((prev) =>
-          prev.map((c) => (c.id === conversationId ? { ...c, category: prevCategory } : c))
-        );
+        setConversations((prev) => {
+          const rolledBack = prev.map((c) => (c.id === conversationId ? { ...c, category: prevCategory } : c));
+          writeWarmConversations(user.uid, { conversations: rolledBack, messageRequests: requestsRef.current });
+          return rolledBack;
+        });
         toast.error(err?.message || 'Could not update archive state');
       }
     },
@@ -591,7 +612,11 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       try {
         const { getMessagingService } = await import('../services/messagesService.js');
         const res = await getMessagingService().respondToMessageRequest(requestId, user.uid, accept);
-        setMessageRequests((prev) => prev.filter((r) => r.id !== requestId));
+        setMessageRequests((prev) => {
+          const nextReqs = prev.filter((r) => r.id !== requestId);
+          writeWarmConversations(user.uid, { conversations: conversationsRef.current, messageRequests: nextReqs });
+          return nextReqs;
+        });
         if (res?.success && res.accepted && res.conversationId) {
           toast.success('Request accepted');
           navigate(`/messages/${res.conversationId}`);

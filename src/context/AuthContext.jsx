@@ -654,6 +654,13 @@ export function AuthProvider({ children }) {
               !prevProfileRef.current ||
               incomingStamp !== prevStamp ||
               profile.bio !== prevProfileRef.current?.bio ||
+              profile.tagline !== prevProfileRef.current?.tagline ||
+              profile.website !== prevProfileRef.current?.website ||
+              profile.location !== prevProfileRef.current?.location ||
+              profile.isPrivate !== prevProfileRef.current?.isPrivate ||
+              profile.followerCount !== prevProfileRef.current?.followerCount ||
+              profile.followingCount !== prevProfileRef.current?.followingCount ||
+              JSON.stringify(profile.links || []) !== JSON.stringify(prevProfileRef.current?.links || []) ||
               profile.displayName !== prevProfileRef.current?.displayName ||
               profile.username !== prevProfileRef.current?.username ||
               profile.photoURL !== prevProfileRef.current?.photoURL;
@@ -681,6 +688,9 @@ export function AuthProvider({ children }) {
                 prevProfileRef.current = merged;
                 setUserProfile(merged);
                 syncUserWithAppStore(firebaseUser, merged, setCurrentUserRef.current);
+                if (merged.isProfileComplete === true || merged.profileCompletedAt) {
+                  writeWarmProfile(uid, merged);
+                }
               }).catch(() => { /* private merge is best-effort */ });
             }
 

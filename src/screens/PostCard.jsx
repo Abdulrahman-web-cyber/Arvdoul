@@ -585,7 +585,18 @@ const engagementReducer = (state, action) => {
   }
 };
 
-function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, navigate, onRetry, isVisible = true, authorStanding = null }) {
+function PostCardContent({
+  post,
+  currentUser,
+  onOpenComments,
+  onOpenOptions,
+  navigate,
+  onRetry,
+  isVisible = true,
+  authorStanding = null,
+  viewerState = null,
+  initialFollowState = null,
+}) {
   const { theme } = useTheme();
   const tokens = useMemo(() => getDesignTokens(theme), [theme]);
   const prefersReducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -652,16 +663,27 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
     return false;
   }, [post.id, currentUser?.uid]);
 
+  const initialLocalReaction = useMemo(() => {
+    const uid = currentUser?.uid;
+    if (!uid || !post.id || typeof window === 'undefined') return null;
+    try {
+      return window.localStorage.getItem(`arvdoul_reaction_${uid}_${post.id}`) || null;
+    } catch {
+      return null;
+    }
+  }, [post.id, currentUser?.uid]);
+
   // Engagement state with reducer. `liked`/`saved`/`reaction` are per-viewer and
   // are NOT fields on the post document (no writer sets `post.isLiked`,
   // `post.likedBy`, `post.savedBy` or `post.userReaction`); they are hydrated
-  // from the viewer's own subcollection docs below. Seeding from those absent
-  // post fields always produced the negative.
+  // from the viewer's own subcollection docs (either batched by the feed or
+  // fetched per-card as fallback). Seeding from absent post fields always produced
+  // the negative.
   const [engagement, dispatch] = useReducer(engagementReducer, {
-    liked: isInitiallyLiked,
-    reaction: null,
-    saved: false,
-    followState: 'none',
+    liked: Boolean(viewerState?.liked || isInitiallyLiked),
+    reaction: initialLocalReaction,
+    saved: Boolean(viewerState?.saved),
+    followState: initialFollowState || 'none',
     likeCount: post.stats?.likes ?? null,
     commentCount: post.stats?.comments ?? null,
     shareCount: post.stats?.shares ?? null,
@@ -670,11 +692,13 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
   const engagementRef = useRef(engagement);
   useEffect(() => { engagementRef.current = engagement; }, [engagement]);
 
-  // Hydrate the real follow state so the button reflects an existing edge or an
-  // outstanding private-account request instead of always rendering "Follow"
-  // (a user who already followed the author saw a follow button, and a second
-  // tap looked like a silent no-op).
+  // Sync batched follow status when resolved by parent feed; only issue a
+  // per-card lookup when the parent did not supply batched edge state.
   useEffect(() => {
+    if (initialFollowState) {
+      dispatch({ type: 'SET_FOLLOW_STATE', payload: initialFollowState });
+      return undefined;
+    }
     const uid = currentUser?.uid;
     if (!uid || !post.authorId || uid === post.authorId) return undefined;
     let cancelled = false;
@@ -686,7 +710,7 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
       })
       .catch(() => { /* ignore transient follow lookup failure */ });
     return () => { cancelled = true; };
-  }, [currentUser?.uid, post.authorId]);
+  }, [initialFollowState, currentUser?.uid, post.authorId]);
 
   useEffect(() => {
     dispatch({
@@ -700,11 +724,22 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
     });
   }, [post.stats?.likes, post.stats?.comments, post.stats?.shares, post.stats?.gifts]);
 
-  // Hydrate the viewer's real like/save/reaction state from their own
-  // subcollection docs without double-counting the server's like total.
+  // Hydrate the viewer's real like/save/reaction state from batched feed state
+  // when available, falling back to per-card subcollection reads on standalone routes.
   useEffect(() => {
     const uid = currentUser?.uid;
     if (!uid || !post.id) return undefined;
+    if (viewerState?.hydrated) {
+      dispatch({
+        type: 'HYDRATE_VIEWER_STATE',
+        payload: {
+          liked: Boolean(viewerState.liked || readLocalLikes(uid)[post.id]),
+          saved: Boolean(viewerState.saved),
+          reaction: initialLocalReaction ?? null,
+        },
+      });
+      return undefined;
+    }
     let cancelled = false;
     firestoreService.getPostViewerState?.(post.id, uid)
       .then((state) => {
@@ -720,7 +755,7 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
       })
       .catch(() => { /* ignore transient viewer-state hydration failure */ });
     return () => { cancelled = true; };
-  }, [currentUser?.uid, post.id]);
+  }, [currentUser?.uid, post.id, viewerState?.hydrated, viewerState?.liked, viewerState?.saved, initialLocalReaction]);
 
   // Rollback snapshot helper
   const takeSnapshot = useCallback(() => ({ ...engagementRef.current }), []);
@@ -1085,19 +1120,22 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
   }, [currentUser, post.id, post.question]);
 
   const handleEditAnswer = useCallback(async (answerId, answerText) => {
+    if (!currentUser?.uid) throw new Error('Sign in to edit answers');
     await firestoreService.editAnswer?.(post.id, answerId, answerText);
     await refreshQuestionFromServer();
-  }, [post.id, refreshQuestionFromServer]);
+  }, [currentUser?.uid, post.id, refreshQuestionFromServer]);
 
   const handleDeleteAnswer = useCallback(async (answerId) => {
+    if (!currentUser?.uid) throw new Error('Sign in to delete answers');
     await firestoreService.deleteAnswer?.(post.id, answerId);
     await refreshQuestionFromServer();
-  }, [post.id, refreshQuestionFromServer]);
+  }, [currentUser?.uid, post.id, refreshQuestionFromServer]);
 
   const handleMarkBest = useCallback(async (answerId) => {
+    if (!currentUser?.uid) throw new Error('Sign in to mark best answer');
     await firestoreService.acceptAnswer?.(post.id, answerId);
     await refreshQuestionFromServer();
-  }, [post.id, refreshQuestionFromServer]);
+  }, [currentUser?.uid, post.id, refreshQuestionFromServer]);
 
   // Reporting a post (or one of its answers) goes through the canonical
   // reportContent path — rate-limited and de-duplicated server-side.
@@ -1282,19 +1320,38 @@ function PostCardContent({ post, currentUser, onOpenComments, onOpenOptions, nav
       }));
     }
     if (res?.alreadyVoted) {
-      setUserPollVotes((prev) =>
-        isMultiple ? Array.from(new Set([...prev, votedOptionId])) : [votedOptionId]
-      );
+      const reconciledIds =
+        Array.isArray(res?.existingOptionIds) && res.existingOptionIds.length > 0
+          ? res.existingOptionIds
+          : null;
+      if (reconciledIds) {
+        setUserPollVotes(reconciledIds);
+      } else {
+        setUserPollVotes((prev) =>
+          isMultiple ? Array.from(new Set([...prev, votedOptionId])) : [votedOptionId]
+        );
+      }
       toast.info('You already voted on this poll');
-      return { alreadyVoted: true };
+      return {
+        alreadyVoted: true,
+        options: res?.options,
+        totalVotes: res?.totalVotes,
+        userVote: reconciledIds,
+      };
     }
-    setUserPollVotes((prev) =>
-      isMultiple ? Array.from(new Set([...prev, votedOptionId])) : [votedOptionId]
-    );
-    return { alreadyVoted: false };
+    const nextVotes = isMultiple
+      ? Array.from(new Set([...userPollVotes, votedOptionId]))
+      : [votedOptionId];
+    setUserPollVotes(nextVotes);
+    return {
+      alreadyVoted: false,
+      options: res?.options,
+      totalVotes: res?.totalVotes,
+      userVote: nextVotes,
+    };
     // Vote rewards are not credited: there is no escrow to fund them (see
     // functions/polls.js), so the card promises no coins.
-  }, [currentUser, livePoll, post.poll]);
+  }, [currentUser, livePoll, post.poll, userPollVotes]);
 
   const handleSave = useCallback(async () => {
     if (!canSave) return;

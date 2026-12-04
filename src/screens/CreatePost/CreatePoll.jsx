@@ -169,7 +169,7 @@ export default function CreatePoll() {
   };
 
   const [previewOpen, setPreviewOpen] = useState(false);
-  const showMultipleChoice = rawOptions.length > 2;
+  const showMultipleChoice = rawOptions.length >= 2;
 
   return (
     <div className="max-w-3xl mx-auto w-full py-4 space-y-4">

@@ -207,7 +207,7 @@ export function ProfileSkeleton({ isDark }) {
   return (
     <div
       className={cn(
-        'w-full max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-4 pb-20 space-y-4 animate-pulse',
+        'w-full min-h-screen max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-4 pb-20 space-y-4 animate-pulse',
         dark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
       )}
       aria-busy="true"
@@ -225,23 +225,29 @@ export function ProfileSkeleton({ isDark }) {
           <div className={cn('h-7 w-20 rounded-full', blockSoft)} />
         </div>
 
-        {/* Location / website / bio lines */}
+        {/* Location / website / joined row */}
         <div className="flex items-center justify-center gap-3 mb-3">
           <div className={cn('h-3 w-20 rounded-md', blockSoft)} />
           <div className={cn('h-3 w-24 rounded-md', blockSoft)} />
+          <div className={cn('h-3 w-16 rounded-md', blockSoft)} />
         </div>
-        <div className="w-full max-w-md space-y-2 mb-5">
+        <div className="w-full max-w-md space-y-2 mb-3">
           <div className={cn('h-3.5 w-5/6 mx-auto rounded-md', blockSoft)} />
           <div className={cn('h-3.5 w-3/5 mx-auto rounded-md', blockSoft)} />
         </div>
+        {/* Bio Links placeholder */}
+        <div className="flex items-center justify-center gap-2 mb-5">
+          <div className={cn('h-7 w-28 rounded-[10px]', blockSoft)} />
+          <div className={cn('h-7 w-24 rounded-[10px]', blockSoft)} />
+        </div>
 
         {/* Action row: primary button + icon circles */}
-        <div className="flex items-center justify-center gap-2.5">
-          <div className={cn('h-11 w-32 rounded-full', block)} />
-          <div className={cn('w-11 h-11 rounded-full', blockSoft)} />
-          <div className={cn('w-11 h-11 rounded-full', blockSoft)} />
-          <div className={cn('w-11 h-11 rounded-full', blockSoft)} />
-          <div className={cn('w-11 h-11 rounded-full', blockSoft)} />
+        <div className="flex items-center justify-center gap-2.5 w-full max-w-md">
+          <div className={cn('h-11 flex-1 rounded-2xl', block)} />
+          <div className={cn('w-11 h-11 rounded-2xl shrink-0', blockSoft)} />
+          <div className={cn('w-11 h-11 rounded-2xl shrink-0', blockSoft)} />
+          <div className={cn('w-11 h-11 rounded-2xl shrink-0', blockSoft)} />
+          <div className={cn('w-11 h-11 rounded-2xl shrink-0', blockSoft)} />
         </div>
       </div>
 

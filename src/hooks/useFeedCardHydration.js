@@ -1,0 +1,142 @@
+// src/hooks/useFeedCardHydration.js
+//
+// Batch-hydrates per-viewer engagement state (liked, saved) and author
+// follow / pending-request status for a page of feed posts.
+//
+// Without this batch hook, every mounted PostCard independently issued:
+//   - firestoreService.getPostViewerState(postId, uid) -> 3 getDoc calls
+//   - userService.getFollowStatus(uid, authorId)       -> 2 getDoc calls
+// Totaling 50-100 redundant point reads on every Home feed load.
+//
+// All state still comes strictly from the viewer's own documents
+// (`users/{uid}/liked_posts`, `users/{uid}/saved_posts`, and
+// `socialGraphService.getEdgeSet`), never from shared post document fields.
+
+import { useEffect, useRef, useState } from 'react';
+import firestoreService from '../services/firestoreService.js';
+
+const MAX_BATCH_IDS = 60;
+
+export function useFeedCardHydration(posts, viewerUid) {
+  const [viewerStatesByPostId, setViewerStatesByPostId] = useState({});
+  const [followStateByAuthorId, setFollowStateByAuthorId] = useState({});
+
+  const lastViewerUidRef = useRef(viewerUid || null);
+  const resolvedPostIdsRef = useRef(new Set());
+  const resolvedAuthorIdsRef = useRef(new Set());
+  const requestSeqRef = useRef(0);
+
+  if (lastViewerUidRef.current !== (viewerUid || null)) {
+    lastViewerUidRef.current = viewerUid || null;
+    resolvedPostIdsRef.current = new Set();
+    resolvedAuthorIdsRef.current = new Set();
+  }
+
+  const pendingPostIds = [];
+  const seenPostIds = new Set();
+  const pendingAuthorIds = [];
+  const seenAuthorIds = new Set();
+
+  if (viewerUid && Array.isArray(posts)) {
+    for (const post of posts) {
+      if (!post || !post.id) continue;
+      if (!post.isAd && post.type !== 'ad' && !seenPostIds.has(post.id) && !resolvedPostIdsRef.current.has(post.id)) {
+        seenPostIds.add(post.id);
+        if (pendingPostIds.length < MAX_BATCH_IDS) pendingPostIds.push(post.id);
+      }
+      const authorId = post.authorId || post.userId;
+      if (
+        authorId &&
+        authorId !== viewerUid &&
+        !seenAuthorIds.has(authorId) &&
+        !resolvedAuthorIdsRef.current.has(authorId)
+      ) {
+        seenAuthorIds.add(authorId);
+        if (pendingAuthorIds.length < MAX_BATCH_IDS) pendingAuthorIds.push(authorId);
+      }
+    }
+  }
+
+  const postBatchKey = pendingPostIds.join(',');
+  const authorBatchKey = pendingAuthorIds.join(',');
+
+  useEffect(() => {
+    if (!viewerUid) {
+      setViewerStatesByPostId({});
+      setFollowStateByAuthorId({});
+      return undefined;
+    }
+
+    const postIds = postBatchKey ? postBatchKey.split(',') : [];
+    const authorIds = authorBatchKey ? authorBatchKey.split(',') : [];
+    if (postIds.length === 0 && authorIds.length === 0) return undefined;
+
+    const seq = ++requestSeqRef.current;
+    let cancelled = false;
+
+    (async () => {
+      const [likedRes, savedRes, edgesRes] = await Promise.allSettled([
+        postIds.length > 0 && typeof firestoreService.getLikedPostIds === 'function'
+          ? firestoreService.getLikedPostIds(viewerUid, postIds)
+          : Promise.resolve(new Set()),
+        postIds.length > 0 && typeof firestoreService.getSavedPostIds === 'function'
+          ? firestoreService.getSavedPostIds(viewerUid, postIds)
+          : Promise.resolve(new Set()),
+        authorIds.length > 0
+          ? import('../services/socialGraphService.js').then(({ getSocialGraphService }) =>
+              getSocialGraphService().getEdgeSet(viewerUid, authorIds, { include: ['follow'] })
+            )
+          : Promise.resolve(new Map()),
+      ]);
+
+      if (cancelled || seq !== requestSeqRef.current || lastViewerUidRef.current !== viewerUid) return;
+
+      const likedSet = likedRes.status === 'fulfilled' && likedRes.value instanceof Set ? likedRes.value : null;
+      const savedSet = savedRes.status === 'fulfilled' && savedRes.value instanceof Set ? savedRes.value : null;
+
+      if (postIds.length > 0 && likedSet && savedSet) {
+        postIds.forEach((id) => resolvedPostIdsRef.current.add(id));
+        setViewerStatesByPostId((prev) => {
+          const next = { ...prev };
+          for (const id of postIds) {
+            next[id] = {
+              liked: likedSet.has(id),
+              saved: savedSet.has(id),
+              hydrated: true,
+            };
+          }
+          return next;
+        });
+      }
+
+      if (authorIds.length > 0 && edgesRes.status === 'fulfilled' && edgesRes.value instanceof Map) {
+        const edgeMap = edgesRes.value;
+        authorIds.forEach((id) => resolvedAuthorIdsRef.current.add(id));
+        setFollowStateByAuthorId((prev) => {
+          const next = { ...prev };
+          for (const authorId of authorIds) {
+            const edge = edgeMap.get(authorId);
+            if (!edge) continue;
+            next[authorId] = edge.isFollowing
+              ? 'following'
+              : edge.requestStatus === 'pending'
+                ? 'requested'
+                : 'none';
+          }
+          return next;
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [viewerUid, postBatchKey, authorBatchKey]);
+
+  return {
+    viewerStatesByPostId,
+    followStateByAuthorId,
+  };
+}
+
+export default useFeedCardHydration;

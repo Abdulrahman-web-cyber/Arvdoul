@@ -13,7 +13,7 @@ import { useAuth } from '../../context/AuthContext';
 import pollService from '../../services/pollService';
 import { resolveActorName } from '../../services/profileReadModel';
 import { LazyImage } from '../../components/Shared/LazyImage';
-const CATEGORIES = ['All', 'Tech & Trends', 'Gear & Studio', 'Creator Economy'];
+const CATEGORIES = ['All', 'General', 'Tech & Trends', 'Gear & Studio', 'Creator Economy'];
 
 /** Honest countdown label derived from the poll's real endsAt timestamp.
  *  Returns '' when the poll has no endsAt (data unavailable) — never invents
@@ -44,6 +44,7 @@ export default function PollsScreen() {
 
   // Create Poll modal
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
   const [newQuestion, setNewQuestion] = useState('');
   const [newCategory, setNewCategory] = useState('Tech & Trends');
   const [optionsList, setOptionsList] = useState(['', '']);
@@ -96,6 +97,7 @@ export default function PollsScreen() {
 
   const handleCreatePollSubmit = async (e) => {
     e.preventDefault();
+    if (isCreating) return;
     if (!user?.uid) {
       toast.error('Please sign in to create a poll');
       return;
@@ -106,6 +108,7 @@ export default function PollsScreen() {
       return;
     }
 
+    setIsCreating(true);
     try {
       const created = await pollService.createPoll({
         question: newQuestion.trim(),
@@ -113,13 +116,19 @@ export default function PollsScreen() {
         options: cleanOptions,
         creator: user
       });
-      setPolls([created, ...polls]);
+      if (selectedCategory === 'All' || selectedCategory === newCategory) {
+        setPolls((prev) => [created, ...prev]);
+      } else {
+        setSelectedCategory(newCategory);
+      }
       setIsCreateOpen(false);
       setNewQuestion('');
       setOptionsList(['', '']);
       toast.success('Your poll is now live!');
     } catch (err) {
       toast.error(err?.message || 'Failed to create poll');
+    } finally {
+      setIsCreating(false);
     }
   };
 
@@ -398,9 +407,10 @@ export default function PollsScreen() {
 
                 <button
                   type="submit"
-                  className="w-full py-4 rounded-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xl shadow-blue-500/25 hover:opacity-95"
+                  disabled={isCreating}
+                  className="w-full py-4 rounded-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xl shadow-blue-500/25 hover:opacity-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  🚀 Publish Poll
+                  {isCreating ? 'Publishing Poll…' : '🚀 Publish Poll'}
                 </button>
               </form>
             </motion.div>

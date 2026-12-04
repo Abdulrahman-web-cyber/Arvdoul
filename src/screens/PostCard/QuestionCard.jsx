@@ -127,7 +127,7 @@ const AnswerItem = React.memo(({
     } catch (err) {
       setUserVote(userVote);
       setOptimisticUpvotes(unknownNumber(answer.upvotes));
-      toast.error('Vote failed');
+      toast.error(err?.message || 'Vote failed');
     } finally {
       voteLock.current = false;
     }
@@ -140,7 +140,7 @@ const AnswerItem = React.memo(({
       setIsEditing(false);
       toast.success('Answer updated');
     } catch (err) {
-      toast.error('Edit failed');
+      toast.error(err?.message || 'Edit failed');
     }
   };
 
@@ -151,7 +151,7 @@ const AnswerItem = React.memo(({
         await onDelete(answer.id);
         toast.success('Answer deleted');
       } catch (err) {
-        toast.error('Delete failed');
+        toast.error(err?.message || 'Delete failed');
       }
     }
   };
@@ -283,6 +283,8 @@ const AnswerItem = React.memo(({
     prev.answer.id === next.answer.id &&
     prev.answer.answer === next.answer.answer &&
     prev.answer.upvotes === next.answer.upvotes &&
+    prev.answer.downvotes === next.answer.downvotes &&
+    prev.answer.editedAt === next.answer.editedAt &&
     prev.answer.isBest === next.answer.isBest &&
     prev.answer.userVote === next.answer.userVote &&
     prev.answer.userReputation === next.answer.userReputation &&
@@ -359,6 +361,7 @@ const QuestionCard = React.memo(({
       await onSubmitAnswer(answerText.trim(), submitKeyRef.current);
       submitKeyRef.current = null;
       setAnswerText('');
+      setShowAnswers(true);
       toast.success('Answer posted!');
     } catch (err) {
       toast.error(err.message || 'Failed to post answer');

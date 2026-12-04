@@ -14,7 +14,7 @@
  */
 
 import { create } from 'zustand';
-import { LOCAL_POSTS_KEY, invalidateWarmConnections } from '../utils/localContentCache.js';
+import { LOCAL_POSTS_KEY, invalidateWarmConnections, readWarmProfile, writeWarmProfile } from '../utils/localContentCache.js';
 import { immer } from 'zustand/middleware/immer';
 import { toast } from 'sonner';
 import { useAppStore } from './appStore.js';
@@ -334,7 +334,10 @@ export const useProfileStore = create(
         authProfile.createdAt ||
         authProfile.updatedAt ||
         authProfile.profileCompletedAt ||
-        typeof authProfile.bio === 'string'
+        typeof authProfile.bio === 'string' ||
+        typeof authProfile.username === 'string' ||
+        typeof authProfile.followerCount === 'number' ||
+        typeof authProfile.isProfileComplete === 'boolean'
       );
       if (!hasFirestoreFields) return false;
       const current = get();
@@ -369,15 +372,32 @@ export const useProfileStore = create(
           'showLevel',
           'showReputation',
           'showStreak',
+          'followerCount',
+          'followingCount',
+          'friendCount',
         ];
-        const hasDiff = syncedFields.some(
-          (k) => k in authProfile && authProfile[k] !== current.profile[k]
-        );
+        const hasDiff = syncedFields.some((k) => {
+          if (!(k in authProfile)) return false;
+          const nextVal = authProfile[k];
+          const prevVal = current.profile[k];
+          if (nextVal === prevVal) return false;
+          if (nextVal && prevVal && typeof nextVal === 'object' && typeof prevVal === 'object') {
+            try {
+              return JSON.stringify(nextVal) !== JSON.stringify(prevVal);
+            } catch {
+              return true;
+            }
+          }
+          return true;
+        });
         if (!hasDiff) {
           return true;
         }
         set((state) => {
           state.profile = { ...state.profile, ...authProfile, id: userId, uid: userId };
+          if (typeof authProfile.friendCount === 'number' && Number.isFinite(authProfile.friendCount)) {
+            state.friendCount = authProfile.friendCount;
+          }
           state.loading = false;
         });
         return true;
@@ -720,6 +740,13 @@ export const useProfileStore = create(
         writeSwrEntry(dedupeKey, swrPayload, { touchTimestamp: true });
         if (aliasKey && aliasKey !== dedupeKey) {
           writeSwrEntry(aliasKey, swrPayload, { touchTimestamp: true });
+        }
+
+        if (isOwner && !options?.viewAs && resolvedUid && resolvedProfile?.isProfileComplete !== false) {
+          try {
+            const warm = readWarmProfile(resolvedUid) || {};
+            writeWarmProfile(resolvedUid, { ...warm, ...resolvedProfile, uid: resolvedUid, id: resolvedUid });
+          } catch { /* device-local warm cache is best-effort */ }
         }
 
         _lastCompletedProfileKey = dedupeKey;
