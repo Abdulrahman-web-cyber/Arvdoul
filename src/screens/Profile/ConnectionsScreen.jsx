@@ -238,13 +238,17 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   const { follow, unfollow, cancelFollowRequest, followLoading } = useProfileStore();
 
   const hydrateFollowStates = useCallback(async (userService, lists) => {
-    const allIds = [...new Set(
-      lists.flat().map((u) => u?.id || u?.uid).filter((id) => id && id !== currentUserId)
+    const rows = lists.flat();
+    const missingIds = [...new Set(
+      rows
+        .filter((u) => typeof u?.isFollowing !== 'boolean' || typeof u?.isFollower !== 'boolean')
+        .map((u) => u?.id || u?.uid)
+        .filter((id) => id && id !== currentUserId)
     )];
     let followStates = new Map();
-    if (currentUserId && allIds.length) {
+    if (currentUserId && missingIds.length) {
       try {
-        followStates = await userService.getFollowStates(currentUserId, allIds);
+        followStates = await userService.getFollowStates(currentUserId, missingIds);
       } catch (err) {
         console.warn('Pagination follow-state hydration failed; preserving row states:', err?.message);
       }

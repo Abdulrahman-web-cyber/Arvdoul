@@ -1506,7 +1506,7 @@ class ProfessionalUserService {
     if (!userA || !userB || userA === userB) return;
     await this._ensureInitialized();
     const { getSocialGraphService } = await import('./socialGraphService.js');
-    const edge = await getSocialGraphService().getRelationship(userA, userB);
+    const edge = await getSocialGraphService().getBlockStatus(userA, userB);
     if (edge.isBlocking) throw new Error('You have blocked this user');
     if (edge.isBlockedBy) throw new Error('Blocked by user');
   }
@@ -1520,7 +1520,7 @@ class ProfessionalUserService {
   async _isBlockedPair(userA, userB) {
     if (!userA || !userB || userA === userB) return false;
     const { getSocialGraphService } = await import('./socialGraphService.js');
-    const edge = await getSocialGraphService().getRelationship(userA, userB);
+    const edge = await getSocialGraphService().getBlockStatus(userA, userB);
     return Boolean(edge.isBlocking || edge.isBlockedBy);
   }
 

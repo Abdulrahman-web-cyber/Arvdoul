@@ -2327,7 +2327,6 @@ class UltimateMessagingService {
       );
 
       let fallbackUnsub = null;
-      const origCleanup = unsubscribe;
       const handleSnapshot = async (snap, sortClientSide = false) => {
         if (tornDown) return;
         const gen = ++enrichGeneration;
@@ -2341,6 +2340,7 @@ class UltimateMessagingService {
           const rawConvs = [];
           snap.forEach((docSnap) => {
             const conv = { id: docSnap.id, ...docSnap.data() };
+            if (conv.isActive === false) return;
             if (!options.includeHidden && conv.hiddenFor?.includes(userId)) return;
             if (blockedPairs.size && conv.type === 'direct' && Array.isArray(conv.participants)) {
               const other = conv.participants.find((p) => p !== userId);
@@ -2414,11 +2414,12 @@ class UltimateMessagingService {
             const msg = String(err?.message || '').toLowerCase();
             if (!isFallback && !tornDown && !fallbackUnsub && (code.includes('failed-precondition') || msg.includes('index'))) {
               logger.warn('[messagesService] inbox index missing, switching to client-sorted fallback');
-              try { origCleanup?.(); } catch { /* noop */ }
+              if (typeof unsubscribe === 'function') {
+                try { unsubscribe(); } catch { /* noop */ }
+              }
               const simpleQ = this.fs.query(
                 convsRef,
                 this.fs.where('participants', 'array-contains', userId),
-                this.fs.where('isActive', '==', true),
                 this.fs.limit(pageSize * 2)
               );
               fallbackUnsub = attachInboxListener(simpleQ, true);

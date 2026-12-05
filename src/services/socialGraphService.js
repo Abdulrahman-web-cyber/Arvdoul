@@ -118,9 +118,12 @@ class SocialGraphService {
     this.auth = null;
     this.initialized = false;
     this.edgeCache = new Map();
+    this.followEdgeCache = new Map();
+    this.blockCache = new Map();
     this.listCache = new Map();
     this.presenceCache = new Map();
     this.inflight = new Map();
+    this._actorFallbackSpecs = new Set();
   }
 
   async initialize() {
@@ -162,6 +165,12 @@ class SocialGraphService {
     for (const key of [...this.edgeCache.keys()]) {
       if (key.includes(userId)) this.edgeCache.delete(key);
     }
+    for (const key of [...this.followEdgeCache.keys()]) {
+      if (key.includes(userId)) this.followEdgeCache.delete(key);
+    }
+    for (const key of [...this.blockCache.keys()]) {
+      if (key.includes(userId)) this.blockCache.delete(key);
+    }
     for (const key of [...this.listCache.keys()]) {
       if (key.includes(userId)) this.listCache.delete(key);
     }
@@ -172,6 +181,8 @@ class SocialGraphService {
 
   clearCache() {
     this.edgeCache.clear();
+    this.followEdgeCache.clear();
+    this.blockCache.clear();
     this.listCache.clear();
     this.presenceCache.clear();
   }
@@ -207,6 +218,44 @@ class SocialGraphService {
     const { collection, query, where, getDocs, limit: fLimit } = await import('firebase/firestore');
     const found = new Set();
     const unique = [...new Set(otherIds)].filter(Boolean);
+    const otherSet = new Set(unique);
+    const equalsEntries = Object.entries(equals || {});
+    const specKey = `${collectionName}:${actorField}:${otherField}:${equalsEntries.map(([k, v]) => `${k}=${v}`).join(',')}`;
+    const QUERY_TIMEOUT_MS = 10000;
+
+    const runWithTimeout = async (promise) => {
+      let timerId;
+      return Promise.race([
+        promise,
+        new Promise((_, reject) => {
+          timerId = setTimeout(() => reject(new Error(`SocialGraph query timeout (${collectionName})`)), QUERY_TIMEOUT_MS);
+        }),
+      ]).finally(() => {
+        if (timerId) clearTimeout(timerId);
+      });
+    };
+
+    const runSingleFieldFallback = async () => {
+      // Single-field actor-equality query is always index-free and rules-provable.
+      const fbSnap = await runWithTimeout(
+        getDocs(query(collection(this.firestore, collectionName), where(actorField, '==', viewerId), fLimit(500)))
+      );
+      fbSnap.forEach((d) => {
+        const data = d.data() || {};
+        const other = data[otherField];
+        if (!other || !otherSet.has(other)) return;
+        for (const [field, value] of equalsEntries) {
+          if (data[field] !== value) return;
+        }
+        found.add(`${viewerId}_${other}`);
+      });
+    };
+
+    if (this._actorFallbackSpecs.has(specKey)) {
+      await runSingleFieldFallback();
+      return found;
+    }
+
     for (const chunk of this._chunk(unique, IN_CHUNK)) {
       if (chunk.length === 0) continue;
       const constraints = [
@@ -214,28 +263,91 @@ class SocialGraphService {
         where(actorField, '==', viewerId),
         where(otherField, 'in', chunk),
       ];
-      for (const [field, value] of Object.entries(equals || {})) {
+      for (const [field, value] of equalsEntries) {
         constraints.push(where(field, '==', value));
       }
       // Keep the cap inline in the `query(...)` argument list: the Firebase cost
       // analyzer reads the call site textually, so a hoisted limit reads as an
       // unbounded collection read.
-      let timerId;
-      const snap = await Promise.race([
-        getDocs(query(...constraints, fLimit(chunk.length))),
-        new Promise((_, reject) => {
-          timerId = setTimeout(() => reject(new Error(`SocialGraph query timeout (${collectionName})`)), 4500);
-        }),
-      ]).finally(() => {
-        if (timerId) clearTimeout(timerId);
-      });
-      snap.forEach((d) => {
-        const data = d.data() || {};
-        const other = data[otherField];
-        if (other) found.add(`${viewerId}_${other}`);
-      });
+      try {
+        const snap = await runWithTimeout(getDocs(query(...constraints, fLimit(chunk.length))));
+        snap.forEach((d) => {
+          const data = d.data() || {};
+          const other = data[otherField];
+          if (other) found.add(`${viewerId}_${other}`);
+        });
+      } catch (err) {
+        const msg = String(err?.message || '').toLowerCase();
+        if (err?.code === 'failed-precondition' || msg.includes('requires an index')) {
+          this._actorFallbackSpecs.add(specKey);
+          logger.warn('[SocialGraph] _actorScopedIds falling back to single-field actor query (missing index)', { specKey });
+          await runSingleFieldFallback();
+          return found;
+        }
+        throw err;
+      }
     }
     return found;
+  }
+
+  /**
+   * Lightweight two-query block check for high-frequency actions (Follow, Send Message)
+   * that only need to verify neither party blocked the other. Checks full edgeCache
+   * and dedicated blockCache first before querying only the two `blocks` directions.
+   */
+  async getBlockStatus(viewerId, targetId) {
+    if (!viewerId || !targetId || viewerId === targetId) {
+      return { isBlocking: false, isBlockedBy: false, isBlocked: false };
+    }
+    const edgeCached = this._readCache(this.edgeCache, `edge_${viewerId}_${targetId}`, EDGE_CACHE_TTL_MS);
+    if (edgeCached) {
+      return {
+        isBlocking: Boolean(edgeCached.isBlocking),
+        isBlockedBy: Boolean(edgeCached.isBlockedBy),
+        isBlocked: Boolean(edgeCached.isBlocked),
+      };
+    }
+    const cacheKey = `block_${viewerId}_${targetId}`;
+    const blockCached = this._readCache(this.blockCache, cacheKey, EDGE_CACHE_TTL_MS);
+    if (blockCached) return blockCached;
+
+    const existingInflight = this.inflight.get(cacheKey);
+    if (existingInflight) return existingInflight;
+
+    const req = (async () => {
+      try {
+        await this._ensureInitialized();
+        const fetchBlocks = () => Promise.all([
+          this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.block.out),
+          this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.block.in),
+        ]);
+        let results;
+        try {
+          results = await fetchBlocks();
+        } catch (firstErr) {
+          const msg = String(firstErr?.message || '').toLowerCase();
+          const code = String(firstErr?.code || '').toLowerCase();
+          const isTransient = msg.includes('timeout') || code === 'unavailable' || code === 'deadline-exceeded';
+          if (!isTransient) throw firstErr;
+          await new Promise((r) => setTimeout(r, 250));
+          results = await fetchBlocks();
+        }
+        const [blockOut, blockIn] = results;
+        const isBlocking = blockOut.has(`${viewerId}_${targetId}`);
+        const isBlockedBy = blockIn.has(`${viewerId}_${targetId}`);
+        const status = { isBlocking, isBlockedBy, isBlocked: isBlocking || isBlockedBy };
+        this._writeCache(this.blockCache, cacheKey, status);
+        return status;
+      } catch (err) {
+        logger.warn('[SocialGraph] block status read failed', { viewerId, targetId, error: err?.message });
+        throw err;
+      } finally {
+        this.inflight.delete(cacheKey);
+      }
+    })();
+
+    this.inflight.set(cacheKey, req);
+    return req;
   }
 
   /**
@@ -348,28 +460,44 @@ class SocialGraphService {
     const others = targets.filter((t) => t !== viewerId);
     if (others.length === 0) return result;
 
-    // Reuse complete edgeCache hits first so repeat visits / ConnectionsScreen follow-state
-    // lookups avoid duplicate Firestore reads for already-resolved targets.
+    const currentAuthUid = this.auth?.currentUser?.uid || null;
+    const canReadViewerPrivate = !currentAuthUid || currentAuthUid === viewerId;
+    // Only query `follow_requests` and private safety edges (`blocks`/`mutes`/`restricts`)
+    // when `viewerId` matches the signed-in caller; Firestore rules scope these reads to `uid()`.
+    const allowRequestRead = options.includeRequests !== false && canReadViewerPrivate;
+    const needFollow = include.includes('follow');
+    const needBlock = include.includes('block') && canReadViewerPrivate;
+    const needMute = include.includes('mute') && canReadViewerPrivate;
+    const needRestrict = include.includes('restrict') && canReadViewerPrivate;
+    const isFollowOnly = needFollow && !needBlock && !needMute && !needRestrict;
+
+    // Reuse complete edgeCache hits first (and isolated followEdgeCache for follow-only calls)
+    // so repeat visits / ConnectionsScreen / PostCard hydration avoid duplicate Firestore reads.
     const uncachedOthers = [];
     for (const t of others) {
       const cached = this._readCache(this.edgeCache, `edge_${viewerId}_${t}`, EDGE_CACHE_TTL_MS);
       if (cached) {
         result.set(t, cached);
-      } else {
-        uncachedOthers.push(t);
+        continue;
       }
+      if (isFollowOnly) {
+        const followCached = this._readCache(
+          this.followEdgeCache,
+          `follow_${viewerId}_${t}_${allowRequestRead ? 'req' : 'noreq'}`,
+          EDGE_CACHE_TTL_MS
+        );
+        if (followCached) {
+          result.set(t, followCached);
+          continue;
+        }
+      }
+      uncachedOthers.push(t);
     }
     if (uncachedOthers.length === 0) return result;
 
     try {
       await this._ensureInitialized();
 
-      const currentAuthUid = this.auth?.currentUser?.uid || null;
-      const canReadViewerPrivate = !currentAuthUid || currentAuthUid === viewerId;
-      // Only query `follow_requests` and private safety edges (`blocks`/`mutes`/`restricts`)
-      // when `viewerId` matches the signed-in caller; Firestore rules scope these reads to `uid()`.
-      const allowRequestRead = options.includeRequests !== false && canReadViewerPrivate;
-      const needFollow = include.includes('follow');
       const pendingRequestSpec = needFollow && allowRequestRead
         ? {
             collection: 'follow_requests',
@@ -378,9 +506,6 @@ class SocialGraphService {
             equals: { status: 'pending' },
           }
         : null;
-      const needBlock = include.includes('block') && canReadViewerPrivate;
-      const needMute = include.includes('mute') && canReadViewerPrivate;
-      const needRestrict = include.includes('restrict') && canReadViewerPrivate;
       const isFullEdge = needFollow && needBlock && needMute && needRestrict && canReadViewerPrivate;
 
       const [followOut, followIn, blockOut, blockIn, muteOut, restrictOut, pendingOut] = await Promise.all([
@@ -417,6 +542,12 @@ class SocialGraphService {
         // `{ include: ['follow'] }` lookup never caches false block/mute flags.
         if (isFullEdge) {
           this._writeCache(this.edgeCache, `edge_${viewerId}_${t}`, edge);
+        } else if (isFollowOnly) {
+          this._writeCache(
+            this.followEdgeCache,
+            `follow_${viewerId}_${t}_${allowRequestRead ? 'req' : 'noreq'}`,
+            edge
+          );
         }
       }
     } catch (err) {
@@ -608,29 +739,48 @@ class SocialGraphService {
     const { collection, query, where, getDocs, documentId, limit: fLimit } = await import('firebase/firestore');
 
     const byId = new Map();
-    for (const chunk of this._chunk(ids, IN_CHUNK)) {
-      const snap = await getDocs(
-        query(
-          collection(this.firestore, 'users'),
-          where(documentId(), 'in', chunk),
-          fLimit(chunk.length)
-        )
+    const fetchUserChunks = async () => {
+      await Promise.all(
+        this._chunk(ids, IN_CHUNK).map(async (chunk) => {
+          const snap = await getDocs(
+            query(
+              collection(this.firestore, 'users'),
+              where(documentId(), 'in', chunk),
+              fLimit(chunk.length)
+            )
+          );
+          snap.forEach((d) => byId.set(d.id, { id: d.id, uid: d.id, ...d.data() }));
+        })
       );
-      snap.forEach((d) => byId.set(d.id, { id: d.id, uid: d.id, ...d.data() }));
-    }
+    };
 
-    const edgeMap = edges || (viewerId ? await this.getEdgeSet(viewerId, ids) : new Map());
+    const [, edgeMap] = await Promise.all([
+      fetchUserChunks(),
+      edges ? Promise.resolve(edges) : (viewerId ? this.getEdgeSet(viewerId, ids) : Promise.resolve(new Map())),
+    ]);
 
     // Presence lives in its own scope-gated doc (`user_presence/{uid}`), which
     // the rules authorize per viewer via `profileSectionReadable(uid, 'presence', 'FOLLOWERS')`.
-    // Only fetch presence for profiles whose privacy scope actually permits `viewerId`.
+    // Only fetch presence for profiles whose privacy scope actually permits `viewerId`,
+    // and bound the presence fan-out with a 1200ms race so slow presence docs never stall lists.
     if (withPresence && viewerId) {
       const eligibleIds = ids.filter((id) => {
         const raw = byId.get(id);
         return raw && canReadPresence(raw, id, viewerId, edgeMap.get(id));
       });
       if (eligibleIds.length > 0) {
-        const presence = await this._fetchPresenceMap(eligibleIds);
+        let presenceTimer;
+        const presence = await Promise.race([
+          this._fetchPresenceMap(eligibleIds),
+          new Promise((resolve) => {
+            presenceTimer = setTimeout(() => {
+              logger.debug('[SocialGraph] presence hydration timed out; rendering offline fallback', { count: eligibleIds.length });
+              resolve(new Map());
+            }, 1200);
+          }),
+        ]).finally(() => {
+          if (presenceTimer) clearTimeout(presenceTimer);
+        });
         for (const [id, p] of presence) {
           const raw = byId.get(id);
           if (raw) { raw.isOnline = p.isOnline; raw.lastActive = p.lastActive; }
@@ -641,7 +791,17 @@ class SocialGraphService {
     return ids
       .map((id) => byId.get(id))
       .filter(Boolean)
-      .map((raw) => this.projectProfile(raw, viewerId, edgeMap.get(raw.id)));
+      .map((raw) => {
+        const edge = edgeMap.get(raw.id);
+        const projected = this.projectProfile(raw, viewerId, edge);
+        if (viewerId && raw.id !== viewerId && edge) {
+          projected.isFollowing = !edge.isBlocked && Boolean(edge.isFollowing);
+          projected.isFollower = !edge.isBlocked && Boolean(edge.isFollower);
+          projected.isMutualFriend = !edge.isBlocked && Boolean(edge.isMutualFriend);
+          projected.requestStatus = edge.isBlocked ? null : (edge.requestStatus ?? null);
+        }
+        return projected;
+      });
   }
 
   /**
@@ -654,7 +814,7 @@ class SocialGraphService {
     if (!ids.length) return map;
     const missingIds = [];
     for (const id of ids) {
-      const cached = this._readCache(this.presenceCache, id, LIST_CACHE_TTL_MS);
+      const cached = this._readCache(this.presenceCache, id, EDGE_CACHE_TTL_MS);
       if (cached) {
         if (cached.present) map.set(id, cached.value);
       } else {
@@ -712,9 +872,14 @@ class SocialGraphService {
 
   /** List a relationship kind with hydrated, viewer-projected profiles. */
   async listConnections(userId, kind, { viewerId = null, limit = DEFAULT_PAGE_SIZE, cursor = null } = {}) {
+    const isSafetyList = SAFETY_EDGE_KINDS.has(kind);
     let page;
+    let hidden;
     try {
-      page = await this.listEdges(userId, kind, { limit, cursor });
+      [page, hidden] = await Promise.all([
+        this.listEdges(userId, kind, { limit, cursor }),
+        viewerId && !isSafetyList ? this.getHiddenAuthorIds(viewerId) : Promise.resolve(null),
+      ]);
     } catch (err) {
       if (String(err?.code || '').includes('permission-denied')) {
         return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
@@ -727,8 +892,6 @@ class SocialGraphService {
     // leaks the account. The safety-management lists (`blocked`/`muted`/
     // `restricted`) are the exception: hiding a blocked user there would make
     // the block impossible to review or lift.
-    const isSafetyList = SAFETY_EDGE_KINDS.has(kind);
-    const hidden = viewerId && !isSafetyList ? await this.getHiddenAuthorIds(viewerId) : null;
     const visibleIds = hidden ? ids.filter((id) => id !== viewerId && !hidden.has(id)) : ids;
     // The connections screen renders an online dot, so hydrate presence too.
     const connections = await this.hydrateProfiles(visibleIds, { viewerId, withPresence: true });
@@ -743,6 +906,13 @@ class SocialGraphService {
   async listMutualConnections(userId, { viewerId = null, limit = DEFAULT_PAGE_SIZE, cursor = null } = {}) {
     if (!userId) return { success: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
     const size = Math.min(Math.max(1, Number(limit) || DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE);
+    const currentAuthUid = this.auth?.currentUser?.uid || null;
+    const effectiveViewerId = viewerId || currentAuthUid;
+    const canReadSafety = Boolean(viewerId && (!currentAuthUid || viewerId === currentAuthUid));
+    const hiddenPromise = canReadSafety ? this.getHiddenAuthorIds(viewerId) : Promise.resolve(null);
+    const sameViewerAsOwner = Boolean(effectiveViewerId && effectiveViewerId === userId);
+    const mergedViewerEdges = new Map();
+
     const mutualIds = [];
     let pageCursor = cursor;
     let hasMore = false;
@@ -760,10 +930,13 @@ class SocialGraphService {
       if (page.ids.length === 0) { hasMore = false; break; }
       let edgeMap;
       try {
-        edgeMap = await this.getEdgeSet(userId, page.ids, {
-          include: ['follow'],
-          includeRequests: false,
-        });
+        edgeMap = await this.getEdgeSet(
+          userId,
+          page.ids,
+          sameViewerAsOwner
+            ? { include: ['follow', 'block', 'mute', 'restrict'], includeRequests: true }
+            : { include: ['follow'], includeRequests: false }
+        );
       } catch (err) {
         if (String(err?.code || '').includes('permission-denied')) {
           return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
@@ -771,19 +944,21 @@ class SocialGraphService {
         throw err;
       }
       for (const id of page.ids) {
-        if (mutualIds.length >= size) break;
-        if (edgeMap.get(id)?.isMutualFriend) mutualIds.push(id);
+        const edge = edgeMap.get(id);
+        if (sameViewerAsOwner && edge) mergedViewerEdges.set(id, edge);
+        if (mutualIds.length < size && edge?.isMutualFriend) mutualIds.push(id);
       }
       hasMore = page.hasMore;
       pageCursor = page.nextCursor;
       pages++;
       if (!page.hasMore) break;
     }
-    const currentAuthUid = this.auth?.currentUser?.uid || null;
-    const canReadSafety = Boolean(viewerId && (!currentAuthUid || viewerId === currentAuthUid));
-    const hidden = canReadSafety ? await this.getHiddenAuthorIds(viewerId) : null;
+    const hidden = await hiddenPromise;
     const visibleIds = hidden ? mutualIds.filter((id) => id !== viewerId && !hidden.has(id)) : mutualIds;
-    const connections = await this.hydrateProfiles(visibleIds, { viewerId: viewerId || currentAuthUid });
+    const connections = await this.hydrateProfiles(visibleIds, {
+      viewerId: effectiveViewerId,
+      edges: sameViewerAsOwner ? mergedViewerEdges : null,
+    });
     return { success: true, connections, hasMore, nextCursor: pageCursor, count: connections.length };
   }
 
