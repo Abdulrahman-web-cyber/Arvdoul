@@ -40,6 +40,12 @@ import {
   RotateCcw,
   Globe,
   Sparkles,
+  BarChart3,
+  CheckSquare,
+  Square as SquareIcon,
+  Info,
+  Forward,
+  Plus,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
@@ -48,6 +54,7 @@ import RichText from '../Shared/RichText.jsx';
 
 const REACTION_EMOJIS =
   (MESSAGING_CONFIG && MESSAGING_CONFIG.REACTION_TYPES) || ['👍', '❤️', '😂', '😮', '😢', '🔥'];
+const EXTRA_REACTION_EMOJIS = ['🎉', '👏', '🙏', '💯', '🤩', '🤔', '🥂', '💜'];
 
 function toMillis(val) {
   if (!val) return 0;
@@ -81,6 +88,15 @@ const MessageBubble = React.memo(
     onViewHistory,
     onJumpToMessage,
     onOpenViewOnce,
+    onVotePoll = null,
+    onClosePoll = null,
+    canClosePoll = false,
+    onOpenMediaLightbox = null,
+    onMessageInfo = null,
+    selectionMode = false,
+    isSelected = false,
+    onToggleSelect = null,
+    onEnterSelectionMode = null,
     openedViewOnceIds = null,
     onNavigate,
     isSaved = false,
@@ -91,6 +107,7 @@ const MessageBubble = React.memo(
     preferMenuBelow = false,
   }) => {
     const [showReactions, setShowReactions] = useState(false);
+    const [showExtraEmojis, setShowExtraEmojis] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
     const [showQuickActions, setShowQuickActions] = useState(false);
     const [previewImage, setPreviewImage] = useState(null);
@@ -98,8 +115,11 @@ const MessageBubble = React.memo(
     const [audioProgress, setAudioProgress] = useState(0);
     const [audioDuration, setAudioDuration] = useState(0);
     const [playbackRate, setPlaybackRate] = useState(1);
+    const [swipeOffsetX, setSwipeOffsetX] = useState(0);
     const audioRef = useRef(null);
     const longPressTimerRef = useRef(null);
+    const touchStartRef = useRef(null);
+    const swipeOffsetRef = useRef(0);
 
     if (!message) return null;
 
@@ -166,12 +186,34 @@ const MessageBubble = React.memo(
     const handleReaction = (emoji) => {
       onReaction?.(id, emoji);
       setShowReactions(false);
+      setShowExtraEmojis(false);
     };
 
-    const handleTouchStart = () => {
+    const handleTouchStart = (e) => {
+      const t = e.touches?.[0];
+      if (t) {
+        touchStartRef.current = { x: t.clientX, y: t.clientY };
+      }
       longPressTimerRef.current = setTimeout(() => {
         setShowMenu(true);
       }, 500);
+    };
+
+    const handleTouchMove = (e) => {
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      if (!touchStartRef.current || !onReply || selectionMode) return;
+      const t = e.touches?.[0];
+      if (!t) return;
+      const dx = t.clientX - touchStartRef.current.x;
+      const dy = Math.abs(t.clientY - touchStartRef.current.y);
+      if (dx > 12 && dy < 28) {
+        const clamped = Math.min(60, dx - 12);
+        swipeOffsetRef.current = clamped;
+        setSwipeOffsetX(clamped);
+      }
     };
 
     const handleTouchEnd = () => {
@@ -179,6 +221,12 @@ const MessageBubble = React.memo(
         clearTimeout(longPressTimerRef.current);
         longPressTimerRef.current = null;
       }
+      if (swipeOffsetRef.current >= 46 && onReply) {
+        onReply(message);
+      }
+      touchStartRef.current = null;
+      swipeOffsetRef.current = 0;
+      setSwipeOffsetX(0);
     };
 
     const handleToggleAudio = () => {
@@ -245,14 +293,28 @@ const MessageBubble = React.memo(
     return (
       <div
         className={cn(
-          'flex gap-2.5 group relative',
+          'flex gap-2.5 group relative items-end',
           isOwn ? 'justify-end' : 'justify-start',
-          isGroupStart ? 'mt-3.5' : 'mt-1'
+          isGroupStart ? 'mt-3.5' : 'mt-1',
+          isSelected && (isDark ? 'bg-purple-500/10 rounded-2xl px-1.5 py-0.5' : 'bg-purple-50 rounded-2xl px-1.5 py-0.5')
         )}
+        style={swipeOffsetX > 0 ? { transform: `translateX(${swipeOffsetX}px)`, transition: 'transform 80ms linear' } : undefined}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        onTouchMove={handleTouchEnd}
+        onTouchMove={handleTouchMove}
       >
+        {selectionMode && (
+          <button
+            type="button"
+            onClick={() => onToggleSelect?.(message)}
+            aria-label={isSelected ? 'Deselect message' : 'Select message'}
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full shrink-0 self-center"
+          >
+            {isSelected
+              ? <CheckSquare className="w-5 h-5 text-arvdoul-purple" />
+              : <SquareIcon className={cn('w-5 h-5', isDark ? 'text-slate-500' : 'text-slate-400')} />}
+          </button>
+        )}
         {!isOwn && isGroup && isGroupStart && (
           <div className="flex-shrink-0 mt-1">
             {senderAvatar ? (
@@ -359,6 +421,11 @@ const MessageBubble = React.memo(
             {/* Bubble content */}
             <div
               onClick={(e) => {
+                if (selectionMode) {
+                  e.stopPropagation();
+                  onToggleSelect?.(message);
+                  return;
+                }
                 if (e.target.closest('button, a, audio, video, input')) return;
                 setShowQuickActions((prev) => !prev);
               }}
@@ -372,13 +439,15 @@ const MessageBubble = React.memo(
                         ? 'bg-[#11193B] text-white border border-white/[0.08] shadow-sm'
                         : 'bg-white text-slate-900 border border-slate-200/80 shadow-xs'
                     ),
-                _failed && 'ring-1 ring-red-400/70',
-                message.encrypted && 'flex items-center gap-2'
+                _failed && 'ring-1 ring-red-400/70'
               )}
               style={isOwn ? { background: BRAND_GRADIENT } : undefined}
             >
-              {message.encrypted && (
-                <Lock className="w-3.5 h-3.5 text-emerald-300 shrink-0 inline mr-1" aria-hidden="true" />
+              {message.forwardFrom && (
+                <div className={cn('flex items-center gap-1 text-[10px] italic mb-1 opacity-75')}>
+                  <Forward className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>Forwarded</span>
+                </div>
               )}
 
               {(type === 'text' || type === 'link' || type === 'reply') && (
@@ -590,7 +659,7 @@ const MessageBubble = React.memo(
                 <div className="space-y-1.5">
                   <button
                     type="button"
-                    onClick={() => setPreviewImage(media.url)}
+                    onClick={() => (onOpenMediaLightbox ? onOpenMediaLightbox(message) : setPreviewImage(media.url))}
                     aria-label="View full size image"
                     className="block rounded-xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
@@ -608,7 +677,7 @@ const MessageBubble = React.memo(
               {type === 'gif' && (media?.url || content) && (
                 <button
                   type="button"
-                  onClick={() => setPreviewImage(media?.url || content)}
+                  onClick={() => (onOpenMediaLightbox ? onOpenMediaLightbox(message) : setPreviewImage(media?.url || content))}
                   aria-label="View GIF"
                   className="block rounded-xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
@@ -620,6 +689,108 @@ const MessageBubble = React.memo(
                   />
                 </button>
               )}
+
+              {type === 'poll' && (() => {
+                const options = Array.isArray(message.pollOptions) ? message.pollOptions : [];
+                const results = message.pollResults || { options: [], counts: [], totalVotes: 0, myVotes: [] };
+                const rawOptions = Array.isArray(results.options) ? results.options : [];
+                const counts = rawOptions.length > 0
+                  ? rawOptions.map((o) => Number(o?.count) || 0)
+                  : (Array.isArray(results.counts) ? results.counts.map((n) => Number(n) || 0) : []);
+                const myVotes = Array.isArray(results.myVotes) ? results.myVotes : [];
+                const totalSelections = counts.reduce((acc, n) => acc + (Number(n) || 0), 0);
+                const isClosed = Boolean(message.pollClosed);
+
+                const handlePollOptionClick = (idx) => {
+                  if (isClosed || !onVotePoll) return;
+                  let nextVotes;
+                  if (message.allowMultiple) {
+                    nextVotes = myVotes.includes(idx)
+                      ? myVotes.filter((v) => v !== idx)
+                      : [...myVotes, idx];
+                  } else {
+                    nextVotes = myVotes.includes(idx) ? [] : [idx];
+                  }
+                  onVotePoll(message.id, nextVotes);
+                };
+
+                return (
+                  <div className="min-w-[230px] sm:min-w-[260px] space-y-2.5">
+                    <div className="flex items-start gap-2">
+                      <BarChart3 className={cn('w-4 h-4 shrink-0 mt-0.5', isOwn ? 'text-white/90' : 'text-purple-400')} aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold leading-snug">{message.pollQuestion || content || 'Poll'}</p>
+                        <p className="text-[11px] opacity-75">
+                          {isClosed ? 'Poll closed' : message.allowMultiple ? 'Select one or more' : 'Select one'}
+                          {message.anonymousVotes ? ' · Anonymous' : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {options.map((opt, idx) => {
+                        const count = Number(counts[idx]) || 0;
+                        const pct = rawOptions[idx]?.percentage != null
+                          ? Number(rawOptions[idx].percentage)
+                          : (totalSelections > 0 ? Math.round((count / totalSelections) * 100) : 0);
+                        const picked = myVotes.includes(idx);
+                        const label = typeof opt === 'object' ? opt.label : String(opt);
+                        return (
+                          <button
+                            key={opt?.id || idx}
+                            type="button"
+                            disabled={isClosed || !onVotePoll}
+                            onClick={() => handlePollOptionClick(idx)}
+                            className={cn(
+                              'w-full relative overflow-hidden rounded-xl border px-3 py-2 text-left text-xs transition-colors',
+                              isOwn
+                                ? picked
+                                  ? 'border-white/70 bg-white/20'
+                                  : 'border-white/25 bg-white/10 hover:bg-white/15'
+                                : picked
+                                  ? 'border-purple-500 bg-purple-500/15'
+                                  : isDark
+                                    ? 'border-white/12 bg-white/5 hover:bg-white/10'
+                                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100',
+                              isClosed && 'cursor-default opacity-85'
+                            )}
+                          >
+                            <div
+                              className={cn(
+                                'absolute inset-y-0 left-0 transition-all duration-300',
+                                isOwn ? 'bg-white/20' : 'bg-purple-500/20'
+                              )}
+                              style={{ width: `${pct}%` }}
+                            />
+                            <div className="relative z-10 flex items-center justify-between gap-2">
+                              <span className="flex items-center gap-1.5 font-medium truncate">
+                                {picked && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                                <span className="truncate">{label}</span>
+                              </span>
+                              <span className="tabular-nums text-[11px] opacity-85 shrink-0">
+                                {count} · {pct}%
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] opacity-80 pt-0.5">
+                      <span className="tabular-nums">{results.totalVotes || 0} voter{results.totalVotes === 1 ? '' : 's'}</span>
+                      {!isClosed && canClosePoll && onClosePoll && (
+                        <button
+                          type="button"
+                          onClick={() => onClosePoll(message.id)}
+                          className="font-semibold underline hover:opacity-100"
+                        >
+                          Close poll
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {type === 'video' && media?.url && (
                 <div className="space-y-1.5">
@@ -686,15 +857,27 @@ const MessageBubble = React.memo(
                             : 'Audio'}
                       </span>
                     </div>
-                    <div className={cn('h-1.5 rounded-full overflow-hidden', isOwn ? 'bg-white/25' : isDark ? 'bg-white/10' : 'bg-slate-200')}>
+                    <button
+                      type="button"
+                      aria-label="Seek voice note"
+                      onClick={(e) => {
+                        const el = audioRef.current;
+                        if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                        el.currentTime = ratio * el.duration;
+                        setAudioProgress(ratio * 100);
+                      }}
+                      className={cn('w-full block h-2 rounded-full overflow-hidden cursor-pointer', isOwn ? 'bg-white/25' : isDark ? 'bg-white/10' : 'bg-slate-200')}
+                    >
                       <div
-                        className={cn('h-full rounded-full transition-all duration-150', isOwn ? 'bg-white' : '')}
+                        className={cn('h-full rounded-full transition-all duration-100', isOwn ? 'bg-white' : '')}
                         style={{
                           width: `${audioProgress}%`,
                           ...(!isOwn ? { background: BRAND_GRADIENT } : undefined),
                         }}
                       />
-                    </div>
+                    </button>
                   </div>
                   <button
                     type="button"
@@ -823,27 +1006,32 @@ const MessageBubble = React.memo(
                   acc[emoji] = (acc[emoji] || 0) + 1;
                   return acc;
                 }, {})
-              ).map(([emoji, count]) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => handleReaction(emoji)}
-                  aria-label={`Toggle ${emoji} reaction`}
-                  className={cn(
-                    'px-2 py-0.5 rounded-full text-xs flex items-center gap-1 border transition-transform active:scale-95 tabular-nums',
-                    isDark
-                      ? 'bg-[#121B3A] text-white border-white/10 hover:border-purple-400/50'
-                      : 'bg-white text-slate-800 border-slate-200 hover:border-purple-400'
-                  )}
-                >
-                  <span>{emoji}</span>
-                  {count > 1 && <span className="text-[11px] font-semibold opacity-80">{count}</span>}
-                </button>
-              ))}
+              ).map(([emoji, count]) => {
+                const reactedByMe = Boolean(currentUid && reactions[currentUid] === emoji);
+                return (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => handleReaction(emoji)}
+                    aria-label={`Toggle ${emoji} reaction`}
+                    className={cn(
+                      'px-2 py-0.5 rounded-full text-xs flex items-center gap-1 border transition-transform active:scale-95 tabular-nums',
+                      reactedByMe
+                        ? 'bg-purple-500/20 border-purple-400 text-purple-200'
+                        : isDark
+                          ? 'bg-[#121B3A] text-white border-white/10 hover:border-purple-400/50'
+                          : 'bg-white text-slate-800 border-slate-200 hover:border-purple-400'
+                    )}
+                  >
+                    <span>{emoji}</span>
+                    {count > 1 && <span className="text-[11px] font-semibold opacity-80">{count}</span>}
+                  </button>
+                );
+              })}
             </div>
           )}
 
-          {/* Timestamp, delivery status, and failed send retry/remove controls */}
+          {/* Timestamp, E2EE lock, delivery status */}
           <div
             className={cn(
               'flex items-center gap-1.5 text-[11px] px-1 tabular-nums flex-wrap',
@@ -856,6 +1044,7 @@ const MessageBubble = React.memo(
                   : 'justify-start text-slate-500'
             )}
           >
+            {message.encrypted && <Lock className="w-3 h-3 text-emerald-400" aria-label="End-to-end encrypted" />}
             {isPinned && <Pin className="w-3 h-3 text-purple-400 rotate-45" aria-label="Pinned" />}
             {_queued && <span className="text-amber-400 font-medium">Queued offline</span>}
             <span>{time}</span>
@@ -894,27 +1083,58 @@ const MessageBubble = React.memo(
                 type="button"
                 aria-label="Close reactions picker"
                 className="fixed inset-0 z-40 cursor-default"
-                onClick={() => setShowReactions(false)}
+                onClick={() => {
+                  setShowReactions(false);
+                  setShowExtraEmojis(false);
+                }}
               />
               <div
                 className={cn(
-                  'absolute z-50 p-1.5 rounded-2xl shadow-2xl flex items-center gap-1 border backdrop-blur-2xl',
+                  'absolute z-50 p-1.5 rounded-2xl shadow-2xl border backdrop-blur-2xl',
                   preferMenuBelow ? 'top-full mt-2' : 'bottom-full mb-2',
                   isOwn ? 'right-0' : 'left-0',
                   isDark ? 'bg-[#0B1230]/95 border-white/15' : 'bg-white/95 border-slate-200'
                 )}
               >
-                {REACTION_EMOJIS.map((emoji) => (
+                <div className="flex items-center gap-1">
+                  {REACTION_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => handleReaction(emoji)}
+                      aria-label={`React with ${emoji}`}
+                      className="w-10 h-10 rounded-xl flex items-center justify-center text-lg hover:scale-110 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
                   <button
-                    key={emoji}
                     type="button"
-                    onClick={() => handleReaction(emoji)}
-                    aria-label={`React with ${emoji}`}
-                    className="w-10 h-10 rounded-xl flex items-center justify-center text-lg hover:scale-110 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    onClick={() => setShowExtraEmojis((v) => !v)}
+                    aria-label="More reactions"
+                    className={cn(
+                      'w-9 h-9 rounded-xl flex items-center justify-center transition-colors',
+                      isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+                    )}
                   >
-                    {emoji}
+                    <Plus className="w-4 h-4" />
                   </button>
-                ))}
+                </div>
+                {showExtraEmojis && (
+                  <div className="flex items-center gap-1 pt-1 mt-1 border-t border-white/10">
+                    {EXTRA_REACTION_EMOJIS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => handleReaction(emoji)}
+                        aria-label={`React with ${emoji}`}
+                        className="w-9 h-9 rounded-xl flex items-center justify-center text-base hover:scale-110 active:scale-95 transition-transform"
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -1045,6 +1265,40 @@ const MessageBubble = React.memo(
                   >
                     <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Edit history</span>
+                  </button>
+                )}
+
+                {onMessageInfo && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onMessageInfo(message);
+                      setShowMenu(false);
+                    }}
+                    className={cn(
+                      'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
+                      isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                    )}
+                  >
+                    <Info className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Message info</span>
+                  </button>
+                )}
+
+                {onEnterSelectionMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onEnterSelectionMode(message);
+                      setShowMenu(false);
+                    }}
+                    className={cn(
+                      'w-full min-h-[44px] text-left px-3 py-2 text-xs font-medium flex items-center gap-2 rounded-xl transition-colors',
+                      isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                    )}
+                  >
+                    <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Select</span>
                   </button>
                 )}
 

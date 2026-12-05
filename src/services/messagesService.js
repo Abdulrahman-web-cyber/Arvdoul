@@ -1432,7 +1432,12 @@ class UltimateMessagingService {
       mediaInfo = await this._uploadMessageMedia(idempotencyKey, validated.media.file, currentUser.uid, options, conversationId);
     }
 
-    const ttlExpiresAt = new Date(Date.now() + MESSAGING_CONFIG.MESSAGE_TTL_DAYS * 24 * 60 * 60 * 1000);
+    const disappearSeconds = conv.conversation?.ephemeral && Number(conv.conversation?.disappearAfter) > 0
+      ? Number(conv.conversation.disappearAfter)
+      : null;
+    const ttlExpiresAt = disappearSeconds
+      ? new Date(Date.now() + disappearSeconds * 1000)
+      : new Date(Date.now() + MESSAGING_CONFIG.MESSAGE_TTL_DAYS * 24 * 60 * 60 * 1000);
 
     let encryptedPayload = null;
     if (MESSAGING_CONFIG.ENCRYPTION.ENABLED && featureFlagService.isEnabled('messaging.e2ee') && validated.type === MESSAGING_CONFIG.MESSAGE_TYPES.TEXT) {
@@ -1578,11 +1583,7 @@ class UltimateMessagingService {
       },
     });
 
-    // Ephemeral auto‑delete timer
-    if (conv.conversation.ephemeral && conv.conversation.disappearAfter) {
-      setTimeout(() => {
-      }, conv.conversation.disappearAfter * 1000);
-    }
+    // Disappearing messages enforce server/client expiry via `ttlExpiresAt` computed above.
 
     // Push notifications — routed through the server `sendNotification`
     // callable, which writes push_queue for the sendPushNotification trigger to
@@ -1717,6 +1718,181 @@ class UltimateMessagingService {
     return { success: true, scheduled: true, scheduleId };
   }
 
+  async getScheduledMessages(conversationId, userId) {
+    await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
+    if (!uid || !conversationId) return { success: true, scheduled: [] };
+    const q = this.fs.query(
+      this.fs.collection(this.firestore, 'scheduled_messages'),
+      this.fs.where('senderId', '==', uid),
+      this.fs.limit(50)
+    );
+    const snap = await this.fs.getDocs(q);
+    const items = [];
+    snap.forEach((d) => {
+      const data = d.data() || {};
+      if (data.conversationId === conversationId && data.status === 'pending') {
+        items.push({
+          id: d.id,
+          ...data,
+          scheduleAtMs: this._toMillis(data.scheduleAt) || 0,
+        });
+      }
+    });
+    items.sort((a, b) => a.scheduleAtMs - b.scheduleAtMs);
+    return { success: true, scheduled: items };
+  }
+
+  async sendScheduledMessageNow(scheduleId) {
+    await this.ensureInitialized();
+    const uid = this.auth?.currentUser?.uid;
+    if (!uid) throw new Error('Auth required');
+    const ref = this.fs.doc(this.firestore, 'scheduled_messages', scheduleId);
+    const snap = await this.fs.getDoc(ref);
+    if (!snap.exists()) throw new Error('Scheduled message not found');
+    const docData = snap.data() || {};
+    if (docData.senderId !== uid) throw new Error('Not authorized');
+    const payload = { ...(docData.data || {}) };
+    delete payload.scheduleAt;
+    const sendRes = await this.sendMessage(docData.conversationId, payload);
+    await this.fs.deleteDoc(ref);
+    return sendRes;
+  }
+
+  async loadMessagePollVotes(conversationId, messages = []) {
+    const votesMap = new Map();
+    if (!conversationId || !Array.isArray(messages) || messages.length === 0) return votesMap;
+    const pollMsgs = messages.filter((m) => m?.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL && m?.id);
+    if (pollMsgs.length === 0) return votesMap;
+    try {
+      await this.ensureInitialized();
+      const uid = this.auth?.currentUser?.uid || null;
+      await Promise.all(
+        pollMsgs.map(async (pollMsg) => {
+          const votesRef = this.fs.collection(
+            this.firestore,
+            'conversations',
+            conversationId,
+            'messages',
+            pollMsg.id,
+            'votes'
+          );
+          const vSnap = await this.fs.getDocs(this.fs.query(votesRef, this.fs.limit(200)));
+          const optionCount = Array.isArray(pollMsg.pollOptions) ? pollMsg.pollOptions.length : 0;
+          const counts = new Array(optionCount).fill(0);
+          const voterIdsByOption = {};
+          let myVotes = [];
+          let totalVotes = 0;
+
+          vSnap.forEach((d) => {
+            const data = d.data() || {};
+            const voterId = data.userId || d.id;
+            const selected = Array.isArray(data.optionIndices)
+              ? [...new Set(data.optionIndices.map(Number).filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < optionCount))]
+              : [];
+            if (selected.length > 0) totalVotes += 1;
+            selected.forEach((idx) => {
+              counts[idx] = (counts[idx] || 0) + 1;
+              if (!voterIdsByOption[idx]) voterIdsByOption[idx] = [];
+              if (!pollMsg.anonymousVotes) voterIdsByOption[idx].push(voterId);
+            });
+            if (uid && voterId === uid) myVotes = selected;
+          });
+
+          const result = { counts, voterIdsByOption, totalVotes, myVotes };
+          votesMap.set(pollMsg.id, result);
+          pollMsg.pollResults = result;
+        })
+      );
+    } catch (err) {
+      logger.warn('[Messaging] Poll vote hydration failed', { error: err?.message });
+    }
+    return votesMap;
+  }
+
+  async voteMessagePoll(conversationId, messageId, userId, optionIndices) {
+    await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
+    if (!uid || !conversationId || !messageId) throw new Error('Missing poll vote context');
+    const conv = await this.getConversation(conversationId, { cacheFirst: true });
+    if (!conv.success) throw new Error('Access denied');
+
+    const msgRef = this.fs.doc(this.firestore, 'conversations', conversationId, 'messages', messageId);
+    const msgSnap = await this.fs.getDoc(msgRef);
+    if (!msgSnap.exists()) throw new Error('Poll message not found');
+    const msgData = msgSnap.data() || {};
+    if (msgData.type !== MESSAGING_CONFIG.MESSAGE_TYPES.POLL) throw new Error('Not a poll message');
+    if (msgData.pollClosed) throw new Error('This poll has closed');
+    const expMs = this._toMillis(msgData.pollExpiresAt);
+    if (expMs && expMs < Date.now()) throw new Error('This poll has expired');
+
+    const optionCount = Array.isArray(msgData.pollOptions) ? msgData.pollOptions.length : 0;
+    const rawList = Array.isArray(optionIndices) ? optionIndices : [optionIndices];
+    let cleanIndices = [...new Set(rawList.map(Number).filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < optionCount))];
+    if (!msgData.allowMultiple && cleanIndices.length > 1) {
+      cleanIndices = [cleanIndices[0]];
+    }
+
+    const voteRef = this.fs.doc(this.firestore, 'conversations', conversationId, 'messages', messageId, 'votes', uid);
+    await this.fs.setDoc(voteRef, {
+      conversationId,
+      messageId,
+      userId: uid,
+      optionIndices: cleanIndices,
+      updatedAt: this.fs.serverTimestamp(),
+    });
+    this._invalidateConversationMessagesCache(conversationId);
+    return { success: true, optionIndices: cleanIndices };
+  }
+
+  async closeMessagePoll(conversationId, messageId, userId) {
+    await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
+    if (!uid || !conversationId || !messageId) throw new Error('Missing poll context');
+    const conv = await this.getConversation(conversationId, { cacheFirst: true });
+    if (!conv.success) throw new Error('Access denied');
+    const msgRef = this.fs.doc(this.firestore, 'conversations', conversationId, 'messages', messageId);
+    const msgSnap = await this.fs.getDoc(msgRef);
+    if (!msgSnap.exists()) throw new Error('Poll not found');
+    const msg = msgSnap.data() || {};
+    const isMod = conv.conversation?.admins?.includes(uid) || conv.conversation?.moderators?.includes(uid);
+    if (msg.senderId !== uid && !isMod) throw new Error('Only the poll creator or a group admin can close this poll');
+    await this.fs.updateDoc(msgRef, {
+      pollClosed: true,
+      updatedAt: this.fs.serverTimestamp(),
+    });
+    this._invalidateConversationMessagesCache(conversationId);
+    return { success: true };
+  }
+
+  async _decryptMessageIfUnlocked(msg, userId) {
+    if (!msg || !msg.encrypted || !msg.encryptedData || !userId) return msg;
+    if (!MESSAGING_CONFIG.ENCRYPTION.ENABLED || !featureFlagService.isEnabled('messaging.e2ee')) return msg;
+    const privateKey = this.unlockedPrivateKeys.get(userId);
+    if (!privateKey) return msg;
+    try {
+      const payload = msg.encryptedData;
+      if (!payload?.senderPublicKey || !payload?.recipientKeys?.[userId]) return msg;
+      const sharedSecret = await deriveSharedSecret(privateKey, payload.senderPublicKey);
+      const symKeyBase64 = await decryptWithSharedSecret(sharedSecret, payload.recipientKeys[userId]);
+      const symKeyBuffer = base64ToArrayBuffer(symKeyBase64);
+      const symKey = await crypto.subtle.importKey('raw', symKeyBuffer, { name: 'AES-GCM' }, false, ['decrypt']);
+      const iv = base64ToArrayBuffer(payload.iv);
+      const ciphertext = base64ToArrayBuffer(payload.data);
+      const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, symKey, ciphertext);
+      msg.content = new TextDecoder().decode(decrypted);
+      msg.decrypted = true;
+    } catch {
+      msg.content = '[Decryption error]';
+    }
+    return msg;
+  }
+
+  async decryptMessage(msg, userId) {
+    const uid = userId || this.auth?.currentUser?.uid;
+    return this._decryptMessageIfUnlocked(msg ? { ...msg } : msg, uid);
+  }
+
   async cancelScheduledMessage(scheduleId) {
     await this.ensureInitialized();
     const ref = this.fs.doc(this.firestore, 'scheduled_messages', scheduleId);
@@ -1791,29 +1967,8 @@ class UltimateMessagingService {
       let messages = fetched.messages;
       messages = messages.filter((m) => !Array.isArray(m.deletedFor) || !m.deletedFor.includes(currentUser.uid));
 
-      if (MESSAGING_CONFIG.ENCRYPTION.ENABLED && featureFlagService.isEnabled('messaging.e2ee')) {
-        const privateKey = this.unlockedPrivateKeys.get(currentUser.uid);
-        if (privateKey) {
-          for (const msg of messages) {
-            if (msg.encrypted && msg.encryptedData) {
-              try {
-                const payload = msg.encryptedData;
-                if (!payload.senderPublicKey || !payload.recipientKeys[currentUser.uid]) continue;
-                const sharedSecret = await deriveSharedSecret(privateKey, payload.senderPublicKey);
-                const symKeyBase64 = await decryptWithSharedSecret(sharedSecret, payload.recipientKeys[currentUser.uid]);
-                const symKeyBuffer = base64ToArrayBuffer(symKeyBase64);
-                const symKey = await crypto.subtle.importKey('raw', symKeyBuffer, { name: 'AES-GCM' }, false, ['decrypt']);
-                const iv = base64ToArrayBuffer(payload.iv);
-                const ciphertext = base64ToArrayBuffer(payload.data);
-                const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, symKey, ciphertext);
-                msg.content = new TextDecoder().decode(decrypted);
-                msg.decrypted = true;
-              } catch {
-                msg.content = '[Decryption error]';
-              }
-            }
-          }
-        }
+      if (MESSAGING_CONFIG.ENCRYPTION.ENABLED && featureFlagService.isEnabled('messaging.e2ee') && this.unlockedPrivateKeys.get(currentUser.uid)) {
+        await Promise.all(messages.map((msg) => this._decryptMessageIfUnlocked(msg, currentUser.uid)));
       }
 
       if (options.markAsRead && messages.length > 0) {
@@ -1828,6 +1983,8 @@ class UltimateMessagingService {
         return ttl === null || ttl > nowMs;
       });
       liveMessages.sort((a, b) => this._messageTime(a) - this._messageTime(b));
+
+      await this.loadMessagePollVotes(conversationId, liveMessages);
 
       if (options.deferReactions) {
         this.loadMessageReactions(conversationId, liveMessages)
@@ -1912,6 +2069,17 @@ class UltimateMessagingService {
     this._notifyUnreadChanged();
   }
 
+  async markAllConversationsAsRead(userId, conversationIds = []) {
+    await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
+    if (!uid || !Array.isArray(conversationIds) || conversationIds.length === 0) return { success: true, cleared: 0 };
+    const targets = conversationIds.filter(Boolean).slice(0, 25);
+    const results = await Promise.allSettled(targets.map((cid) => this.markConversationAsRead(cid, uid)));
+    const cleared = results.filter((r) => r.status === 'fulfilled').length;
+    this._notifyUnreadChanged();
+    return { success: true, cleared };
+  }
+
   /**
    * Update conversation-level delivery watermark once per incoming batch
    * (debounced per conversation to minimize Firestore writes).
@@ -1950,6 +2118,26 @@ class UltimateMessagingService {
     } else {
       throw new Error('Only admins can change read receipt settings');
     }
+  }
+
+  async setConversationDisappearingTimer(conversationId, userId, secondsOrNull) {
+    await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
+    const conv = await this.getConversation(conversationId);
+    if (!conv.success) throw new Error('Conversation not found');
+    const c = conv.conversation;
+    const allowed = c.type === 'direct' || c.admins?.includes(uid) || c.createdBy === uid;
+    if (!allowed) throw new Error('Only group admins can change disappearing message timers');
+
+    const seconds = Number(secondsOrNull) > 0 ? Math.floor(Number(secondsOrNull)) : null;
+    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
+    await this.fs.updateDoc(convRef, {
+      ephemeral: Boolean(seconds),
+      disappearAfter: seconds,
+      updatedAt: this.fs.serverTimestamp(),
+    });
+    this.conversationsCache.delete(conversationId);
+    return { success: true, ephemeral: Boolean(seconds), disappearAfter: seconds };
   }
 
   subscribeToConversation(conversationId, userId, callback, options = {}) {
@@ -2002,19 +2190,48 @@ class UltimateMessagingService {
           }
         );
 
+      const emitPreparedMessage = async (eventType, docSnap, rawMsg) => {
+        const prepared = { id: docSnap.id, ...rawMsg };
+        if (prepared.encrypted && prepared.encryptedData && this.unlockedPrivateKeys.get(userId)) {
+          await this._decryptMessageIfUnlocked(prepared, userId);
+        }
+        if (prepared.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL) {
+          await this.loadMessagePollVotes(conversationId, [prepared]);
+        }
+        if (!tornDown) {
+          callback({ type: eventType, message: prepared, conversationId });
+        }
+      };
+
       const handleSnapshot = (snap) => {
         snap.docChanges().forEach((change) => {
           const msg = change.doc.data() || {};
           const hiddenForViewer = Array.isArray(msg.deletedFor) && msg.deletedFor.includes(userId);
           if (change.type === 'added' && !change.doc.metadata.hasPendingWrites) {
             if (!hiddenForViewer) {
-              callback({ type: 'new_message', message: { id: change.doc.id, ...msg }, conversationId });
+              const needsAsyncHydrate = (msg.encrypted && msg.encryptedData && this.unlockedPrivateKeys.get(userId))
+                || msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL;
+              if (needsAsyncHydrate) {
+                emitPreparedMessage('new_message', change.doc, msg).catch((err) =>
+                  logger.debug('[messagesService] live message hydrate skipped', { error: err?.message })
+                );
+              } else {
+                callback({ type: 'new_message', message: { id: change.doc.id, ...msg }, conversationId });
+              }
             }
           } else if (change.type === 'modified') {
             if (hiddenForViewer || msg.isDeleted) {
               callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
             } else {
-              callback({ type: 'message_updated', message: { id: change.doc.id, ...msg }, conversationId });
+              const needsAsyncHydrate = (msg.encrypted && msg.encryptedData && this.unlockedPrivateKeys.get(userId))
+                || msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL;
+              if (needsAsyncHydrate) {
+                emitPreparedMessage('message_updated', change.doc, msg).catch((err) =>
+                  logger.debug('[messagesService] live message update hydrate skipped', { error: err?.message })
+                );
+              } else {
+                callback({ type: 'message_updated', message: { id: change.doc.id, ...msg }, conversationId });
+              }
             }
           }
           // No 'removed' branch: Firestore emits `removed` both for a real
@@ -3120,12 +3337,25 @@ class UltimateMessagingService {
         this.fs.limit(Math.min(options.scanLimit || 100, 100))
       )
     );
-    const matches = [];
+    const candidates = [];
     snap.forEach((d) => {
       const msg = { id: d.id, ...d.data() };
       if (activeUid && Array.isArray(msg.deletedFor) && msg.deletedFor.includes(activeUid)) return;
+      candidates.push(msg);
+    });
+    if (activeUid && this.unlockedPrivateKeys.get(activeUid)) {
+      await Promise.all(candidates.map((m) => this._decryptMessageIfUnlocked(m, activeUid)));
+    }
+    const matches = [];
+    for (const msg of candidates) {
+      const pollText = Array.isArray(msg.pollOptions)
+        ? msg.pollOptions.map((o) => o?.label || o).filter(Boolean).join(' ')
+        : '';
       const hay = [
         msg.content,
+        msg.senderName,
+        msg.pollQuestion,
+        pollText,
         msg.media?.name,
         msg.linkPreview?.title,
         msg.linkPreview?.url,
@@ -3135,7 +3365,7 @@ class UltimateMessagingService {
         .join(' ')
         .toLowerCase();
       if (hay.includes(cleanQuery)) matches.push(msg);
-    });
+    }
     return { success: true, results: matches.slice(0, options.limit || 25) };
   }
 
@@ -3233,7 +3463,9 @@ class UltimateMessagingService {
     const conv = await this.getConversation(conversationId, { cacheFirst: true });
     if (!conv.success) return { success: false, items: [] };
     const activeUid = userId || this.auth?.currentUser?.uid;
-    const boundedLimit = Math.min(Math.max(1, Number(pageLimit) || 30), 80);
+    const boundedLimit = category === 'links'
+      ? Math.min(Math.max(80, Number(pageLimit) || 80), 100)
+      : Math.min(Math.max(1, Number(pageLimit) || 30), 80);
     const shardPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, new Date());
     const messagesRef = this.fs.collection(this.firestore, ...shardPath.split('/'));
 
@@ -3778,6 +4010,24 @@ class UltimateMessagingService {
         throw new Error(`Message too long (max ${MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH} characters)`);
       }
     }
+    if (data.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL) {
+      const question = String(data.pollQuestion || data.content || '').trim();
+      if (!question) throw new Error('Poll question is required');
+      const rawOptions = Array.isArray(data.pollOptions) ? data.pollOptions : [];
+      const cleanedOptions = rawOptions
+        .map((opt, idx) => ({
+          id: typeof opt === 'object' && opt?.id ? String(opt.id) : `opt_${idx}`,
+          label: String(typeof opt === 'object' ? (opt?.label ?? opt?.text ?? '') : opt).trim().slice(0, 120),
+        }))
+        .filter((opt) => opt.label.length > 0)
+        .slice(0, 8);
+      if (cleanedOptions.length < 2) throw new Error('Polls need at least 2 options');
+      data.pollQuestion = question.slice(0, 240);
+      data.content = data.pollQuestion;
+      data.pollOptions = cleanedOptions;
+      data.allowMultiple = Boolean(data.allowMultiple);
+      data.anonymousVotes = data.anonymousVotes === true;
+    }
     if (data.type === MESSAGING_CONFIG.MESSAGE_TYPES.LINK) {
       const safeUrl = sanitizeExternalUrl(data.linkPreview?.url || data.content);
       if (!safeUrl) throw new Error('Valid http/https URL required');
@@ -3829,9 +4079,12 @@ class UltimateMessagingService {
       mentions: validated.mentions || [],
       threadId: validated.threadId || null,
       threadDepth: validated.threadDepth || 0,
+      pollQuestion: validated.pollQuestion || null,
       pollOptions: validated.pollOptions || null,
+      allowMultiple: Boolean(validated.allowMultiple),
       pollClosed: validated.pollClosed || false,
-      anonymousVotes: validated.anonymousVotes !== false,
+      pollExpiresAt: validated.pollExpiresAt || null,
+      anonymousVotes: validated.anonymousVotes === true,
       reactions: {},
       isEdited: false,
       isDeleted: false,
@@ -3881,7 +4134,9 @@ class UltimateMessagingService {
     if (msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.GIF) return 'GIF';
     if (msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.LOCATION) return 'Location';
     if (msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.CONTACT) return 'Contact';
-    if (msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL) return 'Poll';
+    if (msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL) {
+      return msg.pollQuestion ? `Poll: ${String(msg.pollQuestion).slice(0, 44)}` : 'Poll';
+    }
     if (msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.FORWARD) return msg.content ? `Forwarded: ${String(msg.content).slice(0, 40)}` : 'Forwarded message';
     if (msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.VIEW_ONCE) return 'View-once media';
     return 'Message';
@@ -4408,12 +4663,17 @@ const messagingService = {
   sendMessage: (cid, data, opts) => getMessagingService().sendMessage(cid, data, opts),
   getMessages: (cid, opts) => getMessagingService().getMessages(cid, opts),
   loadMessageReactions: (cid, msgs) => getMessagingService().loadMessageReactions(cid, msgs),
+  loadMessagePollVotes: (cid, msgs) => getMessagingService().loadMessagePollVotes(cid, msgs),
+  voteMessagePoll: (cid, mid, uid, optionIndices) => getMessagingService().voteMessagePoll(cid, mid, uid, optionIndices),
+  closeMessagePoll: (cid, mid, uid) => getMessagingService().closeMessagePoll(cid, mid, uid),
+  decryptMessage: (msg, uid) => getMessagingService().decryptMessage(msg, uid),
   deleteMessage: (mid, cid, uid, everyone) => getMessagingService().deleteMessage(mid, cid, uid, everyone),
   editMessage: (mid, cid, uid, content) => getMessagingService().editMessage(mid, cid, uid, content),
   reactToMessage: (cid, mid, uid, reaction) => getMessagingService().reactToMessage(cid, mid, uid, reaction),
   replyToMessage: (cid, replyToId, uid, content, opts) => getMessagingService().replyToMessage(cid, replyToId, uid, content, opts),
   forwardMessage: (srcCid, mid, targetCid, uid, opts) => getMessagingService().forwardMessage(srcCid, mid, targetCid, uid, opts),
   markConversationAsRead: (cid, uid) => getMessagingService().markConversationAsRead(cid, uid),
+  markAllConversationsAsRead: (uid, cids) => getMessagingService().markAllConversationsAsRead(uid, cids),
   markConversationDelivered: (cid, uid) => getMessagingService().markConversationDelivered(cid, uid),
   subscribeToConversation: (cid, uid, cb, opts) => getMessagingService().subscribeToConversation(cid, uid, cb, opts),
   getUserPrivacySettings: (uid) => getMessagingService().getUserPrivacySettings(uid),
@@ -4464,6 +4724,7 @@ const messagingService = {
   markMessageAsRead: (mid, cid, uid) => getMessagingService().markMessageAsRead(mid, cid, uid),
   markMessageAsDelivered: (mid, cid, uid) => getMessagingService().markMessageAsDelivered(mid, cid, uid),
   setConversationReadReceipts: (cid, uid, disable) => getMessagingService().setConversationReadReceipts(cid, uid, disable),
+  setConversationDisappearingTimer: (cid, uid, seconds) => getMessagingService().setConversationDisappearingTimer(cid, uid, seconds),
   getGroupStats: (cid) => getMessagingService().getGroupStats(cid),
   searchMessagesAlgolia: (cid, query, opts) => getMessagingService().searchMessagesAlgolia(cid, query, opts),
   searchMessagesInConversation: (cid, query, uid, opts) => getMessagingService().searchMessagesInConversation(cid, query, uid, opts),
@@ -4482,6 +4743,8 @@ const messagingService = {
   getUserPublicKey: (uid) => getMessagingService().getUserPublicKey(uid),
   viewOnceMessage: (mid, cid, uid, opts) => getMessagingService().viewOnceMessage(mid, cid, uid, opts),
   scheduleMessage: (cid, data, opts) => getMessagingService()._scheduleMessage(cid, data, opts),
+  getScheduledMessages: (cid, uid) => getMessagingService().getScheduledMessages(cid, uid),
+  sendScheduledMessageNow: (schedId) => getMessagingService().sendScheduledMessageNow(schedId),
   cancelScheduledMessage: (schedId) => getMessagingService().cancelScheduledMessage(schedId),
   saveDraft: (cid, uid, content) => getMessagingService().saveDraft(cid, uid, content),
   getDraft: (cid, uid) => getMessagingService().getDraft(cid, uid),

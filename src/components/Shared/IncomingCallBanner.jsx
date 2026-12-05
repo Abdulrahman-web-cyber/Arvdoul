@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Phone, PhoneOff } from 'lucide-react';
+import { Phone, PhoneOff, Video } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { getCallService } from '../../services/callService.js';
 import { getUserService } from '../../services/userService.js';
@@ -112,6 +112,8 @@ export default function IncomingCallBanner() {
     }
   };
 
+  const isVideoCall = incoming?.callType === 'video';
+
   return (
     <AnimatePresence>
       {incoming && (
@@ -126,29 +128,32 @@ export default function IncomingCallBanner() {
           <LazyImage
             src={caller?.avatar}
             alt=""
-            className="w-11 h-11 rounded-full object-cover border border-arvdoul-purple/50"
+            className="w-11 h-11 rounded-full object-cover border border-arvdoul-purple/50 shrink-0"
           />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-bold text-white truncate">
               {caller?.name || 'Incoming call'}
             </p>
-            <p className="text-[11px] text-arvdoul-text-secondary">Incoming call…</p>
+            <p className="text-[11px] text-arvdoul-text-secondary flex items-center gap-1.5">
+              {isVideoCall ? <Video className="w-3 h-3 text-arvdoul-purple shrink-0" aria-hidden="true" /> : <Phone className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />}
+              <span>{isVideoCall ? 'Incoming video call…' : 'Incoming voice call…'}</span>
+            </p>
           </div>
           <button
             type="button"
             onClick={decline}
             aria-label="Decline call"
-            className="min-w-[44px] min-h-[44px] rounded-full bg-red-500/90 hover:bg-red-500 flex items-center justify-center text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-red-500/90 hover:bg-red-500 flex items-center justify-center text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white shrink-0"
           >
             <PhoneOff className="w-5 h-5" />
           </button>
           <button
             type="button"
             onClick={accept}
-            aria-label="Accept call"
-            className="min-w-[44px] min-h-[44px] rounded-full bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue flex items-center justify-center text-white shadow-arvdoul-glow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            aria-label={isVideoCall ? 'Accept video call' : 'Accept voice call'}
+            className="min-w-[44px] min-h-[44px] rounded-full bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue flex items-center justify-center text-white shadow-arvdoul-glow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white shrink-0"
           >
-            <Phone className="w-5 h-5" />
+            {isVideoCall ? <Video className="w-5 h-5" /> : <Phone className="w-5 h-5" />}
           </button>
         </motion.div>
       )}

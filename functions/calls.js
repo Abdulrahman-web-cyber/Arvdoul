@@ -28,10 +28,11 @@ const RING_TIMEOUT_MS = 45000;
 
 const VALID_TRANSITIONS = {
   initiated: new Set(['initiated', 'ringing', 'cancelled', 'failed']),
-  ringing: new Set(['ringing', 'accepted', 'rejected', 'missed', 'cancelled', 'timed_out', 'failed', 'ended']),
-  accepted: new Set(['accepted', 'connecting', 'connected', 'ended', 'failed', 'cancelled']),
-  connecting: new Set(['connecting', 'connected', 'reconnecting', 'ended', 'failed']),
-  connected: new Set(['connected', 'reconnecting', 'ended', 'failed']),
+  ringing: new Set(['ringing', 'accepted', 'active', 'rejected', 'missed', 'cancelled', 'timed_out', 'failed', 'ended']),
+  accepted: new Set(['accepted', 'connecting', 'connected', 'active', 'ended', 'failed', 'cancelled']),
+  connecting: new Set(['connecting', 'connected', 'active', 'reconnecting', 'ended', 'failed']),
+  connected: new Set(['connected', 'active', 'reconnecting', 'ended', 'failed']),
+  active: new Set(['active', 'accepted', 'connecting', 'connected', 'reconnecting', 'ended', 'failed']),
   reconnecting: new Set(['reconnecting', 'connected', 'ended', 'failed']),
   ended: new Set(['ended']),
   rejected: new Set(['rejected']),
@@ -233,18 +234,20 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
       const prefs = prefsByCallee.get(calleeId) || null;
       if (prefs?.callNotifications === false) return;
 
+      const callTargetUrl = `/call/${conversationId || callRef.id}?incoming=1&callId=${encodeURIComponent(callRef.id)}&type=${encodeURIComponent(callType)}`;
+
       await writeNotification(calleeId, {
         type: 'incoming_call',
         title: `Incoming ${callType} call`,
         message: `${callerName} is calling you`,
         senderId: uid,
         senderName: callerName,
-        actionUrl: `/call/${conversationId || callRef.id}`,
+        actionUrl: callTargetUrl,
         metadata: {
           callId: callRef.id,
           conversationId: conversationId || callRef.id,
           callType,
-          clickAction: `/call/${conversationId || callRef.id}`,
+          clickAction: callTargetUrl,
         },
       }).catch((err) => logger.warn('incoming_call notification write failed', { calleeId, error: err.message }));
 
@@ -255,7 +258,7 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
           type: 'incoming_call',
           priority: 'high',
           conversationId: conversationId || callRef.id,
-          clickAction: `/call/${conversationId || callRef.id}`,
+          clickAction: callTargetUrl,
           data: { callId: callRef.id, conversationId: conversationId || callRef.id, callType },
         }).catch((err) => logger.warn('incoming_call push enqueue failed', { calleeId, error: err.message }));
       }

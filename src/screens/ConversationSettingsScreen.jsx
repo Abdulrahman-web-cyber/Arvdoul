@@ -10,7 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { cn } from '../lib/utils';
 import { unknownNumber } from '../lib/unknownNumber.js';
-import { ArrowLeft, Settings, Bell, BellOff, Users, LogOut, Loader2, Pin, Info, Archive, ArchiveRestore } from 'lucide-react';
+import { ArrowLeft, Settings, Bell, BellOff, Users, LogOut, Loader2, Pin, Info, Archive, ArchiveRestore, Timer, EyeOff, Eye } from 'lucide-react';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 
@@ -29,6 +29,8 @@ export default function ConversationSettingsScreen() {
   const [muted, setMuted] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [archived, setArchived] = useState(false);
+  const [disappearAfter, setDisappearAfter] = useState(0);
+  const [disableReceipts, setDisableReceipts] = useState(false);
   const [acting, setActing] = useState(false);
 
   const colors = {
@@ -51,6 +53,8 @@ export default function ConversationSettingsScreen() {
         setMuted(res.conversation.mutedBy?.includes(user?.uid) || false);
         setPinned(res.conversation.pinnedBy?.includes(user?.uid) || false);
         setArchived(res.conversation.archivedBy?.includes(user?.uid) || false);
+        setDisappearAfter(res.conversation.ephemeral ? Number(res.conversation.disappearAfter || 0) : 0);
+        setDisableReceipts(Boolean(res.conversation.disableReadReceipts));
       } else {
         setLoadError(res?.error || 'Conversation not found.');
       }
@@ -112,6 +116,39 @@ export default function ConversationSettingsScreen() {
       toast.success(archived ? 'Conversation unarchived.' : 'Conversation archived.');
     } catch {
       toast.error('Action failed.');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleDisappearChange = async (seconds) => {
+    if (!user?.uid || acting) return;
+    setActing(true);
+    try {
+      const mod = await import('../services/messagesService.js');
+      const service = mod.getMessagingService ? mod.getMessagingService() : mod.default?.getMessagingService?.() || mod;
+      await service.setConversationDisappearingTimer(conversationId, user.uid, seconds || null);
+      setDisappearAfter(Number(seconds) || 0);
+      toast.success(seconds ? 'Disappearing messages updated.' : 'Disappearing messages turned off.');
+    } catch (err) {
+      toast.error(err?.message || 'Could not update disappearing timer.');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const toggleReadReceipts = async () => {
+    if (!user?.uid || acting) return;
+    setActing(true);
+    const next = !disableReceipts;
+    try {
+      const mod = await import('../services/messagesService.js');
+      const service = mod.getMessagingService ? mod.getMessagingService() : mod.default?.getMessagingService?.() || mod;
+      await service.setConversationReadReceipts(conversationId, user.uid, next);
+      setDisableReceipts(next);
+      toast.success(next ? 'Read receipts turned off.' : 'Read receipts turned on.');
+    } catch (err) {
+      toast.error(err?.message || 'Could not update read receipts.');
     } finally {
       setActing(false);
     }
@@ -230,6 +267,63 @@ export default function ConversationSettingsScreen() {
                 <p className={cn("text-xs", colors.secondary)}>{archived ? 'Move back to your main inbox' : 'Move to the Archived folder'}</p>
               </div>
               {acting && <Loader2 className="w-4 h-4 animate-spin text-amber-500" />}
+            </button>
+
+            <div className={cn("p-4 rounded-xl space-y-2.5", colors.card)}>
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
+                  <Timer className="w-5 h-5" />
+                </div>
+                <div className="flex-1 text-left">
+                  <p className={cn("font-medium text-sm", colors.text)}>Disappearing Messages</p>
+                  <p className={cn("text-xs", colors.secondary)}>New messages expire automatically after the selected window</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5 pt-1">
+                {[
+                  { label: 'Off', value: 0 },
+                  { label: '1h', value: 3600 },
+                  { label: '24h', value: 86400 },
+                  { label: '7d', value: 604800 },
+                  { label: '30d', value: 2592000 },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={acting}
+                    onClick={() => handleDisappearChange(opt.value)}
+                    className={cn(
+                      "min-h-[38px] rounded-lg text-xs font-semibold transition-colors",
+                      disappearAfter === opt.value
+                        ? "bg-arvdoul-purple text-white"
+                        : isDark
+                          ? "bg-white/5 hover:bg-white/10 text-slate-300"
+                          : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleReadReceipts}
+              disabled={acting}
+              className={cn("w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90", colors.card)}
+            >
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
+                {disableReceipts ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </div>
+              <div className="flex-1 text-left">
+                <p className={cn("font-medium text-sm", colors.text)}>
+                  {disableReceipts ? 'Read Receipts Off' : 'Read Receipts On'}
+                </p>
+                <p className={cn("text-xs", colors.secondary)}>
+                  {disableReceipts ? 'Others cannot see when you read their messages' : 'Show read status to participants'}
+                </p>
+              </div>
             </button>
 
             {conv?.type === 'group' && (

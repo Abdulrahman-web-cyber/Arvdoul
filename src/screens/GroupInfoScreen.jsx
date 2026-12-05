@@ -14,7 +14,7 @@ import { resolveActorName } from '../services/profileReadModel.js';
 import { cn } from '../lib/utils';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { toast } from 'sonner';
-import { ArrowLeft, Plus, UserMinus, UserPlus, Shield, Edit2, Trash2, Link as LinkIcon, Loader2, CheckCircle2, Search, X } from "lucide-react";
+import { ArrowLeft, Plus, UserMinus, UserPlus, Shield, Edit2, Trash2, Link as LinkIcon, Loader2, CheckCircle2, Search, X, VolumeX, Volume2, Crown, SlidersHorizontal } from "lucide-react";
 import { LazyImage } from '../components/Shared/LazyImage';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 
@@ -46,6 +46,10 @@ export default function GroupInfoScreen() {
   const [canReviewJoins, setCanReviewJoins] = useState(false);
   const [joinRequests, setJoinRequests] = useState([]);
   const [respondingJoinId, setRespondingJoinId] = useState(null);
+  const [activeInvites, setActiveInvites] = useState([]);
+  const [revokingInviteId, setRevokingInviteId] = useState(null);
+  const [actingMemberId, setActingMemberId] = useState(null);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   // Load conversation details directly from service
   const loadGroupDetails = useCallback(async () => {
@@ -113,6 +117,14 @@ export default function GroupInfoScreen() {
           });
         }
         setParticipantDetails(detailsMap);
+        if (isUserAdmin && typeof svc.listInviteLinks === 'function') {
+          svc.listInviteLinks(conversationId, user.uid)
+            .then((invRes) => {
+              const items = (invRes?.invites || []).filter((inv) => inv && !inv.revoked);
+              setActiveInvites(items);
+            })
+            .catch((err) => console.warn('[GroupInfo] invite links load failed:', err?.message));
+        }
       } else {
         toast.error('Group conversation not found');
         navigate('/messages');
@@ -188,6 +200,11 @@ export default function GroupInfoScreen() {
       const res = await svc.createInviteLink(conversationId, user.uid);
       if (res?.link) {
         setInviteLink(res.link);
+        if (typeof svc.listInviteLinks === 'function') {
+          svc.listInviteLinks(conversationId, user.uid)
+            .then((invRes) => setActiveInvites((invRes?.invites || []).filter((inv) => inv && !inv.revoked)))
+            .catch((err) => console.warn('[GroupInfo] invite links refresh failed:', err?.message));
+        }
         if (navigator?.clipboard?.writeText) {
           await navigator.clipboard.writeText(res.link);
           toast.success('Invite link copied to clipboard!');
@@ -199,6 +216,88 @@ export default function GroupInfoScreen() {
       toast.error(error?.message || 'Failed to create invite link');
     } finally {
       setCreatingInvite(false);
+    }
+  };
+
+  const handleRevokeInvite = async (inviteId) => {
+    if (!isAdmin || !inviteId) return;
+    setRevokingInviteId(inviteId);
+    try {
+      await getMessagingService().revokeInviteLink(inviteId, user.uid);
+      setActiveInvites((prev) => prev.filter((inv) => inv.id !== inviteId));
+      toast.success('Invite link revoked');
+    } catch (error) {
+      toast.error(error?.message || 'Could not revoke invite link');
+    } finally {
+      setRevokingInviteId(null);
+    }
+  };
+
+  const handleSetRole = async (pid, role) => {
+    if (!isAdmin || !pid) return;
+    setActingMemberId(pid);
+    try {
+      await getMessagingService().setUserRole(conversationId, pid, role, user.uid);
+      toast.success(`Role updated to ${role}`);
+      await loadGroupDetails();
+    } catch (error) {
+      toast.error(error?.message || 'Failed to update member role');
+    } finally {
+      setActingMemberId(null);
+    }
+  };
+
+  const handleToggleMuteMember = async (pid, currentlyMuted) => {
+    if (!canReviewJoins || !pid) return;
+    setActingMemberId(pid);
+    try {
+      const svc = getMessagingService();
+      if (currentlyMuted) await svc.unmuteMember(conversationId, pid, user.uid);
+      else await svc.muteMember(conversationId, pid, user.uid);
+      toast.success(currentlyMuted ? 'Member unmuted' : 'Member muted in group');
+      await loadGroupDetails();
+    } catch (error) {
+      toast.error(error?.message || 'Failed to update mute status');
+    } finally {
+      setActingMemberId(null);
+    }
+  };
+
+  const handleTransferOwnership = async (pid, memberName) => {
+    if (!isAdmin || !pid) return;
+    const ok = await confirm({
+      title: 'Transfer group admin?',
+      description: `${memberName} will become group admin and your role will change to member.`,
+      confirmText: 'Transfer',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setActingMemberId(pid);
+    try {
+      await getMessagingService().transferAdmin(conversationId, pid, user.uid);
+      toast.success('Admin role transferred');
+      await loadGroupDetails();
+    } catch (error) {
+      toast.error(error?.message || 'Could not transfer admin role');
+    } finally {
+      setActingMemberId(null);
+    }
+  };
+
+  const handleUpdateGroupPermission = async (patch) => {
+    if (!isAdmin || savingSettings) return;
+    setSavingSettings(true);
+    try {
+      await getMessagingService().updateGroupSettings(conversationId, patch);
+      setConversation((prev) => ({
+        ...prev,
+        settings: { ...(prev?.settings || {}), ...patch },
+      }));
+      toast.success('Group permission updated');
+    } catch (error) {
+      toast.error(error?.message || 'Could not update group permission');
+    } finally {
+      setSavingSettings(false);
     }
   };
 
@@ -558,6 +657,94 @@ export default function GroupInfoScreen() {
                 </button>
               </div>
             )}
+
+            {activeInvites.length > 0 && (
+              <div className="space-y-2 pt-1">
+                <p className="text-[11px] font-semibold opacity-70">Active invite links ({activeInvites.length})</p>
+                {activeInvites.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className={cn(
+                      'flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs',
+                      isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200'
+                    )}
+                  >
+                    <span className="font-mono text-[11px] truncate opacity-80">
+                      …/join-group?invite={inv.id}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={revokingInviteId === inv.id}
+                      onClick={() => handleRevokeInvite(inv.id)}
+                      className="min-h-[36px] px-2.5 rounded-lg text-rose-500 hover:bg-rose-500/10 font-semibold text-xs shrink-0 disabled:opacity-50"
+                    >
+                      {revokingInviteId === inv.id ? 'Revoking…' : 'Revoke'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Group Permissions */}
+        {isAdmin && (
+          <div className={cn(
+            'p-4 rounded-2xl border space-y-3',
+            isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-white border-slate-200'
+          )}>
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-purple-500" aria-hidden="true" />
+              <span className="text-xs font-bold uppercase tracking-wider">Group Permissions</span>
+            </div>
+            <div className="space-y-3">
+              {[
+                { key: 'whoCanSend', label: 'Who can send messages', options: [{ v: 'all', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }] },
+                { key: 'whoCanInvite', label: 'Who can invite members', options: [{ v: 'all', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }] },
+                { key: 'whoCanPin', label: 'Who can pin messages', options: [{ v: 'all', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }] },
+              ].map((perm) => {
+                const currentVal = conversation?.settings?.[perm.key] || 'all';
+                return (
+                  <div key={perm.key} className="space-y-1.5">
+                    <p className="text-xs font-semibold opacity-80">{perm.label}</p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {perm.options.map((opt) => (
+                        <button
+                          key={opt.v}
+                          type="button"
+                          disabled={savingSettings}
+                          onClick={() => handleUpdateGroupPermission({ [perm.key]: opt.v })}
+                          className={cn(
+                            'min-h-[38px] rounded-xl text-[11px] font-semibold transition-colors px-2',
+                            currentVal === opt.v
+                              ? 'bg-purple-600 text-white'
+                              : isDark
+                                ? 'bg-white/5 hover:bg-white/10 text-slate-300'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                          )}
+                        >
+                          {opt.l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+
+              <label className="flex items-center justify-between pt-1 cursor-pointer">
+                <div>
+                  <p className="text-xs font-semibold">Require admin approval to join</p>
+                  <p className="text-[11px] opacity-60">New join requests wait for an admin or moderator</p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(conversation?.settings?.approvalRequired)}
+                  disabled={savingSettings}
+                  onChange={(e) => handleUpdateGroupPermission({ approvalRequired: e.target.checked })}
+                  className="w-4 h-4 accent-purple-600"
+                />
+              </label>
+            </div>
           </div>
         )}
 
@@ -688,6 +875,8 @@ export default function GroupInfoScreen() {
                 conversation?.createdBy === pid ||
                 conversation?.owner === pid
               );
+              const isParticipantMod = Boolean(conversation?.moderators?.includes(pid));
+              const isSilenced = Boolean(conversation?.silencedBy?.includes(pid));
               const isCurrentUser = pid === user?.uid;
               const name = info.displayName || info.name || (isCurrentUser ? (user?.displayName || 'You') : 'Participant');
               const avatar = getSafeAvatarUrl(info.photoURL || info.avatar, name, pid);
@@ -696,7 +885,7 @@ export default function GroupInfoScreen() {
                 <div
                   key={pid}
                   className={cn(
-                    'flex items-center justify-between p-3 rounded-xl border transition-colors',
+                    'flex items-center justify-between gap-2 p-3 rounded-xl border transition-colors',
                     isDark ? 'bg-white/5 border-white/5 hover:bg-white/[0.08]' : 'bg-slate-50 border-slate-200/60 hover:bg-slate-100/70'
                   )}
                 >
@@ -731,8 +920,16 @@ export default function GroupInfoScreen() {
                           <span className="text-purple-400 font-semibold flex items-center gap-1">
                             <Shield className="w-3 h-3" /> Admin
                           </span>
+                        ) : isParticipantMod ? (
+                          <span className="text-sky-400 font-semibold">Moderator</span>
                         ) : (
                           <span>Member</span>
+                        )}
+                        {isSilenced && (
+                          <>
+                            <span>·</span>
+                            <span className="text-amber-400">Muted</span>
+                          </>
                         )}
                         {info.username && (
                           <>
@@ -744,18 +941,58 @@ export default function GroupInfoScreen() {
                     </div>
                   </div>
 
-                  {/* Admin actions on member */}
-                  {isAdmin && !isCurrentUser && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveParticipant(pid)}
-                      disabled={saving}
-                      aria-label={`Remove ${name}`}
-                      className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-red-400 hover:bg-red-500/10 hover:text-red-500 transition-colors"
-                      title="Remove member"
-                    >
-                      <UserMinus className="w-4 h-4" />
-                    </button>
+                  {/* Admin/Mod actions on member */}
+                  {canReviewJoins && !isCurrentUser && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {isAdmin && !isParticipantAdmin && (
+                        <button
+                          type="button"
+                          disabled={actingMemberId === pid}
+                          onClick={() => handleSetRole(pid, isParticipantMod ? 'member' : 'moderator')}
+                          aria-label={isParticipantMod ? `Demote ${name}` : `Make ${name} moderator`}
+                          title={isParticipantMod ? 'Demote to member' : 'Make moderator'}
+                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-sky-400 hover:bg-sky-500/10 transition-colors"
+                        >
+                          <Shield className="w-4 h-4" />
+                        </button>
+                      )}
+                      {isAdmin && !isParticipantAdmin && (
+                        <button
+                          type="button"
+                          disabled={actingMemberId === pid}
+                          onClick={() => handleTransferOwnership(pid, name)}
+                          aria-label={`Make ${name} admin`}
+                          title="Transfer admin role"
+                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-amber-400 hover:bg-amber-500/10 transition-colors"
+                        >
+                          <Crown className="w-4 h-4" />
+                        </button>
+                      )}
+                      {!isParticipantAdmin && (
+                        <button
+                          type="button"
+                          disabled={actingMemberId === pid}
+                          onClick={() => handleToggleMuteMember(pid, isSilenced)}
+                          aria-label={isSilenced ? `Unmute ${name}` : `Mute ${name}`}
+                          title={isSilenced ? 'Unmute in group' : 'Mute in group'}
+                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-white/10 transition-colors"
+                        >
+                          {isSilenced ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4" />}
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveParticipant(pid)}
+                          disabled={saving}
+                          aria-label={`Remove ${name}`}
+                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-red-400 hover:bg-red-500/10 hover:text-red-500 transition-colors"
+                          title="Remove member"
+                        >
+                          <UserMinus className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               );

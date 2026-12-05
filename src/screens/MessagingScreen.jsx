@@ -45,6 +45,10 @@ import {
   CheckCheck,
   Ban,
   Link2,
+  Phone,
+  PhoneIncoming,
+  PhoneOutgoing,
+  PhoneMissed,
 } from 'lucide-react';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { listDraftConversationMap } from '../config/messagingContracts.js';
@@ -54,6 +58,7 @@ import { ConversationsSkeleton } from '../components/UI/Skeleton.jsx';
 const FILTER_TABS = [
   { id: 'all', label: 'All', icon: Inbox },
   { id: 'unread', label: 'Unread', icon: Mail },
+  { id: 'calls', label: 'Calls', icon: Phone },
   { id: 'requests', label: 'Requests', icon: UserPlus },
   { id: 'groups', label: 'Groups', icon: Users },
   { id: 'personal', label: 'Personal', icon: User },
@@ -238,6 +243,14 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     Array.isArray(initialWarmInbox?.messageRequests) ? initialWarmInbox.messageRequests : []
   ));
   const [activeVibeCreators, setActiveVibeCreators] = useState([]);
+  const [callHistory, setCallHistory] = useState([]);
+  const [loadingCalls, setLoadingCalls] = useState(false);
+  const [callsError, setCallsError] = useState(null);
+  const [callsProfileMap, setCallsProfileMap] = useState({});
+  const [globalResults, setGlobalResults] = useState([]);
+  const [searchingGlobal, setSearchingGlobal] = useState(false);
+  const [focusedIndex, setFocusedIndex] = useState(-1);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
   const conversationsRef = useRef(conversations);
   const requestsRef = useRef(messageRequests);
   useEffect(() => { conversationsRef.current = conversations; }, [conversations]);
@@ -656,7 +669,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   );
 
   const filteredConversations = useMemo(() => {
-    if (activeFilter === 'requests') return [];
+    if (activeFilter === 'requests' || activeFilter === 'calls') return [];
     const filtered = conversations.filter((item) => {
       if (item.isAd) {
         return activeFilter === 'all' && !searchQuery.trim() && !pinnedOnly;
@@ -682,6 +695,176 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
 
   const activeThreadCount = useMemo(
     () => conversations.filter((c) => !c.isAd && c.category !== 'archived').length,
+    [conversations]
+  );
+
+  const handleMarkAllRead = useCallback(async () => {
+    if (!user?.uid || markingAllRead) return;
+    const unreadIds = conversationsRef.current
+      .filter((c) => !c.isAd && c.category !== 'archived' && c.unread > 0)
+      .map((c) => c.id);
+    if (unreadIds.length === 0) return;
+    setMarkingAllRead(true);
+    const prevSnapshot = conversationsRef.current;
+    setConversations((prev) => {
+      const next = prev.map((c) => (unreadIds.includes(c.id) ? { ...c, unread: 0 } : c));
+      writeWarmConversations(user.uid, { conversations: next, messageRequests: requestsRef.current });
+      return next;
+    });
+    try {
+      const { getMessagingService } = await import('../services/messagesService.js');
+      await getMessagingService().markAllConversationsAsRead?.(user.uid, unreadIds);
+      toast.success('All conversations marked as read');
+    } catch (err) {
+      setConversations(prevSnapshot);
+      toast.error(err?.message || 'Could not mark conversations as read');
+    } finally {
+      setMarkingAllRead(false);
+    }
+  }, [user?.uid, markingAllRead]);
+
+  // Load Call History when Calls tab is selected
+  useEffect(() => {
+    if (activeFilter !== 'calls' || !user?.uid) return undefined;
+    let cancelled = false;
+    (async () => {
+      setLoadingCalls(true);
+      setCallsError(null);
+      try {
+        const [{ getCallService }, { getSocialGraphService }] = await Promise.all([
+          import('../services/callService.js'),
+          import('../services/socialGraphService.js'),
+        ]);
+        const res = await getCallService().getCallHistory(30);
+        if (cancelled) return;
+        const calls = Array.isArray(res?.calls) ? res.calls : [];
+        setCallHistory(calls);
+        const peerIds = [...new Set(
+          calls.flatMap((c) => [c.callerId, ...(Array.isArray(c.calleeIds) ? c.calleeIds : [])])
+            .filter((id) => id && id !== user.uid)
+        )].slice(0, 30);
+        if (peerIds.length > 0) {
+          const hydrated = await getSocialGraphService().hydrateProfiles(peerIds, { viewerId: user.uid }).catch(() => []);
+          if (!cancelled && hydrated) {
+            const nextMap = {};
+            if (hydrated instanceof Map) {
+              for (const [id, prof] of hydrated.entries()) { if (prof) nextMap[id] = prof; }
+            } else if (Array.isArray(hydrated)) {
+              for (const prof of hydrated) { if (prof?.id || prof?.uid) nextMap[prof.id || prof.uid] = prof; }
+            }
+            setCallsProfileMap(nextMap);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) setCallsError(err?.message || 'Could not load call history');
+      } finally {
+        if (!cancelled) setLoadingCalls(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeFilter, user?.uid]);
+
+  // Global cross-conversation message search (bounded parallel scan over top 8 active threads)
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2 || !user?.uid) {
+      setGlobalResults([]);
+      setSearchingGlobal(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setSearchingGlobal(true);
+    const timer = setTimeout(async () => {
+      try {
+        const { getMessagingService } = await import('../services/messagesService.js');
+        const svc = getMessagingService();
+        if (typeof svc.searchMessagesInConversation !== 'function') {
+          if (!cancelled) setGlobalResults([]);
+          return;
+        }
+        const candidates = conversationsRef.current.filter((c) => !c.isAd).slice(0, 8);
+        const settled = await Promise.allSettled(
+          candidates.map(async (c) => {
+            const res = await svc.searchMessagesInConversation(c.id, q, user.uid, { limit: 5, scanLimit: 40 });
+            const items = Array.isArray(res?.results) ? res.results : [];
+            return items.map((m) => ({
+              messageId: m.id,
+              conversationId: c.id,
+              conversationName: c.name,
+              conversationAvatar: c.avatar,
+              content: m.content || m.pollQuestion || m.media?.name || '',
+              createdAt: m.createdAt,
+            }));
+          })
+        );
+        if (cancelled) return;
+        const flat = settled
+          .filter((r) => r.status === 'fulfilled')
+          .flatMap((r) => r.value)
+          .sort((a, b) => {
+            const ta = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : new Date(a.createdAt || 0).getTime();
+            const tb = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.createdAt || 0).getTime();
+            return tb - ta;
+          })
+          .slice(0, 15);
+        setGlobalResults(flat);
+      } catch (err) {
+        console.warn('[Inbox] global message search failed', err?.message);
+        if (!cancelled) setGlobalResults([]);
+      } finally {
+        if (!cancelled) setSearchingGlobal(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, user?.uid]);
+
+  // Desktop keyboard shortcuts (Cmd/Ctrl+K focus search, ArrowUp/Down cycle, Enter open, Esc clear)
+  useEffect(() => {
+    setFocusedIndex(-1);
+  }, [filteredConversations.length, activeFilter]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const el = searchInputRef.current || document.getElementById('message-search-input');
+        el?.focus?.();
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (openMenuId) setOpenMenuId(null);
+        else if (searchQuery) setSearchQuery('');
+        setFocusedIndex(-1);
+        return;
+      }
+      const activeTag = document.activeElement?.tagName?.toLowerCase();
+      const isTextArea = activeTag === 'textarea';
+      const isNonSearchInput = activeTag === 'input' && document.activeElement?.id !== 'message-search-input';
+      if (isTextArea || isNonSearchInput || filteredConversations.length === 0) return;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setFocusedIndex((prev) => (prev + 1) % filteredConversations.length);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setFocusedIndex((prev) => (prev <= 0 ? filteredConversations.length - 1 : prev - 1));
+      } else if (e.key === 'Enter' && focusedIndex >= 0 && filteredConversations[focusedIndex]) {
+        const target = filteredConversations[focusedIndex];
+        if (!target.isAd) {
+          e.preventDefault();
+          navigate(`/messages/${target.id}`);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openMenuId, searchQuery, filteredConversations, focusedIndex, navigate]);
+
+  const quickDesktopContacts = useMemo(
+    () => conversations.filter((c) => !c.isAd && c.type === 'direct').slice(0, 6),
     [conversations]
   );
 
@@ -819,16 +1002,34 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 </div>
               </div>
 
-              <button
-                type="button"
-                aria-label="New message"
-                onClick={() => navigate('/messages/new')}
-                className="min-h-[44px] min-w-[44px] px-3.5 rounded-2xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                style={{ background: BRAND_GRADIENT }}
-              >
-                <Plus className="w-4 h-4" aria-hidden="true" />
-                <span className="hidden sm:inline">New</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {totalUnread > 0 && (
+                  <button
+                    type="button"
+                    disabled={markingAllRead}
+                    onClick={handleMarkAllRead}
+                    aria-label="Mark all read"
+                    title="Mark all conversations as read"
+                    className={cn(
+                      'min-h-[44px] px-2.5 rounded-2xl text-xs font-semibold flex items-center gap-1 border transition-colors shrink-0 disabled:opacity-50',
+                      isDark ? 'border-white/10 hover:bg-white/10 text-purple-300' : 'border-slate-200 hover:bg-slate-100 text-purple-700'
+                    )}
+                  >
+                    <CheckCheck className="w-4 h-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Mark all read</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="New message"
+                  onClick={() => navigate('/messages/new')}
+                  className="min-h-[44px] min-w-[44px] px-3.5 rounded-2xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">New</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -849,16 +1050,33 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   {totalUnread > 0 ? `${totalUnread} unread` : activeThreadCount}
                 </span>
               </div>
-              <button
-                type="button"
-                aria-label="New message"
-                onClick={() => navigate('/messages/new')}
-                className="min-h-[44px] min-w-[44px] px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                style={{ background: BRAND_GRADIENT }}
-              >
-                <Plus className="w-4 h-4" aria-hidden="true" />
-                <span className="sr-only">New conversation</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {totalUnread > 0 && (
+                  <button
+                    type="button"
+                    disabled={markingAllRead}
+                    onClick={handleMarkAllRead}
+                    aria-label="Mark all read"
+                    title="Mark all as read"
+                    className={cn(
+                      'min-h-[44px] min-w-[44px] px-2 rounded-xl flex items-center justify-center border transition-colors disabled:opacity-50',
+                      isDark ? 'border-white/10 hover:bg-white/10 text-purple-300' : 'border-slate-200 hover:bg-slate-100 text-purple-700'
+                    )}
+                  >
+                    <CheckCheck className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="New message"
+                  onClick={() => navigate('/messages/new')}
+                  className="min-h-[44px] min-w-[44px] px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:brightness-105 active:scale-[0.98] transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span className="sr-only">New conversation</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -1250,8 +1468,105 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
             </section>
           )}
 
+          {/* Call History Tab */}
+          {activeFilter === 'calls' && (
+            <section aria-label="Call history" className="space-y-2">
+              <h2 className={cn('text-xs font-semibold px-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                Recent calls ({callHistory.length})
+              </h2>
+              {loadingCalls ? (
+                <ConversationsSkeleton isDark={isDark} count={5} />
+              ) : callsError ? (
+                <ErrorState title="Could not load call history" message={callsError} onRetry={() => setActiveFilter('calls')} />
+              ) : callHistory.length === 0 ? (
+                <div className={cn('text-center py-12 px-4 text-sm', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                  <Phone className="w-8 h-8 mx-auto mb-2.5 opacity-40" aria-hidden="true" />
+                  <p>No recent voice or video calls.</p>
+                </div>
+              ) : (
+                callHistory.map((call) => {
+                  const isOutgoing = call.callerId === user?.uid;
+                  const isMissed = ['missed', 'timed_out', 'rejected'].includes(call.status);
+                  const peerIds = [call.callerId, ...(call.calleeIds || [])].filter((id) => id && id !== user?.uid);
+                  const primaryPeerId = peerIds[0] || null;
+                  const peerProf = primaryPeerId ? callsProfileMap[primaryPeerId] : null;
+                  const peerName = pickDisplayName(
+                    [peerProf?.displayName, peerProf?.username, !isOutgoing ? call.callerName : null],
+                    { fallback: call.isGroup ? 'Group call' : primaryPeerId ? `user ${String(primaryPeerId).slice(0, 6)}` : 'Call' }
+                  );
+                  const peerAvatar = getSafeAvatarUrl(peerProf?.photoURL || (!isOutgoing ? call.callerPhoto : null), peerName, primaryPeerId || call.id);
+                  const matchingConv = call.conversationId
+                    ? { id: call.conversationId }
+                    : conversations.find((c) => c.peerId === primaryPeerId);
+                  const redialTarget = matchingConv?.id;
+                  const created = call.createdAt ? new Date(call.createdAt) : null;
+                  const durLabel = call.durationSeconds > 0
+                    ? `${Math.floor(call.durationSeconds / 60)}:${String(call.durationSeconds % 60).padStart(2, '0')}`
+                    : (call.status || 'ended');
+
+                  return (
+                    <div
+                      key={call.id}
+                      className={cn(
+                        'p-3 rounded-2xl border flex items-center justify-between gap-3',
+                        isDark ? 'bg-[#090F2D]/90 border-white/[0.08]' : 'bg-white border-slate-200/90'
+                      )}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <LazyImage src={peerAvatar} alt={peerName} className="w-10 h-10 rounded-full object-cover shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <p className={cn('text-sm font-semibold truncate', isMissed && !isOutgoing ? 'text-rose-400' : '')}>
+                            {peerName}
+                          </p>
+                          <div className={cn('flex items-center gap-1.5 text-[11px] mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                            {isMissed ? (
+                              <PhoneMissed className="w-3 h-3 text-rose-400 shrink-0" aria-hidden="true" />
+                            ) : isOutgoing ? (
+                              <PhoneOutgoing className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <PhoneIncoming className="w-3 h-3 text-blue-400 shrink-0" aria-hidden="true" />
+                            )}
+                            <span className="capitalize">{isMissed ? 'Missed' : isOutgoing ? 'Outgoing' : 'Incoming'}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{durLabel}</span>
+                            {created && !Number.isNaN(created.getTime()) && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{created.toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      {redialTarget && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/call/${redialTarget}?type=audio`)}
+                            aria-label={`Voice call ${peerName}`}
+                            className={cn('min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center transition-colors', isDark ? 'hover:bg-white/10 text-purple-300' : 'hover:bg-slate-100 text-purple-600')}
+                          >
+                            <Phone className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/call/${redialTarget}?type=video`)}
+                            aria-label={`Video call ${peerName}`}
+                            className={cn('min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center transition-colors', isDark ? 'hover:bg-white/10 text-purple-300' : 'hover:bg-slate-100 text-purple-600')}
+                          >
+                            <Video className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </section>
+          )}
+
           {/* Conversation List */}
-          {activeFilter !== 'requests' && (
+          {activeFilter !== 'requests' && activeFilter !== 'calls' && (
           <section aria-label="Conversations" className="space-y-1.5">
             {loadingConversations && filteredConversations.length === 0 && (
               <ConversationsSkeleton isDark={isDark} count={7} />
@@ -1337,6 +1652,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
               }
 
               const isCurrent = activeConversationId === item.id;
+              const isKeyboardFocused = focusedIndex === rowIdx;
               const isMenuOpen = openMenuId === item.id;
               const hasActiveVibe = Boolean(item.peerId && vibeAuthorIds.has(item.peerId));
 
@@ -1345,7 +1661,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   key={item.id}
                   className={cn(
                     'relative p-3 rounded-2xl border transition-all flex items-center justify-between gap-2 group',
-                    isCurrent
+                    isCurrent || isKeyboardFocused
                       ? isDark
                         ? 'bg-arvdoul-purple/15 border-arvdoul-purple/50 shadow-sm'
                         : 'bg-arvdoul-purple/[0.07] border-arvdoul-purple/40 shadow-sm'
@@ -1662,6 +1978,43 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 </button>
               </div>
             )}
+
+            {/* Global Cross-Conversation Message Search Matches */}
+            {searchQuery.trim().length >= 2 && (
+              <div className="pt-3 space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <h3 className={cn('text-xs font-semibold', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                    Messages matching “{searchQuery.trim()}”
+                  </h3>
+                  {searchingGlobal && <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-400" aria-hidden="true" />}
+                </div>
+                {!searchingGlobal && globalResults.length === 0 ? (
+                  <p className={cn('text-xs px-1', isDark ? 'text-slate-500' : 'text-slate-400')}>
+                    No matching message text found in recent chats.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {globalResults.map((hit) => (
+                      <button
+                        key={`${hit.conversationId}_${hit.messageId}`}
+                        type="button"
+                        onClick={() => navigate(`/messages/${hit.conversationId}?highlight=${encodeURIComponent(hit.messageId)}`)}
+                        className={cn(
+                          'w-full p-2.5 rounded-2xl border flex items-center gap-2.5 text-left transition-colors',
+                          isDark ? 'bg-[#090F2D]/80 border-white/[0.08] hover:border-purple-500/40' : 'bg-white border-slate-200 hover:border-purple-400'
+                        )}
+                      >
+                        <LazyImage src={hit.conversationAvatar} alt={hit.conversationName} className="w-9 h-9 rounded-full object-cover shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold truncate">{hit.conversationName}</p>
+                          <p className={cn('text-xs truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>{hit.content}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
           )}
         </div>
@@ -1676,7 +2029,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           )}
         >
           <div className={cn(
-            'max-w-sm rounded-3xl border p-8 space-y-4 backdrop-blur-xl',
+            'max-w-md w-full rounded-3xl border p-8 space-y-5 backdrop-blur-xl',
             isDark ? 'bg-[#090F2D]/70 border-white/[0.08]' : 'bg-white border-slate-200/80 shadow-sm'
           )}>
             <div
@@ -1685,10 +2038,30 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
             >
               <MessageSquare className="w-8 h-8" aria-hidden="true" />
             </div>
-            <h2 className="text-xl font-bold tracking-tight">Select a conversation</h2>
-            <p className={cn('text-sm leading-relaxed', isDark ? 'text-slate-400' : 'text-slate-500')}>
-              Choose an existing direct message, group, or channel from your inbox, or start a new conversation.
-            </p>
+            <div className="space-y-1.5">
+              <h2 className="text-xl font-bold tracking-tight">Select a conversation</h2>
+              <p className={cn('text-sm leading-relaxed', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                Choose a chat from your inbox, press Ctrl/Cmd+K to search, or jump back in below.
+              </p>
+            </div>
+            {quickDesktopContacts.length > 0 && (
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                {quickDesktopContacts.map((contact) => (
+                  <button
+                    key={contact.id}
+                    type="button"
+                    onClick={() => navigate(`/messages/${contact.id}`)}
+                    className={cn(
+                      'p-2.5 rounded-2xl border flex flex-col items-center gap-1.5 transition-colors',
+                      isDark ? 'bg-white/[0.04] border-white/[0.08] hover:border-purple-500/40' : 'bg-slate-50 border-slate-200 hover:border-purple-400'
+                    )}
+                  >
+                    <LazyImage src={contact.avatar} alt={contact.name} className="w-10 h-10 rounded-full object-cover" />
+                    <span className="text-[11px] font-semibold truncate max-w-full">{contact.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               type="button"
               onClick={() => navigate('/messages/new')}

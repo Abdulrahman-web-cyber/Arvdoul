@@ -70,6 +70,18 @@ import {
   Ban,
   Clock,
   Trash2,
+  CalendarClock,
+  CheckSquare,
+  Copy,
+  Forward,
+  UploadCloud,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Timer,
+  Send,
+  CheckCheck,
+  Check,
 } from "lucide-react";
 import { REPORT_REASONS } from '../utils/videoUtils';
 import { pickDisplayName } from '../services/profileReadModel.js';
@@ -150,6 +162,16 @@ export default function ChatScreen() {
   const [reportReason, setReportReason] = useState('');
   const [reportDetails, setReportDetails] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
+  const [scheduledMessages, setScheduledMessages] = useState([]);
+  const [showScheduledModal, setShowScheduledModal] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState({});
+  const [infoTarget, setInfoTarget] = useState(null);
+  const [lightboxMediaId, setLightboxMediaId] = useState(null);
+  const [droppedFiles, setDroppedFiles] = useState(null);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const dragDepthRef = useRef(0);
+  const highlightConsumedRef = useRef(null);
   const mainRef = useRef(null);
 
   const messagesEndRef = useRef(null);
@@ -157,7 +179,6 @@ export default function ChatScreen() {
   const localToServerRef = useRef(new Map()); // localId -> server messageId
   const messagesRef = useRef([]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
-  const reloadTimerRef = useRef(null);
   const uploadTaskRef = useRef(null);
 
   const conversationRef = useRef(conversation);
@@ -264,6 +285,15 @@ export default function ChatScreen() {
     setActiveViewOnce(null);
     setNewSinceScroll(0);
     setAtBottom(true);
+    setScheduledMessages([]);
+    setShowScheduledModal(false);
+    setSelectionMode(false);
+    setSelectedIds({});
+    setInfoTarget(null);
+    setLightboxMediaId(null);
+    setDroppedFiles(null);
+    setIsDraggingFiles(false);
+    dragDepthRef.current = 0;
     pendingRef.current.clear();
     localToServerRef.current.clear();
     if (uploadTaskRef.current?.cancel) {
@@ -304,6 +334,13 @@ export default function ChatScreen() {
         const resolvedConv = conv.success ? conv.conversation : null;
         await loadMessages(resolvedConv);
 
+        // Best-effort load of sender's scheduled messages for this conversation
+        svc.getScheduledMessages?.(conversationId, uid)?.then?.((schedRes) => {
+          if (!cancelled && schedRes?.success && Array.isArray(schedRes.scheduled)) {
+            setScheduledMessages(schedRes.scheduled);
+          }
+        })?.catch?.((e) => console.warn('[Chat] scheduled messages load skipped', e?.message));
+
         if (cancelled) return;
 
         unsubscribe = svc.subscribeToConversation(conversationId, uid, (event) => {
@@ -323,16 +360,6 @@ export default function ChatScreen() {
             setTypingUsers((prev) => ({ ...prev, ...(event.typing || {}) }));
           } else if (event.type === 'new_message') {
             const incoming = event.message;
-            if (incoming?.encrypted) {
-              if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
-              reloadTimerRef.current = setTimeout(() => {
-                loadMessages();
-                if (incoming?.id && pendingRef.current.has(incoming.id)) {
-                  pendingRef.current.delete(incoming.id);
-                }
-              }, 300);
-              return;
-            }
             if (incoming && (!Array.isArray(incoming.deletedFor) || !incoming.deletedFor.includes(uid))) {
               if (incoming.id && pendingRef.current.has(incoming.id)) {
                 pendingRef.current.delete(incoming.id);
@@ -382,7 +409,6 @@ export default function ChatScreen() {
 
     return () => {
       cancelled = true;
-      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
       try {
         unsubscribe();
       } catch {
@@ -539,7 +565,8 @@ export default function ChatScreen() {
       }
 
       const msgType = data?.type || 'text';
-      const hasBody = Boolean(data?.content?.trim?.() || data?.media?.url || data?.location);
+      const isPoll = msgType === 'poll' && Boolean(data?.pollQuestion || data?.content) && Array.isArray(data?.pollOptions);
+      const hasBody = Boolean(data?.content?.trim?.() || data?.media?.url || data?.location || isPoll);
       if (!conversationId || !uid || !hasBody) return { success: false, cancelled: true };
       const localId = `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const payload = {
@@ -547,6 +574,14 @@ export default function ChatScreen() {
         content: data.content,
         ...(data.media ? { media: data.media } : {}),
         ...(data.location ? { location: data.location } : {}),
+        ...(isPoll
+          ? {
+              pollQuestion: data.pollQuestion || data.content,
+              pollOptions: data.pollOptions,
+              allowMultiple: Boolean(data.allowMultiple),
+              anonymousVotes: Boolean(data.anonymousVotes),
+            }
+          : {}),
         ...(replyTo
           ? {
               replyTo: {
@@ -570,6 +605,14 @@ export default function ChatScreen() {
           type: msgType,
           content: data.content,
           media: data.media || null,
+          ...(isPoll
+            ? {
+                pollQuestion: data.pollQuestion || data.content,
+                pollOptions: data.pollOptions,
+                allowMultiple: Boolean(data.allowMultiple),
+                anonymousVotes: Boolean(data.anonymousVotes),
+              }
+            : {}),
           replyTo: replyTo ? { messageId: replyTo.id, senderName: replyTo.senderName, content: replyTo.content } : null,
           createdAt: new Date(),
         },
@@ -617,6 +660,163 @@ export default function ChatScreen() {
       }
     },
     [conversationId, uid, reconcileSentMessage, replyTo]
+  );
+
+  const handleVotePoll = useCallback(
+    async (messageId, optionIndices) => {
+      if (!conversationId || !uid || !messageId) return;
+      const targetMsg = messagesRef.current.find((m) => m.id === messageId);
+      const prevResults = targetMsg?.pollResults || null;
+      const opts = Array.isArray(targetMsg?.pollOptions) ? targetMsg.pollOptions : [];
+      const prevMyVotes = new Set(Array.isArray(prevResults?.myVotes) ? prevResults.myVotes : []);
+      const nextMyVotes = new Set(Array.isArray(optionIndices) ? optionIndices : []);
+
+      // Optimistic poll tally update
+      const baseOptions = opts.map((label, idx) => {
+        const existing = prevResults?.options?.[idx];
+        let count = Number(existing?.count || 0);
+        if (prevMyVotes.has(idx) && !nextMyVotes.has(idx)) count = Math.max(0, count - 1);
+        if (!prevMyVotes.has(idx) && nextMyVotes.has(idx)) count += 1;
+        return { index: idx, label, count, percentage: 0 };
+      });
+      const prevVoters = Number(prevResults?.totalVotes || 0);
+      const hadVote = prevMyVotes.size > 0;
+      const hasVote = nextMyVotes.size > 0;
+      const optimisticTotal = Math.max(0, prevVoters + (hasVote && !hadVote ? 1 : !hasVote && hadVote ? -1 : 0));
+      const optimisticSum = baseOptions.reduce((s, o) => s + o.count, 0);
+      const optimisticResults = {
+        options: baseOptions.map((o) => ({
+          ...o,
+          percentage: optimisticSum > 0 ? Math.round((o.count / optimisticSum) * 100) : 0,
+        })),
+        totalVotes: optimisticTotal,
+        myVotes: Array.from(nextMyVotes),
+      };
+
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, pollResults: optimisticResults } : m)));
+      try {
+        const svc = getMessagingService();
+        const res = await svc.voteMessagePoll?.(conversationId, messageId, uid, Array.from(nextMyVotes), {
+          createdAt: targetMsg?.createdAt,
+        });
+        if (res?.results) {
+          setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, pollResults: res.results } : m)));
+        }
+      } catch (err) {
+        setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, pollResults: prevResults } : m)));
+        toastError(err?.message || 'Could not record vote');
+      }
+    },
+    [conversationId, uid]
+  );
+
+  const handleClosePoll = useCallback(
+    async (messageId) => {
+      if (!conversationId || !uid || !messageId) return;
+      const targetMsg = messagesRef.current.find((m) => m.id === messageId);
+      try {
+        await getMessagingService().closeMessagePoll?.(conversationId, messageId, uid, {
+          createdAt: targetMsg?.createdAt,
+        });
+        setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, pollClosed: true } : m)));
+        toastSuccess('Poll closed');
+      } catch (err) {
+        toastError(err?.message || 'Could not close poll');
+      }
+    },
+    [conversationId, uid]
+  );
+
+  const loadScheduledMessages = useCallback(async () => {
+    if (!conversationId || !uid) return;
+    try {
+      const res = await getMessagingService().getScheduledMessages?.(conversationId, uid);
+      if (res?.success && Array.isArray(res.scheduled)) {
+        setScheduledMessages(res.scheduled);
+      }
+    } catch (err) {
+      console.warn('[Chat] refresh scheduled messages failed', err?.message);
+    }
+  }, [conversationId, uid]);
+
+  const handleScheduleMessage = useCallback(
+    async (data) => {
+      const scheduledFor = data?.scheduledFor || data?.scheduleAt;
+      if (!conversationId || !uid || !scheduledFor) return { success: false };
+      try {
+        const svc = getMessagingService();
+        const isPoll = data.type === 'poll' && Array.isArray(data.pollOptions);
+        const payload = {
+          senderId: uid,
+          type: data.type || 'text',
+          content: data.content,
+          scheduledFor,
+          ...(isPoll
+            ? {
+                pollQuestion: data.pollQuestion || data.content,
+                pollOptions: data.pollOptions,
+                allowMultiple: Boolean(data.allowMultiple),
+                anonymousVotes: Boolean(data.anonymousVotes),
+              }
+            : {}),
+          ...(replyTo
+            ? {
+                replyTo: {
+                  messageId: replyTo.id,
+                  senderId: replyTo.senderId,
+                  senderName: replyTo.senderName,
+                  contentPreview: (replyTo.content || '').slice(0, 80),
+                },
+              }
+            : {}),
+        };
+        const res = await svc.scheduleMessage?.(conversationId, payload);
+        if (res?.success) {
+          setReplyTo(null);
+          await loadScheduledMessages();
+          toastSuccess('Message scheduled');
+          return { success: true };
+        }
+        toastError(res?.error || 'Could not schedule message');
+        return { success: false };
+      } catch (err) {
+        toastError(err?.message || 'Could not schedule message');
+        return { success: false, error: err };
+      }
+    },
+    [conversationId, uid, replyTo, loadScheduledMessages]
+  );
+
+  const handleSendScheduledNow = useCallback(
+    async (scheduleId) => {
+      if (!scheduleId) return;
+      try {
+        const svc = getMessagingService();
+        const res = await svc.sendScheduledMessageNow?.(scheduleId);
+        if (res?.success) {
+          setScheduledMessages((prev) => prev.filter((s) => s.id !== scheduleId));
+          toastSuccess('Scheduled message sent');
+          loadMessages();
+        }
+      } catch (err) {
+        toastError(err?.message || 'Failed to send scheduled message');
+      }
+    },
+    [loadMessages]
+  );
+
+  const handleCancelScheduled = useCallback(
+    async (scheduleId) => {
+      if (!scheduleId || !uid) return;
+      try {
+        await getMessagingService().cancelScheduledMessage?.(scheduleId, uid);
+        setScheduledMessages((prev) => prev.filter((s) => s.id !== scheduleId));
+        toastSuccess('Scheduled message cancelled');
+      } catch (err) {
+        toastError(err?.message || 'Could not cancel scheduled message');
+      }
+    },
+    [uid]
   );
 
   const handleSendMedia = useCallback(
@@ -1444,8 +1644,17 @@ export default function ChatScreen() {
     if (!forwardTarget || forwarding) return;
     setForwarding(true);
     try {
-      await getMessagingService().forwardMessage(conversationId, forwardTarget.id, targetConversationId, uid);
-      toastSuccess('Message forwarded');
+      if (Array.isArray(forwardTarget)) {
+        for (const item of forwardTarget) {
+          await getMessagingService().forwardMessage(conversationId, item.id, targetConversationId, uid);
+        }
+        toastSuccess(forwardTarget.length > 1 ? `${forwardTarget.length} messages forwarded` : 'Message forwarded');
+        setSelectionMode(false);
+        setSelectedIds({});
+      } else {
+        await getMessagingService().forwardMessage(conversationId, forwardTarget.id, targetConversationId, uid);
+        toastSuccess('Message forwarded');
+      }
       setForwardTarget(null);
     } catch (err) {
       toastError(err?.message || 'Could not forward the message.');
@@ -1473,28 +1682,183 @@ export default function ChatScreen() {
     }
   }, [conversationId, uid, pinnedIds]);
 
-  const jumpToMessage = (messageId) => {
+  const jumpToMessage = useCallback(async (messageId) => {
+    if (!messageId) return;
     setShowInfoPanel(false);
-    // If the message is in the loaded window, scroll to it; otherwise load
-    // surrounding context via the service (spec §24/32).
-    setTimeout(() => {
+    const tryScroll = () => {
       const el = document.getElementById(`msg-${messageId}`);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        el.classList.add('ring-2', 'ring-purple-400', 'rounded-xl');
-        setTimeout(() => el.classList.remove('ring-2', 'ring-purple-400', 'rounded-xl'), 2500);
-        return;
+      if (!el) return false;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('ring-2', 'ring-purple-400', 'rounded-xl');
+      setTimeout(() => el.classList.remove('ring-2', 'ring-purple-400', 'rounded-xl'), 2500);
+      return true;
+    };
+    await new Promise((r) => setTimeout(r, 80));
+    if (tryScroll()) return;
+
+    // Fetch up to 4 older pages sequentially until message is in DOM or history is exhausted
+    try {
+      const svc = getMessagingService();
+      let cursorList = messagesRef.current.filter((m) => !m._local);
+      for (let page = 0; page < 4; page += 1) {
+        const oldest = [...cursorList].sort(
+          (a, b) => (a.createdAt?.toDate?.() || new Date(a.createdAt)) - (b.createdAt?.toDate?.() || new Date(b.createdAt))
+        )[0];
+        if (!oldest) break;
+        const startAfter = oldest.createdAt?.toDate ? oldest.createdAt.toDate().toISOString() : String(oldest.createdAt);
+        const res = await svc.getMessages(conversationId, { cacheFirst: false, limit: 40, startAfter });
+        if (!res?.success || !Array.isArray(res.messages) || res.messages.length === 0) {
+          setHasMoreOlder(false);
+          break;
+        }
+        let added = 0;
+        setMessages((prev) => {
+          const existing = new Set(prev.map((m) => m.id));
+          const older = res.messages.filter((m) => !existing.has(m.id));
+          added = older.length;
+          return [...older, ...prev];
+        });
+        cursorList = [...res.messages, ...cursorList];
+        setHasMoreOlder(Boolean(res.hasMore) && added > 0);
+        if (res.messages.some((m) => m.id === messageId)) {
+          await new Promise((r) => setTimeout(r, 120));
+          if (tryScroll()) return;
+        }
+        if (!res.hasMore || added === 0) break;
       }
-      // Not in the loaded window — reload the latest batch (it may contain
-      // the message) and try again; otherwise the user can search for it.
-      getMessagingService().getMessages(conversationId, { limit: 50, cacheFirst: false }).then((res) => {
-        if (res?.success) setMessages(res.messages || []);
-      }).catch((e) => {
-        console.warn('Message search reload failed', e?.message);
-      });
-      toastError('Message not in the loaded window — try searching.');
-    }, 100);
-  };
+    } catch (e) {
+      console.warn('Message jump page search failed', e?.message);
+    }
+    if (!tryScroll()) {
+      toastError('Message not found in loaded history — try searching.');
+    }
+  }, [conversationId]);
+
+  // Auto-jump to ?highlight=<messageId> when arriving from global inbox search
+  useEffect(() => {
+    const params = new URLSearchParams(location.search || '');
+    const highlightId = params.get('highlight');
+    if (!highlightId || !conversationId || loading || messages.length === 0) return;
+    const key = `${conversationId}:${highlightId}`;
+    if (highlightConsumedRef.current === key) return;
+    highlightConsumedRef.current = key;
+    jumpToMessage(highlightId);
+  }, [location.search, conversationId, loading, messages.length, jumpToMessage]);
+
+  const toggleSelectMessage = useCallback((msg) => {
+    if (!msg?.id) return;
+    setSelectedIds((prev) => {
+      const next = { ...prev };
+      if (next[msg.id]) delete next[msg.id];
+      else next[msg.id] = true;
+      return next;
+    });
+  }, []);
+
+  const enterSelectionMode = useCallback((msg) => {
+    setSelectionMode(true);
+    if (msg?.id) setSelectedIds({ [msg.id]: true });
+  }, []);
+
+  const selectedMessagesList = useMemo(
+    () => messages.filter((m) => Boolean(selectedIds[m.id])),
+    [messages, selectedIds]
+  );
+
+  const handleBulkCopy = useCallback(async () => {
+    const text = selectedMessagesList
+      .map((m) => m.content || m.pollQuestion || m.media?.name || '')
+      .filter(Boolean)
+      .join('\n');
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      toastSuccess('Copied selected messages');
+      setSelectionMode(false);
+      setSelectedIds({});
+    } catch {
+      toastError('Could not copy to clipboard');
+    }
+  }, [selectedMessagesList]);
+
+  const handleBulkForward = useCallback(async () => {
+    if (selectedMessagesList.length === 0) return;
+    setForwardTarget(selectedMessagesList);
+    setForwardConversations([]);
+    try {
+      const res = await getMessagingService().getUserConversations(uid, { limit: 50 });
+      setForwardConversations(
+        (res?.conversations || []).filter((c) => c.id !== conversationId && !c.isAd && c.type !== 'ad')
+      );
+    } catch {
+      toastError('Could not load your conversations.');
+    }
+  }, [selectedMessagesList, uid, conversationId]);
+
+  const handleBulkDelete = useCallback(async () => {
+    if (selectedMessagesList.length === 0 || !conversationId || !uid) return;
+    const svc = getMessagingService();
+    const deletable = selectedMessagesList.filter((m) => !m._local);
+    try {
+      await Promise.allSettled(deletable.map((m) => svc.deleteMessage?.(m.id, conversationId, uid, false)));
+      const deletedSet = new Set(selectedMessagesList.map((m) => m.id));
+      setMessages((prev) => prev.filter((m) => !deletedSet.has(m.id)));
+      toastSuccess(`Deleted ${selectedMessagesList.length} message${selectedMessagesList.length > 1 ? 's' : ''} for you`);
+      setSelectionMode(false);
+      setSelectedIds({});
+    } catch {
+      toastError('Could not delete selected messages');
+    }
+  }, [selectedMessagesList, conversationId, uid]);
+
+  // Unified visual gallery across thread messages + shared media
+  const galleryMedia = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    const pushItem = (m) => {
+      if (!m?.id || seen.has(m.id)) return;
+      if (m.type === 'view_once' || m.isDeleted) return;
+      const url = m.media?.url || m.media?.downloadUrl;
+      if (!url) return;
+      const isImg = m.type === 'image' || m.type === 'gif' || m.media?.mimeType?.startsWith('image/');
+      const isVid = m.type === 'video' || m.media?.mimeType?.startsWith('video/');
+      if (!isImg && !isVid) return;
+      seen.add(m.id);
+      list.push({ id: m.id, url, isVideo: isVid, caption: m.content || '', senderName: resolveSenderLabel(m, m.senderId === uid), createdAt: m.createdAt });
+    };
+    messages.forEach(pushItem);
+    sharedMedia.forEach(pushItem);
+    return list;
+  }, [messages, sharedMedia, resolveSenderLabel, uid]);
+
+  const lightboxIndex = useMemo(
+    () => (lightboxMediaId ? galleryMedia.findIndex((g) => g.id === lightboxMediaId) : -1),
+    [galleryMedia, lightboxMediaId]
+  );
+
+  useEffect(() => {
+    if (lightboxIndex < 0) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setLightboxMediaId(null);
+      else if (e.key === 'ArrowRight' && lightboxIndex < galleryMedia.length - 1) {
+        setLightboxMediaId(galleryMedia[lightboxIndex + 1].id);
+      } else if (e.key === 'ArrowLeft' && lightboxIndex > 0) {
+        setLightboxMediaId(galleryMedia[lightboxIndex - 1].id);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxIndex, galleryMedia]);
+
+  const disappearingLabel = useMemo(() => {
+    const sec = Number(conversation?.disappearAfter || 0);
+    if (!conversation?.ephemeral || !sec) return null;
+    if (sec >= 2592000) return `${Math.round(sec / 86400)}d`;
+    if (sec >= 86400) return `${Math.round(sec / 86400)}d`;
+    if (sec >= 3600) return `${Math.round(sec / 3600)}h`;
+    if (sec >= 60) return `${Math.round(sec / 60)}m`;
+    return `${sec}s`;
+  }, [conversation?.ephemeral, conversation?.disappearAfter]);
 
   // Derived render items: date separators, sender grouping (spec §49),
   // unread divider (spec §50)
@@ -1585,6 +1949,33 @@ export default function ChatScreen() {
     return messages.find((m) => m.id === activePinnedId) || null;
   }, [activePinnedId, pinnedMessages, messages]);
 
+  const handleDragEnter = useCallback((e) => {
+    if (!e.dataTransfer?.types?.includes?.('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDraggingFiles(true);
+  }, []);
+
+  const handleDragOver = useCallback((e) => {
+    if (!e.dataTransfer?.types?.includes?.('Files')) return;
+    e.preventDefault();
+  }, []);
+
+  const handleDragLeave = useCallback((e) => {
+    if (!e.dataTransfer?.types?.includes?.('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setIsDraggingFiles(false);
+  }, []);
+
+  const handleDrop = useCallback((e) => {
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length > 0) setDroppedFiles(files);
+  }, []);
+
   // States
   if (loading && !conversation) {
     return (
@@ -1605,7 +1996,13 @@ export default function ChatScreen() {
   }
 
   return (
-    <div className={cn('flex flex-col flex-1 min-h-0 h-full w-full', isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')}>
+    <div
+      className={cn('relative flex flex-col flex-1 min-h-0 h-full w-full', isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <div className={cn(
         'flex flex-col flex-1 min-h-0 w-full overflow-hidden',
         isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
@@ -1751,6 +2148,28 @@ export default function ChatScreen() {
         </div>
       )}
 
+      {/* Disappearing Messages Timer Indicator */}
+      {disappearingLabel && (
+        <div
+          className={cn(
+            'border-b px-3 sm:px-5 py-1.5 flex items-center justify-between gap-2 max-w-4xl w-full mx-auto text-[11px]',
+            isDark ? 'bg-purple-500/10 border-white/[0.08] text-purple-200' : 'bg-purple-50 border-slate-200/80 text-purple-800'
+          )}
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium truncate">
+            <Timer className="w-3.5 h-3.5 text-purple-400 shrink-0" aria-hidden="true" />
+            <span>Disappearing messages: {disappearingLabel}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => navigate(`/messages/${conversationId}/settings`)}
+            className="text-[11px] font-semibold underline-offset-2 hover:underline shrink-0"
+          >
+            Settings
+          </button>
+        </div>
+      )}
+
       {/* Connection Recovery Banner */}
       {(streamState === 'reconnecting' || streamState === 'error' || streamState === 'offline') && (
         <div
@@ -1881,6 +2300,14 @@ export default function ChatScreen() {
               onNavigate={navigate}
               isPinned={pinnedIds.includes(msg.id)}
               onReport={(m) => { setReportTarget(m); setReportReason(''); setReportDetails(''); }}
+              onVotePoll={handleVotePoll}
+              onClosePoll={handleClosePoll}
+              selectionMode={selectionMode}
+              isSelected={Boolean(selectedIds[msg.id])}
+              onToggleSelect={toggleSelectMessage}
+              onEnterSelectionMode={enterSelectionMode}
+              onMessageInfo={(m) => setInfoTarget(m)}
+              onOpenMediaLightbox={(m) => setLightboxMediaId(m.id)}
               isGroup={conversation?.participantCount > 2}
               isGroupStart={item.groupStart}
               preferMenuBelow={itemIdx < 3}
@@ -1890,8 +2317,8 @@ export default function ChatScreen() {
           );
         })}
 
-        {/* Jump-to-latest pill (spec §51) */}
-        {!atBottom && newSinceScroll > 0 && (
+        {/* Scroll-to-bottom / Jump-to-latest pill (spec §51) */}
+        {!atBottom && (
           <button
             type="button"
             onClick={() => {
@@ -1903,11 +2330,11 @@ export default function ChatScreen() {
               setAtBottom(true);
             }}
             style={{ background: BRAND_GRADIENT }}
-            className="sticky bottom-3 left-1/2 -translate-x-1/2 z-10 min-h-[44px] flex items-center gap-1.5 px-4 rounded-full text-white text-xs font-bold shadow-xl hover:brightness-110 transition-all tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-            aria-label={`Jump to ${newSinceScroll} new message${newSinceScroll > 1 ? 's' : ''}`}
+            className="sticky bottom-3 left-full -translate-x-2 ml-auto z-10 min-h-[40px] flex items-center gap-1.5 px-3.5 rounded-full text-white text-xs font-bold shadow-xl hover:brightness-110 transition-all tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            aria-label={newSinceScroll > 0 ? `Jump to ${newSinceScroll} new message${newSinceScroll > 1 ? 's' : ''}` : 'Scroll to latest messages'}
           >
             <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
-            {newSinceScroll} new
+            {newSinceScroll > 0 ? `${newSinceScroll} new` : 'Latest'}
           </button>
         )}
 
@@ -2168,7 +2595,15 @@ export default function ChatScreen() {
                       <button
                         key={m.id}
                         type="button"
-                        onClick={() => jumpToMessage(m.id)}
+                        onClick={() => {
+                          const hasVisual = galleryMedia.some((g) => g.id === m.id);
+                          if (hasVisual) {
+                            setShowInfoPanel(false);
+                            setLightboxMediaId(m.id);
+                          } else {
+                            jumpToMessage(m.id);
+                          }
+                        }}
                         className="aspect-square rounded-xl overflow-hidden border border-gray-200 dark:border-white/10"
                         aria-label={`Open media message ${m.id}`}
                       >
@@ -2486,6 +2921,79 @@ export default function ChatScreen() {
         </div>
       )}
 
+      {/* Scheduled messages indicator bar */}
+      {scheduledMessages.length > 0 && (
+        <div className="max-w-4xl mx-auto w-full px-3 pb-1">
+          <button
+            type="button"
+            onClick={() => setShowScheduledModal(true)}
+            className={cn(
+              'w-full flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors',
+              isDark ? 'bg-[#090F2D] border-purple-500/30 text-purple-200 hover:bg-purple-500/15' : 'bg-purple-50 border-purple-200 text-purple-800 hover:bg-purple-100'
+            )}
+          >
+            <span className="inline-flex items-center gap-1.5 font-semibold">
+              <CalendarClock className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
+              {scheduledMessages.length} scheduled message{scheduledMessages.length > 1 ? 's' : ''}
+            </span>
+            <span className="text-[11px] font-bold underline">Manage</span>
+          </button>
+        </div>
+      )}
+
+      {/* Multi-select bulk actions bar */}
+      {selectionMode && (
+        <div className="max-w-4xl mx-auto w-full px-3 pb-1">
+          <div
+            className={cn(
+              'flex items-center justify-between gap-2 rounded-2xl border px-3 py-2',
+              isDark ? 'bg-[#090F2D] border-purple-500/40 text-white' : 'bg-white border-purple-300 text-slate-900 shadow-sm'
+            )}
+          >
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+              <CheckSquare className="w-4 h-4 text-purple-400" aria-hidden="true" />
+              {selectedMessagesList.length} selected
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={selectedMessagesList.length === 0}
+                onClick={handleBulkCopy}
+                className={cn('min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 disabled:opacity-40', isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100')}
+              >
+                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                Copy
+              </button>
+              <button
+                type="button"
+                disabled={selectedMessagesList.length === 0}
+                onClick={handleBulkForward}
+                className={cn('min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 disabled:opacity-40', isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100')}
+              >
+                <Forward className="w-3.5 h-3.5" aria-hidden="true" />
+                Forward
+              </button>
+              <button
+                type="button"
+                disabled={selectedMessagesList.length === 0}
+                onClick={handleBulkDelete}
+                className="min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 text-red-500 hover:bg-red-500/10 disabled:opacity-40"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                Delete
+              </button>
+              <button
+                type="button"
+                onClick={() => { setSelectionMode(false); setSelectedIds({}); }}
+                className={cn('min-h-[36px] px-2.5 rounded-xl text-xs font-semibold', isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900')}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Input */}
       <div className="max-w-4xl mx-auto w-full">
         <MessageInput
@@ -2497,6 +3005,9 @@ export default function ChatScreen() {
           onCancelUpload={handleCancelUpload}
           onSendMessage={handleSendMessage}
           onSendMedia={handleSendMedia}
+          onScheduleMessage={handleScheduleMessage}
+          droppedFiles={droppedFiles}
+          onClearDroppedFiles={() => setDroppedFiles(null)}
           onTyping={handleTyping}
           onOpenGift={otherParticipants.length === 1 ? () => navigate(`/gift/${otherParticipants[0]}`) : undefined}
           mentionCandidates={mentionCandidates}
@@ -2729,6 +3240,264 @@ export default function ChatScreen() {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Scheduled Messages Modal */}
+      {showScheduledModal && (
+        <div
+          className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Scheduled messages"
+          onClick={() => setShowScheduledModal(false)}
+        >
+          <div
+            className={cn(
+              'w-full sm:max-w-md max-h-[75vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border p-5 space-y-3',
+              isDark ? 'bg-[#080E27] border-white/10 text-gray-100' : 'bg-white border-slate-200 text-slate-900'
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-base flex items-center gap-2">
+                <CalendarClock className="w-4 h-4 text-purple-400" aria-hidden="true" />
+                <span>Scheduled messages</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowScheduledModal(false)}
+                aria-label="Close scheduled messages"
+                className={cn('min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors', isDark ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-slate-100 text-slate-700')}
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            {scheduledMessages.length === 0 ? (
+              <p className={cn('text-xs text-center py-6', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                No scheduled messages pending.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {scheduledMessages.map((sched) => {
+                  const when = sched.scheduledFor?.toDate
+                    ? sched.scheduledFor.toDate()
+                    : sched.scheduledFor
+                      ? new Date(sched.scheduledFor)
+                      : null;
+                  return (
+                    <div
+                      key={sched.id}
+                      className={cn('p-3 rounded-2xl border space-y-2', isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200')}
+                    >
+                      <p className="text-sm font-medium whitespace-pre-wrap">{sched.content || sched.pollQuestion || '(Scheduled item)'}</p>
+                      <div className="flex items-center justify-between gap-2 text-[11px] opacity-75">
+                        <span>{when && !Number.isNaN(when.getTime()) ? format(when, 'PPp') : 'Pending'}</span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleSendScheduledNow(sched.id)}
+                            className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-semibold inline-flex items-center gap-1"
+                          >
+                            <Send className="w-3 h-3" aria-hidden="true" />
+                            Send now
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCancelScheduled(sched.id)}
+                            className="px-2.5 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-400 font-semibold"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Message Delivery & Read Receipts Info Modal */}
+      {infoTarget && (
+        <div
+          className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Message info"
+          onClick={() => setInfoTarget(null)}
+        >
+          <div
+            className={cn(
+              'w-full sm:max-w-md max-h-[75vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border p-5 space-y-3',
+              isDark ? 'bg-[#080E27] border-white/10 text-gray-100' : 'bg-white border-slate-200 text-slate-900'
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-base flex items-center gap-2">
+                <Info className="w-4 h-4 text-purple-400" aria-hidden="true" />
+                <span>Message info</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setInfoTarget(null)}
+                aria-label="Close message info"
+                className={cn('min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors', isDark ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-slate-100 text-slate-700')}
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className={cn('p-3 rounded-2xl border text-xs', isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200')}>
+              <p className="font-medium line-clamp-3">{infoTarget.content || infoTarget.pollQuestion || `(${infoTarget.type})`}</p>
+              <p className="text-[11px] opacity-65 mt-1">
+                Sent {infoTarget.createdAt?.toDate ? format(infoTarget.createdAt.toDate(), 'PPp') : infoTarget.createdAt ? format(new Date(infoTarget.createdAt), 'PPp') : 'recently'}
+              </p>
+            </div>
+            <div className="space-y-2">
+              {otherParticipants.map((pid) => {
+                const prof = resolveParticipantProfile(pid);
+                const msgMs = infoTarget.createdAt?.toDate ? infoTarget.createdAt.toDate().getTime() : new Date(infoTarget.createdAt || 0).getTime();
+                const readRaw = conversation?.lastRead?.[pid];
+                const delivRaw = conversation?.lastDelivered?.[pid];
+                const toMs = (v) => (v?.toMillis ? v.toMillis() : v?.toDate ? v.toDate().getTime() : new Date(v || 0).getTime());
+                const isRead = (Array.isArray(infoTarget.readBy) && infoTarget.readBy.includes(pid)) || (readRaw && toMs(readRaw) >= msgMs);
+                const isDelivered = isRead || (Array.isArray(infoTarget.deliveredTo) && infoTarget.deliveredTo.includes(pid)) || (delivRaw && toMs(delivRaw) >= msgMs);
+                return (
+                  <div key={pid} className={cn('flex items-center justify-between p-2.5 rounded-xl border text-xs', isDark ? 'border-white/10' : 'border-slate-200')}>
+                    <span className="font-semibold truncate">{prof?.displayName || `user ${String(pid).slice(0, 6)}`}</span>
+                    <span className="inline-flex items-center gap-1.5 text-[11px] shrink-0">
+                      {isRead ? (
+                        <>
+                          <CheckCheck className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
+                          <span className="text-blue-400 font-semibold">Read</span>
+                        </>
+                      ) : isDelivered ? (
+                        <>
+                          <CheckCheck className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
+                          <span className="opacity-75">Delivered</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check className="w-3.5 h-3.5 opacity-50" aria-hidden="true" />
+                          <span className="opacity-60">Sent</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unified Visual Media Gallery Lightbox */}
+      {lightboxIndex >= 0 && galleryMedia[lightboxIndex] && (
+        <div
+          className="fixed inset-0 z-[75] bg-[#03071B]/95 backdrop-blur-md flex flex-col justify-between p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Media lightbox"
+          onClick={() => setLightboxMediaId(null)}
+        >
+          <div className="flex items-center justify-between text-white" onClick={(e) => e.stopPropagation()}>
+            <div className="min-w-0">
+              <p className="text-sm font-bold truncate">{galleryMedia[lightboxIndex].senderName}</p>
+              <p className="text-[11px] text-white/65 tabular-nums">{lightboxIndex + 1} / {galleryMedia.length}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const id = galleryMedia[lightboxIndex].id;
+                  setLightboxMediaId(null);
+                  jumpToMessage(id);
+                }}
+                className="min-h-[40px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold"
+              >
+                Jump to message
+              </button>
+              {sanitizeExternalUrl(galleryMedia[lightboxIndex].url) && (
+                <a
+                  href={sanitizeExternalUrl(galleryMedia[lightboxIndex].url)}
+                  download
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Download media"
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center"
+                >
+                  <Download className="w-4 h-4" aria-hidden="true" />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setLightboxMediaId(null)}
+                aria-label="Close lightbox"
+                className="min-w-[40px] min-h-[40px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div className="relative flex-1 flex items-center justify-center min-h-0 my-3" onClick={(e) => e.stopPropagation()}>
+            {lightboxIndex > 0 && (
+              <button
+                type="button"
+                onClick={() => setLightboxMediaId(galleryMedia[lightboxIndex - 1].id)}
+                aria-label="Previous media"
+                className="absolute left-2 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center"
+              >
+                <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+              </button>
+            )}
+            {galleryMedia[lightboxIndex].isVideo ? (
+              <video
+                key={galleryMedia[lightboxIndex].url}
+                src={galleryMedia[lightboxIndex].url}
+                controls
+                autoPlay
+                className="max-w-full max-h-[78vh] rounded-2xl object-contain"
+              />
+            ) : (
+              <LazyImage
+                src={galleryMedia[lightboxIndex].url}
+                alt={galleryMedia[lightboxIndex].caption || 'Shared photo'}
+                className="max-w-full max-h-[78vh] rounded-2xl object-contain"
+              />
+            )}
+            {lightboxIndex < galleryMedia.length - 1 && (
+              <button
+                type="button"
+                onClick={() => setLightboxMediaId(galleryMedia[lightboxIndex + 1].id)}
+                aria-label="Next media"
+                className="absolute right-2 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center"
+              >
+                <ChevronRight className="w-5 h-5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          {galleryMedia[lightboxIndex].caption && (
+            <p className="text-sm text-white/90 text-center max-w-xl mx-auto" onClick={(e) => e.stopPropagation()}>
+              {galleryMedia[lightboxIndex].caption}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Desktop Drag-and-Drop Attachment Overlay */}
+      {isDraggingFiles && (
+        <div
+          className="fixed inset-0 z-[80] bg-[#03071B]/80 backdrop-blur-md flex flex-col items-center justify-center pointer-events-none border-4 border-dashed border-purple-500 m-3 rounded-3xl"
+          role="status"
+        >
+          <UploadCloud className="w-14 h-14 text-purple-400 mb-3 animate-bounce" aria-hidden="true" />
+          <p className="text-lg font-bold text-white">Drop files to attach</p>
+          <p className="text-xs text-slate-300 mt-1">Photos, videos, audio, or documents</p>
         </div>
       )}
       </div>

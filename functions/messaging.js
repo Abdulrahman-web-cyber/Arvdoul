@@ -254,24 +254,42 @@ exports.searchMessages = functions.https.onCall(async (data, context) => {
     }
   }
 
-  // 2. Firestore fallback prefix search
+  // 2. Firestore bounded case-insensitive search
   try {
-    // One canonical collection (N634): month shards could never carry the
-    // composite index their own query needs.
     const shardPath = `conversations/${conversationId}/messages`;
     const [coll, docId, subColl] = shardPath.split('/');
     const messagesRef = db.collection(coll).doc(docId).collection(subColl);
 
-    const q = messagesRef
-      .where('content', '>=', query)
-      .where('content', '<=', query + '\uf8ff')
-      .orderBy('content')
+    const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
+    const scanLimit = Math.min(Math.max(safeLimit * 4, 80), 200);
+    const snapshot = await messagesRef
       .orderBy('createdAt', 'desc')
-      .limit(Math.min(limit, 100));
-    const snapshot = await q.get();
+      .limit(scanLimit)
+      .get();
 
+    const needle = String(query || '').trim().toLowerCase();
     const results = [];
-    snapshot.forEach(doc => results.push({ id: doc.id, ...doc.data() }));
+    for (const docSnap of snapshot.docs) {
+      const data = docSnap.data() || {};
+      if (data.isDeleted) continue;
+      const haystack = [
+        data.content,
+        data.senderName,
+        data.pollQuestion,
+        data.media?.name,
+        data.linkPreview?.title,
+        data.linkPreview?.url,
+        data.sharedContent?.title,
+        ...(Array.isArray(data.pollOptions) ? data.pollOptions.map((o) => o?.label || o) : []),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      if (!needle || haystack.includes(needle)) {
+        results.push({ id: docSnap.id, ...data });
+        if (results.length >= safeLimit) break;
+      }
+    }
     log('INFO', 'Search completed via Firestore', { userId, conversationId, hitCount: results.length });
     return { success: true, results };
   } catch (error) {
@@ -569,7 +587,7 @@ exports.cleanupOldCalls = functions.pubsub
     let totalDeleted = 0;
     for (;;) {
       const snaps = await db.collection('calls')
-        .where('status', 'in', ['ended', 'terminated', 'completed', 'failed'])
+        .where('status', 'in', ['ended', 'terminated', 'completed', 'failed', 'rejected', 'missed', 'cancelled', 'timed_out'])
         .where('createdAt', '<', Timestamp.fromDate(cutoff))
         .limit(200)
         .get();

@@ -129,7 +129,7 @@ class CallService {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
       await setDoc(ref, { conversationId, ...ringFields, createdAt: serverTimestamp() });
-    } else if (snap.data().status === CALL_STATUS.ENDED) {
+    } else if (CALL_TERMINAL_STATES.includes(snap.data().status)) {
       await updateDoc(ref, { ...ringFields, offer: null, answer: null, updatedAt: serverTimestamp() });
     }
     return callId;
@@ -224,7 +224,7 @@ class CallService {
   }
 
   async setAnswer(callId, answer) {
-    return this.updateCall(callId, { answer, status: CALL_STATUS.ACTIVE });
+    return this.updateCall(callId, { answer });
   }
 
   async markActive(callId) {

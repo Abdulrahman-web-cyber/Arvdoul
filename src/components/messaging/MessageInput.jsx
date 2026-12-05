@@ -22,6 +22,11 @@ import {
   Edit3,
   RotateCcw,
   AlertCircle,
+  BarChart3,
+  Clock,
+  Pause,
+  Play,
+  Plus,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import EmojiPicker from 'emoji-picker-react';
@@ -48,7 +53,10 @@ const MessageInput = React.memo(
     onCancelEdit = null,
     uploadProgress = null,
     onCancelUpload = null,
+    droppedFiles = null,
+    onClearDroppedFiles = null,
     onSendMessage,
+    onScheduleMessage = null,
     onSendMedia,
     onTyping,
     onOpenGift,
@@ -63,8 +71,17 @@ const MessageInput = React.memo(
     const [showEmoji, setShowEmoji] = useState(false);
     const [showGIFPicker, setShowGIFPicker] = useState(false);
     const [showAttachments, setShowAttachments] = useState(false);
+    const [showPollModal, setShowPollModal] = useState(false);
+    const [pollQuestion, setPollQuestion] = useState('');
+    const [pollOptions, setPollOptions] = useState(['', '']);
+    const [pollAllowMultiple, setPollAllowMultiple] = useState(false);
+    const [pollAnonymous, setPollAnonymous] = useState(false);
+    const [showScheduleModal, setShowScheduleModal] = useState(false);
+    const [scheduleAtValue, setScheduleAtValue] = useState('');
     const [isRecording, setIsRecording] = useState(false);
+    const [isRecordingPaused, setIsRecordingPaused] = useState(false);
     const [recordingDuration, setRecordingDuration] = useState(0);
+    const [voiceLevels, setVoiceLevels] = useState(() => new Array(16).fill(18));
     const [recordedVoice, setRecordedVoice] = useState(null); // { blob, file, previewUrl, duration }
     const [micError, setMicError] = useState(null);
     const [attachedFiles, setAttachedFiles] = useState([]);
@@ -77,6 +94,9 @@ const MessageInput = React.memo(
     const fileInputRef = useRef(null);
     const mediaInputRef = useRef(null);
     const recordingTimerRef = useRef(null);
+    const waveformTimerRef = useRef(null);
+    const audioAnalyserCtxRef = useRef(null);
+    const recordingPausedRef = useRef(false);
     const recordingDurationRef = useRef(0);
     const mediaRecorderRef = useRef(null);
     const activeStreamRef = useRef(null);
@@ -149,6 +169,11 @@ const MessageInput = React.memo(
       () => () => {
         clearTimeout(typingTimeoutRef.current);
         clearInterval(recordingTimerRef.current);
+        clearInterval(waveformTimerRef.current);
+        if (audioAnalyserCtxRef.current) {
+          try { audioAnalyserCtxRef.current.close(); } catch { /* noop */ }
+          audioAnalyserCtxRef.current = null;
+        }
         if (mediaRecorderRef.current) {
           try {
             mediaRecorderRef.current.onstop = null;
@@ -265,6 +290,22 @@ const MessageInput = React.memo(
       }
     };
 
+    useEffect(() => {
+      if (Array.isArray(droppedFiles) && droppedFiles.length > 0) {
+        validateAndStageFiles(droppedFiles);
+        onClearDroppedFiles?.();
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [droppedFiles]);
+
+    const handleTextPaste = (event) => {
+      const files = Array.from(event.clipboardData?.files || []);
+      if (files.length > 0) {
+        event.preventDefault();
+        validateAndStageFiles(files);
+      }
+    };
+
     const handleFileSelect = (event) => {
       const files = Array.from(event.target.files || []);
       if (files.length > 0) validateAndStageFiles(files);
@@ -319,11 +360,48 @@ const MessageInput = React.memo(
           }
         };
 
+        const stopAudioMeter = () => {
+          clearInterval(waveformTimerRef.current);
+          waveformTimerRef.current = null;
+          if (audioAnalyserCtxRef.current) {
+            try { audioAnalyserCtxRef.current.close(); } catch { /* noop */ }
+            audioAnalyserCtxRef.current = null;
+          }
+          setVoiceLevels(new Array(16).fill(18));
+        };
+
         mediaRecorder.onstart = () => {
           setIsRecording(true);
+          setIsRecordingPaused(false);
+          recordingPausedRef.current = false;
           setRecordingDuration(0);
           recordingDurationRef.current = 0;
+
+          try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+              const ctx = new AudioCtx();
+              audioAnalyserCtxRef.current = ctx;
+              const src = ctx.createMediaStreamSource(stream);
+              const analyser = ctx.createAnalyser();
+              analyser.fftSize = 64;
+              src.connect(analyser);
+              const bins = new Uint8Array(analyser.frequencyBinCount);
+              waveformTimerRef.current = setInterval(() => {
+                if (recordingPausedRef.current) return;
+                analyser.getByteFrequencyData(bins);
+                const next = [];
+                for (let i = 0; i < 16; i++) {
+                  const val = bins[i % bins.length] || 0;
+                  next.push(Math.max(15, Math.min(100, Math.round((val / 255) * 100))));
+                }
+                setVoiceLevels(next);
+              }, 110);
+            }
+          } catch { /* ignore waveform errors */ }
+
           recordingTimerRef.current = setInterval(() => {
+            if (recordingPausedRef.current) return;
             recordingDurationRef.current += 1;
             const nextSec = recordingDurationRef.current;
             setRecordingDuration(nextSec);
@@ -335,7 +413,10 @@ const MessageInput = React.memo(
 
         mediaRecorder.onstop = () => {
           setIsRecording(false);
+          setIsRecordingPaused(false);
+          recordingPausedRef.current = false;
           clearInterval(recordingTimerRef.current);
+          stopAudioMeter();
           if (activeStreamRef.current) {
             activeStreamRef.current.getTracks().forEach((track) => track.stop());
             activeStreamRef.current = null;
@@ -379,6 +460,20 @@ const MessageInput = React.memo(
       }
     };
 
+    const handleTogglePauseRecording = () => {
+      const rec = mediaRecorderRef.current;
+      if (!rec) return;
+      if (rec.state === 'recording' && typeof rec.pause === 'function') {
+        rec.pause();
+        recordingPausedRef.current = true;
+        setIsRecordingPaused(true);
+      } else if (rec.state === 'paused' && typeof rec.resume === 'function') {
+        rec.resume();
+        recordingPausedRef.current = false;
+        setIsRecordingPaused(false);
+      }
+    };
+
     const handleStopRecording = () => {
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop();
@@ -390,6 +485,11 @@ const MessageInput = React.memo(
 
     const handleCancelRecording = () => {
       clearInterval(recordingTimerRef.current);
+      clearInterval(waveformTimerRef.current);
+      if (audioAnalyserCtxRef.current) {
+        try { audioAnalyserCtxRef.current.close(); } catch { /* noop */ }
+        audioAnalyserCtxRef.current = null;
+      }
       if (mediaRecorderRef.current) {
         mediaRecorderRef.current.onstop = null;
         if (mediaRecorderRef.current.state !== 'inactive') {
@@ -402,6 +502,8 @@ const MessageInput = React.memo(
         activeStreamRef.current = null;
       }
       setIsRecording(false);
+      setIsRecordingPaused(false);
+      recordingPausedRef.current = false;
       setRecordingDuration(0);
       recordingDurationRef.current = 0;
       audioChunksRef.current = [];
@@ -610,25 +712,45 @@ const MessageInput = React.memo(
         {isRecording && (
           <div
             className={cn(
-              'flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border',
+              'flex flex-wrap items-center gap-3 px-3.5 py-2.5 rounded-2xl border',
               isDark ? 'bg-red-950/30 border-red-800/40' : 'bg-red-50 border-red-200'
             )}
           >
-            <Mic className="w-4 h-4 text-red-500 shrink-0 animate-pulse" aria-hidden="true" />
+            <Mic className={cn('w-4 h-4 text-red-500 shrink-0', !isRecordingPaused && 'animate-pulse')} aria-hidden="true" />
             <span
               className={cn(
-                'text-xs font-semibold tabular-nums',
+                'text-xs font-semibold tabular-nums shrink-0',
                 isDark ? 'text-red-300' : 'text-red-700'
               )}
             >
-              Recording · {formatClock(recordingDuration)} / {formatClock(MESSAGING_PART1_LIMITS.VOICE_MAX_SECONDS)}
+              {isRecordingPaused ? 'Paused' : 'Recording'} · {formatClock(recordingDuration)} / {formatClock(MESSAGING_PART1_LIMITS.VOICE_MAX_SECONDS)}
             </span>
-            <div className="ml-auto flex items-center gap-2">
+            <div className="flex items-end gap-[2px] h-5 flex-1 min-w-[64px]" aria-hidden="true">
+              {voiceLevels.map((lvl, idx) => (
+                <span
+                  key={idx}
+                  className="flex-1 rounded-full bg-red-500/80 transition-all duration-100"
+                  style={{ height: `${Math.max(15, lvl)}%` }}
+                />
+              ))}
+            </div>
+            <div className="ml-auto flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleTogglePauseRecording}
+                aria-label={isRecordingPaused ? 'Resume recording' : 'Pause recording'}
+                className={cn(
+                  'min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center transition-colors',
+                  isDark ? 'bg-white/10 text-white hover:bg-white/15' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                )}
+              >
+                {isRecordingPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+              </button>
               <button
                 type="button"
                 onClick={handleCancelRecording}
                 className={cn(
-                  'min-h-[44px] px-3 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  'min-h-[40px] px-2.5 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-200'
                 )}
               >
@@ -637,9 +759,9 @@ const MessageInput = React.memo(
               <button
                 type="button"
                 onClick={handleStopRecording}
-                className="min-h-[44px] px-3.5 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[40px] px-3 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
-                Stop & Preview
+                Done
               </button>
             </div>
           </div>
@@ -790,6 +912,7 @@ const MessageInput = React.memo(
               ref={textInputRef}
               value={text}
               onChange={(e) => handleTypingChange(e.target.value)}
+              onPaste={handleTextPaste}
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && editingMessage) {
                   e.preventDefault();
@@ -1042,6 +1165,229 @@ const MessageInput = React.memo(
                 <span>Gift</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowAttachments(false);
+                setShowPollModal(true);
+              }}
+              className={cn(
+                'min-h-[60px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl border transition-colors text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                isDark ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/10 text-indigo-300' : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100 text-indigo-600'
+              )}
+            >
+              <BarChart3 className="w-5 h-5" aria-hidden="true" />
+              <span>Poll</span>
+            </button>
+            {onScheduleMessage && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAttachments(false);
+                  const d = new Date(Date.now() + 60 * 60 * 1000);
+                  const pad = (n) => String(n).padStart(2, '0');
+                  setScheduleAtValue(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`);
+                  setShowScheduleModal(true);
+                }}
+                className={cn(
+                  'min-h-[60px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl border transition-colors text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  isDark ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/10 text-sky-300' : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100 text-sky-600'
+                )}
+              >
+                <Clock className="w-5 h-5" aria-hidden="true" />
+                <span>Schedule</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Poll Creator Modal */}
+        {showPollModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+            <div className={cn('w-full max-w-md rounded-2xl border p-4 space-y-3', isDark ? 'bg-[#090F2D] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900')}>
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm">Create Poll</h3>
+                <button
+                  type="button"
+                  aria-label="Close poll creator"
+                  onClick={() => setShowPollModal(false)}
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:bg-white/10"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <input
+                type="text"
+                aria-label="Poll question"
+                value={pollQuestion}
+                onChange={(e) => setPollQuestion(e.target.value)}
+                placeholder="Ask a question..."
+                maxLength={240}
+                className={cn('w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple', isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900')}
+              />
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {pollOptions.map((opt, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label={`Poll option ${idx + 1}`}
+                      value={opt}
+                      onChange={(e) => setPollOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
+                      placeholder={`Option ${idx + 1}`}
+                      maxLength={120}
+                      className={cn('flex-1 px-3 py-2 rounded-xl border text-sm focus:outline-none', isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900')}
+                    />
+                    {pollOptions.length > 2 && (
+                      <button
+                        type="button"
+                        aria-label={`Remove option ${idx + 1}`}
+                        onClick={() => setPollOptions((prev) => prev.filter((_, i) => i !== idx))}
+                        className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-rose-400 hover:bg-rose-500/10"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {pollOptions.length < 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setPollOptions((prev) => [...prev, ''])}
+                    className="text-xs font-semibold text-purple-400 hover:underline flex items-center gap-1 pt-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add option
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-col gap-2 pt-1 text-xs">
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span>Allow multiple answers</span>
+                  <input type="checkbox" checked={pollAllowMultiple} onChange={(e) => setPollAllowMultiple(e.target.checked)} className="w-4 h-4 accent-purple-600" />
+                </label>
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span>Anonymous votes</span>
+                  <input type="checkbox" checked={pollAnonymous} onChange={(e) => setPollAnonymous(e.target.checked)} className="w-4 h-4 accent-purple-600" />
+                </label>
+              </div>
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={async () => {
+                  const q = pollQuestion.trim();
+                  const opts = pollOptions.map((o) => o.trim()).filter(Boolean);
+                  if (!q) { toast.error('Enter a poll question.'); return; }
+                  if (opts.length < 2) { toast.error('Enter at least 2 poll options.'); return; }
+                  setIsSending(true);
+                  try {
+                    await onSendMessage?.({
+                      type: 'poll',
+                      content: q,
+                      pollQuestion: q,
+                      pollOptions: opts.map((label, i) => ({ id: `opt_${i}`, label })),
+                      allowMultiple: pollAllowMultiple,
+                      anonymousVotes: pollAnonymous,
+                    });
+                    setShowPollModal(false);
+                    setPollQuestion('');
+                    setPollOptions(['', '']);
+                    setPollAllowMultiple(false);
+                    setPollAnonymous(false);
+                  } catch (err) {
+                    toast.error(err?.message || 'Could not send poll');
+                  } finally {
+                    setIsSending(false);
+                  }
+                }}
+                className="w-full min-h-[44px] rounded-xl text-white text-xs font-bold shadow-md hover:brightness-105 disabled:opacity-50"
+                style={{ background: BRAND_GRADIENT }}
+              >
+                Send Poll
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Schedule Message Modal */}
+        {showScheduleModal && onScheduleMessage && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+            <div className={cn('w-full max-w-sm rounded-2xl border p-4 space-y-3', isDark ? 'bg-[#090F2D] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900')}>
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm">Schedule Message</h3>
+                <button
+                  type="button"
+                  aria-label="Close schedule modal"
+                  onClick={() => setShowScheduleModal(false)}
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:bg-white/10"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {!text.trim() ? (
+                <p className="text-xs opacity-75">Type a message in the composer first, then choose when to deliver it.</p>
+              ) : (
+                <p className={cn('text-xs px-3 py-2 rounded-xl truncate', isDark ? 'bg-white/5' : 'bg-slate-100')}>{text}</p>
+              )}
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { label: '+1h', offsetMs: 3600000 },
+                  { label: '+3h', offsetMs: 10800000 },
+                  { label: 'Tomorrow 9a', tomorrow: true },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      let target;
+                      if (preset.tomorrow) {
+                        target = new Date();
+                        target.setDate(target.getDate() + 1);
+                        target.setHours(9, 0, 0, 0);
+                      } else {
+                        target = new Date(Date.now() + preset.offsetMs);
+                      }
+                      const pad = (n) => String(n).padStart(2, '0');
+                      setScheduleAtValue(`${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`);
+                    }}
+                    className={cn('min-h-[36px] rounded-xl text-xs font-semibold', isDark ? 'bg-white/5 hover:bg-white/10' : 'bg-slate-100 hover:bg-slate-200')}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="datetime-local"
+                aria-label="Scheduled delivery date and time"
+                value={scheduleAtValue}
+                onChange={(e) => setScheduleAtValue(e.target.value)}
+                className={cn('w-full px-3 py-2 rounded-xl border text-sm', isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900')}
+              />
+              <button
+                type="button"
+                disabled={isSending || !text.trim() || !scheduleAtValue}
+                onClick={async () => {
+                  const targetDate = new Date(scheduleAtValue);
+                  if (Number.isNaN(targetDate.getTime()) || targetDate.getTime() <= Date.now() + 30000) {
+                    toast.error('Choose a time at least 1 minute in the future.');
+                    return;
+                  }
+                  setIsSending(true);
+                  try {
+                    await onScheduleMessage({ type: 'text', content: text.trim(), scheduledFor: targetDate.toISOString() });
+                    setText('');
+                    if (uid && conversationId) clearScopedDraft(uid, conversationId);
+                    setShowScheduleModal(false);
+                  } catch (err) {
+                    toast.error(err?.message || 'Could not schedule message');
+                  } finally {
+                    setIsSending(false);
+                  }
+                }}
+                className="w-full min-h-[44px] rounded-xl text-white text-xs font-bold shadow-md hover:brightness-105 disabled:opacity-50"
+                style={{ background: BRAND_GRADIENT }}
+              >
+                Schedule Send
+              </button>
+            </div>
           </div>
         )}
 

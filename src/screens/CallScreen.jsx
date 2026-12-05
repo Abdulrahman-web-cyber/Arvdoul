@@ -10,19 +10,29 @@ import { logIgnored } from '../utils/logIgnored.js';
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { useTheme } from '@context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { getCallService, CALL_STATUS, CALL_TERMINAL_STATES } from '../services/callService';
 import { cn } from '../lib/utils';
-import { ArrowLeft, PhoneOff, Mic, MicOff, Video, VideoOff } from "lucide-react";
+import { BRAND_GRADIENT } from '../design-system/tokens.js';
+import {
+  ArrowLeft,
+  PhoneOff,
+  Phone,
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  RefreshCw,
+  MonitorUp,
+  MonitorOff,
+  Wifi,
+} from "lucide-react";
 import { LazyImage } from '../components/Shared/LazyImage';
 
 export default function CallScreen() {
   const { conversationId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
   const [searchParams] = useSearchParams();
   const isAudioCall = searchParams.get('type') === 'audio';
   // The callee arrives from the incoming-call banner with the ringing call's id.
@@ -33,53 +43,106 @@ export default function CallScreen() {
 
   const [peer, setPeer] = useState(null); // { id, name, avatar }
   const [status, setStatus] = useState('connecting'); // connecting|ringing|active|ended
+  const [endReason, setEndReason] = useState(null);
   const [muted, setMuted] = useState(false);
-  const [cameraOff, setCameraOff] = useState(false);
+  const [cameraOff, setCameraOff] = useState(isAudioCall);
+  const [facingMode, setFacingMode] = useState('user');
+  const [screenSharing, setScreenSharing] = useState(false);
+  const [quality, setQuality] = useState(null); // { label: 'Good'|'Fair'|'Weak', rttMs }
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState(null);
+  const [sessionSeed, setSessionSeed] = useState(0);
 
   const localRef = useRef(null);
   const remoteRef = useRef(null);
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
+  const screenStreamRef = useRef(null);
   const callIdRef = useRef(null);
   const unsubRef = useRef(null);
   const iceUnsubRef = useRef(null);
   const timerRef = useRef(null);
+  const statsTimerRef = useRef(null);
+  const ringTimerRef = useRef(null);
+  const audioCtxRef = useRef(null);
   const endedRef = useRef(false);
   const connectedRef = useRef(false);
   const isCallerRef = useRef(false);
 
-  const colors = {
-    text: isDark ? 'text-white' : 'text-gray-900',
-    secondary: isDark ? 'text-gray-400' : 'text-gray-600',
-  };
+  const stopRingTone = useCallback(() => {
+    if (ringTimerRef.current) {
+      clearInterval(ringTimerRef.current);
+      ringTimerRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try { audioCtxRef.current.close(); } catch { /* noop */ }
+      audioCtxRef.current = null;
+    }
+  }, []);
+
+  const startRingTone = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx || ringTimerRef.current) return;
+    try {
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+      const pulse = () => {
+        if (ctx.state === 'closed') return;
+        if (ctx.state === 'suspended') ctx.resume().catch((err) => console.warn('[Call] AudioContext resume skipped:', err?.message));
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 440;
+        gain.gain.setValueAtTime(0.001, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.04, ctx.currentTime + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.55);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.56);
+      };
+      pulse();
+      ringTimerRef.current = setInterval(pulse, 2600);
+    } catch {
+      /* Autoplay policy may suppress ringtone prior to gesture */
+    }
+  }, []);
 
   const startTimer = useCallback(() => {
     if (timerRef.current) return;
     timerRef.current = setInterval(() => setElapsed((s) => s + 1), 1000);
   }, []);
 
-  const endCall = useCallback(async () => {
+  const stopMediaHardware = useCallback(() => {
+    stopRingTone();
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current = null;
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localStreamRef.current = null;
+  }, [stopRingTone]);
+
+  const endCall = useCallback(async (reasonLabel = null) => {
     if (endedRef.current) return;
     endedRef.current = true;
-    if (unsubRef.current) unsubRef.current();
-    if (iceUnsubRef.current) iceUnsubRef.current();
-    if (timerRef.current) clearInterval(timerRef.current);
+    stopRingTone();
+    if (unsubRef.current) { unsubRef.current(); unsubRef.current = null; }
+    if (iceUnsubRef.current) { iceUnsubRef.current(); iceUnsubRef.current = null; }
+    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+    if (statsTimerRef.current) { clearInterval(statsTimerRef.current); statsTimerRef.current = null; }
     if (callIdRef.current && user?.uid) {
-      // Server-authoritative teardown: a ringing call becomes cancelled /
-      // rejected and a connected one becomes ended with the real duration.
-      // The plain client write left every call `ringing` until the sweeper
-      // recorded it as a missed call.
       await getCallService().finishCall(callIdRef.current, user.uid, {
         connected: connectedRef.current,
         isCaller: isCallerRef.current,
       });
     }
     pcRef.current?.close();
-    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    pcRef.current = null;
+    stopMediaHardware();
+    setScreenSharing(false);
+    if (reasonLabel) setEndReason(reasonLabel);
     setStatus(CALL_STATUS.ENDED);
-  }, [user?.uid]);
+  }, [user?.uid, stopMediaHardware, stopRingTone]);
 
   const endCallRef = useRef(endCall);
   useEffect(() => {
@@ -89,30 +152,36 @@ export default function CallScreen() {
   useEffect(() => () => { endCallRef.current?.(); }, []);
 
   useEffect(() => {
-    if (!user?.uid || !conversationId) return;
+    if (!user?.uid || !conversationId) return undefined;
+    endedRef.current = false;
+    connectedRef.current = false;
+    setError(null);
+    setEndReason(null);
+    setElapsed(0);
+    setQuality(null);
+    setStatus('connecting');
+
+    let cancelled = false;
     const init = async () => {
       const svc = getCallService();
       try {
-        // Resolve peer from conversation (profile via userService).
         const { participants, peerId, peer: peerInfo } = await svc.resolveCall(conversationId, user.uid);
+        if (cancelled) return;
         setPeer(peerInfo);
 
-        // Local media — audio-only when the caller chose an audio call.
         const stream = await navigator.mediaDevices.getUserMedia(
-          isAudioCall ? { audio: true, video: false } : { video: true, audio: true }
+          isAudioCall ? { audio: true, video: false } : { video: { facingMode: 'user' }, audio: true }
         );
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         localStreamRef.current = stream;
         if (localRef.current) localRef.current.srcObject = stream;
 
-        // Resolve caller/callee by actual initiation rather than UID ordering.
         const isCaller = !isIncoming;
         isCallerRef.current = isCaller;
 
-        // The caller opens the call through the server callable so the
-        // recipient's call privacy, blocks and the rate limit are enforced and
-        // the callee is actually notified. The callee joins the existing
-        // ringing document (the banner passes its id) instead of creating a
-        // second one under a different id.
         let callId;
         let serverIceConfig = null;
         if (isIncoming) {
@@ -140,10 +209,11 @@ export default function CallScreen() {
             };
           }
         }
+        if (cancelled) return;
         callIdRef.current = callId;
         setStatus(CALL_STATUS.RINGING);
+        if (isCaller) startRingTone();
 
-        // Peer connection using server-resolved STUN/TURN ICE configuration.
         const iceConfig = svc.getIceConfiguration(serverIceConfig);
         const pc = new RTCPeerConnection({ iceServers: iceConfig.iceServers });
         pcRef.current = pc;
@@ -153,29 +223,46 @@ export default function CallScreen() {
         };
         pc.onconnectionstatechange = () => {
           if (pc.connectionState === 'connected') {
+            stopRingTone();
             connectedRef.current = true;
             setStatus(CALL_STATUS.ACTIVE);
             startTimer();
             if (callIdRef.current) {
               svc.updateCallSessionState(callIdRef.current, 'connected', 'webrtc_connected').catch(logIgnored('src/screens/CallScreen.jsx:160'));
             }
+          } else if (pc.connectionState === 'reconnecting') {
+            setQuality({ label: 'Reconnecting', rttMs: null });
           } else if (['failed', 'disconnected'].includes(pc.connectionState) && !endedRef.current) {
             setError('Connection lost.');
           }
         };
 
-        // Local ICE candidates → signaling doc.
+        statsTimerRef.current = setInterval(async () => {
+          if (!pcRef.current || pcRef.current.connectionState !== 'connected') return;
+          try {
+            const stats = await pcRef.current.getStats();
+            let rttMs = null;
+            stats.forEach((report) => {
+              if (report.type === 'candidate-pair' && report.nominated && typeof report.currentRoundTripTime === 'number') {
+                rttMs = Math.round(report.currentRoundTripTime * 1000);
+              }
+            });
+            if (rttMs !== null) {
+              const label = rttMs < 150 ? 'Good' : rttMs < 350 ? 'Fair' : 'Weak';
+              setQuality({ label, rttMs });
+            }
+          } catch { /* ignore telemetry poll errors */ }
+        }, 4000);
+
         pc.onicecandidate = (e) => {
           if (e.candidate) svc.addIceCandidate(callId, e.candidate, user.uid).catch((err) => {
             console.warn('ICE candidate publish failed', err?.message);
           });
         };
-        // Remote ICE candidates ← signaling doc.
         iceUnsubRef.current = await svc.subscribeToIce(callId, user.uid, async (candidate) => {
-          try { await pc.addIceCandidate(candidate); } catch (e) { /* stale/duplicate candidate */ }
+          try { await pc.addIceCandidate(candidate); } catch { /* stale/duplicate candidate */ }
         });
 
-        // Offer/answer/status exchange.
         unsubRef.current = await svc.subscribe(callId, async (data) => {
           if (CALL_TERMINAL_STATES.includes(data.status) && !endedRef.current) {
             const label =
@@ -186,7 +273,7 @@ export default function CallScreen() {
                   : data.status === CALL_STATUS.TIMED_OUT || data.status === CALL_STATUS.MISSED
                     ? 'No answer'
                     : 'Call ended';
-            endCall();
+            endCall(label);
             toast.info(label);
             return;
           }
@@ -194,15 +281,19 @@ export default function CallScreen() {
             await pc.setRemoteDescription(data.offer);
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
-            await svc.setAnswer(callId, answer);
+            // Record server accept transition BEFORE/independently of SDP answer so
+            // `ringing -> accepted -> connected` never triggers failed-precondition.
             await svc.respondToCall(callId, 'accept').catch((err) => {
               console.warn('Call accept could not be recorded', err?.message);
             });
+            await svc.setAnswer(callId, answer);
+            stopRingTone();
             connectedRef.current = true;
             setStatus(CALL_STATUS.ACTIVE);
             startTimer();
           } else if (data.answer && isCaller && !pc.currentRemoteDescription) {
             await pc.setRemoteDescription(data.answer);
+            stopRingTone();
             connectedRef.current = true;
             setStatus(CALL_STATUS.ACTIVE);
             startTimer();
@@ -215,21 +306,91 @@ export default function CallScreen() {
           await svc.setOffer(callId, offer);
         }
       } catch (err) {
+        stopMediaHardware();
         setError(err?.message || 'Could not start the call.');
-        toast.error('Could not start the call.');
+        toast.error(err?.message || 'Could not start the call.');
       }
     };
     init();
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationId, user?.uid, isAudioCall, isIncoming, incomingCallId]);
+  }, [conversationId, user?.uid, isAudioCall, isIncoming, incomingCallId, sessionSeed]);
 
   const toggleMute = () => {
     const audio = localStreamRef.current?.getAudioTracks()[0];
     if (audio) { audio.enabled = !audio.enabled; setMuted(!audio.enabled); }
   };
+
   const toggleCamera = () => {
     const video = localStreamRef.current?.getVideoTracks()[0];
     if (video) { video.enabled = !video.enabled; setCameraOff(!video.enabled); }
+  };
+
+  const flipCamera = async () => {
+    if (isAudioCall || screenSharing) return;
+    const nextMode = facingMode === 'user' ? 'environment' : 'user';
+    try {
+      const nextStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: nextMode }, audio: false });
+      const newTrack = nextStream.getVideoTracks()[0];
+      if (!newTrack) return;
+      const oldTrack = localStreamRef.current?.getVideoTracks()[0];
+      const sender = pcRef.current?.getSenders().find((s) => s.track?.kind === 'video');
+      if (sender) await sender.replaceTrack(newTrack);
+      if (oldTrack) {
+        localStreamRef.current?.removeTrack(oldTrack);
+        oldTrack.stop();
+      }
+      localStreamRef.current?.addTrack(newTrack);
+      if (localRef.current) localRef.current.srcObject = localStreamRef.current;
+      setFacingMode(nextMode);
+      setCameraOff(false);
+    } catch {
+      toast.error('Camera switch unavailable on this device.');
+    }
+  };
+
+  const toggleScreenShare = async () => {
+    if (isAudioCall) return;
+    if (screenSharing) {
+      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current = null;
+      const camTrack = localStreamRef.current?.getVideoTracks()[0] || null;
+      const sender = pcRef.current?.getSenders().find((s) => s.track?.kind === 'video');
+      if (sender && camTrack) await sender.replaceTrack(camTrack);
+      if (localRef.current && localStreamRef.current) localRef.current.srcObject = localStreamRef.current;
+      setScreenSharing(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      toast.error('Screen sharing is not supported in this browser.');
+      return;
+    }
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const screenTrack = displayStream.getVideoTracks()[0];
+      if (!screenTrack) return;
+      screenStreamRef.current = displayStream;
+      const sender = pcRef.current?.getSenders().find((s) => s.track?.kind === 'video');
+      if (sender) await sender.replaceTrack(screenTrack);
+      if (localRef.current) localRef.current.srcObject = displayStream;
+      screenTrack.onended = () => {
+        setScreenSharing(false);
+        const camTrack = localStreamRef.current?.getVideoTracks()[0] || null;
+        const videoSender = pcRef.current?.getSenders().find((s) => s.track?.kind === 'video');
+        if (videoSender && camTrack) videoSender.replaceTrack(camTrack).catch((err) => console.warn('[Call] restore camera track failed:', err?.message));
+        if (localRef.current && localStreamRef.current) localRef.current.srcObject = localStreamRef.current;
+      };
+      setScreenSharing(true);
+    } catch {
+      /* user cancelled screen picker */
+    }
+  };
+
+  const handleRedial = () => {
+    if (isIncoming) {
+      navigate(`/call/${conversationId}?type=${isAudioCall ? 'audio' : 'video'}`, { replace: true });
+    }
+    setSessionSeed((n) => n + 1);
   };
 
   const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -237,55 +398,152 @@ export default function CallScreen() {
   return (
     <div className="min-h-screen bg-[#03071B] text-white flex flex-col">
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 bg-[#050B24]/80">
-        <button type="button" onClick={() => { endCall(); navigate(-1); }} aria-label="Back" className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
-          <ArrowLeft className="w-5 h-5" aria-hidden="true" />
-        </button>
-        <div>
-          <p className="font-semibold">{peer?.name || 'Call'}</p>
-          <p className="text-xs text-slate-400 tabular-nums">{status === 'active' ? fmt(elapsed) : status === 'ringing' ? 'Ringing…' : status}</p>
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 bg-[#050B24]/85 backdrop-blur-xl">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => { endCall(); navigate(-1); }}
+            aria-label="Back"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          >
+            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+          </button>
+          <div className="min-w-0">
+            <p className="font-semibold truncate">{peer?.name || 'Call'}</p>
+            <p className="text-xs text-slate-400 tabular-nums">
+              {status === CALL_STATUS.ACTIVE
+                ? fmt(elapsed)
+                : status === CALL_STATUS.RINGING
+                  ? 'Ringing…'
+                  : status === CALL_STATUS.ENDED
+                    ? (endReason || 'Call ended')
+                    : 'Connecting…'}
+            </p>
+          </div>
         </div>
+        {quality && status === CALL_STATUS.ACTIVE && (
+          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300 shrink-0 tabular-nums">
+            <Wifi
+              className={cn(
+                'w-3.5 h-3.5',
+                quality.label === 'Good' ? 'text-emerald-400' : quality.label === 'Fair' ? 'text-amber-400' : 'text-rose-400'
+              )}
+              aria-hidden="true"
+            />
+            <span>{quality.label}</span>
+            {typeof quality.rttMs === 'number' && (
+              <span className="text-slate-500">· {quality.rttMs}ms</span>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Video area */}
-      <div className="flex-1 relative">
-        {/* Remote video */}
+      {/* Video / Call Stage */}
+      <div className="flex-1 relative overflow-hidden">
         <video ref={remoteRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
-        {status !== 'active' && !error && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
+
+        {status !== CALL_STATUS.ACTIVE && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center bg-[#03071B]/90">
             {peer?.avatar ? (
-              <LazyImage src={peer.avatar} alt={peer.name} className="w-24 h-24 rounded-full object-cover" />
+              <LazyImage src={peer.avatar} alt={peer.name} className="w-24 h-24 rounded-full object-cover ring-2 ring-white/15" />
             ) : (
-              <div className="w-24 h-24 rounded-full bg-arvdoul-gradient flex items-center justify-center text-4xl font-bold">
+              <div className="w-24 h-24 rounded-full flex items-center justify-center text-4xl font-bold" style={{ background: BRAND_GRADIENT }}>
                 {(peer?.name || 'U').charAt(0).toUpperCase()}
               </div>
             )}
-            <p className="text-slate-300 text-sm">{error || (status === 'ringing' ? 'Waiting for answer…' : 'Connecting…')}</p>
+
+            {status === CALL_STATUS.ENDED ? (
+              <div className="space-y-3 max-w-xs">
+                <p className="text-base font-bold text-white">{endReason || 'Call ended'}</p>
+                {elapsed > 0 && (
+                  <p className="text-xs text-slate-400 tabular-nums">Duration · {fmt(elapsed)}</p>
+                )}
+                <div className="flex items-center justify-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={handleRedial}
+                    className="min-h-[44px] px-5 rounded-xl text-xs font-bold text-white flex items-center gap-2 shadow-lg hover:brightness-110 transition"
+                    style={{ background: BRAND_GRADIENT }}
+                  >
+                    <Phone className="w-4 h-4" aria-hidden="true" />
+                    <span>Call again</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/messages/${conversationId}`, { replace: true })}
+                    className="min-h-[44px] px-4 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-white transition"
+                  >
+                    Back to chat
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-slate-300 text-sm max-w-xs">
+                {error || (status === CALL_STATUS.RINGING ? 'Waiting for answer…' : 'Connecting…')}
+              </p>
+            )}
           </div>
         )}
 
         {/* Local video (PiP) — hidden for audio-only calls */}
-        {!isAudioCall && (
-          <div className="absolute bottom-4 right-4 w-28 h-40 rounded-xl overflow-hidden border-2 border-white/20 bg-gray-900">
-            <video ref={localRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+        {!isAudioCall && status !== CALL_STATUS.ENDED && (
+          <div className="absolute bottom-4 right-4 w-28 h-40 rounded-xl overflow-hidden border-2 border-white/20 bg-gray-900 shadow-2xl">
+            <video ref={localRef} autoPlay playsInline muted className={cn('w-full h-full object-cover', cameraOff && !screenSharing && 'opacity-20')} />
           </div>
         )}
       </div>
 
       {/* Controls */}
-      <div className="flex items-center justify-center gap-6 py-6">
-        <button type="button" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'} className={cn('p-4 rounded-full transition', muted ? 'bg-red-500' : 'bg-white/10 hover:bg-white/20')}>
-          {muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
-        </button>
-        <button type="button" onClick={() => { endCall(); navigate(-1); }} aria-label="End call" className="p-5 rounded-full bg-red-500 hover:bg-red-600">
-          <PhoneOff className="w-7 h-7" />
-        </button>
-        {!isAudioCall && (
-          <button type="button" onClick={toggleCamera} aria-label={cameraOff ? 'Camera on' : 'Camera off'} className={cn('p-4 rounded-full transition', cameraOff ? 'bg-red-500' : 'bg-white/10 hover:bg-white/20')}>
-            {cameraOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
+      {status !== CALL_STATUS.ENDED && (
+        <div className="flex items-center justify-center gap-4 sm:gap-6 py-5 px-4 border-t border-white/10 bg-[#050B24]/90 backdrop-blur-xl">
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-label={muted ? 'Unmute' : 'Mute'}
+            className={cn('min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full transition', muted ? 'bg-red-500 text-white' : 'bg-white/10 hover:bg-white/20')}
+          >
+            {muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
           </button>
-        )}
-      </div>
+
+          {!isAudioCall && (
+            <>
+              <button
+                type="button"
+                onClick={toggleCamera}
+                aria-label={cameraOff ? 'Camera on' : 'Camera off'}
+                className={cn('min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full transition', cameraOff ? 'bg-red-500 text-white' : 'bg-white/10 hover:bg-white/20')}
+              >
+                {cameraOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
+              </button>
+              <button
+                type="button"
+                onClick={flipCamera}
+                aria-label="Switch camera"
+                className="min-w-[52px] min-h-[52px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 transition"
+              >
+                <RefreshCw className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleScreenShare}
+                aria-label={screenSharing ? 'Stop screen share' : 'Share screen'}
+                className={cn('hidden sm:flex min-w-[52px] min-h-[52px] items-center justify-center rounded-full transition', screenSharing ? 'bg-indigo-500 text-white' : 'bg-white/10 hover:bg-white/20')}
+              >
+                {screenSharing ? <MonitorOff className="w-5 h-5" /> : <MonitorUp className="w-5 h-5" />}
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => { endCall('Call ended'); }}
+            aria-label="End call"
+            className="min-w-[60px] min-h-[60px] flex items-center justify-center rounded-full bg-red-500 hover:bg-red-600 shadow-lg"
+          >
+            <PhoneOff className="w-7 h-7" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
