@@ -330,7 +330,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         applyServerConversations(res.conversations || [], { hasMore: res.hasMore, nextCursor: res.nextCursor });
       } catch (err) {
         if (!cancelled && conversationsRef.current.length === 0) {
-          setConversationsError(err?.message || 'Could not load your conversations.');
+          const rawMsg = String(err?.message || '');
+          const isIndexErr = rawMsg.toLowerCase().includes('requires an index');
+          setConversationsError(isIndexErr ? 'Messages are syncing. Tap Retry to refresh.' : (rawMsg || 'Could not load your conversations.'));
           setConversations([]);
         }
       } finally {
@@ -365,7 +367,12 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                     return;
                   }
                   if (conversationsRef.current.length === 0 && payload?.error) {
-                    setConversationsError(payload.error);
+                    const rawErr = String(payload.error || '');
+                    setConversationsError(
+                      rawErr.toLowerCase().includes('requires an index')
+                        ? 'Messages are syncing. Tap Retry to refresh.'
+                        : rawErr
+                    );
                     setLoadingConversations(false);
                   }
                   return;
@@ -744,7 +751,14 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           }
         }
       } catch (err) {
-        if (!cancelled) setCallsError(err?.message || 'Could not load call history');
+        if (!cancelled) {
+          const rawErr = String(err?.message || '');
+          setCallsError(
+            rawErr.toLowerCase().includes('requires an index')
+              ? 'Call history is syncing. Tap Retry in a moment.'
+              : (rawErr || 'Could not load call history')
+          );
+        }
       } finally {
         if (!cancelled) setLoadingCalls(false);
       }

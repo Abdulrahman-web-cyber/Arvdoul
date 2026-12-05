@@ -13,6 +13,7 @@ import { pickDisplayName, deriveHandle } from './profileReadModel.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { extractHashtags as parseHashtags, extractMentions as parseMentions } from '../utils/entityParser.js';
 import { buildPostSearchTokens } from '../utils/searchTokens.js';
+import { logIgnored } from '../utils/logIgnored.js';
 
 class LRUCache {
   constructor(maxSize = 100, ttl = 60000) {
@@ -139,6 +140,9 @@ class EnterpriseFirestoreService {
   async ensureInitialized() {
     if (!this.initialized || !this.firestore) {
       await this.initialize();
+    }
+    if (typeof countersManager?._ensure === 'function') {
+      countersManager._ensure().catch(logIgnored('src/services/firestoreService.js:ensureCounters'));
     }
     return this.firestore;
   }
@@ -1250,11 +1254,16 @@ class EnterpriseFirestoreService {
       // No inner catch: a failed transaction surfaces as success:false so the
       // optimistic UI can restore the like instead of pretending it persisted.
       await runTransaction(this.firestore, async (transaction) => {
-        const likeSnap = await transaction.get(userLikeRef);
-        if (!likeSnap.exists()) return;
+        const [likeSnap, postLikeSnap] = await Promise.all([
+          transaction.get(userLikeRef),
+          transaction.get(postLikeRef),
+        ]);
+        const userExists = Boolean(likeSnap?.exists?.());
+        const postLikeExists = Boolean(postLikeSnap?.exists?.());
+        if (!userExists && !postLikeExists) return;
         await countersManager.incrementInTransaction(transaction, { docPath: `posts/${postId}`, field: 'likes', amount: -1 });
-        transaction.delete(userLikeRef);
-        transaction.delete(postLikeRef);
+        if (userExists) transaction.delete(userLikeRef);
+        if (postLikeExists) transaction.delete(postLikeRef);
       });
 
       this._rememberLocalLike(postId, userId, false);

@@ -129,8 +129,8 @@ describe('cross-user safety edge permission guards', () => {
     socialGraphService.inflight.clear();
   });
 
-  test('_assertNotBlocked checks only viewer perspective via getRelationship and handles both block directions', async () => {
-    const relSpy = jest.spyOn(socialGraphService, 'getRelationship')
+  test('_assertNotBlocked checks only viewer perspective via getBlockStatus and handles both block directions', async () => {
+    const relSpy = jest.spyOn(socialGraphService, 'getBlockStatus')
       .mockResolvedValueOnce({ isBlocking: false, isBlockedBy: false })
       .mockResolvedValueOnce({ isBlocking: true, isBlockedBy: false })
       .mockResolvedValueOnce({ isBlocking: false, isBlockedBy: true });

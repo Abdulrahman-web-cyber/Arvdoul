@@ -33,6 +33,7 @@ import {
   sanitizeExternalUrl,
   MESSAGE_DELIVERY_STATES,
   toEpochMs,
+  clearScopedDraft,
 } from '../config/messagingContracts.js';
 import MessageInput from '../components/messaging/MessageInput.jsx';
 import MessageBubble from '../components/messaging/MessageBubble.jsx';
@@ -645,6 +646,20 @@ export default function ChatScreen() {
 
       const optimisticCreatedAt = new Date();
       pendingRef.current.set(localId, { conversationId, createdAt: optimisticCreatedAt, data: { ...data, type: msgType } });
+      if (uid && conversationId) {
+        clearScopedDraft(uid, conversationId);
+        const optimisticPreview = isPoll
+          ? `Poll: ${data.pollQuestion || data.content}`
+          : typeof data.content === 'string'
+            ? data.content
+            : '';
+        patchWarmConversationPreview(uid, conversationId, {
+          preview: optimisticPreview,
+          type: msgType,
+          senderId: uid,
+          timestamp: optimisticCreatedAt,
+        });
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -915,6 +930,15 @@ export default function ChatScreen() {
         conversationId,
         data: { type, content, media: mediaPayload },
       });
+      if (uid && conversationId) {
+        clearScopedDraft(uid, conversationId);
+        patchWarmConversationPreview(uid, conversationId, {
+          preview: content || `[${type}]`,
+          type,
+          senderId: uid,
+          timestamp: new Date(),
+        });
+      }
       setMessages((prev) => [
         ...prev,
         {

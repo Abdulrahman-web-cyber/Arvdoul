@@ -43,19 +43,29 @@ class CountersManager {
     this.logger = new Logger({ name: 'counters' });
     this._firestore = null;
     this._methods = null;
+    this._ensurePromise = null;
     this._sumCache = new Map();
     this._inflightApply = new Map();
   }
 
   async _ensure() {
-    if (this._methods) return { firestore: this._firestore, m: this._methods };
-    const [{ getFirestoreInstance }, firestoreModule] = await Promise.all([
-      import('../firebase/firebase.js'),
-      import('firebase/firestore'),
-    ]);
-    this._firestore = await getFirestoreInstance();
-    this._methods = firestoreModule;
-    return { firestore: this._firestore, m: this._methods };
+    if (this._methods && this._firestore) return { firestore: this._firestore, m: this._methods };
+    if (!this._ensurePromise) {
+      this._ensurePromise = Promise.all([
+        import('../firebase/firebase.js'),
+        import('firebase/firestore'),
+      ])
+        .then(async ([{ getFirestoreInstance }, firestoreModule]) => {
+          this._firestore = await getFirestoreInstance();
+          this._methods = firestoreModule;
+          return { firestore: this._firestore, m: this._methods };
+        })
+        .catch((err) => {
+          this._ensurePromise = null;
+          throw err;
+        });
+    }
+    return this._ensurePromise;
   }
 
   _shardKey(docPath, field, shardIndex) {
@@ -63,6 +73,9 @@ class CountersManager {
   }
 
   _shardRef(firestore, docPath, field, shardIndex) {
+    if (!this._methods?.doc) {
+      throw new Error('CountersManager not initialized before _shardRef');
+    }
     const { doc } = this._methods;
     return doc(firestore, this.collection, this._shardKey(docPath, field, shardIndex));
   }

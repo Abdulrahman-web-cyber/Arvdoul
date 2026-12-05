@@ -349,22 +349,48 @@ const useCommentsStore = create(
    HELPERS
    ═══════════════════════════════════════════════════════════ */
 function rankComments(ids, byId, ranking, pinnedId = null) {
-  let roots = ids.map(id => byId[id]).filter(Boolean);
-  if (pinnedId && byId[pinnedId]) {
-    roots = [byId[pinnedId], ...roots.filter(c => c.id !== pinnedId)];
-  }
+  const toMs = (val) => {
+    if (!val) return 0;
+    if (typeof val.toMillis === 'function') return val.toMillis();
+    if (typeof val.toDate === 'function') return val.toDate().getTime();
+    const ms = new Date(val).getTime();
+    return Number.isNaN(ms) ? 0 : ms;
+  };
+  const replyCount = (c) => (
+    typeof c?.repliesCount === 'number'
+      ? c.repliesCount
+      : (Array.isArray(c?.replies) ? c.replies.length : (Number(c?.replies) || 0))
+  );
+  const hasPinned = Boolean(pinnedId && byId[pinnedId] && ids.includes(pinnedId));
+  const pinned = hasPinned ? byId[pinnedId] : null;
+  const roots = ids
+    .filter((id) => !hasPinned || id !== pinnedId)
+    .map((id) => byId[id])
+    .filter(Boolean);
+
   if (ranking === 'newest') {
-    roots.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  } else if (ranking === 'top') {
-    roots.sort((a, b) => (b.likes || 0) - (a.likes || 0));
+    roots.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+  } else if (ranking === 'oldest') {
+    roots.sort((a, b) => toMs(a.createdAt) - toMs(b.createdAt));
+  } else if (ranking === 'top' || ranking === 'popular') {
+    roots.sort((a, b) => {
+      const diff = ((b.likes || 0) - (b.dislikes || 0)) - ((a.likes || 0) - (a.dislikes || 0));
+      return diff !== 0 ? diff : toMs(b.createdAt) - toMs(a.createdAt);
+    });
+  } else if (ranking === 'controversial') {
+    roots.sort((a, b) => {
+      const diff = ((b.likes || 0) + (b.dislikes || 0)) - ((a.likes || 0) + (a.dislikes || 0));
+      return diff !== 0 ? diff : toMs(b.createdAt) - toMs(a.createdAt);
+    });
   } else {
     roots.sort((a, b) => {
-      const scoreA = (a.likes || 0) / (1 + Math.pow(0.5, (Date.now() - new Date(a.createdAt)) / 3600000));
-      const scoreB = (b.likes || 0) / (1 + Math.pow(0.5, (Date.now() - new Date(b.createdAt)) / 3600000));
-      return scoreB - scoreA;
+      const scoreA = ((a.likes || 0) * 2) + (replyCount(a) * 3) - (a.dislikes || 0);
+      const scoreB = ((b.likes || 0) * 2) + (replyCount(b) * 3) - (b.dislikes || 0);
+      return scoreB !== scoreA ? scoreB - scoreA : toMs(b.createdAt) - toMs(a.createdAt);
     });
   }
-  return roots;
+  const ordered = pinned ? [pinned, ...roots] : roots;
+  return ordered.map((c) => c.id);
 }
 
 const formatCommentText = (text, navigate) => {
@@ -1399,8 +1425,15 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   }, [currentUser?.uid]);
 
   // ── Load Comments ────────────────────────────────────
+  const pendingSortRef = useRef(null);
   const loadComments = useCallback(async (reset = false, { silent = false, sortBy: sortByOverride = null } = {}) => {
-    if (!postId || !isOpen || fetchLockRef.current) return;
+    if (!postId || !isOpen) return;
+    if (fetchLockRef.current) {
+      if (reset && sortByOverride) {
+        pendingSortRef.current = sortByOverride;
+      }
+      return;
+    }
     fetchLockRef.current = true;
     if (fetchLockTimeoutRef.current) clearTimeout(fetchLockTimeoutRef.current);
     fetchLockTimeoutRef.current = setTimeout(() => {
@@ -1467,8 +1500,13 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       if (reset && !silent) setLoadingInitial(postId, false);
       if (fetchLockTimeoutRef.current) clearTimeout(fetchLockTimeoutRef.current);
       fetchLockRef.current = false;
+      const queuedSort = pendingSortRef.current;
+      if (queuedSort && mountedRef.current && isOpen) {
+        pendingSortRef.current = null;
+        loadComments(true, { sortBy: queuedSort });
+      }
     }
-  }, [postId, post?.pinnedCommentId, ranking, postState.nextCursor, currentUser?.uid, isOpen, setLoadingInitial, setComments, appendComments]);
+  }, [postId, post?.pinnedCommentId, post?.stats?.comments, ranking, postState.nextCursor, currentUser?.uid, isOpen, setLoadingInitial, setComments, appendComments]);
 
   useEffect(() => {
     const prevOwner = useCommentsStore.getState().ownerUid;
@@ -1512,7 +1550,13 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         for (const fresh of update.comments) {
           const currentState = useCommentsStore.getState().getPostState(postId);
           if (currentState.byId[fresh.id]) {
-            updateComment(postId, fresh.id, fresh);
+            const safePatch = { ...fresh };
+            if (pendingLikes.current.has(fresh.id)) {
+              delete safePatch.likes;
+              delete safePatch.likesBy;
+              delete safePatch.userLiked;
+            }
+            updateComment(postId, fresh.id, safePatch);
           } else {
             if (!fresh.parentId) prependRoot(postId, fresh);
             else addReply(postId, fresh);

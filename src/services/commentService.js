@@ -1690,14 +1690,20 @@ class UltimateCommentService {
           return toMs(b.createdAt) - toMs(a.createdAt);
         });
         break;
-      case 'best':
+      case 'best': {
+        const replyCount = (c) => (
+          typeof c?.repliesCount === 'number'
+            ? c.repliesCount
+            : (Array.isArray(c?.replies) ? c.replies.length : (Number(c?.replies) || 0))
+        );
         sorted.sort((a, b) => {
-          const aRank = ((a.likes || 0) * 2) + ((a.repliesCount || 0) * 3) - (a.dislikes || 0);
-          const bRank = ((b.likes || 0) * 2) + ((b.repliesCount || 0) * 3) - (b.dislikes || 0);
+          const aRank = ((a.likes || 0) * 2) + (replyCount(a) * 3) - (a.dislikes || 0);
+          const bRank = ((b.likes || 0) * 2) + (replyCount(b) * 3) - (b.dislikes || 0);
           if (bRank !== aRank) return bRank - aRank;
           return toMs(b.createdAt) - toMs(a.createdAt);
         });
         break;
+      }
       case 'controversial':
         sorted.sort((a, b) => {
           const aTotal = (a.likes || 0) + (a.dislikes || 0);

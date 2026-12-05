@@ -743,9 +743,12 @@ export const useProfileStore = create(
               ? friendCountSettled.value
               : initialFriendCount;
 
-          const balance = isOwner && balanceSettled.status === 'fulfilled' && typeof balanceSettled.value === 'number'
-            ? balanceSettled.value
-            : initialBalance;
+          const balanceResult = isOwner
+            ? (balanceSettled.status === 'fulfilled' && typeof balanceSettled.value === 'number'
+                ? balanceSettled.value
+                : initialBalance)
+            : null;
+          const balance = typeof balanceResult === 'number' ? balanceResult : null;
 
           const position = positionSettled.status === 'fulfilled' ? positionSettled.value : null;
 

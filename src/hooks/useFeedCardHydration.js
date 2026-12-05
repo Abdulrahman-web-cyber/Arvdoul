@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import firestoreService from '../services/firestoreService.js';
+import { logIgnored } from '../utils/logIgnored.js';
 
 const MAX_BATCH_IDS = 60;
 
@@ -83,9 +84,14 @@ export function useFeedCardHydration(posts, viewerUid) {
           ? firestoreService.getSavedPostIds(viewerUid, postIds)
           : Promise.resolve(new Set()),
         authorIds.length > 0
-          ? import('../services/socialGraphService.js').then(({ getSocialGraphService }) =>
-              getSocialGraphService().getEdgeSet(viewerUid, authorIds, { include: ['follow'] })
-            )
+          ? import('../services/socialGraphService.js').then(({ getSocialGraphService }) => {
+              const graph = getSocialGraphService();
+              // Pre-warm safety edges in the background so PostCard Follow/Block taps hit RAM in 0ms.
+              if (typeof graph.getHiddenAuthorIds === 'function') {
+                graph.getHiddenAuthorIds(viewerUid).catch(logIgnored('src/hooks/useFeedCardHydration.js:getHiddenAuthorIds'));
+              }
+              return graph.getEdgeSet(viewerUid, authorIds, { include: ['follow'] });
+            })
           : Promise.resolve(new Map()),
       ]);
 

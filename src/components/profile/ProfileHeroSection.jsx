@@ -1063,33 +1063,20 @@ export const ProfileHeroSection = memo(({
   const websiteLabel = effectiveWebsiteRaw
     ? (!rawWebsite && bioLinks[0]?.title ? bioLinks[0].title : toDomainLabel(effectiveWebsiteRaw, websiteHref))
     : '';
-  const websiteNorm = websiteHref ? websiteHref.toLowerCase().replace(/\/+$/, '') : '';
   const displayBioLinks = useMemo(() => {
     if (!linksAllowed) return [];
     const seen = new Set();
+    const rawNorm = rawWebsite ? sanitizeProfileUrl(rawWebsite)?.toLowerCase().replace(/\/+$/, '') : '';
     const list = [];
     for (const item of bioLinks) {
       const norm = item.href.toLowerCase().replace(/\/+$/, '');
+      if (rawNorm && norm === rawNorm && !item.title) continue;
       if (seen.has(norm)) continue;
       seen.add(norm);
       list.push(item);
     }
-    if (websiteHref) {
-      const normW = websiteHref.toLowerCase().replace(/\/+$/, '');
-      if (!seen.has(normW)) {
-        seen.add(normW);
-        list.unshift({
-          id: `website_${normW}`,
-          href: websiteHref,
-          title: '',
-          domain: toDomainLabel(effectiveWebsiteRaw, websiteHref),
-          label: toDomainLabel(effectiveWebsiteRaw, websiteHref),
-          isPrimary: true,
-        });
-      }
-    }
     return list;
-  }, [linksAllowed, bioLinks, websiteHref, effectiveWebsiteRaw]);
+  }, [linksAllowed, bioLinks, rawWebsite]);
   const visibleBioLinks = showAllBioLinks ? displayBioLinks : displayBioLinks.slice(0, 2);
   const hiddenBioLinksCount = Math.max(0, displayBioLinks.length - visibleBioLinks.length);
   const joinedDate = profile?.createdAt ? formatJoinedDate(profile.createdAt) : null;

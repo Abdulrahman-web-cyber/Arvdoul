@@ -29,6 +29,7 @@ export const LOCAL_NOTIFS_WARM_PREFIX = 'arvdoul_notifs_warm_';
 export const LOCAL_CONNECTIONS_WARM_PREFIX = 'arvdoul_conns_warm_';
 export const LOCAL_SETTINGS_WARM_PREFIX = 'arvdoul_settings_warm_';
 export const LOCAL_ADMIN_WARM_PREFIX = 'arvdoul_admin_warm_';
+export const LOCAL_GRAPH_WARM_PREFIX = 'arvdoul_graph_warm_';
 
 const CREATE_POST_DB_NAME = 'arvdoul_create_post_v6';
 const CREATE_POST_DB_VERSION = 5;
@@ -567,6 +568,7 @@ export function invalidateWarmConnections(uid) {
     }
   }
   for (const k of keys) storage.removeItem(k);
+  invalidateWarmSafetyGraph(uid);
 }
 
 /** Unified local comment cache helpers shared across commentService & CommentsDrawer. */
@@ -857,6 +859,32 @@ export function writeWarmAdminStatus(userId, isAdmin) {
   writeWarmJson(`${LOCAL_ADMIN_WARM_PREFIX}${userId}`, isAdmin);
 }
 
+const SAFETY_GRAPH_WARM_TTL_MS = 3 * 60 * 1000;
+
+/** Synchronous, uid-scoped warm safety graph cache (blocks + reverse blocks + mutes + restricts). */
+export function readWarmSafetyGraph(userId) {
+  if (!userId) return null;
+  return readWarmJson(`${LOCAL_GRAPH_WARM_PREFIX}${userId}`, SAFETY_GRAPH_WARM_TTL_MS);
+}
+
+export function writeWarmSafetyGraph(userId, data) {
+  if (!userId || !data || typeof data !== 'object') return;
+  const trimList = (arr) => (Array.isArray(arr) ? arr.filter(Boolean).slice(0, 500) : []);
+  writeWarmJson(`${LOCAL_GRAPH_WARM_PREFIX}${userId}`, {
+    blockedIds: trimList(data.blockedIds),
+    blockedByIds: trimList(data.blockedByIds),
+    mutedIds: trimList(data.mutedIds),
+    restrictedIds: trimList(data.restrictedIds),
+  });
+}
+
+export function invalidateWarmSafetyGraph(userId) {
+  if (typeof window === 'undefined' || !window.localStorage || !userId) return;
+  try {
+    window.localStorage.removeItem(`${LOCAL_GRAPH_WARM_PREFIX}${userId}`);
+  } catch { /* ignore */ }
+}
+
 /**
  * Reads the device-local like set for one account.
  *
@@ -919,6 +947,7 @@ const WARM_PREFIXES_TO_PURGE = [
   LOCAL_CONNECTIONS_WARM_PREFIX,
   LOCAL_SETTINGS_WARM_PREFIX,
   LOCAL_ADMIN_WARM_PREFIX,
+  LOCAL_GRAPH_WARM_PREFIX,
   COMMENT_DRAFT_PREFIX,
   'arvdoul_coins_',
 ];
@@ -994,6 +1023,7 @@ export default {
   LOCAL_CONNECTIONS_WARM_PREFIX,
   LOCAL_SETTINGS_WARM_PREFIX,
   LOCAL_ADMIN_WARM_PREFIX,
+  LOCAL_GRAPH_WARM_PREFIX,
   readWarmProfile,
   writeWarmProfile,
   readWarmFeed,
@@ -1024,6 +1054,9 @@ export default {
   removeWarmSettings,
   readWarmAdminStatus,
   writeWarmAdminStatus,
+  readWarmSafetyGraph,
+  writeWarmSafetyGraph,
+  invalidateWarmSafetyGraph,
   readLocalLikes,
   writeLocalLikes,
   setLocalLike,

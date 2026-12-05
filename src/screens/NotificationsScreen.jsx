@@ -707,7 +707,11 @@ export default function NotificationsScreen() {
       unsub = notificationsService.subscribeToUserNotifications(user.uid, (payload) => {
         clearTimeout(safetyTimer);
         if (payload?.type === 'error') {
-          setNotificationsError(payload.error || 'Could not load notifications.');
+          const rawErr = String(payload.error || '');
+          const cleanErr = /requires an index|failed-precondition/i.test(rawErr)
+            ? 'Loading notifications is taking a moment. Please retry.'
+            : (rawErr || 'Could not load notifications.');
+          setNotificationsError(cleanErr);
           setNotificationsLoading(false);
           return;
         }
@@ -1041,15 +1045,7 @@ export default function NotificationsScreen() {
   const windowUnreadCount = useMemo(() => {
     return notifications.filter((n) => n.unread).length;
   }, [notifications]);
-  const unreadCount = useMemo(() => {
-    if (authoritativeUnread === null || authoritativeUnread === undefined) {
-      return windowUnreadCount;
-    }
-    if (notifications.length < 50) {
-      return windowUnreadCount;
-    }
-    return Math.max(authoritativeUnread, windowUnreadCount);
-  }, [authoritativeUnread, windowUnreadCount, notifications.length]);
+  const unreadCount = authoritativeUnread ?? windowUnreadCount;
 
   const totalPendingNetworkCount = requests.length + followRequests.length;
 

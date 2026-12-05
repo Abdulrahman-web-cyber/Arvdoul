@@ -748,9 +748,9 @@ function PostCardContent({
       dispatch({
         type: 'HYDRATE_VIEWER_STATE',
         payload: {
-          liked: Boolean(viewerState.liked || readLocalLikes(uid)[post.id]),
+          liked: dirtyLikeRef.current ? Boolean(engagementRef.current.liked) : Boolean(viewerState.liked || readLocalLikes(uid)[post.id]),
           saved: Boolean(viewerState.saved),
-          reaction: initialLocalReaction ?? null,
+          reaction: dirtyReactionRef.current ? (engagementRef.current.reaction ?? null) : (initialLocalReaction ?? null),
         },
       });
       return undefined;
@@ -762,9 +762,9 @@ function PostCardContent({
         dispatch({
           type: 'HYDRATE_VIEWER_STATE',
           payload: {
-            liked: Boolean(state.liked || readLocalLikes(uid)[post.id]),
+            liked: dirtyLikeRef.current ? Boolean(engagementRef.current.liked) : Boolean(state.liked || readLocalLikes(uid)[post.id]),
             saved: Boolean(state.saved),
-            reaction: state.reaction ?? null,
+            reaction: dirtyReactionRef.current ? (engagementRef.current.reaction ?? null) : (state.reaction ?? null),
           },
         });
       })
@@ -800,6 +800,14 @@ function PostCardContent({
   const debounceLikeRef = useRef(null);
   const debounceReactionRef = useRef(null);
   const likeLockRef = useRef(false);
+  const mountedRef = useRef(true);
+  const dirtyLikeRef = useRef(false);
+  const desiredLikedRef = useRef(engagement.liked);
+  const pendingLikeBaselineRef = useRef(null);
+  const pendingLikeCommitRef = useRef(null);
+  const likeInFlightRef = useRef(false);
+  const dirtyReactionRef = useRef(false);
+  const pendingReactionCommitRef = useRef(null);
   const isAuthor = Boolean(currentUser?.uid && targetAuthorId && currentUser.uid === targetAuthorId);
   const canComment =
     post.enableComments !== false &&
@@ -1211,13 +1219,27 @@ function PostCardContent({
     () => handleReportPost('Inappropriate image', 'Reported from a post image'),
     [handleReportPost]);
 
-  // Cleanup timers
+  // Cleanup timers (flush any pending like/reaction writes so scrolling or navigating never drops taps)
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
       if (longPressTimer.current) clearTimeout(longPressTimer.current);
-      if (debounceLikeRef.current) clearTimeout(debounceLikeRef.current);
-      if (debounceReactionRef.current) clearTimeout(debounceReactionRef.current);
+      if (debounceLikeRef.current) {
+        clearTimeout(debounceLikeRef.current);
+        debounceLikeRef.current = null;
+        if (typeof pendingLikeCommitRef.current === 'function') {
+          pendingLikeCommitRef.current();
+        }
+      }
+      if (debounceReactionRef.current) {
+        clearTimeout(debounceReactionRef.current);
+        debounceReactionRef.current = null;
+        if (typeof pendingReactionCommitRef.current === 'function') {
+          pendingReactionCommitRef.current();
+        }
+      }
     };
   }, []);
 
@@ -1228,7 +1250,7 @@ function PostCardContent({
     };
   }, []);
 
-  // HANDLERS with snapshot rollback, separate debounces, lock
+  // HANDLERS with snapshot rollback, serialized desired-state commits, unmount flush
   const handleLikeClick = useCallback(() => {
     if (!canReact) return;
     // Identity comes from the live session only; a localStorage uid can belong
@@ -1240,42 +1262,77 @@ function PostCardContent({
     }
     if (likeLockRef.current) return;
     likeLockRef.current = true;
-    setTimeout(() => { likeLockRef.current = false; }, 300);
+    setTimeout(() => { likeLockRef.current = false; }, 100);
 
-    const snapshot = takeSnapshot();
-    const newLiked = !snapshot.liked;
+    if (!dirtyLikeRef.current) {
+      pendingLikeBaselineRef.current = takeSnapshot();
+    }
+    const newLiked = !engagementRef.current.liked;
+    dirtyLikeRef.current = true;
+    desiredLikedRef.current = newLiked;
     dispatch({ type: 'SET_LIKED', payload: newLiked });
     triggerHaptic('light');
 
     // Persist immediately in client storage (uid-scoped)
     setLocalLike(userId, post.id, newLiked);
 
-    if (debounceLikeRef.current) clearTimeout(debounceLikeRef.current);
-    debounceLikeRef.current = setTimeout(async () => {
+    const flushLikeWrite = async () => {
+      pendingLikeCommitRef.current = null;
+      if (likeInFlightRef.current) return;
+      likeInFlightRef.current = true;
       try {
-        let res;
-        if (navigator.onLine) {
-          res = newLiked
-            ? await firestoreService.likePost?.(post.id, userId)
-            : await firestoreService.unlikePost?.(post.id, userId);
-        } else {
-          await addToOfflineQueue(newLiked ? 'like' : 'unlike', { postId: post.id, userId });
-        }
-        // A rate-limited / failed write returns success:false (no throw). Roll
-        // the optimistic heart back so the UI never shows an unpersisted like.
-        if (res && res.success === false && !res.localOnly) {
-          rollbackTo(snapshot);
-          setLocalLike(userId, post.id, snapshot.liked);
-          toast.error('Could not update like');
-          return;
+        while (true) {
+          const targetLiked = desiredLikedRef.current;
+          let res;
+          if (navigator.onLine) {
+            res = targetLiked
+              ? await firestoreService.likePost?.(post.id, userId)
+              : await firestoreService.unlikePost?.(post.id, userId);
+          } else {
+            await addToOfflineQueue(targetLiked ? 'like' : 'unlike', { postId: post.id, userId });
+          }
+          // A rate-limited / failed write returns success:false (no throw). Roll
+          // the optimistic heart back so the UI never shows an unpersisted like.
+          if (res && res.success === false && !res.localOnly) {
+            const baseline = pendingLikeBaselineRef.current;
+            dirtyLikeRef.current = false;
+            pendingLikeBaselineRef.current = null;
+            if (baseline) {
+              desiredLikedRef.current = baseline.liked;
+              setLocalLike(userId, post.id, baseline.liked);
+              if (mountedRef.current) rollbackTo(baseline);
+            }
+            toast.error('Could not update like');
+            break;
+          }
+          if (desiredLikedRef.current === targetLiked) {
+            dirtyLikeRef.current = false;
+            pendingLikeBaselineRef.current = null;
+            break;
+          }
         }
       } catch (err) {
         // A thrown write (network/offline) rolls the optimistic state back.
-        rollbackTo(snapshot);
-        setLocalLike(userId, post.id, snapshot.liked);
+        const baseline = pendingLikeBaselineRef.current;
+        dirtyLikeRef.current = false;
+        pendingLikeBaselineRef.current = null;
+        if (baseline) {
+          desiredLikedRef.current = baseline.liked;
+          setLocalLike(userId, post.id, baseline.liked);
+          if (mountedRef.current) rollbackTo(baseline);
+        }
         toast.error('Could not update like');
+      } finally {
+        likeInFlightRef.current = false;
       }
-    }, 250);
+    };
+
+    pendingLikeCommitRef.current = flushLikeWrite;
+    if (debounceLikeRef.current) clearTimeout(debounceLikeRef.current);
+    debounceLikeRef.current = setTimeout(() => {
+      debounceLikeRef.current = null;
+      flushLikeWrite();
+    }, 180);
   }, [canReact, currentUser, post.id, takeSnapshot, rollbackTo]);
 
   const handleReaction = useCallback((reaction) => {
@@ -1288,6 +1345,7 @@ function PostCardContent({
     const snapshot = takeSnapshot();
     const emoji = typeof reaction === 'string' ? reaction : reaction.emoji;
     const newReaction = snapshot.reaction === emoji ? null : emoji;
+    dirtyReactionRef.current = true;
     dispatch({ type: 'SET_REACTION', payload: newReaction });
     triggerHaptic('light');
 
@@ -1304,8 +1362,8 @@ function PostCardContent({
       }
     }
 
-    if (debounceReactionRef.current) clearTimeout(debounceReactionRef.current);
-    debounceReactionRef.current = setTimeout(async () => {
+    const flushReactionWrite = async () => {
+      pendingReactionCommitRef.current = null;
       try {
         let res;
         if (navigator.onLine) {
@@ -1321,8 +1379,9 @@ function PostCardContent({
             await addToOfflineQueue('removeReaction', { postId: post.id, userId: effectiveUserId });
           }
         }
+        dirtyReactionRef.current = false;
         if (res && res.success === false && !res.localOnly) {
-          rollbackTo(snapshot);
+          if (mountedRef.current) rollbackTo(snapshot);
           if (typeof window !== 'undefined') {
             if (snapshot.reaction) localStorage.setItem(reactionKey, snapshot.reaction);
             else localStorage.removeItem(reactionKey);
@@ -1330,14 +1389,22 @@ function PostCardContent({
           toast.error('Could not update reaction');
         }
       } catch {
-        rollbackTo(snapshot);
+        dirtyReactionRef.current = false;
+        if (mountedRef.current) rollbackTo(snapshot);
         if (typeof window !== 'undefined') {
           if (snapshot.reaction) localStorage.setItem(reactionKey, snapshot.reaction);
           else localStorage.removeItem(reactionKey);
         }
         toast.error('Could not update reaction');
       }
-    }, 250);
+    };
+
+    pendingReactionCommitRef.current = flushReactionWrite;
+    if (debounceReactionRef.current) clearTimeout(debounceReactionRef.current);
+    debounceReactionRef.current = setTimeout(() => {
+      debounceReactionRef.current = null;
+      flushReactionWrite();
+    }, 180);
   }, [canReact, currentUser, post.id, takeSnapshot, rollbackTo]);
 
   // Post-embedded poll vote. `PollCard` was rendered without `onVote`, so every

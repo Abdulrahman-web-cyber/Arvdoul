@@ -172,11 +172,12 @@ describe('profile cache and unknown-value isolation', () => {
 
   test('unknown wallet balance is not initialized as a measured zero', () => {
     expect(store).toMatch(/balance: null,/);
-    expect(store).toContain('balance = typeof balanceResult === \'number\' ? balanceResult : null');
+    expect(store).toContain("typeof baseResolvedProfile.coins === 'number' && Number.isFinite(baseResolvedProfile.coins)");
+    expect(store).toContain("balanceSettled.status === 'fulfilled' && typeof balanceSettled.value === 'number'");
   });
 
   test('profile refresh clears stale XP instead of carrying it forward', () => {
-    expect(store).toContain("state.experience = rawXp !== null && Number.isFinite(Number(rawXp)) ? Number(rawXp) : null");
+    expect(store).toContain('state.experience = rawBaseXp !== null && Number.isFinite(Number(rawBaseXp)) ? Number(rawBaseXp) : null');
   });
 
   test('unknown XP and coin balance remain unavailable until numeric data exists', () => {

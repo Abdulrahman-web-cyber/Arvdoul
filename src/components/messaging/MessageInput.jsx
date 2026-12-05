@@ -235,6 +235,8 @@ const MessageInput = React.memo(
       if (!text.trim() && attachedFiles.length === 0) return;
       if (isSending || disabled) return;
 
+      const textSnapshot = text;
+      const filesSnapshot = attachedFiles;
       try {
         setIsSending(true);
         if (attachedFiles.length > 0) {
@@ -255,18 +257,27 @@ const MessageInput = React.memo(
           }
           setAttachedFiles(remainingFiles);
           if (anyUnsent) return;
+          setText('');
+          if (uid && conversationId) clearScopedDraft(uid, conversationId);
+          setViewOnce(false);
+          textInputRef.current?.focus();
         } else {
-          const sendRes = await onSendMessage?.({ type: 'text', content: text });
-          if (sendRes?.failed || sendRes?.cancelled) return;
+          // Clear composer & draft immediately so fast navigation back to Inbox never leaves stale "Draft:"
+          setText('');
+          if (uid && conversationId) {
+            clearScopedDraft(uid, conversationId);
+          }
+          const sendRes = await onSendMessage?.({ type: 'text', content: textSnapshot });
+          if (sendRes?.cancelled && !sendRes?.requestSent) {
+            setText(textSnapshot);
+            return;
+          }
+          textInputRef.current?.focus();
         }
-        setText('');
-        if (uid && conversationId) {
-          clearScopedDraft(uid, conversationId);
-        }
-        setAttachedFiles([]);
-        setViewOnce(false);
-        textInputRef.current?.focus();
       } catch (error) {
+        if (filesSnapshot.length === 0 && textSnapshot) {
+          setText(textSnapshot);
+        }
         toast.error(error?.message || 'Failed to send message');
         console.error('Send error:', error);
       } finally {
@@ -1279,7 +1290,7 @@ const MessageInput = React.memo(
                   if (opts.length < 2) { toast.error('Enter at least 2 poll options.'); return; }
                   setIsSending(true);
                   try {
-                    await onSendMessage?.({
+                    const sendRes = await onSendMessage?.({
                       type: 'poll',
                       content: q,
                       pollQuestion: q,
@@ -1287,11 +1298,14 @@ const MessageInput = React.memo(
                       allowMultiple: pollAllowMultiple,
                       anonymousVotes: pollAnonymous,
                     });
-                    setShowPollModal(false);
-                    setPollQuestion('');
-                    setPollOptions(['', '']);
-                    setPollAllowMultiple(false);
-                    setPollAnonymous(false);
+                    if (!sendRes?.failed && !sendRes?.cancelled) {
+                      if (uid && conversationId) clearScopedDraft(uid, conversationId);
+                      setShowPollModal(false);
+                      setPollQuestion('');
+                      setPollOptions(['', '']);
+                      setPollAllowMultiple(false);
+                      setPollAnonymous(false);
+                    }
                   } catch (err) {
                     toast.error(err?.message || 'Could not send poll');
                   } finally {

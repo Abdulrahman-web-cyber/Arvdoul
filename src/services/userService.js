@@ -588,6 +588,9 @@ class ProfessionalUserService {
 
     const rawData = snap.data();
     const full = { id: snap.id, uid: snap.id, ...rawData };
+    if (typeof socialGraphService?._writeCache === 'function' && socialGraphService.rawProfileCache) {
+      socialGraphService._writeCache(socialGraphService.rawProfileCache, snap.id, { ...full }, 400);
+    }
 
     const targetUid = resolvedUserId || snap.id || userId;
     const isSelfUser = Boolean((requesterId && (requesterId === userId || requesterId === targetUid)) || options.forSelf === true);
@@ -1506,7 +1509,10 @@ class ProfessionalUserService {
     if (!userA || !userB || userA === userB) return;
     await this._ensureInitialized();
     const { getSocialGraphService } = await import('./socialGraphService.js');
-    const edge = await getSocialGraphService().getBlockStatus(userA, userB);
+    const graph = getSocialGraphService();
+    const edge = typeof graph.getBlockStatus === 'function'
+      ? await graph.getBlockStatus(userA, userB)
+      : await graph.getRelationship(userA, userB);
     if (edge.isBlocking) throw new Error('You have blocked this user');
     if (edge.isBlockedBy) throw new Error('Blocked by user');
   }
@@ -1520,7 +1526,10 @@ class ProfessionalUserService {
   async _isBlockedPair(userA, userB) {
     if (!userA || !userB || userA === userB) return false;
     const { getSocialGraphService } = await import('./socialGraphService.js');
-    const edge = await getSocialGraphService().getBlockStatus(userA, userB);
+    const graph = getSocialGraphService();
+    const edge = typeof graph.getBlockStatus === 'function'
+      ? await graph.getBlockStatus(userA, userB)
+      : await graph.getRelationship(userA, userB);
     return Boolean(edge.isBlocking || edge.isBlockedBy);
   }
 
@@ -1573,10 +1582,25 @@ class ProfessionalUserService {
     // Creating the edge directly (the old behaviour) let anyone unilaterally
     // follow a private account and thereby read its posts, so a follow against a
     // private target becomes a pending request the owner approves.
-    let targetIsPrivate = false;
+    let targetIsPrivate = null;
     try {
-      const targetSnap = await getDoc(doc(this.firestore, 'users', followingId));
-      targetIsPrivate = targetSnap.exists() && targetSnap.data()?.isPrivate === true;
+      const cachedRaw = typeof socialGraphService?._readCache === 'function' && socialGraphService.rawProfileCache
+        ? socialGraphService._readCache(socialGraphService.rawProfileCache, followingId, 60000)
+        : null;
+      if (cachedRaw && typeof cachedRaw.isPrivate === 'boolean') {
+        targetIsPrivate = cachedRaw.isPrivate;
+      } else {
+        const memProfile =
+          this.cache?.get?.(`profile_${followingId}_${followerId}_normal`)?.data ||
+          this.cache?.get?.(`profile_${followingId}`)?.data;
+        if (memProfile && typeof memProfile.isPrivate === 'boolean') {
+          targetIsPrivate = memProfile.isPrivate;
+        }
+      }
+      if (targetIsPrivate === null) {
+        const targetSnap = await getDoc(doc(this.firestore, 'users', followingId));
+        targetIsPrivate = targetSnap.exists() && targetSnap.data()?.isPrivate === true;
+      }
     } catch (privacyErr) {
       // Unknown privacy is not public. Abort instead of creating an edge that
       // could bypass a private account's approval boundary.
@@ -1765,7 +1789,7 @@ class ProfessionalUserService {
     let hydrated = new Map();
     if (fromIds.length > 0) {
       try {
-        const hydratedList = await socialGraphService.hydrateProfiles(fromIds, { viewerId: userId, withPresence: true });
+        const hydratedList = await socialGraphService.hydrateProfiles(fromIds, { viewerId: userId, withPresence: false });
         hydrated = new Map((Array.isArray(hydratedList) ? hydratedList : []).map((p) => [p?.uid || p?.id, p]));
       } catch (e) {
         logger.warn('Follow request profile hydration failed', { userId, error: e?.message });
@@ -1942,6 +1966,26 @@ class ProfessionalUserService {
     const cached = this.cache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < 60000) {
       return cached.data;
+    }
+    if (typeof socialGraphService?._readCache === 'function') {
+      const edgeHit = socialGraphService.edgeCache
+        ? socialGraphService._readCache(socialGraphService.edgeCache, `edge_${followerId}_${followingId}`, 60000)
+        : null;
+      const followHit = edgeHit || (!includeReverse && socialGraphService.followEdgeCache
+        ? socialGraphService._readCache(socialGraphService.followEdgeCache, `follow_${followerId}_${followingId}_req`, 60000)
+        : null);
+      if (followHit) {
+        const fastResult = { isFollowing: Boolean(followHit.isFollowing) };
+        if (includeReverse) {
+          fastResult.isFollower = Boolean(followHit.isFollower);
+          fastResult.isMutualFriend = Boolean(followHit.isFollowing && followHit.isFollower);
+        }
+        if (!fastResult.isFollowing && followHit.requestStatus === 'pending') {
+          fastResult.requestStatus = 'pending';
+        }
+        this.cache.set(cacheKey, { data: fastResult, timestamp: Date.now() });
+        return fastResult;
+      }
     }
     try {
       await this._ensureInitialized();
@@ -2423,7 +2467,7 @@ class ProfessionalUserService {
     let hydrated = new Map();
     if (otherIds.length > 0) {
       try {
-        const hydratedList = await socialGraphService.hydrateProfiles(otherIds, { viewerId: userId, withPresence: true });
+        const hydratedList = await socialGraphService.hydrateProfiles(otherIds, { viewerId: userId, withPresence: false });
         hydrated = new Map((Array.isArray(hydratedList) ? hydratedList : []).map((p) => [p?.uid || p?.id, p]));
       } catch (e) {
         logger.warn('Friend request profile hydration failed', { userId, error: e?.message });

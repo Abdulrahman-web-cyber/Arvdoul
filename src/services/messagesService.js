@@ -1227,14 +1227,16 @@ class UltimateMessagingService {
     const dedupeKey = `user_convs:${userId}:${options.limit || 50}:${options.startAfter || ''}`;
     return this._runDeduped(dedupeKey, async () => {
       const convsRef = this.fs.collection(this.firestore, 'conversations');
+      const pageSize = options.limit || 50;
       let snap;
+      let usedFallback = false;
       try {
         let q = this.fs.query(
           convsRef,
           this.fs.where('participants', 'array-contains', userId),
           this.fs.where('isActive', '==', true),
           this.fs.orderBy('lastActivity', 'desc'),
-          this.fs.limit((options.limit || 50) * 2)
+          this.fs.limit(pageSize * 2)
         );
         if (options.startAfter) {
           const cursorSnap = await this.fs.getDoc(
@@ -1250,11 +1252,12 @@ class UltimateMessagingService {
         if (!code.includes('failed-precondition') && !msg.includes('index')) {
           throw indexErr;
         }
+        usedFallback = true;
         logger.warn('[messagesService] getUserConversations falling back without isActive index filter', { error: indexErr?.message });
         const fallbackQ = this.fs.query(
           convsRef,
           this.fs.where('participants', 'array-contains', userId),
-          this.fs.limit((options.limit || 50) * 2)
+          this.fs.limit(Math.min(pageSize * 4, 200))
         );
         snap = await this.fs.getDocs(fallbackQ);
       }
@@ -1274,7 +1277,13 @@ class UltimateMessagingService {
         }
         conversations.push(conv);
       });
-      conversations.sort((a, b) => (this._toMillis(b.lastActivity) || 0) - (this._toMillis(a.lastActivity) || 0));
+      conversations.sort((a, b) => (this._toMillis(b.lastActivity || b.updatedAt || b.createdAt) || 0) - (this._toMillis(a.lastActivity || a.updatedAt || a.createdAt) || 0));
+      if (usedFallback && options.startAfter) {
+        const cursorIdx = conversations.findIndex((c) => c.id === String(options.startAfter));
+        if (cursorIdx !== -1) {
+          conversations = conversations.slice(cursorIdx + 1);
+        }
+      }
 
       const allParticipantIds = new Set();
       conversations.forEach(c => (c.participants || []).forEach(p => allParticipantIds.add(p)));
@@ -1318,7 +1327,6 @@ class UltimateMessagingService {
         finalConversations = await this._injectConversationListAds(enriched, userId, options).catch(() => enriched);
       }
 
-      const pageSize = options.limit || 50;
       const hasMore = snap.docs.length > pageSize;
       const pageConvs = finalConversations.slice(0, pageSize);
       const realConvs = pageConvs.filter((c) => !c?.isAd);
@@ -2174,7 +2182,7 @@ class UltimateMessagingService {
       }
       if (tornDown) return;
 
-      const listenMessages = (targetQuery, onSnap) =>
+      const listenMessages = (targetQuery, onSnap, isFallback = false, messagesRefForFallback = null) =>
         this.fs.onSnapshot(
           targetQuery,
           (snap) => {
@@ -2182,7 +2190,19 @@ class UltimateMessagingService {
             onSnap(snap);
           },
           (err) => {
-            const msg = err?.message || 'Live message stream interrupted';
+            const code = String(err?.code || '').toLowerCase();
+            const msg = String(err?.message || 'Live message stream interrupted');
+            if (!isFallback && !tornDown && messagesRefForFallback && (code.includes('failed-precondition') || msg.toLowerCase().includes('index'))) {
+              logger.warn('[messagesService] live message stream falling back without composite index', { conversationId, error: msg });
+              try { unsubscribeMessages?.(); } catch { /* noop */ }
+              const fallbackQ = this.fs.query(
+                messagesRefForFallback,
+                this.fs.orderBy('createdAt', 'desc'),
+                this.fs.limit(50)
+              );
+              unsubscribeMessages = listenMessages(fallbackQ, onSnap, true, null);
+              return;
+            }
             logger.warn('[messagesService] subscription error', err);
             const isRecoverable = err?.code === 'unavailable' || err?.code === 'deadline-exceeded';
             emitState(isRecoverable ? 'reconnecting' : 'error', msg);
@@ -2208,7 +2228,7 @@ class UltimateMessagingService {
           const msg = change.doc.data() || {};
           const hiddenForViewer = Array.isArray(msg.deletedFor) && msg.deletedFor.includes(userId);
           if (change.type === 'added' && !change.doc.metadata.hasPendingWrites) {
-            if (!hiddenForViewer) {
+            if (!hiddenForViewer && !msg.isDeleted) {
               const needsAsyncHydrate = (msg.encrypted && msg.encryptedData && this.unlockedPrivateKeys.get(userId))
                 || msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.POLL;
               if (needsAsyncHydrate) {
@@ -2253,7 +2273,7 @@ class UltimateMessagingService {
           this.fs.orderBy('createdAt', 'desc'),
           this.fs.limit(50)
         );
-        unsubscribeMessages = listenMessages(q, handleSnapshot);
+        unsubscribeMessages = listenMessages(q, handleSnapshot, false, messagesRef);
 
         clearTimeout(monthlyRebindTimer);
         if (messagesSubPath.startsWith(`conversations/${conversationId}/messages_`)) {
@@ -3333,17 +3353,36 @@ class UltimateMessagingService {
     const activeUid = userId || this.auth?.currentUser?.uid;
     const shardPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, new Date());
     const messagesRef = this.fs.collection(this.firestore, ...shardPath.split('/'));
-    const snap = await this.fs.getDocs(
-      this.fs.query(
-        messagesRef,
-        this.fs.where('isDeleted', '==', false),
-        this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(Math.min(options.scanLimit || 100, 100))
-      )
-    );
+    const scanCap = Math.min(options.scanLimit || 100, 100);
+    let snap;
+    try {
+      snap = await this.fs.getDocs(
+        this.fs.query(
+          messagesRef,
+          this.fs.where('isDeleted', '==', false),
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(scanCap)
+        )
+      );
+    } catch (indexErr) {
+      const code = String(indexErr?.code || '').toLowerCase();
+      const msg = String(indexErr?.message || '').toLowerCase();
+      if (!code.includes('failed-precondition') && !msg.includes('index')) {
+        throw indexErr;
+      }
+      logger.warn('[messagesService] searchMessagesInConversation falling back without composite index');
+      snap = await this.fs.getDocs(
+        this.fs.query(
+          messagesRef,
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(scanCap)
+        )
+      );
+    }
     const candidates = [];
     snap.forEach((d) => {
       const msg = { id: d.id, ...d.data() };
+      if (msg.isDeleted) return;
       if (activeUid && Array.isArray(msg.deletedFor) && msg.deletedFor.includes(activeUid)) return;
       candidates.push(msg);
     });
@@ -3445,21 +3484,39 @@ class UltimateMessagingService {
     const boundedLimit = Math.min(Math.max(1, Number(options.limit) || 50), 100);
     const shardPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, new Date());
     const messagesRef = this.fs.collection(this.firestore, ...shardPath.split('/'));
-    const q = this.fs.query(
-      messagesRef,
-      this.fs.where('type', 'in', ['image', 'video', 'gif']),
-      this.fs.where('isDeleted', '==', false),
-      this.fs.orderBy('createdAt', 'desc'),
-      this.fs.limit(boundedLimit)
-    );
-    const snap = await this.fs.getDocs(q);
+    let snap;
+    try {
+      const q = this.fs.query(
+        messagesRef,
+        this.fs.where('type', 'in', ['image', 'video', 'gif']),
+        this.fs.where('isDeleted', '==', false),
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(boundedLimit)
+      );
+      snap = await this.fs.getDocs(q);
+    } catch (indexErr) {
+      const code = String(indexErr?.code || '').toLowerCase();
+      const msg = String(indexErr?.message || '').toLowerCase();
+      if (!code.includes('failed-precondition') && !msg.includes('index')) {
+        throw indexErr;
+      }
+      logger.warn('[messagesService] getConversationMedia falling back without composite index');
+      snap = await this.fs.getDocs(
+        this.fs.query(
+          messagesRef,
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(Math.min(boundedLimit * 2, 100))
+        )
+      );
+    }
     const media = [];
     snap.forEach((d) => {
       const m = { id: d.id, ...d.data() };
+      if (m.isDeleted || !['image', 'video', 'gif'].includes(m.type)) return;
       if (activeUid && Array.isArray(m.deletedFor) && m.deletedFor.includes(activeUid)) return;
       media.push(m);
     });
-    return { success: true, media };
+    return { success: true, media: media.slice(0, boundedLimit) };
   }
 
   async getConversationSharedItems(conversationId, { category = 'media', limit: pageLimit = 30, userId = null } = {}) {
@@ -3482,18 +3539,39 @@ class UltimateMessagingService {
       constraints.push(this.fs.where('type', '==', 'shared_content'));
     }
 
-    const snap = await this.fs.getDocs(
-      this.fs.query(
-        messagesRef,
-        ...constraints,
-        this.fs.where('isDeleted', '==', false),
-        this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(boundedLimit)
-      )
-    );
+    let snap;
+    try {
+      snap = await this.fs.getDocs(
+        this.fs.query(
+          messagesRef,
+          ...constraints,
+          this.fs.where('isDeleted', '==', false),
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(boundedLimit)
+        )
+      );
+    } catch (indexErr) {
+      const code = String(indexErr?.code || '').toLowerCase();
+      const msg = String(indexErr?.message || '').toLowerCase();
+      if (!code.includes('failed-precondition') && !msg.includes('index')) {
+        throw indexErr;
+      }
+      logger.warn('[messagesService] getConversationSharedItems falling back without composite index', { category });
+      snap = await this.fs.getDocs(
+        this.fs.query(
+          messagesRef,
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(Math.min(boundedLimit * 2, 100))
+        )
+      );
+    }
     const items = [];
     snap.forEach((d) => {
       const m = { id: d.id, ...d.data() };
+      if (m.isDeleted) return;
+      if (category === 'media' && !['image', 'video', 'gif'].includes(m.type)) return;
+      if (category === 'files' && !['file', 'audio', 'voice'].includes(m.type)) return;
+      if (category === 'shared' && m.type !== 'shared_content') return;
       if (activeUid && Array.isArray(m.deletedFor) && m.deletedFor.includes(activeUid)) return;
       if (category === 'links') {
         const safeUrl = sanitizeExternalUrl(m.linkPreview?.url) || extractFirstSafeUrl(m.content);
@@ -3503,7 +3581,7 @@ class UltimateMessagingService {
       }
       items.push(m);
     });
-    return { success: true, items };
+    return { success: true, items: items.slice(0, boundedLimit) };
   }
 
   async resolveSharedContentItem(sharedContent) {
