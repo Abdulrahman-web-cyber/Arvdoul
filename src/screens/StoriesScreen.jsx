@@ -1392,9 +1392,23 @@ export default function StoriesScreen() {
   }, [currentItem, activeStoryIndex, effectivePaused, isMuted]);
 
   useEffect(() => () => {
+    clearTimeout(holdTimerRef.current);
     storyAudioRef.current?.pause();
     storyAudioRef.current = null;
   }, []);
+
+  const stopStagePointer = (e) => {
+    clearTimeout(holdTimerRef.current);
+    e.stopPropagation();
+  };
+
+  const stopStageProps = {
+    onClick: (e) => e.stopPropagation(),
+    onMouseDown: stopStagePointer,
+    onMouseUp: stopStagePointer,
+    onTouchStart: stopStagePointer,
+    onTouchEnd: stopStagePointer,
+  };
 
   // Tap & Gesture handling on immersive stage
   const handleStagePointerDown = (e) => {
@@ -2274,7 +2288,7 @@ export default function StoriesScreen() {
                     const secsLeft = Math.max(0, Math.floor((endsAt - countdownNow) / 1000));
                     return (
                       <div
-                        onClick={(e) => e.stopPropagation()}
+                        {...stopStageProps}
                         className="absolute top-28 left-1/2 -translate-x-1/2 z-20 px-4 py-2.5 rounded-2xl bg-black/75 backdrop-blur-md border border-white/20 text-white text-center shadow-xl"
                       >
                         <div className="flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-wider text-white/75 font-bold">
@@ -2289,7 +2303,7 @@ export default function StoriesScreen() {
                   {/* Interactive Poll Sticker */}
                   {pollSticker && (
                     <div
-                      onClick={(e) => e.stopPropagation()}
+                      {...stopStageProps}
                       className="absolute bottom-40 left-4 right-4 z-20"
                     >
                       <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl">
@@ -2349,7 +2363,7 @@ export default function StoriesScreen() {
                   {/* Interactive Quiz Sticker */}
                   {quizSticker && !pollSticker && (
                     <div
-                      onClick={(e) => e.stopPropagation()}
+                      {...stopStageProps}
                       className="absolute bottom-40 left-4 right-4 z-20"
                     >
                       <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl">
@@ -2428,9 +2442,10 @@ export default function StoriesScreen() {
                   {/* Interactive Emoji Slider Sticker */}
                   {emojiSliderSticker && !pollSticker && !quizSticker && (
                     <div
-                      onClick={(e) => e.stopPropagation()}
-                      onPointerDown={(e) => { e.stopPropagation(); setIsPaused(true); }}
-                      onPointerUp={() => setIsPaused(false)}
+                      {...stopStageProps}
+                      onPointerDown={(e) => { stopStagePointer(e); setIsPaused(true); }}
+                      onPointerUp={(e) => { e.stopPropagation(); setIsPaused(false); }}
+                      onPointerCancel={() => setIsPaused(false)}
                       className="absolute bottom-40 left-4 right-4 z-20"
                     >
                       <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-2.5">
@@ -2483,7 +2498,7 @@ export default function StoriesScreen() {
                   {/* Interactive Q&A Sticker */}
                   {questionSticker && !pollSticker && !quizSticker && !emojiSliderSticker && (
                     <div
-                      onClick={(e) => e.stopPropagation()}
+                      {...stopStageProps}
                       className="absolute bottom-40 left-4 right-4 z-20"
                     >
                       {isOwnStory ? (
@@ -2538,7 +2553,7 @@ export default function StoriesScreen() {
 
                   {/* Mention, Music, & Link Pills */}
                   <div
-                    onClick={(e) => e.stopPropagation()}
+                    {...stopStageProps}
                     className={cn(
                       'absolute bottom-28 left-4 right-4 z-20 flex flex-wrap items-center gap-2 transition-opacity',
                       isHoldingChromeHidden ? 'opacity-0 pointer-events-none' : 'opacity-100'

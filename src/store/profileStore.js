@@ -334,10 +334,9 @@ export const useProfileStore = create(
         authProfile.createdAt ||
         authProfile.updatedAt ||
         authProfile.profileCompletedAt ||
-        typeof authProfile.bio === 'string' ||
-        typeof authProfile.username === 'string' ||
-        typeof authProfile.followerCount === 'number' ||
-        typeof authProfile.isProfileComplete === 'boolean'
+        (typeof authProfile.bio === 'string' && authProfile.bio.trim().length > 0) ||
+        (typeof authProfile.username === 'string' && authProfile.username.trim().length > 0) ||
+        typeof authProfile.followerCount === 'number'
       );
       if (!hasFirestoreFields) return false;
       const current = get();

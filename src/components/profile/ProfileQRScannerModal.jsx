@@ -382,7 +382,7 @@ const ProfileQRScannerModal = memo(({
         aria-label="Scan Profile QR Code"
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "relative w-full max-w-sm rounded-3xl p-5 sm:p-6 border shadow-2xl transition-all max-h-[calc(100dvh-9rem)] sm:max-h-[85dvh] overflow-y-auto",
+          "relative w-full max-w-sm rounded-3xl p-5 sm:p-6 border shadow-2xl transition-all max-h-[calc(100dvh-11.5rem)] sm:max-h-[85dvh] overflow-y-auto",
           isDark
             ? "bg-[#0B1230] border-white/[0.14] text-white shadow-[0_20px_50px_rgba(3,7,27,0.75)]"
             : "bg-white border-slate-200 text-slate-900 shadow-[0_16px_50px_rgba(0,0,0,0.12)]"

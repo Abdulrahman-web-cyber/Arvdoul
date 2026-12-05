@@ -21,7 +21,7 @@ import { Logger } from './Logger.js';
 
 const COUNTER_SHARDS_COLLECTION = 'counter_shards';
 const SUM_CACHE_TTL_MS = 45 * 1000; // 45s cache for summed counters
-const APPLY_CHUNK_CONCURRENCY = 3;
+const APPLY_CHUNK_CONCURRENCY = 8;
 
 function hashString(str) {
   let h = 5381;

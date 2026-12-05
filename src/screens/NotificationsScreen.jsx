@@ -63,6 +63,7 @@ const FILTERS = [
 
 const NOTIFICATION_TYPE_ALIASES = {
   like: 'post_like',
+  gift: 'coin_gift',
   gift_received: 'coin_gift',
   coins_earned: 'coin_gift',
   coin_reward: 'coin_gift',
@@ -88,6 +89,14 @@ export default function NotificationsScreen() {
     const params = new URLSearchParams(location.search);
     return params.get('tab') === 'network' ? 'network' : 'alerts';
   });
+  const [networkTab, setNetworkTab] = useState('requests');
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('tab') === 'network') {
+      setMainTab('network');
+    }
+  }, [location.search]);
 
   const uidSeed = (() => {
     if (user?.uid) return user.uid;
@@ -99,7 +108,6 @@ export default function NotificationsScreen() {
   })();
 
   const [initialWarmNotifs] = useState(() => (uidSeed ? readWarmNotifications(uidSeed) : null));
-  const [networkTab, setNetworkTab] = useState('requests');
   const [followers, setFollowers] = useState([]);
   const [following, setFollowing] = useState([]);
   const [followStates, setFollowStates] = useState({});
@@ -686,9 +694,18 @@ export default function NotificationsScreen() {
         return Array.from(byId.values()).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
       });
     };
+    const safetyTimer = setTimeout(() => {
+      setNotificationsLoading((stillLoading) => {
+        if (stillLoading) {
+          setNotificationsError((prev) => prev || 'Taking longer than expected to reach notifications. Retry or check connection.');
+        }
+        return false;
+      });
+    }, 8000);
     let initialSnapDone = false;
     try {
       unsub = notificationsService.subscribeToUserNotifications(user.uid, (payload) => {
+        clearTimeout(safetyTimer);
         if (payload?.type === 'error') {
           setNotificationsError(payload.error || 'Could not load notifications.');
           setNotificationsLoading(false);
@@ -721,11 +738,13 @@ export default function NotificationsScreen() {
         mergeNotifications(raw.map(formatNotification), snapshotIdSet);
       });
     } catch (err) {
+      clearTimeout(safetyTimer);
       console.warn('Notifications stream warning:', err);
       setNotificationsError(err?.message || 'Could not load notifications.');
       setNotificationsLoading(false);
     }
     return () => {
+      clearTimeout(safetyTimer);
       if (typeof unsub === 'function') unsub();
     };
   }, [user?.uid, streamNonce]);
@@ -957,7 +976,7 @@ export default function NotificationsScreen() {
         if (activeFilter === 'Friends' && notif.category !== 'Friends' && notif.type !== 'friend_request') return false;
         if (activeFilter === 'Mentions' && notif.category !== 'Mentions' && notif.type !== 'mention' && notif.type !== 'channel_mention') return false;
         if (activeFilter === 'Stories' && notif.category !== 'Stories' && !notif.type?.includes('story') && !notif.type?.includes('vibe_')) return false;
-        if (activeFilter === 'Coins' && notif.category !== 'Coins' && !notif.type?.includes('coin')) return false;
+        if (activeFilter === 'Coins' && notif.category !== 'Coins' && !notif.type?.includes('coin') && !notif.type?.includes('gift')) return false;
         if (activeFilter === 'Live' && notif.category !== 'Live' && notif.type !== 'live_stream' && notif.type !== 'live_gift') return false;
         if (activeFilter === 'System' && notif.category !== 'System') return false;
       }
@@ -1447,7 +1466,7 @@ export default function NotificationsScreen() {
               })}
               <button
                 type="button"
-                onClick={loadNetwork}
+                onClick={() => loadNetwork(true)}
                 disabled={networkLoading}
                 title="Refresh network"
                 aria-label="Refresh network"
@@ -1467,13 +1486,19 @@ export default function NotificationsScreen() {
       <main className="max-w-2xl mx-auto px-4 pt-4 space-y-6">
         {mainTab === 'network' ? (
           <div className="space-y-4">
-            {networkLoading && followers.length === 0 && following.length === 0 && requests.length === 0 && followRequests.length === 0 ? (
+            {networkLoading && (
+              (networkTab === 'requests' && requests.length === 0) ||
+              (networkTab === 'followRequests' && followRequests.length === 0) ||
+              (networkTab === 'followers' && followers.length === 0) ||
+              (networkTab === 'following' && following.length === 0) ||
+              (networkTab === 'recommended' && recommended.length === 0)
+            ) ? (
               <ConnectionsSkeleton isDark={isDark} count={5} />
             ) : networkError ? (
               <ErrorState
                 title="Could not load your network"
                 message={networkError}
-                onRetry={loadNetwork}
+                onRetry={() => loadNetwork(true)}
               />
             ) : networkTab === 'requests' ? (
               filteredRequests.length === 0 ? (

@@ -860,11 +860,22 @@ export default function ProfileMyScreen() {
     ctxGenRef.current = gen;
     const key = `${currentUserId}|${viewAs}`;
     const snap = useProfileStore.getState();
+    const hasRealProfileFields = (p) => Boolean(
+      p && (
+        p.createdAt ||
+        p.updatedAt ||
+        p.profileCompletedAt ||
+        typeof p.followerCount === 'number' ||
+        (typeof p.username === 'string' && p.username.trim().length > 0) ||
+        (typeof p.bio === 'string' && p.bio.trim().length > 0)
+      )
+    );
     const hasWarmOwnerStore = Boolean(
       viewAs === 'owner' &&
       snap.profile &&
       (snap.profile.uid === currentUserId || snap.profile.id === currentUserId) &&
-      !snap.error
+      !snap.error &&
+      hasRealProfileFields(snap.profile)
     );
     if (hasWarmOwnerStore) {
       setLoadState({
@@ -892,7 +903,7 @@ export default function ProfileMyScreen() {
       : warmOwnerProf;
     const authProfileMatchesOwner = Boolean(
       viewAs === 'owner' &&
-      latestAuthProfile &&
+      hasRealProfileFields(latestAuthProfile) &&
       (!latestAuthProfile.uid || latestAuthProfile.uid === currentUserId) &&
       (!latestAuthProfile.id || latestAuthProfile.id === currentUserId) &&
       snap.hydrateOwnerSnapshot?.(currentUserId, latestAuthProfile)

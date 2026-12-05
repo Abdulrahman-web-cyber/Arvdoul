@@ -1064,7 +1064,7 @@ export default function PassportScreen() {
             <div
               onClick={(e) => e.stopPropagation()}
               className={cn(
-                'relative max-w-sm w-full p-6 rounded-3xl border text-center shadow-2xl max-h-[calc(100dvh-9rem)] sm:max-h-[85dvh] overflow-y-auto',
+                'relative max-w-sm w-full p-6 rounded-3xl border text-center shadow-2xl max-h-[calc(100dvh-11.5rem)] sm:max-h-[85dvh] overflow-y-auto',
                 isDark
                   ? 'bg-[#0B1230] border-white/[0.14] text-slate-100'
                   : 'bg-white border-slate-200 text-slate-900'
@@ -1092,7 +1092,7 @@ export default function PassportScreen() {
                     src={qrDataUrl}
                     loading="eager"
                     alt={`Citizen QR for ${passport.displayName || passport.citizenId}`}
-                    className="w-48 h-48 rounded-xl object-contain"
+                    className="w-44 h-44 sm:w-48 sm:h-48 rounded-xl object-contain"
                   />
                 )}
               </div>

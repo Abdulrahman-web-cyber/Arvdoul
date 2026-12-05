@@ -10,6 +10,7 @@
  */
 
 import { memo, useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { X, MapPin, Navigation, Search, Check, Shield, Loader2, Sparkles } from "lucide-react";
 import { toast } from 'sonner';
 import { cn } from '../../lib/utils';
@@ -225,9 +226,9 @@ const ProfileLocationModal = memo(({
     setCoords(null);
   };
 
-  return (
+  const modal = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4 bg-black/70 backdrop-blur-md animate-fade-in"
       onClick={() => !isSaving && onClose?.()}
     >
       <div
@@ -236,7 +237,7 @@ const ProfileLocationModal = memo(({
         aria-label="Profile Location"
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "relative w-full max-w-md rounded-3xl p-6 border shadow-2xl transition-all max-h-[90vh] overflow-y-auto",
+          "relative w-full max-w-md rounded-3xl p-6 border shadow-2xl transition-all max-h-[calc(100dvh-11rem)] sm:max-h-[90dvh] overflow-y-auto",
           isDark
             ? "bg-[#03071B]/88 backdrop-blur-2xl border-white/[0.10] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_14px_40px_rgba(3,7,27,0.55)]"
             : "bg-white border-slate-200 text-slate-900 shadow-[0_16px_50px_rgba(0,0,0,0.12)]"
@@ -464,6 +465,8 @@ const ProfileLocationModal = memo(({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body ? createPortal(modal, document.body) : modal;
 });
 
 ProfileLocationModal.displayName = 'ProfileLocationModal';

@@ -1189,7 +1189,7 @@ export default function HomeScreen() {
 
   // Core loader with all fixes
   const loadFeed = useCallback(
-    async (reset = false, skipCache = false, isPreload = false) => {
+    async (reset = false, skipCache = false, isPreload = false, silent = false) => {
       const effectiveUserId = user?.uid || localStorage.getItem('arvdoul_uid') || localStorage.getItem('uid') || 'guest_user';
       if (isLoadingRef.current && !isPreload && !reset) return;
       if (isPreload && preloadLockRef.current) return;
@@ -1237,7 +1237,11 @@ export default function HomeScreen() {
         setError(null);
         setFallbackMode(false);
         nextCursorRef.current = null;
-        setStatus(feedRef.current.length > 0 ? STATUS.REFRESHING : STATUS.LOADING);
+        if (silent && feedRef.current.length > 0) {
+          setStatus(STATUS.SUCCESS);
+        } else {
+          setStatus(feedRef.current.length > 0 ? STATUS.REFRESHING : STATUS.LOADING);
+        }
       } else if (!isPreload && !reset) {
         setStatus(STATUS.LOADING_MORE);
         loadMoreLockRef.current = true;
@@ -1311,6 +1315,7 @@ export default function HomeScreen() {
                   setCachedFeed(effectiveUserId, newPosts, 100);
                 }
                 writeWarmFeed(effectiveUserId, newPosts, activeFeedTab);
+                sweepStaleWarmCaches({ currentUid: effectiveUserId });
               }
               if (effectiveUserId !== 'guest_user') {
                 Promise.resolve(saveFeedSnapshot(effectiveUserId, newPosts)).catch((snapErr) => {
@@ -1718,13 +1723,13 @@ export default function HomeScreen() {
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      sweepStaleWarmCaches();
+      sweepStaleWarmCaches({ currentUid: user?.uid || initialCacheUid || null });
       pruneExpiredFeedCache();
       if (onlineRefreshDebounceRef.current) clearTimeout(onlineRefreshDebounceRef.current);
       onlineRefreshDebounceRef.current = setTimeout(() => {
         if (user?.uid) {
           sessionIdRef.current = Date.now();
-          loadFeedRef.current?.(true, true);
+          loadFeedRef.current?.(true, true, false, feedRef.current.length > 0);
           processOptimisticQueue(user.uid);
         }
       }, ONLINE_REFRESH_DEBOUNCE_MS);
@@ -1738,7 +1743,7 @@ export default function HomeScreen() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [user?.uid]);
+  }, [user?.uid, initialCacheUid]);
 
   // Background refresh on app resume (60s cooldown)
   const lastResumeSyncRef = useRef(0);
@@ -1749,7 +1754,7 @@ export default function HomeScreen() {
         if (now - lastResumeSyncRef.current < 60000) return;
         lastResumeSyncRef.current = now;
         sessionIdRef.current = now;
-        loadFeedRef.current?.(true, true);
+        loadFeedRef.current?.(true, true, false, feedRef.current.length > 0);
         processOptimisticQueue(user.uid);
       }
     };
@@ -1784,7 +1789,7 @@ export default function HomeScreen() {
       }
       if (authInitialized) {
         sessionIdRef.current = Date.now();
-        loadFeedRef.current?.(true, false);
+        loadFeedRef.current?.(true, false, false, swappedWarm);
       }
     }
   }, [activeFeedTab, user?.uid, initialCacheUid, authInitialized, hydratePost]);
@@ -1817,7 +1822,7 @@ export default function HomeScreen() {
       setStatus(safeWarm.length > 0 ? STATUS.SUCCESS : STATUS.LOADING);
     }
     if (!isLoadingRef.current) {
-      loadFeedRef.current?.(true);
+      loadFeedRef.current?.(true, false, false, feedRef.current.length > 0);
     }
   }, [user?.uid, authInitialized]);
 

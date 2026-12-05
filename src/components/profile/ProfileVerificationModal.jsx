@@ -12,6 +12,7 @@
  */
 
 import { memo, useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { X, BadgeCheck, ShieldCheck, CheckCircle2, Clock, Sparkles, AlertCircle, Send, Loader2, Lock } from "lucide-react";
 import { toast } from 'sonner';
 import { cn } from '../../lib/utils';
@@ -168,9 +169,9 @@ export const ProfileVerificationModal = memo(({
     }
   };
 
-  return (
+  const modal = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={() => !submitting && onClose?.()}
     >
       <div
@@ -179,7 +180,7 @@ export const ProfileVerificationModal = memo(({
         aria-label={isVerified ? 'Verified Account' : 'Creator Verification'}
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "relative w-full max-w-lg rounded-2xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[90vh]",
+          "relative w-full max-w-lg rounded-2xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-11rem)] sm:max-h-[90dvh]",
           isDark
             ? "bg-[#03071B]/88 backdrop-blur-2xl border-white/[0.10] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_14px_40px_rgba(3,7,27,0.55)]"
             : "bg-white border-slate-200 text-slate-900"
@@ -499,6 +500,8 @@ export const ProfileVerificationModal = memo(({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body ? createPortal(modal, document.body) : modal;
 });
 
 ProfileVerificationModal.displayName = 'ProfileVerificationModal';

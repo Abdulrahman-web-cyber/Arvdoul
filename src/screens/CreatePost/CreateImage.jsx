@@ -1701,9 +1701,11 @@ export default function CreateImage() {
         }
       }
 
-      const { blob: _blob, ...cleanUpdates } = updatedData || {};
+      const { blob: _blob, url: editedObjectUrl, ...cleanUpdates } = updatedData || {};
       const newPreview =
-        cleanUpdates.preview || (cleanUpdates.file ? URL.createObjectURL(cleanUpdates.file) : item.preview);
+        cleanUpdates.preview ||
+        (editedObjectUrl && editedObjectUrl.startsWith('blob:') ? editedObjectUrl : null) ||
+        (cleanUpdates.file ? URL.createObjectURL(cleanUpdates.file) : item.preview);
       if (newPreview && newPreview.startsWith('blob:')) {
         objectUrlsRef.current.push(newPreview);
       }

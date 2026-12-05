@@ -1,4 +1,5 @@
 import { memo, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { Eye, ShieldCheck, UserCheck, Users, X, Check } from "lucide-react";
 import { cn } from '../../lib/utils';
 
@@ -56,9 +57,9 @@ export const ProfilePerspectiveModal = memo(({
   if (!isOpen) return null;
   const isDark = theme === 'dark';
 
-  return (
+  const modal = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
@@ -158,6 +159,8 @@ export const ProfilePerspectiveModal = memo(({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body ? createPortal(modal, document.body) : modal;
 });
 
 ProfilePerspectiveModal.displayName = 'ProfilePerspectiveModal';

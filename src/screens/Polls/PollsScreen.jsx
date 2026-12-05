@@ -6,7 +6,7 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Plus, Vote, Clock, Sparkles, Users } from "lucide-react";
+import { Check, Plus, Vote, Clock, Sparkles, Users, X } from "lucide-react";
 import { toast } from 'sonner';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -341,8 +341,13 @@ export default function PollsScreen() {
                 <h3 className={`text-lg font-bold flex items-center gap-2 ${isDark ? 'text-white' : 'text-gray-900'}`}>
                   <Vote className={`w-5 h-5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} /> Create Community Poll
                 </h3>
-                <button onClick={() => setIsCreateOpen(false)} className={isDark ? 'text-gray-400 hover:text-white' : 'text-gray-500 hover:text-gray-900'}>
-                  ✕
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOpen(false)}
+                  aria-label="Close modal"
+                  className={isDark ? 'text-gray-400 hover:text-white' : 'text-gray-500 hover:text-gray-900'}
+                >
+                  <X className="w-5 h-5" />
                 </button>
               </div>
 
@@ -410,7 +415,7 @@ export default function PollsScreen() {
                   disabled={isCreating}
                   className="w-full py-4 rounded-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xl shadow-blue-500/25 hover:opacity-95 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isCreating ? 'Publishing Poll…' : '🚀 Publish Poll'}
+                  {isCreating ? 'Publishing Poll…' : 'Publish Poll'}
                 </button>
               </form>
             </motion.div>

@@ -49,8 +49,10 @@ export default function EditPostLoader() {
     const title = location.state?.title;
     const mediaType = location.state?.mediaType;
     const prefillType = location.state?.prefillType;
+    const draftId = location.state?.draftId;
+    const mediaId = location.state?.mediaId;
 
-    const handoffKey = `${location.key || ''}:${Boolean(file)}:${Boolean(url)}:${Boolean(
+    const handoffKey = `${location.key || ''}:${draftId || ''}:${mediaId || ''}:${Boolean(file)}:${Boolean(url)}:${Boolean(
       thumbnailFile || thumbnailUrl
     )}:${Boolean(audioFile)}:${Boolean(audioDataUrl)}:${Boolean(audioBlob)}:${
       selectedAudio?.id || ''

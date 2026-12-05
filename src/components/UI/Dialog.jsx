@@ -126,7 +126,7 @@ export const Dialog = ({
   if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 pt-20 pb-24 sm:p-4">
       {/* Overlay */}
       <div
         aria-hidden="true"

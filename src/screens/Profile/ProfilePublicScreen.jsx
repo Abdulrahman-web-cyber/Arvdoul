@@ -706,7 +706,7 @@ export default function ProfilePublicScreen() {
     };
   }, [handleShare]);
 
-  if (loading && !profileData) {
+  if ((loading || !isMatchingTarget) && !effectiveProfile && (!storeError || loading)) {
     return <ProfileSkeleton isDark={isDark} />;
   }
 
@@ -899,6 +899,10 @@ export default function ProfilePublicScreen() {
         </div>
       </div>
     );
+  }
+
+  if (!effectiveProfile) {
+    return <ProfileSkeleton isDark={isDark} />;
   }
 
   return (

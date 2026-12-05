@@ -21,6 +21,7 @@ import { cacheManager } from "../utils/CacheManager.js";
 import { purgeDeviceLocalContent } from "../utils/localContentCache.js";
 import { readWarmProfile, writeWarmProfile } from "../utils/localContentCache.js";
 import { PRIVATE_PROFILE_FIELDS } from "../config/profileContracts.js";
+import { IDENTITY_INFO_FIELDS } from "../services/profileReadModel.js";
 import { useUserSettings } from "../hooks/useUserSettings.js";
 import { useMessagingStore } from "../store/messagingStore";
 
@@ -677,21 +678,41 @@ export function AuthProvider({ children }) {
               if (profile.isProfileComplete === true || profile.profileCompletedAt) {
                 writeWarmProfile(uid, profile);
               }
-              // Contact/PII fields live on users_private (owner-only). Merge them
-              // asynchronously; the public doc never carries them.
-              userService.getPrivateProfile(uid).then((privateData) => {
-                if (!privateData || generation !== profileListenerGenerationRef.current) return;
+              // Contact/PII fields live on users_private (owner-only) and extended
+              // identity fields (bio, tagline, website, links, location, etc.) are
+              // dual-written to users/{uid}/profile_info/details. Merge both async.
+              Promise.all([
+                userService.getPrivateProfile(uid).catch(() => null),
+                typeof userService.getIdentityInfo === 'function'
+                  ? userService.getIdentityInfo(uid).catch(() => null)
+                  : Promise.resolve(null),
+              ]).then(([privateData, identityData]) => {
+                if (generation !== profileListenerGenerationRef.current) return;
+                if (!privateData && !identityData) return;
                 const merged = { ...profile };
-                for (const key of PRIVATE_PROFILE_FIELDS) {
-                  if (privateData[key] !== undefined) merged[key] = privateData[key];
+                if (privateData) {
+                  for (const key of PRIVATE_PROFILE_FIELDS) {
+                    if (privateData[key] !== undefined) merged[key] = privateData[key];
+                  }
+                }
+                if (identityData) {
+                  for (const key of IDENTITY_INFO_FIELDS) {
+                    if (identityData[key] !== undefined) merged[key] = identityData[key];
+                  }
                 }
                 prevProfileRef.current = merged;
                 setUserProfile(merged);
                 syncUserWithAppStore(firebaseUser, merged, setCurrentUserRef.current);
+                useProfileStore.setState((s) => {
+                  if (s.profile && (s.profile.uid === uid || s.profile.id === uid)) {
+                    return { profile: { ...s.profile, ...merged } };
+                  }
+                  return s;
+                });
                 if (merged.isProfileComplete === true || merged.profileCompletedAt) {
                   writeWarmProfile(uid, merged);
                 }
-              }).catch(() => { /* private merge is best-effort */ });
+              }).catch(() => { /* private/identity merge is best-effort */ });
             }
 
             if (isFirstSnapshot) {
@@ -709,7 +730,10 @@ export function AuthProvider({ children }) {
                 _attemptedDailyLogin.add(dailyKey);
                 import('../services/levelSystemService.js')
                   .then(({ levelSystemService }) =>
-                    levelSystemService.recordActiveDay({ userId: uid })
+                    levelSystemService.recordActiveDay({ userId: uid }).then((res) => {
+                      levelSystemService.invalidate?.(uid);
+                      return res;
+                    })
                   )
                   .then(() => {
                     try { localStorage.setItem(`arvdoul_daily_login_${uid}`, today); } catch { /* ignore */ }

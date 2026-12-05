@@ -1213,9 +1213,6 @@ class UltimateFeedService {
       if (FEED_CONFIG.MONETISATION.SPONSORED_AUCTION_ENABLED) {
         posts = posts.sort((a, b) => (b.bidAmount || 0) - (a.bidAmount || 0));
       }
-      await Promise.all(posts.map(p => countersManager.apply({
-        data: p, docPath: `posts/${p.id}`, fields: ['likes', 'comments', 'shares', 'saves'],
-      }).catch(() => p)));
       this.sponsoredCache = { posts, timestamp: now };
       return posts.slice(0, options.limit);
     } catch (error) {
@@ -1342,9 +1339,6 @@ class UltimateFeedService {
       }));
 
       const posts = results.filter(Boolean);
-      await Promise.all(posts.map(p => countersManager.apply({
-        data: p, docPath: `posts/${p.id}`, fields: ['likes', 'comments', 'shares', 'saves'],
-      }).catch(() => p)));
       return posts;
     } catch (error) {
       logger.warn('Boosted posts source failed', { userId, error: error?.message });

@@ -365,9 +365,10 @@ class SocialGraphService {
       await this._ensureInitialized();
 
       const currentAuthUid = this.auth?.currentUser?.uid || null;
-      // Only query `follow_requests` for the signed-in viewer, because Firestore rules
-      // scope `follow_requests` reads to `fromUserId == request.auth.uid`.
-      const allowRequestRead = options.includeRequests !== false && (!currentAuthUid || currentAuthUid === viewerId);
+      const canReadViewerPrivate = !currentAuthUid || currentAuthUid === viewerId;
+      // Only query `follow_requests` and private safety edges (`blocks`/`mutes`/`restricts`)
+      // when `viewerId` matches the signed-in caller; Firestore rules scope these reads to `uid()`.
+      const allowRequestRead = options.includeRequests !== false && canReadViewerPrivate;
       const needFollow = include.includes('follow');
       const pendingRequestSpec = needFollow && allowRequestRead
         ? {
@@ -377,10 +378,10 @@ class SocialGraphService {
             equals: { status: 'pending' },
           }
         : null;
-      const needBlock = include.includes('block');
-      const needMute = include.includes('mute');
-      const needRestrict = include.includes('restrict');
-      const isFullEdge = needFollow && needBlock && needMute && needRestrict;
+      const needBlock = include.includes('block') && canReadViewerPrivate;
+      const needMute = include.includes('mute') && canReadViewerPrivate;
+      const needRestrict = include.includes('restrict') && canReadViewerPrivate;
+      const isFullEdge = needFollow && needBlock && needMute && needRestrict && canReadViewerPrivate;
 
       const [followOut, followIn, blockOut, blockIn, muteOut, restrictOut, pendingOut] = await Promise.all([
         needFollow ? this._actorScopedIds(viewerId, uncachedOthers, EDGE_ACTOR_SPECS.follow.out) : Promise.resolve(new Set()),
@@ -513,12 +514,27 @@ class SocialGraphService {
     if (cached) return cached;
     await this._ensureInitialized();
     const { collection, query, where, orderBy, limit: fLimit, getDocs } = await import('firebase/firestore');
-    const snap = await getDocs(query(
-      collection(this.firestore, 'follows'),
-      where('followerId', '==', userId),
-      orderBy('createdAt', 'desc'),
-      fLimit(size)
-    ));
+    let snap;
+    try {
+      snap = await getDocs(query(
+        collection(this.firestore, 'follows'),
+        where('followerId', '==', userId),
+        orderBy('createdAt', 'desc'),
+        fLimit(size)
+      ));
+    } catch (err) {
+      const msg = String(err?.message || '').toLowerCase();
+      if (err?.code === 'failed-precondition' || msg.includes('requires an index')) {
+        logger.warn('[SocialGraph] listFollowingIdsByRecency falling back to unordered single-field query');
+        snap = await getDocs(query(
+          collection(this.firestore, 'follows'),
+          where('followerId', '==', userId),
+          fLimit(size)
+        ));
+      } else {
+        throw err;
+      }
+    }
     const ids = snap.docs.map((d) => d.data().followingId).filter(Boolean);
     const result = { ids, hasMore: snap.docs.length === size };
     this._writeCache(this.listCache, cacheKey, result);
@@ -683,7 +699,16 @@ class SocialGraphService {
 
   /** List a relationship kind with hydrated, viewer-projected profiles. */
   async listConnections(userId, kind, { viewerId = null, limit = DEFAULT_PAGE_SIZE, cursor = null } = {}) {
-    const { ids, hasMore, nextCursor } = await this.listEdges(userId, kind, { limit, cursor });
+    let page;
+    try {
+      page = await this.listEdges(userId, kind, { limit, cursor });
+    } catch (err) {
+      if (String(err?.code || '').includes('permission-denied')) {
+        return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+      }
+      throw err;
+    }
+    const { ids, hasMore, nextCursor } = page;
     // A blocked/blocked-by/muted user must not appear in the viewer's own
     // follower/following/friends list — masking hides the bio but the row still
     // leaks the account. The safety-management lists (`blocked`/`muted`/
@@ -741,9 +766,11 @@ class SocialGraphService {
       pages++;
       if (!page.hasMore) break;
     }
-    const hidden = viewerId ? await this.getHiddenAuthorIds(viewerId) : null;
+    const currentAuthUid = this.auth?.currentUser?.uid || null;
+    const canReadSafety = Boolean(viewerId && (!currentAuthUid || viewerId === currentAuthUid));
+    const hidden = canReadSafety ? await this.getHiddenAuthorIds(viewerId) : null;
     const visibleIds = hidden ? mutualIds.filter((id) => id !== viewerId && !hidden.has(id)) : mutualIds;
-    const connections = await this.hydrateProfiles(visibleIds, { viewerId: viewerId || userId });
+    const connections = await this.hydrateProfiles(visibleIds, { viewerId: viewerId || currentAuthUid });
     return { success: true, connections, hasMore, nextCursor: pageCursor, count: connections.length };
   }
 

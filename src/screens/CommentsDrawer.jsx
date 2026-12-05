@@ -1273,7 +1273,6 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   const drawerHeightRef = useRef(drawerHeight);
   const [typingUsers, setTypingUsers] = useState([]);
   const [blockedUserIds, setBlockedUserIds] = useState(new Set());
-  const [blockedLoading, setBlockedLoading] = useState(true);
   const [loadMoreError, setLoadMoreError] = useState(false);
   const [initialLoadError, setInitialLoadError] = useState(false);
   const [replyLoadingMap, setReplyLoadingMap] = useState({});
@@ -1376,7 +1375,6 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   useEffect(() => {
     if (!currentUser?.uid) {
       setBlockedUserIds(new Set());
-      setBlockedLoading(false);
       return;
     }
     let cancelled = false;
@@ -1395,8 +1393,6 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         // Without the block list, blocked users' comments would render; log so
         // the degraded state is diagnosable.
         console.warn('[Comments] blocked-users load failed', err);
-      } finally {
-        if (!cancelled) setBlockedLoading(false);
       }
     })();
     return () => { cancelled = true; };
@@ -2151,7 +2147,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
 
             {/* Content area */}
             <div className="flex-1 min-h-0 flex flex-col relative overflow-hidden">
-              {(isLoadingInitial || (blockedLoading && displayComments.length === 0)) && displayComments.length === 0 ? (
+              {isLoadingInitial && displayComments.length === 0 ? (
                 <div className="flex justify-center items-center h-full">
                   <LoadingSpinner size="lg" color="purple" />
                 </div>

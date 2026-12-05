@@ -130,8 +130,14 @@ const SystemInitializer = ({ onReady = () => {} }) => {
         // Schedule proactive warm-cache sweeping & adaptive background prefetch once idle
         const runIdleWarmMaintenance = () => {
           initAppBackgroundPrefetch();
+          let currentUid = null;
+          try {
+            currentUid = (typeof window !== 'undefined' && (window._arvdoul_auth?.currentUser?.uid || window.localStorage?.getItem('arvdoul_uid') || window.localStorage?.getItem('uid'))) || null;
+          } catch {
+            currentUid = null;
+          }
           import('../utils/localContentCache.js')
-            .then(({ sweepStaleWarmCaches }) => sweepStaleWarmCaches?.())
+            .then(({ sweepStaleWarmCaches }) => sweepStaleWarmCaches?.({ currentUid }))
             .catch(logIgnored('src/app/AppBootstrap.jsx:135'));
         };
         if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {

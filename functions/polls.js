@@ -17,9 +17,14 @@ exports.votePoll = functions.https.onCall(async (data, context) => {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'votePoll', 30, 60000);
     const { pollId, optionId, wagerCoins = 0 } = data || {};
-    if (!pollId || !optionId) {
+    const hasOptionId = optionId !== undefined && optionId !== null && String(optionId).trim() !== '';
+    if (!pollId || !hasOptionId) {
       throw new functions.https.HttpsError('invalid-argument', 'pollId and optionId required');
     }
+    const rawOptionKey = String(optionId).trim();
+    const normalizedOptionSuffix = (typeof optionId === 'string' && optionId.startsWith('opt_'))
+      ? optionId.slice(4).trim()
+      : rawOptionKey.replace(/^opt[-_]/, '');
     const wager = Number(wagerCoins) || 0;
 
     const pollRef = db.collection('polls').doc(pollId);
@@ -39,9 +44,24 @@ exports.votePoll = functions.https.onCall(async (data, context) => {
           throw new functions.https.HttpsError('failed-precondition', 'This poll has closed');
         }
       }
-      const options = Array.isArray(poll.options) ? poll.options.map((o) => ({ ...o })) : [];
-      const target = options.find((o) => o.id === optionId);
+      const options = Array.isArray(poll.options)
+        ? poll.options.map((o, idx) => (
+            typeof o === 'string'
+              ? { id: `opt-${idx}`, text: o, votes: 0 }
+              : { ...o, id: o?.id ?? `opt-${idx}` }
+          ))
+        : [];
+      const targetIndex = options.findIndex((o, idx) => {
+        const oid = String(o?.id ?? `opt-${idx}`);
+        return (
+          oid === rawOptionKey ||
+          oid === normalizedOptionSuffix ||
+          oid.replace(/^opt[-_]/, '') === normalizedOptionSuffix
+        );
+      });
+      const target = targetIndex >= 0 ? options[targetIndex] : null;
       if (!target) throw new functions.https.HttpsError('invalid-argument', 'Option not found');
+      const matchedOptionId = String(target.id);
 
       const voteSnap = await t.get(voteRef);
       if (voteSnap.exists) {
@@ -76,7 +96,8 @@ exports.votePoll = functions.https.onCall(async (data, context) => {
 
       t.set(voteRef, {
         pollId,
-        optionId,
+        optionId: matchedOptionId,
+        optionIndex: targetIndex,
         userId: uid,
         votedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
@@ -86,7 +107,7 @@ exports.votePoll = functions.https.onCall(async (data, context) => {
         ...poll,
         options,
         totalVotes: newTotal,
-        hasVoted: optionId,
+        hasVoted: matchedOptionId,
       };
     });
 
@@ -119,9 +140,14 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
     await checkRateLimit(uid, 'votePostPoll', 30, 60000);
 
     const { postId, optionId } = data || {};
-    if (!postId || !optionId) {
+    const hasOptionId = optionId !== undefined && optionId !== null && String(optionId).trim() !== '';
+    if (!postId || !hasOptionId) {
       throw new functions.https.HttpsError('invalid-argument', 'postId and optionId required');
     }
+    const rawOptionKey = String(optionId).trim();
+    const normalizedOptionSuffix = (typeof optionId === 'string' && optionId.startsWith('opt_'))
+      ? optionId.slice(4).trim()
+      : rawOptionKey.replace(/^opt[-_]/, '');
 
     const postRef = db.collection('posts').doc(postId);
 
@@ -150,19 +176,24 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
           ? { id: `opt_${idx}`, text: o, votes: 0 }
           : { id: o.id ?? `opt_${idx}`, text: o.text ?? '', votes: o.votes || 0 }
       ));
-      const target = options.find(
-        (o) =>
-          o.id === optionId ||
-          (typeof optionId === 'string' && optionId.startsWith('opt_') && o.id === optionId.slice(4))
-      );
+      const targetIndex = options.findIndex((o) => {
+        const oid = String(o.id);
+        return (
+          oid === rawOptionKey ||
+          oid === normalizedOptionSuffix ||
+          oid.replace(/^opt[-_]/, '') === normalizedOptionSuffix
+        );
+      });
+      const target = targetIndex >= 0 ? options[targetIndex] : null;
       if (!target) throw new functions.https.HttpsError('invalid-argument', 'Option not found');
+      const matchedOptionId = String(target.id);
 
       // One vote per (viewer, option). A single-choice poll keys on the viewer
       // alone (a second choice is a duplicate); a multi-choice poll keys on
       // (viewer, option), so a viewer may pick several distinct options but not
       // the same one twice.
       const allowMultiple = poll.allowMultiple === true;
-      const voteId = allowMultiple ? `${uid}_${optionId}` : uid;
+      const voteId = allowMultiple ? `${uid}_${matchedOptionId}` : uid;
       const voteRef = postRef.collection('poll_votes').doc(voteId);
       const voteSnap = await t.get(voteRef);
       if (voteSnap.exists) {
@@ -181,8 +212,8 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
       });
       t.set(voteRef, {
         userId: uid,
-        optionId,
-        optionIndex: options.findIndex((o) => o.id === optionId),
+        optionId: matchedOptionId,
+        optionIndex: targetIndex,
         votedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
 

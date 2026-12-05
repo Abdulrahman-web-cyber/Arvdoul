@@ -827,6 +827,7 @@ class UltimateSearchService {
 
       switch (baseIndex) {
         case SEARCH_CONFIG.BASE_INDICES.USERS:
+        case 'people':
           ({ hits, lastSnapshot } = await this._firestoreSearchUsers(query, limitCount, indexCursor, filterOpts));
           break;
         case SEARCH_CONFIG.BASE_INDICES.POSTS:
@@ -866,9 +867,11 @@ class UltimateSearchService {
       return { baseIndex, hits, lastSnapshot };
     });
 
-    const settled = await Promise.all(indexTasks);
-    for (const { baseIndex, hits, lastSnapshot } of settled) {
-      const type = SEARCH_CONFIG.TYPE_MAP[baseIndex] || baseIndex.slice(0, -1);
+    const settled = await Promise.allSettled(indexTasks);
+    for (const outcome of settled) {
+      if (outcome.status !== 'fulfilled' || !outcome.value) continue;
+      const { baseIndex, hits, lastSnapshot } = outcome.value;
+      const type = SEARCH_CONFIG.TYPE_MAP[baseIndex] || (baseIndex === 'people' ? 'user' : baseIndex.slice(0, -1));
       const maxScore = Math.max(...(hits.map(h => h._score || 0.1).concat(0.1)));
       resultsByType[baseIndex] = hits.map(hit => ({
         ...hit,
@@ -1318,6 +1321,7 @@ class UltimateSearchService {
         snap = await getDocs(firestoreQuery(
           communitiesRef,
           where('isDeleted', '==', false),
+          where('privacy', 'in', ['public', 'private']),
           firestoreLimit(limitCount)
         ));
       }
@@ -1407,6 +1411,8 @@ class UltimateSearchService {
         snap = await getDocs(firestoreQuery(
           liveRef,
           where('status', '==', 'live'),
+          where('isDeleted', '==', false),
+          where('visibility', '==', 'public'),
           firestoreLimit(limitCount)
         ));
       }

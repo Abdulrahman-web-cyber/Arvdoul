@@ -8,6 +8,7 @@
 // Strictly grounded in src/shared/levelConfig.cjs single source of truth.
 
 import React, { memo, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { X, Crown, ShieldCheck, CheckCircle2, Lock, ArrowRight, Zap, Landmark } from "lucide-react";
@@ -143,9 +144,9 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
   const targetUid = profile?.uid || profile?.id || userId || '';
   const passportUrl = targetUid ? `/passport/${targetUid}` : '/profile/passport';
 
-  return (
+  const modal = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex flex-col overflow-hidden">
+      <div className="fixed inset-0 z-[9999] flex flex-col overflow-hidden">
         {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
@@ -701,6 +702,8 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
       </div>
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' && document.body ? createPortal(modal, document.body) : modal;
 });
 
 ProfileSystemRoadmapModal.displayName = 'ProfileSystemRoadmapModal';

@@ -583,7 +583,7 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   })();
   // In-app routing target: same-origin absolute path only. A client cannot use
   // this to hand a recipient an external/scheme URL.
-  const actionUrl = normalizeActionUrl(notificationData.actionUrl || metadata.actionUrl || inferredRoute || null);
+  const actionUrl = normalizeActionUrl(notificationData.actionUrl || metadata.actionUrl || null) || normalizeActionUrl(inferredRoute);
   const clickAction = isMessageType && conversationId
     ? (metadata.kind === 'message_request' ? '/messages?tab=requests' : `/messages/${conversationId}`)
     : (normalizeActionUrl(metadata.clickAction) || actionUrl);
@@ -734,15 +734,6 @@ exports.markAllNotificationsRead = functions.https.onCall(async (data, context) 
   }
   await runTransactionWithRetry(async (t) => {
     const snaps = await t.getAll(...shardRefs);
-    if (remaining === 0) {
-      snaps.forEach((snap, i) => {
-        const current = snap.exists ? (snap.data().count || 0) : 0;
-        if (current !== 0) {
-          t.set(shardRefs[i], { count: 0 }, { merge: true });
-        }
-      });
-      return;
-    }
     let toRemove = marked;
     snaps.forEach((snap, i) => {
       if (toRemove <= 0) return;

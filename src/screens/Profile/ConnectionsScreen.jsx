@@ -110,7 +110,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   const isCreatorOrAdvanced = Boolean(
     targetProfile?.isCreator ||
     ((isOwner && userProfile?.isCreator) && userProfile?.uid === currentUserId) ||
-    (effectiveLevel != null && effectiveLevel >= LEVEL_GATES.publicFollowers)
+    effectiveLevel === null ||
+    effectiveLevel >= LEVEL_GATES.publicFollowers
   );
 
   const derivedInitialTab = useMemo(() => {
@@ -400,7 +401,9 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           (Array.isArray(warmConns.followers) && warmConns.followers.length > 0) ||
           (Array.isArray(warmConns.following) && warmConns.following.length > 0) ||
           (Array.isArray(warmConns.friends) && warmConns.friends.length > 0) ||
-          (Array.isArray(warmConns.suggestions) && warmConns.suggestions.length > 0)
+          (Array.isArray(warmConns.suggestions) && warmConns.suggestions.length > 0) ||
+          (Array.isArray(warmConns.receivedFriendRequests) && warmConns.receivedFriendRequests.length > 0) ||
+          (Array.isArray(warmConns.followRequests) && warmConns.followRequests.length > 0)
         )
       );
 
@@ -887,10 +890,24 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             list.map((u) => (u.id === targetId || u.uid === targetId
               ? { ...u, isFollowing: false, isMutualFriend: false, requestStatus: 'pending' }
               : u));
-          setFollowers(markRequested);
-          setFollowing(markRequested);
-          setFriends(markRequested);
-          setSuggestions(markRequested);
+          const nextFollowers = markRequested(followers);
+          const nextFollowing = markRequested(following);
+          const nextFriends = markRequested(friends);
+          const nextSuggestions = markRequested(suggestions);
+          setFollowers(nextFollowers);
+          setFollowing(nextFollowing);
+          setFriends(nextFriends);
+          setSuggestions(nextSuggestions);
+          if (isOwner) {
+            writeWarmConnections(currentUserId, currentUserId, {
+              followers: nextFollowers,
+              following: nextFollowing,
+              friends: nextFriends,
+              suggestions: nextSuggestions,
+              receivedFriendRequests,
+              followRequests,
+            });
+          }
           return;
         }
         if (optimisticMutual && existingRow) {

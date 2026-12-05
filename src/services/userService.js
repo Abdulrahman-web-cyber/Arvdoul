@@ -76,6 +76,7 @@ class ProfessionalUserService {
 
   async _ensureInitialized() {
     if (!this.initialized || !this.firestore) await this.initialize();
+    await countersManager._ensure().catch(() => null);
     return this.firestore;
   }
 
@@ -92,7 +93,7 @@ class ProfessionalUserService {
     // Delete all cache keys that start with profile_${userId} or direct userId key
     const keysToDelete = [];
     for (const key of this.cache.keys()) {
-      if (key === userId || key.startsWith(`profile_${userId}`) || key.startsWith(`profile_${userId}_`) || key.startsWith(`private_${userId}`)) {
+      if (key === userId || key.startsWith(`profile_${userId}`) || key.startsWith(`profile_${userId}_`) || key.startsWith(`private_${userId}`) || key.startsWith(`identity_${userId}`)) {
         keysToDelete.push(key);
         continue;
       }
@@ -790,6 +791,42 @@ class ProfessionalUserService {
         return data;
       } catch (e) {
         logger.warn('getPrivateProfile failed', { userId, error: e?.message });
+        return null;
+      } finally {
+        this.inFlightRequests.delete(cacheKey);
+      }
+    })();
+
+    this.inFlightRequests.set(cacheKey, req);
+    return req;
+  }
+
+  /**
+   * Read the scope-gated extended identity document (`users/{uid}/profile_info/details`).
+   * Used alongside `getPrivateProfile` so Bio, tagline, links, and location hydrate cleanly.
+   */
+  async getIdentityInfo(userId) {
+    if (!userId) return null;
+    const cacheKey = `identity_${userId}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached && (Date.now() - cached.timestamp < 60000)) {
+      return cached.data;
+    }
+    const existing = this.inFlightRequests.get(cacheKey);
+    if (existing) return existing;
+
+    const req = (async () => {
+      await this._ensureInitialized();
+      const { doc, getDoc } = await import('firebase/firestore');
+      try {
+        const snap = await getDoc(doc(this.firestore, 'users', userId, 'profile_info', 'details'));
+        const data = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+        if (data) {
+          this.cache.set(cacheKey, { data, timestamp: Date.now() });
+        }
+        return data;
+      } catch (e) {
+        logger.debug('getIdentityInfo skipped', { userId, error: e?.message });
         return null;
       } finally {
         this.inFlightRequests.delete(cacheKey);
@@ -1517,7 +1554,7 @@ class ProfessionalUserService {
         : { success: true, queued: true };
     }
 
-    const { doc, getDoc, setDoc, runTransaction, serverTimestamp } = await import('firebase/firestore');
+    const { doc, getDoc, setDoc, updateDoc, runTransaction, serverTimestamp } = await import('firebase/firestore');
 
     // A private account must approve a follow before it grants content access.
     // Creating the edge directly (the old behaviour) let anyone unilaterally
@@ -1544,14 +1581,20 @@ class ProfessionalUserService {
       if (existing?.exists() && existing.data()?.status === 'pending') {
         return { success: true, requested: true, requestStatus: 'pending', alreadyRequested: true };
       }
-      const existingData = existing?.exists() ? existing.data() : null;
-      await setDoc(requestRef, {
-        fromUserId: followerId,
-        toUserId: followingId,
-        status: 'pending',
-        createdAt: existingData?.createdAt || serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      if (existing?.exists()) {
+        await updateDoc(requestRef, {
+          status: 'pending',
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(requestRef, {
+          fromUserId: followerId,
+          toUserId: followingId,
+          status: 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
       auditLogger.log('social.follow.requested', { userId: followerId, meta: { followingId } });
       try {
         const notifications = await this._getNotificationsService();
@@ -1637,7 +1680,7 @@ class ProfessionalUserService {
       auditLogger.log('social.unfollow.queued', { userId: followerId, meta: { followingId } });
       return { success: true, queued: true };
     }
-    const { doc, runTransaction, serverTimestamp } = await import('firebase/firestore');
+    const { doc, deleteDoc, runTransaction, serverTimestamp } = await import('firebase/firestore');
     const followRef = doc(this.firestore, 'follows', `${followerId}_${followingId}`);
     const result = await runTransaction(this.firestore, async (transaction) => {
       const snap = await transaction.get(followRef);
@@ -1648,6 +1691,9 @@ class ProfessionalUserService {
       await countersManager.incrementInTransaction(transaction, { docPath: `users/${followerId}`, field: 'followingCount', amount: -1 });
       return { success: true };
     });
+    // Best-effort cleanup of any stale follow_requests edge so subsequent re-follow
+    // requests against a private account start cleanly.
+    deleteDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`)).catch(() => null);
     countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount' });
     countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount' });
     auditLogger.log('social.unfollow', { userId: followerId, meta: { followingId } });
@@ -2027,14 +2073,16 @@ class ProfessionalUserService {
     // not merely someone the user follows. The spine pages the following edges,
     // keeps follow-backs, and hydrates them in one batch.
     const targetUid = options?.targetUid || userId;
+    const viewerId = options.viewerId || this.auth?.currentUser?.uid || null;
     const { getSocialGraphService } = await import('./socialGraphService.js');
     const res = await getSocialGraphService().listMutualConnections(targetUid, {
-      viewerId: options.viewerId || targetUid,
+      viewerId,
       limit: options.limit || USER_CONFIG.FRIENDS_PAGE_SIZE,
       cursor: options.startAfter || null,
     });
     return {
       success: res.success !== false,
+      ...(res.permissionDenied ? { permissionDenied: true } : {}),
       friends: res.connections,
       hasMore: res.hasMore,
       nextCursor: res.nextCursor,
@@ -2050,14 +2098,16 @@ class ProfessionalUserService {
    */
   async getFollowers(userId, options = {}) {
     const targetUid = options?.targetUid || userId;
+    const viewerId = options.viewerId || this.auth?.currentUser?.uid || null;
     const { getSocialGraphService } = await import('./socialGraphService.js');
     const res = await getSocialGraphService().listConnections(targetUid, 'followers', {
-      viewerId: options.viewerId || targetUid,
+      viewerId,
       limit: options.limit || USER_CONFIG.FRIENDS_PAGE_SIZE,
       cursor: options.startAfter || null,
     });
     return {
-      success: true,
+      success: res.success !== false,
+      ...(res.permissionDenied ? { permissionDenied: true } : {}),
       followers: res.connections,
       hasMore: res.hasMore,
       nextCursor: res.nextCursor,
@@ -2073,14 +2123,16 @@ class ProfessionalUserService {
    */
   async getFollowing(userId, options = {}) {
     const targetUid = options?.targetUid || userId;
+    const viewerId = options.viewerId || this.auth?.currentUser?.uid || null;
     const { getSocialGraphService } = await import('./socialGraphService.js');
     const res = await getSocialGraphService().listConnections(targetUid, 'following', {
-      viewerId: options.viewerId || targetUid,
+      viewerId,
       limit: options.limit || USER_CONFIG.FRIENDS_PAGE_SIZE,
       cursor: options.startAfter || null,
     });
     return {
-      success: true,
+      success: res.success !== false,
+      ...(res.permissionDenied ? { permissionDenied: true } : {}),
       following: res.connections,
       hasMore: res.hasMore,
       nextCursor: res.nextCursor,

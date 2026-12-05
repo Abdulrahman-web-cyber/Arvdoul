@@ -15,6 +15,7 @@ import { X, Search, UserPlus, Loader2, ArrowLeft, Camera } from 'lucide-react';
 import storageService from '../services/storageService';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { LazyImage } from '../components/Shared/LazyImage';
+import { pickDisplayName } from '../services/profileReadModel.js';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 
 const NewConversationScreen = () => {
@@ -257,7 +258,7 @@ const NewConversationScreen = () => {
         return;
       }
 
-      const groupTitle = groupName.trim() || `Group with ${selectedUsers.map((u) => u.displayName).join(', ')}`;
+      const groupTitle = groupName.trim() || `Group with ${selectedUsers.map((u) => pickDisplayName([u.displayName, u.username], { fallback: 'Member' })).join(', ')}`;
       let options = {
         type: 'group',
         name: groupTitle,
@@ -565,17 +566,20 @@ const NewConversationScreen = () => {
                   )}
                 >
                   <div className="relative">
-                    {u.photoURL ? (
-                      <LazyImage
-                        src={u.photoURL}
-                        alt={u.displayName}
-                        className="w-11 h-11 rounded-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-11 h-11 rounded-full bg-arvdoul-gradient flex items-center justify-center text-white font-bold">
-                        {u.displayName?.[0]?.toUpperCase() || '?'}
-                      </div>
-                    )}
+                    {(() => {
+                      const resolvedName = pickDisplayName([u.displayName, u.username], { fallback: `user ${uid.slice(0, 6)}` });
+                      return u.photoURL ? (
+                        <LazyImage
+                          src={u.photoURL}
+                          alt={resolvedName}
+                          className="w-11 h-11 rounded-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-11 h-11 rounded-full bg-arvdoul-gradient flex items-center justify-center text-white font-bold">
+                          {resolvedName[0]?.toUpperCase() || '?'}
+                        </div>
+                      );
+                    })()}
                     {isSelected && (
                       <div className="absolute inset-0 rounded-full ring-2 ring-arvdoul-purple" />
                     )}
@@ -585,7 +589,7 @@ const NewConversationScreen = () => {
                       'font-medium',
                       theme === 'dark' ? 'text-white' : 'text-gray-900'
                     )}>
-                      {u.displayName}
+                      {pickDisplayName([u.displayName, u.username], { fallback: `user ${uid.slice(0, 6)}` })}
                     </div>
                     <div className={cn(
                       'text-sm',

@@ -551,6 +551,7 @@ export default function VideoEditorScreen() {
     if (location.state?.videoFile) {
       initialMediaLoaded.current = true;
       handleAddMediaFromDisk(location.state.videoFile);
+      if (location.state.title) setProjectName(location.state.title);
     } else if (location.state?.videoUrl) {
       initialMediaLoaded.current = true;
       const url = location.state.videoUrl;
@@ -1161,6 +1162,9 @@ export default function VideoEditorScreen() {
         stabilizeMode={stabilizeMode}
         isMuted={isMuted}
         volume={volume}
+        returnTo={location.state?.returnTo || null}
+        draftId={location.state?.draftId || null}
+        mediaId={location.state?.mediaId || null}
       />
 
       <RecordVoiceModal

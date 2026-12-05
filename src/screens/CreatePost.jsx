@@ -164,18 +164,34 @@ function CreatePostProvider({ children }) {
       preloadEditor(requestedType);
       return { ...initialState, postType: requestedType, step: 2 };
     }
-    if (typeof location.state?.prefillContent === 'string' && location.state.prefillContent.trim()) {
-      const preType = location.state?.prefillType || 'text';
+    const routeType = location.state?.prefillType || location.state?.mediaType || null;
+    if (
+      (typeof location.state?.prefillContent === 'string' && location.state.prefillContent.trim()) ||
+      (routeType && POST_TYPES.some((t) => t.id === routeType))
+    ) {
+      const preType = routeType && POST_TYPES.some((t) => t.id === routeType) ? routeType : 'text';
       preloadEditor(preType);
       return {
         ...initialState,
         postType: preType,
-        content: location.state.prefillContent,
+        content: typeof location.state?.prefillContent === 'string' ? location.state.prefillContent : '',
         step: 2,
       };
     }
     return initialState;
   });
+
+  const navReturnStateRef = useRef(
+    location.state &&
+      (location.state.videoFile ||
+        location.state.videoUrl ||
+        location.state.thumbnailFile ||
+        location.state.thumbnailUrl ||
+        location.state.draftId)
+      ? location.state
+      : null
+  );
+  const navReturnAppliedRef = useRef(false);
 
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [draftsList, setDraftsList] = useState([]);
@@ -443,7 +459,7 @@ function CreatePostProvider({ children }) {
         } else if (!silent) {
           toast.success('Draft saved on this device');
         }
-        return true;
+        return draftPayload.id;
       } catch (err) {
         console.warn('[CreatePost] Save draft failed:', err?.message);
         setAutoSaveStatus('error');
@@ -454,7 +470,10 @@ function CreatePostProvider({ children }) {
     [ensureDB, refreshDraftsList, ensureFirestoreService]
   );
 
-  const saveDraft = useCallback(() => persistDraft({ silent: false }), [persistDraft]);
+  const saveDraft = useCallback(
+    (opts = {}) => persistDraft({ silent: opts?.silent === true }),
+    [persistDraft]
+  );
 
   // Unified parent debounced autosave (replaces duplicate child autosave loops)
   useEffect(() => {
@@ -519,6 +538,128 @@ function CreatePostProvider({ children }) {
     },
     [ensureDB, hydrateDraftMedia, ensureFirestoreService]
   );
+
+  // Hydrate returning exports from VideoEditor / ThumbnailDesigner (preserving any draft context)
+  useEffect(() => {
+    const navState = navReturnStateRef.current;
+    if (!navState || navReturnAppliedRef.current || !dbReady) return;
+    navReturnAppliedRef.current = true;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const uid = userRef.current?.uid || null;
+        let baseData = null;
+        let baseDraftId = navState.draftId || null;
+        let basePostType =
+          navState.prefillType || navState.mediaType || stateRef.current.postType || 'video';
+
+        if (navState.draftId && uid && dbRef.current) {
+          const draft = await getDraftForOwner(dbRef.current, navState.draftId, uid);
+          if (draft && !cancelled) {
+            const restoredMedia = await hydrateDraftMedia(draft.data?.mediaItems, uid);
+            baseData = {
+              ...draft.data,
+              mediaItems: restoredMedia,
+            };
+            baseDraftId = draft.id;
+            basePostType = draft.postType || basePostType;
+          }
+        }
+
+        if (cancelled) return;
+        const currentMedia = Array.isArray(baseData?.mediaItems)
+          ? [...baseData.mediaItems]
+          : [...(stateRef.current.mediaItems || [])];
+
+        let nextMedia = currentMedia;
+        if (navState.videoFile || navState.videoUrl) {
+          const preview =
+            navState.videoUrl ||
+            (navState.videoFile ? URL.createObjectURL(navState.videoFile) : null);
+          if (preview && preview.startsWith('blob:')) {
+            mediaPreviewUrlsRef.current.push(preview);
+          }
+          const targetIdx = navState.mediaId
+            ? nextMedia.findIndex((m) => m.id === navState.mediaId)
+            : nextMedia.findIndex((m) => m.type === 'video');
+          const existing = targetIdx >= 0 ? nextMedia[targetIdx] : null;
+          const updatedVideoItem = {
+            id: existing?.id || navState.mediaId || `video_edit_${Date.now()}`,
+            file: navState.videoFile || existing?.file || null,
+            preview: preview || existing?.preview || null,
+            url:
+              !navState.videoFile &&
+              typeof navState.videoUrl === 'string' &&
+              navState.videoUrl.startsWith('http')
+                ? navState.videoUrl
+                : null,
+            storagePath: navState.videoFile ? null : existing?.storagePath || null,
+            thumbnailUrl: existing?.thumbnailUrl || null,
+            thumbnailFile: existing?.thumbnailFile || null,
+            duration: Number(navState.duration) || existing?.duration || 0,
+            type: 'video',
+            name: navState.videoFile?.name || navState.title || existing?.name || 'Edited Video',
+            size: navState.videoFile?.size || existing?.size || 0,
+            progress: 100,
+            error: null,
+            edited: true,
+          };
+          if (targetIdx >= 0) {
+            nextMedia[targetIdx] = updatedVideoItem;
+          } else {
+            nextMedia = [updatedVideoItem];
+          }
+        } else if (navState.thumbnailFile || navState.thumbnailUrl) {
+          if (navState.thumbnailUrl && navState.thumbnailUrl.startsWith('blob:')) {
+            mediaPreviewUrlsRef.current.push(navState.thumbnailUrl);
+          }
+          const targetIdx = navState.mediaId
+            ? nextMedia.findIndex((m) => m.id === navState.mediaId)
+            : nextMedia.findIndex((m) => m.type === 'video');
+          if (targetIdx >= 0) {
+            nextMedia[targetIdx] = {
+              ...nextMedia[targetIdx],
+              thumbnailFile: navState.thumbnailFile || nextMedia[targetIdx].thumbnailFile || null,
+              thumbnailUrl: navState.thumbnailUrl || nextMedia[targetIdx].thumbnailUrl || null,
+              thumbnail: navState.thumbnailUrl || nextMedia[targetIdx].thumbnail || null,
+            };
+          }
+        }
+
+        preloadEditor(basePostType);
+        dispatch({
+          type: 'LOAD_DRAFT',
+          payload: {
+            ...(baseData || stateRef.current),
+            postType: basePostType,
+            draftId: baseDraftId,
+            mediaItems: nextMedia,
+            ...(navState.subType
+              ? {
+                  typeData: {
+                    ...(baseData?.typeData || stateRef.current.typeData),
+                    video: {
+                      ...(baseData?.typeData?.video || stateRef.current.typeData?.video),
+                      subType: navState.subType,
+                      ...(Number(navState.duration) > 0 ? { duration: Number(navState.duration) } : {}),
+                    },
+                  },
+                }
+              : {}),
+            step: 2,
+            isDirty: true,
+          },
+        });
+      } catch (handoffErr) {
+        console.warn('[CreatePost] Editor return hydration note:', handoffErr?.message);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dbReady, hydrateDraftMedia]);
 
   const deleteDraft = useCallback(
     async (draftId, { silent = false } = {}) => {
@@ -1862,6 +2003,7 @@ function EnhancedStep3View() {
 function CreatePostShell({ children }) {
   const { state, dispatch } = useCreatePostState();
   const { goBackToLauncher, publishPost, saveDraft } = useCreatePostServices();
+  const { hasTopAppBar } = useLayoutChrome();
   const ready = canProceedForState(state);
 
   return (
@@ -1890,21 +2032,23 @@ function CreatePostShell({ children }) {
               <Icons.Save className="w-3.5 h-3.5" />
               <span>Save Draft</span>
             </button>
-            <button
-              type="button"
-              onClick={() => publishPost()}
-              disabled={state.loading || !ready}
-              className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm bg-emerald-600 hover:bg-emerald-700 transition-colors flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              {state.loading ? (
-                <>
-                  <LoadingSpinner size="xs" color="white" />
-                  <span>Publishing...</span>
-                </>
-              ) : (
-                <span>{state.editPostId ? 'Save Changes' : 'Publish'}</span>
-              )}
-            </button>
+            {!hasTopAppBar && (
+              <button
+                type="button"
+                onClick={() => publishPost()}
+                disabled={state.loading || !ready}
+                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm bg-emerald-600 hover:bg-emerald-700 transition-colors flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                {state.loading ? (
+                  <>
+                    <LoadingSpinner size="xs" color="white" />
+                    <span>Publishing...</span>
+                  </>
+                ) : (
+                  <span>{state.editPostId ? 'Save Changes' : 'Publish'}</span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => dispatch({ type: 'SET_STEP', payload: 3 })}

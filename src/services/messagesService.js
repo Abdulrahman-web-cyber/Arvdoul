@@ -2106,90 +2106,119 @@ class UltimateMessagingService {
         this.fs.limit(pageSize * 2)
       );
 
-      unsubscribe = this.fs.onSnapshot(
-        q,
-        async (snap) => {
-          if (tornDown) return;
-          const gen = ++enrichGeneration;
-          try {
-            const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
-            const blockedPairs = (!options.includeHidden && hasDirect)
-              ? await this._getBlockedPairs(userId)
-              : new Set();
-            if (tornDown || gen !== enrichGeneration) return;
+      let fallbackUnsub = null;
+      const origCleanup = unsubscribe;
+      const handleSnapshot = async (snap, sortClientSide = false) => {
+        if (tornDown) return;
+        const gen = ++enrichGeneration;
+        try {
+          const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
+          const blockedPairs = (!options.includeHidden && hasDirect)
+            ? await this._getBlockedPairs(userId)
+            : new Set();
+          if (tornDown || gen !== enrichGeneration) return;
 
-            const rawConvs = [];
-            snap.forEach((docSnap) => {
-              const conv = { id: docSnap.id, ...docSnap.data() };
-              if (!options.includeHidden && conv.hiddenFor?.includes(userId)) return;
-              if (blockedPairs.size && conv.type === 'direct' && Array.isArray(conv.participants)) {
-                const other = conv.participants.find((p) => p !== userId);
-                if (other && blockedPairs.has(other)) return;
-              }
-              rawConvs.push(conv);
-            });
-
-            const allParticipantIds = new Set();
-            rawConvs.forEach((c) => (c.participants || []).forEach((p) => allParticipantIds.add(p)));
-            const details = await this._getParticipantDetailsBatch([...allParticipantIds]).catch(() => ({}));
-
-            const directCounterparts = [...new Set(
-              rawConvs
-                .filter((c) => c.type === 'direct' && Array.isArray(c.participants))
-                .map((c) => c.participants.find((p) => p !== userId))
-                .filter(Boolean)
-            )].slice(0, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE);
-
-            let presenceMap = new Map();
-            if (directCounterparts.length) {
-              try {
-                const { getSocialGraphService } = await import('./socialGraphService.js');
-                presenceMap = await getSocialGraphService().getPresenceMap(directCounterparts);
-              } catch (err) {
-                logger.warn('[messagesService] inbox live presence failed', { error: err?.message });
-              }
+          const rawConvs = [];
+          snap.forEach((docSnap) => {
+            const conv = { id: docSnap.id, ...docSnap.data() };
+            if (!options.includeHidden && conv.hiddenFor?.includes(userId)) return;
+            if (blockedPairs.size && conv.type === 'direct' && Array.isArray(conv.participants)) {
+              const other = conv.participants.find((p) => p !== userId);
+              if (other && blockedPairs.has(other)) return;
             }
-
-            const convIds = rawConvs.map((c) => c.id);
-            const [lastMessages, unreadByConv] = await Promise.all([
-              this._fetchLastMessages(convIds).catch(() => new Map()),
-              this._fetchUnreadCounts(userId, convIds).catch(() => new Map()),
-            ]);
-            if (tornDown || gen !== enrichGeneration) return;
-
-            const enriched = rawConvs.slice(0, pageSize).map((c) => {
-              const other = c.type === 'direct' ? (c.participants || []).find((p) => p !== userId) : null;
-              return {
-                ...c,
-                participantDetails: (c.participants || []).map((pid) => details[pid] || null).filter(Boolean),
-                presenceOnline: Boolean(other && presenceMap.get(other)?.isOnline),
-                lastMessage: lastMessages.get(c.id) || c.lastMessage || null,
-                unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
-              };
-            });
-
-            callback({
-              success: true,
-              state: 'live',
-              conversations: enriched,
-              hasMore: snap.docs.length > pageSize,
-              nextCursor: enriched.length ? enriched[enriched.length - 1].id : null,
-            });
-          } catch (err) {
-            logger.warn('[messagesService] inbox snapshot enrich failed', { error: err?.message });
-            callback({ success: false, state: 'error', error: err?.message || 'Inbox refresh failed' });
-          }
-        },
-        (err) => {
-          logger.warn('[messagesService] inbox subscription error', { error: err?.message });
-          const isRecoverable = err?.code === 'unavailable' || err?.code === 'deadline-exceeded';
-          callback({
-            success: false,
-            state: isRecoverable ? 'reconnecting' : 'error',
-            error: err?.message || 'Inbox stream error',
+            rawConvs.push(conv);
           });
+
+          if (sortClientSide) {
+            rawConvs.sort((a, b) => this._toMillis(b.lastActivity || b.updatedAt || b.createdAt) - this._toMillis(a.lastActivity || a.updatedAt || a.createdAt));
+          }
+
+          const allParticipantIds = new Set();
+          rawConvs.forEach((c) => (c.participants || []).forEach((p) => allParticipantIds.add(p)));
+          const details = await this._getParticipantDetailsBatch([...allParticipantIds]).catch(() => ({}));
+
+          const directCounterparts = [...new Set(
+            rawConvs
+              .filter((c) => c.type === 'direct' && Array.isArray(c.participants))
+              .map((c) => c.participants.find((p) => p !== userId))
+              .filter(Boolean)
+          )].slice(0, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE);
+
+          let presenceMap = new Map();
+          if (directCounterparts.length) {
+            try {
+              const { getSocialGraphService } = await import('./socialGraphService.js');
+              presenceMap = await getSocialGraphService().getPresenceMap(directCounterparts);
+            } catch (err) {
+              logger.warn('[messagesService] inbox live presence failed', { error: err?.message });
+            }
+          }
+
+          const convIds = rawConvs.map((c) => c.id);
+          const [lastMessages, unreadByConv] = await Promise.all([
+            this._fetchLastMessages(convIds).catch(() => new Map()),
+            this._fetchUnreadCounts(userId, convIds).catch(() => new Map()),
+          ]);
+          if (tornDown || gen !== enrichGeneration) return;
+
+          const enriched = rawConvs.slice(0, pageSize).map((c) => {
+            const other = c.type === 'direct' ? (c.participants || []).find((p) => p !== userId) : null;
+            return {
+              ...c,
+              participantDetails: (c.participants || []).map((pid) => details[pid] || null).filter(Boolean),
+              presenceOnline: Boolean(other && presenceMap.get(other)?.isOnline),
+              lastMessage: lastMessages.get(c.id) || c.lastMessage || null,
+              unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
+            };
+          });
+
+          callback({
+            success: true,
+            state: 'live',
+            conversations: enriched,
+            hasMore: snap.docs.length > pageSize,
+            nextCursor: enriched.length ? enriched[enriched.length - 1].id : null,
+          });
+        } catch (err) {
+          logger.warn('[messagesService] inbox snapshot enrich failed', { error: err?.message });
+          callback({ success: false, state: 'error', error: err?.message || 'Inbox refresh failed' });
         }
-      );
+      };
+
+      const attachInboxListener = (targetQuery, isFallback) =>
+        this.fs.onSnapshot(
+          targetQuery,
+          (snap) => handleSnapshot(snap, isFallback),
+          (err) => {
+            const code = String(err?.code || '').toLowerCase();
+            const msg = String(err?.message || '').toLowerCase();
+            if (!isFallback && !tornDown && !fallbackUnsub && (code.includes('failed-precondition') || msg.includes('index'))) {
+              logger.warn('[messagesService] inbox index missing, switching to client-sorted fallback');
+              try { origCleanup?.(); } catch { /* noop */ }
+              const simpleQ = this.fs.query(
+                convsRef,
+                this.fs.where('participants', 'array-contains', userId),
+                this.fs.where('isActive', '==', true),
+                this.fs.limit(pageSize * 2)
+              );
+              fallbackUnsub = attachInboxListener(simpleQ, true);
+              unsubscribe = fallbackUnsub;
+              return;
+            }
+            logger.warn(
+              isFallback ? '[messagesService] inbox fallback subscription error' : '[messagesService] inbox subscription error',
+              { error: err?.message }
+            );
+            const isRecoverable = err?.code === 'unavailable' || err?.code === 'deadline-exceeded';
+            callback({
+              success: false,
+              state: isRecoverable ? 'reconnecting' : 'error',
+              error: err?.message || 'Inbox stream error',
+            });
+          }
+        );
+
+      unsubscribe = attachInboxListener(q, false);
     }).catch((err) => {
       logger.warn('[messagesService] inbox subscription init failed', { error: err?.message });
       callback({ success: false, state: 'error', error: err?.message || 'Inbox initialization failed' });

@@ -354,6 +354,7 @@ export default function CreateStory() {
       setCameraPermission('unavailable');
       return;
     }
+    const reqMode = overrideMode;
     setCameraPermission('requesting');
     stopCameraStream();
     const needsAudioTrack = overrideMode === 'VIDEO' || overrideMode === 'STORY';
@@ -370,10 +371,12 @@ export default function CreateStory() {
           audio: false,
         });
       }
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(logIgnored('src/screens/CreateStory.jsx:325'));
+      if (!videoRef.current || reqMode !== overrideMode) {
+        stream?.getTracks?.().forEach((t) => t.stop());
+        return;
       }
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play().catch(logIgnored('src/screens/CreateStory.jsx:325'));
       const track = stream.getVideoTracks?.()[0];
       const caps = track?.getCapabilities?.();
       setTorchSupported(Boolean(caps?.torch));
@@ -2604,10 +2607,9 @@ export default function CreateStory() {
                 <button
                   type="button"
                   onClick={handleShutterClick}
-                  onMouseDown={handleShutterHoldStart}
-                  onMouseUp={handleShutterHoldEnd}
-                  onTouchStart={handleShutterHoldStart}
-                  onTouchEnd={handleShutterHoldEnd}
+                  onPointerDown={handleShutterHoldStart}
+                  onPointerUp={handleShutterHoldEnd}
+                  onPointerCancel={handleShutterHoldEnd}
                   aria-label={
                     capturedPreview
                       ? 'Discard capture and retake'

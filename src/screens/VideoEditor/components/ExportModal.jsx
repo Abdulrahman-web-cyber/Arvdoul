@@ -34,6 +34,9 @@ export default function ExportModal({
   stabilizeMode = 'off',
   isMuted = false,
   volume = 1,
+  returnTo = null,
+  draftId = null,
+  mediaId = null,
 }) {
   const { isDark } = useTheme();
   const navigate = useNavigate();
@@ -451,6 +454,24 @@ export default function ExportModal({
     handedOffUrlRef.current = exportedUrl;
     const file = new File([exportedBlob], `${(projectName || 'arvdoul_project').toLowerCase().replace(/[^a-z0-9]+/g, '_')}.webm`, { type: 'video/webm' });
     onClose();
+    const targetDraftId = draftId || null;
+    const targetMediaId = mediaId || null;
+    if (returnTo && returnTo !== '/create-post') {
+      navigate(returnTo, {
+        state: {
+          prefillType: 'video',
+          mediaType: 'video',
+          videoFile: file,
+          videoUrl: exportedUrl,
+          title: projectName,
+          duration: total,
+          subType: 'spark',
+          draftId: targetDraftId,
+          mediaId: targetMediaId,
+        },
+      });
+      return;
+    }
     navigate('/create-post', {
       state: {
         mediaType: 'video',
@@ -459,6 +480,9 @@ export default function ExportModal({
         title: projectName,
         duration: total,
         subType: 'spark',
+        prefillType: 'video',
+        draftId: targetDraftId,
+        mediaId: targetMediaId,
       },
     });
   };
@@ -696,7 +720,7 @@ export default function ExportModal({
                   className="flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-semibold text-xs shadow-lg shadow-purple-600/30 transition-all"
                 >
                   <Share2 className="w-4 h-4" />
-                  <span>Post to Feed</span>
+                  <span>{returnTo ? 'Use in Post' : 'Post to Feed'}</span>
                 </button>
               </div>
             </div>
@@ -744,4 +768,7 @@ ExportModal.propTypes = {
   stabilizeMode: PropTypes.string,
   isMuted: PropTypes.bool,
   volume: PropTypes.number,
+  returnTo: PropTypes.string,
+  draftId: PropTypes.string,
+  mediaId: PropTypes.string,
 };

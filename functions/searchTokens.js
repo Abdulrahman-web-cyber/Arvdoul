@@ -63,6 +63,14 @@ function buildPostSearchTokens(post = {}) {
     post.authorUsername,
     post.hashtags,
     post.tags,
+    post.poll?.question,
+    post.question?.title,
+    post.question?.body,
+    post.event?.title,
+    post.event?.location,
+    post.audio?.title,
+    post.audio?.artist,
+    post.link?.title,
   ]);
 }
 

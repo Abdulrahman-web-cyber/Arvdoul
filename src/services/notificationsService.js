@@ -549,6 +549,35 @@ class UltimateNotificationsService {
       this.notificationsCache.set(cacheKey, filtered);
       return filtered;
     } catch (err) {
+      if (this._isCallableUnavailableError?.(err)) {
+        try {
+          const pageSize = Math.min(Math.max(1, Number(options.limit) || 20), 50);
+          const notifsRef = this.fs.collection(this.firestore, 'users', userId, 'notifications');
+          let snap;
+          try {
+            snap = await this.fs.getDocs(this.fs.query(notifsRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(pageSize)));
+          } catch {
+            snap = await this.fs.getDocs(this.fs.query(notifsRef, this.fs.limit(pageSize)));
+          }
+          const hidden = await this._getHiddenSenders(userId);
+          const rawList = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => {
+              const ta = a.createdAt?.toMillis?.() ?? new Date(a.createdAt || 0).getTime();
+              const tb = b.createdAt?.toMillis?.() ?? new Date(b.createdAt || 0).getTime();
+              return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+            });
+          const filtered = {
+            success: true,
+            notifications: this._filterHiddenSenders(rawList, hidden),
+            hasMore: snap.docs.length === pageSize,
+          };
+          this.notificationsCache.set(cacheKey, filtered);
+          return filtered;
+        } catch (fallbackErr) {
+          throw enhanceError(fallbackErr, 'Failed to fetch notifications');
+        }
+      }
       throw enhanceError(err, 'Failed to fetch notifications');
     }
   }
@@ -565,6 +594,9 @@ class UltimateNotificationsService {
       this._notifyCountChanged();
       return result.data;
     } catch (err) {
+      if (this._isCallableUnavailableError?.(err)) {
+        return this._fallbackMarkNotificationAsRead(notificationId, userId);
+      }
       const code = String(err?.code || '').toLowerCase();
       const nonRetryable =
         code.includes('permission-denied') ||
@@ -576,6 +608,18 @@ class UltimateNotificationsService {
         await this.offlineQueue.add('markAsRead', { notificationId, userId });
       }
       throw enhanceError(err, 'Failed to mark read');
+    }
+  }
+
+  async _fallbackMarkNotificationAsRead(notificationId, userId) {
+    try {
+      const notifRef = this.fs.doc(this.firestore, 'users', userId, 'notifications', notificationId);
+      await this.fs.updateDoc(notifRef, { read: true, readAt: this.fs.serverTimestamp() });
+      this._invalidateUserCache(userId);
+      this._notifyCountChanged();
+      return { success: true, fallback: true };
+    } catch (fallbackErr) {
+      throw enhanceError(fallbackErr, 'Failed to mark read');
     }
   }
 
@@ -597,20 +641,55 @@ class UltimateNotificationsService {
 
   async markAllAsRead(userId) {
     await this.ensureInitialized();
-    const result = await this.cfMarkAllRead({ userId });
-    this._invalidateUserCache(userId);
-    this._notifyCountChanged();
-    return result.data;
+    try {
+      const result = await this.cfMarkAllRead({ userId });
+      this._invalidateUserCache(userId);
+      this._notifyCountChanged();
+      return result.data;
+    } catch (err) {
+      if (this._isCallableUnavailableError?.(err)) {
+        const notifsRef = this.fs.collection(this.firestore, 'users', userId, 'notifications');
+        const unreadSnap = await this.fs.getDocs(
+          this.fs.query(notifsRef, this.fs.where('read', '==', false), this.fs.limit(100))
+        );
+        if (!unreadSnap.empty) {
+          const batch = this.fs.writeBatch(this.firestore);
+          unreadSnap.docs.forEach((d) => {
+            batch.update(d.ref, { read: true, readAt: this.fs.serverTimestamp() });
+          });
+          await batch.commit();
+        }
+        this._invalidateUserCache(userId);
+        this._notifyCountChanged();
+        return { success: true, fallback: true, updated: unreadSnap.size };
+      }
+      throw enhanceError(err, 'Failed to mark all notifications as read');
+    }
   }
 
   async deleteNotification(notificationId, userId) {
     await this.ensureInitialized();
-    const result = await this.cfDeleteNotification({ notificationId, userId });
-    this._invalidateUserCache(userId);
-    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-      window.dispatchEvent(new CustomEvent('arvdoul:notification-deleted', { detail: { id: notificationId } }));
+    try {
+      const result = await this.cfDeleteNotification({ notificationId, userId });
+      this._invalidateUserCache(userId);
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('arvdoul:notification-deleted', { detail: { id: notificationId } }));
+      }
+      this._notifyCountChanged();
+      return result.data;
+    } catch (err) {
+      if (this._isCallableUnavailableError?.(err)) {
+        const notifRef = this.fs.doc(this.firestore, 'users', userId, 'notifications', notificationId);
+        await this.fs.deleteDoc(notifRef);
+        this._invalidateUserCache(userId);
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('arvdoul:notification-deleted', { detail: { id: notificationId } }));
+        }
+        this._notifyCountChanged();
+        return { success: true, fallback: true };
+      }
+      throw enhanceError(err, 'Failed to delete notification');
     }
-    return result.data;
   }
 
   async getNotificationStats(userId) {
@@ -917,59 +996,80 @@ class UltimateNotificationsService {
     let cancelled = false;
     let firstEmission = true;
     const setup = async () => {
-      if (cancelled) return;
-      await this.ensureInitialized();
-      if (cancelled) return;
-      const notifsRef = this.fs.collection(this.firestore, 'users', userId, 'notifications');
-      const q = this.fs.query(notifsRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(50));
-      const unsubscribe = this.fs.onSnapshot(q, async (snapshot) => {
+      try {
         if (cancelled) return;
-        const isFirstSnapshot = firstEmission;
-        firstEmission = false;
-        const changes = snapshot.docChanges();
-        const added = [];
-        const modified = [];
-        const removed = [];
-        const snapshotIds = snapshot.docs.map((d) => d.id);
-        changes.forEach(change => {
-          if (change.type === 'removed') {
-            removed.push(change.doc.id);
-            return;
-          }
-          const data = change.doc.data();
-          const notification = { id: change.doc.id, ...data };
-          if (change.type === 'added') added.push(notification);
-          else if (change.type === 'modified') modified.push(notification);
-        });
-        // Never hold the batch behind the graph read: use the cached set when it is
-        // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
-        const hidden = this.hiddenSendersCache.get(userId)
-          ?? await Promise.race([
-            this._getHiddenSenders(userId),
-            new Promise((resolve) => setTimeout(() => resolve(new Set()), 500)),
-          ]);
+        await this.ensureInitialized();
         if (cancelled) return;
-        callback({
-          type: 'update',
-          added: this._filterHiddenSenders(added, hidden),
-          modified: this._filterHiddenSenders(modified, hidden),
-          removed,
-          snapshotIds,
-          isFirstSnapshot,
-          subscriptionId,
-        });
-      }, (err) => {
-        if (!cancelled) callback({ type: 'error', error: err.message, subscriptionId });
-      });
-      if (cancelled) {
-        unsubscribe();
-        return;
+        const notifsRef = this.fs.collection(this.firestore, 'users', userId, 'notifications');
+        const q = this.fs.query(notifsRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(50));
+
+        const handleSnapshot = async (snapshot) => {
+          if (cancelled) return;
+          const isFirstSnapshot = firstEmission;
+          firstEmission = false;
+          const changes = snapshot.docChanges();
+          const added = [];
+          const modified = [];
+          const removed = [];
+          const snapshotIds = snapshot.docs.map((d) => d.id);
+          changes.forEach(change => {
+            if (change.type === 'removed') {
+              removed.push(change.doc.id);
+              return;
+            }
+            const data = change.doc.data();
+            const notification = { id: change.doc.id, ...data };
+            if (change.type === 'added') added.push(notification);
+            else if (change.type === 'modified') modified.push(notification);
+          });
+          // Never hold the batch behind the graph read: use the cached set when it is
+          // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
+          const hidden = this.hiddenSendersCache.get(userId)
+            ?? await Promise.race([
+              this._getHiddenSenders(userId),
+              new Promise((resolve) => setTimeout(() => resolve(new Set()), 500)),
+            ]);
+          if (cancelled) return;
+          callback({
+            type: 'update',
+            added: this._filterHiddenSenders(added, hidden),
+            modified: this._filterHiddenSenders(modified, hidden),
+            removed,
+            snapshotIds,
+            isFirstSnapshot,
+            subscriptionId,
+          });
+        };
+
+        let fallbackUsed = false;
+        let unsubscribe = null;
+        const attachQueryListener = (targetQuery) =>
+          this.fs.onSnapshot(targetQuery, handleSnapshot, (err) => {
+            const code = String(err?.code || '').toLowerCase();
+            const msg = String(err?.message || '').toLowerCase();
+            if (!fallbackUsed && !cancelled && (code.includes('failed-precondition') || msg.includes('index'))) {
+              fallbackUsed = true;
+              try { unsubscribe?.(); } catch { /* noop */ }
+              const simpleQ = this.fs.query(notifsRef, this.fs.limit(50));
+              unsubscribe = attachQueryListener(simpleQ);
+              this.realtimeSubscriptions.set(subscriptionId, unsubscribe);
+              return;
+            }
+            if (!cancelled) callback({ type: 'error', error: err.message, subscriptionId });
+          });
+        unsubscribe = attachQueryListener(q);
+        if (cancelled) {
+          unsubscribe();
+          return;
+        }
+        if (this.realtimeSubscriptions.size >= NOTIFICATIONS_CONFIG.PERFORMANCE.MAX_SUBSCRIPTIONS) {
+          const oldest = this.realtimeSubscriptions.keys().next().value;
+          this.unsubscribe(oldest);
+        }
+        this.realtimeSubscriptions.set(subscriptionId, unsubscribe);
+      } catch (setupErr) {
+        if (!cancelled) callback({ type: 'error', error: setupErr?.message || 'Failed to subscribe to notifications', subscriptionId });
       }
-      if (this.realtimeSubscriptions.size >= NOTIFICATIONS_CONFIG.PERFORMANCE.MAX_SUBSCRIPTIONS) {
-        const oldest = this.realtimeSubscriptions.keys().next().value;
-        this.unsubscribe(oldest);
-      }
-      this.realtimeSubscriptions.set(subscriptionId, unsubscribe);
     };
     setup();
     return () => {

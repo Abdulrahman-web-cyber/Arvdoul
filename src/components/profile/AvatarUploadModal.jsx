@@ -8,6 +8,7 @@
  */
 
 import { memo, useState, useCallback, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import Cropper from 'react-easy-crop';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Upload, ZoomIn, ZoomOut, Check, Trash2, Camera, RefreshCw } from 'lucide-react';
@@ -120,9 +121,9 @@ const AvatarUploadModal = memo(({
 
   if (!isOpen) return null;
 
-  return (
+  const modal = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4">
         {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
@@ -299,6 +300,8 @@ const AvatarUploadModal = memo(({
       </div>
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' && document.body ? createPortal(modal, document.body) : modal;
 });
 
 AvatarUploadModal.displayName = 'AvatarUploadModal';

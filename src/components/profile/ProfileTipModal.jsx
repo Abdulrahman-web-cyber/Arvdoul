@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from 'framer-motion';
 import { Coins, Heart, Send, X, AlertCircle, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -146,10 +147,10 @@ export default function ProfileTipModal({
 
   if (!isOpen) return null;
 
-  return (
+  const modal = (
     <AnimatePresence>
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+        className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4 bg-black/60 backdrop-blur-sm"
         onClick={() => !submitting && onClose?.()}
       >
         <motion.div
@@ -337,4 +338,6 @@ export default function ProfileTipModal({
       </div>
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' && document.body ? createPortal(modal, document.body) : modal;
 }

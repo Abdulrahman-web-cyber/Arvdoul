@@ -604,8 +604,9 @@ class UltimateCommentService {
         }
       }
 
+      const viewerHydrationPromise = this._hydrateViewerState(comments, viewerId);
       await this._overlayReactionCounts(comments);
-      await this._hydrateViewerState(comments, viewerId);
+      await viewerHydrationPromise;
 
       let processedComments = comments;
       if (options.nested === true && (options.parentId === null || options.parentId === undefined || options.parentId === 'all')) {
@@ -1382,8 +1383,9 @@ class UltimateCommentService {
           // The numeric reaction fields on the doc are never written (the counts
           // live in shards), so overlay the real sums before emitting — otherwise
           // the live update replaces an optimistic like count with the seeded 0.
+          const viewerHydrationPromise = this._hydrateViewerState(comments, viewerId);
           await this._overlayReactionCounts(comments);
-          await this._hydrateViewerState(comments, viewerId);
+          await viewerHydrationPromise;
 
           let processedComments = comments;
           if (options.nested === true) {

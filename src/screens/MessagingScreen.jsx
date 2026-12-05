@@ -107,17 +107,18 @@ function mapServiceConversation(c, uid) {
   const isGroup = c.type === 'group';
   const isChannel = c.type === 'channel';
   const otherUid = other?.id || other?.uid || null;
-  const otherName =
-    c.title ||
-    c.name ||
-    other?.displayName ||
-    (isGroup
-      ? 'Group chat'
-      : isChannel
-        ? 'Channel'
-        : otherUid
-          ? `user ${String(otherUid).slice(0, 6)}`
-          : 'Direct message');
+  const otherName = pickDisplayName(
+    [c.title, c.name, other?.displayName, other?.name, other?.username],
+    {
+      fallback: isGroup
+        ? 'Group chat'
+        : isChannel
+          ? 'Channel'
+          : otherUid
+            ? `user ${String(otherUid).slice(0, 6)}`
+            : 'Direct message',
+    }
+  );
 
   const rawTime = c.lastActivity?.toDate
     ? c.lastActivity.toDate()

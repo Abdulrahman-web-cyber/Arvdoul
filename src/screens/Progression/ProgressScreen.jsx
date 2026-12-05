@@ -25,6 +25,7 @@ export default function ProgressScreen() {
   authProfileRef.current = authProfile;
   const currentUid = authProfile?.uid || user?.uid;
   const authActiveDays = authProfile?.activeDaysCount ?? authProfile?.activeDays ?? null;
+  const authStreak = authProfile?.activeStreak ?? null;
   const authExperience = authProfile?.experience ?? null;
   const authLevel = authProfile?.level ?? null;
 
@@ -82,7 +83,7 @@ export default function ProgressScreen() {
     } finally {
       setRefreshing(false);
     }
-  }, [currentUid, authActiveDays, authExperience, authLevel]);
+  }, [currentUid, authActiveDays, authStreak, authExperience, authLevel]);
 
   useEffect(() => {
     loadProgression();

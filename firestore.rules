@@ -1510,8 +1510,20 @@ service cloud.firestore {
         );
         // Reactions are per-user docs — no message-doc rewrites (spec §26).
         match /reactions/{userId} {
-          allow read: if isSignedIn() && uid() in convParticipants();
-          allow write: if isSignedIn() && userId == uid() && uid() in convParticipants();
+          allow read: if isSignedIn() && isMessageShardCollection(messageShardCollection) && uid() in convParticipants();
+          allow write: if isSignedIn() && isMessageShardCollection(messageShardCollection) && userId == uid() && uid() in convParticipants();
+        }
+        // Immutable edit-history snapshots written/pruned by message sender on editMessage.
+        match /history/{historyId} {
+          function parentMsgSender() {
+            let msgPath = /databases/$(database)/documents/conversations/$(conversationId)/$(messageShardCollection)/$(messageId);
+            return exists(msgPath) ? get(msgPath).data.get('senderId', '') : '';
+          }
+          allow read: if isSignedIn() && isMessageShardCollection(messageShardCollection) && uid() in convParticipants();
+          allow create, delete: if isSignedIn() && isMessageShardCollection(messageShardCollection) && uid() in convParticipants() && (
+            parentMsgSender() == uid() || isConvModerator() || isAdmin()
+          );
+          allow update: if false;
         }
       }
     }

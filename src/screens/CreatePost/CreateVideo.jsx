@@ -648,16 +648,41 @@ export default function CreateVideo() {
   );
 
   const handleEdit = useCallback(
-    (media) => {
+    async (media) => {
+      const savedDraftId = await saveDraft?.({ silent: true });
+      const resolvedDraftId = typeof savedDraftId === 'string' ? savedDraftId : state?.draftId || null;
       navigate('/video-editor', {
         state: {
+          returnTo: '/create-post',
+          draftId: resolvedDraftId,
+          mediaId: media?.id || null,
           videoFile: media?.file,
           videoUrl: media?.preview || media?.url,
           title: media?.name || 'Video Clip',
         },
       });
     },
-    [navigate]
+    [navigate, saveDraft, state?.draftId]
+  );
+
+  const handleOpenThumbnailDesigner = useCallback(
+    async (media) => {
+      const savedDraftId = await saveDraft?.({ silent: true });
+      const resolvedDraftId = typeof savedDraftId === 'string' ? savedDraftId : state?.draftId || null;
+      const thumbUrl = media?.thumbnailUrl || media?.thumbnail || null;
+      const isRemoteThumb = typeof thumbUrl === 'string' && !thumbUrl.startsWith('blob:');
+      const resolvedThumbSource = isRemoteThumb ? thumbUrl : null;
+      navigate('/thumbnail-designer', {
+        state: {
+          returnTo: '/create-post',
+          draftId: resolvedDraftId,
+          mediaId: media?.id || null,
+          videoThumbnailFile: media?.thumbnailFile || null,
+          videoThumbnailSource: resolvedThumbSource,
+        },
+      });
+    },
+    [navigate, saveDraft, state?.draftId]
   );
 
   const handleCaptionChange = useCallback(
@@ -773,14 +798,7 @@ export default function CreateVideo() {
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  navigate('/thumbnail-designer', {
-                    state: {
-                      returnTo: '/create-post',
-                      videoThumbnailSource: activeMedia?.thumbnailUrl || activeMedia?.thumbnail || null,
-                    },
-                  })
-                }
+                onClick={() => handleOpenThumbnailDesigner(activeMedia)}
                 className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Icons.Palette className="w-3.5 h-3.5 text-arvdoul-blue" />

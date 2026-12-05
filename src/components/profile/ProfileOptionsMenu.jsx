@@ -6,6 +6,7 @@
 // Lite Mode backdrop gating, and accessible keyboard focus controls.
 
 import { useState, useCallback, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
@@ -41,18 +42,18 @@ const ActionRow = ({
 }) => {
   const toneIcon =
     tone === 'danger'
-      ? 'text-rose-500 dark:text-rose-400'
+      ? (isDark ? 'text-rose-400' : 'text-rose-600')
       : tone === 'success'
-        ? 'text-emerald-600 dark:text-emerald-400'
+        ? (isDark ? 'text-emerald-400' : 'text-emerald-600')
         : tone === 'amber'
-          ? 'text-amber-600 dark:text-amber-400'
+          ? (isDark ? 'text-amber-400' : 'text-amber-600')
           : isDark
             ? 'text-slate-300'
             : 'text-slate-600';
 
   const toneText =
     tone === 'danger'
-      ? 'text-rose-600 dark:text-rose-400'
+      ? (isDark ? 'text-rose-400 font-semibold' : 'text-rose-600 font-semibold')
       : isDark
         ? 'text-slate-100'
         : 'text-slate-900';
@@ -320,10 +321,10 @@ const ProfileOptionsMenu = ({
         ? (onCancelFriendRequest ? 'Cancel Friend Request' : 'Friend Request Sent')
         : 'Add Friend';
 
-  return (
+  const menuNode = (
     <div
       className={cn(
-        'fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/65 animate-in fade-in duration-150',
+        'fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 pt-20 sm:p-4 bg-black/65 animate-in fade-in duration-150',
         !isLiteMode && 'backdrop-blur-md'
       )}
       onClick={onClose}
@@ -657,7 +658,7 @@ const ProfileOptionsMenu = ({
       {showReportDialog && (
         <div
           className={cn(
-            'fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/70',
+            'fixed inset-0 z-[10005] flex items-center justify-center p-4 pt-20 pb-24 sm:p-4 bg-black/70',
             !isLiteMode && 'backdrop-blur-md'
           )}
           onClick={(e) => { e.stopPropagation(); setShowReportDialog(false); }}
@@ -752,6 +753,8 @@ const ProfileOptionsMenu = ({
       )}
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body ? createPortal(menuNode, document.body) : menuNode;
 };
 
 export default ProfileOptionsMenu;

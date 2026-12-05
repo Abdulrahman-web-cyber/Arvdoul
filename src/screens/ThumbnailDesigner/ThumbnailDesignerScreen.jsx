@@ -111,6 +111,7 @@ export default function ThumbnailDesignerScreen() {
   const location = useLocation();
   const returnTo = location.state?.returnTo || null;
   const incomingThumbnailSource = location.state?.videoThumbnailSource || null;
+  const incomingThumbnailFile = location.state?.videoThumbnailFile || null;
   const { theme } = useTheme();
   const isDark = theme !== 'light';
 
@@ -121,18 +122,23 @@ export default function ThumbnailDesignerScreen() {
   const ownedPhotoUrlsRef = useRef([]);
 
   useEffect(() => {
-    if (incomingThumbnailSource) {
+    let resolvedUrl = incomingThumbnailSource;
+    if (incomingThumbnailFile instanceof Blob) {
+      resolvedUrl = URL.createObjectURL(incomingThumbnailFile);
+      ownedPhotoUrlsRef.current.push(resolvedUrl);
+    }
+    if (resolvedUrl) {
       const seedId = 'video-thumb-seed';
       setPhotos((prev) => {
-        if (prev.some((p) => p.id === seedId && p.url === incomingThumbnailSource)) return prev;
+        if (prev.some((p) => p.id === seedId && p.url === resolvedUrl)) return prev;
         return [
-          { id: seedId, num: 0, name: 'Video Frame', url: incomingThumbnailSource },
+          { id: seedId, num: 0, name: 'Video Frame', url: resolvedUrl },
           ...prev.filter((p) => p.id !== seedId),
         ];
       });
       setActivePhotoId(seedId);
     }
-  }, [incomingThumbnailSource]);
+  }, [incomingThumbnailFile, incomingThumbnailSource]);
 
   useEffect(() => {
     return () => {
@@ -225,7 +231,13 @@ export default function ThumbnailDesignerScreen() {
   const computedFilter = useMemo(() => {
     const preset = FILTER_PRESETS.find((p) => p.id === activeFilter);
     const presetStyle = preset && preset.id !== 'normal' ? preset.filter : '';
-    const adjStyle = `brightness(${adjustments.brightness}%) contrast(${adjustments.contrast}%) saturate(${adjustments.saturation}%) blur(${adjustments.blur}px)`;
+    const warmStyle =
+      adjustments.warmth > 0
+        ? `sepia(${Math.min(100, adjustments.warmth)}%)`
+        : adjustments.warmth < 0
+        ? `hue-rotate(${Math.max(-45, adjustments.warmth)}deg)`
+        : '';
+    const adjStyle = `brightness(${adjustments.brightness}%) contrast(${adjustments.contrast}%) saturate(${adjustments.saturation}%) blur(${adjustments.blur}px) ${warmStyle}`.trim();
     return `${adjStyle} ${presetStyle}`.trim();
   }, [adjustments, activeFilter]);
 
@@ -359,6 +371,9 @@ export default function ThumbnailDesignerScreen() {
     } else if (cropAspect === '9:16') {
       exportW = 1215;
       exportH = 2160;
+    } else if (cropAspect === '4:3') {
+      exportW = 2880;
+      exportH = 2160;
     }
 
     const canvas = document.createElement('canvas');
@@ -379,11 +394,20 @@ export default function ThumbnailDesignerScreen() {
       ctx.filter = computedFilter;
     }
 
+    const imgW = img.naturalWidth || img.width || exportW;
+    const imgH = img.naturalHeight || img.height || exportH;
+    const isRotatedQuarterTurn = Math.abs(orientation.rotate % 180) === 90;
+    const targetW = isRotatedQuarterTurn ? exportH : exportW;
+    const targetH = isRotatedQuarterTurn ? exportW : exportH;
+    const coverScale = Math.max(targetW / imgW, targetH / imgH);
+    const drawW = imgW * coverScale;
+    const drawH = imgH * coverScale;
+
     ctx.save();
     ctx.translate(exportW / 2, exportH / 2);
     ctx.rotate((orientation.rotate * Math.PI) / 180);
     ctx.scale(orientation.flipH ? -1 : 1, orientation.flipV ? -1 : 1);
-    ctx.drawImage(img, -exportW / 2, -exportH / 2, exportW, exportH);
+    ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
 
     if (ctx.filter !== undefined) {
@@ -414,13 +438,31 @@ export default function ThumbnailDesignerScreen() {
       ctx.strokeStyle = 'rgba(255,255,255,0.7)';
       ctx.lineWidth = 14;
       ctx.strokeRect(36, 36, exportW - 72, exportH - 72);
+    } else if (activeFrame === 'cyber') {
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+      ctx.lineWidth = 18;
+      ctx.strokeRect(9, 9, exportW - 18, exportH - 18);
+      const inset = 36;
+      const arm = 72;
+      ctx.strokeStyle = '#ec4899';
+      ctx.lineWidth = 18;
+      ctx.beginPath();
+      ctx.moveTo(inset, inset + arm); ctx.lineTo(inset, inset); ctx.lineTo(inset + arm, inset);
+      ctx.moveTo(exportW - inset - arm, inset); ctx.lineTo(exportW - inset, inset); ctx.lineTo(exportW - inset, inset + arm);
+      ctx.moveTo(inset, exportH - inset - arm); ctx.lineTo(inset, exportH - inset); ctx.lineTo(inset + arm, exportH - inset);
+      ctx.moveTo(exportW - inset - arm, exportH - inset); ctx.lineTo(exportW - inset, exportH - inset); ctx.lineTo(exportW - inset, exportH - inset - arm);
+      ctx.stroke();
+    } else if (activeFrame === 'vintage') {
+      ctx.strokeStyle = '#f4eedb';
+      ctx.lineWidth = 72;
+      ctx.strokeRect(36, 36, exportW - 72, exportH - 72);
     }
 
     if (drawCanvasRef.current) {
       ctx.drawImage(drawCanvasRef.current, 0, 0, exportW, exportH);
     }
 
-    layers.filter((l) => l.visible).forEach((layer) => {
+    [...layers].reverse().filter((l) => l.visible).forEach((layer) => {
       const lx = (layer.x / 100) * exportW;
       const ly = (layer.y / 100) * exportH;
       ctx.save();
@@ -428,7 +470,8 @@ export default function ThumbnailDesignerScreen() {
 
       if (layer.type === 'text') {
         const scaledFontSize = Math.max(32, Math.round((layer.fontSize / 32) * (exportW / 14)));
-        ctx.font = `900 ${scaledFontSize}px sans-serif`;
+        const fontFamily = FONT_OPTIONS.find((f) => f.id === layer.font)?.family || 'sans-serif';
+        ctx.font = `900 ${scaledFontSize}px ${fontFamily}`;
         ctx.fillStyle = layer.color || '#ffffff';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -474,11 +517,15 @@ export default function ThumbnailDesignerScreen() {
         const thumbnailUrl = URL.createObjectURL(blob);
         setIsExporting(false);
         toast.success('Thumbnail applied');
+        const returnDraftId = location.state?.draftId || null;
+        const returnMediaId = location.state?.mediaId || null;
         navigate(returnTo, {
           state: {
             thumbnailFile,
             thumbnailUrl,
             prefillType: 'video',
+            draftId: returnDraftId,
+            mediaId: returnMediaId,
           },
         });
         return;
@@ -763,7 +810,8 @@ export default function ThumbnailDesignerScreen() {
           />
 
           {/* Dynamic Layers (Text & Stickers) — pointer-draggable */}
-          {layers
+          {[...layers]
+            .reverse()
             .filter((l) => l.visible)
             .map((layer) => {
               if (layer.type === 'text') {

@@ -14,7 +14,7 @@ import {
   Film,
   Image as ImageIcon,
 } from 'lucide-react';
-import { useCreatePostServices, useCreatePostState } from '../CreatePostContext.jsx';
+import { useCreatePostState } from '../CreatePostContext.jsx';
 import { COMPOSER_SECTIONS, SURFACE_GLASS_CLASS } from '../createPostConstants.js';
 import { ModerationStatus, ReviewSummary } from '../ComposerPanels.jsx';
 import { LazyImage } from '../../../components/Shared/LazyImage.jsx';
@@ -209,7 +209,6 @@ function LivePostPreviewCard({ state, user }) {
 export default function ComposerControlCenter() {
   const { user, userProfile } = useAuth();
   const { state, dispatch } = useCreatePostState();
-  const { publishPost, saveDraft } = useCreatePostServices();
   const [activeKey, setActiveKey] = useState('identity');
 
   const jumpToSection = (key) => {
@@ -224,20 +223,12 @@ export default function ComposerControlCenter() {
     }
   };
 
-  const primaryActionLabel = state.editPostId
-    ? 'Save Changes'
-    : state.scheduledTime
-    ? 'Schedule Post'
-    : state.promotionIntent?.enabled
-    ? 'Publish & Setup Ad'
-    : 'Publish Now';
-
   return (
     <div className="max-w-6xl mx-auto py-5 pb-28 lg:pb-8 space-y-5">
       {/* Sticky 01..10 Jump Navigation */}
       <nav
         aria-label="Composer control center sections"
-        className="sticky top-[57px] z-10 -mx-1 px-2 py-2 rounded-2xl bg-[#F6F8FC]/90 dark:bg-[#03071B]/90 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 overflow-x-auto"
+        className="sticky top-[60px] z-10 -mx-1 px-2 py-2 rounded-2xl bg-[#F6F8FC]/90 dark:bg-[#03071B]/90 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 overflow-x-auto"
       >
         <div className="flex items-center gap-1.5 min-w-max">
           {COMPOSER_SECTIONS.map((sec) => {
@@ -277,7 +268,7 @@ export default function ComposerControlCenter() {
           <SchedulingLifecycleSection />
         </div>
 
-        <aside className="lg:col-span-4 space-y-4 lg:sticky lg:top-[122px]">
+        <aside className="lg:col-span-4 space-y-4 lg:sticky lg:top-[128px]">
           <div className="hidden lg:block">
             <LivePostPreviewCard state={state} user={userProfile || user} />
           </div>
