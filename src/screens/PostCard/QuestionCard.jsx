@@ -211,7 +211,7 @@ const AnswerItem = React.memo(({
           </div>
           {isEditing ? (
             <div className="mt-2 space-y-2">
-              <textarea aria-label="Expert"
+              <textarea aria-label="Edit your answer"
                 value={editContent}
                 onChange={(e) => setEditContent(e.target.value)}
                 className="w-full p-2 rounded-lg border text-sm"
@@ -314,7 +314,8 @@ const QuestionCard = React.memo(({
 }) => {
   const [answerText, setAnswerText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showAnswers, setShowAnswers] = useState(false);  // answers hidden by default
+  const [showAnswers, setShowAnswers] = useState(() => Array.isArray(answers) && answers.length > 0);
+  const userToggledAnswersRef = useRef(false);
   const [showComposer, setShowComposer] = useState(true);
   const submitLock = useRef(false);
   // Retry-stable idempotency: `functions/questions.js#addAnswer` replays a stored
@@ -339,6 +340,12 @@ const QuestionCard = React.memo(({
       return new Date(b.createdAt) - new Date(a.createdAt);
     });
   }, [answers]);
+
+  useEffect(() => {
+    if (!userToggledAnswersRef.current && rankedAnswers.length > 0) {
+      setShowAnswers(true);
+    }
+  }, [rankedAnswers.length]);
 
   const submitAnswer = useCallback(async () => {
     if (!currentUser) {
@@ -515,7 +522,7 @@ const QuestionCard = React.memo(({
                     type="button"
                     onClick={submitAnswer}
                     disabled={isSubmitting || !answerText.trim()}
-                    className="flex items-center gap-2 px-6 py-2 rounded-full text-white font-medium shadow-md transition-all"
+                    className="flex items-center gap-2 px-6 py-2 rounded-full text-white font-medium shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                     style={{ background: neonGradient, boxShadow: buttonGlow }}
                     aria-label="Post answer"
                   >
@@ -536,7 +543,10 @@ const QuestionCard = React.memo(({
         </span>
         <button
           type="button"
-          onClick={() => setShowAnswers(!showAnswers)}
+          onClick={() => {
+            userToggledAnswersRef.current = true;
+            setShowAnswers((prev) => !prev);
+          }}
           className="flex items-center gap-1 text-xs text-arvdoul-purple dark:text-purple-400 hover:opacity-80 transition"
           aria-label={showAnswers ? 'Hide answers' : 'Show answers'}
         >

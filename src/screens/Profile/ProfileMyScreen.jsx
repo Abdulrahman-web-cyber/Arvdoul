@@ -924,10 +924,15 @@ export default function ProfileMyScreen() {
   }, [currentUserId, viewAs, authUserProfileKey, loadContext]);
 
   // Analytics load separately so a timeframe change never re-fetches profile or posts. Owner only.
-  // Uses cache-first loading; explicit forceRefresh is reserved for manual Refresh.
+  // Refreshes smoothly in background so profile view counts are always fresh.
   useEffect(() => {
-    if (!currentUserId || !isOwnerView) return;
-    settleAction(() => useAnalyticsStore.getState().loadAnalytics(currentUserId, timeframe));
+    if (!currentUserId || !isOwnerView) return undefined;
+    const refreshAnalytics = () => {
+      settleAction(() => useAnalyticsStore.getState().loadAnalytics(currentUserId, timeframe, { forceRefresh: true }));
+    };
+    refreshAnalytics();
+    window.addEventListener('focus', refreshAnalytics);
+    return () => window.removeEventListener('focus', refreshAnalytics);
   }, [currentUserId, isOwnerView, timeframe]);
 
   // Pending friend & follow requests badge count (owner view only, refreshed on request events)

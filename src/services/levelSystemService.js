@@ -106,8 +106,19 @@ class LevelSystemService {
       const fstore = await import('firebase/firestore');
       const db = await getFirestoreInstance();
       const snap = await fstore.getDoc(fstore.doc(db, 'users', userId));
-      const experience = snap.exists() ? Number(snap.data().experience) || 0 : 0;
-      const info = { ...getLevelInfo(experience), experience };
+      const data = snap.exists() ? (snap.data() || {}) : {};
+      const experience = Number(data.experience ?? data.xp) || 0;
+      const computed = getLevelInfo(experience);
+      const storedLevel = Number(data.level);
+      const level = Number.isFinite(storedLevel) && storedLevel > computed.level ? storedLevel : computed.level;
+      const info = {
+        ...computed,
+        level,
+        rankTitle: getRankTitle(level),
+        experience,
+        activeStreak: data.activeStreak ?? null,
+        activeDaysCount: data.activeDaysCount ?? data.activeDays ?? null,
+      };
       this._cache.set(this._cacheKey(userId), { info, at: Date.now() });
       return info;
     } catch (err) {

@@ -17,6 +17,7 @@ import ErrorState from '../design-system/ErrorState.jsx';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { pickDisplayName } from '../services/profileReadModel.js';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
+import { readWarmConnections } from '../utils/localContentCache.js';
 
 const NewConversationScreen = () => {
   const navigate = useNavigate();
@@ -36,8 +37,14 @@ const NewConversationScreen = () => {
   const [selectedUsers, setSelectedUsers] = useState([]);
   const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(Boolean(toUserId));
-  const [friends, setFriends] = useState([]);
-  const [loadingFriends, setLoadingFriends] = useState(true);
+  const warmFriendsSeed = React.useMemo(() => {
+    const uid = user?.uid;
+    if (!uid || toUserId) return [];
+    const warm = readWarmConnections(uid, uid);
+    return Array.isArray(warm?.friends) ? warm.friends : [];
+  }, [user?.uid, toUserId]);
+  const [friends, setFriends] = useState(() => warmFriendsSeed);
+  const [loadingFriends, setLoadingFriends] = useState(() => warmFriendsSeed.length === 0);
   const [friendsError, setFriendsError] = useState(null);
   const [friendsNonce, setFriendsNonce] = useState(0);
   const [searchError, setSearchError] = useState(null);
@@ -116,27 +123,38 @@ const NewConversationScreen = () => {
     return () => { cancelled = true; };
   }, [user?.uid, toUserId, sharePostId, shareProfileId, loadConversations, navigate]);
 
-  // Load friends on mount
+  // Load friends on mount (warm-seeded immediately, refreshed in background)
   React.useEffect(() => {
     if (!user || toUserId) return;
+    let cancelled = false;
+    const warm = readWarmConnections(user.uid, user.uid);
+    const hasWarmFriends = Array.isArray(warm?.friends) && warm.friends.length > 0;
+    if (hasWarmFriends) {
+      setFriends((prev) => (prev.length > 0 ? prev : warm.friends));
+      setLoadingFriends(false);
+    }
     const loadFriends = async () => {
       try {
-        setLoadingFriends(true);
+        if (!hasWarmFriends) setLoadingFriends(true);
         setFriendsError(null);
         const result = await userService.getFriends(user.uid, { limit: 50 });
+        if (cancelled) return;
         if (result.success) {
           setFriends(result.friends || []);
-        } else {
+        } else if (!hasWarmFriends) {
           setFriendsError(result.error || 'Could not load your friends.');
         }
       } catch (error) {
-        // A failed read must not render as "No friends yet".
-        setFriendsError(error?.message || 'Could not load your friends.');
+        if (!cancelled && !hasWarmFriends) {
+          // A failed read must not render as "No friends yet".
+          setFriendsError(error?.message || 'Could not load your friends.');
+        }
       } finally {
-        setLoadingFriends(false);
+        if (!cancelled) setLoadingFriends(false);
       }
     };
     loadFriends();
+    return () => { cancelled = true; };
   }, [user, toUserId, friendsNonce]);
 
   // Search users

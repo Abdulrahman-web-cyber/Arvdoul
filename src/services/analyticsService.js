@@ -51,7 +51,7 @@ function normalizeInteractionData(data) {
 
 
 const ANALYTICS_CONFIG = {
-  CACHE_TTL: 5 * 60 * 1000, // 5 minutes cache TTL
+  CACHE_TTL: 45 * 1000, // 45s short TTL so profile view counts update quickly
   MAX_DAILY_STATS: 365, // Store up to 1 year of daily stats
   TIMEFRAMES: ['7d', '30d', '90d', '365d'],
   TOP_POSTS_LIMIT: 10,
@@ -286,10 +286,14 @@ class UltimateAnalyticsService {
           : [];
         const dailyViewsSum = dailyEntries.reduce((sum, entry) => sum + (Number(entry?.views) || 0), 0);
         const dailyReachSum = dailyEntries.reduce((sum, entry) => sum + (Number(entry?.reach) || 0), 0);
-        const [totalViews, totalReach] = await Promise.all([
-          countersManager.get({ docPath, field: 'totalViews', fallback: Math.max(Number(data.totalViews) || 0, dailyViewsSum) }),
-          countersManager.get({ docPath, field: 'totalReach', fallback: Math.max(Number(data.totalReach) || 0, dailyReachSum) }),
+        const fallbackViews = Math.max(Number(data.totalViews) || 0, dailyViewsSum);
+        const fallbackReach = Math.max(Number(data.totalReach) || 0, dailyReachSum);
+        const [shardViews, shardReach] = await Promise.all([
+          countersManager.get({ docPath, field: 'totalViews', fallback: fallbackViews }),
+          countersManager.get({ docPath, field: 'totalReach', fallback: fallbackReach }),
         ]);
+        const totalViews = Math.max(Number(shardViews) || 0, fallbackViews);
+        const totalReach = Math.max(Number(shardReach) || 0, fallbackReach);
 
         analytics = {
           ...analytics,

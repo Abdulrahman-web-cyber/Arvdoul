@@ -628,11 +628,18 @@ export function extractMentionUsernames(text) {
   return Array.from(set).slice(0, 15);
 }
 
-function toEpochMs(value) {
+export function toEpochMs(value) {
   if (!value) return 0;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : 0;
   if (typeof value?.toMillis === 'function') return value.toMillis();
-  if (typeof value?.seconds === 'number') return value.seconds * 1000;
+  if (typeof value?.toDate === 'function') {
+    const d = value.toDate();
+    return d instanceof Date && Number.isFinite(d.getTime()) ? d.getTime() : 0;
+  }
+  if (typeof value?.seconds === 'number') {
+    return value.seconds * 1000 + Math.floor((Number(value.nanoseconds) || 0) / 1e6);
+  }
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : 0;
 }
@@ -723,16 +730,17 @@ export function resolveMessageDeliveryState(message, { isOwn, peerLastDeliveredA
   }
 
   if (isOwn !== false) {
+    const awaitingServerTimestamp = Boolean(message._local || message._awaitingServerTimestamp);
     const msgMs = toEpochMs(message.createdAt);
     const hasOtherRead = Boolean(
       (Array.isArray(message.readBy) && message.readBy.some((u) => u && u !== message.senderId)) ||
-      (peerLastReadAt && msgMs > 0 && msgMs <= toEpochMs(peerLastReadAt))
+      (!awaitingServerTimestamp && peerLastReadAt && msgMs > 0 && msgMs <= toEpochMs(peerLastReadAt))
     );
     if (hasOtherRead) return MESSAGE_DELIVERY_STATES.READ;
 
     const hasOtherDelivered = Boolean(
       (Array.isArray(message.deliveredTo) && message.deliveredTo.some((u) => u && u !== message.senderId)) ||
-      (peerLastDeliveredAt && msgMs > 0 && msgMs <= toEpochMs(peerLastDeliveredAt))
+      (!awaitingServerTimestamp && peerLastDeliveredAt && msgMs > 0 && msgMs <= toEpochMs(peerLastDeliveredAt))
     );
     if (hasOtherDelivered) return MESSAGE_DELIVERY_STATES.DELIVERED;
   }

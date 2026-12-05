@@ -115,17 +115,24 @@ const SearchScreen = memo(() => {
     window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: urlQueryParam }));
   }, [urlQueryParam, updateQuery, setTab, search, selectedTab]);
 
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const searchFnRef = useRef(search);
+  searchFnRef.current = search;
+  const updateQueryRef = useRef(updateQuery);
+  updateQueryRef.current = updateQuery;
+
   // Listen for search events from unified TopAppBar
   useEffect(() => {
     const handleQueryChange = (e) => {
       const newQ = e.detail ?? '';
-      updateQuery(newQ);
+      updateQueryRef.current(newQ);
       const trimmed = String(newQ).trim();
       const valid = trimmed.startsWith('@') || trimmed.startsWith('#')
         ? trimmed.slice(1).trim().length >= 1
         : trimmed.length >= 2;
       if (valid) {
-        search(newQ);
+        searchFnRef.current(newQ);
         setHasSearched(true);
       } else {
         setHasSearched(false);
@@ -133,9 +140,9 @@ const SearchScreen = memo(() => {
     };
 
     const handleSearchSubmit = (e) => {
-      const q = e.detail || query;
+      const q = e.detail || queryRef.current;
       if (q && String(q).trim()) {
-        search(q, { immediate: true, allowEmpty: true });
+        searchFnRef.current(q, { immediate: true, allowEmpty: true });
         setHasSearched(true);
       }
     };
@@ -153,7 +160,7 @@ const SearchScreen = memo(() => {
       window.removeEventListener('arvdoul:search_submit', handleSearchSubmit);
       window.removeEventListener('arvdoul:toggle_search_filters', handleToggleFilters);
     };
-  }, [updateQuery, search, query]);
+  }, []);
 
   useEffect(() => {
     window.dispatchEvent(

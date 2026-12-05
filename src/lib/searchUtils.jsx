@@ -49,7 +49,7 @@ export function highlightText(text, query) {
   const parts = text.split(new RegExp(`(${escapeRegex(query)})`, 'gi'));
   return parts.map((part, i) => 
     part.toLowerCase() === query.toLowerCase() 
-      ? <mark key={i} className="bg-gradient-to-r from-arvdoul-purple/20 via-arvdoul-indigo/20 to-arvdoul-blue/20 text-transparent bg-clip-text">{part}</mark>
+      ? <mark key={i} className="rounded px-0.5 bg-purple-500/20 text-purple-700 dark:bg-purple-500/25 dark:text-purple-200 font-semibold">{part}</mark>
       : part
   );
 }

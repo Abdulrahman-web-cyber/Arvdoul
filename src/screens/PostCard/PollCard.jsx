@@ -105,17 +105,34 @@ const PollCard = React.memo(({
     return () => clearInterval(interval);
   }, []);
 
-  // Sync with backend updates (prevent overwrite during vote)
+  // Sync with backend updates (prevent overwrite during vote or stale regression)
+  const lastPostIdRef = useRef(postId);
   useEffect(() => {
     if (!poll) return;
     if (syncLockRef.current) return;
+    const isNewPost = lastPostIdRef.current !== postId;
+    if (isNewPost) {
+      lastPostIdRef.current = postId;
+    }
     if (!isVoting && !pendingVoteRef.current) {
-      setOptimisticOptions(normalisedOptions.map(opt => ({ ...opt })));
-      setOptimisticTotal(poll.totalVotes ?? 0);
-      setOptimisticUserVote(normaliseUserVote(poll.userVote));
+      const incomingTotal = poll.totalVotes ?? 0;
+      const incomingUserVote = normaliseUserVote(poll.userVote);
+      setOptimisticOptions((prev) => {
+        if (!isNewPost && prev.length === normalisedOptions.length && incomingTotal < optimisticTotal) {
+          return prev;
+        }
+        return normalisedOptions.map(opt => ({ ...opt }));
+      });
+      setOptimisticTotal((prev) => (isNewPost || incomingTotal >= prev ? incomingTotal : prev));
+      setOptimisticUserVote((prev) => {
+        if (!isNewPost && (!incomingUserVote || incomingUserVote.length === 0) && prev && prev.length > 0) {
+          return prev;
+        }
+        return incomingUserVote;
+      });
       setErrorMsg(null);
     }
-  }, [poll, normalisedOptions, isVoting]);
+  }, [postId, poll, normalisedOptions, isVoting, optimisticTotal]);
 
   const { results, leaderIds } = useMemo(
     () => computeResults(optimisticOptions, optimisticTotal),

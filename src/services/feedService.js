@@ -1761,12 +1761,15 @@ class UltimateFeedService {
     const pageLimit = Math.min(limit || 20, FEED_CONFIG.ALGORITHM.MAX_POSTS_PER_SOURCE);
     const sourcePromises = [];
     const cursorFor = (name) => lastDoc?.[name] || lastDoc?.sources?.[name] || null;
+    const SECONDARY_SOURCES = new Set(['videos', 'sponsored', 'boosted']);
+    const PRIMARY_TIMEOUT = FEED_CONFIG.PERFORMANCE.REQUEST_TIMEOUT;
+    const SECONDARY_TIMEOUT = Math.min(2200, PRIMARY_TIMEOUT);
 
     const addSource = (sourceName, promise) => {
-      sourcePromises.push(
-        promise
-          .then(posts => { sources[sourceName] = posts; })
-      );
+      sourcePromises.push({
+        secondary: SECONDARY_SOURCES.has(sourceName),
+        promise: Promise.resolve(promise).then((posts) => { sources[sourceName] = posts; }),
+      });
     };
 
     if (feedType === 'following') {
@@ -1822,9 +1825,10 @@ class UltimateFeedService {
       addSource('boosted', this._getBoostedPosts(userId, { limit: pageLimit, prefetchedPromise: _prefetched.boosted }));
     }
 
-    const timedPromises = sourcePromises.map(p =>
-      Promise.race([p, new Promise(resolve => setTimeout(() => resolve(), FEED_CONFIG.PERFORMANCE.REQUEST_TIMEOUT))])
-    );
+    const timedPromises = sourcePromises.map((entry) => {
+      const timeoutMs = entry.secondary ? SECONDARY_TIMEOUT : PRIMARY_TIMEOUT;
+      return Promise.race([entry.promise, new Promise((resolve) => setTimeout(() => resolve(), timeoutMs))]);
+    });
     await Promise.allSettled(timedPromises);
 
     const hasPrimaryPosts = Object.entries(sources).some(
@@ -2235,73 +2239,81 @@ class UltimateFeedService {
   }
 
   async _getAdOptimized(userId, adIndex) {
-    const fastTimeout = (promise, ms = 1800) =>
+    const fastTimeout = (promise, ms = 450) =>
       Promise.race([
         promise,
         new Promise((resolve) => setTimeout(() => resolve(null), ms)),
       ]);
 
-    try {
-      const { default: advertisingService } = await import('./advertisingService.js');
-      const res = await fastTimeout(
-        advertisingService.getEligibleFeedAds('home', 5).catch(() => null),
-        1800
-      );
-      const campaigns = Array.isArray(res?.ads) ? res.ads : [];
-      if (campaigns.length > 0) {
-        const picked = campaigns[adIndex % campaigns.length];
-        if (picked) {
-          const snapshot = picked.sourcePostSnapshot || {};
-          return {
-            id: picked.sourcePostId || picked.id || `ad_${userId}_${adIndex}`,
-            campaignId: picked.campaignId || picked.id,
-            adCampaignId: picked.campaignId || picked.id,
-            type: 'ad',
-            adType: picked.promotionKind || 'post',
-            title: picked.title || 'Sponsored',
-            content: snapshot.content || picked.title || '',
-            imageUrl: snapshot.mediaUrl || null,
-            link: picked.destinationUrl || (picked.sourcePostId ? `/post/${picked.sourcePostId}` : null),
-            advertiser: picked.advertiserId || null,
-            authorId: picked.partnerCreatorId || picked.advertiserId || null,
-            sourcePostId: picked.sourcePostId || null,
-            cta: picked.ctaLabel || 'Learn More',
-            isAd: true,
-            isSponsored: true,
-            _source: 'advertising_center',
-          };
+    const advPromise = (async () => {
+      try {
+        const { default: advertisingService } = await import('./advertisingService.js');
+        const res = await fastTimeout(
+          advertisingService.getEligibleFeedAds('home', 5).catch(() => null),
+          450
+        );
+        const campaigns = Array.isArray(res?.ads) ? res.ads : [];
+        if (campaigns.length > 0) {
+          const picked = campaigns[adIndex % campaigns.length];
+          if (picked) {
+            const snapshot = picked.sourcePostSnapshot || {};
+            return {
+              id: picked.sourcePostId || picked.id || `ad_${userId}_${adIndex}`,
+              campaignId: picked.campaignId || picked.id,
+              adCampaignId: picked.campaignId || picked.id,
+              type: 'ad',
+              adType: picked.promotionKind || 'post',
+              title: picked.title || 'Sponsored',
+              content: snapshot.content || picked.title || '',
+              imageUrl: snapshot.mediaUrl || null,
+              link: picked.destinationUrl || (picked.sourcePostId ? `/post/${picked.sourcePostId}` : null),
+              advertiser: picked.advertiserId || null,
+              authorId: picked.partnerCreatorId || picked.advertiserId || null,
+              sourcePostId: picked.sourcePostId || null,
+              cta: picked.ctaLabel || 'Learn More',
+              isAd: true,
+              isSponsored: true,
+              _source: 'advertising_center',
+            };
+          }
         }
+      } catch (advErr) {
+        logger.warn('Advertising Center feed ad lookup failed', { userId, error: advErr?.message });
       }
-    } catch (advErr) {
-      logger.warn('Advertising Center feed ad lookup failed', { userId, error: advErr?.message });
-    }
-
-    try {
-      const mon = await _getMonetization();
-      const ad = await fastTimeout(
-        mon.getAd(FEED_CONFIG.MONETISATION.AD_PLACEMENT, userId, { feedPosition: adIndex }),
-        1800
-      );
-      if (!ad) return null;
-      const mediaUrl = ad.media?.url || ad.imageUrl || ad.image || ad.mediaUrl || null;
-      const link = ad.link || ad.targetUrl || ad.url || null;
-      return {
-        id: ad.id || `ad_${userId}_${adIndex}`,
-        type: 'ad',
-        adType: ad.type || 'display',
-        title: ad.title || null,
-        content: ad.description || ad.content || ad.title || '',
-        imageUrl: mediaUrl || '/assets/ad-fallback.png',
-        link,
-        advertiser: ad.advertiser || ad.advertiserId || null,
-        cta: ad.cta || 'Learn More',
-        isAd: true,
-        _source: 'monetisation',
-      };
-    } catch (error) {
-      logger.warn('Feed ad lookup failed', { userId, error: error?.message });
       return null;
-    }
+    })();
+
+    const monPromise = (async () => {
+      try {
+        const mon = await _getMonetization();
+        const ad = await fastTimeout(
+          mon.getAd(FEED_CONFIG.MONETISATION.AD_PLACEMENT, userId, { feedPosition: adIndex }),
+          450
+        );
+        if (!ad) return null;
+        const mediaUrl = ad.media?.url || ad.imageUrl || ad.image || ad.mediaUrl || null;
+        const link = ad.link || ad.targetUrl || ad.url || null;
+        return {
+          id: ad.id || `ad_${userId}_${adIndex}`,
+          type: 'ad',
+          adType: ad.type || 'display',
+          title: ad.title || null,
+          content: ad.description || ad.content || ad.title || '',
+          imageUrl: mediaUrl || '/assets/ad-fallback.png',
+          link,
+          advertiser: ad.advertiser || ad.advertiserId || null,
+          cta: ad.cta || 'Learn More',
+          isAd: true,
+          _source: 'monetisation',
+        };
+      } catch (error) {
+        logger.warn('Feed ad lookup failed', { userId, error: error?.message });
+        return null;
+      }
+    })();
+
+    const [advAd, monAd] = await Promise.all([advPromise, monPromise]);
+    return advAd || monAd || null;
   }
 
   async demotePost(userId, postId, reason = 'user_dislike') {

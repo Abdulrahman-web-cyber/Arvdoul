@@ -189,6 +189,28 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     }
   }, [currentUserId]);
 
+  const syncOwnerFriendCount = useCallback((loadedFriends, hasMoreFriends) => {
+    if (!currentUserId || !Array.isArray(loadedFriends)) return;
+    const storeState = useProfileStore.getState();
+    const existing = Number.isFinite(Number(storeState.friendCount)) ? Number(storeState.friendCount) : null;
+    const nextCount = hasMoreFriends
+      ? (existing !== null ? Math.max(existing, loadedFriends.length) : loadedFriends.length)
+      : loadedFriends.length;
+    if (existing !== nextCount || (storeState.profile && storeState.profile.friendCount !== nextCount)) {
+      useProfileStore.setState((s) => ({
+        friendCount: nextCount,
+        profile: s.profile && (s.profile.uid === currentUserId || s.profile.id === currentUserId)
+          ? { ...s.profile, friendCount: nextCount, friendsCount: nextCount }
+          : s.profile,
+      }));
+      const warmProf = readWarmProfile(currentUserId);
+      if (warmProf) {
+        writeWarmProfile(currentUserId, { ...warmProf, friendCount: nextCount, friendsCount: nextCount });
+      }
+      patchCachedProfile(currentUserId, { friendCount: nextCount, friendsCount: nextCount });
+    }
+  }, [currentUserId]);
+
   useEffect(() => {
     const syncKey = `${propInitialTab || ''}|${location.pathname}|${location.search}|${isOwner ? '1' : '0'}`;
     if (lastRouteSyncKeyRef.current === syncKey) return;
@@ -439,34 +461,61 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
 
       try {
         const userService = getUserService();
+        const currentRequestedTab = activeTabRef.current;
 
         let profile = null;
-        try {
-          profile = await userService.getUserProfile(targetUserId, currentUserId);
-        } catch (profileErr) {
-          if (!(routeIsOwner && currentUserId)) {
-            throw profileErr;
-          }
-          console.warn('Owner profile fetch failed in ConnectionsScreen, using local owner fallback:', profileErr?.message || profileErr);
-        }
-        if (!isMounted) return;
-        let resolvedProfile = profile;
-        if (!profile) {
-          if (routeIsOwner && currentUserId) {
-            const liveUser = currentUserRef.current;
-            resolvedProfile = ownerProfile || {
-              uid: currentUserId,
-              id: currentUserId,
-              displayName: liveUser?.displayName || null,
-              username: liveUser?.username || null,
-              photoURL: liveUser?.photoURL || null,
-              level: liveUser?.level ?? null,
-              isCreator: Boolean(liveUser?.isCreator),
-            };
+        let preloadedSlice = null;
+
+        if (routeIsOwner && currentUserId) {
+          const seedWarm = readWarmProfile(currentUserId);
+          const liveUser = currentUserRef.current;
+          const seedProfile = ownerProfile || seedWarm || {
+            uid: currentUserId,
+            id: currentUserId,
+            displayName: liveUser?.displayName || null,
+            username: liveUser?.username || null,
+            photoURL: liveUser?.photoURL || null,
+            level: liveUser?.level ?? null,
+            isCreator: Boolean(liveUser?.isCreator),
+          };
+          const ownerCaps = { canViewFollowers: true, canViewFollowing: true, canViewFriends: true, canMessage: true };
+          const ownerInitialTab = ['followers', 'following', 'friends', 'requests', 'discover'].includes(currentRequestedTab)
+            ? currentRequestedTab
+            : (isCreatorOrAdvanced ? 'followers' : 'friends');
+
+          const [profileRes, sliceRes] = await Promise.allSettled([
+            userService.getUserProfile(targetUserId, currentUserId),
+            fetchTabSlice({
+              tab: ownerInitialTab,
+              userService,
+              resolvedUid: currentUserId,
+              resolvedIsOwner: true,
+              caps: ownerCaps,
+              hasWarmConns,
+              warmConns,
+            }),
+          ]);
+          if (!isMounted) return;
+          if (profileRes.status === 'fulfilled') {
+            profile = profileRes.value;
           } else {
-            setPermissionDenied(true);
-            return;
+            console.warn('Owner profile fetch failed in ConnectionsScreen, using local owner fallback:', profileRes.reason?.message || profileRes.reason);
           }
+          if (!profile) {
+            profile = seedProfile;
+          }
+          if (sliceRes.status === 'fulfilled') {
+            preloadedSlice = { initialFetchTab: ownerInitialTab, slice: sliceRes.value };
+          }
+        } else {
+          profile = await userService.getUserProfile(targetUserId, currentUserId);
+          if (!isMounted) return;
+        }
+
+        const resolvedProfile = profile;
+        if (!resolvedProfile) {
+          setPermissionDenied(true);
+          return;
         }
 
         const resolvedUid = resolvedProfile.id || resolvedProfile.uid || targetUserId;
@@ -519,20 +568,21 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           requests: resolvedIsOwner,
           discover: resolvedIsOwner,
         };
-        const currentRequestedTab = activeTabRef.current;
         const initialFetchTab = allowedOnMount[currentRequestedTab]
           ? currentRequestedTab
           : (['followers', 'following', 'friends', 'requests', 'discover'].find((k) => allowedOnMount[k]) || 'friends');
 
-        const slice = await fetchTabSlice({
-          tab: initialFetchTab,
-          userService,
-          resolvedUid,
-          resolvedIsOwner,
-          caps: mergedCaps,
-          hasWarmConns,
-          warmConns,
-        });
+        const slice = preloadedSlice && preloadedSlice.initialFetchTab === initialFetchTab
+          ? preloadedSlice.slice
+          : await fetchTabSlice({
+            tab: initialFetchTab,
+            userService,
+            resolvedUid,
+            resolvedIsOwner,
+            caps: mergedCaps,
+            hasWarmConns,
+            warmConns,
+          });
         if (!isMounted) return;
 
         if (slice.rejected) {
@@ -594,6 +644,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           if (resolvedIsOwner && currentUserId && !slice.rejected) {
             setTabErrors((prev) => ({ ...prev, friends: null }));
             persistWarmPatch({ friends: hydrated });
+            syncOwnerFriendCount(hydrated, Boolean(slice.hasMore));
           }
         } else if (initialFetchTab === 'discover') {
           const hydrated = withState(slice.list || []);
@@ -643,7 +694,94 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     return () => {
       isMounted = false;
     };
-  }, [targetUserId, currentUserId, routeIsOwner, refreshNonce, authInitialized, fetchTabSlice, hydrateFollowStates]);
+  }, [targetUserId, currentUserId, routeIsOwner, refreshNonce, authInitialized, fetchTabSlice, hydrateFollowStates, persistWarmPatch, syncOwnerFriendCount]);
+
+  // Background-warm sibling owner tabs after active tab settles so tab switching
+  // is instant and owner friendCount stays accurate in warm cache.
+  useEffect(() => {
+    if (!initialResolved || loading || permissionDenied || loadError || !capabilities || !targetProfile) return;
+    const resolvedUid = targetProfile.id || targetProfile.uid || targetUserId;
+    const resolvedIsOwner = Boolean(currentUserId && resolvedUid === currentUserId);
+    if (!resolvedIsOwner) return;
+
+    const siblingTabs = ['friends', 'followers', 'following', 'requests'].filter(
+      (t) => t !== activeTabRef.current && !loadedTabsRef.current.has(t)
+    );
+    if (siblingTabs.length === 0) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled || targetKeyRef.current !== targetUserId) return;
+      try {
+        const userService = getUserService();
+        const settled = await Promise.allSettled(
+          siblingTabs.map((tab) =>
+            fetchTabSlice({
+              tab,
+              userService,
+              resolvedUid,
+              resolvedIsOwner: true,
+              caps: capabilities,
+              hasWarmConns: false,
+              warmConns: null,
+            })
+          )
+        );
+        if (cancelled || targetKeyRef.current !== targetUserId) return;
+        const fulfilledLists = settled
+          .filter((r) => r.status === 'fulfilled' && r.value && !r.value.rejected && Array.isArray(r.value.list))
+          .map((r) => r.value.list);
+        const withState = fulfilledLists.length > 0
+          ? await hydrateFollowStates(userService, fulfilledLists)
+          : (list) => list;
+        if (cancelled || targetKeyRef.current !== targetUserId) return;
+
+        const warmPatch = {};
+        settled.forEach((res) => {
+          if (res.status !== 'fulfilled' || !res.value || res.value.rejected) return;
+          const slice = res.value;
+          loadedTabsRef.current.add(slice.tab);
+          if (slice.tab === 'followers') {
+            const hydrated = withState(slice.list || []);
+            setFollowers(hydrated);
+            setCursors((prev) => ({ ...prev, followers: slice.nextCursor || null }));
+            setHasMore((prev) => ({ ...prev, followers: Boolean(slice.hasMore) }));
+            warmPatch.followers = hydrated;
+          } else if (slice.tab === 'following') {
+            const hydrated = withState(slice.list || []);
+            setFollowing(hydrated);
+            setCursors((prev) => ({ ...prev, following: slice.nextCursor || null }));
+            setHasMore((prev) => ({ ...prev, following: Boolean(slice.hasMore) }));
+            warmPatch.following = hydrated;
+          } else if (slice.tab === 'friends') {
+            const hydrated = withState(slice.list || []);
+            setFriends(hydrated);
+            setCursors((prev) => ({ ...prev, friends: slice.nextCursor || null }));
+            setHasMore((prev) => ({ ...prev, friends: Boolean(slice.hasMore) }));
+            warmPatch.friends = hydrated;
+            syncOwnerFriendCount(hydrated, Boolean(slice.hasMore));
+          } else if (slice.tab === 'requests') {
+            const friendReqs = slice.incomingFriendReqs || [];
+            const followReqs = slice.incomingFollowReqs || [];
+            setReceivedFriendRequests(friendReqs);
+            setFollowRequests(followReqs);
+            warmPatch.receivedFriendRequests = friendReqs;
+            warmPatch.followRequests = followReqs;
+          }
+        });
+        if (Object.keys(warmPatch).length > 0) {
+          persistWarmPatch(warmPatch);
+        }
+      } catch (err) {
+        logIgnored('src/screens/Profile/ConnectionsScreen.jsx:siblingWarm')(err);
+      }
+    }, 120);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [initialResolved, loading, permissionDenied, loadError, capabilities, targetProfile, targetUserId, currentUserId, fetchTabSlice, hydrateFollowStates, persistWarmPatch, syncOwnerFriendCount]);
 
   // Ref snapshot so lazy-load avoids re-running whenever list lengths mutate.
   const listsSnapshotRef = useRef({
@@ -737,7 +875,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           setFriends(hydrated);
           setCursors((prev) => ({ ...prev, friends: slice.nextCursor || null }));
           setHasMore((prev) => ({ ...prev, friends: Boolean(slice.hasMore) }));
-          if (resolvedIsOwner && currentUserId) persistWarmPatch({ friends: hydrated });
+          if (resolvedIsOwner && currentUserId) {
+            persistWarmPatch({ friends: hydrated });
+            syncOwnerFriendCount(hydrated, Boolean(slice.hasMore));
+          }
         } else if (activeTab === 'discover') {
           const hydrated = withState(slice.list || []);
           setSuggestions(hydrated);

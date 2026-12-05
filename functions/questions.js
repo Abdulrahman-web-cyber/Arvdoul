@@ -39,13 +39,24 @@ function normaliseAnswers(raw) {
     .filter((a) => a && typeof a === 'object');
 }
 
+function normalizeQuestionDoc(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed ? { text: trimmed, bounty: 0, closed: false, answers: [] } : null;
+  }
+  if (typeof raw === 'object') return raw;
+  return null;
+}
+
 /** Loads a post, asserts it is a question, and returns its answers inside an optional transaction. */
 async function loadQuestionAnswers(postId, tx = null) {
   const ref = db.collection('posts').doc(postId);
   const snap = tx ? await tx.get(ref) : await ref.get();
   if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Post not found');
-  const question = snap.data().question;
-  if (!question || typeof question !== 'object') {
+  const rawQuestion = snap.data().question;
+  const question = normalizeQuestionDoc(rawQuestion);
+  if (!question) {
     throw new functions.https.HttpsError('failed-precondition', 'This post has no question');
   }
   return { question, answers: normaliseAnswers(question.answers) };
@@ -79,8 +90,9 @@ exports.addAnswer = functions.https.onCall(async (data, context) => {
     }
     const postSnap = await t.get(postRef);
     if (!postSnap.exists) throw new functions.https.HttpsError('not-found', 'Post not found');
-    const question = postSnap.data().question;
-    if (!question || typeof question !== 'object') {
+    const rawQuestion = postSnap.data().question;
+    const question = normalizeQuestionDoc(rawQuestion);
+    if (!question) {
       throw new functions.https.HttpsError('failed-precondition', 'This post has no question');
     }
     if (question.closed === true) {
@@ -99,7 +111,14 @@ exports.addAnswer = functions.https.onCall(async (data, context) => {
       isBest: false,
       createdAt: new Date().toISOString(),
     });
-    t.update(postRef, { 'question.answers': answers, updatedAt: FieldValue.serverTimestamp() });
+    if (typeof rawQuestion === 'string') {
+      t.update(postRef, {
+        question: { ...question, answers },
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    } else {
+      t.update(postRef, { 'question.answers': answers, updatedAt: FieldValue.serverTimestamp() });
+    }
     if (dedupeRef) {
       t.set(dedupeRef, {
         answerId, userId: uid, postId,

@@ -24,10 +24,6 @@ export default function ProgressScreen() {
   const authProfileRef = useRef(authProfile);
   authProfileRef.current = authProfile;
   const currentUid = authProfile?.uid || user?.uid;
-  const authActiveDays = authProfile?.activeDaysCount ?? authProfile?.activeDays ?? null;
-  const authStreak = authProfile?.activeStreak ?? null;
-  const authExperience = authProfile?.experience ?? null;
-  const authLevel = authProfile?.level ?? null;
 
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(null);
@@ -44,7 +40,7 @@ export default function ProgressScreen() {
     setLoadError(null);
     const snapshot = authProfileRef.current;
     try {
-      const shouldForceLevel = forceProfileRefresh || Boolean(authExperience != null);
+      const shouldForceLevel = forceProfileRefresh || snapshot?.experience != null || snapshot?.xp != null;
       const requests = [
         shouldForceLevel
           ? levelSystemService.getLevelInfo(currentUid, { force: true })
@@ -72,9 +68,11 @@ export default function ProgressScreen() {
         setLoadError('Unable to reach progression services right now.');
       }
 
-      const hasStreak = fetchedProfile?.activeStreak != null && Number.isFinite(Number(fetchedProfile.activeStreak)) && Number(fetchedProfile.activeStreak) >= 0;
-      setActiveStreak(hasStreak ? Number(fetchedProfile.activeStreak) : null);
-      const rawDays = fetchedProfile?.activeDaysCount ?? fetchedProfile?.activeDays;
+      const levelData = infoRes.status === 'fulfilled' ? infoRes.value : null;
+      const rawStreak = fetchedProfile?.activeStreak ?? levelData?.activeStreak;
+      const hasStreak = rawStreak != null && Number.isFinite(Number(rawStreak)) && Number(rawStreak) >= 0;
+      setActiveStreak(hasStreak ? Number(rawStreak) : null);
+      const rawDays = fetchedProfile?.activeDaysCount ?? fetchedProfile?.activeDays ?? levelData?.activeDaysCount;
       const hasDays = rawDays != null && Number.isFinite(Number(rawDays)) && Number(rawDays) >= 0;
       setActiveDaysCount(hasDays ? Number(rawDays) : null);
     } catch {
@@ -83,7 +81,7 @@ export default function ProgressScreen() {
     } finally {
       setRefreshing(false);
     }
-  }, [currentUid, authActiveDays, authStreak, authExperience, authLevel]);
+  }, [currentUid]);
 
   useEffect(() => {
     loadProgression();

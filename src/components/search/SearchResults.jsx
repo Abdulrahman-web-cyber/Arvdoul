@@ -385,7 +385,10 @@ VideoResult.displayName = 'VideoResult';
  */
 const PostResult = memo(({ result, isDark }) => {
   const mediaSrc = result.mediaUrl || result.thumbnailUrl || result.media?.[0]?.url || result.media?.[0]?.thumbnail || null;
-  const textBody = result.content || result.text || result.body || result.poll?.question || result.question?.title || result.event?.title || result.audio?.title || result.title || '';
+  const questionBody = typeof result.question === 'string'
+    ? result.question
+    : (result.question?.text || result.question?.title);
+  const textBody = result.content || result.text || result.body || result.poll?.question || questionBody || result.event?.title || result.audio?.title || result.title || '';
   return (
     <div className="p-4">
       <div className="flex items-center gap-3 mb-3">

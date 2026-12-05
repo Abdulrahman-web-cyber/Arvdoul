@@ -32,6 +32,7 @@ import {
   resolveSharedContentRoute,
   sanitizeExternalUrl,
   MESSAGE_DELIVERY_STATES,
+  toEpochMs,
 } from '../config/messagingContracts.js';
 import MessageInput from '../components/messaging/MessageInput.jsx';
 import MessageBubble from '../components/messaging/MessageBubble.jsx';
@@ -177,6 +178,7 @@ export default function ChatScreen() {
   const messagesEndRef = useRef(null);
   const pendingRef = useRef(new Map()); // localId -> {convId, data}
   const localToServerRef = useRef(new Map()); // localId -> server messageId
+  const recentlySentRef = useRef(new Map()); // messageId -> { message, atMs }
   const messagesRef = useRef([]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   const uploadTaskRef = useRef(null);
@@ -220,6 +222,12 @@ export default function ChatScreen() {
         setHasMoreOlder(Boolean(res.hasMore));
         const serverMessages = res.messages || [];
         const serverIds = new Set(serverMessages.map((m) => m.id));
+        const nowMs = Date.now();
+        for (const [recentId, entry] of recentlySentRef.current.entries()) {
+          if (serverIds.has(recentId) || !entry || (nowMs - entry.atMs) > 60000) {
+            recentlySentRef.current.delete(recentId);
+          }
+        }
         const pending = Array.from(pendingRef.current.entries())
           .filter(([localId]) => !serverIds.has(localId))
           .filter(([localId]) => !serverIds.has(localToServerRef.current.get(localId)))
@@ -227,14 +235,21 @@ export default function ChatScreen() {
             id: localId,
             _local: true,
             _pending: true,
+            _awaitingServerTimestamp: true,
             deliveryState: MESSAGE_DELIVERY_STATES.SENDING,
             senderId: uid,
             type: p.data.type || 'text',
             content: p.data.content,
             media: p.data.media,
-            createdAt: new Date(),
+            createdAt: p.createdAt || new Date(),
           }));
-        setMessages([...serverMessages, ...pending]);
+        const pendingIds = new Set(pending.map((p) => p.id));
+        const recent = Array.from(recentlySentRef.current.values())
+          .map((entry) => entry.message)
+          .filter((m) => m?.id && !serverIds.has(m.id) && !pendingIds.has(m.id));
+        const merged = [...serverMessages, ...recent, ...pending];
+        merged.sort((a, b) => toEpochMs(a.createdAt) - toEpochMs(b.createdAt));
+        setMessages(merged);
         if (serverMessages.some((m) => m?.senderId && m.senderId !== uid)) {
           svc.markConversationDelivered?.(conversationId, uid)?.catch?.(() => {});
         }
@@ -296,6 +311,7 @@ export default function ChatScreen() {
     dragDepthRef.current = 0;
     pendingRef.current.clear();
     localToServerRef.current.clear();
+    recentlySentRef.current.clear();
     if (uploadTaskRef.current?.cancel) {
       try {
         uploadTaskRef.current.cancel();
@@ -364,13 +380,22 @@ export default function ChatScreen() {
               if (incoming.id && pendingRef.current.has(incoming.id)) {
                 pendingRef.current.delete(incoming.id);
               }
+              if (incoming.id) recentlySentRef.current.delete(incoming.id);
               setMessages((prev) => {
                 const idx = prev.findIndex(
                   (m) => m.id === incoming.id || localToServerRef.current.get(m.id) === incoming.id
                 );
                 if (idx >= 0) {
                   const next = [...prev];
-                  next[idx] = { ...prev[idx], ...incoming, _local: false, _pending: false, _failed: false, _queued: false };
+                  next[idx] = {
+                    ...prev[idx],
+                    ...incoming,
+                    _local: false,
+                    _pending: false,
+                    _failed: false,
+                    _queued: false,
+                    _awaitingServerTimestamp: false,
+                  };
                   return next;
                 }
                 return [...prev, incoming];
@@ -381,11 +406,16 @@ export default function ChatScreen() {
             }
           } else if (event.type === 'message_updated' && event.message) {
             const updated = event.message;
+            if (updated.id) recentlySentRef.current.delete(updated.id);
             setMessages((prev) => {
               if (Array.isArray(updated.deletedFor) && updated.deletedFor.includes(uid)) {
                 return prev.filter((m) => m.id !== updated.id);
               }
-              return prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m));
+              return prev.map((m) => (
+                m.id === updated.id
+                  ? { ...m, ...updated, _local: false, _pending: false, _awaitingServerTimestamp: false }
+                  : m
+              ));
             });
           } else if (event.type === 'message_removed' && event.messageId) {
             setMessages((prev) => prev.filter((m) => m.id !== event.messageId));
@@ -459,12 +489,24 @@ export default function ChatScreen() {
       setStreamState('reconnecting');
       setStreamError(null);
       pendingRef.current.clear();
-      setMessages((prev) => prev.filter((m) => !m._local || m._failed));
+      setMessages((prev) => prev.filter((m) => !m._local || m._failed || m._queued));
       const svc = getMessagingService();
       svc.offlineQueue?.sync?.().catch?.(() => {});
       svc.getMessages(conversationId, { limit: 50, deferReactions: true, cacheFirst: false }).then((res) => {
         if (res?.success) {
-          setMessages(res.messages || []);
+          const serverMessages = res.messages || [];
+          const serverIds = new Set(serverMessages.map((m) => m.id));
+          const nowMs = Date.now();
+          for (const [recentId, entry] of recentlySentRef.current.entries()) {
+            if (serverIds.has(recentId) || !entry || (nowMs - entry.atMs) > 60000) {
+              recentlySentRef.current.delete(recentId);
+            }
+          }
+          const recent = Array.from(recentlySentRef.current.values())
+            .map((entry) => entry.message)
+            .filter((m) => m?.id && !serverIds.has(m.id));
+          const merged = [...serverMessages, ...recent].sort((a, b) => toEpochMs(a.createdAt) - toEpochMs(b.createdAt));
+          setMessages(merged);
           setStreamState('live');
         }
       }).catch((e) => {
@@ -519,6 +561,7 @@ export default function ChatScreen() {
                 _queued: true,
                 _failed: false,
                 _persisted: false,
+                _awaitingServerTimestamp: true,
                 deliveryState: MESSAGE_DELIVERY_STATES.QUEUED,
               }
             : m
@@ -529,21 +572,27 @@ export default function ChatScreen() {
     pendingRef.current.delete(localId);
     const serverId = res?.messageId || res?.message?.id || null;
     if (serverId) localToServerRef.current.set(localId, serverId);
+    const finalId = serverId || localId;
+    const baseLocal = messagesRef.current.find((m) => m.id === localId) || null;
+    const reconciledPatch = {
+      ...(res?.message && typeof res.message === 'object' ? res.message : {}),
+      id: finalId,
+      _local: false,
+      _pending: false,
+      _queued: false,
+      _failed: false,
+      _persisted: true,
+      _awaitingServerTimestamp: true,
+      deliveryState: res?.deliveryState || MESSAGE_DELIVERY_STATES.PERSISTED,
+    };
+    if (baseLocal || res?.message) {
+      recentlySentRef.current.set(finalId, {
+        message: { ...(baseLocal || {}), ...reconciledPatch },
+        atMs: Date.now(),
+      });
+    }
     setMessages((prev) =>
-      prev.map((m) =>
-        m.id === localId
-          ? {
-              ...m,
-              id: serverId || m.id,
-              _local: false,
-              _pending: false,
-              _queued: false,
-              _failed: false,
-              _persisted: true,
-              deliveryState: res?.deliveryState || MESSAGE_DELIVERY_STATES.PERSISTED,
-            }
-          : m
-      )
+      prev.map((m) => (m.id === localId ? { ...m, ...reconciledPatch } : m))
     );
   }, []);
 
@@ -594,13 +643,15 @@ export default function ChatScreen() {
           : {}),
       };
 
-      pendingRef.current.set(localId, { conversationId, data: { ...data, type: msgType } });
+      const optimisticCreatedAt = new Date();
+      pendingRef.current.set(localId, { conversationId, createdAt: optimisticCreatedAt, data: { ...data, type: msgType } });
       setMessages((prev) => [
         ...prev,
         {
           id: localId,
           _local: true,
           _pending: true,
+          _awaitingServerTimestamp: true,
           senderId: uid,
           type: msgType,
           content: data.content,
@@ -614,7 +665,7 @@ export default function ChatScreen() {
               }
             : {}),
           replyTo: replyTo ? { messageId: replyTo.id, senderName: replyTo.senderName, content: replyTo.content } : null,
-          createdAt: new Date(),
+          createdAt: optimisticCreatedAt,
         },
       ]);
       try {
@@ -1867,14 +1918,13 @@ export default function ChatScreen() {
     let lastDateKey = null;
     let lastSender = null;
     let lastTime = null;
-    const lastReadAt = conversation?.lastRead?.[uid]
-      ? (conversation.lastRead[uid].toDate ? conversation.lastRead[uid].toDate() : new Date(conversation.lastRead[uid]))
-      : null;
+    const lastReadAtMs = conversation?.lastRead?.[uid] ? toEpochMs(conversation.lastRead[uid]) : 0;
     let insertedUnreadDivider = false;
 
     messages.forEach((msg) => {
-      const ts = msg.createdAt?.toDate ? msg.createdAt.toDate() : (msg.createdAt instanceof Date ? msg.createdAt : new Date(msg.createdAt));
-      const dateKey = ts instanceof Date && !Number.isNaN(ts.getTime()) ? format(ts, 'yyyy-MM-dd') : null;
+      const tsMs = toEpochMs(msg.createdAt);
+      const ts = tsMs > 0 ? new Date(tsMs) : null;
+      const dateKey = ts ? format(ts, 'yyyy-MM-dd') : null;
 
       // Date separator on day change.
       if (dateKey && dateKey !== lastDateKey) {
@@ -1885,15 +1935,15 @@ export default function ChatScreen() {
       }
 
       // Unread divider: first incoming message after the user's last read.
-      if (!insertedUnreadDivider && lastReadAt && !msg._local && !msg.isDeleted && msg.senderId !== uid) {
-        if (ts instanceof Date && !Number.isNaN(ts.getTime()) && ts > lastReadAt) {
+      if (!insertedUnreadDivider && lastReadAtMs > 0 && !msg._local && !msg.isDeleted && msg.senderId !== uid) {
+        if (tsMs > lastReadAtMs) {
           items.push({ kind: 'unread' });
           insertedUnreadDivider = true;
         }
       }
 
       // Grouping: same sender within 5 minutes = one visual group.
-      const groupStart = !(msg.senderId === lastSender && lastTime && ts instanceof Date && !Number.isNaN(ts.getTime()) && (ts - lastTime) < 5 * 60 * 1000);
+      const groupStart = !(msg.senderId === lastSender && lastTime && ts && (ts - lastTime) < 5 * 60 * 1000);
       items.push({ kind: 'message', message: msg, groupStart });
       lastSender = msg.senderId;
       lastTime = ts;
@@ -1907,8 +1957,8 @@ export default function ChatScreen() {
     let latest = null;
     for (const [participantId, ts] of Object.entries(conversation.lastRead)) {
       if (participantId === uid || !ts) continue;
-      const ms = ts?.toDate ? ts.toDate().getTime() : new Date(ts).getTime();
-      if (Number.isFinite(ms) && (!latest || ms > latest)) latest = ms;
+      const ms = toEpochMs(ts);
+      if (ms > 0 && (!latest || ms > latest)) latest = ms;
     }
     return latest;
   }, [conversation?.lastRead, uid]);
@@ -1918,8 +1968,8 @@ export default function ChatScreen() {
     let latest = null;
     for (const [participantId, ts] of Object.entries(conversation.lastDelivered)) {
       if (participantId === uid || !ts) continue;
-      const ms = ts?.toDate ? ts.toDate().getTime() : new Date(ts).getTime();
-      if (Number.isFinite(ms) && (!latest || ms > latest)) latest = ms;
+      const ms = toEpochMs(ts);
+      if (ms > 0 && (!latest || ms > latest)) latest = ms;
     }
     return latest;
   }, [conversation?.lastDelivered, uid]);
@@ -3353,18 +3403,18 @@ export default function ChatScreen() {
             <div className={cn('p-3 rounded-2xl border text-xs', isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200')}>
               <p className="font-medium line-clamp-3">{infoTarget.content || infoTarget.pollQuestion || `(${infoTarget.type})`}</p>
               <p className="text-[11px] opacity-65 mt-1">
-                Sent {infoTarget.createdAt?.toDate ? format(infoTarget.createdAt.toDate(), 'PPp') : infoTarget.createdAt ? format(new Date(infoTarget.createdAt), 'PPp') : 'recently'}
+                Sent {toEpochMs(infoTarget.createdAt) > 0 ? format(new Date(toEpochMs(infoTarget.createdAt)), 'PPp') : 'recently'}
               </p>
             </div>
             <div className="space-y-2">
               {otherParticipants.map((pid) => {
                 const prof = resolveParticipantProfile(pid);
-                const msgMs = infoTarget.createdAt?.toDate ? infoTarget.createdAt.toDate().getTime() : new Date(infoTarget.createdAt || 0).getTime();
+                const msgMs = toEpochMs(infoTarget.createdAt);
+                const awaitingServerTimestamp = Boolean(infoTarget._local || infoTarget._awaitingServerTimestamp);
                 const readRaw = conversation?.lastRead?.[pid];
                 const delivRaw = conversation?.lastDelivered?.[pid];
-                const toMs = (v) => (v?.toMillis ? v.toMillis() : v?.toDate ? v.toDate().getTime() : new Date(v || 0).getTime());
-                const isRead = (Array.isArray(infoTarget.readBy) && infoTarget.readBy.includes(pid)) || (readRaw && toMs(readRaw) >= msgMs);
-                const isDelivered = isRead || (Array.isArray(infoTarget.deliveredTo) && infoTarget.deliveredTo.includes(pid)) || (delivRaw && toMs(delivRaw) >= msgMs);
+                const isRead = (Array.isArray(infoTarget.readBy) && infoTarget.readBy.includes(pid)) || (!awaitingServerTimestamp && readRaw && msgMs > 0 && toEpochMs(readRaw) >= msgMs);
+                const isDelivered = isRead || (Array.isArray(infoTarget.deliveredTo) && infoTarget.deliveredTo.includes(pid)) || (!awaitingServerTimestamp && delivRaw && msgMs > 0 && toEpochMs(delivRaw) >= msgMs);
                 return (
                   <div key={pid} className={cn('flex items-center justify-between p-2.5 rounded-xl border text-xs', isDark ? 'border-white/10' : 'border-slate-200')}>
                     <span className="font-semibold truncate">{prof?.displayName || `user ${String(pid).slice(0, 6)}`}</span>

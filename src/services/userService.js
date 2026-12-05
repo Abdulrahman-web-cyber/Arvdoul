@@ -624,33 +624,57 @@ class ProfessionalUserService {
       ? socialGraphService.getRelationship(requesterId, targetUid).catch(() => null)
       : Promise.resolve(null);
 
+    const profileInfoPromise = this._raceTimeout(
+      fsGetDoc(fsDoc(this.firestore, 'users', targetUid, 'profile_info', 'details')).catch((e) => {
+        logger.debug('profile_info read skipped (scope denied)', { userId: targetUid, error: e?.message });
+        return null;
+      }),
+      3000,
+      null
+    );
+
+    const ownerPresencePromise = (requesterId && isOwner)
+      ? this._raceTimeout(
+          fsGetDoc(fsDoc(this.firestore, 'user_presence', snap.id)).catch((e) => {
+            logger.debug('presence read skipped (scope denied or offline)', { userId: snap.id, error: e?.message });
+            return null;
+          }),
+          2500,
+          null
+        )
+      : Promise.resolve(null);
+
     const authPromise = this._raceTimeout(
       firebaseMod.getAuthInstance().catch(() => null),
       2000,
       null
     );
 
-    const [privateSnap, , relationEdge, auth] = await Promise.all([
+    const [privateSnap, , relationEdge, auth, profileInfoSnap, ownerPresenceSnap] = await Promise.all([
       privatePromise,
       countersPromise,
       relationPromise,
       authPromise,
+      profileInfoPromise,
+      ownerPresencePromise,
     ]);
 
     const presenceAllowed = Boolean(
       (requesterId && isOwner) ||
       canReadPresence(full, targetUid, requesterId, relationEdge)
     );
-    const presenceSnap = presenceAllowed
-      ? await this._raceTimeout(
-          fsGetDoc(fsDoc(this.firestore, 'user_presence', snap.id)).catch((e) => {
-            logger.debug('presence read skipped (scope denied or offline)', { userId: snap.id, error: e?.message });
-            return null;
-          }),
-          3000,
-          null
-        )
-      : null;
+    const presenceSnap = (requesterId && isOwner)
+      ? ownerPresenceSnap
+      : presenceAllowed
+        ? await this._raceTimeout(
+            fsGetDoc(fsDoc(this.firestore, 'user_presence', snap.id)).catch((e) => {
+              logger.debug('presence read skipped (scope denied or offline)', { userId: snap.id, error: e?.message });
+              return null;
+            }),
+            2500,
+            null
+          )
+        : null;
 
     if (privateSnap && privateSnap.exists()) {
       const privateData = privateSnap.data();
@@ -659,17 +683,6 @@ class ProfessionalUserService {
       }
     }
 
-    // N640: the scope-gated identity card. A denied read (stranger against a
-    // FOLLOWERS/CONNECTIONS scope) resolves to null, and
-    // `projectProfileForViewer` then masks the fields for the viewer.
-    const profileInfoSnap = await this._raceTimeout(
-      fsGetDoc(fsDoc(this.firestore, 'users', targetUid, 'profile_info', 'details')).catch((e) => {
-        logger.debug('profile_info read skipped (scope denied)', { userId: targetUid, error: e?.message });
-        return null;
-      }),
-      3000,
-      null
-    );
     if (profileInfoSnap?.exists?.()) {
       const infoData = profileInfoSnap.data() || {};
       for (const field of IDENTITY_INFO_FIELDS) {

@@ -70,7 +70,7 @@ const LEVEL_PERKS = [
   { minLevel: 1, icon: '🎁', title: 'Gift & Tip Identity', description: 'Send and receive virtual gifts with your identity shown on the gift.' },
   { minLevel: 1, icon: '💸', title: 'Creator Withdrawals', description: 'Withdraw your coin earnings to real money.' },
   { minLevel: 1, icon: '📊', title: 'Basic Personal Analytics', description: 'See your own audience and engagement analytics.' },
-  { minLevel: 1, icon: '✅', title: 'Verified Priority', description: 'Top Creator standing and verification review.' },
+  { minLevel: 15, icon: '✅', title: 'Verified Priority', description: 'Top Creator standing and verification review.' },
   { minLevel: 1, icon: '🏗️', title: 'Builder Rank', description: 'The Builder rank title and community participation standing.' },
   { minLevel: 1, icon: '🪙', title: 'Coin Store Access', description: 'Buy coin packs from the store (credited at the exact pack value — no bonus).' },
   { minLevel: 1, icon: '💎', title: 'Crest Radiance', description: 'A radiant crest aura around your avatar, derived from your standing.' },
@@ -112,11 +112,11 @@ const XP_RULES = Object.freeze({
  */
 const LEVEL_GATES = Object.freeze({
   publicFollowers: 1,
-  creatorProfile: 1,
+  creatorProfile: 5,
   liveStreaming: 1,
   withdrawals: 1,
   civicVanguard: 1,
-  verifiedPriority: 1,
+  verifiedPriority: 15,
   diplomaticEnvoy: 1,
   sovereign: 1,
 });

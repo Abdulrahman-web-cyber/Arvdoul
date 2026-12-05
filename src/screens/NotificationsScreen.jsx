@@ -790,6 +790,7 @@ export default function NotificationsScreen() {
     if (markingAllRead) return;
     setMarkingAllRead(true);
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+    setAuthoritativeUnread(0);
     if (user?.uid) {
       try {
         await notificationsService.markAllAsRead(user.uid);
@@ -814,10 +815,12 @@ export default function NotificationsScreen() {
       return { ...n, unread: false };
     }));
     if (!wasUnread) return;
+    setAuthoritativeUnread((prev) => (typeof prev === 'number' ? Math.max(0, prev - 1) : prev));
     try {
       await notificationsService.markNotificationAsRead(id, user.uid);
     } catch {
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: true } : n)));
+      setAuthoritativeUnread((prev) => (typeof prev === 'number' ? prev + 1 : prev));
     }
   };
 
@@ -1038,7 +1041,15 @@ export default function NotificationsScreen() {
   const windowUnreadCount = useMemo(() => {
     return notifications.filter((n) => n.unread).length;
   }, [notifications]);
-  const unreadCount = authoritativeUnread ?? windowUnreadCount;
+  const unreadCount = useMemo(() => {
+    if (authoritativeUnread === null || authoritativeUnread === undefined) {
+      return windowUnreadCount;
+    }
+    if (notifications.length < 50) {
+      return windowUnreadCount;
+    }
+    return Math.max(authoritativeUnread, windowUnreadCount);
+  }, [authoritativeUnread, windowUnreadCount, notifications.length]);
 
   const totalPendingNetworkCount = requests.length + followRequests.length;
 

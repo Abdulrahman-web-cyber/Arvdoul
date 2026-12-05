@@ -14,7 +14,7 @@
  */
 
 import { create } from 'zustand';
-import { LOCAL_POSTS_KEY, invalidateWarmConnections, readWarmProfile, writeWarmProfile } from '../utils/localContentCache.js';
+import { LOCAL_POSTS_KEY, invalidateWarmConnections, readWarmConnections, readWarmProfile, writeWarmProfile } from '../utils/localContentCache.js';
 import { immer } from 'zustand/middleware/immer';
 import { toast } from 'sonner';
 import { useAppStore } from './appStore.js';
@@ -597,10 +597,26 @@ export const useProfileStore = create(
           baseResolvedProfile.likesReceived = existingLikesCount;
         }
 
+        const canReadFriendsCount =
+          Boolean(resolvedUid) &&
+          !profile?.isBlocked &&
+          (isOwner || profile?.canViewFriendsList === true);
+
         const initialBalance = isOwner && typeof baseResolvedProfile.coins === 'number' && Number.isFinite(baseResolvedProfile.coins)
           ? baseResolvedProfile.coins
           : null;
         const rawBaseXp = baseResolvedProfile.experience ?? baseResolvedProfile.xp ?? null;
+        const warmFriendsCount = (isOwner && canReadFriendsCount && resolvedUid)
+          ? (() => {
+              const warm = readWarmConnections(resolvedUid, resolvedUid);
+              return Array.isArray(warm?.friends) ? warm.friends.length : null;
+            })()
+          : null;
+        const initialFriendCount = canReadFriendsCount
+          ? (typeof baseResolvedProfile.friendCount === 'number' && Number.isFinite(baseResolvedProfile.friendCount)
+              ? baseResolvedProfile.friendCount
+              : warmFriendsCount)
+          : null;
 
         set((state) => {
           state.profile = baseResolvedProfile;
@@ -608,150 +624,13 @@ export const useProfileStore = create(
           state.error = null;
           state.isOwner = isOwner;
           state.followStatusTargetId = resolvedUid || userId;
+          if (initialFriendCount !== null) state.friendCount = initialFriendCount;
           state.level = baseResolvedProfile.level ?? null;
           state.experience = rawBaseXp !== null && Number.isFinite(Number(rawBaseXp)) ? Number(rawBaseXp) : null;
           if (initialBalance !== null) state.balance = initialBalance;
         });
 
-        const canReadFriendsCount =
-          Boolean(resolvedUid) &&
-          !profile?.isBlocked &&
-          (isOwner || profile?.canViewFriendsList === true);
-
-        // Fetch viewer-scoped follow status, mutual friends, friend count, balance, and position in parallel
-        // with bounded timeouts so slow Cloud Functions or Remote Config never block completion.
-        const [followSettled, mutualSettled, friendCountSettled, balanceSettled, positionSettled] = await Promise.allSettled([
-          (!isOwner && currentUserId)
-            ? withStoreTimeout(userService.getFollowStatus(currentUserId, resolvedUid), 4500, 'followStatus')
-            : Promise.resolve(null),
-          (!isOwner && currentUserId && canReadFriendsCount)
-            ? withStoreTimeout(userService.getMutualFriends(currentUserId, resolvedUid), 4500, 'mutualFriends')
-            : Promise.resolve({ mutualFriends: [] }),
-          canReadFriendsCount && typeof socialGraphService.getFriendCount === 'function'
-            ? withStoreTimeout(socialGraphService.getFriendCount(resolvedUid), 4500, 'friendCount')
-            : Promise.resolve(null),
-          isOwner
-            ? (initialBalance !== null && !options?.force
-                ? Promise.resolve(initialBalance)
-                : monetizationService.getBalance(resolvedUid, { forceRefresh: Boolean(options?.force) }))
-            : Promise.resolve(null),
-          monetizationService.getUserPosition(resolvedUid, profile?.gender),
-        ]);
-
-        let followStatus = null;
-        if (followSettled.status === 'fulfilled') {
-          followStatus = followSettled.value;
-        } else {
-          console.warn('Could not fetch follow status:', followSettled.reason);
-        }
-
-        let mutualFriends = [];
-        let mutualFriendsResolved = false;
-        let mutualFriendsTotal = 0;
-        let mutualFriendsTruncated = false;
-        if (!isOwner && currentUserId) {
-          if (mutualSettled.status === 'fulfilled') {
-            const mutualResult = mutualSettled.value;
-            mutualFriends = Array.isArray(mutualResult?.mutualFriends) ? mutualResult.mutualFriends : [];
-            mutualFriendsResolved = true;
-            mutualFriendsTotal = Number.isFinite(mutualResult?.totalCount)
-              ? mutualResult.totalCount
-              : mutualFriends.length;
-            mutualFriendsTruncated = mutualResult?.truncated === true;
-          } else {
-            console.warn('Could not fetch mutual friends:', mutualSettled.reason);
-          }
-        } else {
-          mutualFriendsResolved = true;
-        }
-
-        const friendCount =
-          friendCountSettled.status === 'fulfilled' && typeof friendCountSettled.value === 'number'
-            ? friendCountSettled.value
-            : null;
-
-        const level = baseResolvedProfile?.level ?? null;
-
-        let balance = null;
-        if (isOwner) {
-          if (balanceSettled.status === 'fulfilled') {
-            const balanceResult = balanceSettled.value;
-            balance = typeof balanceResult === 'number' ? balanceResult : null;
-          } else {
-            console.warn('Could not fetch balance:', balanceSettled.reason);
-          }
-        }
-
-        let position = null;
-        if (positionSettled.status === 'fulfilled') {
-          position = positionSettled.value;
-        } else {
-          console.warn('Could not fetch position:', positionSettled.reason);
-        }
-
-        const resolvedProfile = profile ? {
-          ...baseResolvedProfile,
-          ...(friendCount !== null && canReadFriendsCount ? { friendCount } : {}),
-        } : baseResolvedProfile;
-
-        // Drop a stale response (account switch / newer navigation) — N013.
-        if (get().requestSeq !== requestId) return;
-
-        set((state) => {
-          state.profile = resolvedProfile;
-          state.loading = false;
-          state.error = null;
-          state.isOwner = isOwner;
-          state.followStatus = followStatus;
-          state.followStatusTargetId = resolvedUid || userId;
-          state.mutualFriends = mutualFriends;
-          state.mutualFriendsResolved = mutualFriendsResolved;
-          state.friendCount = friendCount;
-          state.level = resolvedProfile.level ?? level ?? null;
-          const rawXp = resolvedProfile.experience ?? resolvedProfile.xp ?? null;
-          state.experience = rawXp !== null && Number.isFinite(Number(rawXp)) ? Number(rawXp) : null;
-          state.balance = balance;
-          state.position = position;
-        });
-
-        const swrPayload = {
-          profile: resolvedProfile,
-          followStatus,
-          followStatusTargetId: resolvedUid || userId,
-          mutualFriends,
-          mutualFriendsResolved,
-          mutualFriendsTotal,
-          mutualFriendsTruncated,
-          friendCount,
-          level: resolvedProfile.level ?? level ?? null,
-          experience:
-            resolvedProfile.experience !== undefined && resolvedProfile.experience !== null && Number.isFinite(Number(resolvedProfile.experience))
-              ? Number(resolvedProfile.experience)
-              : resolvedProfile.xp !== undefined && resolvedProfile.xp !== null && Number.isFinite(Number(resolvedProfile.xp))
-                ? Number(resolvedProfile.xp)
-                : null,
-          balance,
-          position,
-        };
-        const aliasKey = resolvedUid ? buildSwrKey(resolvedUid, currentUserId, options?.viewAs) : null;
-        _activeSwrKey = dedupeKey;
-        _activeSwrAliasKey = aliasKey;
-        writeSwrEntry(dedupeKey, swrPayload, { touchTimestamp: true });
-        if (aliasKey && aliasKey !== dedupeKey) {
-          writeSwrEntry(aliasKey, swrPayload, { touchTimestamp: true });
-        }
-
-        if (isOwner && !options?.viewAs && resolvedUid && resolvedProfile?.isProfileComplete !== false) {
-          try {
-            const warm = readWarmProfile(resolvedUid) || {};
-            writeWarmProfile(resolvedUid, { ...warm, ...resolvedProfile, uid: resolvedUid, id: resolvedUid });
-          } catch { /* device-local warm cache is best-effort */ }
-        }
-
-        _lastCompletedProfileKey = dedupeKey;
-        _lastCompletedProfileAt = Date.now();
-        
-        // Track profile view once using resolvedUid (never raw @handle)
+        // Track profile view immediately using resolvedUid (before background hydration finishes)
         if (!isOwner && currentUserId && resolvedUid && !options?.viewAs) {
           const viewKey = buildViewTrackKey(currentUserId, resolvedUid);
           if (!_trackedProfileViews.has(viewKey)) {
@@ -765,6 +644,151 @@ export const useProfileStore = create(
               });
           }
         }
+
+        // Only await followStatus (for visitor action button accuracy) before returning;
+        // friendCount, mutualFriends, balance, and position stream in cleanly without blocking render.
+        let followStatus = null;
+        if (!isOwner && currentUserId) {
+          try {
+            followStatus = await withStoreTimeout(
+              userService.getFollowStatus(currentUserId, resolvedUid),
+              2500,
+              'followStatus'
+            );
+          } catch (followErr) {
+            console.warn('Could not fetch follow status:', followErr);
+          }
+        }
+
+        if (get().requestSeq !== requestId) return;
+        if (followStatus !== null) {
+          set((state) => {
+            state.followStatus = followStatus;
+            state.followStatusTargetId = resolvedUid || userId;
+          });
+        }
+
+        const aliasKey = resolvedUid ? buildSwrKey(resolvedUid, currentUserId, options?.viewAs) : null;
+        const level = baseResolvedProfile?.level ?? null;
+
+        const baseSwrPayload = {
+          profile: baseResolvedProfile,
+          followStatus,
+          followStatusTargetId: resolvedUid || userId,
+          mutualFriends: get().mutualFriends || [],
+          mutualFriendsResolved: isOwner ? true : Boolean(get().mutualFriendsResolved),
+          mutualFriendsTotal: get().mutualFriendsTotal || 0,
+          mutualFriendsTruncated: Boolean(get().mutualFriendsTruncated),
+          friendCount: initialFriendCount,
+          level: baseResolvedProfile.level ?? level ?? null,
+          experience:
+            rawBaseXp !== null && Number.isFinite(Number(rawBaseXp)) ? Number(rawBaseXp) : null,
+          balance: initialBalance,
+          position: get().position || null,
+        };
+        _activeSwrKey = dedupeKey;
+        _activeSwrAliasKey = aliasKey;
+        writeSwrEntry(dedupeKey, baseSwrPayload, { touchTimestamp: true });
+        if (aliasKey && aliasKey !== dedupeKey) {
+          writeSwrEntry(aliasKey, baseSwrPayload, { touchTimestamp: true });
+        }
+        if (isOwner && !options?.viewAs && resolvedUid && baseResolvedProfile?.isProfileComplete !== false) {
+          try {
+            const warm = readWarmProfile(resolvedUid) || {};
+            writeWarmProfile(resolvedUid, { ...warm, ...baseResolvedProfile, uid: resolvedUid, id: resolvedUid });
+          } catch (warmErr) {
+            console.warn('Warm profile write failed:', warmErr?.message);
+          }
+        }
+        _lastCompletedProfileKey = dedupeKey;
+        _lastCompletedProfileAt = Date.now();
+
+        // Non-blocking background enrichment for counts, mutual friends, balance, and position
+        void Promise.allSettled([
+          (!isOwner && currentUserId && canReadFriendsCount)
+            ? withStoreTimeout(userService.getMutualFriends(currentUserId, resolvedUid), 4500, 'mutualFriends')
+            : Promise.resolve({ mutualFriends: [] }),
+          canReadFriendsCount && typeof socialGraphService.getFriendCount === 'function'
+            ? withStoreTimeout(socialGraphService.getFriendCount(resolvedUid), 4500, 'friendCount')
+            : Promise.resolve(null),
+          isOwner
+            ? (initialBalance !== null && !options?.force
+                ? Promise.resolve(initialBalance)
+                : monetizationService.getBalance(resolvedUid, { forceRefresh: Boolean(options?.force) }))
+            : Promise.resolve(null),
+          monetizationService.getUserPosition(resolvedUid, profile?.gender),
+        ]).then(([mutualSettled, friendCountSettled, balanceSettled, positionSettled]) => {
+          if (get().requestSeq !== requestId) return;
+
+          let mutualFriends = [];
+          let mutualFriendsResolved = false;
+          let mutualFriendsTotal = 0;
+          let mutualFriendsTruncated = false;
+          if (!isOwner && currentUserId) {
+            if (mutualSettled.status === 'fulfilled') {
+              const mutualResult = mutualSettled.value;
+              mutualFriends = Array.isArray(mutualResult?.mutualFriends) ? mutualResult.mutualFriends : [];
+              mutualFriendsResolved = true;
+              mutualFriendsTotal = Number.isFinite(mutualResult?.totalCount)
+                ? mutualResult.totalCount
+                : mutualFriends.length;
+              mutualFriendsTruncated = mutualResult?.truncated === true;
+            }
+          } else {
+            mutualFriendsResolved = true;
+          }
+
+          const friendCount =
+            friendCountSettled.status === 'fulfilled' && typeof friendCountSettled.value === 'number'
+              ? friendCountSettled.value
+              : initialFriendCount;
+
+          const balance = isOwner && balanceSettled.status === 'fulfilled' && typeof balanceSettled.value === 'number'
+            ? balanceSettled.value
+            : initialBalance;
+
+          const position = positionSettled.status === 'fulfilled' ? positionSettled.value : null;
+
+          const resolvedProfile = profile ? {
+            ...baseResolvedProfile,
+            ...(friendCount !== null && canReadFriendsCount ? { friendCount } : {}),
+          } : baseResolvedProfile;
+
+          set((state) => {
+            state.profile = resolvedProfile;
+            state.mutualFriends = mutualFriends;
+            state.mutualFriendsResolved = mutualFriendsResolved;
+            state.friendCount = friendCount;
+            if (balance !== null) state.balance = balance;
+            if (position !== null) state.position = position;
+          });
+
+          const enrichedPayload = {
+            ...baseSwrPayload,
+            profile: resolvedProfile,
+            mutualFriends,
+            mutualFriendsResolved,
+            mutualFriendsTotal,
+            mutualFriendsTruncated,
+            friendCount,
+            balance,
+            position,
+          };
+          writeSwrEntry(dedupeKey, enrichedPayload, { touchTimestamp: true });
+          if (aliasKey && aliasKey !== dedupeKey) {
+            writeSwrEntry(aliasKey, enrichedPayload, { touchTimestamp: true });
+          }
+          if (isOwner && !options?.viewAs && resolvedUid && resolvedProfile?.isProfileComplete !== false) {
+            try {
+              const warm = readWarmProfile(resolvedUid) || {};
+              writeWarmProfile(resolvedUid, { ...warm, ...resolvedProfile, uid: resolvedUid, id: resolvedUid });
+            } catch (warmErr) {
+              console.warn('Warm profile enrichment write failed:', warmErr?.message);
+            }
+          }
+        }).catch((bgErr) => {
+          console.warn('Background profile enrichment skipped:', bgErr?.message);
+        });
       } catch (error) {
         if (isBackgroundRevalidate) {
           console.warn('Background profile revalidation failed:', error?.message);

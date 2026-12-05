@@ -465,30 +465,43 @@ class SocialGraphService {
 
     await this._ensureInitialized();
     const { collection, query, where, orderBy, limit: fLimit, startAfter, getDocs } = await import('firebase/firestore');
+    const unorderedKinds = (this._unorderedFallbackKinds ??= new Set());
     let snap;
-    try {
+    let usedUnorderedFallbackWithoutCursor = false;
+    if (unorderedKinds.has(kind)) {
       snap = await getDocs(query(
         collection(this.firestore, spec.collection),
         where(spec.field, '==', userId),
-        orderBy(spec.order),
-        fLimit(size),
-        ...(cursor ? [startAfter(cursor)] : [])
+        ...(cursor ? [startAfter(cursor)] : []),
+        fLimit(size)
       ));
-    } catch (err) {
-      const msg = String(err?.message || '').toLowerCase();
-      if (!cursor && (err?.code === 'failed-precondition' || msg.includes('requires an index'))) {
-        logger.warn('[SocialGraph] listEdges falling back to unordered single-field query (missing composite index)', { kind });
+    } else {
+      try {
         snap = await getDocs(query(
           collection(this.firestore, spec.collection),
           where(spec.field, '==', userId),
-          fLimit(size)
+          orderBy(spec.order),
+          fLimit(size),
+          ...(cursor ? [startAfter(cursor)] : [])
         ));
-      } else {
-        throw err;
+      } catch (err) {
+        const msg = String(err?.message || '').toLowerCase();
+        if (err?.code === 'failed-precondition' || msg.includes('requires an index')) {
+          unorderedKinds.add(kind);
+          logger.warn('[SocialGraph] listEdges falling back to unordered single-field query (missing composite index)', { kind, hadCursor: Boolean(cursor) });
+          usedUnorderedFallbackWithoutCursor = Boolean(cursor);
+          snap = await getDocs(query(
+            collection(this.firestore, spec.collection),
+            where(spec.field, '==', userId),
+            fLimit(size)
+          ));
+        } else {
+          throw err;
+        }
       }
     }
     const ids = snap.docs.map((d) => d.data()[spec.pick]).filter(Boolean);
-    const hasMore = snap.docs.length === size;
+    const hasMore = !usedUnorderedFallbackWithoutCursor && snap.docs.length === size;
     const result = {
       ids,
       hasMore,

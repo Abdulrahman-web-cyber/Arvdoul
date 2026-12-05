@@ -327,6 +327,7 @@ class UltimateNotificationsService {
     // render. N231 stopped *new* writes; this hides already-delivered rows.
     this.hiddenSendersCache = new LRUCacheWithTTL(200, 60 * 1000);
     this.realtimeSubscriptions = new Map();
+    this._unreadAdjustment = new Map();
     this.tokenRefreshInterval = null;
     this.offlineQueue = null; // set after init
     this.dedupeCache = new Map();
@@ -590,6 +591,7 @@ class UltimateNotificationsService {
     }
     try {
       const result = await this.cfMarkRead({ notificationId, userId });
+      this._unreadAdjustment.delete(userId);
       this._invalidateUserCache(userId);
       this._notifyCountChanged();
       return result.data;
@@ -614,7 +616,20 @@ class UltimateNotificationsService {
   async _fallbackMarkNotificationAsRead(notificationId, userId) {
     try {
       const notifRef = this.fs.doc(this.firestore, 'users', userId, 'notifications', notificationId);
+      let wasUnread = true;
+      try {
+        const snap = await this.fs.getDoc(notifRef);
+        if (snap.exists() && snap.data()?.read === true) {
+          wasUnread = false;
+        }
+      } catch {
+        // Proceed with update when pre-read fails.
+      }
       await this.fs.updateDoc(notifRef, { read: true, readAt: this.fs.serverTimestamp() });
+      if (wasUnread) {
+        const prev = this._unreadAdjustment.get(userId) || { zeroedAt: 0, delta: 0 };
+        this._unreadAdjustment.set(userId, { ...prev, delta: (prev.delta || 0) + 1 });
+      }
       this._invalidateUserCache(userId);
       this._notifyCountChanged();
       return { success: true, fallback: true };
@@ -643,6 +658,7 @@ class UltimateNotificationsService {
     await this.ensureInitialized();
     try {
       const result = await this.cfMarkAllRead({ userId });
+      this._unreadAdjustment.delete(userId);
       this._invalidateUserCache(userId);
       this._notifyCountChanged();
       return result.data;
@@ -659,6 +675,10 @@ class UltimateNotificationsService {
           });
           await batch.commit();
         }
+        this._unreadAdjustment.set(userId, {
+          zeroedAt: unreadSnap.size < 100 ? Date.now() : 0,
+          delta: unreadSnap.size,
+        });
         this._invalidateUserCache(userId);
         this._notifyCountChanged();
         return { success: true, fallback: true, updated: unreadSnap.size };
@@ -1022,6 +1042,9 @@ class UltimateNotificationsService {
             if (change.type === 'added') added.push(notification);
             else if (change.type === 'modified') modified.push(notification);
           });
+          if (!isFirstSnapshot && added.some((n) => n && n.read === false)) {
+            this._unreadAdjustment.delete(userId);
+          }
           // Never hold the batch behind the graph read: use the cached set when it is
           // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
           const hidden = this.hiddenSendersCache.get(userId)
@@ -1099,6 +1122,13 @@ class UltimateNotificationsService {
       if (res.status === 'fulfilled' && res.value.exists()) {
         total += Number(res.value.data()?.count || 0);
       }
+    }
+    const adj = this._unreadAdjustment.get(userId);
+    if (adj?.zeroedAt && Date.now() - adj.zeroedAt < 10 * 60 * 1000) {
+      return 0;
+    }
+    if (adj?.delta > 0) {
+      return Math.max(0, total - adj.delta);
     }
     return total;
   }

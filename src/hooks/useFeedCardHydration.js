@@ -133,6 +133,21 @@ export function useFeedCardHydration(posts, viewerUid) {
     };
   }, [viewerUid, postBatchKey, authorBatchKey]);
 
+  useEffect(() => {
+    if (!viewerUid) return undefined;
+    const onFollowChanged = (evt) => {
+      const detail = evt?.detail;
+      if (!detail?.targetUserId || !detail?.followState) return;
+      resolvedAuthorIdsRef.current.add(detail.targetUserId);
+      setFollowStateByAuthorId((prev) => ({
+        ...prev,
+        [detail.targetUserId]: detail.followState,
+      }));
+    };
+    window.addEventListener('arvdoul:follow-changed', onFollowChanged);
+    return () => window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
+  }, [viewerUid]);
+
   return {
     viewerStatesByPostId,
     followStateByAuthorId,

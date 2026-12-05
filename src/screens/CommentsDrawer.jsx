@@ -2170,57 +2170,59 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                 </div>
               ) : (
                 <div className="flex-1 min-h-0 w-full relative">
-                  <ErrorBoundary fallback={({ reset }) => <CommentsErrorFallback resetErrorBoundary={reset} />}>
-                    <Virtuoso
-                      ref={virtuosoRef}
-                      data={displayComments}
-                      endReached={!searchResults && postState.hasMore && !postState.loadingMore ? handleLoadMore : undefined}
-                      overscan={overscan}
-                      style={{ height: '100%', width: '100%' }}
-                      defaultItemHeight={120}
-                      computeItemKey={(index, comment) => comment.id}
-                      itemContent={(index, comment) => (
-                        <div className="px-4 py-2">
-                          <CommentItem
-                            postId={postId}
-                            commentId={comment.id}
-                            depth={0}
-                            currentUser={currentUser}
-                            postAuthorId={post?.authorId}
-                            onReply={setReplyTarget}
-                            onEdit={handleEdit}
-                            onDelete={handleDelete}
-                            onReport={setReportingComment}
-                            onPin={handlePin}
-                            onLike={handleLike}
-                            onReact={handleReact}
-                            onLoadReplies={loadReplies}
-                            onToggleHistory={(c) => setHistoryComment(c)}
-                            onCopyLink={handleCopyLink}
-                            blockedUserIds={blockedUserIds}
-                            replyLoadingMap={replyLoadingMap}
-                            isPinned={comment.id === postState.pinnedId}
-                            expandedReplies={expandedReplies}
-                          />
-                        </div>
-                      )}
-                      components={{
-                        Footer: () => {
-                          if (postState.loadingMore) return <div className="flex justify-center py-4"><LoadingSpinner size="sm" color="purple" /></div>;
-                          if (loadMoreError) return (
-                            <div className="flex justify-center py-4">
-                              <button onClick={handleLoadMore} className="flex items-center gap-2 text-purple-500 text-sm hover:text-purple-600 transition-colors">
-                                <RefreshCw className="w-4 h-4" /> Retry
-                              </button>
-                            </div>
-                          );
-                          if (!postState.hasMore && displayComments.length > 0 && !searchResults)
-                            return <p className="text-center text-gray-400 text-xs py-4">End of comments</p>;
-                          return null;
-                        },
-                      }}
-                    />
-                  </ErrorBoundary>
+                  <div className="absolute inset-0">
+                    <ErrorBoundary fallback={({ reset }) => <CommentsErrorFallback resetErrorBoundary={reset} />}>
+                      <Virtuoso
+                        ref={virtuosoRef}
+                        data={displayComments}
+                        endReached={!searchResults && postState.hasMore && !postState.loadingMore ? handleLoadMore : undefined}
+                        overscan={overscan}
+                        style={{ height: '100%', width: '100%' }}
+                        defaultItemHeight={120}
+                        computeItemKey={(index, comment) => comment.id}
+                        itemContent={(index, comment) => (
+                          <div className="px-4 py-2">
+                            <CommentItem
+                              postId={postId}
+                              commentId={comment.id}
+                              depth={0}
+                              currentUser={currentUser}
+                              postAuthorId={post?.authorId}
+                              onReply={setReplyTarget}
+                              onEdit={handleEdit}
+                              onDelete={handleDelete}
+                              onReport={setReportingComment}
+                              onPin={handlePin}
+                              onLike={handleLike}
+                              onReact={handleReact}
+                              onLoadReplies={loadReplies}
+                              onToggleHistory={(c) => setHistoryComment(c)}
+                              onCopyLink={handleCopyLink}
+                              blockedUserIds={blockedUserIds}
+                              replyLoadingMap={replyLoadingMap}
+                              isPinned={comment.id === postState.pinnedId}
+                              expandedReplies={expandedReplies}
+                            />
+                          </div>
+                        )}
+                        components={{
+                          Footer: () => {
+                            if (postState.loadingMore) return <div className="flex justify-center py-4"><LoadingSpinner size="sm" color="purple" /></div>;
+                            if (loadMoreError) return (
+                              <div className="flex justify-center py-4">
+                                <button onClick={handleLoadMore} className="flex items-center gap-2 text-purple-500 text-sm hover:text-purple-600 transition-colors">
+                                  <RefreshCw className="w-4 h-4" /> Retry
+                                </button>
+                              </div>
+                            );
+                            if (!postState.hasMore && displayComments.length > 0 && !searchResults)
+                              return <p className="text-center text-gray-400 text-xs py-4">End of comments</p>;
+                            return null;
+                          },
+                        }}
+                      />
+                    </ErrorBoundary>
+                  </div>
                 </div>
               )}
             </div>

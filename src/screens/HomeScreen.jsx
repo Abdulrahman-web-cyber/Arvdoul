@@ -147,7 +147,8 @@ function trimPostForCache(post) {
           duration: m.duration,
         }))
       : [],
-    authorId: post.authorId,
+    authorId: post.authorId || post.userId || null,
+    userId: post.userId || post.authorId || null,
     authorName: post.authorName,
     authorUsername: post.authorUsername,
     authorPhoto: post.authorPhoto,
@@ -1267,7 +1268,10 @@ export default function HomeScreen() {
 
           let newPosts = Array.isArray(result.feed) ? result.feed : [];
           newPosts = newPosts.map(p => hydratePost(p));
-          newPosts = newPosts.filter(p => !blockedIds.has(p.authorId) && p.authorId && isPostVisibleForFeed(p, effectiveUserId, blockedIds));
+          newPosts = newPosts.filter((p) => {
+            const aid = p.authorId || p.userId;
+            return aid && !blockedIds.has(aid) && isPostVisibleForFeed(p, effectiveUserId, blockedIds);
+          });
 
           // Apply diversity & creator caps, topping up sparse feeds so single-creator pools stay populated
           const diverse = [];

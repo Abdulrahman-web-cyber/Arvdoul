@@ -11,6 +11,7 @@ import {
   MESSAGING_PART1_LIMITS,
   MESSAGE_DELIVERY_STATES,
   resolveMessageDeliveryState,
+  toEpochMs,
 } from '../../config/messagingContracts.js';
 import {
   Copy,
@@ -57,12 +58,7 @@ const REACTION_EMOJIS =
 const EXTRA_REACTION_EMOJIS = ['🎉', '👏', '🙏', '💯', '🤩', '🤔', '🥂', '💜'];
 
 function toMillis(val) {
-  if (!val) return 0;
-  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
-  if (val instanceof Date) return val.getTime();
-  if (typeof val?.toDate === 'function') return val.toDate().getTime();
-  const parsed = new Date(val).getTime();
-  return Number.isFinite(parsed) ? parsed : 0;
+  return toEpochMs(val);
 }
 
 const MessageBubble = React.memo(

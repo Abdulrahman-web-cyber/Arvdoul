@@ -8,6 +8,7 @@ import { readLocalLikes, setLocalLike } from '../utils/localContentCache.js';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 import { tokens, BRAND_GRADIENT, brandRgba } from '../design-system/tokens.js';
 import firestoreService from '../services/firestoreService';
 import { trackAnalyticsEvent } from '../services/analyticsService';
@@ -598,6 +599,7 @@ function PostCardContent({
   initialFollowState = null,
 }) {
   const { theme } = useTheme();
+  const { userProfile: authUserProfile } = useAuth();
   const tokens = useMemo(() => getDesignTokens(theme), [theme]);
   const prefersReducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -692,6 +694,8 @@ function PostCardContent({
   const engagementRef = useRef(engagement);
   useEffect(() => { engagementRef.current = engagement; }, [engagement]);
 
+  const targetAuthorId = post.authorId || post.userId || null;
+
   // Sync batched follow status when resolved by parent feed; only issue a
   // per-card lookup when the parent did not supply batched edge state.
   useEffect(() => {
@@ -700,9 +704,9 @@ function PostCardContent({
       return undefined;
     }
     const uid = currentUser?.uid;
-    if (!uid || !post.authorId || uid === post.authorId) return undefined;
+    if (!uid || !targetAuthorId || uid === targetAuthorId) return undefined;
     let cancelled = false;
-    userService.getFollowStatus(uid, post.authorId)
+    userService.getFollowStatus(uid, targetAuthorId)
       .then((res) => {
         if (cancelled) return;
         if (res?.isFollowing) dispatch({ type: 'SET_FOLLOW_STATE', payload: 'following' });
@@ -710,7 +714,18 @@ function PostCardContent({
       })
       .catch(() => { /* ignore transient follow lookup failure */ });
     return () => { cancelled = true; };
-  }, [initialFollowState, currentUser?.uid, post.authorId]);
+  }, [initialFollowState, currentUser?.uid, targetAuthorId]);
+
+  useEffect(() => {
+    if (!targetAuthorId) return undefined;
+    const onFollowChanged = (evt) => {
+      const detail = evt?.detail;
+      if (!detail || detail.targetUserId !== targetAuthorId || !detail.followState) return;
+      dispatch({ type: 'SET_FOLLOW_STATE', payload: detail.followState });
+    };
+    window.addEventListener('arvdoul:follow-changed', onFollowChanged);
+    return () => window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
+  }, [targetAuthorId]);
 
   useEffect(() => {
     dispatch({
@@ -785,7 +800,7 @@ function PostCardContent({
   const debounceLikeRef = useRef(null);
   const debounceReactionRef = useRef(null);
   const likeLockRef = useRef(false);
-  const isAuthor = currentUser?.uid === post.authorId;
+  const isAuthor = Boolean(currentUser?.uid && targetAuthorId && currentUser.uid === targetAuthorId);
   const canComment =
     post.enableComments !== false &&
     post.commentsEnabled !== false &&
@@ -850,12 +865,12 @@ function PostCardContent({
   useEffect(() => {
     if (!isVisible || !post.id || viewRecordedRef.current) return;
     const uid = currentUser?.uid;
-    if (!uid || uid === post.authorId) return;
+    if (!uid || uid === targetAuthorId) return;
     viewRecordedRef.current = true;
     firestoreService.recordPostView?.(post.id, uid).catch((e) => {
       console.warn('Post view not recorded', e?.message);
     });
-  }, [isVisible, post.id, post.authorId, currentUser?.uid]);
+  }, [isVisible, post.id, targetAuthorId, currentUser?.uid]);
 
   // Real post analytics for the author panel. The panel used to read
   // `post.analytics.{views,reach,watchTime,completionRate,earnings}`, a shape
@@ -911,10 +926,27 @@ function PostCardContent({
     };
   }, [post.type, post.id, post.poll?.allowMultiple, post.poll?.options?.length, currentUser?.uid]);
 
+  const lastPollPostIdRef = useRef(post.id);
   const [livePoll, setLivePoll] = useState(post.poll || null);
   useEffect(() => {
-    setLivePoll(post.poll || null);
-  }, [post.poll]);
+    const isNewPost = lastPollPostIdRef.current !== post.id;
+    if (isNewPost) {
+      lastPollPostIdRef.current = post.id;
+      setLivePoll(post.poll || null);
+      return;
+    }
+    if (!post.poll) {
+      setLivePoll(null);
+      return;
+    }
+    setLivePoll((prev) => {
+      if (!prev) return post.poll;
+      const prevTotal = typeof prev.totalVotes === 'number' ? prev.totalVotes : 0;
+      const nextTotal = typeof post.poll.totalVotes === 'number' ? post.poll.totalVotes : 0;
+      if (prevTotal > nextTotal) return prev;
+      return post.poll;
+    });
+  }, [post.id, post.poll]);
 
   const pollWithVote = useMemo(() => {
     const activePoll = livePoll || post.poll;
@@ -1053,10 +1085,28 @@ function PostCardContent({
     if (typeof raw === 'string') return { text: raw, bounty: 0, closed: false, answers: [] };
     return raw;
   }, []);
+  const lastQuestionPostIdRef = useRef(post.id);
   const [liveQuestion, setLiveQuestion] = useState(() => normalizePostQuestion(post.question));
   useEffect(() => {
-    setLiveQuestion(normalizePostQuestion(post.question));
-  }, [post.question, normalizePostQuestion]);
+    const normalized = normalizePostQuestion(post.question);
+    const isNewPost = lastQuestionPostIdRef.current !== post.id;
+    if (isNewPost) {
+      lastQuestionPostIdRef.current = post.id;
+      setLiveQuestion(normalized);
+      return;
+    }
+    if (!normalized) {
+      setLiveQuestion(null);
+      return;
+    }
+    setLiveQuestion((prev) => {
+      if (!prev || typeof prev !== 'object') return normalized;
+      const prevCount = Array.isArray(prev.answers) ? prev.answers.length : 0;
+      const nextCount = Array.isArray(normalized.answers) ? normalized.answers.length : 0;
+      if (prevCount > nextCount) return prev;
+      return normalized;
+    });
+  }, [post.id, post.question, normalizePostQuestion]);
 
   const refreshQuestionFromServer = useCallback(async () => {
     if (!post.id) return;
@@ -1380,27 +1430,47 @@ function PostCardContent({
 
   const handleFollow = useCallback(async () => {
     if (!currentUser) return toast.error('Sign in');
+    if (!targetAuthorId || currentUser.uid === targetAuthorId) {
+      toast.error('Cannot follow this account');
+      return;
+    }
     const snapshot = takeSnapshot();
     const isFollowing = snapshot.followState === 'following';
-    dispatch({ type: 'SET_FOLLOW_STATE', payload: isFollowing ? 'none' : 'following' });
+    const isRequested = snapshot.followState === 'requested';
+    const optimisticNext = (isFollowing || isRequested) ? 'none' : 'following';
+    dispatch({ type: 'SET_FOLLOW_STATE', payload: optimisticNext });
     triggerHaptic('medium');
     try {
+      let finalState = optimisticNext;
       if (isFollowing) {
-        await userService.unfollowUser(currentUser.uid, post.authorId);
+        await userService.unfollowUser(currentUser.uid, targetAuthorId);
+        finalState = 'none';
+      } else if (isRequested) {
+        await userService.cancelFollowRequest(currentUser.uid, targetAuthorId);
+        finalState = 'none';
+        toast.info('Follow request cancelled');
       } else {
-        const res = await userService.followUser(currentUser.uid, post.authorId);
+        const res = await userService.followUser(currentUser.uid, targetAuthorId);
         // A follow against a private account is a pending request, not an edge:
         // show "Requested" so a tap does not look like it silently failed.
         if (res?.requested || res?.requestStatus === 'pending') {
+          finalState = 'requested';
           dispatch({ type: 'SET_FOLLOW_STATE', payload: 'requested' });
+        } else {
+          finalState = 'following';
         }
       }
+      window.dispatchEvent(
+        new CustomEvent('arvdoul:follow-changed', {
+          detail: { targetUserId: targetAuthorId, followState: finalState },
+        })
+      );
     } catch (err) {
       rollbackTo(snapshot);
-      toast.error('Action failed');
+      toast.error(err?.message || 'Could not update follow');
       if (process.env.NODE_ENV === 'development') console.error(err);
     }
-  }, [currentUser, post.authorId, takeSnapshot, rollbackTo]);
+  }, [currentUser, targetAuthorId, takeSnapshot, rollbackTo]);
 
   const handleShare = useCallback(() => {
     if (!canShare) {
@@ -1829,7 +1899,7 @@ function PostCardContent({
         />
       )}
       {isPoll && <PollCard poll={pollWithVote} postId={post.id} currentUser={currentUser} tokens={tokens} onVote={handlePollVote} onAnalytics={handleAnalytics} />}
-      {isQuestion && <QuestionCard question={questionWithVotes} postId={post.id} currentUser={currentUser} tokens={tokens} isAuthor={isAuthor} answers={questionWithVotes?.answers || []} userReputation={typeof currentUser?.reputation === 'number' ? currentUser.reputation : null} onSubmitAnswer={handleAddAnswer} onVote={handleAnswerVote} onMarkBest={handleMarkBest} onEditAnswer={handleEditAnswer} onDeleteAnswer={handleDeleteAnswer} onReport={handleReportAnswer} />}
+      {isQuestion && <QuestionCard question={questionWithVotes} postId={post.id} currentUser={currentUser} tokens={tokens} isAuthor={isAuthor} answers={questionWithVotes?.answers || []} userReputation={typeof authUserProfile?.reputation === 'number' ? authUserProfile.reputation : (typeof currentUser?.reputation === 'number' ? currentUser.reputation : null)} onSubmitAnswer={handleAddAnswer} onVote={handleAnswerVote} onMarkBest={handleMarkBest} onEditAnswer={handleEditAnswer} onDeleteAnswer={handleDeleteAnswer} onReport={handleReportAnswer} />}
       {isEvent && (
         <EventCard
           event={eventStatsOverride ? { ...post.event, stats: eventStatsOverride } : post.event}

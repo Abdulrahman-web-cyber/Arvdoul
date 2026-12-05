@@ -122,6 +122,22 @@ export function useNavBadges() {
       sharedState = { ...sharedState, fetchedAt: 0 };
       refresh(true);
     };
+    const onNotificationsHeaderState = (e) => {
+      const detail = e?.detail;
+      if (!detail || typeof detail.unreadCount !== 'number') return;
+      const nextUnread = Math.max(0, Number(detail.unreadCount) || 0);
+      const nextNetwork = typeof detail.pendingNetworkCount === 'number'
+        ? Math.max(0, Number(detail.pendingNetworkCount) || 0)
+        : (sharedState.uid === uid ? sharedState.counts.network : INITIAL.network);
+      const baseCounts = sharedState.uid === uid ? sharedState.counts : INITIAL;
+      if (baseCounts.notifications !== nextUnread || baseCounts.network !== nextNetwork) {
+        publishCounts(uid, {
+          ...baseCounts,
+          notifications: nextUnread,
+          network: nextNetwork,
+        });
+      }
+    };
 
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisible);
@@ -133,6 +149,7 @@ export function useNavBadges() {
     // itself throttled by BADGE_FOCUS_COOLDOWN_MS).
     window.addEventListener('arvdoul:notification-incoming', onMessageEvent);
     window.addEventListener('arvdoul:notification-deleted', onMessageEvent);
+    window.addEventListener('arvdoul:notifications_header_state', onNotificationsHeaderState);
     window.addEventListener('arvdoul:friend-request-changed', onMessageEvent);
     window.addEventListener('arvdoul:follow-request-changed', onMessageEvent);
     return () => {
@@ -144,6 +161,7 @@ export function useNavBadges() {
       window.removeEventListener('arvdoul:notification-read', onMessageEvent);
       window.removeEventListener('arvdoul:notification-incoming', onMessageEvent);
       window.removeEventListener('arvdoul:notification-deleted', onMessageEvent);
+      window.removeEventListener('arvdoul:notifications_header_state', onNotificationsHeaderState);
       window.removeEventListener('arvdoul:friend-request-changed', onMessageEvent);
       window.removeEventListener('arvdoul:follow-request-changed', onMessageEvent);
     };

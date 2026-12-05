@@ -51,7 +51,7 @@ import {
   PhoneMissed,
 } from 'lucide-react';
 import { LazyImage } from '../components/Shared/LazyImage';
-import { listDraftConversationMap } from '../config/messagingContracts.js';
+import { listDraftConversationMap, toEpochMs } from '../config/messagingContracts.js';
 import { patchWarmConversationPreview, readWarmConversations, writeWarmConversations } from '../utils/localContentCache.js';
 import { ConversationsSkeleton } from '../components/UI/Skeleton.jsx';
 
@@ -125,11 +125,8 @@ function mapServiceConversation(c, uid) {
     }
   );
 
-  const rawTime = c.lastActivity?.toDate
-    ? c.lastActivity.toDate()
-    : c.lastActivity
-      ? new Date(c.lastActivity)
-      : null;
+  const lastRawMs = toEpochMs(c.lastActivity);
+  const rawTime = lastRawMs > 0 ? new Date(lastRawMs) : null;
 
   const rawXp = other?.experience ?? other?.xp;
   const derivedLevel = rawXp != null
@@ -141,21 +138,12 @@ function mapServiceConversation(c, uid) {
     ? (other?.id || other?.uid || (c.participants || []).find((p) => p !== uid) || null)
     : null;
 
-  const lastRawMs = rawTime && !Number.isNaN(rawTime.getTime()) ? rawTime.getTime() : 0;
   const isOwnLastMessage = Boolean(uid && lastMsg.senderId && lastMsg.senderId === uid);
-  const toMillis = (v) => {
-    if (!v) return 0;
-    if (typeof v === 'number') return v;
-    if (typeof v?.toMillis === 'function') return v.toMillis();
-    if (typeof v?.seconds === 'number') return v.seconds * 1000;
-    const d = new Date(v).getTime();
-    return Number.isNaN(d) ? 0 : d;
-  };
   let lastMessageRead = false;
   let lastMessageDelivered = false;
   if (isOwnLastMessage && c.lastRead && typeof c.lastRead === 'object') {
     for (const [participantId, ts] of Object.entries(c.lastRead)) {
-      if (participantId !== uid && toMillis(ts) >= lastRawMs && lastRawMs > 0) {
+      if (participantId !== uid && toEpochMs(ts) >= lastRawMs && lastRawMs > 0) {
         lastMessageRead = true;
         break;
       }
@@ -163,7 +151,7 @@ function mapServiceConversation(c, uid) {
   }
   if (isOwnLastMessage && !lastMessageRead && c.lastDelivered && typeof c.lastDelivered === 'object') {
     for (const [participantId, ts] of Object.entries(c.lastDelivered)) {
-      if (participantId !== uid && toMillis(ts) >= lastRawMs && lastRawMs > 0) {
+      if (participantId !== uid && toEpochMs(ts) >= lastRawMs && lastRawMs > 0) {
         lastMessageDelivered = true;
         break;
       }

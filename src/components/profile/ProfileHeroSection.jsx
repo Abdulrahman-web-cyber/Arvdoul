@@ -78,7 +78,8 @@ import * as LevelModule from '../../services/levelSystemService';
 import * as ReadModel from '../../services/profileReadModel.js';
 import * as DeviceCaps from '../../utils/deviceCapabilities.js';
 import { getSafeAvatarUrl } from '../../utils/avatarUtils';
-import { sanitizeProfileUrl } from '../../config/profileContracts.js';
+import { sanitizeProfileUrl, PROFILE_CONSTRAINTS } from '../../config/profileContracts.js';
+import { writeWarmProfile, readWarmProfile } from '../../utils/localContentCache.js';
 import { toast } from 'sonner';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
@@ -565,8 +566,14 @@ button.phs-pill:active{transform:scale(.97)}
 .phs-biolink span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
 .phs-biolink-toggle{display:inline-flex;align-items:center;gap:3px;min-height:26px;padding:0 6px;border:0;border-radius:8px;background:none;font:inherit;font-size:11.5px;font-weight:650;color:var(--g-muted);cursor:pointer}
 .phs-biolink-toggle:hover{color:var(--g-title);text-decoration:underline;text-underline-offset:2px}
-.phs-add{margin-top:6px;min-height:28px;padding:0 10px;border:0;border-radius:8px;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--g-link);cursor:pointer}
+.phs-add{margin-top:6px;display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:0 10px;border:0;border-radius:8px;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--g-link);cursor:pointer}
 .phs-add:hover{text-decoration:underline;text-underline-offset:2px}
+.phs-bio-edit{margin-top:8px;padding:12px;border-radius:16px;text-align:left}
+.phs-bio-field{width:100%;padding:8px 11px;border-radius:11px;border:1px solid rgba(var(--b),.25);background:var(--g-hover);color:var(--g-title);font:inherit;font-size:12.5px;line-height:1.4;resize:vertical}
+.phs-bio-field:focus{outline:2px solid var(--focus);outline-offset:1px}
+.phs-bio-row{margin-top:8px;display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.phs-bio-btn{min-height:34px;padding:0 14px;border-radius:11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.phs-bio-btn:disabled{opacity:.5;cursor:not-allowed}
 
 /* ── action row: label button + icon-only controls ─────────── */
 .phs-actions{position:relative;margin-top:10px;width:100%;display:flex;align-items:stretch;gap:6px}
@@ -882,6 +889,11 @@ export const ProfileHeroSection = memo(({
   const [copiedHandle, setCopiedHandle] = useState(false);
   const [bioExpanded, setBioExpanded] = useState(false);
   const [showAllBioLinks, setShowAllBioLinks] = useState(false);
+  const [editingBioInline, setEditingBioInline] = useState(false);
+  const [bioDraft, setBioDraft] = useState('');
+  const [bioLinkDraft, setBioLinkDraft] = useState('');
+  const [bioLinkLabelDraft, setBioLinkLabelDraft] = useState('');
+  const [savingBioInline, setSavingBioInline] = useState(false);
   const [callPending, setCallPending] = useState(false);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState(null);
 
@@ -1053,23 +1065,100 @@ export const ProfileHeroSection = memo(({
     : '';
   const websiteNorm = websiteHref ? websiteHref.toLowerCase().replace(/\/+$/, '') : '';
   const displayBioLinks = useMemo(() => {
-    if (!bioLinks.length) return [];
-    if (bioLinks.length === 1) {
-      const only = bioLinks[0];
-      const onlyNorm = only.href.toLowerCase().replace(/\/+$/, '');
-      if (!rawWebsite && websiteNorm === onlyNorm && !only.title) {
-        return [];
-      }
-      if (rawWebsite && websiteNorm === onlyNorm && !only.title) {
-        return [];
+    if (!linksAllowed) return [];
+    const seen = new Set();
+    const list = [];
+    for (const item of bioLinks) {
+      const norm = item.href.toLowerCase().replace(/\/+$/, '');
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      list.push(item);
+    }
+    if (websiteHref) {
+      const normW = websiteHref.toLowerCase().replace(/\/+$/, '');
+      if (!seen.has(normW)) {
+        seen.add(normW);
+        list.unshift({
+          id: `website_${normW}`,
+          href: websiteHref,
+          title: '',
+          domain: toDomainLabel(effectiveWebsiteRaw, websiteHref),
+          label: toDomainLabel(effectiveWebsiteRaw, websiteHref),
+          isPrimary: true,
+        });
       }
     }
-    return bioLinks;
-  }, [bioLinks, rawWebsite, websiteNorm]);
+    return list;
+  }, [linksAllowed, bioLinks, websiteHref, effectiveWebsiteRaw]);
   const visibleBioLinks = showAllBioLinks ? displayBioLinks : displayBioLinks.slice(0, 2);
   const hiddenBioLinksCount = Math.max(0, displayBioLinks.length - visibleBioLinks.length);
   const joinedDate = profile?.createdAt ? formatJoinedDate(profile.createdAt) : null;
   const isLongBio = bio.length > BIO_CLAMP_THRESHOLD;
+
+  const openInlineBioEditor = useCallback(() => {
+    setBioDraft(bio || '');
+    setBioLinkDraft(websiteHref || rawWebsite || bioLinks[0]?.href || '');
+    setBioLinkLabelDraft(bioLinks[0]?.title || '');
+    setEditingBioInline(true);
+  }, [bio, websiteHref, rawWebsite, bioLinks]);
+
+  const handleSaveInlineBio = useCallback(async (e) => {
+    e?.preventDefault?.();
+    if (!isOwner || !profileUid || savingBioInline) return;
+    const trimmedBio = bioDraft.trim();
+    const maxBioLen = PROFILE_CONSTRAINTS?.bio?.maxLength || 500;
+    if (trimmedBio.length > maxBioLen) {
+      toast.error(`Bio must be ${maxBioLen} characters or less`);
+      return;
+    }
+    let cleanUrl = bioLinkDraft.trim();
+    if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+      cleanUrl = `https://${cleanUrl}`;
+    }
+    const sanitizedUrl = cleanUrl ? sanitizeProfileUrl(cleanUrl) : '';
+    if (cleanUrl && !sanitizedUrl) {
+      toast.error('Enter a valid http:// or https:// bio link URL');
+      return;
+    }
+    const cleanLabel = bioLinkLabelDraft.trim().slice(0, 48);
+    const existingOtherLinks = Array.isArray(profile?.links)
+      ? profile.links.filter((item, idx) => idx > 0)
+      : [];
+    const nextLinks = sanitizedUrl
+      ? [{ id: 'primary_link', title: cleanLabel || '', url: sanitizedUrl, isPrimary: true }, ...existingOtherLinks]
+      : existingOtherLinks;
+    const updates = {
+      bio: trimmedBio,
+      website: sanitizedUrl || '',
+      links: nextLinks,
+    };
+    setSavingBioInline(true);
+    try {
+      const [{ getUserService }, { useProfileStore }] = await Promise.all([
+        import('../../services/userService.js'),
+        import('../../store/profileStore.js'),
+      ]);
+      const svc = getUserService();
+      await svc.updateUserProfile(profileUid, updates);
+      const store = useProfileStore.getState();
+      if (store.profile && (store.profile.uid === profileUid || store.profile.id === profileUid)) {
+        store.setProfile({ ...store.profile, ...updates });
+      }
+      store.patchCachedProfile?.(profileUid, updates);
+      try {
+        const warm = readWarmProfile(profileUid) || {};
+        writeWarmProfile(profileUid, { ...warm, ...updates, uid: profileUid, id: profileUid });
+      } catch (warmErr) {
+        console.warn('Warm profile patch failed after inline bio save', warmErr?.message);
+      }
+      toast.success('Bio and link updated');
+      if (mountedRef.current) setEditingBioInline(false);
+    } catch (err) {
+      toast.error(err?.message || 'Could not update bio');
+    } finally {
+      if (mountedRef.current) setSavingBioInline(false);
+    }
+  }, [isOwner, profileUid, savingBioInline, bioDraft, bioLinkDraft, bioLinkLabelDraft, profile?.links]);
 
   const showInlineBack = Boolean(onBack && !hasTopAppBar);
   const showHeroRefresh = Boolean(onRefresh && !showInlineBack);
@@ -1360,9 +1449,9 @@ export const ProfileHeroSection = memo(({
         )}
 
         {/* 6. Bio, distinct tagline / motto, and Bio Links */}
-        {(bio || tagline || motto || displayBioLinks.length > 0) && (
+        {(bio || tagline || motto || displayBioLinks.length > 0 || isOwner) && (
           <div className="phs-bio">
-            {bio && (
+            {!editingBioInline && bio && (
               <p data-clamp={isLongBio && !bioExpanded ? 'true' : 'false'}>
                 <RichText
                   text={bio}
@@ -1372,7 +1461,7 @@ export const ProfileHeroSection = memo(({
                 />
               </p>
             )}
-            {bio && isLongBio && (
+            {!editingBioInline && bio && isLongBio && (
               <div className="inline-flex items-center justify-center gap-2 flex-wrap">
                 <button type="button" className="phs-more" onClick={() => setBioExpanded((v) => !v)} aria-expanded={bioExpanded}>
                   <span>{bioExpanded ? 'Less' : 'More'}</span>
@@ -1382,7 +1471,7 @@ export const ProfileHeroSection = memo(({
             )}
             {tagline && <p className="phs-tag">{tagline}</p>}
             {motto && <p className="phs-motto">{motto}</p>}
-            {displayBioLinks.length > 0 && (
+            {!editingBioInline && displayBioLinks.length > 0 && (
               <div className="phs-biolinks" aria-label="Bio links">
                 {visibleBioLinks.map((link) => (
                   <a
@@ -1410,6 +1499,82 @@ export const ProfileHeroSection = memo(({
                   </button>
                 )}
               </div>
+            )}
+            {isOwner && !editingBioInline && (
+              <div>
+                <button
+                  type="button"
+                  onClick={openInlineBioEditor}
+                  className="phs-add"
+                >
+                  <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{bio || displayBioLinks.length > 0 ? 'Edit bio & link' : 'Add bio & bio link'}</span>
+                </button>
+              </div>
+            )}
+            {isOwner && editingBioInline && (
+              <form onSubmit={handleSaveInlineBio} className="phs-bio-edit phs-lg" data-tier="subtle">
+                <label className="block text-[11px] font-semibold mb-1 opacity-80" htmlFor="phs-inline-bio">
+                  Bio ({bioDraft.length}/{PROFILE_CONSTRAINTS?.bio?.maxLength || 500})
+                </label>
+                <textarea
+                  id="phs-inline-bio"
+                  rows={3}
+                  value={bioDraft}
+                  onChange={(e) => setBioDraft(e.target.value)}
+                  maxLength={PROFILE_CONSTRAINTS?.bio?.maxLength || 500}
+                  placeholder="Tell citizens who you are and what you build..."
+                  className="phs-bio-field"
+                />
+                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1 opacity-80" htmlFor="phs-inline-biolink">
+                      Bio Link URL
+                    </label>
+                    <input
+                      id="phs-inline-biolink"
+                      type="text"
+                      inputMode="url"
+                      value={bioLinkDraft}
+                      onChange={(e) => setBioLinkDraft(e.target.value)}
+                      placeholder="https://yoursite.com"
+                      className="phs-bio-field"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1 opacity-80" htmlFor="phs-inline-biolabel">
+                      Link Title (optional)
+                    </label>
+                    <input
+                      id="phs-inline-biolabel"
+                      type="text"
+                      maxLength={48}
+                      value={bioLinkLabelDraft}
+                      onChange={(e) => setBioLinkLabelDraft(e.target.value)}
+                      placeholder="My Portfolio"
+                      className="phs-bio-field"
+                    />
+                  </div>
+                </div>
+                <div className="phs-bio-row">
+                  <button
+                    type="button"
+                    onClick={() => setEditingBioInline(false)}
+                    disabled={savingBioInline}
+                    className="phs-bio-btn phs-lg"
+                    data-tier="subtle"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingBioInline}
+                    className="phs-bio-btn phs-sig"
+                  >
+                    {savingBioInline ? 'Saving...' : 'Save Bio'}
+                  </button>
+                </div>
+              </form>
             )}
           </div>
         )}

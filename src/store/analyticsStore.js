@@ -62,7 +62,7 @@ export const useAnalyticsStore = create(
         state.requestSeq = requestId;
         state.analyticsUserId = userId;
         state.analyticsTimeframe = selectedTimeframe;
-        state.loading = true;
+        state.loading = !(!dataScopeChanged && state.analytics && forceRefresh);
         state.error = null;
         state.timeframe = selectedTimeframe;
         if (dataScopeChanged) {

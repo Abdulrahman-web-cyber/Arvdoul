@@ -2275,6 +2275,9 @@ class UltimateMessagingService {
         if (cachedConv?.lastRead || incomingData.lastRead) {
           incomingData.lastRead = mergeReadCursorMap(cachedConv?.lastRead || {}, incomingData.lastRead || {});
         }
+        if (cachedConv?.lastDelivered || incomingData.lastDelivered) {
+          incomingData.lastDelivered = mergeReadCursorMap(cachedConv?.lastDelivered || {}, incomingData.lastDelivered || {});
+        }
         this.conversationsCache.set(conversationId, { ...(cachedConv || {}), ...incomingData });
         callback({ type: 'conversation_updated', conversation: incomingData, conversationId });
       }, (err) => {
