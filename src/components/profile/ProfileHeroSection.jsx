@@ -88,7 +88,6 @@ import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 import { useAuth } from '../../context/AuthContext';
 
 const getLevelInfo = LevelModule.getLevelInfo || (() => null);
-const getIdentityBadge = LevelModule.getIdentityBadge || (() => null);
 
 // Canonical resolvers from the read model, with the previous behavior as fallback.
 const { pickHandle, pickDisplayName, resolveRoyalFlag, resolveCreatorFlag } = ReadModel;
@@ -989,10 +988,19 @@ export const ProfileHeroSection = memo(({
   // Only an explicit flag counts; an arbitrary `subscription` object is not proof of an active plan.
   const isPremium = profile?.isPremium === true;
 
-  const creatorLabel = useMemo(
-    () => (levelAllowed ? getIdentityBadge(profile?.level, { isCreator })?.label : null) || 'Creator',
-    [levelAllowed, profile?.level, isCreator],
-  );
+  const creatorLabel = useMemo(() => {
+    if (!isCreator) return null;
+    if (profile?.isTopCreator === true || profile?.topCreator === true || profile?.creatorStanding === 'top') {
+      return 'Top Creator';
+    }
+    const rawTier = typeof profile?.creatorTier === 'string' ? profile.creatorTier.trim().toLowerCase() : '';
+    if (rawTier && !['standard', 'none', 'basic'].includes(rawTier)) {
+      const tierObj = LevelModule.CREATOR_TIERS?.[rawTier];
+      if (tierObj?.name) return tierObj.name;
+    }
+    if (isVerified) return 'Verified Creator';
+    return 'Creator';
+  }, [isCreator, profile?.isTopCreator, profile?.topCreator, profile?.creatorStanding, profile?.creatorTier, isVerified]);
 
   // Royal designation: presentation of the resolver result on the projected profile only.
   const isRoyal = titlesAllowed && Boolean(resolveRoyalFlag(profile));
@@ -1066,23 +1074,39 @@ export const ProfileHeroSection = memo(({
 
   const effectiveWebsiteRaw = rawWebsite || bioLinks[0]?.href || '';
   const websiteHref = effectiveWebsiteRaw ? sanitizeProfileUrl(effectiveWebsiteRaw) : null;
-  const websiteLabel = effectiveWebsiteRaw
-    ? (!rawWebsite && bioLinks[0]?.title ? bioLinks[0].title : toDomainLabel(effectiveWebsiteRaw, websiteHref))
-    : '';
   const displayBioLinks = useMemo(() => {
     if (!linksAllowed) return [];
     const seen = new Set();
-    const rawNorm = rawWebsite ? sanitizeProfileUrl(rawWebsite)?.toLowerCase().replace(/\/+$/, '') : '';
     const list = [];
     for (const item of bioLinks) {
       const norm = item.href.toLowerCase().replace(/\/+$/, '');
-      if (rawNorm && norm === rawNorm && !item.title) continue;
       if (seen.has(norm)) continue;
       seen.add(norm);
       list.push(item);
     }
+    if (rawWebsite) {
+      const rawHref = sanitizeProfileUrl(rawWebsite);
+      const rawNorm = rawHref ? rawHref.toLowerCase().replace(/\/+$/, '') : '';
+      if (rawHref && rawNorm && !seen.has(rawNorm)) {
+        list.unshift({
+          id: 'primary_website',
+          href: rawHref,
+          title: '',
+          domain: toDomainLabel(rawWebsite, rawHref),
+          label: toDomainLabel(rawWebsite, rawHref) || rawWebsite,
+          isPrimary: true,
+        });
+      }
+    }
     return list;
   }, [linksAllowed, bioLinks, rawWebsite]);
+  const websiteNorm = websiteHref ? websiteHref.toLowerCase().replace(/\/+$/, '') : '';
+  const hasMatchingBioLinkChip = Boolean(
+    websiteNorm && displayBioLinks.some((item) => item.href.toLowerCase().replace(/\/+$/, '') === websiteNorm)
+  );
+  const websiteLabel = effectiveWebsiteRaw && !hasMatchingBioLinkChip
+    ? (!rawWebsite && bioLinks[0]?.title ? bioLinks[0].title : toDomainLabel(effectiveWebsiteRaw, websiteHref))
+    : '';
   const visibleBioLinks = showAllBioLinks ? displayBioLinks : displayBioLinks.slice(0, 2);
   const hiddenBioLinksCount = Math.max(0, displayBioLinks.length - visibleBioLinks.length);
   const joinedDate = profile?.createdAt ? formatJoinedDate(profile.createdAt) : null;
@@ -1099,7 +1123,7 @@ export const ProfileHeroSection = memo(({
     e?.preventDefault?.();
     if (!isOwner || !profileUid || savingBioInline) return;
     const trimmedBio = bioDraft.trim();
-    const maxBioLen = PROFILE_CONSTRAINTS?.bio?.maxLength || 500;
+    const maxBioLen = PROFILE_CONSTRAINTS?.BIO?.MAX_LENGTH || PROFILE_CONSTRAINTS?.bio?.maxLength || 500;
     if (trimmedBio.length > maxBioLen) {
       toast.error(`Bio must be ${maxBioLen} characters or less`);
       return;
@@ -1113,12 +1137,20 @@ export const ProfileHeroSection = memo(({
       toast.error('Enter a valid http:// or https:// bio link URL');
       return;
     }
-    const cleanLabel = bioLinkLabelDraft.trim().slice(0, 48);
+    const cleanLabel = bioLinkLabelDraft.trim().slice(0, PROFILE_CONSTRAINTS?.LINKS?.TITLE_MAX_LENGTH || 50);
+    const primaryNorm = sanitizedUrl ? sanitizedUrl.toLowerCase().replace(/\/+$/, '') : '';
     const existingOtherLinks = Array.isArray(profile?.links)
-      ? profile.links.filter((item, idx) => idx > 0)
+      ? profile.links.filter((item) => {
+          if (!item) return false;
+          if (item?.isPrimary === true || item?.id === 'primary_link') return false;
+          const itemRaw = typeof item === 'string' ? item : item?.url;
+          const itemHref = itemRaw ? sanitizeProfileUrl(itemRaw) : null;
+          const itemNorm = itemHref ? itemHref.toLowerCase().replace(/\/+$/, '') : '';
+          return Boolean(itemNorm && itemNorm !== primaryNorm);
+        })
       : [];
     const nextLinks = sanitizedUrl
-      ? [{ id: 'primary_link', title: cleanLabel || '', url: sanitizedUrl, isPrimary: true }, ...existingOtherLinks]
+      ? [{ id: 'primary_link', title: cleanLabel || '', url: sanitizedUrl, platform: 'website', isPrimary: true }, ...existingOtherLinks]
       : existingOtherLinks;
     const updates = {
       bio: trimmedBio,
@@ -1127,17 +1159,33 @@ export const ProfileHeroSection = memo(({
     };
     setSavingBioInline(true);
     try {
-      const [{ getUserService }, { useProfileStore }] = await Promise.all([
+      const [{ getUserService }, profileStoreMod, appStoreMod] = await Promise.all([
         import('../../services/userService.js'),
         import('../../store/profileStore.js'),
+        import('../../store/appStore.js'),
       ]);
       const svc = getUserService();
       await svc.updateUserProfile(profileUid, updates);
+      const { useProfileStore, patchCachedProfile } = profileStoreMod;
       const store = useProfileStore.getState();
-      if (store.profile && (store.profile.uid === profileUid || store.profile.id === profileUid)) {
-        store.setProfile({ ...store.profile, ...updates });
+      const storeUid = store.profile?.uid || store.profile?.id;
+      if (store.profile && storeUid === profileUid) {
+        const mergedProfile = { ...store.profile, ...updates };
+        if (typeof store.setProfile === 'function') {
+          store.setProfile(mergedProfile);
+        } else {
+          useProfileStore.setState({ profile: mergedProfile });
+        }
       }
-      store.patchCachedProfile?.(profileUid, updates);
+      if (typeof store.patchCachedProfile === 'function') {
+        store.patchCachedProfile(profileUid, updates);
+      } else if (typeof patchCachedProfile === 'function') {
+        patchCachedProfile(profileUid, updates);
+      }
+      const appStore = appStoreMod?.useAppStore?.getState?.();
+      if (appStore?.currentUser && (appStore.currentUser.uid === profileUid || appStore.currentUser.id === profileUid)) {
+        appStore.setCurrentUser({ ...appStore.currentUser, ...updates });
+      }
       try {
         const warm = readWarmProfile(profileUid) || {};
         writeWarmProfile(profileUid, { ...warm, ...updates, uid: profileUid, id: profileUid });
@@ -1273,7 +1321,7 @@ export const ProfileHeroSection = memo(({
 
   const designations = [
     isRoyal && { key: 'royal', kind: 'royal', label: royalLabel, icon: Crown, onClick: () => handleOpenRoadmap('royals') },
-    isCreator && { key: 'creator', kind: 'creator', label: creatorLabel, icon: Star },
+    isCreator && { key: 'creator', kind: 'creator', label: creatorLabel || 'Creator', icon: Star, onClick: isOwner ? () => navigate('/creator-dashboard') : undefined },
     isPremium && { key: 'premium', kind: 'premium', label: 'Premium', icon: Gem },
   ].filter(Boolean);
 
@@ -1501,29 +1549,43 @@ export const ProfileHeroSection = memo(({
                   className="phs-add"
                 >
                   <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{bio || displayBioLinks.length > 0 ? 'Edit bio & link' : 'Add bio & bio link'}</span>
+                  <span>{bio || websiteHref || displayBioLinks.length > 0 ? 'Edit bio & link' : 'Add bio & bio link'}</span>
                 </button>
               </div>
             )}
             {isOwner && editingBioInline && (
               <form onSubmit={handleSaveInlineBio} className="phs-bio-edit phs-lg" data-tier="subtle">
                 <label className="block text-[11px] font-semibold mb-1 opacity-80" htmlFor="phs-inline-bio">
-                  Bio ({bioDraft.length}/{PROFILE_CONSTRAINTS?.bio?.maxLength || 500})
+                  Bio ({bioDraft.length}/{PROFILE_CONSTRAINTS?.BIO?.MAX_LENGTH || 500})
                 </label>
                 <textarea
                   id="phs-inline-bio"
                   rows={3}
                   value={bioDraft}
                   onChange={(e) => setBioDraft(e.target.value)}
-                  maxLength={PROFILE_CONSTRAINTS?.bio?.maxLength || 500}
+                  maxLength={PROFILE_CONSTRAINTS?.BIO?.MAX_LENGTH || 500}
                   placeholder="Tell citizens who you are and what you build..."
                   className="phs-bio-field"
                 />
                 <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[11px] font-semibold mb-1 opacity-80" htmlFor="phs-inline-biolink">
-                      Bio Link URL
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-[11px] font-semibold opacity-80" htmlFor="phs-inline-biolink">
+                        Bio Link URL
+                      </label>
+                      {(bioLinkDraft || bioLinkLabelDraft) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBioLinkDraft('');
+                            setBioLinkLabelDraft('');
+                          }}
+                          className="text-[11px] font-semibold text-rose-500 dark:text-rose-400 hover:underline cursor-pointer"
+                        >
+                          Clear link
+                        </button>
+                      )}
+                    </div>
                     <input
                       id="phs-inline-biolink"
                       type="text"
@@ -1541,7 +1603,7 @@ export const ProfileHeroSection = memo(({
                     <input
                       id="phs-inline-biolabel"
                       type="text"
-                      maxLength={48}
+                      maxLength={PROFILE_CONSTRAINTS?.LINKS?.TITLE_MAX_LENGTH || 50}
                       value={bioLinkLabelDraft}
                       onChange={(e) => setBioLinkLabelDraft(e.target.value)}
                       placeholder="My Portfolio"
