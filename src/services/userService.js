@@ -90,6 +90,11 @@ class ProfessionalUserService {
   }
 
   _invalidateUserCache(userId) {
+    if (!userId) return;
+    const options = arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object' ? arguments[1] : {};
+    const preserveSafety = options?.preserveSafety === true;
+    const skipFeedInvalidation = options?.skipFeedInvalidation === true;
+    const emitConnectionsMutated = options?.emitConnectionsMutated !== false;
     // Delete all cache keys that start with profile_${userId} or direct userId key
     const keysToDelete = [];
     for (const key of this.cache.keys()) {
@@ -111,24 +116,25 @@ class ProfessionalUserService {
     this.recommendationCache.delete(userId);
     // Every graph mutation (follow/unfollow/block/mute/restrict/accept-request)
     // funnels through here, so this is the single point that keeps the spine's
-    // edge + list caches from going stale.
-    socialGraphService.invalidate(userId);
+    // edge + list caches from going stale. Preserve safety caches on follow/profile writes.
+    socialGraphService.invalidate(userId, { preserveSafety });
     // Centralized cross-service invalidation (CacheManager + local warm stores).
     cacheManager.invalidateUser(userId);
     // `feedService` caches the viewer's hidden-author set (blocked + blocked_by +
     // muted) under `hidden_${uid}`; drop it explicitly so a mute/block hides the
-    // author's posts on the next feed read instead of waiting out the TTL. The
-    // dynamic import keeps the module graph acyclic (feedService reads user data).
-    // `invalidateViewerFeed` is the superset: hidden-author set + cached pages +
-    // affinity, so a follow/unfollow/block/mute is reflected on the next read
-    // instead of after the page-cache TTL (a stale page kept showing a blocked
-    // author, and a new follow did not appear in the Following feed).
-    import('./feedService.js')
-      .then(({ getFeedService }) => getFeedService?.().invalidateViewerFeed?.(userId))
-      .catch(logIgnored('src/services/userService.js:117'));
-    invalidateWarmConnections(userId);
-    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-      window.dispatchEvent(new CustomEvent('arvdoul:connections_mutated', { detail: { userId } }));
+    // author's posts on the next feed read instead of waiting out the TTL.
+    if (!skipFeedInvalidation) {
+      import('./feedService.js')
+        .then(({ getFeedService }) => getFeedService?.().invalidateViewerFeed?.(userId))
+        .catch(logIgnored('src/services/userService.js:117'));
+    }
+    if (emitConnectionsMutated) {
+      invalidateWarmConnections(userId, { preserveSafety });
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('arvdoul:connections_mutated', {
+          detail: { userId, ...(options?.detail || {}) },
+        }));
+      }
     }
   }
 
@@ -547,12 +553,67 @@ class ProfessionalUserService {
     // different viewer on the same browser. Viewer-scoped projections must not
     // be persisted to a shared store.
 
-    const { doc, getDoc } = await import('firebase/firestore');
+    const [{ doc, getDoc }, firebaseMod] = await Promise.all([
+      import('firebase/firestore'),
+      import('../firebase/firebase.js'),
+    ]);
     let snap = null;
     let resolvedUserId = userId;
 
     // Handle @username or username passed instead of uid
     const cleanId = String(userId || '').replace(/^@/, '').toLowerCase().trim();
+    const looksLikeUid = Boolean(
+      userId &&
+      !String(userId).startsWith('@') &&
+      String(userId).length >= 15 &&
+      /^[A-Za-z0-9_-]+$/.test(String(userId))
+    );
+    const speculativeIsSelf = Boolean((requesterId && requesterId === userId) || options.forSelf === true);
+    const speculativeIsOwner = Boolean(requesterId && requesterId === userId);
+
+    const buildParallelReads = (uidForReads, isSelfForReads, isOwnerForReads) => ({
+      privatePromise: isSelfForReads
+        ? this._raceTimeout(
+            getDoc(doc(this.firestore, PRIVATE_PROFILE_COLLECTION, uidForReads)).catch((e) => {
+              logger.warn('Private profile merge skipped', { userId: uidForReads, error: e?.message });
+              return null;
+            }),
+            3500,
+            null
+          )
+        : Promise.resolve(null),
+      relationPromise: (requesterId && !isOwnerForReads)
+        ? socialGraphService.getRelationship(requesterId, uidForReads).catch(() => null)
+        : Promise.resolve(null),
+      profileInfoPromise: this._raceTimeout(
+        getDoc(doc(this.firestore, 'users', uidForReads, 'profile_info', 'details')).catch((e) => {
+          logger.debug('profile_info read skipped (scope denied)', { userId: uidForReads, error: e?.message });
+          return null;
+        }),
+        3000,
+        null
+      ),
+      ownerPresencePromise: (requesterId && isOwnerForReads)
+        ? this._raceTimeout(
+            getDoc(doc(this.firestore, 'user_presence', uidForReads)).catch((e) => {
+              logger.debug('presence read skipped (scope denied or offline)', { userId: uidForReads, error: e?.message });
+              return null;
+            }),
+            2500,
+            null
+          )
+        : Promise.resolve(null),
+    });
+
+    const parallelAuthPromise = this._raceTimeout(
+      firebaseMod.getAuthInstance().catch(() => null),
+      2000,
+      null
+    );
+
+    const speculativeReads = looksLikeUid
+      ? buildParallelReads(userId, speculativeIsSelf, speculativeIsOwner)
+      : null;
 
     try {
       snap = await Promise.race([
@@ -596,21 +657,9 @@ class ProfessionalUserService {
     const isSelfUser = Boolean((requesterId && (requesterId === userId || requesterId === targetUid)) || options.forSelf === true);
     const isOwner = Boolean(requesterId && (requesterId === userId || requesterId === targetUid));
 
-    const [{ doc: fsDoc, getDoc: fsGetDoc }, firebaseMod] = await Promise.all([
-      import('firebase/firestore'),
-      import('../firebase/firebase.js'),
-    ]);
-
-    const privatePromise = isSelfUser
-      ? this._raceTimeout(
-          fsGetDoc(fsDoc(this.firestore, PRIVATE_PROFILE_COLLECTION, targetUid)).catch((e) => {
-            logger.warn('Private profile merge skipped', { userId: targetUid, error: e?.message });
-            return null;
-          }),
-          3500,
-          null
-        )
-      : Promise.resolve(null);
+    const sideReads = (speculativeReads && String(targetUid) === String(userId) && isSelfUser === speculativeIsSelf && isOwner === speculativeIsOwner)
+      ? speculativeReads
+      : buildParallelReads(targetUid, isSelfUser, isOwner);
 
     const countersPromise = this._raceTimeout(
       countersManager.apply({
@@ -623,43 +672,13 @@ class ProfessionalUserService {
       full
     );
 
-    const relationPromise = (requesterId && !isOwner)
-      ? socialGraphService.getRelationship(requesterId, targetUid).catch(() => null)
-      : Promise.resolve(null);
-
-    const profileInfoPromise = this._raceTimeout(
-      fsGetDoc(fsDoc(this.firestore, 'users', targetUid, 'profile_info', 'details')).catch((e) => {
-        logger.debug('profile_info read skipped (scope denied)', { userId: targetUid, error: e?.message });
-        return null;
-      }),
-      3000,
-      null
-    );
-
-    const ownerPresencePromise = (requesterId && isOwner)
-      ? this._raceTimeout(
-          fsGetDoc(fsDoc(this.firestore, 'user_presence', snap.id)).catch((e) => {
-            logger.debug('presence read skipped (scope denied or offline)', { userId: snap.id, error: e?.message });
-            return null;
-          }),
-          2500,
-          null
-        )
-      : Promise.resolve(null);
-
-    const authPromise = this._raceTimeout(
-      firebaseMod.getAuthInstance().catch(() => null),
-      2000,
-      null
-    );
-
     const [privateSnap, , relationEdge, auth, profileInfoSnap, ownerPresenceSnap] = await Promise.all([
-      privatePromise,
+      sideReads.privatePromise,
       countersPromise,
-      relationPromise,
-      authPromise,
-      profileInfoPromise,
-      ownerPresencePromise,
+      sideReads.relationPromise,
+      parallelAuthPromise,
+      sideReads.profileInfoPromise,
+      sideReads.ownerPresencePromise,
     ]);
 
     const presenceAllowed = Boolean(
@@ -670,7 +689,7 @@ class ProfessionalUserService {
       ? ownerPresenceSnap
       : presenceAllowed
         ? await this._raceTimeout(
-            fsGetDoc(fsDoc(this.firestore, 'user_presence', snap.id)).catch((e) => {
+            getDoc(doc(this.firestore, 'user_presence', snap.id)).catch((e) => {
               logger.debug('presence read skipped (scope denied or offline)', { userId: snap.id, error: e?.message });
               return null;
             }),
@@ -1148,7 +1167,7 @@ class ProfessionalUserService {
     });
 
     this.avatarCache.set(`avatar_${userId}`, profile.photoURL);
-    this._invalidateUserCache(userId);
+    this._invalidateUserCache(userId, { preserveSafety: true });
 
     try {
       const { useProfileStore } = await import('../store/profileStore.js');
@@ -1393,7 +1412,12 @@ class ProfessionalUserService {
       logger.debug('Warm profile sync after update skipped', { userId, error: e?.message });
     }
 
-    this._invalidateUserCache(userId);
+    const touchedPrivacy = typeof sanitizedUpdates.isPrivate === 'boolean' || 'privacy' in sanitizedUpdates;
+    this._invalidateUserCache(userId, {
+      preserveSafety: true,
+      skipFeedInvalidation: !touchedPrivacy,
+      emitConnectionsMutated: touchedPrivacy,
+    });
 
     // Toggling privacy must rewrite the denormalised flag on the author's
     // existing posts, or a newly-private account's history stays world-readable
@@ -1501,7 +1525,7 @@ class ProfessionalUserService {
     await this._ensureInitialized();
     const result = await monetizationAddCoins(userId, amount, reason, { source: 'user_service' });
     if (!result.success) throw new Error(result.error || 'Monetization service failed');
-    this._invalidateUserCache(userId);
+    this._invalidateUserCache(userId, { preserveSafety: true, skipFeedInvalidation: true, emitConnectionsMutated: false });
     return { success: true };
   }
 
@@ -1651,8 +1675,21 @@ class ProfessionalUserService {
       } catch (e) {
         logger.warn('Follow-request notification failed', { followerId, followingId, error: e?.message });
       }
-      this._invalidateUserCache(followerId);
-      this._invalidateUserCache(followingId);
+      this._invalidateUserCache(followerId, {
+        preserveSafety: true,
+        skipFeedInvalidation: true,
+        detail: { actorId: followerId, targetId: followingId, action: 'follow_requested' },
+      });
+      this._invalidateUserCache(followingId, {
+        preserveSafety: true,
+        skipFeedInvalidation: true,
+        detail: { actorId: followerId, targetId: followingId, action: 'follow_requested' },
+      });
+      socialGraphService.applyFollowMutation(followerId, followingId, {
+        isFollowing: false,
+        requestStatus: 'pending',
+        deltaApplied: 0,
+      });
       this._notifyFollowRequestsChanged();
       return { success: true, requested: true, requestStatus: 'pending' };
     }
@@ -1673,8 +1710,6 @@ class ProfessionalUserService {
     });
 
     this.cache.delete(`follow_${followerId}_${followingId}`);
-    this._invalidateUserCache(followerId);
-    this._invalidateUserCache(followingId);
     if (!result.alreadyFollowing) {
       countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount' });
       countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount' });
@@ -1697,9 +1732,21 @@ class ProfessionalUserService {
       } catch (e) {
         logger.warn('follow_received XP award failed', { userId: followingId, error: e?.message });
       }
-      this._invalidateUserCache(followerId);
-      this._invalidateUserCache(followingId);
     }
+    this._invalidateUserCache(followerId, {
+      preserveSafety: true,
+      detail: { actorId: followerId, targetId: followingId, action: 'follow' },
+    });
+    this._invalidateUserCache(followingId, {
+      preserveSafety: true,
+      skipFeedInvalidation: true,
+      detail: { actorId: followerId, targetId: followingId, action: 'follow' },
+    });
+    socialGraphService.applyFollowMutation(followerId, followingId, {
+      isFollowing: true,
+      requestStatus: null,
+      deltaApplied: result.alreadyFollowing ? 0 : 1,
+    });
     return result;
   }
 
@@ -1736,8 +1783,20 @@ class ProfessionalUserService {
     auditLogger.log('social.unfollow', { userId: followerId, meta: { followingId } });
     this._recordFollowerSnapshotIfDue(followingId).catch((e) =>
       logger.warn('Follower snapshot failed', { followingId, error: e?.message }));
-    this._invalidateUserCache(followerId);
-    this._invalidateUserCache(followingId);
+    this._invalidateUserCache(followerId, {
+      preserveSafety: true,
+      detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
+    });
+    this._invalidateUserCache(followingId, {
+      preserveSafety: true,
+      skipFeedInvalidation: true,
+      detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
+    });
+    socialGraphService.applyFollowMutation(followerId, followingId, {
+      isFollowing: false,
+      requestStatus: null,
+      deltaApplied: result?.alreadyNotFollowing ? 0 : -1,
+    });
     return result;
   }
 
@@ -1870,7 +1929,7 @@ class ProfessionalUserService {
     // counters/notification/XP side effects that only make sense for a real
     // accepted edge.
     if (!result.success) {
-      this._invalidateUserCache(ownerId);
+      this._invalidateUserCache(ownerId, { preserveSafety: true });
       return result;
     }
 
@@ -1903,9 +1962,22 @@ class ProfessionalUserService {
       } catch (e) {
         logger.warn('follow-accept XP award failed', { userId: ownerId, error: e?.message });
       }
-      this._invalidateUserCache(requesterId);
+      this._invalidateUserCache(requesterId, {
+        preserveSafety: true,
+        detail: { actorId: ownerId, targetId: requesterId, action: 'follow_approved' },
+      });
     }
-    this._invalidateUserCache(ownerId);
+    this._invalidateUserCache(ownerId, {
+      preserveSafety: true,
+      detail: { actorId: ownerId, targetId: requesterId, action: 'follow_approved' },
+    });
+    if (requesterId) {
+      socialGraphService.applyFollowMutation(requesterId, ownerId, {
+        isFollowing: true,
+        requestStatus: null,
+        deltaApplied: 1,
+      });
+    }
     this._notifyFollowRequestsChanged();
     return result;
   }
@@ -1921,8 +1993,11 @@ class ProfessionalUserService {
     if (snap.data().status !== 'pending') throw new Error('Already processed');
     const fromUid = snap.data().fromUserId;
     await updateDoc(requestRef, { status: 'declined', updatedAt: serverTimestamp() });
-    this._invalidateUserCache(ownerId);
-    if (fromUid) this._invalidateUserCache(fromUid);
+    this._invalidateUserCache(ownerId, { preserveSafety: true, skipFeedInvalidation: true });
+    if (fromUid) {
+      this._invalidateUserCache(fromUid, { preserveSafety: true, skipFeedInvalidation: true });
+      socialGraphService.applyFollowMutation(fromUid, ownerId, { isFollowing: false, requestStatus: null, deltaApplied: 0 });
+    }
     this._notifyFollowRequestsChanged();
     return { success: true };
   }
@@ -1949,8 +2024,21 @@ class ProfessionalUserService {
       // already-cancelled rather than surfacing an error to the user.
       logger.debug('[UserService] cancelFollowRequest no-op', { fromUserId, toUserId, error: err?.message });
     }
-    this._invalidateUserCache(fromUserId);
-    this._invalidateUserCache(toUserId);
+    this._invalidateUserCache(fromUserId, {
+      preserveSafety: true,
+      skipFeedInvalidation: true,
+      detail: { actorId: fromUserId, targetId: toUserId, action: 'follow_cancelled' },
+    });
+    this._invalidateUserCache(toUserId, {
+      preserveSafety: true,
+      skipFeedInvalidation: true,
+      detail: { actorId: fromUserId, targetId: toUserId, action: 'follow_cancelled' },
+    });
+    socialGraphService.applyFollowMutation(fromUserId, toUserId, {
+      isFollowing: false,
+      requestStatus: null,
+      deltaApplied: 0,
+    });
     this._notifyFollowRequestsChanged();
     return { success: true };
   }
@@ -1987,41 +2075,53 @@ class ProfessionalUserService {
         return fastResult;
       }
     }
-    try {
-      await this._ensureInitialized();
-      const { doc, getDoc } = await import('firebase/firestore');
-      const [snap, reverseSnap] = await Promise.all([
-        getDoc(doc(this.firestore, 'follows', `${followerId}_${followingId}`)),
-        includeReverse
-          ? getDoc(doc(this.firestore, 'follows', `${followingId}_${followerId}`))
-          : Promise.resolve(null),
-      ]);
-      let result = { isFollowing: snap.exists() };
-      if (includeReverse) {
-        result.isFollower = Boolean(reverseSnap?.exists());
-        result.isMutualFriend = result.isFollowing && result.isFollower;
+    const inflight = this.inFlightRequests.get(cacheKey);
+    if (inflight) return inflight;
+
+    const req = (async () => {
+      try {
+        await this._ensureInitialized();
+        const { doc, getDoc } = await import('firebase/firestore');
+        const [snap, reverseSnap] = await Promise.all([
+          getDoc(doc(this.firestore, 'follows', `${followerId}_${followingId}`)),
+          includeReverse
+            ? getDoc(doc(this.firestore, 'follows', `${followingId}_${followerId}`))
+            : Promise.resolve(null),
+        ]);
+        let result = { isFollowing: snap.exists() };
+        if (includeReverse) {
+          result.isFollower = Boolean(reverseSnap?.exists());
+          result.isMutualFriend = result.isFollowing && result.isFollower;
+        }
+        // No edge yet: a private target may still have an unanswered request. The
+        // UI must show "Requested" rather than "Follow" so a tap does not look
+        // like a no-op (the second tap returns alreadyRequested). The read rule is
+        // `resource.data`-based, so a get() of an absent request is denied — that
+        // is the common case, hence the isolated catch.
+        if (!result.isFollowing) {
+          try {
+            const reqSnap = await getDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`));
+            if (reqSnap.exists() && reqSnap.data()?.status === 'pending') {
+              // Keep the reverse edge: a private target can follow the viewer
+              // while the viewer's request is still pending, and replacing the
+              // object dropped isFollower.
+              result.requestStatus = 'pending';
+            }
+          } catch { /* no request edge for this pair */ }
+        }
+        this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
+        return result;
+      } catch {
+        return { isFollowing: false };
+      } finally {
+        if (this.inFlightRequests.get(cacheKey) === req) {
+          this.inFlightRequests.delete(cacheKey);
+        }
       }
-      // No edge yet: a private target may still have an unanswered request. The
-      // UI must show "Requested" rather than "Follow" so a tap does not look
-      // like a no-op (the second tap returns alreadyRequested). The read rule is
-      // `resource.data`-based, so a get() of an absent request is denied — that
-      // is the common case, hence the isolated catch.
-      if (!result.isFollowing) {
-        try {
-          const reqSnap = await getDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`));
-          if (reqSnap.exists() && reqSnap.data()?.status === 'pending') {
-            // Keep the reverse edge: a private target can follow the viewer
-            // while the viewer's request is still pending, and replacing the
-            // object dropped isFollower.
-            result.requestStatus = 'pending';
-          }
-        } catch { /* no request edge for this pair */ }
-      }
-      this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
-      return result;
-    } catch {
-      return { isFollowing: false };
-    }
+    })();
+
+    this.inFlightRequests.set(cacheKey, req);
+    return req;
   }
 
   async checkFollowStatus(followerId, followingId) {
@@ -2226,6 +2326,15 @@ class ProfessionalUserService {
     return { success: true, recommendations };
   }
 
+  async getSuggestions(userId, limitOrOptions = USER_CONFIG.DEFAULT_RECOMMENDATIONS_LIMIT) {
+    const resolvedLimit = typeof limitOrOptions === 'object' && limitOrOptions !== null
+      ? (limitOrOptions.limit ?? USER_CONFIG.DEFAULT_RECOMMENDATIONS_LIMIT)
+      : limitOrOptions;
+    const res = await this.getFriendRecommendations(userId, resolvedLimit);
+    const list = Array.isArray(res?.recommendations) ? res.recommendations : [];
+    return { success: true, suggestions: list, recommendations: list };
+  }
+
   async sendFriendRequest(fromUserId, toUserId) {
     if (fromUserId === toUserId) throw new Error('Cannot send to yourself');
     await this._ensureInitialized();
@@ -2390,8 +2499,18 @@ class ProfessionalUserService {
         logger.warn('mutual-follow XP award failed', { error: e?.message });
       }
     }
-    this._invalidateUserCache(requesterId);
-    this._invalidateUserCache(userId);
+    this._invalidateUserCache(requesterId, {
+      preserveSafety: true,
+      detail: { actorId: userId, targetId: requesterId, action: 'friend_accepted' },
+    });
+    this._invalidateUserCache(userId, {
+      preserveSafety: true,
+      detail: { actorId: userId, targetId: requesterId, action: 'friend_accepted' },
+    });
+    if (requesterId && result.success) {
+      socialGraphService.applyFollowMutation(requesterId, userId, { isFollowing: true, requestStatus: null, deltaApplied: result.createdForward ? 1 : 0 });
+      socialGraphService.applyFollowMutation(userId, requesterId, { isFollowing: true, requestStatus: null, deltaApplied: result.createdReverse ? 1 : 0 });
+    }
     this._notifyFriendRequestsChanged();
     return result;
   }
@@ -2553,6 +2672,7 @@ class ProfessionalUserService {
     this.cache.delete(`block_${blockedId}_${blockerId}`);
     this._invalidateUserCache(blockerId);
     this._invalidateUserCache(blockedId);
+    socialGraphService.applySafetyMutation(blockerId, blockedId, 'block', true);
     invalidateWarmFeedsForAuthor(blockerId, blockedId);
     invalidateWarmFeedsForAuthor(blockedId, blockerId);
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
@@ -2578,6 +2698,7 @@ class ProfessionalUserService {
     this.cache.delete(`block_${blockedId}_${blockerId}`);
     this._invalidateUserCache(blockerId);
     this._invalidateUserCache(blockedId);
+    socialGraphService.applySafetyMutation(blockerId, blockedId, 'block', false);
     invalidateWarmFeedsForAuthor(blockerId, blockedId);
     invalidateWarmFeedsForAuthor(blockedId, blockerId);
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
@@ -2655,6 +2776,7 @@ class ProfessionalUserService {
     // Drop the spine's cached edge so the mute is visible immediately, then
     // record the local answer for the fast isMuted() path.
     this._invalidateUserCache(muterId);
+    socialGraphService.applySafetyMutation(muterId, mutedId, 'mute', true);
     invalidateWarmFeedsForAuthor(muterId, mutedId);
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { actorId: muterId, targetId: mutedId, action: 'mute' } }));
@@ -2679,6 +2801,7 @@ class ProfessionalUserService {
     const ref = doc(this.firestore, 'mutes', `${muterId}_${mutedId}`);
     await deleteDoc(ref);
     this._invalidateUserCache(muterId);
+    socialGraphService.applySafetyMutation(muterId, mutedId, 'mute', false);
     invalidateWarmFeedsForAuthor(muterId, mutedId);
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { actorId: muterId, targetId: mutedId, action: 'unmute' } }));
@@ -2720,6 +2843,7 @@ class ProfessionalUserService {
     const ref = doc(this.firestore, 'restricts', `${restricterId}_${restrictedId}`);
     await setDoc(ref, { restricterId, restrictedId, createdAt: serverTimestamp() });
     this._invalidateUserCache(restricterId);
+    socialGraphService.applySafetyMutation(restricterId, restrictedId, 'restrict', true);
     const cacheKey = `restrict_${restricterId}_${restrictedId}`;
     this.cache.set(cacheKey, { data: { success: true, restricted: true }, timestamp: Date.now() });
     return { success: true };
@@ -2740,6 +2864,7 @@ class ProfessionalUserService {
     const ref = doc(this.firestore, 'restricts', `${restricterId}_${restrictedId}`);
     await deleteDoc(ref);
     this._invalidateUserCache(restricterId);
+    socialGraphService.applySafetyMutation(restricterId, restrictedId, 'restrict', false);
     const cacheKey = `restrict_${restricterId}_${restrictedId}`;
     this.cache.set(cacheKey, { data: { success: true, restricted: false }, timestamp: Date.now() });
     return { success: true };
@@ -2894,7 +3019,7 @@ class ProfessionalUserService {
       isProfileComplete: true, profileCompletedAt: serverTimestamp()
     });
     await this.addCoins(userId, 100, 'profile_complete');
-    this._invalidateUserCache(userId);
+    this._invalidateUserCache(userId, { preserveSafety: true, skipFeedInvalidation: true, emitConnectionsMutated: false });
     return { success: true };
   }
 
@@ -2992,6 +3117,7 @@ export const getFollowers = (uid, opts) => getUserService().getFollowers(uid, op
 export const getFollowing = (uid, opts) => getUserService().getFollowing(uid, opts);
 export const getMutualFriends = (uid, otherId) => getUserService().getMutualFriends(uid, otherId);
 export const getFriendRecommendations = (uid, limit) => getUserService().getFriendRecommendations(uid, limit);
+export const getSuggestions = (uid, limit) => getUserService().getSuggestions(uid, limit);
 
 // Friend Requests
 export const sendFriendRequest = (from, to) => getUserService().sendFriendRequest(from, to);
@@ -3065,6 +3191,7 @@ const userServiceExport = Object.assign(getUserService, {
   getFollowing,
   getMutualFriends,
   getFriendRecommendations,
+  getSuggestions,
   sendFriendRequest,
   acceptFriendRequest,
   declineFriendRequest,

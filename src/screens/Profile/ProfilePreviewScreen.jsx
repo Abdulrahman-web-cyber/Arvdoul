@@ -171,7 +171,7 @@ export default function ProfilePreviewScreen({
           },
       viewAs: isOwnerView ? null : viewPerspective,
     });
-  }, [authUser, effectiveProfile, viewPerspective]);
+  }, [authUser, effectiveProfile, viewPerspective, storeFollowStatus?.requestStatus]);
 
   // Apply the capability decision once; the view layer never re-derives it.
   const projectedProfile = useMemo(

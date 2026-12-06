@@ -80,7 +80,7 @@ const SYSTEM_NOTIFICATION_TYPES = new Set([
 export default function NotificationsScreen() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { theme } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
   const isDark = theme !== 'light';
@@ -108,6 +108,7 @@ export default function NotificationsScreen() {
   })();
 
   const [initialWarmNotifs] = useState(() => (uidSeed ? readWarmNotifications(uidSeed) : null));
+  const hasWarmNotifs = Array.isArray(initialWarmNotifs?.notifications) && initialWarmNotifs.notifications.length > 0;
   const [followers, setFollowers] = useState([]);
   const [following, setFollowing] = useState([]);
   const [followStates, setFollowStates] = useState({});
@@ -132,15 +133,16 @@ export default function NotificationsScreen() {
   const [notifications, setNotifications] = useState(() => (
     Array.isArray(initialWarmNotifs?.notifications) ? initialWarmNotifs.notifications : []
   ));
-  const [notificationsLoading, setNotificationsLoading] = useState(() => !initialWarmNotifs);
+  const [notificationsLoading, setNotificationsLoading] = useState(() => !hasWarmNotifs);
+  const [notificationsResolved, setNotificationsResolved] = useState(() => hasWarmNotifs);
   const [notificationsError, setNotificationsError] = useState(null);
   const [streamNonce, setStreamNonce] = useState(0);
 
   useEffect(() => {
-    if (user?.uid && (!notificationsLoading || notifications.length > 0 || requests.length > 0 || followRequests.length > 0)) {
+    if (user?.uid && (notificationsResolved || notifications.length > 0 || requests.length > 0 || followRequests.length > 0)) {
       writeWarmNotifications(user.uid, { notifications, requests, followRequests });
     }
-  }, [user?.uid, notificationsLoading, notifications, requests, followRequests]);
+  }, [user?.uid, notificationsResolved, notifications, requests, followRequests]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
@@ -174,12 +176,14 @@ export default function NotificationsScreen() {
     if (prevUidRef.current !== (user?.uid || null)) {
       prevUidRef.current = user?.uid || null;
       const nextWarm = user?.uid ? readWarmNotifications(user.uid) : null;
+      const hasNextWarmNotifs = Array.isArray(nextWarm?.notifications) && nextWarm.notifications.length > 0;
       setNotifications(Array.isArray(nextWarm?.notifications) ? nextWarm.notifications : []);
       setRequests(Array.isArray(nextWarm?.requests) ? nextWarm.requests : []);
       setFollowRequests(Array.isArray(nextWarm?.followRequests) ? nextWarm.followRequests : []);
       setRequestsLoaded(Boolean(nextWarm));
       setFollowRequestsLoaded(Boolean(nextWarm));
-      setNotificationsLoading(!nextWarm);
+      setNotificationsLoading(!hasNextWarmNotifs);
+      setNotificationsResolved(hasNextWarmNotifs);
       setNotificationsError(null);
       setFriendActions({});
       setFollowRequestActions({});
@@ -613,8 +617,34 @@ export default function NotificationsScreen() {
   };
 
   useEffect(() => {
-    if (!user?.uid) return;
+    if (!user?.uid) {
+      if (!authLoading) {
+        setNotificationsLoading(false);
+        setNotificationsResolved(true);
+      }
+      return;
+    }
     let unsub;
+    let cancelled = false;
+    let fallbackRunning = false;
+
+    const getFallbackNotificationMessage = (routedType, fn) => {
+      if (routedType === 'post_like') return 'liked your post';
+      if (routedType === 'comment') return 'commented on your post';
+      if (routedType === 'reply') return 'replied to your comment';
+      if (routedType === 'follow') return 'started following you';
+      if (routedType === 'follow_request') return 'requested to follow you';
+      if (routedType === 'follow_accepted') return 'accepted your follow request';
+      if (routedType === 'friend_request') return 'sent you a friend request';
+      if (routedType === 'friend_accepted') return 'accepted your friend request';
+      if (routedType === 'mention' || routedType === 'channel_mention') return 'mentioned you';
+      if (routedType === 'coin_gift' || routedType === 'live_gift') return 'sent you a gift';
+      if (routedType === 'message' || routedType === 'group_message' || routedType === 'message_request') return 'sent you a message';
+      if (routedType === 'story_reply' || routedType === 'vibe_reply') return 'replied to your vibe';
+      if (routedType === 'vibe_reaction') return 'reacted to your vibe';
+      return fn.title || 'New activity';
+    };
+
     const formatNotification = (fn, idx) => {
       const createdAt = fn.createdAt?.toDate?.() || (fn.createdAt ? new Date(fn.createdAt) : null);
       const createdAtMs = createdAt && !Number.isNaN(createdAt.getTime()) ? createdAt.getTime() : 0;
@@ -647,23 +677,27 @@ export default function NotificationsScreen() {
             : createdAtMs >= startOfYesterday.getTime()
               ? 'Yesterday'
               : 'Earlier';
+      const senderId = fn.senderId || fn.metadata?.fromUserId || null;
+      const rawSenderName = fn.senderName || fn.metadata?.senderName || '';
+      const resolvedName = rawSenderName || (!senderId ? fn.title : '') || 'Someone';
       return {
         id: fn.id || `fn-${idx}`,
         category,
         type: routedType,
         timeGroup,
+        needsSenderHydration: Boolean(senderId && !rawSenderName),
         user: {
-          id: fn.senderId || fn.metadata?.fromUserId || null,
-          name: fn.senderName || fn.title || '',
+          id: senderId,
+          name: resolvedName,
           username: fn.senderUsername || '',
-          avatar: getSafeAvatarUrl(fn.senderAvatar, fn.senderName, fn.senderId),
+          avatar: getSafeAvatarUrl(fn.senderAvatar, rawSenderName || resolvedName, senderId),
           verified: !!fn.senderVerified,
         },
-        message: fn.body || fn.message || '',
+        message: fn.body || fn.message || getFallbackNotificationMessage(routedType, fn),
         requestId:
           fn.metadata?.requestId ||
-          ((fn.metadata?.fromUserId || fn.senderId) && user?.uid
-            ? `${fn.metadata?.fromUserId || fn.senderId}_${user.uid}`
+          (senderId && user?.uid
+            ? `${senderId}_${user.uid}`
             : null),
         postId: fn.metadata?.postId || null,
         commentId: fn.metadata?.commentId || null,
@@ -694,25 +728,45 @@ export default function NotificationsScreen() {
         return Array.from(byId.values()).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
       });
     };
-    const safetyTimer = setTimeout(() => {
-      setNotificationsLoading((stillLoading) => {
-        if (stillLoading) {
-          setNotificationsError((prev) => prev || 'Taking longer than expected to reach notifications. Retry or check connection.');
+
+    const runOneShotFallback = async (reasonError = null) => {
+      if (cancelled || fallbackRunning) return;
+      fallbackRunning = true;
+      try {
+        const res = await notificationsService.getUserNotifications(user.uid, { cacheFirst: false, limit: 50 });
+        if (cancelled) return;
+        const list = Array.isArray(res?.notifications) ? res.notifications : [];
+        if (list.length > 0) {
+          mergeNotifications(list.map(formatNotification));
         }
-        return false;
-      });
-    }, 8000);
+        setNotificationsError(null);
+        setNotificationsLoading(false);
+        setNotificationsResolved(true);
+      } catch (fallbackErr) {
+        if (cancelled) return;
+        const rawErr = String(reasonError || fallbackErr?.message || '');
+        const cleanErr = /requires an index|failed-precondition/i.test(rawErr)
+          ? 'Loading notifications is taking a moment. Please retry.'
+          : (rawErr || 'Could not load notifications.');
+        setNotificationsError(cleanErr);
+        setNotificationsLoading(false);
+        setNotificationsResolved(true);
+      } finally {
+        fallbackRunning = false;
+      }
+    };
+
+    const safetyTimer = setTimeout(() => {
+      if (cancelled || initialSnapDone) return;
+      runOneShotFallback('Taking longer than expected to reach notifications. Retry or check connection.');
+    }, 4500);
     let initialSnapDone = false;
     try {
       unsub = notificationsService.subscribeToUserNotifications(user.uid, (payload) => {
         clearTimeout(safetyTimer);
         if (payload?.type === 'error') {
           const rawErr = String(payload.error || '');
-          const cleanErr = /requires an index|failed-precondition/i.test(rawErr)
-            ? 'Loading notifications is taking a moment. Please retry.'
-            : (rawErr || 'Could not load notifications.');
-          setNotificationsError(cleanErr);
-          setNotificationsLoading(false);
+          runOneShotFallback(rawErr);
           return;
         }
         const removedIds = Array.isArray(payload?.removed) ? payload.removed : [];
@@ -725,6 +779,7 @@ export default function NotificationsScreen() {
           : null;
         setNotificationsError(null);
         setNotificationsLoading(false);
+        setNotificationsResolved(true);
         if (removedIds.length > 0) {
           const removedSet = new Set(removedIds);
           setNotifications((prev) => prev.filter((n) => !removedSet.has(n.id)));
@@ -743,15 +798,62 @@ export default function NotificationsScreen() {
       });
     } catch (err) {
       clearTimeout(safetyTimer);
-      console.warn('Notifications stream warning:', err);
-      setNotificationsError(err?.message || 'Could not load notifications.');
-      setNotificationsLoading(false);
+      logger.warn('Notifications stream warning:', { error: err?.message });
+      runOneShotFallback(err?.message);
     }
     return () => {
+      cancelled = true;
       clearTimeout(safetyTimer);
       if (typeof unsub === 'function') unsub();
     };
-  }, [user?.uid, streamNonce]);
+  }, [user?.uid, authLoading, streamNonce]);
+
+  const hydratedSenderProfilesRef = useRef(new Set());
+  useEffect(() => {
+    hydratedSenderProfilesRef.current = new Set();
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid || !notifications.length) return;
+    const missingSenderIds = [...new Set(
+      notifications
+        .filter((n) => n.needsSenderHydration && n.user?.id && !hydratedSenderProfilesRef.current.has(n.user.id))
+        .map((n) => n.user.id)
+    )];
+    if (!missingSenderIds.length) return;
+    missingSenderIds.forEach((id) => hydratedSenderProfilesRef.current.add(id));
+    let cancelled = false;
+    socialGraphService
+      .hydrateProfiles(missingSenderIds, { viewerId: user.uid })
+      .then((profiles) => {
+        if (cancelled || !Array.isArray(profiles) || !profiles.length) return;
+        const byId = new Map(profiles.map((p) => [p.uid || p.id, p]));
+        setNotifications((prev) => prev.map((n) => {
+          const senderId = n.user?.id;
+          if (!senderId || !n.needsSenderHydration) return n;
+          const profile = byId.get(senderId);
+          if (!profile) return n;
+          const name = resolveActorName([profile.displayName, profile.username], senderId);
+          return {
+            ...n,
+            needsSenderHydration: false,
+            user: {
+              ...n.user,
+              name,
+              username: profile.username || n.user.username,
+              avatar: getSafeAvatarUrl(profile.photoURL, name, senderId),
+              verified: Boolean(profile.isVerified || profile.verified || n.user.verified),
+            },
+          };
+        }));
+      })
+      .catch((err) => {
+        logger.warn('[Notifications] sender profile hydration skipped', { error: err?.message });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid, notifications]);
 
   const hydratedFollowSenderIdsRef = useRef(new Set());
   useEffect(() => {
@@ -781,7 +883,8 @@ export default function NotificationsScreen() {
         }
         setFollowStates((prev) => ({ ...prev, ...patch }));
       })
-      .catch(() => {
+      .catch((err) => {
+        logger.warn('[Notifications] follow state hydration failed', { error: err?.message });
         missingIds.forEach((id) => hydratedFollowSenderIdsRef.current.delete(id));
       });
     return () => {
@@ -2288,19 +2391,20 @@ export default function NotificationsScreen() {
               );
             })}
 
-            {!notificationsLoading && notificationsError && (
+            {!notificationsLoading && notificationsResolved && notificationsError && (
               <ErrorState
                 title="Could not load notifications"
                 message={notificationsError}
                 onRetry={() => {
                   setNotificationsError(null);
                   setNotificationsLoading(true);
+                  setNotificationsResolved(false);
                   setStreamNonce((n) => n + 1);
                 }}
               />
             )}
 
-            {notificationsLoading && filteredNotifications.length === 0 && (
+            {(notificationsLoading || !notificationsResolved) && filteredNotifications.length === 0 && (
               <NotificationsSkeleton isDark={isDark} count={6} />
             )}
 
@@ -2308,7 +2412,7 @@ export default function NotificationsScreen() {
               <TopAppLoadingBanner isAnimating={true} label="Refreshing notifications..." />
             )}
 
-            {!notificationsLoading && !notificationsError && filteredNotifications.length === 0 && (
+            {!notificationsLoading && notificationsResolved && !notificationsError && filteredNotifications.length === 0 && (
               <EmptyState
                 title="No notifications found"
                 description={`There are no notifications under the ${activeFilter} filter at this moment.`}

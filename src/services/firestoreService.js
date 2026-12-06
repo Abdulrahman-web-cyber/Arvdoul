@@ -1022,6 +1022,9 @@ class EnterpriseFirestoreService {
       this.cache.delete(postId);
       countersManager.invalidate({ docPath: `posts/${postId}`, field: 'saves' });
       auditLogger.log('content.save', { userId, meta: { postId, alreadySaved } });
+      if (!alreadySaved) {
+        this._emitPostMutation({ type: 'saved', postId, viewerId: userId });
+      }
       return { success: true, alreadySaved };
     } catch (error) { throw enhanceError(error, 'Failed to save post'); }
   }
@@ -1043,6 +1046,7 @@ class EnterpriseFirestoreService {
       this.cache.delete(postId);
       countersManager.invalidate({ docPath: `posts/${postId}`, field: 'saves' });
       auditLogger.log('content.unsave', { userId, meta: { postId } });
+      this._emitPostMutation({ type: 'unsaved', postId, viewerId: userId });
       return { success: true };
     } catch (error) { throw enhanceError(error, 'Failed to unsave post'); }
   }
@@ -1119,7 +1123,7 @@ class EnterpriseFirestoreService {
       }
 
       const { doc, runTransaction, serverTimestamp } = this.firestoreMethods;
-      await countersManager._ensure();
+      await countersManager._ensure?.();
       const postRef = doc(this.firestore, 'posts', postId);
       const userLikeRef = doc(this.firestore, 'users', userId, 'liked_posts', postId);
       const postLikeRef = doc(this.firestore, 'posts', postId, 'likes', userId);
@@ -1263,7 +1267,7 @@ class EnterpriseFirestoreService {
     try {
       await this.ensureInitialized();
       const { doc, runTransaction } = this.firestoreMethods;
-      await countersManager._ensure();
+      await countersManager._ensure?.();
       const userLikeRef = doc(this.firestore, 'users', userId, 'liked_posts', postId);
       const postLikeRef = doc(this.firestore, 'posts', postId, 'likes', userId);
 

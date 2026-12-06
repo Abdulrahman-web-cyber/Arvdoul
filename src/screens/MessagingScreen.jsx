@@ -52,7 +52,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { LazyImage } from '../components/Shared/LazyImage';
-import { listDraftConversationMap, toEpochMs } from '../config/messagingContracts.js';
+import { listDraftConversationMap, clearScopedDraft, toEpochMs } from '../config/messagingContracts.js';
 import {
   patchWarmConversationPreview,
   patchWarmConversationUnread,
@@ -259,7 +259,7 @@ function mapServiceConversation(c, uid) {
 
 export default function MessagingScreen({ sidebarMode = false, activeConversationId = null }) {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { isDark } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
   const searchInputRef = useRef(null);
@@ -274,6 +274,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   })();
 
   const [initialWarmInbox] = useState(() => (uidSeed ? readWarmConversations(uidSeed) : null));
+  const hasWarmConversations = Boolean(
+    Array.isArray(initialWarmInbox?.conversations) && initialWarmInbox.conversations.length > 0
+  );
   const [activeFilter, setActiveFilter] = useState('all');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -285,7 +288,8 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   const [loadingMore, setLoadingMore] = useState(false);
   const [openMenuId, setOpenMenuId] = useState(null);
 
-  const [loadingConversations, setLoadingConversations] = useState(() => !initialWarmInbox);
+  const [loadingConversations, setLoadingConversations] = useState(() => !hasWarmConversations);
+  const [inboxResolved, setInboxResolved] = useState(() => hasWarmConversations);
   const [conversationsError, setConversationsError] = useState(null);
   const [streamStatus, setStreamStatus] = useState('live');
   const [conversationsNonce, setConversationsNonce] = useState(0);
@@ -373,6 +377,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         setNextCursor(cursor || null);
       }
       setConversationsError(null);
+      setInboxResolved(true);
       setLoadingConversations(false);
       writeWarmConversations(user.uid, { conversations: nextList, messageRequests: requestsRef.current });
 
@@ -429,7 +434,10 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     };
     const load = async (force = false) => {
       if (!user?.uid) {
-        setLoadingConversations(false);
+        if (!authLoading) {
+          setInboxResolved(true);
+          setLoadingConversations(false);
+        }
         return;
       }
       const now = Date.now();
@@ -438,12 +446,14 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       }
       lastInboxLoadRef.current = now;
       const warm = readWarmConversations(user.uid);
-      if (warm && conversationsRef.current.length === 0 && Array.isArray(warm.conversations)) {
+      const warmHasRows = Boolean(warm && Array.isArray(warm.conversations) && warm.conversations.length > 0);
+      if (warmHasRows && conversationsRef.current.length === 0) {
         setConversations(warm.conversations);
+        setInboxResolved(true);
         setLoadingConversations(false);
       }
       try {
-        if (conversationsRef.current.length === 0 && !warm) {
+        if (conversationsRef.current.length === 0 && !warmHasRows) {
           setLoadingConversations(true);
         }
         setConversationsError(null);
@@ -458,17 +468,22 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           const isIndexErr = rawCode.includes('failed-precondition') || rawMsg.toLowerCase().includes('requires an index') || rawMsg.toLowerCase().includes('index');
           setConversationsError(isIndexErr ? 'Messages are syncing. Tap Retry to refresh.' : (rawMsg || 'Could not load your conversations.'));
           setConversations([]);
+          setInboxResolved(true);
         }
       } finally {
-        if (!cancelled) setLoadingConversations(false);
+        if (!cancelled) {
+          setInboxResolved(true);
+          setLoadingConversations(false);
+        }
       }
     };
 
     if (user?.uid) {
       const warm = readWarmConversations(user.uid);
       if (warm) {
-        if (conversationsRef.current.length === 0 && Array.isArray(warm.conversations)) {
+        if (conversationsRef.current.length === 0 && Array.isArray(warm.conversations) && warm.conversations.length > 0) {
           setConversations(warm.conversations);
+          setInboxResolved(true);
           setLoadingConversations(false);
         }
         if (requestsRef.current.length === 0 && Array.isArray(warm.messageRequests)) {
@@ -524,7 +539,8 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           console.warn('Live inbox subscription setup failed:', err?.message || err);
           if (!cancelled) load(true);
         });
-    } else {
+    } else if (!authLoading) {
+      setInboxResolved(true);
       setLoadingConversations(false);
     }
 
@@ -547,6 +563,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         load(true);
         return;
       }
+      clearScopedDraft(user.uid, detail.conversationId);
       setDraftVersion((v) => v + 1);
       patchWarmConversationPreview(user.uid, detail.conversationId, {
         preview: detail.preview,
@@ -605,7 +622,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       window.removeEventListener('arvdoul:draft-changed', handleDraftChanged);
       document.removeEventListener('visibilitychange', handleFocus);
     };
-  }, [user?.uid, conversationsNonce]);
+  }, [user?.uid, authLoading, conversationsNonce]);
 
   useEffect(() => {
     if (!user?.uid) return undefined;
@@ -1845,7 +1862,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
               />
             )}
 
-            {!loadingConversations && !conversationsError && filteredConversations.length === 0 && (
+            {!loadingConversations && inboxResolved && !conversationsError && filteredConversations.length === 0 && (
               <div className={cn('text-center py-12 px-4 text-sm', isDark ? 'text-slate-400' : 'text-slate-500')}>
                 <MessageSquare className="w-8 h-8 mx-auto mb-2.5 opacity-40" aria-hidden="true" />
                 <p>
@@ -1994,7 +2011,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             </span>
                             <span className="truncate">typing...</span>
                           </div>
-                        ) : draftMap[item.id]?.text ? (
+                        ) : draftMap[item.id]?.text && (!item.lastActivityMs || !draftMap[item.id]?.updatedAt || draftMap[item.id].updatedAt > item.lastActivityMs) ? (
                           <div className="flex items-center gap-1 text-xs min-w-0 flex-1">
                             <span className="font-semibold text-amber-500 shrink-0">Draft:</span>
                             <p className={cn('truncate italic', isDark ? 'text-slate-300' : 'text-slate-600')}>

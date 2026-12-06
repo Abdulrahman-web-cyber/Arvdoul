@@ -24,6 +24,7 @@ import { unknownNumber } from '../lib/unknownNumber';
 import {
   readWarmSafetyGraph,
   writeWarmSafetyGraph,
+  patchWarmSafetyGraph,
   invalidateWarmSafetyGraph,
 } from '../utils/localContentCache.js';
 
@@ -73,9 +74,10 @@ const EDGE_ACTOR_SPECS = Object.freeze({
 const IN_CHUNK = 30;
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
-const EDGE_CACHE_TTL_MS = 60 * 1000;
-const LIST_CACHE_TTL_MS = 30 * 1000;
-const RAW_PROFILE_CACHE_TTL_MS = 60 * 1000;
+const EDGE_CACHE_TTL_MS = 90 * 1000;
+const LIST_CACHE_TTL_MS = 60 * 1000;
+const FRIEND_COUNT_TTL_MS = 3 * 60 * 1000;
+const RAW_PROFILE_CACHE_TTL_MS = 90 * 1000;
 const MAX_RAW_PROFILE_CACHE = 400;
 const MAX_HYDRATE_IDS = 100;
 // Mutual-friend resolution pages the following list and keeps follow-backs;
@@ -176,31 +178,221 @@ class SocialGraphService {
     store.set(key, { data, timestamp: Date.now() });
   }
 
-  /** Drop every cached edge/list/presence entry that involves the user (call on follow/block/etc.). */
-  invalidate(userId) {
+  /**
+   * Drop cached edge/list/presence entries involving `userId`.
+   * Pass `{ preserveSafety: true }` on follow/unfollow/request/profile updates
+   * so safety edge sets (`blocks`/`mutes`/`restricts`) remain hot and never
+   * force redundant cold safety queries on subsequent Follow taps.
+   */
+  invalidate(userId, options = {}) {
     if (!userId) return;
+    const preserveSafety = options?.preserveSafety === true;
     for (const key of [...this.edgeCache.keys()]) {
       if (key.includes(userId)) this.edgeCache.delete(key);
     }
     for (const key of [...this.followEdgeCache.keys()]) {
       if (key.includes(userId)) this.followEdgeCache.delete(key);
     }
-    for (const key of [...this.blockCache.keys()]) {
-      if (key.includes(userId)) this.blockCache.delete(key);
+    if (!preserveSafety) {
+      for (const key of [...this.blockCache.keys()]) {
+        if (key.includes(userId)) this.blockCache.delete(key);
+      }
     }
     for (const key of [...this.listCache.keys()]) {
-      if (key.includes(userId)) this.listCache.delete(key);
-    }
-    for (const [key, entry] of [...this.actorEdgeSetCache.entries()]) {
-      if (key.includes(userId) || entry?.data?.has?.(userId)) {
-        this.actorEdgeSetCache.delete(key);
+      if (!key.includes(userId)) continue;
+      if (
+        preserveSafety &&
+        (key.startsWith('hidden_') ||
+          key.startsWith('list_blocked_') ||
+          key.startsWith('list_blocked_by_') ||
+          key.startsWith('list_muted_') ||
+          key.startsWith('list_restricted_'))
+      ) {
+        continue;
       }
+      this.listCache.delete(key);
+    }
+    if (!preserveSafety) {
+      for (const [key, entry] of [...this.actorEdgeSetCache.entries()]) {
+        if (key.includes(userId) || entry?.data?.has?.(userId)) {
+          this.actorEdgeSetCache.delete(key);
+        }
+      }
+      invalidateWarmSafetyGraph(userId);
     }
     this.rawProfileCache.delete(userId);
     for (const key of [...this.presenceCache.keys()]) {
       if (key === userId || key.includes(userId)) this.presenceCache.delete(key);
     }
-    invalidateWarmSafetyGraph(userId);
+  }
+
+  /**
+   * Atomically update follow state & counts in memory caches so rapid Follow/Unfollow
+   * taps and back-navigation stay instantaneous without scorching safety caches.
+   */
+  applyFollowMutation(followerId, followingId, { isFollowing = false, requestStatus = null, deltaApplied = 0 } = {}) {
+    if (!followerId || !followingId) return;
+
+    const fwdKey = `edge_${followerId}_${followingId}`;
+    const cachedFwd = this.edgeCache.get(fwdKey)?.data;
+    const prevFollowing = cachedFwd ? Boolean(cachedFwd.isFollowing) : null;
+    const nextIsFollowing = Boolean(isFollowing);
+    const prevMutual = cachedFwd ? Boolean(cachedFwd.isMutualFriend) : null;
+    const nextMutualFwd = cachedFwd ? Boolean(nextIsFollowing && cachedFwd.isFollower) : null;
+    if (cachedFwd) {
+      this._writeCache(this.edgeCache, fwdKey, {
+        ...cachedFwd,
+        isFollowing: nextIsFollowing,
+        isMutualFriend: Boolean(nextMutualFwd),
+        requestStatus: nextIsFollowing ? null : (requestStatus ?? null),
+      });
+    }
+
+    const revKey = `edge_${followingId}_${followerId}`;
+    const cachedRev = this.edgeCache.get(revKey)?.data;
+    if (cachedRev) {
+      this._writeCache(this.edgeCache, revKey, {
+        ...cachedRev,
+        isFollower: nextIsFollowing,
+        isMutualFriend: Boolean(cachedRev.isFollowing && nextIsFollowing),
+      });
+    }
+
+    for (const suffix of ['req', 'noreq']) {
+      const fKey = `follow_${followerId}_${followingId}_${suffix}`;
+      const fEntry = this.followEdgeCache.get(fKey)?.data;
+      if (fEntry) {
+        this._writeCache(this.followEdgeCache, fKey, {
+          ...fEntry,
+          isFollowing: nextIsFollowing,
+          isMutualFriend: Boolean(nextIsFollowing && fEntry.isFollower),
+          requestStatus: nextIsFollowing ? null : (suffix === 'req' ? (requestStatus ?? null) : null),
+        });
+      }
+    }
+
+    if (deltaApplied !== 0) {
+      const targetRaw = this.rawProfileCache.get(followingId)?.data;
+      if (targetRaw) {
+        const nextFollowerCount = Math.max(0, resolveCount(targetRaw.followerCount, targetRaw.followersCount) + deltaApplied);
+        this._writeCache(this.rawProfileCache, followingId, {
+          ...targetRaw,
+          followerCount: nextFollowerCount,
+          followersCount: nextFollowerCount,
+        }, MAX_RAW_PROFILE_CACHE);
+      }
+      const actorRaw = this.rawProfileCache.get(followerId)?.data;
+      if (actorRaw) {
+        const nextFollowingCount = Math.max(0, resolveCount(actorRaw.followingCount) + deltaApplied);
+        this._writeCache(this.rawProfileCache, followerId, {
+          ...actorRaw,
+          followingCount: nextFollowingCount,
+        }, MAX_RAW_PROFILE_CACHE);
+      }
+    }
+
+    const mutualDelta =
+      prevFollowing !== null && prevMutual !== null && nextMutualFwd !== null
+        ? (nextMutualFwd === prevMutual ? 0 : (nextMutualFwd ? 1 : -1))
+        : (cachedRev && prevFollowing !== null
+            ? (Boolean(cachedRev.isFollowing && nextIsFollowing) === Boolean(cachedRev.isFollowing && prevFollowing)
+                ? 0
+                : (nextIsFollowing && cachedRev.isFollowing ? 1 : -1))
+            : null);
+
+    for (const key of [...this.listCache.keys()]) {
+      if (
+        key.startsWith(`list_followers_${followingId}_`) ||
+        key.startsWith(`list_following_${followerId}_`) ||
+        key.startsWith(`following_recent_${followerId}_`) ||
+        key.startsWith(`list_friends_${followerId}_`) ||
+        key.startsWith(`list_friends_${followingId}_`) ||
+        (key.startsWith('mutualDetailed_') && (key.includes(followerId) || key.includes(followingId)))
+      ) {
+        this.listCache.delete(key);
+        continue;
+      }
+      if (
+        (key.startsWith(`friendCount_${followerId}_`) || key.startsWith(`friendCount_${followingId}_`))
+      ) {
+        if (mutualDelta === null) {
+          this.listCache.delete(key);
+        } else if (mutualDelta !== 0) {
+          const prevCount = this.listCache.get(key)?.data;
+          if (typeof prevCount === 'number') {
+            this._writeCache(this.listCache, key, Math.max(0, prevCount + mutualDelta));
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Atomically update safety edges (`block` | `mute` | `restrict`) across L1/L2 caches.
+   */
+  applySafetyMutation(actorId, targetId, kind, active) {
+    if (!actorId || !targetId || !kind) return;
+    const isActive = Boolean(active);
+
+    const actorSetSpecs = {
+      block: `blocks:blockerId:${actorId}:`,
+      mute: `mutes:muterId:${actorId}:`,
+      restrict: `restricts:restricterId:${actorId}:`,
+    };
+    const specCacheKey = actorSetSpecs[kind];
+    if (specCacheKey) {
+      const entry = this.actorEdgeSetCache.get(specCacheKey);
+      if (entry?.data instanceof Set) {
+        if (isActive) entry.data.add(targetId);
+        else entry.data.delete(targetId);
+        entry.timestamp = Date.now();
+      }
+    }
+
+    if (kind === 'block') {
+      const reverseSpecKey = `blocks:blockedId:${targetId}:`;
+      const revEntry = this.actorEdgeSetCache.get(reverseSpecKey);
+      if (revEntry?.data instanceof Set) {
+        if (isActive) revEntry.data.add(actorId);
+        else revEntry.data.delete(actorId);
+        revEntry.timestamp = Date.now();
+      }
+      const fwdBlockKey = `block_${actorId}_${targetId}`;
+      const cachedFwdBlock = this.blockCache.get(fwdBlockKey)?.data;
+      this._writeCache(this.blockCache, fwdBlockKey, {
+        isBlocking: isActive,
+        isBlockedBy: Boolean(cachedFwdBlock?.isBlockedBy),
+        isBlocked: isActive || Boolean(cachedFwdBlock?.isBlockedBy),
+      });
+      const revBlockKey = `block_${targetId}_${actorId}`;
+      const cachedRevBlock = this.blockCache.get(revBlockKey)?.data;
+      if (cachedRevBlock) {
+        this._writeCache(this.blockCache, revBlockKey, {
+          isBlocking: Boolean(cachedRevBlock.isBlocking),
+          isBlockedBy: isActive,
+          isBlocked: Boolean(cachedRevBlock.isBlocking) || isActive,
+        });
+      }
+    }
+
+    const hiddenKey = `hidden_${actorId}`;
+    const hiddenEntry = this.listCache.get(hiddenKey);
+    if (hiddenEntry && Array.isArray(hiddenEntry.data) && (kind === 'block' || kind === 'mute')) {
+      const set = new Set(hiddenEntry.data);
+      if (isActive) set.add(targetId);
+      else set.delete(targetId);
+      this._writeCache(this.listCache, hiddenKey, [...set]);
+    }
+
+    if (actorId === this._viewerScope()) {
+      const warmPatch = {};
+      if (kind === 'block') warmPatch[isActive ? 'addBlocked' : 'removeBlocked'] = targetId;
+      if (kind === 'mute') warmPatch[isActive ? 'addMuted' : 'removeMuted'] = targetId;
+      if (kind === 'restrict') warmPatch[isActive ? 'addRestricted' : 'removeRestricted'] = targetId;
+      patchWarmSafetyGraph(actorId, warmPatch);
+    } else if (kind === 'block' && targetId === this._viewerScope()) {
+      patchWarmSafetyGraph(targetId, { [isActive ? 'addBlockedBy' : 'removeBlockedBy']: actorId });
+    }
   }
 
   clearCache() {
@@ -260,8 +452,15 @@ class SocialGraphService {
       return found;
     }
 
-    const QUERY_TIMEOUT_MS = 4500;
-    const FALLBACK_TIMEOUT_MS = 5500;
+    const sortedKey = unique.length === 1 ? unique[0] : [...unique].sort().join(',');
+    const inflightKey = `actor:${specKey}:${viewerId}:${sortedKey}`;
+    const existingInflight = this.inflight.get(inflightKey);
+    if (existingInflight) {
+      return new Set(await existingInflight);
+    }
+
+    const QUERY_TIMEOUT_MS = 2500;
+    const FALLBACK_TIMEOUT_MS = 3000;
 
     const warmField = (() => {
       if (equalsEntries.length > 0) return null;
@@ -283,6 +482,8 @@ class SocialGraphService {
         if (timerId) clearTimeout(timerId);
       });
     };
+
+    const runQueryTask = (async () => {
 
     const runSingleFieldFallback = async () => {
       // Single-field actor-equality query is always index-free and rules-provable.
@@ -371,6 +572,16 @@ class SocialGraphService {
       }
     }
     return found;
+    })();
+
+    this.inflight.set(inflightKey, runQueryTask);
+    try {
+      return await runQueryTask;
+    } finally {
+      if (this.inflight.get(inflightKey) === runQueryTask) {
+        this.inflight.delete(inflightKey);
+      }
+    }
   }
 
   /**
@@ -414,6 +625,15 @@ class SocialGraphService {
           this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.block.out),
           this._actorScopedIds(viewerId, [targetId], EDGE_ACTOR_SPECS.block.in),
         ]);
+        const readWarmBlock = () => {
+          if (viewerId !== this._viewerScope()) return null;
+          const warm = readWarmSafetyGraph(viewerId);
+          if (!warm || (!Array.isArray(warm.blockedIds) && !Array.isArray(warm.blockedByIds))) return null;
+          const isBlocking = new Set(warm.blockedIds || []).has(targetId);
+          const isBlockedBy = new Set(warm.blockedByIds || []).has(targetId);
+          return { isBlocking, isBlockedBy, isBlocked: isBlocking || isBlockedBy };
+        };
+
         let results;
         try {
           results = await fetchBlocks();
@@ -422,14 +642,11 @@ class SocialGraphService {
           const code = String(firstErr?.code || '').toLowerCase();
           const isTimeout = msg.includes('timeout') || code === 'deadline-exceeded';
           const isUnavailable = code === 'unavailable';
-          if (isTimeout && viewerId === this._viewerScope()) {
-            const warm = readWarmSafetyGraph(viewerId);
-            if (warm && (Array.isArray(warm.blockedIds) || Array.isArray(warm.blockedByIds))) {
-              const isBlocking = new Set(warm.blockedIds || []).has(targetId);
-              const isBlockedBy = new Set(warm.blockedByIds || []).has(targetId);
-              const status = { isBlocking, isBlockedBy, isBlocked: isBlocking || isBlockedBy };
-              this._writeCache(this.blockCache, cacheKey, status);
-              return status;
+          if (isTimeout || isUnavailable) {
+            const warmStatus = readWarmBlock();
+            if (warmStatus) {
+              this._writeCache(this.blockCache, cacheKey, warmStatus);
+              return warmStatus;
             }
           }
           if (!isUnavailable) throw firstErr;
@@ -444,6 +661,13 @@ class SocialGraphService {
         return status;
       } catch (err) {
         logger.warn('[SocialGraph] block status read failed', { viewerId, targetId, error: err?.message });
+        const msg = String(err?.message || '').toLowerCase();
+        const code = String(err?.code || '').toLowerCase();
+        if (msg.includes('timeout') || code === 'deadline-exceeded' || code === 'unavailable') {
+          const friendly = new Error('Could not verify connection privacy right now — please try again.');
+          friendly.cause = err;
+          throw friendly;
+        }
         throw err;
       } finally {
         this.inflight.delete(cacheKey);
@@ -719,74 +943,88 @@ class SocialGraphService {
       }
     }
 
-    await this._ensureInitialized();
-    const { collection, query, where, orderBy, limit: fLimit, startAfter, getDocs } = await import('firebase/firestore');
-    const unorderedKinds = (this._unorderedFallbackKinds ??= new Set());
-    let snap;
-    let usedUnorderedFallbackWithoutCursor = false;
-    if (unorderedKinds.has(kind)) {
-      snap = await getDocs(query(
-        collection(this.firestore, spec.collection),
-        where(spec.field, '==', userId),
-        ...(cursor ? [startAfter(cursor)] : []),
-        fLimit(size)
-      ));
-    } else {
-      try {
+    const existingInflight = this.inflight.get(cacheKey);
+    if (existingInflight) return existingInflight;
+
+    const req = (async () => {
+      await this._ensureInitialized();
+      const { collection, query, where, orderBy, limit: fLimit, startAfter, getDocs } = await import('firebase/firestore');
+      const unorderedKinds = (this._unorderedFallbackKinds ??= new Set());
+      let snap;
+      let usedUnorderedFallbackWithoutCursor = false;
+      if (unorderedKinds.has(kind)) {
         snap = await getDocs(query(
           collection(this.firestore, spec.collection),
           where(spec.field, '==', userId),
-          orderBy(spec.order),
-          fLimit(size),
-          ...(cursor ? [startAfter(cursor)] : [])
+          ...(cursor ? [startAfter(cursor)] : []),
+          fLimit(size)
         ));
-      } catch (err) {
-        const msg = String(err?.message || '').toLowerCase();
-        if (err?.code === 'failed-precondition' || msg.includes('requires an index')) {
-          unorderedKinds.add(kind);
-          logger.warn('[SocialGraph] listEdges falling back to unordered single-field query (missing composite index)', { kind, hadCursor: Boolean(cursor) });
-          usedUnorderedFallbackWithoutCursor = Boolean(cursor);
+      } else {
+        try {
           snap = await getDocs(query(
             collection(this.firestore, spec.collection),
             where(spec.field, '==', userId),
-            fLimit(size)
+            orderBy(spec.order),
+            fLimit(size),
+            ...(cursor ? [startAfter(cursor)] : [])
           ));
-        } else {
-          throw err;
+        } catch (err) {
+          const msg = String(err?.message || '').toLowerCase();
+          if (err?.code === 'failed-precondition' || msg.includes('requires an index')) {
+            unorderedKinds.add(kind);
+            logger.warn('[SocialGraph] listEdges falling back to unordered single-field query (missing composite index)', { kind, hadCursor: Boolean(cursor) });
+            usedUnorderedFallbackWithoutCursor = Boolean(cursor);
+            snap = await getDocs(query(
+              collection(this.firestore, spec.collection),
+              where(spec.field, '==', userId),
+              fLimit(size)
+            ));
+          } else {
+            throw err;
+          }
         }
       }
-    }
-    const ids = snap.docs.map((d) => d.data()[spec.pick]).filter(Boolean);
-    const hasMore = !usedUnorderedFallbackWithoutCursor && snap.docs.length === size;
-    if (!cursor && !hasMore && SAFETY_EDGE_KINDS.has(kind)) {
-      this._writeCache(
-        this.actorEdgeSetCache,
-        `${spec.collection}:${spec.field}:${userId}:`,
-        new Set(ids),
-        250
-      );
-      if (userId === this._viewerScope()) {
-        const prevWarm = readWarmSafetyGraph(userId) || {};
-        const warmKeyMap = {
-          blocked: 'blockedIds',
-          blocked_by: 'blockedByIds',
-          muted: 'mutedIds',
-          restricted: 'restrictedIds',
-        };
-        const warmKey = warmKeyMap[kind];
-        if (warmKey) {
-          writeWarmSafetyGraph(userId, { ...prevWarm, [warmKey]: ids });
+      const ids = snap.docs.map((d) => d.data()[spec.pick]).filter(Boolean);
+      const hasMore = !usedUnorderedFallbackWithoutCursor && snap.docs.length === size;
+      if (!cursor && !hasMore && SAFETY_EDGE_KINDS.has(kind)) {
+        this._writeCache(
+          this.actorEdgeSetCache,
+          `${spec.collection}:${spec.field}:${userId}:`,
+          new Set(ids),
+          250
+        );
+        if (userId === this._viewerScope()) {
+          const prevWarm = readWarmSafetyGraph(userId) || {};
+          const warmKeyMap = {
+            blocked: 'blockedIds',
+            blocked_by: 'blockedByIds',
+            muted: 'mutedIds',
+            restricted: 'restrictedIds',
+          };
+          const warmKey = warmKeyMap[kind];
+          if (warmKey) {
+            writeWarmSafetyGraph(userId, { ...prevWarm, [warmKey]: ids });
+          }
         }
       }
+      const result = {
+        ids,
+        hasMore,
+        nextCursor: hasMore ? snap.docs[snap.docs.length - 1] : null,
+        count: ids.length,
+      };
+      this._writeCache(this.listCache, cacheKey, result);
+      return result;
+    })();
+
+    this.inflight.set(cacheKey, req);
+    try {
+      return await req;
+    } finally {
+      if (this.inflight.get(cacheKey) === req) {
+        this.inflight.delete(cacheKey);
+      }
     }
-    const result = {
-      ids,
-      hasMore,
-      nextCursor: hasMore ? snap.docs[snap.docs.length - 1] : null,
-      count: ids.length,
-    };
-    this._writeCache(this.listCache, cacheKey, result);
-    return result;
   }
 
   /**
@@ -802,33 +1040,43 @@ class SocialGraphService {
     const cacheKey = `following_recent_${userId}_${size}_${this._viewerScope()}`;
     const cached = this._readCache(this.listCache, cacheKey, LIST_CACHE_TTL_MS);
     if (cached) return cached;
-    await this._ensureInitialized();
-    const { collection, query, where, orderBy, limit: fLimit, getDocs } = await import('firebase/firestore');
-    let snap;
-    try {
-      snap = await getDocs(query(
-        collection(this.firestore, 'follows'),
-        where('followerId', '==', userId),
-        orderBy('createdAt', 'desc'),
-        fLimit(size)
-      ));
-    } catch (err) {
-      const msg = String(err?.message || '').toLowerCase();
-      if (err?.code === 'failed-precondition' || msg.includes('requires an index')) {
-        logger.warn('[SocialGraph] listFollowingIdsByRecency falling back to unordered single-field query');
+    const existingInflight = this.inflight.get(cacheKey);
+    if (existingInflight) return existingInflight;
+    const req = (async () => {
+      await this._ensureInitialized();
+      const { collection, query, where, orderBy, limit: fLimit, getDocs } = await import('firebase/firestore');
+      let snap;
+      try {
         snap = await getDocs(query(
           collection(this.firestore, 'follows'),
           where('followerId', '==', userId),
+          orderBy('createdAt', 'desc'),
           fLimit(size)
         ));
-      } else {
-        throw err;
+      } catch (err) {
+        const msg = String(err?.message || '').toLowerCase();
+        if (err?.code === 'failed-precondition' || msg.includes('requires an index')) {
+          logger.warn('[SocialGraph] listFollowingIdsByRecency falling back to unordered single-field query');
+          snap = await getDocs(query(
+            collection(this.firestore, 'follows'),
+            where('followerId', '==', userId),
+            fLimit(size)
+          ));
+        } else {
+          throw err;
+        }
       }
+      const ids = snap.docs.map((d) => d.data().followingId).filter(Boolean);
+      const result = { ids, hasMore: snap.docs.length === size };
+      this._writeCache(this.listCache, cacheKey, result);
+      return result;
+    })();
+    this.inflight.set(cacheKey, req);
+    try {
+      return await req;
+    } finally {
+      if (this.inflight.get(cacheKey) === req) this.inflight.delete(cacheKey);
     }
-    const ids = snap.docs.map((d) => d.data().followingId).filter(Boolean);
-    const result = { ids, hasMore: snap.docs.length === size };
-    this._writeCache(this.listCache, cacheKey, result);
-    return result;
   }
 
   _normalizeProfile(raw) {
@@ -1042,23 +1290,36 @@ class SocialGraphService {
   /** List a relationship kind with hydrated, viewer-projected profiles. */
   async listConnections(userId, kind, { viewerId = null, limit = DEFAULT_PAGE_SIZE, cursor = null, withPresence = false } = {}) {
     const isSafetyList = SAFETY_EDGE_KINDS.has(kind);
-    try {
-      const page = await this.listEdges(userId, kind, { limit, cursor });
-      const { ids, hasMore, nextCursor } = page;
-      // A blocked/blocked-by/muted user must not appear in the viewer's own
-      // follower/following/friends list — masking hides the bio but the row still
-      // leaks the account. The safety-management lists (`blocked`/`muted`/
-      // `restricted`) are the exception: hiding a blocked user there would make
-      // the block impossible to review or lift.
-      const hidden = viewerId && !isSafetyList ? await this.getHiddenAuthorIds(viewerId) : null;
-      const visibleIds = hidden ? ids.filter((id) => id !== viewerId && !hidden.has(id)) : ids;
-      const connections = await this.hydrateProfiles(visibleIds, { viewerId, withPresence: Boolean(withPresence) });
-      return { success: true, connections, hasMore, nextCursor, count: connections.length };
-    } catch (err) {
-      if (String(err?.code || '').includes('permission-denied')) {
-        return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+    const inflightKey = `listConn_${userId}_${kind}_${viewerId || 'anon'}_${limit}_${cursor?.id || ''}_${withPresence ? '1' : '0'}`;
+    const existing = this.inflight.get(inflightKey);
+    if (existing) return existing;
+
+    const req = (async () => {
+      try {
+        const page = await this.listEdges(userId, kind, { limit, cursor });
+        const { ids, hasMore, nextCursor } = page;
+        // A blocked/blocked-by/muted user must not appear in the viewer's own
+        // follower/following/friends list — masking hides the bio but the row still
+        // leaks the account. The safety-management lists (`blocked`/`muted`/
+        // `restricted`) are the exception: hiding a blocked user there would make
+        // the block impossible to review or lift.
+        const hidden = viewerId && !isSafetyList ? await this.getHiddenAuthorIds(viewerId) : null;
+        const visibleIds = hidden ? ids.filter((id) => id !== viewerId && !hidden.has(id)) : ids;
+        const connections = await this.hydrateProfiles(visibleIds, { viewerId, withPresence: Boolean(withPresence) });
+        return { success: true, connections, hasMore, nextCursor, count: connections.length };
+      } catch (err) {
+        if (String(err?.code || '').includes('permission-denied')) {
+          return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+        }
+        throw err;
       }
-      throw err;
+    })();
+
+    this.inflight.set(inflightKey, req);
+    try {
+      return await req;
+    } finally {
+      if (this.inflight.get(inflightKey) === req) this.inflight.delete(inflightKey);
     }
   }
 
@@ -1070,58 +1331,74 @@ class SocialGraphService {
   async listMutualConnections(userId, { viewerId = null, limit = DEFAULT_PAGE_SIZE, cursor = null } = {}) {
     if (!userId) return { success: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
     const size = Math.min(Math.max(1, Number(limit) || DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE);
-    const currentAuthUid = this.auth?.currentUser?.uid || null;
-    const effectiveViewerId = viewerId || currentAuthUid;
-    const canReadSafety = Boolean(viewerId && (!currentAuthUid || viewerId === currentAuthUid));
-    const hiddenPromise = canReadSafety ? this.getHiddenAuthorIds(viewerId) : Promise.resolve(null);
-    const sameViewerAsOwner = Boolean(effectiveViewerId && effectiveViewerId === userId);
-    const mergedViewerEdges = new Map();
+    const inflightKey = `mutualConn_${userId}_${viewerId || 'anon'}_${size}_${cursor?.id || ''}`;
+    const existingInflight = this.inflight.get(inflightKey);
+    if (existingInflight) return existingInflight;
 
-    const mutualIds = [];
-    let pageCursor = cursor;
-    let hasMore = false;
-    let pages = 0;
-    while (mutualIds.length < size && pages < MUTUAL_SCAN_PAGES) {
-      let page;
-      try {
-        page = await this.listEdges(userId, 'following', { limit: size, cursor: pageCursor });
-      } catch (err) {
-        if (String(err?.code || '').includes('permission-denied')) {
-          return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+    const req = (async () => {
+      const currentAuthUid = this.auth?.currentUser?.uid || null;
+      const effectiveViewerId = viewerId || currentAuthUid;
+      const canReadSafety = Boolean(viewerId && (!currentAuthUid || viewerId === currentAuthUid));
+      const hiddenPromise = canReadSafety ? this.getHiddenAuthorIds(viewerId) : Promise.resolve(null);
+      const sameViewerAsOwner = Boolean(effectiveViewerId && effectiveViewerId === userId);
+      const mergedViewerEdges = new Map();
+
+      const mutualIds = [];
+      let pageCursor = cursor;
+      let hasMore = false;
+      let pages = 0;
+      while (mutualIds.length < size && pages < MUTUAL_SCAN_PAGES) {
+        let page;
+        try {
+          page = await this.listEdges(userId, 'following', { limit: size, cursor: pageCursor });
+        } catch (err) {
+          if (String(err?.code || '').includes('permission-denied')) {
+            return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+          }
+          throw err;
         }
-        throw err;
-      }
-      if (page.ids.length === 0) { hasMore = false; break; }
-      let edgeMap;
-      try {
-        edgeMap = await this.getEdgeSet(
-          userId,
-          page.ids,
-          { include: ['follow'], includeRequests: false }
-        );
-      } catch (err) {
-        if (String(err?.code || '').includes('permission-denied')) {
-          return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+        if (page.ids.length === 0) { hasMore = false; break; }
+        let edgeMap;
+        try {
+          edgeMap = await this.getEdgeSet(
+            userId,
+            page.ids,
+            { include: ['follow'], includeRequests: false }
+          );
+        } catch (err) {
+          if (String(err?.code || '').includes('permission-denied')) {
+            return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+          }
+          throw err;
         }
-        throw err;
+        for (const id of page.ids) {
+          const edge = edgeMap.get(id);
+          if (sameViewerAsOwner && edge) mergedViewerEdges.set(id, edge);
+          if (mutualIds.length < size && edge?.isMutualFriend) mutualIds.push(id);
+        }
+        hasMore = page.hasMore;
+        pageCursor = page.nextCursor;
+        pages++;
+        if (!page.hasMore) break;
       }
-      for (const id of page.ids) {
-        const edge = edgeMap.get(id);
-        if (sameViewerAsOwner && edge) mergedViewerEdges.set(id, edge);
-        if (mutualIds.length < size && edge?.isMutualFriend) mutualIds.push(id);
+      if (!cursor && !hasMore && pages < MUTUAL_SCAN_PAGES) {
+        this._writeCache(this.listCache, `friendCount_${userId}_500`, mutualIds.length);
       }
-      hasMore = page.hasMore;
-      pageCursor = page.nextCursor;
-      pages++;
-      if (!page.hasMore) break;
+      const hidden = await hiddenPromise;
+      const visibleIds = hidden ? mutualIds.filter((id) => id !== viewerId && !hidden.has(id)) : mutualIds;
+      const connections = await this.hydrateProfiles(visibleIds, {
+        viewerId: effectiveViewerId,
+        edges: sameViewerAsOwner ? mergedViewerEdges : null,
+      });
+      return { success: true, connections, hasMore, nextCursor: pageCursor, count: connections.length };
+    })();
+
+    this.inflight.set(inflightKey, req);
+    try {
+      return await req;
+    } finally {
+      if (this.inflight.get(inflightKey) === req) this.inflight.delete(inflightKey);
     }
-    const hidden = await hiddenPromise;
-    const visibleIds = hidden ? mutualIds.filter((id) => id !== viewerId && !hidden.has(id)) : mutualIds;
-    const connections = await this.hydrateProfiles(visibleIds, {
-      viewerId: effectiveViewerId,
-      edges: sameViewerAsOwner ? mergedViewerEdges : null,
-    });
-    return { success: true, connections, hasMore, nextCursor: pageCursor, count: connections.length };
   }
 
   /**
@@ -1133,46 +1410,66 @@ class SocialGraphService {
     if (!viewerId || !targetId || viewerId === targetId) {
       return { mutualFriends: [], totalCount: 0, truncated: false };
     }
-    // A blocked/blocked-by/muted user must never appear in the viewer's mutual
-    // list — the callable and the local fallback both returned the raw set, so
-    // a blocked party leaked back through the "mutual friends" surface.
-    const hidden = await this.getHiddenAuthorIds(viewerId);
-    const isVisible = (p) => {
-      const id = p?.uid || p?.id;
-      return id && id !== viewerId && !hidden.has(id);
-    };
-    try {
-      const { callFunction, FUNCTIONS } = await import('./callableService.js');
-      const data = await callFunction(FUNCTIONS.GET_MUTUAL_FRIENDS, { userId: viewerId, otherUserId: targetId });
-      const mutual = (data?.mutualFriends || []).filter(isVisible);
-      const truncated = data?.truncated === true;
-      // Empty successful results are authoritative; do not issue a duplicate
-      // client-side query after the callable has completed.
-      return {
-        mutualFriends: mutual,
-        totalCount: truncated
-          ? Math.max(Number(data?.totalCount) || 0, mutual.length)
-          : mutual.length,
-        truncated,
+    const cacheKey = `mutualDetailed_${viewerId}_${targetId}_${limit}_${this._viewerScope()}`;
+    const cached = this._readCache(this.listCache, cacheKey, LIST_CACHE_TTL_MS);
+    if (cached) return cached;
+
+    const existingInflight = this.inflight.get(cacheKey);
+    if (existingInflight) return existingInflight;
+
+    const req = (async () => {
+      // A blocked/blocked-by/muted user must never appear in the viewer's mutual
+      // list — the callable and the local fallback both returned the raw set, so
+      // a blocked party leaked back through the "mutual friends" surface.
+      const hidden = await this.getHiddenAuthorIds(viewerId);
+      const isVisible = (p) => {
+        const id = p?.uid || p?.id;
+        return id && id !== viewerId && !hidden.has(id);
       };
-    } catch (err) {
-      // An authorization denial must never fall through to a local read.
-      if (err?.code === 'functions/permission-denied' || err?.code === 'permission-denied') throw err;
-      logger.debug('[SocialGraph] mutual fallback', { error: err?.message });
+      try {
+        const { callFunction, FUNCTIONS } = await import('./callableService.js');
+        const data = await callFunction(FUNCTIONS.GET_MUTUAL_FRIENDS, { userId: viewerId, otherUserId: targetId });
+        const mutual = (data?.mutualFriends || []).filter(isVisible);
+        const truncated = data?.truncated === true;
+        // Empty successful results are authoritative; do not issue a duplicate
+        // client-side query after the callable has completed.
+        const out = {
+          mutualFriends: mutual,
+          totalCount: truncated
+            ? Math.max(Number(data?.totalCount) || 0, mutual.length)
+            : mutual.length,
+          truncated,
+        };
+        this._writeCache(this.listCache, cacheKey, out);
+        return out;
+      } catch (err) {
+        // An authorization denial must never fall through to a local read.
+        if (err?.code === 'functions/permission-denied' || err?.code === 'permission-denied') throw err;
+        logger.debug('[SocialGraph] mutual fallback', { error: err?.message });
+      }
+      const [a, b] = await Promise.all([
+        this.listEdges(viewerId, 'following', { limit: 50 }),
+        this.listEdges(targetId, 'following', { limit: 50 }),
+      ]);
+      const bSet = new Set(b.ids);
+      const mutualIds = a.ids.filter((id) => bSet.has(id) && id !== viewerId && !hidden.has(id));
+      const page = mutualIds.slice(0, limit);
+      const mutualFriends = await this.hydrateProfiles(page, { viewerId });
+      const out = {
+        mutualFriends,
+        totalCount: mutualIds.length,
+        truncated: mutualIds.length > mutualFriends.length || a.hasMore === true || b.hasMore === true,
+      };
+      this._writeCache(this.listCache, cacheKey, out);
+      return out;
+    })();
+
+    this.inflight.set(cacheKey, req);
+    try {
+      return await req;
+    } finally {
+      if (this.inflight.get(cacheKey) === req) this.inflight.delete(cacheKey);
     }
-    const [a, b] = await Promise.all([
-      this.listEdges(viewerId, 'following', { limit: 50 }),
-      this.listEdges(targetId, 'following', { limit: 50 }),
-    ]);
-    const bSet = new Set(b.ids);
-    const mutualIds = a.ids.filter((id) => bSet.has(id) && id !== viewerId && !hidden.has(id));
-    const page = mutualIds.slice(0, limit);
-    const mutualFriends = await this.hydrateProfiles(page, { viewerId });
-    return {
-      mutualFriends,
-      totalCount: mutualIds.length,
-      truncated: mutualIds.length > mutualFriends.length || a.hasMore === true || b.hasMore === true,
-    };
   }
 
   /** Mutual connections, server-authoritative when the callable is available. */
@@ -1348,7 +1645,7 @@ class SocialGraphService {
     if (!userId) return null;
     const cap = Math.max(1, Math.min(Number(maxEdges) || 500, 5000));
     const cacheKey = `friendCount_${userId}_${cap}`;
-    const cached = this._readCache(this.listCache, cacheKey, LIST_CACHE_TTL_MS);
+    const cached = this._readCache(this.listCache, cacheKey, FRIEND_COUNT_TTL_MS);
     if (typeof cached === 'number') return cached;
 
     const existingInflight = this.inflight.get(cacheKey);

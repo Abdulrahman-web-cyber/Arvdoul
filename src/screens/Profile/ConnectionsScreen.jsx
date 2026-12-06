@@ -34,7 +34,7 @@ import { getRankTitle, LEVEL_GATES } from "../../shared/levelConfig.cjs";
 import { toast } from 'sonner';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { ConnectionsSkeleton } from '../../components/UI/Skeleton.jsx';
-import { readWarmConnections, writeWarmConnections, readWarmProfile, writeWarmProfile } from '../../utils/localContentCache.js';
+import { patchWarmConnectionsFollow, readWarmConnections, writeWarmConnections, readWarmProfile, writeWarmProfile } from '../../utils/localContentCache.js';
 import { getUserService } from '../../services/userService.js';
 
 const PAGE_SIZE = 30;
@@ -994,9 +994,16 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     }
   }, [loadingMoreTab, activeTab, cursors, hasMore, targetUserId, targetProfile, currentUserId, hydrateFollowStates]);
 
+  // Tracks timestamps of self-originated optimistic graph mutations so the
+  // window-wide `arvdoul:connections_mutated` broadcast doesn't immediately force
+  // a redundant full list reload while our local rows & warm cache are already
+  // up to date.
+  const lastSelfMutationAtRef = useRef(0);
+
   // Handle follow toggle with optimistic update & full state rollback across all lists
   const handleFollowToggle = useCallback(async (targetId, currentFollowState) => {
     if (!currentUserId) return;
+    lastSelfMutationAtRef.current = Date.now();
     const nextState = !currentFollowState;
 
     const existingRow = [...followers, ...following, ...friends, ...suggestions].find(
@@ -1131,6 +1138,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   // Withdraw a pending follow request (private target).
   const handleCancelRequest = useCallback(async (targetId) => {
     if (!currentUserId) return;
+    lastSelfMutationAtRef.current = Date.now();
     const clearRequested = (list) =>
       list.map((u) => (u.id === targetId || u.uid === targetId
         ? { ...u, isFollowing: false, isMutualFriend: false, requestStatus: null }
@@ -1142,14 +1150,22 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       setFollowing(clearRequested);
       setFriends(clearRequested);
       setSuggestions(clearRequested);
+      if (isOwner) {
+        patchWarmConnectionsFollow(currentUserId, targetId, {
+          isFollowing: false,
+          isMutualFriend: false,
+          requestStatus: null,
+        });
+      }
     } catch {
       toast.error('Could not withdraw the follow request');
     }
-  }, [currentUserId, cancelFollowRequest]);
+  }, [currentUserId, isOwner, cancelFollowRequest]);
 
   // Send or cancel friend request from owner Discover tab
   const handleFriendRequestToggle = useCallback(async (targetId) => {
     if (!currentUserId || !targetId || friendBusyIds.has(targetId)) return;
+    lastSelfMutationAtRef.current = Date.now();
     const isSent = sentFriendIds.has(targetId);
 
     setFriendBusyIds((prev) => new Set(prev).add(targetId));
@@ -1440,6 +1456,13 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     const onRefresh = () => {
       setRefreshNonce((n) => n + 1);
     };
+    const onConnectionsMutated = (e) => {
+      const reason = e?.detail?.reason;
+      const isSelfEcho = (!reason || reason === 'follow_updated') &&
+        (Date.now() - lastSelfMutationAtRef.current < 1200);
+      if (isSelfEcho) return;
+      setRefreshNonce((n) => n + 1);
+    };
     window.addEventListener('arvdoul:network_search_query', onSearchQuery);
     window.addEventListener('arvdoul:network_refresh', onRefresh);
     window.addEventListener('arvdoul:friend-request-changed', onRefresh);
@@ -1447,14 +1470,15 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     // userService._invalidateUserCache broadcasts this after any graph mutation
     // (follow/unfollow/block/mute/restrict/accept). Without a listener an open
     // connections list kept the stale count/row after an action taken on the
-    // profile or a row menu.
-    window.addEventListener('arvdoul:connections_mutated', onRefresh);
+    // profile or a row menu. Self-originated follow toggles already patch rows
+    // and warm cache inline, so short-circuit immediate self echoes.
+    window.addEventListener('arvdoul:connections_mutated', onConnectionsMutated);
     return () => {
       window.removeEventListener('arvdoul:network_search_query', onSearchQuery);
       window.removeEventListener('arvdoul:network_refresh', onRefresh);
       window.removeEventListener('arvdoul:friend-request-changed', onRefresh);
       window.removeEventListener('arvdoul:follow-request-changed', onRefresh);
-      window.removeEventListener('arvdoul:connections_mutated', onRefresh);
+      window.removeEventListener('arvdoul:connections_mutated', onConnectionsMutated);
       window.dispatchEvent(new CustomEvent('arvdoul:network_header_state', { detail: null }));
     };
   }, []);

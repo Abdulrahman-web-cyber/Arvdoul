@@ -122,7 +122,7 @@ describe('ImageCard single-image modal viewer', () => {
 });
 
 describe('TextCard light-theme readability', () => {
-  test('keeps high-contrast light ink over saturated solid backgrounds even when isDark is false', async () => {
+  test('renders high-contrast dark ink on light glass surface when isDark is false', async () => {
     const mod = await import('../screens/PostCard/TextCard.jsx');
     const TextCard = mod.default?.default || mod.default;
     const { container } = render(
@@ -134,9 +134,11 @@ describe('TextCard light-theme readability', () => {
       />
     );
 
+    const cardEl = container.querySelector('.arv-tc');
+    expect(cardEl?.getAttribute('data-theme')).toBe('light');
     const proseEl = container.querySelector('.prose');
     expect(proseEl).not.toBeNull();
-    expect(proseEl.style.color).toBe('rgb(255, 255, 255)');
+    expect(proseEl.style.color).toBe('rgb(17, 24, 39)');
     expect(proseEl.textContent).toContain('Clear readable statement in light mode');
   });
 });

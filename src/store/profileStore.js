@@ -14,7 +14,7 @@
  */
 
 import { create } from 'zustand';
-import { LOCAL_POSTS_KEY, invalidateWarmConnections, readWarmConnections, readWarmProfile, writeWarmProfile } from '../utils/localContentCache.js';
+import { LOCAL_POSTS_KEY, patchWarmConnectionsFollow, patchWarmProfile, readWarmConnections, readWarmProfile, writeWarmProfile } from '../utils/localContentCache.js';
 import { immer } from 'zustand/middleware/immer';
 import { toast } from 'sonner';
 import { useAppStore } from './appStore.js';
@@ -149,6 +149,7 @@ let _activeSwrAliasKey = null;
 const _swrProfileCache = new Map();
 const _trackedProfileViews = new Set();
 const _secondaryInflight = new Map();
+const _inFlightFollowTargets = new Set();
 
 function withStoreTimeout(promise, ms, label = 'Profile request') {
   let timerId;
@@ -275,6 +276,66 @@ export function patchCachedProfile(userId, updates = {}) {
         { profile: { ...(entry.profile || {}), ...updates } },
         { touchTimestamp: true }
       );
+    }
+  }
+}
+
+function patchSwrAfterFollowMutation(
+  followerId,
+  followingId,
+  { isFollowing, requestStatus = null, followerDelta = 0, followingDelta = 0, friendDelta = 0 } = {}
+) {
+  for (const [key, entry] of _swrProfileCache.entries()) {
+    if (!entry) continue;
+    const cachedUid = entry?.profile?.id || entry?.profile?.uid;
+    const isTargetEntry = key.startsWith(`${followingId}::`) || (followingId && cachedUid === followingId);
+    const isActorEntry = key.startsWith(`${followerId}::`) || (followerId && cachedUid === followerId);
+    if (!isTargetEntry && !isActorEntry) continue;
+
+    const patch = {};
+    if (isTargetEntry) {
+      if (entry.profile && typeof entry.profile === 'object') {
+        const nextProfile = { ...entry.profile };
+        if (followerDelta && typeof nextProfile.followerCount === 'number' && Number.isFinite(nextProfile.followerCount)) {
+          nextProfile.followerCount = Math.max(0, nextProfile.followerCount + followerDelta);
+        }
+        if (friendDelta && typeof nextProfile.friendCount === 'number' && Number.isFinite(nextProfile.friendCount)) {
+          nextProfile.friendCount = Math.max(0, nextProfile.friendCount + friendDelta);
+        }
+        patch.profile = nextProfile;
+      }
+      const keyViewer = key.split('::')[1] || '';
+      if ((followerId && keyViewer === followerId) || entry.followStatusTargetId === followingId) {
+        const isFollower = Boolean(entry.followStatus?.isFollower);
+        patch.followStatus = {
+          ...(entry.followStatus || {}),
+          isFollowing: Boolean(isFollowing),
+          isMutualFriend: Boolean(isFollowing && isFollower),
+          requestStatus,
+        };
+      }
+      if (friendDelta && typeof entry.friendCount === 'number' && Number.isFinite(entry.friendCount)) {
+        patch.friendCount = Math.max(0, entry.friendCount + friendDelta);
+      }
+    }
+    if (isActorEntry) {
+      const baseProfile = patch.profile || entry.profile;
+      if (baseProfile && typeof baseProfile === 'object') {
+        const nextProfile = { ...baseProfile };
+        if (followingDelta && typeof nextProfile.followingCount === 'number' && Number.isFinite(nextProfile.followingCount)) {
+          nextProfile.followingCount = Math.max(0, nextProfile.followingCount + followingDelta);
+        }
+        if (friendDelta && typeof nextProfile.friendCount === 'number' && Number.isFinite(nextProfile.friendCount)) {
+          nextProfile.friendCount = Math.max(0, nextProfile.friendCount + friendDelta);
+        }
+        patch.profile = nextProfile;
+      }
+      if (friendDelta && typeof entry.friendCount === 'number' && Number.isFinite(entry.friendCount)) {
+        patch.friendCount = Math.max(0, entry.friendCount + friendDelta);
+      }
+    }
+    if (Object.keys(patch).length > 0) {
+      writeSwrEntry(key, patch, { touchTimestamp: true });
     }
   }
 }
@@ -1535,9 +1596,10 @@ export const useProfileStore = create(
      */
     follow: async (followerId, followingId) => {
       if (!followerId || !followingId) return { success: false };
-      // Idempotent & concurrency-safe: ignore double-taps while loading or
-      // already following.
-      if (get().followLoading) return { success: false };
+      const pairKey = `${followerId}_${followingId}`;
+      // Idempotent & concurrency-safe: coalesce per-pair double-taps without blocking
+      // independent rows in ConnectionsScreen.
+      if (_inFlightFollowTargets.has(pairKey)) return { success: false };
       if (get().followStatusTargetId === followingId && get().followStatus?.isFollowing === true) {
         return { success: true, alreadyFollowing: true };
       }
@@ -1549,6 +1611,7 @@ export const useProfileStore = create(
       const previousProfileFriendCount = isCurrentProfileTarget ? (get().profile?.friendCount ?? null) : null;
       const previousStoreFriendCount = isCurrentProfileTarget ? (get().friendCount ?? null) : null;
 
+      _inFlightFollowTargets.add(pairKey);
       set((state) => {
         state.followLoading = true;
         if (isCurrentProfileTarget) {
@@ -1579,8 +1642,9 @@ export const useProfileStore = create(
         const userService = (await import('../services/userService.js')).getUserService();
         const result = await userService.followUser(followerId, followingId);
         if (result?.requested || result?.requestStatus === 'pending') {
+          _inFlightFollowTargets.delete(pairKey);
           set((state) => {
-            state.followLoading = false;
+            state.followLoading = _inFlightFollowTargets.size > 0;
             if (state.followStatusTargetId === followingId) {
               state.followStatus = {
                 ...state.followStatus,
@@ -1597,16 +1661,27 @@ export const useProfileStore = create(
               state.friendCount = previousStoreFriendCount;
             }
           });
-          invalidateProfileCache(followingId);
-          invalidateProfileCache(followerId);
-          invalidateWarmConnections(followingId);
-          invalidateWarmConnections(followerId);
+          patchSwrAfterFollowMutation(followerId, followingId, {
+            isFollowing: false,
+            requestStatus: 'pending',
+          });
+          patchWarmConnectionsFollow(followerId, followingId, {
+            isFollowing: false,
+            isMutualFriend: false,
+            requestStatus: 'pending',
+          });
           toast.success('Follow request sent');
           return { success: true, requested: true, requestStatus: 'pending' };
         }
-        
+
+        const becameMutual = Boolean(
+          !result?.alreadyFollowing &&
+          get().followStatusTargetId === followingId &&
+          get().followStatus?.isFollower
+        );
+        _inFlightFollowTargets.delete(pairKey);
         set((state) => {
-          state.followLoading = false;
+          state.followLoading = _inFlightFollowTargets.size > 0;
           if (state.followStatusTargetId === followingId) {
             const isFollower = Boolean(state.followStatus?.isFollower);
             state.followStatus = {
@@ -1630,19 +1705,39 @@ export const useProfileStore = create(
             }
           }
         });
-        invalidateProfileCache(followingId);
-        invalidateProfileCache(followerId);
-        invalidateWarmConnections(followingId);
-        invalidateWarmConnections(followerId);
+        const followerDelta = result?.alreadyFollowing ? 0 : 1;
+        const followingDelta = result?.alreadyFollowing ? 0 : 1;
+        const friendDelta = becameMutual ? 1 : 0;
+        patchSwrAfterFollowMutation(followerId, followingId, {
+          isFollowing: true,
+          requestStatus: null,
+          followerDelta,
+          followingDelta,
+          friendDelta,
+        });
+        if (followerDelta > 0) {
+          patchWarmProfile(followingId, (prev) => ({
+            followerCount: Math.max(0, Number(prev?.followerCount || 0) + followerDelta),
+          }));
+          patchWarmProfile(followerId, (prev) => ({
+            followingCount: Math.max(0, Number(prev?.followingCount || 0) + followingDelta),
+          }));
+        }
+        patchWarmConnectionsFollow(followerId, followingId, {
+          isFollowing: true,
+          requestStatus: null,
+          ...(becameMutual ? { isMutualFriend: true } : {}),
+        });
         
         toast.success('Following!');
         return { success: true, requested: false, requestStatus: null };
       } catch (error) {
         console.error('❌ Follow failed:', error);
+        _inFlightFollowTargets.delete(pairKey);
         
         // Rollback to the captured snapshot.
         set((state) => {
-          state.followLoading = false;
+          state.followLoading = _inFlightFollowTargets.size > 0;
           if (state.followStatusTargetId === followingId) {
             state.followStatus = previousFollowStatus;
           }
@@ -1667,7 +1762,8 @@ export const useProfileStore = create(
      */
     unfollow: async (followerId, followingId) => {
       if (!followerId || !followingId) return { success: false };
-      if (get().followLoading) return { success: false };
+      const pairKey = `${followerId}_${followingId}`;
+      if (_inFlightFollowTargets.has(pairKey)) return { success: false };
       // Idempotent: a double-tap while not following must not decrement the
       // optimistic counter a second time.
       if (get().followStatusTargetId === followingId && get().followStatus?.isFollowing === false) {
@@ -1686,6 +1782,7 @@ export const useProfileStore = create(
         (previousFollowStatus?.isFollowing && previousFollowStatus?.isFollower)
       );
 
+      _inFlightFollowTargets.add(pairKey);
       set((state) => {
         state.followLoading = true;
         if (isCurrentProfileTarget) {
@@ -1713,9 +1810,10 @@ export const useProfileStore = create(
       try {
         const userService = (await import('../services/userService.js')).getUserService();
         const unfollowResult = await userService.unfollowUser(followerId, followingId);
+        _inFlightFollowTargets.delete(pairKey);
 
         set((state) => {
-          state.followLoading = false;
+          state.followLoading = _inFlightFollowTargets.size > 0;
           if (state.followStatusTargetId === followingId) {
             state.followStatus = {
               ...state.followStatus,
@@ -1737,19 +1835,39 @@ export const useProfileStore = create(
             }
           }
         });
-        invalidateProfileCache(followingId);
-        invalidateProfileCache(followerId);
-        invalidateWarmConnections(followingId);
-        invalidateWarmConnections(followerId);
+        const followerDelta = unfollowResult?.alreadyNotFollowing ? 0 : -1;
+        const followingDelta = unfollowResult?.alreadyNotFollowing ? 0 : -1;
+        const friendDelta = !unfollowResult?.alreadyNotFollowing && wasMutual ? -1 : 0;
+        patchSwrAfterFollowMutation(followerId, followingId, {
+          isFollowing: false,
+          requestStatus: null,
+          followerDelta,
+          followingDelta,
+          friendDelta,
+        });
+        if (followerDelta < 0) {
+          patchWarmProfile(followingId, (prev) => ({
+            followerCount: Math.max(0, Number(prev?.followerCount || 0) + followerDelta),
+          }));
+          patchWarmProfile(followerId, (prev) => ({
+            followingCount: Math.max(0, Number(prev?.followingCount || 0) + followingDelta),
+          }));
+        }
+        patchWarmConnectionsFollow(followerId, followingId, {
+          isFollowing: false,
+          isMutualFriend: false,
+          requestStatus: null,
+        });
         
         toast.success('Unfollowed');
         return { success: true };
       } catch (error) {
         console.error('❌ Unfollow failed:', error);
+        _inFlightFollowTargets.delete(pairKey);
         
         // Rollback
         set((state) => {
-          state.followLoading = false;
+          state.followLoading = _inFlightFollowTargets.size > 0;
           if (state.followStatusTargetId === followingId) {
             state.followStatus = previousFollowStatus;
           }
@@ -1802,9 +1920,11 @@ export const useProfileStore = create(
      */
     cancelFollowRequest: async (fromUserId, toUserId) => {
       if (!fromUserId || !toUserId) return { success: false };
-      if (get().followLoading) return { success: false };
+      const pairKey = `${fromUserId}_${toUserId}`;
+      if (_inFlightFollowTargets.has(pairKey)) return { success: false };
       const matchesStoreTarget = !get().followStatusTargetId || get().followStatusTargetId === toUserId;
       const previousFollowStatus = matchesStoreTarget ? get().followStatus : null;
+      _inFlightFollowTargets.add(pairKey);
       set((state) => {
         state.followLoading = true;
         if (!state.followStatusTargetId || state.followStatusTargetId === toUserId) {
@@ -1820,18 +1940,25 @@ export const useProfileStore = create(
       try {
         const userService = (await import('../services/userService.js')).getUserService();
         await userService.cancelFollowRequest(fromUserId, toUserId);
+        _inFlightFollowTargets.delete(pairKey);
         set((state) => {
-          state.followLoading = false;
+          state.followLoading = _inFlightFollowTargets.size > 0;
         });
-        invalidateProfileCache(toUserId);
-        invalidateProfileCache(fromUserId);
-        invalidateWarmConnections(toUserId);
-        invalidateWarmConnections(fromUserId);
+        patchSwrAfterFollowMutation(fromUserId, toUserId, {
+          isFollowing: false,
+          requestStatus: null,
+        });
+        patchWarmConnectionsFollow(fromUserId, toUserId, {
+          isFollowing: false,
+          isMutualFriend: false,
+          requestStatus: null,
+        });
         toast.success('Follow request withdrawn');
         return { success: true };
       } catch (error) {
+        _inFlightFollowTargets.delete(pairKey);
         set((state) => {
-          state.followLoading = false;
+          state.followLoading = _inFlightFollowTargets.size > 0;
           if (!state.followStatusTargetId || state.followStatusTargetId === toUserId) {
             state.followStatus = previousFollowStatus;
           }
@@ -1848,8 +1975,9 @@ export const useProfileStore = create(
      * @param {number} delta
      */
     adjustPostLikes: (postId, delta) => {
-      if (!postId || !Number.isFinite(Number(delta))) return;
+      if (!postId || !Number.isFinite(Number(delta))) return false;
       const numericDelta = Number(delta);
+      let updatedInPosts = false;
       set((state) => {
         const post = state.posts.find((p) => p && p.id === postId);
         if (post) {
@@ -1858,6 +1986,7 @@ export const useProfileStore = create(
           post.likes = nextLikes;
           post.likesCount = nextLikes;
           post.stats = { ...(post.stats || {}), likes: nextLikes };
+          updatedInPosts = true;
         }
         if (typeof state.postsLikesCount === 'number' && Number.isFinite(state.postsLikesCount)) {
           state.postsLikesCount = Math.max(0, state.postsLikesCount + numericDelta);
@@ -1866,6 +1995,7 @@ export const useProfileStore = create(
           state.profile.likesReceived = Math.max(0, state.profile.likesReceived + numericDelta);
         }
       });
+      return updatedInPosts;
     },
 
     /**

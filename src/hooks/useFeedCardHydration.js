@@ -100,14 +100,17 @@ export function useFeedCardHydration(posts, viewerUid) {
       const likedSet = likedRes.status === 'fulfilled' && likedRes.value instanceof Set ? likedRes.value : null;
       const savedSet = savedRes.status === 'fulfilled' && savedRes.value instanceof Set ? savedRes.value : null;
 
-      if (postIds.length > 0 && likedSet && savedSet) {
-        postIds.forEach((id) => resolvedPostIdsRef.current.add(id));
+      if (postIds.length > 0 && (likedSet || savedSet)) {
+        if (likedSet && savedSet) {
+          postIds.forEach((id) => resolvedPostIdsRef.current.add(id));
+        }
         setViewerStatesByPostId((prev) => {
           const next = { ...prev };
           for (const id of postIds) {
+            const existing = prev[id];
             next[id] = {
-              liked: likedSet.has(id),
-              saved: savedSet.has(id),
+              liked: likedSet ? likedSet.has(id) : Boolean(existing?.liked),
+              saved: savedSet ? savedSet.has(id) : Boolean(existing?.saved),
               hydrated: true,
             };
           }
@@ -150,8 +153,55 @@ export function useFeedCardHydration(posts, viewerUid) {
         [detail.targetUserId]: detail.followState,
       }));
     };
+    const onPostMutated = (evt) => {
+      const detail = evt?.detail;
+      if (!detail?.postId || !detail?.type) return;
+      if (detail.viewerId && detail.viewerId !== viewerUid) return;
+      if (
+        detail.type !== 'liked' &&
+        detail.type !== 'unliked' &&
+        detail.type !== 'saved' &&
+        detail.type !== 'unsaved'
+      ) {
+        return;
+      }
+      resolvedPostIdsRef.current.add(detail.postId);
+      setViewerStatesByPostId((prev) => {
+        const existing = prev[detail.postId] || {};
+        const nextEntry = {
+          liked:
+            detail.type === 'liked'
+              ? true
+              : detail.type === 'unliked'
+                ? false
+                : Boolean(existing.liked),
+          saved:
+            detail.type === 'saved'
+              ? true
+              : detail.type === 'unsaved'
+                ? false
+                : Boolean(existing.saved),
+          hydrated: true,
+        };
+        if (
+          existing.hydrated &&
+          existing.liked === nextEntry.liked &&
+          existing.saved === nextEntry.saved
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [detail.postId]: nextEntry,
+        };
+      });
+    };
     window.addEventListener('arvdoul:follow-changed', onFollowChanged);
-    return () => window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
+    window.addEventListener('arvdoul:post_mutated', onPostMutated);
+    return () => {
+      window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
+      window.removeEventListener('arvdoul:post_mutated', onPostMutated);
+    };
   }, [viewerUid]);
 
   return {

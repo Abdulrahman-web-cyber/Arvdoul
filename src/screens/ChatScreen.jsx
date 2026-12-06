@@ -620,12 +620,20 @@ export default function ChatScreen() {
   const readTimerRef = useRef(null);
   const lastReadMsgIdRef = useRef(null);
   const newestMessageId = messages.length ? messages[messages.length - 1]?.id : null;
-  useEffect(() => {
-    if (!conversationId || !uid || !newestMessageId || !isTabVisible || !atBottom) return;
-    if (lastReadMsgIdRef.current === newestMessageId) return;
+  const newestMessageIdRef = useRef(newestMessageId);
+  const isTabVisibleRef = useRef(isTabVisible);
+  const atBottomRef = useRef(atBottom);
+  newestMessageIdRef.current = newestMessageId;
+  isTabVisibleRef.current = isTabVisible;
+  atBottomRef.current = atBottom;
+
+  const scheduleMarkAsRead = useCallback(() => {
+    const targetMsgId = newestMessageIdRef.current;
+    if (!conversationId || !uid || !targetMsgId || !isTabVisibleRef.current || !atBottomRef.current) return undefined;
+    if (lastReadMsgIdRef.current === targetMsgId) return undefined;
     if (readTimerRef.current) clearTimeout(readTimerRef.current);
     readTimerRef.current = setTimeout(() => {
-      lastReadMsgIdRef.current = newestMessageId;
+      lastReadMsgIdRef.current = targetMsgId;
       patchWarmConversationUnread(uid, conversationId, 0);
       getMessagingService().markConversationAsRead(conversationId, uid).catch((e) => {
         lastReadMsgIdRef.current = null;
@@ -633,7 +641,15 @@ export default function ChatScreen() {
       });
     }, 500);
     return () => { if (readTimerRef.current) clearTimeout(readTimerRef.current); };
-  }, [conversationId, uid, newestMessageId, isTabVisible, atBottom]);
+  }, [conversationId, uid]);
+
+  useEffect(() => {
+    return scheduleMarkAsRead();
+  }, [conversationId, uid, newestMessageId]);
+
+  useEffect(() => {
+    return scheduleMarkAsRead();
+  }, [isTabVisible, atBottom, scheduleMarkAsRead]);
 
   const reconcileSentMessage = useCallback((localId, res) => {
     if (res?.offlineQueued) {
@@ -708,8 +724,9 @@ export default function ChatScreen() {
           });
         }
 
+        const msg = prevSnapshot || { id: targetId };
         try {
-          await getMessagingService().editMessage(targetId, conversationId, uid, trimmed);
+          await getMessagingService().editMessage(msg.id, conversationId, uid, trimmed);
           toastSuccess('Message updated');
           return { success: true };
         } catch (err) {

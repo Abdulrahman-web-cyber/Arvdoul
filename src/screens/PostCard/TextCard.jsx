@@ -309,9 +309,11 @@ function normalizeContent(value) {
       pair ? m : '\uFFFD'
     );
   }
+  // eslint-disable-next-line no-control-regex
+  const controlCharsRe = new RegExp('[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]', 'g');
   return s
     .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+    .replace(controlCharsRe, '');
 }
 
 function clipForRender(text) {
@@ -636,7 +638,9 @@ function fallbackInline(escaped) {
     .replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '<strong>$1</strong>')
     .replace(/~~(\S(?:.*?\S)?)~~/g, '<s>$1</s>')
     .replace(/\*(\S(?:[^*]*?\S)?)\*/g, '<em>$1</em>');
-  return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${codes[Number(i)]}</code>`);
+  // eslint-disable-next-line no-control-regex
+  const codePlaceholderRe = new RegExp('\\u0000(\\d+)\\u0000', 'g');
+  return s.replace(codePlaceholderRe, (m, i) => `<code>${codes[Number(i)]}</code>`);
 }
 
 // Deliberately small fallback (not CommonMark): fences first, then blocks.
@@ -1046,7 +1050,8 @@ function useVoices(enabled) {
     const load = () => {
       try {
         setVoices(dedupeVoices(synth.getVoices()));
-      } catch {
+      } catch (err) {
+        console.debug('TextCard speech voice lookup skipped:', err?.message);
         setVoices([]);
       }
     };
@@ -1318,7 +1323,7 @@ const TONE_META = {
    automatically, and cleanups (speech, requests, timers) run when a post changes.
    ════════════════════════════════════════════════════════════════════════════ */
 
-function TextCardBody({ text, contentKey, tokens, postId, onAnalytics, onNavigate }) {
+function TextCardBody({ text, contentKey, tokens, isDark: isDarkProp, postId, onAnalytics, onNavigate }) {
   const reduceMotion = useReducedMotion();
   const uid = useId();
   const ids = {
@@ -1372,8 +1377,10 @@ function TextCardBody({ text, contentKey, tokens, postId, onAnalytics, onNavigat
     };
   }, []);
 
-  // Theme: explicit token theme wins; otherwise follow the system.
-  const tokenTheme = tokens && (tokens.theme === 'dark' || tokens.theme === 'light') ? tokens.theme : null;
+  // Theme: explicit token theme or isDark prop wins; otherwise follow the system.
+  const tokenTheme = tokens && (tokens.theme === 'dark' || tokens.theme === 'light')
+    ? tokens.theme
+    : (isDarkProp === true ? 'dark' : isDarkProp === false ? 'light' : null);
   const systemDark = useSystemDark(!tokenTheme);
   const isDark = tokenTheme ? tokenTheme === 'dark' : systemDark;
 
@@ -1638,7 +1645,8 @@ function TextCardBody({ text, contentKey, tokens, postId, onAnalytics, onNavigat
           >
             <div
               ref={proseRef}
-              className="arv-tc__prose"
+              className="arv-tc__prose prose"
+              style={{ color: isDark ? '#FFFFFF' : '#111827' }}
               onClick={handleProseClick}
               onKeyDown={handleProseKeyDown}
               // Sanitised by DOMPurify (final step of the markdown pipeline).
@@ -1786,6 +1794,7 @@ function TextCardBody({ text, contentKey, tokens, postId, onAnalytics, onNavigat
                         {voices.length > 0 ? (
                           <select
                             id={ids.voice}
+                            aria-label="Voice"
                             className="arv-tc__select"
                             value={voiceURI}
                             onChange={(e) => setVoiceURI(e.target.value)}
@@ -1814,6 +1823,7 @@ function TextCardBody({ text, contentKey, tokens, postId, onAnalytics, onNavigat
                         <div className="arv-tc__rangeline">
                           <input
                             id={ids.speed}
+                            aria-label="Speed"
                             className="arv-tc__range"
                             type="range"
                             min="0.5"
@@ -1857,6 +1867,7 @@ function TextCardBody({ text, contentKey, tokens, postId, onAnalytics, onNavigat
                       </label>
                       <select
                         id={ids.lang}
+                        aria-label="Translate to"
                         className="arv-tc__select"
                         value={lang}
                         onChange={handleLangChange}
@@ -1940,7 +1951,7 @@ function TextCardBody({ text, contentKey, tokens, postId, onAnalytics, onNavigat
   );
 }
 
-const TextCard = React.memo(function TextCard({ content, tokens, postId, onAnalytics, onNavigate }) {
+const TextCard = React.memo(function TextCard({ content, tokens, isDark, postId, onAnalytics, onNavigate }) {
   const text = useMemo(() => normalizeContent(content), [content]);
   const contentKey = useMemo(() => hashKey(text), [text]);
   const identity = `${postId === undefined || postId === null ? '' : String(postId)}|${contentKey}`;
@@ -1950,6 +1961,7 @@ const TextCard = React.memo(function TextCard({ content, tokens, postId, onAnaly
       text={text}
       contentKey={contentKey}
       tokens={tokens}
+      isDark={isDark}
       postId={postId}
       onAnalytics={onAnalytics}
       onNavigate={onNavigate}

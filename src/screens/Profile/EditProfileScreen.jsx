@@ -34,6 +34,7 @@ import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js
 import { useAppStore } from '../../store/appStore';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 import { readWarmProfile } from '../../utils/localContentCache.js';
+import { LazyImage } from '../../components/Shared/LazyImage';
 
 const ProfileLocationModal = lazy(() => import('../../components/profile/ProfileLocationModal'));
 const AvatarUploadModal = lazy(() => import('../../components/profile/AvatarUploadModal'));
@@ -807,7 +808,7 @@ const STYLES = `
   --epf-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   position:relative;min-height:100vh;min-height:100dvh;box-sizing:border-box;
   font-family:var(--epf-font);color:var(--epf-text);background:var(--epf-bg);
-  --epf-grad:linear-gradient(135deg,#8B1EF3,#4431F7 55%,#055BFB);--epf-glow:rgba(200,43,255,0.35);
+  --epf-grad:${BRAND_GRADIENT};--epf-glow:rgba(200,43,255,0.35);
   -webkit-text-size-adjust:100%;
 }
 .epf-root *,.epf-root *::before,.epf-root *::after{box-sizing:border-box}
@@ -818,7 +819,7 @@ const STYLES = `
   --epf-card-shadow:0 26px 50px -30px rgba(0,0,0,0.7),inset 0 1px 0 rgba(255,255,255,0.17),inset 0 -1px 0 rgba(0,136,255,0.12),inset 0 0 38px rgba(130,110,255,0.05);
   --epf-sheen:radial-gradient(60% 90% at 4% 0%,rgba(200,43,255,0.20),transparent 62%),radial-gradient(56% 86% at 100% 100%,rgba(0,136,255,0.17),transparent 64%),radial-gradient(30% 40% at 76% 0%,rgba(120,230,255,0.07),transparent 72%),linear-gradient(115deg,transparent 36%,rgba(255,255,255,0.055) 46%,transparent 56%),linear-gradient(180deg,rgba(255,255,255,0.08),transparent 28%);
   --epf-spec:linear-gradient(90deg,transparent,rgba(240,244,255,0.48) 26%,rgba(240,244,255,0.48) 74%,transparent) center top/86% 1px no-repeat;
-  --epf-rim:conic-gradient(from 200deg at 50% 50%,rgba(255,255,255,0.34),rgba(200,43,255,0.28) 22%,rgba(0,136,255,0.34) 46%,rgba(255,255,255,0.08) 66%,rgba(139,30,243,0.26) 84%,rgba(255,255,255,0.34));
+  --epf-rim:conic-gradient(from 200deg at 50% 50%,rgba(255,255,255,0.34),rgba(200,43,255,0.28) 22%,rgba(0,136,255,0.34) 46%,rgba(255,255,255,0.08) 66%,${brandRgba(0.26)} 84%,rgba(255,255,255,0.34));
   --epf-field:rgba(255,255,255,0.07);--epf-field-border:rgba(255,255,255,0.18);--epf-field-hover:rgba(255,255,255,0.11);
   --epf-field-shadow:inset 0 1px 0 rgba(255,255,255,0.07);
   --epf-accent:#8B7CFF;--epf-accent-text:#C4B8FF;--epf-accent-soft:rgba(139,124,255,0.17);--epf-accent-edge:rgba(160,150,255,0.40);
@@ -834,7 +835,7 @@ const STYLES = `
   --epf-card-shadow:0 22px 44px -30px rgba(40,50,110,0.40),0 1px 2px rgba(15,23,42,0.05),inset 0 1px 0 #FFFFFF,inset 0 -1px 0 rgba(110,130,240,0.12),inset 0 0 30px rgba(255,255,255,0.55);
   --epf-sheen:radial-gradient(60% 90% at 4% 0%,rgba(200,43,255,0.09),transparent 62%),radial-gradient(56% 86% at 100% 100%,rgba(0,136,255,0.11),transparent 64%),radial-gradient(34% 44% at 74% 0%,rgba(255,255,255,0.85),transparent 72%),linear-gradient(115deg,transparent 36%,rgba(255,255,255,0.60) 46%,transparent 56%),linear-gradient(180deg,rgba(255,255,255,0.8),transparent 30%);
   --epf-spec:linear-gradient(90deg,transparent,#FFFFFF 26%,#FFFFFF 74%,transparent) center top/88% 1px no-repeat;
-  --epf-rim:conic-gradient(from 200deg at 50% 50%,#FFFFFF,rgba(200,43,255,0.24) 22%,rgba(0,136,255,0.32) 46%,rgba(255,255,255,0.80) 66%,rgba(139,30,243,0.22) 84%,#FFFFFF);
+  --epf-rim:conic-gradient(from 200deg at 50% 50%,#FFFFFF,rgba(200,43,255,0.24) 22%,rgba(0,136,255,0.32) 46%,rgba(255,255,255,0.80) 66%,${brandRgba(0.22)} 84%,#FFFFFF);
   --epf-field:rgba(255,255,255,0.78);--epf-field-border:rgba(15,23,42,0.17);--epf-field-hover:rgba(255,255,255,0.96);
   --epf-field-shadow:inset 0 1px 0 rgba(255,255,255,0.9);
   --epf-accent:${tokens.color.brand.indigo};--epf-accent-text:${tokens.color.brand.indigo};--epf-accent-soft:rgba(68,49,247,0.10);--epf-accent-edge:rgba(68,49,247,0.36);
@@ -846,7 +847,7 @@ const STYLES = `
 .epf-root::before{content:'';position:absolute;inset:0;pointer-events:none;background:var(--epf-page-glow);z-index:0}
 .epf-main{position:relative;z-index:1;max-width:760px;margin:0 auto;padding:12px 16px 32px;display:flex;flex-direction:column;gap:16px}
 
-.epf-theme{--epf-grad:linear-gradient(135deg,#8B1EF3,#4431F7 55%,#055BFB);--epf-font:var(--font-inter,'Inter'),ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--epf-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-family:var(--epf-font);color:var(--epf-text);background:var(--epf-bg);border-radius:14px;padding:4px}
+.epf-theme{--epf-grad:${BRAND_GRADIENT};--epf-font:var(--font-inter,'Inter'),ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--epf-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-family:var(--epf-font);color:var(--epf-text);background:var(--epf-bg);border-radius:14px;padding:4px}
 .epf-theme *{box-sizing:border-box}
 
 .epf-header{display:flex;align-items:center;gap:12px}
@@ -1007,7 +1008,7 @@ details.epf-more summary svg{width:16px;height:16px;transition:transform .15s ea
 .epf-modal-loading{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;gap:10px;background:rgba(3,7,27,0.55);color:#FFFFFF;font-size:14px;font-weight:600}
 .epf-modal-loading svg{width:20px;height:20px}
 @supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
-  .epf-root[data-theme='dark'] .epf-card{background:linear-gradient(160deg,rgba(30,38,92,0.94),rgba(14,20,62,0.96))}
+  .epf-root[data-theme='dark'] .epf-card{--epf-card-bg:#0B1230;background:linear-gradient(160deg,rgba(30,38,92,0.94),rgba(14,20,62,0.96))}
   .epf-root[data-theme='light'] .epf-card{background:rgba(255,255,255,0.95)}
   .epf-root[data-theme='dark'] .epf-bar{background:rgba(6,10,36,0.97)}
   .epf-root[data-theme='light'] .epf-bar{background:rgba(246,248,252,0.97)}
@@ -1044,7 +1045,7 @@ const Avatar = memo(function Avatar({ src, fallback, alt }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => { setFailed(false); }, [src]);
   return (
-    <img
+    <LazyImage
       src={failed ? fallback : src}
       alt={alt}
       loading="lazy"

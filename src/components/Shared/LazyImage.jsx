@@ -16,7 +16,7 @@
 // `loading="eager"`). Callers keep full control of `className` (sizing,
 // rounding, object-fit) — the component only adds the loading behaviour.
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, forwardRef } from 'react';
 import { ImageOff } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -35,7 +35,7 @@ function Placeholder({ className, wrapperClassName }) {
   );
 }
 
-export function LazyImage({
+export const LazyImage = forwardRef(function LazyImage({
   src,
   alt = '',
   className,
@@ -47,7 +47,7 @@ export function LazyImage({
   onError,
   onLoad,
   ...rest
-}) {
+}, ref) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -55,7 +55,7 @@ export function LazyImage({
   }, [src]);
 
   const resolvedFallback =
-    fallback ?? <Placeholder className={className} wrapperClassName={wrapperClassName} />;
+    fallback !== undefined ? fallback : <Placeholder className={className} wrapperClassName={wrapperClassName} />;
 
   if (!src || failed) {
     return resolvedFallback;
@@ -68,6 +68,7 @@ export function LazyImage({
 
   const image = (
     <img
+      ref={ref}
       src={src}
       alt={alt}
       loading={loading}
@@ -88,6 +89,6 @@ export function LazyImage({
   }
 
   return image;
-}
+});
 
 export default LazyImage;

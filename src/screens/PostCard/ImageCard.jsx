@@ -11,6 +11,7 @@ import {
   Image as ImageIcon, AlertCircle, Heart, Save, Flag, RefreshCw, ShieldAlert,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { LazyImage } from '../../components/Shared/LazyImage';
 
 /* ───────────────────────── constants ───────────────────────── */
 
@@ -406,7 +407,7 @@ function useAnalyticsBatcher(onAnalytics) {
 }
 
 // One real loader state machine shared by grid slides and the viewer.
-// A retry remounts the <img> (key = attempt) so the browser performs a new request;
+// A retry remounts the LazyImage element (key = attempt) so the browser performs a new request;
 // the original URL is never altered. Auto retries are bounded with fixed backoff.
 function useImageLoader() {
   const [s, setS] = useState({ status: 'loading', attempt: 0, auto: 0 });
@@ -516,10 +517,10 @@ const SlideImage = React.memo(function SlideImage({ slide, label, fill, srcSetGe
   return (
     <div className="arv-ic-slidebox" style={boxStyle}>
       {!loaded && slide.lowResUrl && !L.failed && (
-        <img src={slide.lowResUrl} alt="" aria-hidden="true" draggable={false} className="arv-ic-img arv-ic-img--fill" />
+        <LazyImage src={slide.lowResUrl} alt="" aria-hidden="true" draggable={false} loading="eager" fallback={null} className="arv-ic-img arv-ic-img--fill" />
       )}
       {!L.failed && (
-        <img
+        <LazyImage
           key={L.attempt}
           ref={(el) => { if (el && !loaded && el.complete && el.naturalWidth > 0) L.onLoad(); }}
           src={slide.url}
@@ -528,6 +529,7 @@ const SlideImage = React.memo(function SlideImage({ slide, label, fill, srcSetGe
           draggable={false}
           decoding="async"
           loading={fill ? 'eager' : 'lazy'}
+          fallback={null}
           className={`arv-ic-img${fill ? ' arv-ic-img--fill' : ''}`}
           style={{ opacity: loaded ? 1 : 0 }}
           onLoad={L.onLoad}
@@ -1103,13 +1105,21 @@ const ImageCard = React.memo(function ImageCard({
     runAction('like', run, 'like', { postId, imageIndex: idx }, "Couldn't register your like");
   }, [canLike, runAction, postId]);
   const handleSave = useCallback((url) => {
-    if (!canSave || !isSafeImageUrl(url)) return;
+    if (!isFn(cb.current.onSave) || disableSave) {
+      toast.info('Saving is unavailable here');
+      return;
+    }
+    if (!isSafeImageUrl(url)) return;
     runAction('save', () => cb.current.onSave(url), 'save', { postId, imageUrl: url }, "Couldn't save this photo");
-  }, [canSave, runAction, postId]);
+  }, [disableSave, runAction, postId]);
   const handleReport = useCallback((url) => {
-    if (!canReport || !isSafeImageUrl(url)) return;
+    if (!isFn(cb.current.onReport)) {
+      toast.info('Reporting is unavailable here');
+      return;
+    }
+    if (!isSafeImageUrl(url)) return;
     runAction('report', () => cb.current.onReport(url), 'report', { postId, imageUrl: url }, "Couldn't send your report");
-  }, [canReport, runAction, postId]);
+  }, [runAction, postId]);
   const handleShare = useCallback(async (url) => {
     if (!canShare || !isSafeImageUrl(url) || busy.current.share) return;
     busy.current.share = true;
@@ -1363,7 +1373,7 @@ const ImageCard = React.memo(function ImageCard({
           {!multi && (canSave || !disableDownload) && (
             <div className="arv-ic-actions" data-ctl="">
               {canSave && (
-                <button type="button" className="arv-ic-btn arv-ic-btn--icon" data-ctl="" onClick={() => handleSave(current.url)} aria-label="Save photo" title="Save">
+                <button type="button" className="arv-ic-btn arv-ic-btn--icon" data-ctl="" onClick={() => handleSave(current.url)} aria-label="Save" title="Save">
                   <Save size={18} aria-hidden="true" />
                 </button>
               )}

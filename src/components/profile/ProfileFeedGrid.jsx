@@ -190,6 +190,35 @@ const ProfileFeedGrid = memo(({
   }, [seedSignature, serverLikedIds, serverSavedIds]);
 
 
+  useEffect(() => {
+    const onPostMutated = (event) => {
+      const detail = event?.detail;
+      const postId = detail?.postId;
+      if (!postId) return;
+      if (typeof detail.liked === 'boolean') {
+        touchedLikesRef.current.add(postId);
+        setLikedPosts((prev) => (prev[postId] === detail.liked ? prev : { ...prev, [postId]: detail.liked }));
+        if (detail.baselineSynced) {
+          setLikeBaseline((prev) => (prev[postId] === detail.liked ? prev : { ...prev, [postId]: detail.liked }));
+          setServerLikedIds((prev) => {
+            const has = prev.has(postId);
+            if (has === detail.liked) return prev;
+            const next = new Set(prev);
+            if (detail.liked) next.add(postId);
+            else next.delete(postId);
+            return next;
+          });
+        }
+      }
+      if (typeof detail.saved === 'boolean') {
+        touchedSavesRef.current.add(postId);
+        setSavedMap((prev) => (prev[postId] === detail.saved ? prev : { ...prev, [postId]: detail.saved }));
+      }
+    };
+    window.addEventListener('arvdoul:post_mutated', onPostMutated);
+    return () => window.removeEventListener('arvdoul:post_mutated', onPostMutated);
+  }, []);
+
   const handleQuickLike = useCallback(async (e, post) => {
     e.stopPropagation();
     const postId = typeof post === 'string' ? post : post?.id;
@@ -214,11 +243,38 @@ const ProfileFeedGrid = memo(({
       if (res && res.success === false) {
         throw new Error(res.error || 'Could not update like');
       }
-      if (!(res && res.alreadyLiked)) {
-        import('../../store/profileStore.js')
-          .then(({ useProfileStore }) => useProfileStore.getState().adjustPostLikes?.(postId, nextLiked ? 1 : -1))
-          .catch(logIgnored('src/components/profile/ProfileFeedGrid.jsx:218'));
+      if (res && res.alreadyLiked) {
+        setLikeBaseline((prev) => ({ ...prev, [postId]: true }));
+        setServerLikedIds((prev) => new Set([...prev, postId]));
+        window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+          detail: { postId, liked: true, baselineSynced: false },
+        }));
+      } else {
+        // Only shift `likeBaseline` when `adjustPostLikes` actually mutated the
+        // underlying `post.likes` in store; when `posts` comes from standalone props
+        // whose `likes` stayed at the server load count, keeping the initial
+        // `likeBaseline` avoids erasing the session +1/-1 delta.
+        let baselineSynced = false;
+        try {
+          const { useProfileStore } = await import('../../store/profileStore.js');
+          baselineSynced = Boolean(useProfileStore.getState().adjustPostLikes?.(postId, nextLiked ? 1 : -1));
+        } catch (storeErr) {
+          logIgnored('src/components/profile/ProfileFeedGrid.jsx:218')(storeErr);
+        }
+        if (baselineSynced) {
+          setLikeBaseline((prev) => ({ ...prev, [postId]: nextLiked }));
+          setServerLikedIds((prev) => {
+            const next = new Set(prev);
+            if (nextLiked) next.add(postId);
+            else next.delete(postId);
+            return next;
+          });
+        }
+        window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+          detail: { postId, liked: nextLiked, baselineSynced },
+        }));
       }
+      toast.success(nextLiked ? 'Liked post' : 'Removed like');
     } catch {
       setLikedPosts((prev) => ({ ...prev, [postId]: currentlyLiked }));
       toast.error('Could not update like');
@@ -245,6 +301,9 @@ const ProfileFeedGrid = memo(({
       if (res && res.success === false) {
         throw new Error(res.error || 'Could not update saved post');
       }
+      window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', {
+        detail: { postId, saved: nextSaved },
+      }));
       toast.success(nextSaved ? 'Post saved' : 'Post removed from saved');
     } catch {
       setSavedMap((prev) => ({ ...prev, [postId]: currentlySaved }));
@@ -287,6 +346,8 @@ const ProfileFeedGrid = memo(({
         title: post?.title || 'Arvdoul Post',
         text: post?.content || post?.caption || '',
         url,
+      }).then(() => {
+        toast.success('Post shared');
       }).catch(() => {
         /* the user dismissed the native share sheet */
       });

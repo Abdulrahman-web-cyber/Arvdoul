@@ -727,17 +727,97 @@ function PostCardContent({
     return () => window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
   }, [targetAuthorId]);
 
+  const dispatchGuardedStats = useCallback((incoming, source = 'props') => {
+    if (!incoming || typeof incoming !== 'object') return;
+    const payload = { ...incoming };
+    const now = Date.now();
+    if (dirtyLikeRef.current || likeInFlightRef.current) {
+      delete payload.likes;
+    } else if (
+      lastCommittedLikeRef.current.at > 0 &&
+      now - lastCommittedLikeRef.current.at < 8000 &&
+      typeof payload.likes === 'number' &&
+      typeof lastCommittedLikeRef.current.count === 'number'
+    ) {
+      if (lastCommittedLikeRef.current.liked === true && payload.likes < lastCommittedLikeRef.current.count) {
+        delete payload.likes;
+      } else if (lastCommittedLikeRef.current.liked === false && payload.likes > lastCommittedLikeRef.current.count) {
+        delete payload.likes;
+      }
+    }
+    if (
+      source === 'subscription' &&
+      lastCommittedCommentRef.current.at > 0 &&
+      now - lastCommittedCommentRef.current.at < 8000 &&
+      typeof payload.comments === 'number' &&
+      typeof lastCommittedCommentRef.current.count === 'number' &&
+      payload.comments < lastCommittedCommentRef.current.count
+    ) {
+      delete payload.comments;
+    }
+    dispatch({ type: 'UPDATE_STATS', payload });
+  }, []);
+
   useEffect(() => {
-    dispatch({
-      type: 'UPDATE_STATS',
-      payload: {
-        likes: post.stats?.likes,
-        comments: post.stats?.comments,
-        shares: post.stats?.shares,
-        gifts: post.stats?.gifts,
-      },
-    });
-  }, [post.stats?.likes, post.stats?.comments, post.stats?.shares, post.stats?.gifts]);
+    lastPropsCommentRef.current = post.stats?.comments ?? null;
+    dispatchGuardedStats({
+      likes: post.stats?.likes,
+      comments: post.stats?.comments,
+      shares: post.stats?.shares,
+      gifts: post.stats?.gifts,
+    }, 'props');
+  }, [post.stats?.likes, post.stats?.comments, post.stats?.shares, post.stats?.gifts, dispatchGuardedStats]);
+
+  useEffect(() => {
+    if (!post.id) return undefined;
+    const onPostMutated = (evt) => {
+      const detail = evt?.detail;
+      if (!detail || detail.postId !== post.id || !detail.type) return;
+      const uid = currentUser?.uid || null;
+      if ((detail.type === 'liked' || detail.type === 'unliked') && (!detail.viewerId || !uid || detail.viewerId === uid)) {
+        if (!dirtyLikeRef.current && !likeInFlightRef.current) {
+          const targetLiked = detail.type === 'liked';
+          if (engagementRef.current.liked !== targetLiked) {
+            desiredLikedRef.current = targetLiked;
+            if (uid) setLocalLike(uid, post.id, targetLiked);
+            dispatch({ type: 'SET_LIKED', payload: targetLiked });
+          }
+        }
+        return;
+      }
+      if ((detail.type === 'saved' || detail.type === 'unsaved') && (!detail.viewerId || !uid || detail.viewerId === uid)) {
+        if (Date.now() - lastLocalSaveAtRef.current > 400) {
+          const targetSaved = detail.type === 'saved';
+          if (engagementRef.current.saved !== targetSaved) {
+            dispatch({ type: 'SET_SAVED', payload: targetSaved });
+          }
+        }
+        return;
+      }
+      if (detail.type === 'comment_added') {
+        if (detail.commentId && seenCommentEventIdsRef.current.has(detail.commentId)) return;
+        if (detail.commentId) seenCommentEventIdsRef.current.add(detail.commentId);
+        if (post.stats?.comments === lastPropsCommentRef.current) {
+          const baseCount = typeof engagementRef.current.commentCount === 'number' ? engagementRef.current.commentCount : 0;
+          const nextCount = baseCount + 1;
+          lastCommittedCommentRef.current = { count: nextCount, at: Date.now() };
+          dispatch({ type: 'UPDATE_STATS', payload: { comments: nextCount } });
+        }
+        return;
+      }
+      if (detail.type === 'comment_deleted') {
+        if (detail.commentId && seenCommentEventIdsRef.current.has(`del:${detail.commentId}`)) return;
+        if (detail.commentId) seenCommentEventIdsRef.current.add(`del:${detail.commentId}`);
+        if (post.stats?.comments === lastPropsCommentRef.current && typeof engagementRef.current.commentCount === 'number') {
+          const nextCount = Math.max(0, engagementRef.current.commentCount - 1);
+          lastCommittedCommentRef.current = { count: nextCount, at: Date.now() };
+          dispatch({ type: 'UPDATE_STATS', payload: { comments: nextCount } });
+        }
+      }
+    };
+    window.addEventListener('arvdoul:post_mutated', onPostMutated);
+    return () => window.removeEventListener('arvdoul:post_mutated', onPostMutated);
+  }, [post.id, currentUser?.uid, post.stats?.comments]);
 
   // Hydrate the viewer's real like/save/reaction state from batched feed state
   // when available, falling back to per-card subcollection reads on standalone routes.
@@ -806,6 +886,11 @@ function PostCardContent({
   const pendingLikeBaselineRef = useRef(null);
   const pendingLikeCommitRef = useRef(null);
   const likeInFlightRef = useRef(false);
+  const lastCommittedLikeRef = useRef({ count: null, liked: null, at: 0 });
+  const lastCommittedCommentRef = useRef({ count: null, at: 0 });
+  const lastPropsCommentRef = useRef(post.stats?.comments ?? null);
+  const seenCommentEventIdsRef = useRef(new Set());
+  const lastLocalSaveAtRef = useRef(0);
   const dirtyReactionRef = useRef(false);
   const pendingReactionCommitRef = useRef(null);
   const isAuthor = Boolean(currentUser?.uid && targetAuthorId && currentUser.uid === targetAuthorId);
@@ -852,7 +937,7 @@ function PostCardContent({
   useEffect(() => {
     if (!post.id || !isActiveForSubs) return;
     const unsub = firestoreService.subscribeToPostStats?.(post.id, (stats) => {
-      dispatch({ type: 'UPDATE_STATS', payload: stats });
+      dispatchGuardedStats(stats, 'subscription');
     });
     unsubStatsRef.current = unsub;
     return () => {
@@ -860,7 +945,7 @@ function PostCardContent({
         unsubStatsRef.current();
       }
     };
-  }, [post.id, isActiveForSubs]);
+  }, [post.id, isActiveForSubs, dispatchGuardedStats]);
 
   // Pause subscriptions when card not visible
   useEffect(() => { setIsActiveForSubs(isVisible); }, [isVisible]);
@@ -1312,12 +1397,26 @@ function PostCardContent({
               setLocalLike(userId, post.id, baseline.liked);
               if (mountedRef.current) rollbackTo(baseline);
             }
-            toast.error('Could not update like');
+            toast.error('Could not update like', { id: `like_${post.id}` });
             break;
           }
           if (desiredLikedRef.current === targetLiked) {
             dirtyLikeRef.current = false;
             pendingLikeBaselineRef.current = null;
+            lastCommittedLikeRef.current = {
+              count: engagementRef.current.likeCount,
+              liked: targetLiked,
+              at: Date.now(),
+            };
+            if (!navigator.onLine || res?.localOnly) {
+              toast.info(targetLiked ? 'Liked offline — will sync online' : 'Like removed offline — will sync online', {
+                id: `like_${post.id}`,
+              });
+            } else {
+              toast.success(targetLiked ? 'Liked post' : 'Removed like', {
+                id: `like_${post.id}`,
+              });
+            }
             break;
           }
         }
@@ -1482,9 +1581,10 @@ function PostCardContent({
 
   const handleSave = useCallback(async () => {
     if (!canSave) return;
-    if (!currentUser) return toast.error('Sign in');
+    if (!currentUser) return toast.error('Sign in to save posts');
     const snapshot = takeSnapshot();
     const newSaved = !snapshot.saved;
+    lastLocalSaveAtRef.current = Date.now();
     dispatch({ type: 'SET_SAVED', payload: newSaved });
     triggerHaptic('light');
     try {
@@ -1494,13 +1594,14 @@ function PostCardContent({
         } else {
           await firestoreService.unsavePost?.(post.id, currentUser.uid);
         }
+        toast.success(newSaved ? 'Saved post' : 'Removed from saved', { id: `save_${post.id}` });
       } else {
         await addToOfflineQueue(newSaved ? 'save' : 'unsave', { postId: post.id, userId: currentUser.uid });
+        toast.info(newSaved ? 'Saved offline — will sync online' : 'Removed offline — will sync online', { id: `save_${post.id}` });
       }
-      toast.success(newSaved ? 'Saved' : 'Removed');
     } catch (err) {
       rollbackTo(snapshot);
-      toast.error('Failed');
+      toast.error(err?.message || 'Could not update saved state', { id: `save_${post.id}` });
       if (process.env.NODE_ENV === 'development') console.error(err);
     }
   }, [canSave, currentUser, post.id, takeSnapshot, rollbackTo]);

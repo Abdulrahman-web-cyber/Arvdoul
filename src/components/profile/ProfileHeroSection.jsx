@@ -991,7 +991,7 @@ export const ProfileHeroSection = memo(({
   const creatorLabel = useMemo(() => {
     if (!isCreator) return null;
     if (profile?.isTopCreator === true || profile?.topCreator === true || profile?.creatorStanding === 'top') {
-      return 'Top Creator';
+      return LevelModule.getIdentityBadge?.(LevelModule.LEVEL_GATES?.verifiedPriority ?? 50, { isCreator: true })?.label || 'Top Creator';
     }
     const rawTier = typeof profile?.creatorTier === 'string' ? profile.creatorTier.trim().toLowerCase() : '';
     if (rawTier && !['standard', 'none', 'basic'].includes(rawTier)) {
@@ -999,8 +999,8 @@ export const ProfileHeroSection = memo(({
       if (tierObj?.name) return tierObj.name;
     }
     if (isVerified) return 'Verified Creator';
-    return 'Creator';
-  }, [isCreator, profile?.isTopCreator, profile?.topCreator, profile?.creatorStanding, profile?.creatorTier, isVerified]);
+    return LevelModule.getIdentityBadge?.(visibleLevel ?? rawLevel ?? 1, { isCreator: true })?.label || 'Creator';
+  }, [isCreator, profile?.isTopCreator, profile?.topCreator, profile?.creatorStanding, profile?.creatorTier, isVerified, visibleLevel, rawLevel]);
 
   // Royal designation: presentation of the resolver result on the projected profile only.
   const isRoyal = titlesAllowed && Boolean(resolveRoyalFlag(profile));
@@ -1084,11 +1084,11 @@ export const ProfileHeroSection = memo(({
       seen.add(norm);
       list.push(item);
     }
-    if (rawWebsite) {
+    if (list.length === 0 && rawWebsite) {
       const rawHref = sanitizeProfileUrl(rawWebsite);
       const rawNorm = rawHref ? rawHref.toLowerCase().replace(/\/+$/, '') : '';
       if (rawHref && rawNorm && !seen.has(rawNorm)) {
-        list.unshift({
+        list.push({
           id: 'primary_website',
           href: rawHref,
           title: '',
@@ -1321,7 +1321,7 @@ export const ProfileHeroSection = memo(({
 
   const designations = [
     isRoyal && { key: 'royal', kind: 'royal', label: royalLabel, icon: Crown, onClick: () => handleOpenRoadmap('royals') },
-    isCreator && { key: 'creator', kind: 'creator', label: creatorLabel || 'Creator', icon: Star, onClick: isOwner ? () => navigate('/creator-dashboard') : undefined },
+    isCreator && { key: 'creator', kind: 'creator', label: creatorLabel || 'Creator', icon: Star, onClick: isOwner ? () => navigate('/creator/dashboard') : undefined },
     isPremium && { key: 'premium', kind: 'premium', label: 'Premium', icon: Gem },
   ].filter(Boolean);
 

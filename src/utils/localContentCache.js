@@ -553,7 +553,7 @@ export function invalidateWarmFeedsForAuthor(userId, authorId) {
 }
 
 /** Drops any warm connections snapshot belonging to or targeting `uid`. */
-export function invalidateWarmConnections(uid) {
+export function invalidateWarmConnections(uid, { preserveSafety = false } = {}) {
   if (typeof window === 'undefined' || !window.localStorage || !uid) return;
   const storage = window.localStorage;
   const keys = [];
@@ -568,7 +568,99 @@ export function invalidateWarmConnections(uid) {
     }
   }
   for (const k of keys) storage.removeItem(k);
-  invalidateWarmSafetyGraph(uid);
+  if (!preserveSafety) {
+    invalidateWarmSafetyGraph(uid);
+  }
+}
+
+/** Atomically patches an existing warm profile snapshot without discarding unrelated fields. */
+export function patchWarmProfile(userId, patchOrUpdater) {
+  if (!userId || !patchOrUpdater) return;
+  const existing = readWarmProfile(userId);
+  if (!existing || typeof existing !== 'object') return;
+  const next = typeof patchOrUpdater === 'function'
+    ? patchOrUpdater(existing)
+    : { ...existing, ...patchOrUpdater };
+  if (next && typeof next === 'object') {
+    writeWarmProfile(userId, { ...next, uid: userId, id: userId });
+  }
+}
+
+/** Atomically patches cached warm connections across viewer-scoped keys after a follow/request toggle. */
+export function patchWarmConnectionsFollow(
+  viewerUid,
+  targetUid,
+  { isFollowing = false, requestStatus = null, isMutualFriend = null, targetProfile = null } = {}
+) {
+  if (typeof window === 'undefined' || !window.localStorage || !viewerUid || !targetUid) return;
+  const storage = window.localStorage;
+  const prefix = `${LOCAL_CONNECTIONS_WARM_PREFIX}${viewerUid}_`;
+  const patchRow = (row) => {
+    if (!row || (row.id !== targetUid && row.uid !== targetUid)) return row;
+    const nextMutual = typeof isMutualFriend === 'boolean'
+      ? isMutualFriend
+      : Boolean(isFollowing && row.isFollower);
+    return {
+      ...row,
+      isFollowing: Boolean(isFollowing),
+      isMutualFriend: nextMutual,
+      requestStatus: isFollowing ? null : (requestStatus ?? null),
+    };
+  };
+
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (!key || !key.startsWith(prefix)) continue;
+    const targetOwnerId = key.slice(prefix.length);
+    const warm = readWarmConnections(viewerUid, targetOwnerId);
+    if (!warm || typeof warm !== 'object') continue;
+
+    const followers = Array.isArray(warm.followers) ? warm.followers.map(patchRow) : warm.followers;
+    const suggestions = Array.isArray(warm.suggestions) ? warm.suggestions.map(patchRow) : warm.suggestions;
+    let following = Array.isArray(warm.following) ? warm.following.map(patchRow) : warm.following;
+    let friends = Array.isArray(warm.friends) ? warm.friends.map(patchRow) : warm.friends;
+
+    if (targetOwnerId === viewerUid) {
+      const candidate = targetProfile ||
+        (Array.isArray(followers) && followers.find((r) => (r?.id || r?.uid) === targetUid)) ||
+        (Array.isArray(following) && following.find((r) => (r?.id || r?.uid) === targetUid)) ||
+        (Array.isArray(friends) && friends.find((r) => (r?.id || r?.uid) === targetUid)) ||
+        (Array.isArray(suggestions) && suggestions.find((r) => (r?.id || r?.uid) === targetUid)) ||
+        null;
+      const computedMutual = typeof isMutualFriend === 'boolean'
+        ? isMutualFriend
+        : Boolean(isFollowing && candidate?.isFollower);
+
+      if (Array.isArray(following)) {
+        if (isFollowing) {
+          const exists = following.some((r) => (r?.id || r?.uid) === targetUid);
+          if (!exists && candidate) {
+            following = [{ ...candidate, isFollowing: true, isMutualFriend: computedMutual, requestStatus: null }, ...following];
+          }
+        } else {
+          following = following.filter((r) => (r?.id || r?.uid) !== targetUid);
+        }
+      }
+      if (Array.isArray(friends)) {
+        if (isFollowing && computedMutual) {
+          const exists = friends.some((r) => (r?.id || r?.uid) === targetUid);
+          if (!exists && candidate) {
+            friends = [{ ...candidate, isFollowing: true, isMutualFriend: true, requestStatus: null }, ...friends];
+          }
+        } else if (!isFollowing || isMutualFriend === false) {
+          friends = friends.filter((r) => (r?.id || r?.uid) !== targetUid);
+        }
+      }
+    }
+
+    writeWarmConnections(viewerUid, targetOwnerId, {
+      ...warm,
+      ...(Array.isArray(followers) ? { followers } : {}),
+      ...(Array.isArray(following) ? { following } : {}),
+      ...(Array.isArray(friends) ? { friends } : {}),
+      ...(Array.isArray(suggestions) ? { suggestions } : {}),
+    });
+  }
 }
 
 /** Unified local comment cache helpers shared across commentService & CommentsDrawer. */
@@ -937,6 +1029,28 @@ export function invalidateWarmSafetyGraph(userId) {
   } catch { /* ignore */ }
 }
 
+/** Atomically patches an individual safety edge inside the warm safety graph without discarding siblings. */
+export function patchWarmSafetyGraph(
+  userId,
+  { addBlocked, removeBlocked, addBlockedBy, removeBlockedBy, addMuted, removeMuted, addRestricted, removeRestricted } = {}
+) {
+  if (!userId) return;
+  const existing = readWarmSafetyGraph(userId);
+  if (!existing || typeof existing !== 'object') return;
+  const applyOp = (list, addId, removeId) => {
+    const set = new Set(Array.isArray(list) ? list : []);
+    if (addId) set.add(addId);
+    if (removeId) set.delete(removeId);
+    return [...set];
+  };
+  writeWarmSafetyGraph(userId, {
+    blockedIds: applyOp(existing.blockedIds, addBlocked, removeBlocked),
+    blockedByIds: applyOp(existing.blockedByIds, addBlockedBy, removeBlockedBy),
+    mutedIds: applyOp(existing.mutedIds, addMuted, removeMuted),
+    restrictedIds: applyOp(existing.restrictedIds, addRestricted, removeRestricted),
+  });
+}
+
 /**
  * Reads the device-local like set for one account.
  *
@@ -1078,12 +1192,14 @@ export default {
   LOCAL_GRAPH_WARM_PREFIX,
   readWarmProfile,
   writeWarmProfile,
+  patchWarmProfile,
   readWarmFeed,
   writeWarmFeed,
   patchWarmFeedPost,
   removeWarmFeedPost,
   invalidateWarmFeedsForAuthor,
   invalidateWarmConnections,
+  patchWarmConnectionsFollow,
   getLocalComments,
   saveLocalComment,
   removeLocalComment,
@@ -1108,6 +1224,7 @@ export default {
   writeWarmAdminStatus,
   readWarmSafetyGraph,
   writeWarmSafetyGraph,
+  patchWarmSafetyGraph,
   invalidateWarmSafetyGraph,
   readLocalLikes,
   writeLocalLikes,

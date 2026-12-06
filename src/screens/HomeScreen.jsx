@@ -1608,6 +1608,8 @@ export default function HomeScreen() {
     }, 250);
   }, [user?.uid, initialCacheUid]);
 
+  const pendingDrawerCommentOpsRef = useRef(new Map());
+
   // Cross-surface live mutation & author-hidden sync (updates UI, IDB, warm cache & feedService)
   useEffect(() => {
     const cacheUid = user?.uid || initialCacheUid;
@@ -1625,6 +1627,15 @@ export default function HomeScreen() {
         const nextList = feedRef.current.filter((p) => p && p.id !== postId);
         persistFeedCaches(nextList);
         return;
+      }
+
+      if (type === 'comment_added') {
+        const pendingEntry = pendingDrawerCommentOpsRef.current.get(postId);
+        if (pendingEntry && pendingEntry.added > 0 && Date.now() - pendingEntry.at < 30000) {
+          pendingEntry.added -= 1;
+          if (pendingEntry.added <= 0) pendingDrawerCommentOpsRef.current.delete(postId);
+          return;
+        }
       }
 
       const applyPatch = (post) => {
@@ -2193,7 +2204,11 @@ export default function HomeScreen() {
             post={activePost}
             currentUser={user}
             theme={theme}
-            onCommentAdded={(targetPostId) => {
+            onCommentAdded={(targetPostId, commentObj) => {
+              if (commentObj?.id?.startsWith?.('temp_')) {
+                const cur = pendingDrawerCommentOpsRef.current.get(targetPostId) || { added: 0, at: 0 };
+                pendingDrawerCommentOpsRef.current.set(targetPostId, { added: cur.added + 1, at: Date.now() });
+              }
               dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId: targetPostId, field: 'comments', delta: 1 } });
               setActivePost((prev) =>
                 prev && prev.id === targetPostId
@@ -2206,7 +2221,14 @@ export default function HomeScreen() {
               feedService.patchCachedPost?.(targetPostId, patchFn);
               persistFeedCaches(feedRef.current.map((p) => (p?.id === targetPostId ? patchFn(p) : p)));
             }}
-            onCommentDeleted={(targetPostId) => {
+            onCommentDeleted={(targetPostId, commentId) => {
+              if (commentId?.startsWith?.('temp_')) {
+                const cur = pendingDrawerCommentOpsRef.current.get(targetPostId);
+                if (cur && cur.added > 0) {
+                  cur.added -= 1;
+                  if (cur.added <= 0) pendingDrawerCommentOpsRef.current.delete(targetPostId);
+                }
+              }
               dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId: targetPostId, field: 'comments', delta: -1 } });
               setActivePost((prev) =>
                 prev && prev.id === targetPostId

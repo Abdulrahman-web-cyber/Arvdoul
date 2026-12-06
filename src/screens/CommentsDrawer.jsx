@@ -120,18 +120,42 @@ const useCommentsStore = create(
         },
 
       setComments: (postId, comments, ranking, pinnedId = null, hasMore = true, nextCursor = null) => {
-        const byId = {};
-        const ids = [];
-        for (const c of comments) {
-          byId[c.id] = { ...c, childrenIds: c.childrenIds ?? [] };
-          if (!c.parentId) ids.push(c.id);
-        }
-        set((state) => ({
-          commentsByPost: {
-            ...state.commentsByPost,
-            [postId]: { ids, byId, pinnedId, loadingInitial: false, loadingMore: false, hasMore, nextCursor, ranking },
-          },
-        }));
+        set((state) => {
+          const existing = state.commentsByPost[postId];
+          const prevById = existing?.byId || {};
+          const byId = {};
+          const ids = [];
+          const now = Date.now();
+          for (const c of comments) {
+            const prevEntry = prevById[c.id];
+            byId[c.id] = {
+              ...c,
+              childrenIds: prevEntry?.childrenIds?.length ? prevEntry.childrenIds : (c.childrenIds ?? []),
+              ...(prevEntry?.hasMoreReplies !== undefined ? { hasMoreReplies: prevEntry.hasMoreReplies } : {}),
+              ...(prevEntry?._justPostedAt ? { _justPostedAt: prevEntry._justPostedAt } : {}),
+              repliesCount: Math.max(prevEntry?.repliesCount || 0, c.repliesCount || 0),
+            };
+            if (!c.parentId) ids.push(c.id);
+          }
+          for (const [prevId, prevEntry] of Object.entries(prevById)) {
+            if (!prevEntry || byId[prevId]) continue;
+            const isTemp = String(prevId).startsWith('temp_');
+            const isJustPosted = Boolean(prevEntry._justPostedAt && now - prevEntry._justPostedAt < 15000);
+            const isLoadedReply = Boolean(prevEntry.parentId && byId[prevEntry.parentId]);
+            if (isTemp || isJustPosted || isLoadedReply) {
+              byId[prevId] = prevEntry;
+              if (!prevEntry.parentId && !ids.includes(prevId)) {
+                ids.unshift(prevId);
+              }
+            }
+          }
+          return {
+            commentsByPost: {
+              ...state.commentsByPost,
+              [postId]: { ids, byId, pinnedId, loadingInitial: false, loadingMore: false, hasMore, nextCursor, ranking },
+            },
+          };
+        });
       },
 
       appendComments: (postId, newComments, hasMore, nextCursor) => {
@@ -1548,8 +1572,12 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     unsubscribeRef.current = commentService.subscribeToPostComments(postId, (update) => {
       if (update.type === 'update') {
         // The subscription reports the full visible set, so an id it used to
-        // emit and no longer does was deleted or hidden (moderation/block).
+        const currentSnapshot = useCommentsStore.getState().getPostState(postId);
+        const now = Date.now();
         for (const goneId of update.removedIds || []) {
+          if (String(goneId).startsWith('temp_')) continue;
+          const goneEntry = currentSnapshot.byId[goneId];
+          if (goneEntry?._justPostedAt && now - goneEntry._justPostedAt < 15000) continue;
           deleteCommentStore(postId, goneId);
         }
         for (const fresh of update.comments) {
@@ -1561,6 +1589,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
               repliesCount: Math.max(existingEntry.repliesCount || 0, fresh.repliesCount || 0),
               ...(existingEntry.childrenIds?.length ? { childrenIds: existingEntry.childrenIds } : {}),
               ...(existingEntry.hasMoreReplies !== undefined ? { hasMoreReplies: existingEntry.hasMoreReplies } : {}),
+              ...(existingEntry._justPostedAt ? { _justPostedAt: existingEntry._justPostedAt } : {}),
             };
             if (pendingLikes.current.has(fresh.id)) {
               delete safePatch.likes;
@@ -1664,6 +1693,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       type,
       mediaUrl: null,
       createdAt: new Date(),
+      _justPostedAt: Date.now(),
       userId: activeUser.uid,
       userName: activeUser.displayName,
       userAvatar: activeUser.photoURL,
@@ -1678,6 +1708,11 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       const state = useCommentsStore.getState().getPostState(postId);
       const parent = state.byId[parentId];
       if (parent) updateComment(postId, parentId, { repliesCount: (parent.repliesCount || 0) + 1 });
+      setExpandedReplies((prev) => {
+        const next = new Set(prev);
+        next.add(parentId);
+        return next;
+      });
     }
     onCommentAdded?.(postId, optimistic);
 
@@ -1728,18 +1763,22 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           : await commentService.createComment(postId, activeUser.uid, content, textOptions);
       }
       if (!mountedRef.current) return;
-      const real = result?.comment || {
-        id: result?.commentId || tempId,
-        postId,
-        userId: activeUser.uid,
-        userName: activeUser.displayName,
-        userAvatar: activeUser.photoURL,
-        content,
-        parentId,
-        createdAt: new Date(),
-        likes: 0,
+      const real = {
+        ...(result?.comment || {
+          id: result?.commentId || tempId,
+          postId,
+          userId: activeUser.uid,
+          userName: activeUser.displayName,
+          userAvatar: activeUser.photoURL,
+          content,
+          parentId,
+          createdAt: new Date(),
+          likes: 0,
+        }),
+        _justPostedAt: Date.now(),
       };
       replaceTempComment(postId, tempId, real);
+      toast.success(parentId ? 'Reply posted' : 'Comment posted', { id: `comment_${postId}` });
       if (
         parentId &&
         post?.authorId &&
@@ -1790,6 +1829,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         delete replyCursorRef.current[commentId];
       }
       const result = await commentService.getReplies(commentId, {
+        postId,
         limit: REPLIES_PAGE_SIZE,
         startAfter,
         viewerId: currentUser?.uid,
@@ -1805,11 +1845,22 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           if (!p) return state;
           const existingIds = p.childrenIds ?? [];
           const newIdsFromServer = newReplies.map(r => r.id);
+          const serverSet = new Set(newIdsFromServer);
+          const now = Date.now();
+          const preservedIds = existingIds.filter((cid) => {
+            if (serverSet.has(cid)) return false;
+            if (more) return true;
+            const entry = post.byId[cid];
+            return Boolean(String(cid).startsWith('temp_') || (entry?._justPostedAt && now - entry._justPostedAt < 15000));
+          });
           const mergedIds = more
             ? [...new Set([...existingIds, ...newIdsFromServer])]
-            : newIdsFromServer;
+            : [...new Set([...newIdsFromServer, ...preservedIds])];
           const newById = { ...post.byId };
-          for (const r of newReplies) newById[r.id] = r;
+          for (const r of newReplies) {
+            const prevR = newById[r.id];
+            newById[r.id] = prevR?._justPostedAt ? { ...r, _justPostedAt: prevR._justPostedAt } : r;
+          }
           newById[commentId] = {
             ...p,
             childrenIds: mergedIds,
@@ -1855,6 +1906,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     try {
       if (!wasLiked) await commentService.likeComment(commentId, currentUser.uid);
       else await commentService.removeLikeDislike(commentId, currentUser.uid);
+      toast.success(wasLiked ? 'Removed comment like' : 'Liked comment', { id: `comment_like_${commentId}` });
     } catch (err) {
       const msg = String(err?.message || '').toLowerCase();
       if (!wasLiked && msg.includes('already liked')) {

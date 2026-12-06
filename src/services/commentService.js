@@ -822,7 +822,7 @@ class UltimateCommentService {
       }
 
       const { doc, runTransaction, serverTimestamp, arrayUnion, arrayRemove } = this.firestoreMethods;
-      await countersManager._ensure();
+      await countersManager._ensure?.();
       const commentRef = doc(this.firestore, 'comments', commentId);
       const likeRef = doc(this.firestore, 'comments', commentId, 'likes', userId);
       const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);
@@ -888,7 +888,7 @@ class UltimateCommentService {
       }
 
       const { doc, runTransaction, serverTimestamp, arrayUnion, arrayRemove } = this.firestoreMethods;
-      await countersManager._ensure();
+      await countersManager._ensure?.();
       const commentRef = doc(this.firestore, 'comments', commentId);
       const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);
       const likeRef = doc(this.firestore, 'comments', commentId, 'likes', userId);
@@ -949,7 +949,7 @@ class UltimateCommentService {
       await this._ensureInitialized();
 
       const { doc, runTransaction, serverTimestamp, arrayRemove } = this.firestoreMethods;
-      await countersManager._ensure();
+      await countersManager._ensure?.();
       const commentRef = doc(this.firestore, 'comments', commentId);
       const likeRef = doc(this.firestore, 'comments', commentId, 'likes', userId);
       const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);
@@ -1272,6 +1272,34 @@ class UltimateCommentService {
         nextCursor = (startIdx + page.length < allValid.length && page.length > 0)
           ? page[page.length - 1].id
           : null;
+      }
+
+      // Merge recent local-first replies for this parent comment so newly posted
+      // replies remain visible if Firestore snapshot/index propagation lags.
+      if (!afterId && options.postId && typeof window !== 'undefined') {
+        try {
+          const localStored = getLocalComments(options.postId, viewerId);
+          if (Array.isArray(localStored) && localStored.length > 0) {
+            const existingIds = new Set(replies.map((r) => r.id));
+            localStored.forEach((lc) => {
+              if (!lc || !lc.id || existingIds.has(lc.id)) return;
+              if (lc.parentId !== commentId) return;
+              if (lc.isDeleted || lc.isHidden) return;
+              if (lc.moderationStatus === 'rejected' || lc.moderationStatus === 'removed') return;
+              if (hiddenAuthors.size > 0 && hiddenAuthors.has(lc.userId)) return;
+              replies.push({
+                ...lc,
+                createdAt: lc.createdAt ? new Date(lc.createdAt) : new Date(),
+                updatedAt: lc.updatedAt ? new Date(lc.updatedAt) : new Date(),
+              });
+              existingIds.add(lc.id);
+            });
+            replies.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+            rawCount = Math.max(rawCount, replies.length);
+          }
+        } catch (localErr) {
+          logger.warn('Local reply cache merge failed', { commentId, error: localErr?.message });
+        }
       }
 
       await this._overlayReactionCounts(replies);

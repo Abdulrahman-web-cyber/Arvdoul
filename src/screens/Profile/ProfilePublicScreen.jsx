@@ -244,22 +244,33 @@ export default function ProfilePublicScreen() {
           return;
         }
 
+        const loadCaps = resolveCapabilities({
+          viewer: currentUserId ? { uid: currentUserId } : null,
+          target: currentProfile || { uid: resolvedUid },
+          relationship: rel || {},
+        });
         const areFriends = Boolean(rel.isMutualFriend);
         if (areFriends) {
           if (isMountedRef.current) setFriendshipStatus('friends');
-          void Promise.allSettled([
-            store.loadPosts(resolvedUid, { limit: 12 }),
-            store.loadHighlights(resolvedUid),
-            store.loadStories(resolvedUid),
-          ]);
+          if (loadCaps.canViewContent) {
+            void Promise.allSettled([
+              store.loadPosts(resolvedUid, { limit: 12 }),
+              store.loadHighlights(resolvedUid),
+              store.loadStories(resolvedUid),
+            ]);
+          }
         } else {
-          const secondaryTasks = Promise.allSettled([
-            store.loadPosts(resolvedUid, { limit: 12 }),
-            store.loadHighlights(resolvedUid),
-            store.loadStories(resolvedUid),
+          const secondaryTasksList = [
             userService.getFriendRequestStatus(currentUserId, resolvedUid),
-          ]);
-          const [, , , reqResult] = await secondaryTasks;
+          ];
+          if (loadCaps.canViewContent) {
+            secondaryTasksList.push(
+              store.loadPosts(resolvedUid, { limit: 12 }),
+              store.loadHighlights(resolvedUid),
+              store.loadStories(resolvedUid),
+            );
+          }
+          const [reqResult] = await Promise.allSettled(secondaryTasksList);
           if (reqResult?.status === 'fulfilled' && reqResult.value) {
             const requestState = reqResult.value;
             if (isMountedRef.current) {
@@ -283,11 +294,19 @@ export default function ProfilePublicScreen() {
           setRelationshipResolved(true);
           setLocalLoading(false);
         }
-        void Promise.allSettled([
-          store.loadPosts(resolvedUid, { limit: 12 }),
-          store.loadHighlights(resolvedUid),
-          store.loadStories(resolvedUid),
-        ]);
+        const isSelfOwner = Boolean(currentUserId && resolvedUid === currentUserId);
+        const guestOrSelfCaps = resolveCapabilities({
+          viewer: currentUserId ? { uid: currentUserId } : null,
+          target: currentProfile || { uid: resolvedUid },
+          relationship: { isOwner: isSelfOwner },
+        });
+        if (guestOrSelfCaps.canViewContent) {
+          void Promise.allSettled([
+            store.loadPosts(resolvedUid, { limit: 12 }),
+            store.loadHighlights(resolvedUid),
+            store.loadStories(resolvedUid),
+          ]);
+        }
       }
     } catch (err) {
       console.warn('Public profile fetch error:', err);
