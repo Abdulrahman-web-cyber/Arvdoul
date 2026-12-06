@@ -1,29 +1,11 @@
-import { logIgnored } from '../../utils/logIgnored.js';
 /**
- * Production-grade Arvdoul Edit Profile screen (single-file replacement).
- *
- * Architecture (all inside this file, per the one-file rule):
- *   EditProfileScreen   gate: authenticated UID is the only identity authority; renders loading /
- *                       unavailable states and mounts the editor keyed by UID. The key remounts
- *                       the editor on any account change, which is the centralised account reset:
- *                       every piece of form, avatar, username, settings and modal state, plus every
- *                       ref and in-flight guard, is discarded together.
- *   EditProfileEditor   composition layer (header, section nav, sections, sticky action bar).
- *   hooks               useAlive, useUsernameAvailability, useAvatarEditor, useInteractionSettings.
- *   sections            small memoised components that receive only the slices they render.
- *
- * Scope notes:
- * - No cover/background images. Circular 1:1 avatar only.
- * - Persistence goes through the existing canonical calls only (AuthContext.updateUserProfile,
- *   falling back to userService.updateUserProfile; userService.uploadAvatar; settingsService).
- * - Client checks are UX only. Username uniqueness, privacy, creator/royal entitlements and
- *   location projection must be enforced by the backend and read model (see delivery notes).
- *
- * @component
+ * Arvdoul Edit Profile. One file: gate (UID authority) -> editor (keyed by UID) -> memoised sections.
+ * Persistence uses only the existing canonical calls; the UI is never the security boundary.
  */
+import { logIgnored } from '../../utils/logIgnored.js';
 
 import {
-  Suspense, lazy, memo, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState,
+  Component, Suspense, lazy, memo, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState,
 } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
@@ -49,18 +31,12 @@ import { isPlaceholderHandle, resolveCreatorFlag, resolveRoyalFlag } from '../..
 import { Dialog } from '../../components/UI/Dialog.jsx';
 import { getSafeAvatarUrl } from '../../utils/avatarUtils';
 import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
-import { LazyImage } from '../../components/Shared/LazyImage';
 import { useAppStore } from '../../store/appStore';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 import { readWarmProfile } from '../../utils/localContentCache.js';
 
-// Secondary modals are only loaded when opened (keeps the editor light on low-end devices).
 const ProfileLocationModal = lazy(() => import('../../components/profile/ProfileLocationModal'));
 const AvatarUploadModal = lazy(() => import('../../components/profile/AvatarUploadModal'));
-
-/* ============================================================================================
- * Static definitions
- * ========================================================================================== */
 
 const PROFILE_TYPE_OPTIONS = [
   { id: PROFILE_TYPES.PERSONAL, label: 'Personal', hint: 'Individual citizen profile' },
@@ -91,7 +67,6 @@ const CREATOR_CATEGORIES = [
   'Community & Civic Governance', 'Entertainment & Comedy',
 ];
 
-// `ring` is used for the selected-state ring on the swatch (it was previously declared but unused).
 const CREST_AURAS = [
   { id: 'gold', label: 'Solar Gold', color: 'from-amber-400 to-yellow-500', swatch: 'linear-gradient(135deg,#FBBF24,#EAB308)' },
   { id: 'purple', label: 'Imperial Purple', color: 'from-purple-500 to-indigo-600', swatch: 'linear-gradient(135deg,#A855F7,#4F46E5)' },
@@ -101,8 +76,6 @@ const CREST_AURAS = [
 ];
 const CREST_IDS = new Set(CREST_AURAS.map((a) => a.id));
 
-// Profile tab ids follow the canonical ProfileTabsBar registry ('stories' is the Vibes tab).
-// Saved is owner-only and Citizenship/About are sections, so none are offered as a public default.
 const DEFAULT_TAB_OPTIONS = [
   { id: 'posts', label: 'Posts' },
   { id: 'videos', label: 'Videos' },
@@ -121,14 +94,26 @@ const LOCATION_PRIVACY_OPTIONS = [
 ];
 const LOCATION_PRIVACY_IDS = new Set(LOCATION_PRIVACY_OPTIONS.map((o) => o.id));
 
-// Visibility options come from the canonical VISIBILITY_SCOPES; only the label wording lives here.
 const SCOPE_LABELS = {
   EVERYONE: 'Everyone', PUBLIC: 'Everyone', FOLLOWERS: 'Followers', CONNECTIONS: 'Friends',
   FRIENDS: 'Friends', ONLY_ME: 'Only me', PRIVATE: 'Only me',
 };
 const titleCase = (s) => String(s).toLowerCase().split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 const SCOPE_ENTRIES = Object.entries(VISIBILITY_SCOPES || {}).filter(([, v]) => typeof v === 'string');
-const SCOPE_OPTIONS = SCOPE_ENTRIES.map(([key, value]) => ({ value, label: SCOPE_LABELS[key] || titleCase(key) }));
+const SCOPE_OPTIONS = (() => {
+  const seenValues = new Set();
+  const seenLabels = new Set();
+  const out = [];
+  SCOPE_ENTRIES.forEach(([key, value]) => {
+    if (seenValues.has(value)) return;
+    seenValues.add(value);
+    let label = SCOPE_LABELS[key] || titleCase(key);
+    if (seenLabels.has(label)) label = `${label} (${titleCase(key)})`;
+    seenLabels.add(label);
+    out.push({ value, label });
+  });
+  return out;
+})();
 const SCOPE_VALUES = new Set(SCOPE_OPTIONS.map((o) => o.value));
 const BROAD_SCOPES = new Set([VISIBILITY_SCOPES.EVERYONE, VISIBILITY_SCOPES.FOLLOWERS].filter(Boolean));
 const ECONOMIC_OPTIONS = SCOPE_OPTIONS.filter((o) =>
@@ -138,10 +123,8 @@ const PRIVACY_KEYS = [
   'profileInfo', 'links', 'presence', 'creatorInfo', 'followersList', 'followingList', 'activity',
   'achievements', 'titles', 'communities', 'collections', 'economicStatus',
 ];
-// A dedicated friends-list control is shown only when the canonical contract defines it.
 const HAS_FRIENDS_LIST = Object.prototype.hasOwnProperty.call(DEFAULT_PROFILE_PRIVACY || {}, 'friendsList');
 
-// Interaction preferences live in the canonical account settings (settingsService), not the profile doc.
 const INTERACTION_FIELDS = [
   { key: 'allowDMs', label: 'Direct messages', hint: 'Who can send you new message requests', icon: MessageSquare,
     options: [['everyone', 'Everyone'], ['friends', 'Friends only'], ['none', 'Nobody']] },
@@ -156,6 +139,7 @@ const INTERACTION_FIELDS = [
 const AVATAR_ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const AVATAR_MAX_BYTES = 5 * 1024 * 1024; // local sanity limit; storage rules stay authoritative
 const AVATAR_MIN_SIDE = 96;
+const AVATAR_MAX_SIDE = 4096;
 
 const BOUND = (obj, fallback) => (obj && Number.isInteger(obj.MAX_LENGTH) ? obj.MAX_LENGTH : fallback);
 const NAME_MAX = BOUND(PROFILE_CONSTRAINTS?.DISPLAY_NAME, 50);
@@ -184,13 +168,8 @@ const FORM_KEYS = [
   'showLevel', 'showReputation', 'showStreak', 'defaultTab',
 ];
 
-/* ============================================================================================
- * Pure helpers (no React, no I/O)
- * ========================================================================================== */
-// <pure-helpers>
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** Structural equality for form values (primitives, arrays, plain objects). */
 const valuesEqual = (a, b) => {
   if (a === b) return true;
   if (typeof a === 'number' && typeof b === 'number') return Number.isNaN(a) && Number.isNaN(b);
@@ -211,7 +190,6 @@ const valuesEqual = (a, b) => {
   return false;
 };
 
-/** Single-line text: NFC, control characters removed, whitespace collapsed. */
 const stripControlChars = (str) => {
   let out = '';
   for (let i = 0; i < str.length; i += 1) {
@@ -223,7 +201,6 @@ const stripControlChars = (str) => {
 const singleLine = (v) => (typeof v === 'string'
   ? stripControlChars(v.normalize('NFC')).replace(/\s+/g, ' ').trim()
   : '');
-/** Multi-line text: NFC, CRLF normalised, trailing spaces and runs of blank lines removed. */
 const multiLine = (v) => (typeof v === 'string'
   ? v.normalize('NFC').replace(/\r\n?/g, '\n').replace(/[^\S\n]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
   : '');
@@ -244,7 +221,6 @@ const makeId = () => {
   return `link_${Date.now().toString(36)}_${idCounter}_${Math.random().toString(36).slice(2, 8)}`;
 };
 
-/** Exactly one primary link whenever links exist (first link when none or several are flagged). */
 const ensureSinglePrimary = (links) => {
   if (!links.length) return links;
   const found = links.findIndex((l) => l.isPrimary === true);
@@ -252,7 +228,6 @@ const ensureSinglePrimary = (links) => {
   return links.map((l, i) => (l.isPrimary === (i === idx) ? l : { ...l, isPrimary: i === idx }));
 };
 
-/** Hydration is deterministic (no random ids) so remote re-syncs never look like user edits. */
 const normalizeLinks = (raw) => {
   if (!Array.isArray(raw)) return [];
   const seen = new Set();
@@ -289,8 +264,6 @@ const moveLink = (links, index, delta) => {
 const legacyScope = (v) => (v === 'private' ? VISIBILITY_SCOPES.ONLY_ME : v === 'connections' ? VISIBILITY_SCOPES.CONNECTIONS : null);
 const legacyPresence = (v) => (v === 'public' ? VISIBILITY_SCOPES.EVERYONE : legacyScope(v));
 
-/** Derive an editable form from a profile. Legacy values are migrated per property, never by
- *  borrowing one setting from a different one. */
 function profileToForm(src, ctx = {}) {
   const s = isPlainObject(src) ? src : {};
   const p = isPlainObject(s.privacy) ? s.privacy : {};
@@ -306,7 +279,6 @@ function profileToForm(src, ctx = {}) {
     activity: p.activity || legacyScope(p.activityVisibility) || D.activity,
     achievements: p.achievements || legacyScope(p.activityVisibility) || D.achievements,
     creatorInfo: p.creatorInfo || D.creatorInfo,
-    // The treasury defaults to private whenever no canonical value exists.
     economicStatus: p.economicStatus || D.economicStatus || VISIBILITY_SCOPES.ONLY_ME,
   };
   PRIVACY_KEYS.forEach((key) => {
@@ -355,8 +327,6 @@ function profileToForm(src, ctx = {}) {
   };
 }
 
-/** Preview only: the country is taken to be the last comma-separated part of the stored text.
- *  Real country-only projection must be applied by the profile read model. */
 const countryOf = (location) => {
   const text = singleLine(location);
   if (!text) return '';
@@ -364,11 +334,6 @@ const countryOf = (location) => {
   return parts.length ? parts[parts.length - 1] : '';
 };
 
-/**
- * Normalise + pre-validate the form. Returns field errors (keyed by field id, link errors by link id)
- * and the raw update payload that is then passed through the canonical validateProfileUpdate.
- * Hidden creator/royal sections contribute no fields, and a hidden location is never overwritten.
- */
 function prepareUpdates(form, opts) {
   const { creatorUnlocked, royalUnlocked } = opts;
   const errors = {};
@@ -437,7 +402,6 @@ function prepareUpdates(form, opts) {
     showStreak: form.showStreak === true,
     defaultTab: form.defaultTab,
   };
-  // A hidden location keeps its stored text: the preference changes, the data is not destroyed.
   if (form.locationPrivacy !== 'hidden') raw.location = singleLine(form.location);
 
   if (creatorUnlocked) {
@@ -464,36 +428,60 @@ const FIELD_KEYWORDS = [
   ['defaultTab', ['tab']], ['profileType', ['profile type', 'account type']],
 ];
 
-/** Maps validateProfileUpdate errors to fields. Structured errors ({field|path}) are used when the
- *  contract provides them; plain strings fall back to keyword matching (contract limitation). */
-function mapValidationErrors(list) {
+function mapValidationErrors(list, links = []) {
   const out = {};
+  const linkErrs = {};
   let general = null;
   (Array.isArray(list) ? list : []).forEach((item) => {
     const message = typeof item === 'string' ? item : (isPlainObject(item) && typeof item.message === 'string' ? item.message : null);
     if (!message) return;
     const structured = isPlainObject(item) ? (item.field || item.path) : null;
-    let key = typeof structured === 'string' ? structured.split('.')[0] : null;
-    if (!key) {
+    const parts = typeof structured === 'string' ? structured.split(/[.[\]]+/).filter(Boolean) : [];
+    let key = parts[0] || null;
+    if (key === 'links' && /^\d+$/.test(parts[1] || '') && links[Number(parts[1])]) {
+      const id = links[Number(parts[1])].id;
+      if (!linkErrs[id]) linkErrs[id] = { [parts[2] === 'title' ? 'title' : 'url']: message };
+    } else if (!key) {
       const lower = message.toLowerCase();
       const hit = FIELD_KEYWORDS.find(([, words]) => words.some((w) => lower.includes(w)));
       key = hit ? hit[0] : null;
     }
     if (key) { if (!out[key]) out[key] = message; } else if (!general) general = message;
   });
-  return { fields: out, general };
+  return { fields: out, linkErrors: linkErrs, general };
 }
+
+const ownerIds = (p) => (isPlainObject(p) ? [p.uid, p.id, p.userId].filter((v) => v !== undefined && v !== null && v !== '') : []);
+const isOwnedBy = (p, uid, { allowUnlabelled = false } = {}) => {
+  const ids = ownerIds(p);
+  if (!uid || !isPlainObject(p)) return false;
+  if (!ids.length) return allowUnlabelled;
+  return ids.every((v) => v === uid);
+};
+
+const userFacingError = (error, fallback) => {
+  if (error && error.userSafe === true && typeof error.message === 'string') return error.message;
+  const code = String((error && error.code) || '').toLowerCase();
+  const text = String((error && error.message) || '').toLowerCase();
+  if (code.includes('permission') || code.includes('unauthenticated')) return 'You do not have permission to make that change.';
+  if (code.includes('unavailable') || code.includes('network') || code.includes('deadline') || /network|offline|timeout|fetch/.test(text)) return 'Network problem. Check your connection and try again.';
+  if (code.includes('resource-exhausted') || code.includes('too-many') || /too many|rate/.test(text)) return 'Too many attempts. Please wait a moment and try again.';
+  if (code.includes('quota') || code.includes('retry-limit')) return 'The service is busy. Please try again shortly.';
+  return fallback;
+};
+const safeError = (message) => Object.assign(new Error(message), { userSafe: true });
+const isUsernameConflict = (error) => {
+  const code = String((error && error.code) || '').toLowerCase();
+  const text = String((error && error.message) || '').toLowerCase();
+  return code.includes('already-exists') || code.includes('username') || (/username|handle/.test(text) && /(taken|exists|already|conflict|unavailable)/.test(text));
+};
 
 const isSafeRemoteImageUrl = (url) => typeof url === 'string' && /^https?:\/\//i.test(url) && !/^(blob:|data:)/i.test(url);
 const pickUploadedUrl = (result) => {
   const value = typeof result === 'string' ? result : (result && (result.downloadURL || result.photoURL || result.url)) || null;
   return isSafeRemoteImageUrl(value) ? value : null;
 };
-// </pure-helpers>
 
-/* ============================================================================================
- * Form reducer: one normalised baseline, per-field dirty tracking, conflict-aware remote sync
- * ========================================================================================== */
 function formReducer(state, action) {
   switch (action.type) {
     case 'field':
@@ -533,11 +521,6 @@ function formReducer(state, action) {
   }
 }
 
-/* ============================================================================================
- * Hooks
- * ========================================================================================== */
-
-/** True while mounted. The editor is keyed by UID, so "alive" also means "same account". */
 function useAlive() {
   const ref = useRef(true);
   useEffect(() => {
@@ -558,11 +541,6 @@ const classifyUsername = (raw, current) => {
   return null;
 };
 
-/**
- * One workflow for validating, checking and generating usernames. Responses are sequence-guarded,
- * results are cached briefly (so generation + the field effect never double-query), requests are
- * rate-limited client-side, and nothing is ever reported as available unless the service said so.
- */
 function useUsernameAvailability({ uid, userService, value, currentUsername, alive }) {
   const [status, setStatus] = useState(() => classifyUsername(normalizeUsername(value), currentUsername) || USERNAME_STATUS.IDLE);
   const [generating, setGenerating] = useState(false);
@@ -610,7 +588,6 @@ function useUsernameAvailability({ uid, userService, value, currentUsername, ali
     return next;
   }, [uid, userService, currentUsername, alive]);
 
-  // Debounced live check; any pending response is invalidated when the value changes.
   useEffect(() => {
     const raw = normalizeUsername(value);
     const base = classifyUsername(raw, currentUsername);
@@ -628,7 +605,6 @@ function useUsernameAvailability({ uid, userService, value, currentUsername, ali
     };
   }, [value, currentUsername, check]);
 
-  /** Returns { ok, username } only for a handle the service confirmed as available. */
   const generate = useCallback(async (seed) => {
     if (typeof userService?.generateUniqueUsername !== 'function') return { ok: false, reason: 'unavailable' };
     const gen = genRef.current;
@@ -664,47 +640,51 @@ function useUsernameAvailability({ uid, userService, value, currentUsername, ali
   return { status, generating, check, generate };
 }
 
-/**
- * Avatar lifecycle: selected -> validated (type, size, decode, square) -> previewed (object URL)
- * -> uploaded + committed by the save pipeline -> preview reconciled to the canonical URL.
- * The object URL is revoked on replace, discard, commit and unmount. A staged file remembers its
- * uploaded URL so a retry after a failed profile write never uploads the same file twice.
- */
 function useAvatarEditor(alive) {
-  const [staged, setStaged] = useState(null); // { file, previewUrl, uploadedUrl }
+  const [staged, setStaged] = useState(null);
   const [state, setState] = useState({ status: 'idle', error: null });
   const urlRef = useRef(null);
+  const tokenRef = useRef(0);
 
   const revoke = useCallback(() => {
     if (urlRef.current) {
-      try { URL.revokeObjectURL(urlRef.current); } catch { /* ignore */ }
+      try { URL.revokeObjectURL(urlRef.current); } catch { /* already released */ }
       urlRef.current = null;
     }
   }, []);
-  useEffect(() => revoke, [revoke]);
+  useEffect(() => () => { tokenRef.current += 1; revoke(); }, [revoke]);
 
   const stage = useCallback(async (file) => {
-    const fail = (message) => { if (alive.current) setState({ status: 'error', error: message }); return { ok: false, error: message }; };
+    tokenRef.current += 1;
+    const token = tokenRef.current;
+    const current = () => alive.current && token === tokenRef.current;
+    const fail = (message) => { if (current()) setState({ status: 'error', error: message }); return { ok: false, error: message }; };
     if (!(typeof Blob !== 'undefined' && file instanceof Blob)) return fail('That file could not be read.');
     if (!AVATAR_ALLOWED_TYPES.includes(file.type)) return fail('Use a JPEG, PNG or WebP image.');
     if (file.size <= 0 || file.size > AVATAR_MAX_BYTES) return fail(`Photos must be under ${Math.round(AVATAR_MAX_BYTES / 1048576)} MB.`);
+    let url;
+    try { url = URL.createObjectURL(file); } catch { return fail('That image could not be previewed.'); }
     if (alive.current) setState({ status: 'validating', error: null });
-    const url = URL.createObjectURL(file);
+    let size;
     try {
-      const { width, height } = await new Promise((resolve, reject) => {
+      size = await new Promise((resolve, reject) => {
         const img = new Image();
-        img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+        img.onload = () => { const out = { width: img.naturalWidth, height: img.naturalHeight }; img.onload = null; img.onerror = null; img.src = ''; resolve(out); };
         img.onerror = () => reject(new Error('decode'));
         img.src = url;
       });
-      if (!width || !height) throw new Error('decode');
-      if (Math.abs(width - height) > 1) { URL.revokeObjectURL(url); return fail('The cropped photo must be square (1:1).'); }
-      if (width < AVATAR_MIN_SIDE) { URL.revokeObjectURL(url); return fail(`Photos must be at least ${AVATAR_MIN_SIDE}px wide.`); }
     } catch {
       URL.revokeObjectURL(url);
       return fail('That image could not be decoded. Try a different photo.');
     }
-    if (!alive.current) { URL.revokeObjectURL(url); return { ok: false, error: 'closed' }; }
+    if (!current()) { URL.revokeObjectURL(url); return { ok: false, error: 'closed' }; }
+    const { width, height } = size;
+    let problem = null;
+    if (!width || !height) problem = 'That image could not be decoded. Try a different photo.';
+    else if (Math.abs(width - height) > 1) problem = 'The cropped photo must be square (1:1).';
+    else if (width < AVATAR_MIN_SIDE) problem = `Photos must be at least ${AVATAR_MIN_SIDE}px wide.`;
+    else if (width > AVATAR_MAX_SIDE || height > AVATAR_MAX_SIDE) problem = `Photos must be at most ${AVATAR_MAX_SIDE}px wide.`;
+    if (problem) { URL.revokeObjectURL(url); return fail(problem); }
     revoke();
     urlRef.current = url;
     setStaged({ file, previewUrl: url, uploadedUrl: null });
@@ -713,60 +693,93 @@ function useAvatarEditor(alive) {
   }, [alive, revoke]);
 
   const discard = useCallback(() => {
+    tokenRef.current += 1;
     revoke();
     setStaged(null);
     setState({ status: 'idle', error: null });
   }, [revoke]);
 
-  const markUploaded = useCallback((uploadedUrl) => {
-    setStaged((s) => (s ? { ...s, uploadedUrl } : s));
+  const markUploaded = useCallback((file, uploadedUrl) => {
+    setStaged((s) => (s && s.file === file ? { ...s, uploadedUrl } : s));
   }, []);
 
-  return { staged, state, stage, discard, markUploaded };
+  return useMemo(() => ({ staged, state, stage, discard, markUploaded }), [staged, state, stage, discard, markUploaded]);
 }
 
 const allowedInteractionValues = (field) => new Set(field.options.map(([v]) => v));
 
-/**
- * Independent account settings. Loading/error/retry states, per-setting pending flags and per-setting
- * request sequencing; a late initial load never overwrites a value the user already changed, and a
- * failed write rolls back to the last server-confirmed value (never to a stale closure value).
- */
 function useInteractionSettings({ uid, alive }) {
-  const [loadState, setLoadState] = useState('loading'); // loading | ready | error
+  const [loadState, setLoadState] = useState('loading');
   const [values, setValues] = useState({});
   const [pending, setPending] = useState({});
   const [saved, setSaved] = useState({});
   const [errors, setErrors] = useState({});
   const confirmedRef = useRef({});
+  const desiredRef = useRef({});
+  const flushingRef = useRef({});
   const touchedRef = useRef(new Set());
-  const seqRef = useRef({});
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async () => {
+    loadSeqRef.current += 1;
+    const seq = loadSeqRef.current;
     setLoadState('loading');
     try {
       if (typeof settingsService?.getSettings !== 'function') throw new Error('unavailable');
       const res = await settingsService.getSettings(uid);
-      if (!alive.current) return;
+      if (!alive.current || seq !== loadSeqRef.current) return;
       const priv = isPlainObject(res?.privacy) ? res.privacy : null;
       if (!priv) throw new Error('empty');
       const merged = { ...(DEFAULT_SETTINGS?.privacy || {}), ...priv };
       const next = {};
       INTERACTION_FIELDS.forEach((f) => {
-        const allowed = allowedInteractionValues(f);
-        confirmedRef.current[f.key] = allowed.has(merged[f.key]) ? merged[f.key] : '';
-        if (!touchedRef.current.has(f.key)) next[f.key] = confirmedRef.current[f.key];
+        const confirmed = allowedInteractionValues(f).has(merged[f.key]) ? merged[f.key] : '';
+        if (!touchedRef.current.has(f.key)) { confirmedRef.current[f.key] = confirmed; next[f.key] = confirmed; }
       });
       setValues((curr) => ({ ...curr, ...next }));
       setLoadState('ready');
-    } catch {
-      if (alive.current) setLoadState('error');
+    } catch (error) {
+      logIgnored('EditProfileScreen:settings-load')(error);
+      if (alive.current && seq === loadSeqRef.current) setLoadState('error');
     }
   }, [uid, alive]);
 
   useEffect(() => { load(); }, [load]);
 
-  const update = useCallback(async (key, value) => {
+  const flush = useCallback(async (key) => {
+    if (flushingRef.current[key]) return;
+    flushingRef.current[key] = true;
+    let wrote = false;
+    try {
+      while (alive.current && desiredRef.current[key] !== undefined && desiredRef.current[key] !== confirmedRef.current[key]) {
+        const attempt = desiredRef.current[key];
+        try {
+          await settingsService.updateSetting(uid, `privacy.${key}`, attempt);
+          confirmedRef.current[key] = attempt;
+          wrote = true;
+        } catch (error) {
+          logIgnored('EditProfileScreen:settings-write')(error);
+          if (desiredRef.current[key] === attempt) {
+            desiredRef.current[key] = confirmedRef.current[key];
+            if (alive.current) {
+              setValues((curr) => ({ ...curr, [key]: confirmedRef.current[key] ?? '' }));
+              setErrors((e) => ({ ...e, [key]: userFacingError(error, 'Could not save this preference.') }));
+            }
+            wrote = false;
+            break;
+          }
+        }
+      }
+    } finally {
+      flushingRef.current[key] = false;
+      if (alive.current) {
+        setPending((p) => ({ ...p, [key]: false }));
+        if (wrote) setSaved((s) => ({ ...s, [key]: true }));
+      }
+    }
+  }, [uid, alive]);
+
+  const update = useCallback((key, value) => {
     const field = INTERACTION_FIELDS.find((f) => f.key === key);
     if (!field || !allowedInteractionValues(field).has(value)) return;
     if (typeof settingsService?.updateSetting !== 'function') {
@@ -774,77 +787,68 @@ function useInteractionSettings({ uid, alive }) {
       return;
     }
     touchedRef.current.add(key);
-    seqRef.current[key] = (seqRef.current[key] || 0) + 1;
-    const seq = seqRef.current[key];
+    desiredRef.current[key] = value;
     setValues((curr) => ({ ...curr, [key]: value }));
     setPending((p) => ({ ...p, [key]: true }));
     setSaved((s) => ({ ...s, [key]: false }));
     setErrors((e) => ({ ...e, [key]: null }));
-    try {
-      await settingsService.updateSetting(uid, `privacy.${key}`, value);
-      confirmedRef.current[key] = value;
-      if (alive.current && seqRef.current[key] === seq) {
-        setPending((p) => ({ ...p, [key]: false }));
-        setSaved((s) => ({ ...s, [key]: true }));
-      }
-    } catch (err) {
-      if (alive.current && seqRef.current[key] === seq) {
-        setValues((curr) => ({ ...curr, [key]: confirmedRef.current[key] ?? '' }));
-        setPending((p) => ({ ...p, [key]: false }));
-        setErrors((e) => ({ ...e, [key]: (err && err.message) || 'Could not save this preference.' }));
-      }
-    }
-  }, [uid, alive]);
+    flush(key);
+  }, [flush]);
 
-  return { loadState, values, pending, saved, errors, update, retry: load };
+  return useMemo(
+    () => ({ loadState, values, pending, saved, errors, update, retry: load }),
+    [loadState, values, pending, saved, errors, update, load],
+  );
 }
 
-/* ============================================================================================
- * Styles: one static, `epf-` scoped sheet (React 19 resource style: hoisted and de-duplicated).
- * Theme comes only from the `theme` value in ThemeContext via data-theme on the root.
- * Glass levels: cards = premium glass (layered translucency, no blur); header/action bar = deep
- * glass (the only backdrop-filter surfaces, to stay light on low-end GPUs).
- * ========================================================================================== */
 const STYLES = `
 .epf-root{
   --epf-font:var(--font-inter,'Inter'),ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
   --epf-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   position:relative;min-height:100vh;min-height:100dvh;box-sizing:border-box;
   font-family:var(--epf-font);color:var(--epf-text);background:var(--epf-bg);
+  --epf-grad:linear-gradient(135deg,#8B1EF3,#4431F7 55%,#055BFB);--epf-glow:rgba(200,43,255,0.35);
   -webkit-text-size-adjust:100%;
 }
 .epf-root *,.epf-root *::before,.epf-root *::after{box-sizing:border-box}
 .epf-root[data-theme='dark'],.epf-theme[data-theme='dark']{
-  --epf-bg:#03071B;--epf-text:#FFFFFF;--epf-text2:rgba(255,255,255,0.80);--epf-text3:rgba(255,255,255,0.58);
-  --epf-border:rgba(148,163,184,0.22);
-  --epf-card-bg:#0B1230;
-  --epf-card-shadow:0 14px 32px -16px rgba(0,0,0,0.85),inset 0 1px 0 rgba(255,255,255,0.08);
-  --epf-field:#131E4A;--epf-field-border:rgba(148,163,184,0.26);--epf-field-hover:#19275E;
-  --epf-accent:#8B7CFF;--epf-accent-text:#C4B8FF;--epf-accent-soft:rgba(139,124,255,0.16);--epf-accent-edge:rgba(160,150,255,0.38);
+  --epf-bg:#03071B;--epf-text:#FFFFFF;--epf-text2:rgba(255,255,255,0.80);--epf-text3:rgba(255,255,255,0.60);
+  --epf-border:rgba(255,255,255,0.10);
+  --epf-card-bg:linear-gradient(160deg,rgba(255,255,255,0.105),rgba(255,255,255,0.045) 46%,rgba(120,140,255,0.07));
+  --epf-card-shadow:0 26px 50px -30px rgba(0,0,0,0.7),inset 0 1px 0 rgba(255,255,255,0.17),inset 0 -1px 0 rgba(0,136,255,0.12),inset 0 0 38px rgba(130,110,255,0.05);
+  --epf-sheen:radial-gradient(60% 90% at 4% 0%,rgba(200,43,255,0.20),transparent 62%),radial-gradient(56% 86% at 100% 100%,rgba(0,136,255,0.17),transparent 64%),radial-gradient(30% 40% at 76% 0%,rgba(120,230,255,0.07),transparent 72%),linear-gradient(115deg,transparent 36%,rgba(255,255,255,0.055) 46%,transparent 56%),linear-gradient(180deg,rgba(255,255,255,0.08),transparent 28%);
+  --epf-spec:linear-gradient(90deg,transparent,rgba(240,244,255,0.48) 26%,rgba(240,244,255,0.48) 74%,transparent) center top/86% 1px no-repeat;
+  --epf-rim:conic-gradient(from 200deg at 50% 50%,rgba(255,255,255,0.34),rgba(200,43,255,0.28) 22%,rgba(0,136,255,0.34) 46%,rgba(255,255,255,0.08) 66%,rgba(139,30,243,0.26) 84%,rgba(255,255,255,0.34));
+  --epf-field:rgba(255,255,255,0.07);--epf-field-border:rgba(255,255,255,0.18);--epf-field-hover:rgba(255,255,255,0.11);
+  --epf-field-shadow:inset 0 1px 0 rgba(255,255,255,0.07);
+  --epf-accent:#8B7CFF;--epf-accent-text:#C4B8FF;--epf-accent-soft:rgba(139,124,255,0.17);--epf-accent-edge:rgba(160,150,255,0.40);
   --epf-ok:#6EE7B7;--epf-warn:#FCD34D;--epf-err:#FB7185;--epf-err-bg:rgba(244,63,94,0.14);--epf-warn-bg:rgba(245,158,11,0.12);--epf-ok-bg:rgba(16,185,129,0.12);
-  --epf-amber:#FCD34D;--epf-amber-soft:rgba(245,158,11,0.14);--epf-amber-edge:rgba(245,158,11,0.32);
-  --epf-bar-bg:#070C26;--epf-bar-edge:rgba(148,163,184,0.24);
-  --epf-page-glow:radial-gradient(65% 30% at 88% -4%,${brandRgba(0.11)},transparent 70%),radial-gradient(55% 24% at 0% 42%,rgba(5,91,251,0.07),transparent 70%);
+  --epf-amber:#FCD34D;--epf-amber-soft:rgba(245,158,11,0.14);--epf-amber-edge:rgba(245,158,11,0.34);
+  --epf-bar-bg:linear-gradient(180deg,rgba(150,160,255,0.12),rgba(8,12,44,0.56));--epf-bar-edge:rgba(255,255,255,0.12);--epf-bar-shadow:0 -14px 34px -18px rgba(0,0,0,0.6);
+  --epf-page-glow:radial-gradient(68% 34% at 86% -4%,${brandRgba(0.17)},transparent 70%),radial-gradient(58% 28% at 0% 42%,rgba(5,91,251,0.10),transparent 70%),radial-gradient(48% 24% at 62% 100%,rgba(200,43,255,0.07),transparent 70%);
 }
 .epf-root[data-theme='light'],.epf-theme[data-theme='light']{
   --epf-bg:#F6F8FC;--epf-text:#0F172A;--epf-text2:#475569;--epf-text3:#64748B;
-  --epf-border:rgba(15,23,42,0.13);
-  --epf-card-bg:#FFFFFF;
-  --epf-card-shadow:0 10px 26px -14px rgba(15,23,42,0.16),0 1px 3px rgba(15,23,42,0.06);
-  --epf-field:#F1F5F9;--epf-field-border:rgba(15,23,42,0.18);--epf-field-hover:#E2E8F0;
+  --epf-border:rgba(15,23,42,0.09);
+  --epf-card-bg:linear-gradient(160deg,rgba(255,255,255,0.84),rgba(255,255,255,0.58) 52%,rgba(232,238,255,0.66));
+  --epf-card-shadow:0 22px 44px -30px rgba(40,50,110,0.40),0 1px 2px rgba(15,23,42,0.05),inset 0 1px 0 #FFFFFF,inset 0 -1px 0 rgba(110,130,240,0.12),inset 0 0 30px rgba(255,255,255,0.55);
+  --epf-sheen:radial-gradient(60% 90% at 4% 0%,rgba(200,43,255,0.09),transparent 62%),radial-gradient(56% 86% at 100% 100%,rgba(0,136,255,0.11),transparent 64%),radial-gradient(34% 44% at 74% 0%,rgba(255,255,255,0.85),transparent 72%),linear-gradient(115deg,transparent 36%,rgba(255,255,255,0.60) 46%,transparent 56%),linear-gradient(180deg,rgba(255,255,255,0.8),transparent 30%);
+  --epf-spec:linear-gradient(90deg,transparent,#FFFFFF 26%,#FFFFFF 74%,transparent) center top/88% 1px no-repeat;
+  --epf-rim:conic-gradient(from 200deg at 50% 50%,#FFFFFF,rgba(200,43,255,0.24) 22%,rgba(0,136,255,0.32) 46%,rgba(255,255,255,0.80) 66%,rgba(139,30,243,0.22) 84%,#FFFFFF);
+  --epf-field:rgba(255,255,255,0.78);--epf-field-border:rgba(15,23,42,0.17);--epf-field-hover:rgba(255,255,255,0.96);
+  --epf-field-shadow:inset 0 1px 0 rgba(255,255,255,0.9);
   --epf-accent:${tokens.color.brand.indigo};--epf-accent-text:${tokens.color.brand.indigo};--epf-accent-soft:rgba(68,49,247,0.10);--epf-accent-edge:rgba(68,49,247,0.36);
   --epf-ok:#047857;--epf-warn:#92400E;--epf-err:#E11D48;--epf-err-bg:rgba(225,29,72,0.08);--epf-warn-bg:rgba(217,119,6,0.10);--epf-ok-bg:rgba(5,150,105,0.10);
   --epf-amber:#92400E;--epf-amber-soft:rgba(217,119,6,0.11);--epf-amber-edge:rgba(217,119,6,0.36);
-  --epf-bar-bg:#FFFFFF;--epf-bar-edge:rgba(15,23,42,0.14);
-  --epf-page-glow:radial-gradient(65% 28% at 88% -4%,${brandRgba(0.06)},transparent 70%),radial-gradient(55% 24% at 0% 42%,rgba(5,91,251,0.04),transparent 70%);
+  --epf-bar-bg:linear-gradient(180deg,rgba(255,255,255,0.80),rgba(246,248,252,0.92));--epf-bar-edge:rgba(15,23,42,0.10);--epf-bar-shadow:0 -14px 30px -18px rgba(40,50,110,0.30);
+  --epf-page-glow:radial-gradient(68% 32% at 86% -4%,${brandRgba(0.09)},transparent 70%),radial-gradient(58% 26% at 0% 42%,rgba(5,91,251,0.06),transparent 70%);
 }
 .epf-root::before{content:'';position:absolute;inset:0;pointer-events:none;background:var(--epf-page-glow);z-index:0}
 .epf-main{position:relative;z-index:1;max-width:760px;margin:0 auto;padding:12px 16px 32px;display:flex;flex-direction:column;gap:16px}
 
-.epf-theme{--epf-font:var(--font-inter,'Inter'),ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--epf-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-family:var(--epf-font);color:var(--epf-text);background:var(--epf-bg);border-radius:14px;padding:4px}
+.epf-theme{--epf-grad:linear-gradient(135deg,#8B1EF3,#4431F7 55%,#055BFB);--epf-font:var(--font-inter,'Inter'),ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--epf-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-family:var(--epf-font);color:var(--epf-text);background:var(--epf-bg);border-radius:14px;padding:4px}
 .epf-theme *{box-sizing:border-box}
 
-/* Header + section nav */
 .epf-header{display:flex;align-items:center;gap:12px}
 .epf-back{flex:none;width:44px;height:44px;border-radius:14px;border:1px solid var(--epf-border);background:var(--epf-card-bg);color:var(--epf-text);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .epf-back svg{width:20px;height:20px}
@@ -856,13 +860,17 @@ const STYLES = `
 .epf-nav-btn{flex:none;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--epf-border);background:var(--epf-card-bg);color:var(--epf-text2);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .epf-nav-btn:hover{color:var(--epf-text)}
 
-/* Identity summary */
 .epf-summary{display:flex;align-items:center;gap:12px}
 .epf-summary-name{margin:0;font-size:15px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
 .epf-handle{font-family:var(--epf-mono);font-size:13px;color:var(--epf-accent-text);overflow-wrap:anywhere}
 
-/* Card: crisp single-elevation editorial surface without glass-on-glass stacking */
-.epf-card{position:relative;border-radius:20px;border:1px solid var(--epf-border);background:var(--epf-card-bg);box-shadow:var(--epf-card-shadow);scroll-margin-top:16px}
+.epf-card{position:relative;isolation:isolate;border-radius:22px;border:1px solid var(--epf-border);background:var(--epf-card-bg);box-shadow:var(--epf-card-shadow);scroll-margin-top:16px;-webkit-backdrop-filter:blur(16px) saturate(170%);backdrop-filter:blur(16px) saturate(170%)}
+.epf-card::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:var(--epf-spec),var(--epf-sheen);z-index:0}
+.epf-card::after{content:'';display:none;position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;z-index:2}
+@supports ((-webkit-mask-composite:xor) or (mask-composite:exclude)){
+  .epf-card::after{display:block;padding:1px;background:var(--epf-rim);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude}
+}
+.epf-input,.epf-select,.epf-textarea{box-shadow:var(--epf-field-shadow)}
 .epf-card[data-tone='amber']{border-color:var(--epf-amber-edge)}
 .epf-card-inner{position:relative;z-index:1;padding:18px;display:flex;flex-direction:column;gap:16px}
 .epf-card-head{display:flex;align-items:flex-start;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--epf-border)}
@@ -873,7 +881,6 @@ const STYLES = `
 .epf-icon-chip[data-tone='amber']{color:var(--epf-amber);background:var(--epf-amber-soft);border-color:var(--epf-amber-edge)}
 .epf-icon-chip svg{width:18px;height:18px}
 
-/* Fields */
 .epf-field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .epf-label-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .epf-label{font-size:13px;font-weight:700;color:var(--epf-text)}
@@ -899,7 +906,6 @@ const STYLES = `
 @media (min-width:600px){.epf-grid2{grid-template-columns:1fr 1fr}}
 .epf-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
-/* Buttons */
 .epf-btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;border-radius:14px;border:1px solid var(--epf-field-border);background:var(--epf-field);color:var(--epf-text);font:inherit;font-size:14px;font-weight:700;cursor:pointer;transition:background-color .15s ease,filter .15s ease,transform .1s ease;-webkit-tap-highlight-color:transparent}
 .epf-btn svg{width:16px;height:16px;flex:none}
 .epf-btn:hover{background:var(--epf-field-hover)}
@@ -923,7 +929,6 @@ const STYLES = `
 .epf-icon-btn[data-danger='true']{color:var(--epf-err);background:var(--epf-err-bg)}
 .epf-icon-btn[data-danger='true']:hover{color:#FFFFFF;background:#E11D48}
 
-/* Pills, toggles, rows */
 .epf-pills{display:flex;flex-wrap:wrap;gap:8px}
 .epf-pill{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--epf-field-border);background:var(--epf-field);color:var(--epf-text2);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .epf-pill[aria-pressed='true']{color:var(--epf-text);border-color:var(--epf-accent-edge);background:var(--epf-accent-soft);box-shadow:inset 0 1px 0 rgba(255,255,255,0.12)}
@@ -947,7 +952,6 @@ const STYLES = `
 .epf-toggle:disabled{opacity:.55;cursor:not-allowed}
 .epf-tap{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
 
-/* Status, banners */
 .epf-status{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--epf-border);font-size:12px;font-weight:700;line-height:1.2}
 .epf-status svg{width:13px;height:13px;flex:none}
 .epf-status[data-tone='ok']{color:var(--epf-ok);background:var(--epf-ok-bg);border-color:transparent}
@@ -964,7 +968,6 @@ const STYLES = `
 .epf-spin{animation:epf-spin .9s linear infinite}
 @keyframes epf-spin{to{transform:rotate(360deg)}}
 
-/* Avatar */
 .epf-avatar-wrap{position:relative;flex:none;width:96px;height:96px;border-radius:50%;padding:3px;background-color:${tokens.color.brand.indigo};background-image:var(--epf-grad);box-shadow:0 10px 24px -12px var(--epf-glow)}
 .epf-avatar{width:100%;height:100%;border-radius:50%;overflow:hidden;background:#0B1234;border:3px solid var(--epf-bg);position:relative}
 .epf-avatar img{width:100%;height:100%;object-fit:cover;display:block}
@@ -972,7 +975,6 @@ const STYLES = `
 .epf-avatar-btn svg{width:18px;height:18px}
 .epf-avatar-block{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 
-/* Links */
 .epf-link{display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:16px;border:1px solid var(--epf-border);background:var(--epf-field)}
 .epf-link[data-primary='true']{border-color:var(--epf-amber-edge)}
 .epf-link-grid{display:grid;grid-template-columns:1fr;gap:10px}
@@ -981,7 +983,6 @@ const STYLES = `
 .epf-empty{padding:20px;border-radius:16px;border:1px dashed var(--epf-field-border);text-align:center;color:var(--epf-text2);font-size:13px}
 .epf-empty svg{width:22px;height:22px;opacity:.5;margin-bottom:6px}
 
-/* Heraldry */
 .epf-aura-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 @media (min-width:600px){.epf-aura-grid{grid-template-columns:repeat(5,1fr)}}
 .epf-aura{min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:8px;border-radius:14px;border:1px solid var(--epf-field-border);background:var(--epf-field);color:var(--epf-text);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
@@ -989,8 +990,7 @@ const STYLES = `
 .epf-aura[aria-pressed='true']{border-color:var(--epf-amber-edge);background:var(--epf-amber-soft)}
 .epf-aura[aria-pressed='true'] i{box-shadow:0 0 0 2px var(--epf-bg),0 0 0 4px var(--epf-amber-edge)}
 
-/* Sticky action bar (single save control, solid elevated surface clearing mobile BottomNav) */
-.epf-bar{position:sticky;bottom:calc(88px + env(safe-area-inset-bottom,0px));z-index:20;margin-top:8px;padding:12px 16px;background:var(--epf-bar-bg);border-top:1px solid var(--epf-bar-edge);border-radius:20px 20px 0 0;box-shadow:0 -10px 30px -14px rgba(0,0,0,0.35)}
+.epf-bar{position:sticky;bottom:calc(88px + env(safe-area-inset-bottom,0px));z-index:20;margin-top:8px;padding:12px 16px;background:var(--epf-bar-bg);border-top:1px solid var(--epf-bar-edge);border-radius:22px 22px 0 0;box-shadow:var(--epf-bar-shadow),inset 0 1px 0 rgba(255,255,255,0.14);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%)}
 @media (min-width:1024px){.epf-bar{bottom:0;border-radius:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px))}}
 .epf-bar-inner{max-width:760px;margin:0 auto;display:flex;align-items:center;gap:12px}
 .epf-bar-status{flex:1;min-width:0;font-size:13px;line-height:1.3;color:var(--epf-text2)}
@@ -1004,20 +1004,21 @@ details.epf-more summary svg{width:16px;height:16px;transition:transform .15s ea
 .epf-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .epf-center{min-height:60vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;position:relative;z-index:1}
 
+.epf-modal-loading{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;gap:10px;background:rgba(3,7,27,0.55);color:#FFFFFF;font-size:14px;font-weight:600}
+.epf-modal-loading svg{width:20px;height:20px}
 @supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
-  .epf-root[data-theme='dark'] .epf-card{background:linear-gradient(158deg,rgba(26,34,86,0.92),rgba(12,18,58,0.94))}
+  .epf-root[data-theme='dark'] .epf-card{background:linear-gradient(160deg,rgba(30,38,92,0.94),rgba(14,20,62,0.96))}
   .epf-root[data-theme='light'] .epf-card{background:rgba(255,255,255,0.95)}
-  .epf-root[data-theme='dark'] .epf-bar{background:rgba(5,9,34,0.96)}
+  .epf-root[data-theme='dark'] .epf-bar{background:rgba(6,10,36,0.97)}
   .epf-root[data-theme='light'] .epf-bar{background:rgba(246,248,252,0.97)}
 }
-/* Lite/performance modes and reduced transparency drop the blur but keep the layered material. */
 .lite-mode .epf-card,[data-lite-mode='true'] .epf-card,[data-performance='lite'] .epf-card,
 .lite-mode .epf-bar,[data-lite-mode='true'] .epf-bar,[data-performance='lite'] .epf-bar{-webkit-backdrop-filter:none;backdrop-filter:none}
 @media (prefers-reduced-transparency:reduce){
   .epf-card,.epf-bar{-webkit-backdrop-filter:none;backdrop-filter:none}
-  .epf-root[data-theme='dark'] .epf-card{background:linear-gradient(158deg,rgba(26,34,86,0.94),rgba(12,18,58,0.96))}
+  .epf-root[data-theme='dark'] .epf-card{background:linear-gradient(160deg,rgba(30,38,92,0.95),rgba(14,20,62,0.97))}
   .epf-root[data-theme='light'] .epf-card{background:rgba(255,255,255,0.96)}
-  .epf-root[data-theme='dark'] .epf-bar{background:rgba(5,9,34,0.97)}
+  .epf-root[data-theme='dark'] .epf-bar{background:rgba(6,10,36,0.98)}
   .epf-root[data-theme='light'] .epf-bar{background:rgba(246,248,252,0.98)}
 }
 @media (prefers-reduced-motion:reduce){
@@ -1027,19 +1028,32 @@ details.epf-more summary svg{width:16px;height:16px;transition:transform .15s ea
 @media (forced-colors:active){
   .epf-card,.epf-input,.epf-select,.epf-textarea,.epf-btn,.epf-pill,.epf-type,.epf-aura,.epf-bar{border:1px solid CanvasText;background:Canvas;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
   .epf-card::before,.epf-card::after,.epf-root::before{display:none}
+  .epf-modal-loading{background:Canvas;color:CanvasText}
   .epf-pill[aria-pressed='true'],.epf-type[aria-pressed='true'],.epf-aura[aria-pressed='true'],.epf-toggle[aria-checked='true']{outline:2px solid Highlight}
 }
 `;
 
-/* ============================================================================================
- * Presentational primitives
- * ========================================================================================== */
 const ErrorText = ({ id, children }) => (children ? (
   <p id={id} className="epf-error" role="alert">
     <AlertCircle aria-hidden="true" focusable="false" />
     <span>{children}</span>
   </p>
 ) : null);
+
+const Avatar = memo(function Avatar({ src, fallback, alt }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [src]);
+  return (
+    <img
+      src={failed ? fallback : src}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+      onError={() => { if (!failed) setFailed(true); }}
+    />
+  );
+});
 
 const Card = memo(function Card({ id, icon: Icon, title, description, tone, action, children }) {
   return (
@@ -1124,7 +1138,6 @@ const SelectControl = ({ id, name, label, value, options, onChange, disabled, de
   );
 };
 
-/** One labelled audience/setting row: text on the left, select on the right (wraps on narrow screens). */
 const SettingRow = memo(function SettingRow({
   id, name, icon: Icon, label, hint, value, options, onChange, disabled, note, statusNode, placeholder,
 }) {
@@ -1193,12 +1206,8 @@ const USERNAME_STATUS_VIEW = {
 };
 const usernameStatusText = (status) => (USERNAME_STATUS_VIEW[status] ? USERNAME_STATUS_VIEW[status].text : '');
 
-/* ============================================================================================
- * Sections (memoised; each receives only what it renders)
- * ========================================================================================== */
-
 const IdentitySection = memo(function IdentitySection({
-  baseId, avatarSrc, hasRemoteAvatar, hasStaged, avatarError, onOpenAvatar, onRemoveAvatar, removing,
+  baseId, avatarSrc, avatarFallback, hasRemoteAvatar, hasStaged, avatarError, onOpenAvatar, onRemoveAvatar, removing,
   displayName, username, usernameStatus, generating, onGenerate, onCopyUsername, onChange, onUsernameChange,
   errors, hasUsernameService, canGenerate,
 }) {
@@ -1207,7 +1216,7 @@ const IdentitySection = memo(function IdentitySection({
   const StatusIcon = view ? view.icon : null;
   return (
     <Card
-      id="epf-identity"
+      id={`${baseId}-sec-identity`}
       icon={User}
       title="Identity & avatar"
       description="Your circular avatar, name and unique username. Arvdoul does not use cover images."
@@ -1215,7 +1224,7 @@ const IdentitySection = memo(function IdentitySection({
       <div className="epf-avatar-block">
         <div className="epf-avatar-wrap">
           <div className="epf-avatar">
-            <LazyImage src={avatarSrc} alt={displayName ? `${displayName} profile photo` : 'Profile photo'} className="w-full h-full object-cover" />
+            <Avatar src={avatarSrc} fallback={avatarFallback} alt={displayName ? `${displayName} profile photo` : 'Profile photo'} />
           </div>
           <button type="button" className="epf-avatar-btn" onClick={onOpenAvatar} aria-label="Change profile photo">
             <Camera aria-hidden="true" focusable="false" />
@@ -1335,7 +1344,7 @@ const AboutSection = memo(function AboutSection({
   };
   const pronounsId = `${baseId}-pronouns`;
   return (
-    <Card id="epf-about" icon={Sparkles} title="About you" description="Optional details that appear on your profile.">
+    <Card id={`${baseId}-sec-about`} icon={Sparkles} title="About you" description="Optional details that appear on your profile.">
       <TextField id={`${baseId}-tagline`} name="tagline" label="Tagline" optional value={tagline} onChange={onChange} error={errors.tagline}
         maxLength={STATUS_MAX} counter placeholder="Building soundscapes & open-source tools" />
       <TextField id={`${baseId}-bio`} name="bio" label="Bio" optional multiline rows={4} value={bio} onChange={onChange} error={errors.bio}
@@ -1368,9 +1377,9 @@ const AboutSection = memo(function AboutSection({
   );
 });
 
-const ClassificationSection = memo(function ClassificationSection({ profileType, baselineType, onChange, error }) {
+const ClassificationSection = memo(function ClassificationSection({ baseId, profileType, baselineType, onChange, error }) {
   return (
-    <Card id="epf-type" icon={Briefcase} title="Account classification" description="How your profile is labelled.">
+    <Card id={`${baseId}-sec-type`} icon={Briefcase} title="Account classification" description="How your profile is labelled.">
       <div className="epf-type-grid" role="group" aria-label="Account classification">
         {PROFILE_TYPE_OPTIONS.map((opt) => (
           <button key={opt.id} type="button" className="epf-type" aria-pressed={profileType === opt.id} onClick={() => onChange('profileType', opt.id)}>
@@ -1411,7 +1420,7 @@ const LocationLinksSection = memo(function LocationLinksSection({
   const locId = `${baseId}-location`;
   const hidden = locationPrivacy === 'hidden';
   return (
-    <Card id="epf-links" icon={MapPin} title="Location & links" description="Where you are and where people can find you.">
+    <Card id={`${baseId}-sec-links`} icon={MapPin} title="Location & links" description="Where you are and where people can find you.">
       <div className="epf-stack">
         <div className="epf-row" style={{ justifyContent: 'space-between' }}>
           <span className="epf-label">Location</span>
@@ -1520,7 +1529,7 @@ const CreatorSection = memo(function CreatorSection({ baseId, category, email, t
   const options = (knownCategory ? CREATOR_CATEGORIES : [category, ...CREATOR_CATEGORIES]).map((c) => ({ value: c, label: c }));
   return (
     <Card
-      id="epf-creator"
+      id={`${baseId}-sec-creator`}
       icon={Briefcase}
       tone="amber"
       title="Creator identity"
@@ -1557,7 +1566,7 @@ const CivicRoyalSection = memo(function CivicRoyalSection({
   baseId, royalUnlocked, motto, aura, showLevel, showReputation, showStreak, defaultTab, onChange, onOpenTitles, errors,
 }) {
   return (
-    <Card id="epf-civic" icon={Crown} tone={royalUnlocked ? 'amber' : undefined} title="Royal & civic presentation"
+    <Card id={`${baseId}-sec-civic`} icon={Crown} tone={royalUnlocked ? 'amber' : undefined} title="Royal & civic presentation"
       description="Heraldry, profile badges and your starting tab.">
       {royalUnlocked ? (
         <div className="epf-stack">
@@ -1649,7 +1658,7 @@ const PrivacySection = memo(function PrivacySection({ baseId, isPrivate, privacy
   );
   const economic = privacy.economicStatus || VISIBILITY_SCOPES.ONLY_ME;
   return (
-    <Card id="epf-privacy" icon={Lock} title="Privacy & audience" description="Who can see what. Private accounts always narrow these settings.">
+    <Card id={`${baseId}-sec-privacy`} icon={Lock} title="Privacy & audience" description="Who can see what. Private accounts always narrow these settings.">
       <Toggle id={`${baseId}-private`} name="isPrivate" icon={Lock} label="Private account"
         hint="Only approved friends can see your posts and highlights. Friend requests need your approval. Each setting below can only narrow this further, never widen it."
         checked={isPrivate} onChange={onFlag} />
@@ -1709,7 +1718,7 @@ const InteractionSection = memo(function InteractionSection({ baseId, settings, 
   const { loadState, values, pending, saved, errors, update, retry } = settings;
   const note = `${baseId}-interaction-note`;
   return (
-    <Card id="epf-interaction" icon={Sliders} title="Interaction preferences"
+    <Card id={`${baseId}-sec-interaction`} icon={Sliders} title="Interaction preferences"
       description="Saved instantly to your account settings. They are not part of the Save button below.">
       {loadState === 'error' ? (
         <div className="epf-banner" data-tone="warn" role="alert">
@@ -1767,12 +1776,9 @@ const InteractionSection = memo(function InteractionSection({ baseId, settings, 
   );
 });
 
-/* ============================================================================================
- * Editor (composition layer). Mounted with key={authUid}: a new account is a fresh editor.
- * ========================================================================================== */
 const SECTION_NAV = [
-  ['epf-identity', 'Identity'], ['epf-about', 'About'], ['epf-type', 'Type'], ['epf-links', 'Location & links'],
-  ['epf-creator', 'Creator', 'creator'], ['epf-civic', 'Civic'], ['epf-privacy', 'Privacy'], ['epf-interaction', 'Interaction'],
+  ['identity', 'Identity'], ['about', 'About'], ['type', 'Type'], ['links', 'Location & links'],
+  ['creator', 'Creator', 'creator'], ['civic', 'Civic'], ['privacy', 'Privacy'], ['interaction', 'Interaction'],
 ];
 const FIELD_LABELS = {
   displayName: 'display name', username: 'username', bio: 'bio', tagline: 'tagline', location: 'location',
@@ -1792,6 +1798,13 @@ const verdictMessage = (verdict, name) => {
   if (verdict === USERNAME_STATUS.INVALID || verdict === USERNAME_STATUS.IDLE) return `Use ${USERNAME_MIN}-${USERNAME_MAX} letters, numbers, dots or underscores.`;
   return `We could not verify @${name}. Check your connection and try saving again.`;
 };
+
+class ModalBoundary extends Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error) { logIgnored('EditProfileScreen:modal')(error); if (this.props.onFail) this.props.onFail(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUserProfile, userService, loadStoreProfile }) {
   const { hasTopAppBar } = useLayoutChrome();
@@ -1837,22 +1850,20 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
   const hasUsernameService = typeof userService?.checkUsernameAvailability === 'function';
   const canGenerate = typeof userService?.generateUniqueUsername === 'function' && hasUsernameService;
 
-  // Avatar source: staged object URL, else the canonical URL (override bridges the gap until context catches up).
   const remotePhoto = photoOverride !== undefined ? photoOverride : (typeof profile.photoURL === 'string' ? profile.photoURL : '');
   useEffect(() => {
     if (photoOverride !== undefined && (profile.photoURL || '') === photoOverride) setPhotoOverride(undefined);
   }, [profile.photoURL, photoOverride]);
   const hasRemoteAvatar = Boolean(remotePhoto);
+  const avatarFallback = getSafeAvatarUrl(null, form.displayName || profile.displayName || null, authUid);
   const avatarSrc = avatar.staged
     ? avatar.staged.previewUrl
     : getSafeAvatarUrl(remotePhoto || null, form.displayName || profile.displayName || null, authUid);
 
-  // Dirty tracking is structural, per field, against the normalised baseline.
   const dirtyKeys = useMemo(() => FORM_KEYS.filter((k) => !valuesEqual(form[k], baseline[k])), [form, baseline]);
   const isDirty = dirtyKeys.length > 0 || Boolean(avatar.staged);
   const activeConflicts = state.conflicts.filter((k) => !valuesEqual(form[k], baseline[k]));
 
-  // ---- field handlers (stable) ----
   const clearError = useCallback((key) => {
     setFieldErrors((prev) => (prev[key] ? { ...prev, [key]: null } : prev));
   }, []);
@@ -1914,19 +1925,24 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
     }
   }, [form.displayName, profile.displayName, ctx.email, uname, alive, setField]);
 
-  // ---- store synchronisation (after the authoritative write; never rolls the write back) ----
   const syncStores = useCallback(async (uid, updates) => {
     let ok = true;
     try {
-      useProfileStore.setState((s) => (s.profile && (s.profile.uid === uid || s.profile.id === uid)
-        ? { profile: { ...s.profile, ...updates } } : s));
-    } catch { ok = false; }
+      useProfileStore.setState((st) => (st.profile && ownerIds(st.profile).includes(uid)
+        ? { profile: { ...st.profile, ...updates } } : st));
+    } catch (error) { ok = false; logIgnored('EditProfileScreen:sync-profile-store')(error); }
     try {
       const app = useAppStore.getState().currentUser;
-      if (app && (app.uid === uid || app.id === uid)) useAppStore.getState().setCurrentUser({ ...app, ...updates });
-    } catch { ok = false; }
-    try { patchCachedProfile(uid, updates); invalidateProfileCache(uid); } catch { ok = false; }
-    try { if (typeof loadStoreProfile === 'function') await loadStoreProfile(uid, uid, { force: true }); } catch { ok = false; }
+      if (app && ownerIds(app).includes(uid)) useAppStore.getState().setCurrentUser({ ...app, ...updates });
+    } catch (error) { ok = false; logIgnored('EditProfileScreen:sync-app-store')(error); }
+    try { patchCachedProfile(uid, updates); } catch (error) { ok = false; logIgnored('EditProfileScreen:patch-cache')(error); }
+    try {
+      if (typeof loadStoreProfile === 'function') await loadStoreProfile(uid, uid, { force: true });
+    } catch (error) {
+      ok = false;
+      logIgnored('EditProfileScreen:reload-profile')(error);
+      try { invalidateProfileCache(uid); } catch (inner) { logIgnored('EditProfileScreen:invalidate-cache')(inner); }
+    }
     return ok;
   }, [loadStoreProfile]);
 
@@ -1942,17 +1958,16 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
     });
   }, [syncStores]);
 
-  // ---- validation display + focus ----
   const focusIdFor = useCallback((key, links) => {
     if (key === 'links') {
       const firstId = links && Object.keys(links).find((id) => links[id]);
-      return firstId ? `${baseId}-link-${firstId}-url` : 'epf-links-h';
+      return firstId ? `${baseId}-link-${firstId}-url` : `${baseId}-sec-links-h`;
     }
     const map = {
       username: `${baseId}-username`, displayName: `${baseId}-displayName`, bio: `${baseId}-bio`, tagline: `${baseId}-tagline`,
       website: `${baseId}-website`, location: `${baseId}-location`, pronouns: `${baseId}-pronouns`, profession: `${baseId}-profession`,
       education: `${baseId}-education`, gender: `${baseId}-gender`, inquiriesEmail: `${baseId}-inquiries`, defaultTab: `${baseId}-tab`,
-      privacy: 'epf-privacy-h', profileType: 'epf-type-h', crestAura: 'epf-civic-h',
+      privacy: `${baseId}-sec-privacy-h`, profileType: `${baseId}-sec-type-h`, crestAura: `${baseId}-sec-civic-h`,
     };
     return map[key] || null;
   }, [baseId]);
@@ -1963,7 +1978,7 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
     const entries = Object.entries(fields || {}).filter(([, v]) => v);
     const first = entries[0];
     const message = (first && first[1]) || general || 'Please correct the highlighted fields.';
-    setSubmitError({ title: 'Your changes were not saved', message, count: entries.length });
+    setSubmitError({ title: 'Your changes were not saved', message });
     toast.error(message);
     if (first) {
       const id = focusIdFor(first[0], links);
@@ -1980,7 +1995,6 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
     }
   }, [focusRequest]);
 
-  // ---- save ----
   const handleSave = useCallback(async (event) => {
     if (event && event.preventDefault) event.preventDefault();
     if (savingRef.current || removingRef.current) return;
@@ -1988,8 +2002,14 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
       setSubmitError({ title: 'Saving is unavailable', message: 'The profile service is not available right now. Your edits are kept.' });
       return;
     }
+    if (activeConflicts.length > 0) {
+      setSubmitError({ title: 'Resolve changes first', message: 'Your profile changed elsewhere. Keep your edits or use the latest values before saving.' });
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
+    setShowAvatar(false);
+    setShowLocation(false);
     setSubmitError(null);
     try {
       const { errors, linkErrors: linkErrs, raw } = prepareUpdates(form, { creatorUnlocked, royalUnlocked });
@@ -1997,8 +2017,9 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
 
       const validation = validateProfileUpdate(raw);
       if (!validation || !validation.valid) {
-        const mapped = mapValidationErrors(validation && validation.errors);
-        showErrors(mapped.fields, {}, mapped.general);
+        const mapped = mapValidationErrors(validation && validation.errors, form.links);
+        if (Object.keys(mapped.linkErrors).length && !mapped.fields.links) mapped.fields.links = 'Fix the highlighted links or remove them.';
+        showErrors(mapped.fields, mapped.linkErrors, mapped.general);
         return;
       }
       const updates = { ...validation.sanitized };
@@ -2015,11 +2036,11 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
       if (staged) {
         uploadedUrl = staged.uploadedUrl;
         if (!uploadedUrl) {
-          if (typeof userService?.uploadAvatar !== 'function') throw new Error('Photo uploads are unavailable right now. Your other edits are kept.');
+          if (typeof userService?.uploadAvatar !== 'function') throw safeError('Photo uploads are unavailable right now. Your other edits are kept.');
           const result = await userService.uploadAvatar(authUid, staged.file);
           uploadedUrl = pickUploadedUrl(result);
-          if (!uploadedUrl) throw new Error('Could not confirm the uploaded photo. Please try again.');
-          if (alive.current) avatar.markUploaded(uploadedUrl);
+          if (!uploadedUrl) throw safeError('Could not confirm the uploaded photo. Please try again.');
+          if (alive.current) avatar.markUploaded(staged.file, uploadedUrl);
         }
         updates.photoURL = uploadedUrl;
       }
@@ -2028,12 +2049,10 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
       if (typeof updateUserProfile === 'function') {
         await updateUserProfile(updates, { silent: true });
       } else {
-        const { photoURL: alreadySaved, ...rest } = updates; // uploadAvatar already stored the photo
+        const { photoURL: storedByUpload, ...rest } = updates;
         await userService.updateUserProfile(authUid, uploadedUrl ? rest : updates);
-        if (alreadySaved === undefined) { /* nothing extra */ }
       }
 
-      // The write is committed from here on. Store/cache problems are warnings, never rollbacks.
       const synced = await syncStores(authUid, updates);
       if (!alive.current) return;
       dispatch({ type: 'saved', form: profileToForm({ ...profile, ...updates }, ctx) });
@@ -2045,10 +2064,11 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
       leavingRef.current = true;
       navigate('/profile/me');
     } catch (error) {
-      const message = (error && error.message) || 'Failed to update profile';
-      if (/username/i.test(message) && /(taken|exists|already|unavailable|conflict)/i.test(message)) {
-        showErrors({ username: message });
+      logIgnored('EditProfileScreen:save')(error);
+      if (isUsernameConflict(error)) {
+        showErrors({ username: 'That username was just taken. Choose another or use Suggest.' });
       } else {
+        const message = userFacingError(error, 'We could not save your profile. Your edits are kept, so you can try again.');
         setSubmitError({ title: 'Your changes were not saved', message, retry: true });
         toast.error(message);
       }
@@ -2056,11 +2076,11 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
       savingRef.current = false;
       if (alive.current) setSaving(false);
     }
-  }, [form, creatorUnlocked, royalUnlocked, canPersist, currentUsername, uname, avatar, userService, updateUserProfile,
+  }, [activeConflicts, form, creatorUnlocked, royalUnlocked, canPersist, currentUsername, uname, avatar, userService, updateUserProfile,
     authUid, profile, ctx, navigate, syncStores, warnSync, showErrors, alive]);
 
-  // ---- avatar ----
   const handleAvatarCropped = useCallback(async (file) => {
+    if (savingRef.current || removingRef.current) return false;
     const res = await avatar.stage(file);
     if (!res.ok && res.error && res.error !== 'closed') toast.error(res.error);
     return res.ok;
@@ -2079,6 +2099,8 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
     if (!canPersist) { toast.error('Removing the photo is unavailable right now.'); return; }
     removingRef.current = true;
     setRemoving(true);
+    setShowAvatar(false);
+    setShowLocation(false);
     try {
       if (typeof updateUserProfile === 'function') await updateUserProfile({ photoURL: '' }, { silent: true });
       else await userService.updateUserProfile(authUid, { photoURL: '' });
@@ -2090,18 +2112,19 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
         if (!synced) warnSync(authUid, { photoURL: '' });
       }
     } catch (error) {
-      toast.error((error && error.message) || 'Could not remove the photo. It was not changed.');
+      logIgnored('EditProfileScreen:remove-avatar')(error);
+      toast.error(userFacingError(error, 'Could not remove the photo. It was not changed.'));
     } finally {
       removingRef.current = false;
       if (alive.current) setRemoving(false);
     }
   }, [canPersist, updateUserProfile, userService, authUid, syncStores, warnSync, avatar, alive]);
 
-  // ---- leaving ----
   const goBack = useCallback(() => {
     if (leavingRef.current) return;
     leavingRef.current = true;
-    navigate(-1);
+    if (typeof window !== 'undefined' && window.history.length > 1) navigate(-1);
+    else navigate('/profile/me', { replace: true });
   }, [navigate]);
   const handleCancel = useCallback(() => {
     if (savingRef.current || removingRef.current) return;
@@ -2109,14 +2132,29 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
     goBack();
   }, [isDirty, goBack]);
 
-  // Browser/tab close protection. In-app route interception needs a data-router blocker, which cannot be
-  // verified from this file; Cancel/Back are guarded here.
   useEffect(() => {
     if (!isDirty || saving) return undefined;
     const onBeforeUnload = (e) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [isDirty, saving]);
+
+  const openAvatar = useCallback(() => { if (!savingRef.current && !removingRef.current) setShowAvatar(true); }, []);
+  const openMap = useCallback(() => { if (!savingRef.current && !removingRef.current) setShowLocation(true); }, []);
+  const openTitles = useCallback(() => navigate('/titles'), [navigate]);
+  const openBlocked = useCallback(() => navigate('/settings/blocked'), [navigate]);
+  const openSettings = useCallback(() => navigate('/settings'), [navigate]);
+  const closeAvatar = useCallback(() => setShowAvatar(false), []);
+  const closeLocation = useCallback(() => setShowLocation(false), []);
+  const handleLocationUpdated = useCallback((newLoc, newPrivacy) => {
+    if (savingRef.current || removingRef.current) return;
+    const loc = typeof newLoc === 'string' ? singleLine(newLoc).slice(0, LOCATION_MAX) : null;
+    if (loc === null) { toast.error('That location was not valid.'); return; }
+    const patch = { location: loc };
+    if (LOCATION_PRIVACY_IDS.has(newPrivacy)) patch.locationPrivacy = newPrivacy;
+    dispatch({ type: 'patch', patch });
+    setShowLocation(false);
+  }, []);
 
   const scrollToSection = useCallback((id) => {
     const el = document.getElementById(id);
@@ -2126,7 +2164,6 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
     if (heading) heading.focus({ preventScroll: true });
   }, []);
 
-  // ---- derived UI ----
   const unameBlocking = form.username !== currentUsername
     && (uname.status === USERNAME_STATUS.CHECKING || uname.status === USERNAME_STATUS.TAKEN || uname.status === USERNAME_STATUS.INVALID);
   const saveDisabled = saving || removing || !canPersist || !isDirty || unameBlocking;
@@ -2143,6 +2180,7 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
   const displayLabel = form.displayName || profile.displayName || 'Your profile';
 
   return (
+    <>
     <form className="epf-form" onSubmit={handleSave} noValidate aria-busy={saving ? 'true' : undefined}>
       <main className="epf-main">
         <header className="epf-header">
@@ -2161,7 +2199,7 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
           <div className="epf-card-inner" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 }}>
             <span className="epf-avatar-wrap" style={{ width: 52, height: 52, padding: 2 }}>
               <span className="epf-avatar" style={{ display: 'block', borderWidth: 2 }}>
-                <LazyImage src={avatarSrc} alt="" className="w-full h-full object-cover" />
+                <Avatar src={avatarSrc} fallback={avatarFallback} alt="" />
               </span>
             </span>
             <div style={{ minWidth: 0, flex: 1 }}>
@@ -2173,8 +2211,8 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
         </div>
 
         <nav className="epf-nav" aria-label="Edit profile sections">
-          {SECTION_NAV.filter(([, , gate]) => gate !== 'creator' || creatorUnlocked).map(([id, label]) => (
-            <button key={id} type="button" className="epf-nav-btn" onClick={() => scrollToSection(id)}>{label}</button>
+          {SECTION_NAV.filter(([, , gate]) => gate !== 'creator' || creatorUnlocked).map(([name, label]) => (
+            <button key={name} type="button" className="epf-nav-btn" onClick={() => scrollToSection(`${baseId}-sec-${name}`)}>{label}</button>
           ))}
         </nav>
 
@@ -2204,8 +2242,8 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
               <b>Your profile changed elsewhere</b>
               Newer values exist for: {activeConflicts.map((k) => FIELD_LABELS[k] || k).join(', ')}. Your unsaved edits were kept.
               <div className="epf-row" style={{ marginTop: 8 }}>
-                <button type="button" className="epf-btn" data-size="sm" onClick={() => dispatch({ type: 'keepMine' })}>Keep my edits</button>
-                <button type="button" className="epf-btn" data-size="sm" onClick={() => dispatch({ type: 'useRemote', keys: activeConflicts })}>Use latest</button>
+                <button type="button" className="epf-btn" data-size="sm" onClick={() => { dispatch({ type: 'keepMine' }); setSubmitError(null); }}>Keep my edits</button>
+                <button type="button" className="epf-btn" data-size="sm" onClick={() => { dispatch({ type: 'useRemote', keys: activeConflicts }); setSubmitError(null); }}>Use latest</button>
               </div>
             </div>
           </div>
@@ -2215,10 +2253,11 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
           <IdentitySection
             baseId={baseId}
             avatarSrc={avatarSrc}
+            avatarFallback={avatarFallback}
             hasRemoteAvatar={hasRemoteAvatar}
             hasStaged={Boolean(avatar.staged)}
             avatarError={avatar.state.status === 'error' ? avatar.state.error : null}
-            onOpenAvatar={() => setShowAvatar(true)}
+            onOpenAvatar={openAvatar}
             onRemoveAvatar={requestRemoveAvatar}
             removing={removing}
             displayName={form.displayName}
@@ -2244,7 +2283,7 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
             onChange={setField}
             errors={fieldErrors}
           />
-          <ClassificationSection profileType={form.profileType} baselineType={baseline.profileType} onChange={setField} error={fieldErrors.profileType} />
+          <ClassificationSection baseId={baseId} profileType={form.profileType} baselineType={baseline.profileType} onChange={setField} error={fieldErrors.profileType} />
           <LocationLinksSection
             baseId={baseId}
             location={form.location}
@@ -2254,7 +2293,7 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
             errors={fieldErrors}
             linkErrors={linkErrors}
             onChange={setField}
-            onOpenMap={() => setShowLocation(true)}
+            onOpenMap={openMap}
             onAddLink={addLink}
             onUpdateLink={updateLink}
             onRemoveLink={requestRemoveLink}
@@ -2286,7 +2325,7 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
             showStreak={form.showStreak}
             defaultTab={form.defaultTab}
             onChange={setField}
-            onOpenTitles={() => navigate('/titles')}
+            onOpenTitles={openTitles}
             errors={fieldErrors}
           />
           <PrivacySection
@@ -2301,8 +2340,8 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
           <InteractionSection
             baseId={baseId}
             settings={interaction}
-            onOpenBlocked={() => navigate('/settings/blocked')}
-            onOpenSettings={() => navigate('/settings')}
+            onOpenBlocked={openBlocked}
+            onOpenSettings={openSettings}
           />
         </fieldset>
       </main>
@@ -2318,36 +2357,35 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
         </div>
       </div>
 
-      <Suspense fallback={null}>
-        {showAvatar ? (
-          <AvatarUploadModal
-            isOpen={showAvatar}
-            onClose={() => setShowAvatar(false)}
-            onUpload={handleAvatarCropped}
-            onRemoveAvatar={requestRemoveAvatar}
-            currentAvatarUrl={avatarSrc}
-            theme={theme}
-          />
-        ) : null}
-        {showLocation ? (
-          <ProfileLocationModal
-            isOpen={showLocation}
-            onClose={() => setShowLocation(false)}
-            currentLocation={form.location}
-            currentPrivacy={form.locationPrivacy}
-            userId={authUid}
-            theme={theme}
-            onLocationUpdated={(newLoc, newPrivacy) => {
-              const loc = typeof newLoc === 'string' ? singleLine(newLoc).slice(0, LOCATION_MAX) : null;
-              if (loc === null) { toast.error('That location was not valid.'); return; }
-              const patch = { location: loc };
-              if (LOCATION_PRIVACY_IDS.has(newPrivacy)) patch.locationPrivacy = newPrivacy;
-              dispatch({ type: 'patch', patch });
-              setShowLocation(false);
-            }}
-          />
-        ) : null}
-      </Suspense>
+    </form>
+
+      {!saving && !removing && (showAvatar || showLocation) ? (
+        <ModalBoundary key={showAvatar ? 'avatar' : 'location'} onFail={() => { setShowAvatar(false); setShowLocation(false); toast.error('That panel could not be loaded. Check your connection and try again.'); }}>
+          <Suspense fallback={<div className="epf-modal-loading" role="status" aria-live="polite"><RefreshCw className="epf-spin" aria-hidden="true" focusable="false" /><span>Loading…</span></div>}>
+            {showAvatar ? (
+              <AvatarUploadModal
+                isOpen={showAvatar}
+                onClose={closeAvatar}
+                onUpload={handleAvatarCropped}
+                onRemoveAvatar={requestRemoveAvatar}
+                currentAvatarUrl={avatarSrc}
+                theme={theme}
+              />
+            ) : null}
+            {showLocation ? (
+              <ProfileLocationModal
+                isOpen={showLocation}
+                onClose={closeLocation}
+                currentLocation={form.location}
+                currentPrivacy={form.locationPrivacy}
+                userId={authUid}
+                theme={theme}
+                onLocationUpdated={handleLocationUpdated}
+              />
+            ) : null}
+          </Suspense>
+        </ModalBoundary>
+      ) : null}
 
       <Dialog
         isOpen={Boolean(dialog)}
@@ -2387,18 +2425,15 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
           </div>
         </div>
       </Dialog>
-    </form>
+    </>
   );
 }
 
-/* ============================================================================================
- * Gate: the authenticated Firebase UID is the only identity authority.
- * ========================================================================================== */
 const SAFE_GRADIENT = typeof BRAND_GRADIENT === 'string' && /gradient\(/i.test(BRAND_GRADIENT) && !/[;{}]/.test(BRAND_GRADIENT) ? BRAND_GRADIENT : undefined;
 
 function Shell({ theme, children }) {
   const themeName = theme === 'dark' ? 'dark' : 'light';
-  let glow = brandRgba(0.35);
+  const glow = brandRgba(0.35);
   return (
     <div className="epf-root" data-theme={themeName} style={{ '--epf-grad': SAFE_GRADIENT, '--epf-glow': glow }}>
       <style href="arvdoul-edit-profile-styles" precedence="medium">{STYLES}</style>
@@ -2460,27 +2495,34 @@ export default function EditProfileScreen() {
   const authUid = typeof user?.uid === 'string' && user.uid ? user.uid : null;
   const authLoading = ['loading', 'initializing', 'isLoading', 'authLoading'].some((k) => auth[k] === true);
 
-  // The profile is accepted only if it belongs to the authenticated account.
-  // Fall back synchronously to the UID-scoped warm profile so the editor mounts
-  // immediately without flashing a loading screen while Firestore revalidates.
-  const contextProfile = authUid && isPlainObject(userProfile)
-    && [userProfile.uid, userProfile.id].every((v) => v === undefined || v === null || v === authUid)
-    ? userProfile : null;
-  const warmProfile = authUid && !contextProfile ? readWarmProfile(authUid) : null;
-  const profile = contextProfile || (isPlainObject(warmProfile) ? warmProfile : null);
+  const contextProfile = authUid && isOwnedBy(userProfile, authUid) ? userProfile : null;
+  const hasContext = Boolean(contextProfile);
+  const warmProfile = useMemo(() => {
+    if (!authUid || hasContext) return null;
+    try {
+      const warm = readWarmProfile(authUid);
+      return isOwnedBy(warm, authUid, { allowUnlabelled: true }) ? warm : null;
+    } catch (error) {
+      logIgnored('EditProfileScreen:warm-profile')(error);
+      return null;
+    }
+  }, [authUid, hasContext]);
+  const profile = contextProfile || warmProfile;
 
+  const retryingRef = useRef(false);
   const back = useCallback(() => navigate(-1), [navigate]);
   const retry = useCallback(() => {
-    if (authUid && typeof loadStoreProfile === 'function') {
-      try { Promise.resolve(loadStoreProfile(authUid, authUid, { force: true })).catch(logIgnored('src/screens/Profile/EditProfileScreen.jsx:2474')); } catch { /* ignore */ }
-    }
+    if (!authUid || typeof loadStoreProfile !== 'function' || retryingRef.current) return;
+    retryingRef.current = true;
+    Promise.resolve()
+      .then(() => loadStoreProfile(authUid, authUid, { force: true }))
+      .catch(logIgnored('EditProfileScreen:retry-profile'))
+      .finally(() => { retryingRef.current = false; });
   }, [authUid, loadStoreProfile]);
 
   useEffect(() => {
-    if (authUid && !contextProfile) {
-      retry();
-    }
-  }, [authUid, contextProfile, retry]);
+    if (authUid && !hasContext) retry();
+  }, [authUid, hasContext, retry]);
 
   if (!authUid) return <GateStatus theme={theme} kind={authLoading ? 'loading' : 'signedOut'} onBack={back} onRetry={retry} />;
   if (!profile) return <GateStatus theme={theme} kind="profile" onBack={back} onRetry={retry} />;
