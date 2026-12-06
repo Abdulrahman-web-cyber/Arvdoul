@@ -97,7 +97,7 @@ const MESSAGING_CONFIG = {
     GIFT_MESSAGE: 'gift_message',
     ROYAL_ANNOUNCEMENT: 'royal_announcement',
   },
-  REACTION_TYPES: ['👍', '❤️', '😂', '😮', '😢', '🔥'],
+  REACTION_TYPES: ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👏', '🙏', '💯', '🤩', '🤔', '🥂', '💜'],
   BLOCKING: {
     ENABLED: true,
     HIDE_CONVERSATIONS: true,
@@ -627,9 +627,9 @@ class UltimateMessagingService {
   // Broadcast that the unread totals changed so the bottom-nav badges refresh.
   // The badge hook listens for this event; without it a read would only clear
   // on the next window focus.
-  _notifyUnreadChanged() {
+  _notifyUnreadChanged(detail = null) {
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-      window.dispatchEvent(new CustomEvent('arvdoul:messages-read'));
+      window.dispatchEvent(new CustomEvent('arvdoul:messages-read', detail ? { detail } : undefined));
     }
   }
 
@@ -1937,11 +1937,13 @@ class UltimateMessagingService {
     try {
       await this.ensureInitialized();
       const ids = messages.map((m) => m?.id).filter(Boolean);
+      const checkedIds = [];
       let useSubcollectionFallback = Boolean(this._useReactionSubcollectionFallback);
       if (!useSubcollectionFallback) {
         try {
           for (let i = 0; i < ids.length; i += 30) {
             const chunk = ids.slice(i, i + 30);
+            checkedIds.push(...chunk);
             const rSnap = await this.fs.getDocs(
               this.fs.query(
                 this.fs.collectionGroup(this.firestore, 'reactions'),
@@ -1971,6 +1973,7 @@ class UltimateMessagingService {
       if (useSubcollectionFallback) {
         const subPath = this._getMessageSubcollectionPath(conversationId);
         const targetIds = ids.slice(-30);
+        checkedIds.push(...targetIds);
         await Promise.allSettled(
           targetIds.map(async (mid) => {
             const rSnap = await this.fs.getDocs(
@@ -1990,12 +1993,14 @@ class UltimateMessagingService {
           })
         );
       }
-      if (reactionsMap.size > 0) {
-        messages.forEach((m) => {
-          const r = reactionsMap.get(m.id);
-          if (r) m.reactions = r;
-        });
-      }
+      checkedIds.forEach((mid) => {
+        if (!reactionsMap.has(mid)) reactionsMap.set(mid, {});
+      });
+      messages.forEach((m) => {
+        if (m?.id && reactionsMap.has(m.id)) {
+          m.reactions = reactionsMap.get(m.id) || {};
+        }
+      });
     } catch (err) {
       logger.warn('[Messaging] Reaction merge failed', { error: err?.message });
     }
@@ -2103,6 +2108,7 @@ class UltimateMessagingService {
 
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
 
+    let totalReset = 0;
     await this.fs.runTransaction(this.firestore, async (transaction) => {
       const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.SHARD_COUNT;
       const counterId = `unread_${conversationId}_${userId}`;
@@ -2111,7 +2117,6 @@ class UltimateMessagingService {
         shardRefs.push(this.fs.doc(this.firestore, 'unread_counters', counterId, 'shards', shard.toString()));
       }
       const shardSnaps = await Promise.all(shardRefs.map((ref) => transaction.get(ref)));
-      let totalReset = 0;
       shardSnaps.forEach((snap, idx) => {
         const count = snap.exists() ? (snap.data()?.count || 0) : 0;
         if (count > 0) totalReset += count;
@@ -2130,7 +2135,9 @@ class UltimateMessagingService {
       }
     });
     this.conversationsCache.delete(conversationId);
-    this._notifyUnreadChanged();
+    this._invalidateUserConversationsCache?.(userId);
+    this._notifyUnreadChanged({ conversationId, userId, cleared: totalReset });
+    return { success: true, cleared: totalReset };
   }
 
   async markAllConversationsAsRead(userId, conversationIds = []) {
@@ -4060,6 +4067,13 @@ class UltimateMessagingService {
       }
     }));
     return map;
+  }
+
+  async getUnreadCountsForUser(userId, conversationIds = []) {
+    await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
+    if (!uid) return new Map();
+    return this._fetchUnreadCounts(uid, conversationIds);
   }
 
   async _getParticipantDetailsBatch(userIds) {

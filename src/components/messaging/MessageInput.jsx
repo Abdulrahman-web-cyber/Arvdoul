@@ -45,6 +45,8 @@ function formatClock(sec) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+const PREVIEW_WAVEFORM_BARS = [34, 58, 42, 78, 64, 92, 48, 70, 84, 52, 66, 90, 44, 72, 60, 86, 50, 74, 46, 68, 82, 54, 62, 38];
+
 const MessageInput = React.memo(
   ({
     conversationId = null,
@@ -83,6 +85,9 @@ const MessageInput = React.memo(
     const [recordingDuration, setRecordingDuration] = useState(0);
     const [voiceLevels, setVoiceLevels] = useState(() => new Array(16).fill(18));
     const [recordedVoice, setRecordedVoice] = useState(null); // { blob, file, previewUrl, duration }
+    const [isPlayingPreview, setIsPlayingPreview] = useState(false);
+    const [previewProgress, setPreviewProgress] = useState(0);
+    const [previewElapsed, setPreviewElapsed] = useState(0);
     const [micError, setMicError] = useState(null);
     const [attachedFiles, setAttachedFiles] = useState([]);
     const [previewUrls, setPreviewUrls] = useState([]);
@@ -103,15 +108,38 @@ const MessageInput = React.memo(
     const audioChunksRef = useRef([]);
     const typingTimeoutRef = useRef(null);
     const recordedVoiceUrlRef = useRef(null);
+    const previewAudioRef = useRef(null);
 
     const isDark = theme === 'dark';
 
     const clearRecordedVoice = () => {
+      if (previewAudioRef.current) {
+        try {
+          previewAudioRef.current.pause();
+          previewAudioRef.current.currentTime = 0;
+        } catch { /* noop */ }
+      }
+      setIsPlayingPreview(false);
+      setPreviewProgress(0);
+      setPreviewElapsed(0);
       if (recordedVoiceUrlRef.current) {
         URL.revokeObjectURL(recordedVoiceUrlRef.current);
         recordedVoiceUrlRef.current = null;
       }
       setRecordedVoice(null);
+    };
+
+    const handleTogglePreviewPlayback = () => {
+      const el = previewAudioRef.current;
+      if (!el) return;
+      if (isPlayingPreview) {
+        el.pause();
+        setIsPlayingPreview(false);
+      } else {
+        el.play()
+          .then(() => setIsPlayingPreview(true))
+          .catch(() => setIsPlayingPreview(false));
+      }
     };
 
     // Hydrate UID-scoped draft when switching conversations or accounts
@@ -798,10 +826,73 @@ const MessageInput = React.memo(
               isDark ? 'bg-[#090F2D] border-arvdoul-purple/35' : 'bg-white border-arvdoul-purple/30 shadow-xs'
             )}
           >
-            <div className="flex items-center gap-2 flex-1 min-w-0">
-              <audio controls src={recordedVoice.previewUrl} className="h-9 flex-1 min-w-0" />
-              <span className="text-[11px] font-semibold tabular-nums opacity-75 shrink-0">
-                {formatClock(recordedVoice.duration)}
+            <audio
+              ref={previewAudioRef}
+              src={recordedVoice.previewUrl}
+              preload="metadata"
+              onTimeUpdate={(e) => {
+                const el = e.currentTarget;
+                const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : recordedVoice.duration;
+                setPreviewElapsed(el.currentTime || 0);
+                if (dur > 0) {
+                  setPreviewProgress(Math.min(100, (el.currentTime / dur) * 100));
+                }
+              }}
+              onEnded={() => {
+                setIsPlayingPreview(false);
+                setPreviewProgress(0);
+                setPreviewElapsed(0);
+              }}
+            />
+            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+              <button
+                type="button"
+                onClick={handleTogglePreviewPlayback}
+                aria-label={isPlayingPreview ? 'Pause recorded voice note' : 'Play recorded voice note'}
+                className="min-w-[40px] min-h-[40px] w-10 h-10 rounded-full text-white flex items-center justify-center shrink-0 shadow-sm hover:brightness-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                style={{ background: BRAND_GRADIENT }}
+              >
+                {isPlayingPreview ? (
+                  <Pause className="w-4 h-4 fill-current" aria-hidden="true" />
+                ) : (
+                  <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="Seek voice note preview"
+                onClick={(e) => {
+                  const el = previewAudioRef.current;
+                  if (!el) return;
+                  const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : recordedVoice.duration;
+                  if (!dur || dur <= 0) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                  el.currentTime = ratio * dur;
+                  setPreviewElapsed(el.currentTime);
+                  setPreviewProgress(ratio * 100);
+                }}
+                className="flex-1 min-w-[80px] h-7 flex items-center gap-[2px] cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              >
+                {PREVIEW_WAVEFORM_BARS.map((barHeight, barIdx) => {
+                  const thresholdPct = ((barIdx + 0.5) / PREVIEW_WAVEFORM_BARS.length) * 100;
+                  const isPlayed = previewProgress >= thresholdPct;
+                  return (
+                    <span
+                      key={barIdx}
+                      className={cn(
+                        'flex-1 rounded-full transition-colors duration-100',
+                        isPlayed
+                          ? 'bg-purple-500 dark:bg-purple-400'
+                          : isDark ? 'bg-white/15' : 'bg-slate-300'
+                      )}
+                      style={{ height: `${barHeight}%` }}
+                    />
+                  );
+                })}
+              </button>
+              <span className="text-[11px] font-semibold tabular-nums opacity-80 shrink-0">
+                {formatClock(isPlayingPreview || previewElapsed > 0 ? previewElapsed : recordedVoice.duration)}
               </span>
             </div>
             <div className="flex items-center justify-end gap-1.5 shrink-0">
@@ -817,7 +908,10 @@ const MessageInput = React.memo(
               </button>
               <button
                 type="button"
-                onClick={handleStartRecording}
+                onClick={() => {
+                  clearRecordedVoice();
+                  handleStartRecording();
+                }}
                 className={cn(
                   'min-h-[44px] px-3 rounded-xl text-xs font-medium flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'bg-white/10 text-slate-200 hover:bg-white/15' : 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200'

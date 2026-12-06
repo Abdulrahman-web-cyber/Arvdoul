@@ -1,52 +1,154 @@
 // src/screens/NewConversationScreen.jsx
 
-import React, { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import messagingService from '../services/messagesService';
 import userService from '../services/userService';
+import { getSocialGraphService } from '../services/socialGraphService.js';
 import useMessagingStore from '../store/messagingStore';
 import { cn } from '../lib/utils';
+import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { getProfileUrl, getProfileHandle } from '../utils/shareUtils';
+import { getSafeAvatarUrl } from '../utils/avatarUtils';
+import { getLevelInfo } from '../shared/levelConfig.cjs';
 import { useDebounce } from 'use-debounce';
 import { toast } from 'sonner';
-import { X, Search, UserPlus, Loader2, ArrowLeft, Camera } from 'lucide-react';
+import {
+  X,
+  Search,
+  UserPlus,
+  Loader2,
+  ArrowLeft,
+  Camera,
+  Users,
+  MessageCircle,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Sparkles,
+} from 'lucide-react';
 import storageService from '../services/storageService';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { pickDisplayName } from '../services/profileReadModel.js';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
-import { readWarmConnections } from '../utils/localContentCache.js';
+import { readWarmConnections, readWarmConversations } from '../utils/localContentCache.js';
+
+function normalizeContact(u, selfUid, source = 'contact') {
+  if (!u || typeof u !== 'object') return null;
+  const uid = u.uid || u.id || u.peerId;
+  if (!uid || uid === selfUid) return null;
+  const displayName = pickDisplayName([u.displayName, u.name, u.username], {
+    fallback: `user ${String(uid).slice(0, 6)}`,
+  });
+  const username = u.username || u.handle || null;
+  const rawXp = u.experience ?? u.xp;
+  const derivedLevel = rawXp != null
+    ? getLevelInfo(rawXp).level
+    : (typeof u.peerLevel === 'number' && u.peerLevel > 0
+      ? u.peerLevel
+      : (typeof u.level === 'number' && u.level > 0 ? u.level : null));
+
+  return {
+    uid,
+    id: uid,
+    displayName,
+    username,
+    photoURL: getSafeAvatarUrl(u.photoURL || u.avatar, displayName, uid),
+    isVerified: Boolean(u.isVerified || u.verified),
+    level: derivedLevel && derivedLevel > 1 ? derivedLevel : null,
+    isOnline: Boolean(u.activeDot || u.isOnline),
+    source,
+  };
+}
+
+const DirectorySkeleton = ({ isDark, count = 6 }) => (
+  <div className="space-y-2 p-4" aria-label="Loading contacts">
+    {Array.from({ length: count }).map((_, idx) => (
+      <div
+        key={idx}
+        className={cn(
+          'p-3 rounded-2xl border flex items-center gap-3 animate-pulse',
+          isDark ? 'bg-[#090F2D]/70 border-white/[0.06]' : 'bg-white border-slate-200/80'
+        )}
+      >
+        <div className={cn('w-11 h-11 rounded-full shrink-0', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+        <div className="flex-1 space-y-2 min-w-0">
+          <div className={cn('h-3.5 w-36 rounded-full', isDark ? 'bg-white/10' : 'bg-slate-200')} />
+          <div className={cn('h-2.5 w-24 rounded-full', isDark ? 'bg-white/[0.06]' : 'bg-slate-100')} />
+        </div>
+        <div className={cn('w-8 h-8 rounded-full shrink-0', isDark ? 'bg-white/[0.06]' : 'bg-slate-100')} />
+      </div>
+    ))}
+  </div>
+);
 
 const NewConversationScreen = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
-  const { theme, isDark } = useTheme();
+  const { isDark } = useTheme();
   const { loadConversations } = useMessagingStore();
   const { hasTopAppBar } = useLayoutChrome();
 
   const sharePostId = searchParams.get('sharePost');
   const shareProfileId = searchParams.get('shareProfile') || searchParams.get('profile');
   const toUserId = searchParams.get('to') || searchParams.get('userId') || searchParams.get('uid');
+  const initialMode = searchParams.get('mode') === 'group' ? 'group' : 'direct';
 
+  const [mode, setMode] = useState(initialMode);
   const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedQuery] = useDebounce(searchQuery, 300);
+  const [debouncedQuery] = useDebounce(searchQuery, 280);
   const [searchResults, setSearchResults] = useState([]);
   const [selectedUsers, setSelectedUsers] = useState([]);
   const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(Boolean(toUserId));
-  const warmFriendsSeed = React.useMemo(() => {
+  const [openingUserId, setOpeningUserId] = useState(null);
+  const [focusedIndex, setFocusedIndex] = useState(-1);
+
+  const warmSeed = useMemo(() => {
     const uid = user?.uid;
-    if (!uid || toUserId) return [];
-    const warm = readWarmConnections(uid, uid);
-    return Array.isArray(warm?.friends)
-      ? warm.friends.filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== uid)
+    if (!uid || toUserId) return { recents: [], friends: [] };
+    const warmConvs = readWarmConversations(uid);
+    const recents = Array.isArray(warmConvs?.conversations)
+      ? warmConvs.conversations
+          .filter((c) => !c.isAd && c.type === 'direct' && c.peerId && c.peerId !== uid)
+          .slice(0, 8)
+          .map((c) =>
+            normalizeContact(
+              {
+                uid: c.peerId,
+                displayName: c.name,
+                photoURL: c.avatar || c.photoURL,
+                verified: c.verified,
+                peerLevel: c.peerLevel,
+                activeDot: c.activeDot,
+              },
+              uid,
+              'recent'
+            )
+          )
+          .filter(Boolean)
       : [];
+
+    const warmConns = readWarmConnections(uid, uid);
+    const friends = Array.isArray(warmConns?.friends)
+      ? warmConns.friends.map((u) => normalizeContact(u, uid, 'friend')).filter(Boolean)
+      : [];
+
+    return { recents, friends };
   }, [user?.uid, toUserId]);
-  const [friends, setFriends] = useState(() => warmFriendsSeed);
-  const [loadingFriends, setLoadingFriends] = useState(() => warmFriendsSeed.length === 0);
+
+  const [recentContacts] = useState(() => warmSeed.recents);
+  const [friends, setFriends] = useState(() => warmSeed.friends);
+  const [suggestedContacts, setSuggestedContacts] = useState([]);
+  const [presenceMap, setPresenceMap] = useState(() => new Map());
+  const [loadingFriends, setLoadingFriends] = useState(
+    () => warmSeed.friends.length === 0 && warmSeed.recents.length === 0
+  );
   const [friendsError, setFriendsError] = useState(null);
   const [friendsNonce, setFriendsNonce] = useState(0);
   const [searchError, setSearchError] = useState(null);
@@ -54,18 +156,51 @@ const NewConversationScreen = () => {
   const [groupName, setGroupName] = useState('');
   const [groupPhoto, setGroupPhoto] = useState(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const photoInputRef = React.useRef(null);
+
+  const photoInputRef = useRef(null);
+  const searchInputRef = useRef(null);
+
+  const deliverSharedPayloads = useCallback(
+    async (conversationId) => {
+      if (!conversationId) return;
+      if (sharePostId) {
+        try {
+          const origin = typeof window !== 'undefined' ? window.location.origin : '';
+          await messagingService.sendMessage(conversationId, {
+            type: 'text',
+            content: `Check out this post on ARVDOUL: ${origin}/post/${sharePostId}`,
+          });
+          toast.success('Post sent');
+        } catch {
+          toast.error('Conversation opened, but the post could not be sent');
+        }
+      }
+      if (shareProfileId) {
+        try {
+          const targetProfile = await userService.getUserProfile(shareProfileId).catch(() => null);
+          const targetHandle = getProfileHandle(targetProfile) || shareProfileId;
+          await messagingService.sendMessage(conversationId, {
+            type: 'text',
+            content: `Check out @${targetHandle}'s profile on ARVDOUL: ${getProfileUrl(targetProfile || shareProfileId)}`,
+          });
+          toast.success('Profile shared');
+        } catch {
+          toast.error('Conversation opened, but profile could not be sent');
+        }
+      }
+    },
+    [sharePostId, shareProfileId]
+  );
 
   // If a specific recipient UID was passed (e.g. from a user's profile "Message" button),
   // immediately create/retrieve the direct conversation and navigate straight to the chat.
-  React.useEffect(() => {
+  useEffect(() => {
     if (!user?.uid || !toUserId) return;
     let cancelled = false;
 
     const openDirectChat = async () => {
       try {
         setLoading(true);
-        // Resolve profile first to make sure user exists
         await userService.getUserProfile(toUserId);
         if (cancelled) return;
         const result = await messagingService.startDirectConversation(toUserId, user.uid);
@@ -81,34 +216,9 @@ const NewConversationScreen = () => {
           return;
         }
         if (result.status === 'conversation' && result.conversationId) {
-          const conversation = { id: result.conversationId };
-          const sharePost = async () => {
-            try {
-              const origin = typeof window !== 'undefined' ? window.location.origin : '';
-              await messagingService.sendMessage(conversation.id, {
-                type: 'text',
-                content: `Check out this post on ARVDOUL: ${origin}/post/${sharePostId}`,
-              });
-            } catch (err) {
-              console.warn('Post share failed:', err);
-            }
-          };
-          const shareProfile = async () => {
-            try {
-              const targetProfile = await userService.getUserProfile(shareProfileId).catch(() => null);
-              const targetHandle = getProfileHandle(targetProfile) || shareProfileId;
-              await messagingService.sendMessage(conversation.id, {
-                type: 'text',
-                content: `Check out @${targetHandle}'s profile on ARVDOUL: ${getProfileUrl(targetProfile || shareProfileId)}`,
-              });
-            } catch (err) {
-              console.warn('Profile share failed:', err);
-            }
-          };
-          if (sharePostId) await sharePost();
-          if (shareProfileId) await shareProfile();
+          await deliverSharedPayloads(result.conversationId);
           void loadConversations(user.uid, { force: true });
-          navigate(`/messages/${conversation.id}`, { replace: true });
+          navigate(`/messages/${result.conversationId}`, { replace: true });
         } else {
           toast.error('Could not start conversation');
           setLoading(false);
@@ -122,92 +232,160 @@ const NewConversationScreen = () => {
     };
 
     openDirectChat();
-    return () => { cancelled = true; };
-  }, [user?.uid, toUserId, sharePostId, shareProfileId, loadConversations, navigate]);
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid, toUserId, deliverSharedPayloads, loadConversations, navigate]);
 
-  // Load friends on mount (warm-seeded immediately, refreshed in background)
-  React.useEffect(() => {
-    if (!user || toUserId) return;
+  // Load Friends + Following/Suggestions via socialGraphService/userService and hydrate live presence
+  useEffect(() => {
+    if (!user?.uid || toUserId) return;
     let cancelled = false;
     const warm = readWarmConnections(user.uid, user.uid);
     const hasWarmFriends = Array.isArray(warm?.friends) && warm.friends.length > 0;
     if (hasWarmFriends) {
-      const filteredWarm = warm.friends.filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== user.uid);
-      setFriends((prev) => (prev.length > 0 ? prev : filteredWarm));
-      setLoadingFriends(false);
+      const normalizedWarm = warm.friends.map((u) => normalizeContact(u, user.uid, 'friend')).filter(Boolean);
+      if (normalizedWarm.length > 0) {
+        setFriends((prev) => (prev.length > 0 ? prev : normalizedWarm));
+        setLoadingFriends(false);
+      }
     }
-    const loadFriends = async () => {
+
+    const loadDirectory = async () => {
       try {
-        if (!hasWarmFriends) setLoadingFriends(true);
+        if (!hasWarmFriends && recentContacts.length === 0) setLoadingFriends(true);
         setFriendsError(null);
-        const result = await userService.getFriends(user.uid, { limit: 50 });
+
+        const [friendsRes, followingRes, suggRes] = await Promise.allSettled([
+          userService.getFriends(user.uid, { limit: 50 }),
+          typeof userService.getFollowing === 'function'
+            ? userService.getFollowing(user.uid, { viewerId: user.uid, limit: 30 })
+            : Promise.resolve(null),
+          typeof userService.getSuggestions === 'function'
+            ? userService.getSuggestions(user.uid, 20)
+            : Promise.resolve(null),
+        ]);
+
         if (cancelled) return;
-        if (result.success) {
-          let contactList = (result.friends || []).filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== user.uid);
-          if (contactList.length === 0) {
-            const followingRes = typeof userService.getFollowing === 'function'
-              ? await userService.getFollowing(user.uid, { viewerId: user.uid, limit: 30 }).catch(() => null)
-              : null;
-            if (cancelled) return;
-            const followingList = Array.isArray(followingRes?.following)
-              ? followingRes.following
-              : (Array.isArray(followingRes?.friends) ? followingRes.friends : []);
-            contactList = followingList.filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== user.uid);
-            if (contactList.length === 0 && typeof userService.getSuggestions === 'function') {
-              const suggRes = await userService.getSuggestions(user.uid, 20).catch(() => null);
-              if (cancelled) return;
-              const suggList = Array.isArray(suggRes?.suggestions)
-                ? suggRes.suggestions
-                : (Array.isArray(suggRes) ? suggRes : []);
-              contactList = suggList.filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== user.uid);
-            }
+
+        const fResult = friendsRes.status === 'fulfilled' ? friendsRes.value : null;
+        if (fResult?.success) {
+          const normalizedFriends = (fResult.friends || [])
+            .map((u) => normalizeContact(u, user.uid, 'friend'))
+            .filter(Boolean);
+          setFriends(normalizedFriends);
+        } else if (!hasWarmFriends && recentContacts.length === 0) {
+          const errMsg =
+            fResult?.error ||
+            (friendsRes.status === 'rejected' ? friendsRes.reason?.message : null) ||
+            'Could not load your friends.';
+          setFriendsError(errMsg);
+        }
+
+        const friendIds = new Set(
+          ((fResult?.friends || []).map((u) => u?.uid || u?.id).filter(Boolean))
+        );
+        const folVal = followingRes.status === 'fulfilled' ? followingRes.value : null;
+        const folList = Array.isArray(folVal?.following)
+          ? folVal.following
+          : (Array.isArray(folVal?.friends) ? folVal.friends : []);
+        const sugVal = suggRes.status === 'fulfilled' ? suggRes.value : null;
+        const sugList = Array.isArray(sugVal?.suggestions)
+          ? sugVal.suggestions
+          : (Array.isArray(sugVal) ? sugVal : []);
+
+        const extraDedup = new Map();
+        [...folList, ...sugList].forEach((u) => {
+          const norm = normalizeContact(u, user.uid, 'suggested');
+          if (norm && !friendIds.has(norm.uid) && !extraDedup.has(norm.uid)) {
+            extraDedup.set(norm.uid, norm);
           }
-          setFriends(contactList);
-        } else if (!hasWarmFriends) {
-          setFriendsError(result.error || 'Could not load your friends.');
+        });
+        const nextSuggested = Array.from(extraDedup.values()).slice(0, 24);
+        setSuggestedContacts(nextSuggested);
+
+        // Batch hydrate presence for all loaded directory contacts
+        const allIds = [
+          ...new Set([
+            ...recentContacts.map((c) => c.uid),
+            ...(fResult?.friends || []).map((u) => u?.uid || u?.id).filter(Boolean),
+            ...nextSuggested.map((c) => c.uid),
+          ]),
+        ].slice(0, 50);
+
+        if (allIds.length > 0) {
+          const pMap = await getSocialGraphService().getPresenceMap(allIds).catch(() => new Map());
+          if (!cancelled && pMap instanceof Map) {
+            setPresenceMap(pMap);
+          }
         }
       } catch (error) {
-        if (!cancelled && !hasWarmFriends) {
-          // A failed read must not render as "No friends yet".
+        if (!cancelled && !hasWarmFriends && recentContacts.length === 0) {
           setFriendsError(error?.message || 'Could not load your friends.');
         }
       } finally {
         if (!cancelled) setLoadingFriends(false);
       }
     };
-    loadFriends();
-    return () => { cancelled = true; };
-  }, [user, toUserId, friendsNonce]);
 
-  // Search users
-  React.useEffect(() => {
-    if (!debouncedQuery.trim()) {
+    loadDirectory();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid, toUserId, friendsNonce, recentContacts]);
+
+  // Debounced server-side user search
+  useEffect(() => {
+    const trimmed = debouncedQuery.trim();
+    if (!trimmed) {
       setSearchResults([]);
+      setSearchError(null);
+      setSearching(false);
       return;
     }
 
+    let cancelled = false;
     const search = async () => {
       try {
         setSearching(true);
         setSearchError(null);
-        const result = await userService.searchUsers(debouncedQuery, { limit: 20 });
+        const result = await userService.searchUsers(trimmed, { limit: 25 });
+        if (cancelled) return;
         if (result.success) {
           const selfUid = user?.uid;
-          setSearchResults((result.users || []).filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== selfUid));
+          const normalized = (result.users || [])
+            .map((u) => normalizeContact(u, selfUid, 'search'))
+            .filter(Boolean);
+          setSearchResults(normalized);
+          const ids = normalized.map((u) => u.uid).slice(0, 25);
+          if (ids.length > 0) {
+            const pMap = await getSocialGraphService().getPresenceMap(ids).catch(() => null);
+            if (!cancelled && pMap instanceof Map) {
+              setPresenceMap((prev) => {
+                const merged = new Map(prev);
+                pMap.forEach((v, k) => merged.set(k, v));
+                return merged;
+              });
+            }
+          }
         } else {
           setSearchError(result.error || 'Search failed.');
           setSearchResults([]);
         }
       } catch (error) {
-        // "No users found" would be a lie when the query itself failed.
-        setSearchError(error?.message || 'Search failed.');
-        setSearchResults([]);
+        if (!cancelled) {
+          setSearchError(error?.message || 'Search failed.');
+          setSearchResults([]);
+        }
       } finally {
-        setSearching(false);
+        if (!cancelled) setSearching(false);
       }
     };
 
     search();
+    return () => {
+      cancelled = true;
+    };
   }, [debouncedQuery, searchNonce, user?.uid]);
 
   const toggleUserSelection = useCallback((userToToggle) => {
@@ -216,11 +394,44 @@ const NewConversationScreen = () => {
       const exists = prev.some((u) => (u.uid || u.id) === targetId);
       if (exists) {
         return prev.filter((u) => (u.uid || u.id) !== targetId);
-      } else {
-        return [...prev, userToToggle];
       }
+      return [...prev, userToToggle];
     });
   }, []);
+
+  const openDirectChatForUser = useCallback(
+    async (targetUser) => {
+      if (!user?.uid || !targetUser) return;
+      const targetUid = targetUser.uid || targetUser.id;
+      if (!targetUid || openingUserId) return;
+
+      setOpeningUserId(targetUid);
+      try {
+        const direct = await messagingService.startDirectConversation(targetUid, user.uid);
+        if (direct.status === 'blocked') {
+          toast.error('You cannot message this user.');
+          return;
+        }
+        if (direct.status === 'request') {
+          toast.info('Message request sent. You can chat once they accept.');
+          navigate('/messages');
+          return;
+        }
+        if (direct.conversationId) {
+          await deliverSharedPayloads(direct.conversationId);
+          void loadConversations(user.uid, { force: true });
+          navigate(`/messages/${direct.conversationId}`);
+        } else {
+          toast.error('Could not start conversation');
+        }
+      } catch (err) {
+        toast.error(err?.message || 'Could not start conversation');
+      } finally {
+        setOpeningUserId(null);
+      }
+    },
+    [user?.uid, openingUserId, deliverSharedPayloads, loadConversations, navigate]
+  );
 
   const handleGroupPhotoSelect = async (e) => {
     const file = e.target.files?.[0];
@@ -233,7 +444,11 @@ const NewConversationScreen = () => {
     setUploadingPhoto(true);
     try {
       if (!user?.uid) throw new Error('You must be signed in to upload');
-      const result = await storageService.uploadFile(file, `group-photos/${user.uid}/photo_${Date.now()}`, { userId: user.uid });
+      const result = await storageService.uploadFile(
+        file,
+        `group-photos/${user.uid}/photo_${Date.now()}`,
+        { userId: user.uid }
+      );
       const url = result?.downloadURL || result?.url;
       if (!url) throw new Error('Upload did not return a URL');
       setGroupPhoto(url);
@@ -246,70 +461,34 @@ const NewConversationScreen = () => {
 
   const handleCreateConversation = async () => {
     if (selectedUsers.length === 0) {
-      toast.error('Please select at least one user');
+      toast.error('Please select at least one person');
+      return;
+    }
+
+    if (selectedUsers.length === 1) {
+      await openDirectChatForUser(selectedUsers[0]);
       return;
     }
 
     try {
       setLoading(true);
       const participants = selectedUsers.map((u) => u.uid || u.id);
-      
-      // 1:1 opens through the spine so the recipient's allowDMs preference is
-      // honoured: a refused DM becomes a message request instead of a hard error.
-      if (selectedUsers.length === 1) {
-        const direct = await messagingService.startDirectConversation(participants[0], user.uid);
-        if (direct.status === 'blocked') {
-          toast.error('You cannot message this user.');
-          return;
-        }
-        if (direct.status === 'request') {
-          toast.info('Message request sent. You can chat once they accept.');
-          navigate('/messages');
-          return;
-        }
-        if (direct.conversationId) {
-          if (sharePostId) {
-            try {
-              const origin = typeof window !== 'undefined' ? window.location.origin : '';
-              await messagingService.sendMessage(direct.conversationId, {
-                type: 'text',
-                content: `Check out this post on ARVDOUL: ${origin}/post/${sharePostId}`,
-              });
-              toast.success('Post sent');
-            } catch {
-              toast.error('Conversation opened, but the post could not be sent');
-            }
-          }
-          if (shareProfileId) {
-            try {
-              const targetProfile = await userService.getUserProfile(shareProfileId).catch(() => null);
-              const targetHandle = getProfileHandle(targetProfile) || shareProfileId;
-              await messagingService.sendMessage(direct.conversationId, {
-                type: 'text',
-                content: `Check out @${targetHandle}'s profile on ARVDOUL: ${getProfileUrl(targetProfile || shareProfileId)}`,
-              });
-              toast.success('Profile shared');
-            } catch {
-              toast.error('Conversation opened, but profile could not be sent');
-            }
-          }
-        }
-        void loadConversations(user.uid, { force: true });
-        navigate(`/messages/${direct.conversationId}`);
-        return;
-      }
+      const groupTitle =
+        groupName.trim() ||
+        `Group with ${selectedUsers
+          .slice(0, 3)
+          .map((u) => pickDisplayName([u.displayName, u.username], { fallback: 'Member' }))
+          .join(', ')}${selectedUsers.length > 3 ? ` +${selectedUsers.length - 3}` : ''}`;
 
-      const groupTitle = groupName.trim() || `Group with ${selectedUsers.map((u) => pickDisplayName([u.displayName, u.username], { fallback: 'Member' })).join(', ')}`;
-      let options = {
+      const options = {
         type: 'group',
         name: groupTitle,
       };
-      if (groupPhoto) {
-        options.photoURL = groupPhoto;
-      }
+      if (groupPhoto) options.photoURL = groupPhoto;
 
       let createdConvId = null;
       let createSucceeded = false;
+
       try {
         if (typeof messagingService.createGroupConversation === 'function') {
           const groupRes = await messagingService.createGroupConversation({
@@ -321,13 +500,20 @@ const NewConversationScreen = () => {
             createdConvId = groupRes.conversationId;
             createSucceeded = true;
             if (Array.isArray(groupRes.skippedInvitees) && groupRes.skippedInvitees.length > 0) {
-              toast.info(`${groupRes.skippedInvitees.length} user(s) could not be added due to privacy or block settings`);
+              toast.info(
+                `${groupRes.skippedInvitees.length} user(s) could not be added due to privacy or block settings`
+              );
             }
           }
         }
       } catch (callableErr) {
         const normalizedCode = String(callableErr?.code || '').replace(/^functions\//, '');
-        if (normalizedCode && ['permission-denied', 'invalid-argument', 'failed-precondition', 'resource-exhausted'].includes(normalizedCode)) {
+        if (
+          normalizedCode &&
+          ['permission-denied', 'invalid-argument', 'failed-precondition', 'resource-exhausted'].includes(
+            normalizedCode
+          )
+        ) {
           throw callableErr;
         }
       }
@@ -341,38 +527,12 @@ const NewConversationScreen = () => {
       }
 
       if (createSucceeded && createdConvId) {
-        // If we arrived from "Send to Friends", deliver the post as a real
-        // message in the new conversation.
-        if (sharePostId) {
-          try {
-            const origin = typeof window !== 'undefined' ? window.location.origin : '';
-            await messagingService.sendMessage(createdConvId, {
-              type: 'text',
-              content: `Check out this post on ARVDOUL: ${origin}/post/${sharePostId}`,
-            });
-            toast.success('Post sent');
-          } catch {
-            toast.error('Conversation created, but the post could not be sent');
-          }
-        }
-        if (shareProfileId) {
-          try {
-            const targetProfile = await userService.getUserProfile(shareProfileId).catch(() => null);
-            const targetHandle = getProfileHandle(targetProfile) || shareProfileId;
-            await messagingService.sendMessage(createdConvId, {
-              type: 'text',
-              content: `Check out @${targetHandle}'s profile on ARVDOUL: ${getProfileUrl(targetProfile || shareProfileId)}`,
-            });
-            toast.success('Profile shared');
-          } catch {
-            toast.error('Conversation created, but profile could not be sent');
-          }
-        }
+        await deliverSharedPayloads(createdConvId);
         void loadConversations(user.uid, { force: true });
-        if (!sharePostId && !shareProfileId) toast.success('Conversation created');
+        if (!sharePostId && !shareProfileId) toast.success('Group conversation created');
         navigate(`/messages/${createdConvId}`);
       } else {
-        toast.error('Failed to create conversation');
+        toast.error('Failed to create group conversation');
       }
     } catch (error) {
       toast.error(error?.message || 'Error creating conversation');
@@ -382,34 +542,236 @@ const NewConversationScreen = () => {
     }
   };
 
-  const displayUsers = debouncedQuery.trim() ? searchResults : friends;
-  const isGroup = selectedUsers.length > 1;
+  // Deduplicated directory + instant local filtering while user types
+  const { recentsFiltered, friendsFiltered, suggestedFiltered, mergedSearchList, flatKeyboardList } =
+    useMemo(() => {
+      const q = searchQuery.trim().toLowerCase();
+      const matchesLocal = (u) => {
+        if (!q) return true;
+        return (
+          u.displayName?.toLowerCase().includes(q) ||
+          u.username?.toLowerCase().includes(q)
+        );
+      };
+
+      const seen = new Set();
+      const dedupePush = (list) => {
+        const out = [];
+        for (const item of list) {
+          if (!item?.uid || seen.has(item.uid)) continue;
+          if (!matchesLocal(item)) continue;
+          seen.add(item.uid);
+          out.push(item);
+        }
+        return out;
+      };
+
+      if (q) {
+        const localAll = [...recentContacts, ...friends, ...suggestedContacts];
+        const mergedMap = new Map();
+        localAll.forEach((u) => {
+          if (matchesLocal(u) && !mergedMap.has(u.uid)) mergedMap.set(u.uid, u);
+        });
+        searchResults.forEach((u) => {
+          if (!mergedMap.has(u.uid)) mergedMap.set(u.uid, u);
+          else {
+            const existing = mergedMap.get(u.uid);
+            mergedMap.set(u.uid, { ...existing, ...u });
+          }
+        });
+        const merged = Array.from(mergedMap.values());
+        return {
+          recentsFiltered: [],
+          friendsFiltered: [],
+          suggestedFiltered: [],
+          mergedSearchList: merged,
+          flatKeyboardList: merged,
+        };
+      }
+
+      const rec = dedupePush(recentContacts);
+      const fr = dedupePush(friends);
+      const sug = dedupePush(suggestedContacts);
+      return {
+        recentsFiltered: rec,
+        friendsFiltered: fr,
+        suggestedFiltered: sug,
+        mergedSearchList: [],
+        flatKeyboardList: [...rec, ...fr, ...sug],
+      };
+    }, [searchQuery, recentContacts, friends, suggestedContacts, searchResults]);
+
+  useEffect(() => {
+    setFocusedIndex(-1);
+  }, [searchQuery, mode]);
+
+  const handleRowActivate = useCallback(
+    (u) => {
+      if (mode === 'group') {
+        toggleUserSelection(u);
+      } else {
+        void openDirectChatForUser(u);
+      }
+    },
+    [mode, toggleUserSelection, openDirectChatForUser]
+  );
+
+  const handleSearchKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      if (searchQuery) {
+        e.preventDefault();
+        setSearchQuery('');
+      }
+      return;
+    }
+    if (flatKeyboardList.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setFocusedIndex((prev) => (prev + 1) % flatKeyboardList.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setFocusedIndex((prev) => (prev <= 0 ? flatKeyboardList.length - 1 : prev - 1));
+    } else if (e.key === 'Enter' && focusedIndex >= 0 && flatKeyboardList[focusedIndex]) {
+      e.preventDefault();
+      handleRowActivate(flatKeyboardList[focusedIndex]);
+    }
+  };
 
   if (loading && toUserId) {
     return (
-      <div className={cn(
-        'min-h-screen flex flex-col items-center justify-center p-6 text-center',
-        theme === 'dark' ? 'bg-[#060816] text-white' : 'bg-gray-50 text-gray-900'
-      )}>
-        <Loader2 className="w-9 h-9 animate-spin text-purple-500 mb-3" />
-        <h2 className="text-base font-bold">Connecting to conversation</h2>
-        <p className="text-xs text-gray-400 mt-1">Opening secure chat...</p>
+      <div
+        className={cn(
+          'min-h-screen flex flex-col items-center justify-center p-6 text-center',
+          isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+        )}
+      >
+        <div
+          className="w-14 h-14 rounded-2xl flex items-center justify-center text-white mb-4 shadow-lg"
+          style={{ background: BRAND_GRADIENT }}
+        >
+          <Loader2 className="w-7 h-7 animate-spin" aria-hidden="true" />
+        </div>
+        <h2 className="text-base font-bold">Opening conversation</h2>
+        <p className={cn('text-xs mt-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
+          Preparing secure chat...
+        </p>
       </div>
     );
   }
 
+  const renderUserRow = (u, flatIdx) => {
+    const uid = u.uid || u.id;
+    const isSelected = selectedUsers.some((su) => (su.uid || su.id) === uid);
+    const isOpening = openingUserId === uid;
+    const isKeyboardFocused = focusedIndex === flatIdx;
+    const isOnline = Boolean(presenceMap.get(uid)?.isOnline || u.isOnline);
+
+    return (
+      <button
+        key={uid}
+        type="button"
+        disabled={Boolean(openingUserId)}
+        onClick={() => handleRowActivate(u)}
+        className={cn(
+          'w-full px-3.5 py-2.5 rounded-2xl border text-left transition-all flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+          isSelected || isKeyboardFocused
+            ? isDark
+              ? 'bg-arvdoul-purple/15 border-arvdoul-purple/50'
+              : 'bg-purple-50 border-purple-300'
+            : isDark
+              ? 'bg-[#090F2D]/85 border-white/[0.06] hover:border-arvdoul-purple/40 hover:bg-[#0E1740]'
+              : 'bg-white border-slate-200/80 hover:border-purple-300 hover:bg-slate-50/80'
+        )}
+      >
+        <div className="relative shrink-0">
+          <LazyImage
+            src={u.photoURL}
+            alt={u.displayName}
+            className={cn(
+              'w-11 h-11 rounded-full object-cover transition-all',
+              isSelected && 'ring-2 ring-arvdoul-purple ring-offset-2 ring-offset-transparent'
+            )}
+          />
+          {isOnline && (
+            <span
+              className={cn(
+                'absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2',
+                isDark ? 'border-[#090F2D]' : 'border-white'
+              )}
+              aria-label="Online"
+            />
+          )}
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1 min-w-0">
+            <span
+              className={cn(
+                'text-sm font-semibold truncate',
+                isDark ? 'text-white' : 'text-slate-900'
+              )}
+            >
+              {u.displayName}
+            </span>
+            {u.isVerified && (
+              <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
+            )}
+            {u.level && (
+              <span className="text-[11px] font-semibold text-purple-400 tabular-nums shrink-0">
+                · Lv.{u.level}
+              </span>
+            )}
+          </div>
+          <p className={cn('text-xs truncate mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
+            @{u.username || uid.slice(0, 10)}
+          </p>
+        </div>
+
+        {mode === 'group' ? (
+          <div
+            className={cn(
+              'w-6 h-6 rounded-full flex items-center justify-center shrink-0 border transition-all',
+              isSelected
+                ? 'border-transparent text-white shadow-sm'
+                : isDark
+                  ? 'border-white/20 bg-white/[0.04]'
+                  : 'border-slate-300 bg-slate-50'
+            )}
+            style={isSelected ? { background: BRAND_GRADIENT } : undefined}
+            aria-hidden="true"
+          >
+            {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+          </div>
+        ) : isOpening ? (
+          <Loader2 className="w-4 h-4 animate-spin text-purple-400 shrink-0" aria-hidden="true" />
+        ) : (
+          <ChevronRight
+            className={cn('w-4 h-4 shrink-0', isDark ? 'text-slate-500' : 'text-slate-400')}
+            aria-hidden="true"
+          />
+        )}
+      </button>
+    );
+  };
+
+  let keyboardCounter = 0;
+
   return (
-    <div className={cn(
-      'flex flex-col flex-1 min-h-0 h-full overflow-hidden',
-      isDark ? 'bg-[#03071B] text-white' : 'bg-[#F8FAFC] text-slate-900'
-    )}>
-      {/* Header (shown only when mounted standalone without TopAppBar) */}
+    <div
+      className={cn(
+        'flex flex-col flex-1 min-h-0 h-full overflow-hidden font-sans',
+        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+      )}
+    >
+      {/* Header (standalone mode) */}
       {!hasTopAppBar && (
-        <div className={cn(
-          'border-b px-4 py-3 flex items-center justify-between',
-          isDark ? 'bg-[#050B24] border-white/[0.08]' : 'bg-white border-slate-200'
-        )}>
-          <div className="flex items-center gap-3">
+        <header
+          className={cn(
+            'shrink-0 border-b px-4 py-3 flex items-center justify-between gap-3 backdrop-blur-xl',
+            isDark ? 'bg-[#050B24]/95 border-white/[0.08]' : 'bg-white/95 border-slate-200/80'
+          )}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               aria-label="Back to messages"
@@ -421,71 +783,149 @@ const NewConversationScreen = () => {
             >
               <ArrowLeft className="w-5 h-5" aria-hidden="true" />
             </button>
-            <h1 className="text-lg font-bold">
-              New Conversation
-            </h1>
+            <div className="min-w-0">
+              <h1 className="text-base font-bold tracking-tight truncate">
+                {mode === 'group' ? 'New Group' : 'New Conversation'}
+              </h1>
+              <p className={cn('text-[11px] truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                {mode === 'group'
+                  ? selectedUsers.length > 0
+                    ? `${selectedUsers.length} selected`
+                    : 'Pick members for your group'
+                  : 'Tap anyone to start messaging instantly'}
+              </p>
+            </div>
           </div>
+
+          {mode === 'group' && (
+            <button
+              type="button"
+              onClick={handleCreateConversation}
+              disabled={selectedUsers.length < 2 || loading}
+              className={cn(
+                'min-h-[44px] px-4 rounded-xl text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                selectedUsers.length >= 2 && !loading
+                  ? 'text-white hover:brightness-105 shadow-sm'
+                  : isDark
+                    ? 'bg-white/10 text-slate-500 cursor-not-allowed'
+                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              )}
+              style={selectedUsers.length >= 2 && !loading ? { background: BRAND_GRADIENT } : undefined}
+            >
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : 'Create'}
+            </button>
+          )}
+        </header>
+      )}
+
+      {/* Mode Switcher + Search Controls */}
+      <div
+        className={cn(
+          'shrink-0 border-b px-4 py-3 space-y-3',
+          isDark ? 'bg-[#050B24]/75 border-white/[0.08]' : 'bg-white/90 border-slate-200/80'
+        )}
+      >
+        <div
+          role="tablist"
+          aria-label="Conversation type"
+          className={cn(
+            'grid grid-cols-2 p-1 rounded-2xl border',
+            isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-slate-100 border-slate-200/80'
+          )}
+        >
           <button
             type="button"
-            onClick={handleCreateConversation}
-            disabled={selectedUsers.length === 0 || loading}
+            role="tab"
+            aria-selected={mode === 'direct'}
+            onClick={() => setMode('direct')}
             className={cn(
-              'min-h-[44px] px-4 rounded-xl text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              selectedUsers.length > 0 && !loading
-                ? 'bg-arvdoul-gradient text-white hover:brightness-105 shadow-sm'
+              'min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all',
+              mode === 'direct'
+                ? 'text-white shadow-sm'
                 : isDark
-                  ? 'bg-white/10 text-slate-500 cursor-not-allowed'
-                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                  ? 'text-slate-400 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900'
             )}
+            style={mode === 'direct' ? { background: BRAND_GRADIENT } : undefined}
           >
-            {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : (
-              'Create'
+            <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Direct Message</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'group'}
+            onClick={() => setMode('group')}
+            className={cn(
+              'min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all',
+              mode === 'group'
+                ? 'text-white shadow-sm'
+                : isDark
+                  ? 'text-slate-400 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+            )}
+            style={mode === 'group' ? { background: BRAND_GRADIENT } : undefined}
+          >
+            <Users className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>New Group</span>
+            {selectedUsers.length > 0 && (
+              <span className="tabular-nums opacity-90">({selectedUsers.length})</span>
             )}
           </button>
         </div>
-      )}
 
-      {/* Selected users chips */}
-      {selectedUsers.length > 0 && (
-        <div className={cn(
-          'border-b px-4 py-3 flex flex-wrap gap-2',
-          isDark ? 'border-white/[0.08] bg-[#050B24]/60' : 'border-slate-200 bg-slate-50'
-        )}>
-          {selectedUsers.map((u) => {
-            const targetId = u.uid || u.id;
-            return (
-              <div
-                key={targetId}
-                className={cn(
-                  'flex items-center gap-2 px-3 py-1 rounded-lg border text-sm',
-                  isDark
-                    ? 'bg-purple-500/20 text-purple-200 border-purple-500/40'
-                    : 'bg-purple-50 text-purple-900 border-purple-200'
-                )}
-              >
-                <span>{u.displayName}</span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${u.displayName || 'user'}`}
-                  onClick={() => toggleUserSelection(u)}
-                  className="min-w-[32px] min-h-[32px] -my-1 -mr-1.5 flex items-center justify-center rounded-full hover:bg-black/10 transition-colors"
-                >
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            );
-          })}
+        {/* Search input */}
+        <div
+          className={cn(
+            'flex items-center gap-2 px-3 min-h-[44px] rounded-2xl border transition-colors',
+            isDark
+              ? 'bg-[#090F2D] border-white/10 focus-within:border-arvdoul-purple/70'
+              : 'bg-[#F6F8FC] border-slate-200/90 focus-within:border-arvdoul-purple/70'
+          )}
+        >
+          <Search
+            className={cn('w-4 h-4 shrink-0', isDark ? 'text-slate-400' : 'text-slate-400')}
+            aria-hidden="true"
+          />
+          <input
+            ref={searchInputRef}
+            aria-label="Search people by name or username"
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={handleSearchKeyDown}
+            placeholder="Search people by name or @username..."
+            className={cn(
+              'flex-1 bg-transparent text-sm focus:outline-none min-w-0',
+              isDark ? 'text-white placeholder-slate-500' : 'text-slate-900 placeholder-slate-400'
+            )}
+          />
+          {searching && <Loader2 className="w-4 h-4 animate-spin text-purple-400 shrink-0" aria-hidden="true" />}
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className={cn(
+                'min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl transition-colors',
+                isDark ? 'text-slate-400 hover:bg-white/10 hover:text-white' : 'text-slate-500 hover:bg-slate-200 hover:text-slate-900'
+              )}
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
         </div>
-      )}
+      </div>
 
-      {/* Group settings (if group) */}
-      {isGroup && (
-        <div className={cn(
-          'border-b p-4 space-y-3',
-          theme === 'dark' ? 'border-gray-800' : 'border-gray-200'
-        )}>
+      {/* Selected chips strip & Group details in Group mode */}
+      {mode === 'group' && (
+        <div
+          className={cn(
+            'shrink-0 border-b px-4 py-3 space-y-3',
+            isDark ? 'bg-[#050B24]/60 border-white/[0.08]' : 'bg-white border-slate-200/80'
+          )}
+        >
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -493,17 +933,17 @@ const NewConversationScreen = () => {
               disabled={uploadingPhoto}
               aria-label="Set group photo"
               className={cn(
-                'w-12 h-12 rounded-full flex items-center justify-center shrink-0 overflow-hidden border',
-                theme === 'dark' ? 'bg-gray-800 border-gray-700' : 'bg-gray-100 border-gray-200',
+                'w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden border transition-colors',
+                isDark ? 'bg-[#090F2D] border-white/10 hover:border-purple-500/40' : 'bg-slate-100 border-slate-200 hover:border-purple-400',
                 uploadingPhoto && 'opacity-60 cursor-wait'
               )}
             >
               {uploadingPhoto ? (
-                <Loader2 className="w-5 h-5 animate-spin text-gray-400" />
+                <Loader2 className="w-5 h-5 animate-spin text-purple-400" />
               ) : groupPhoto ? (
                 <LazyImage src={groupPhoto} alt="Group" className="w-full h-full object-cover" />
               ) : (
-                <Camera className={cn('w-5 h-5', theme === 'dark' ? 'text-gray-500' : 'text-gray-400')} />
+                <Camera className={cn('w-5 h-5', isDark ? 'text-slate-400' : 'text-slate-500')} />
               )}
             </button>
             <input
@@ -513,188 +953,217 @@ const NewConversationScreen = () => {
               className="hidden"
               onChange={handleGroupPhotoSelect}
             />
-            <input aria-label="Group name (optional)"
+            <input
+              aria-label="Group name"
               type="text"
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
               placeholder="Group name (optional)"
               className={cn(
-                'flex-1 px-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
-                theme === 'dark'
-                  ? 'bg-gray-800 text-white border border-gray-700'
-                  : 'bg-gray-100 text-gray-900 border border-gray-200'
+                'flex-1 min-h-[44px] px-3.5 rounded-2xl text-sm border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+                isDark
+                  ? 'bg-[#090F2D] text-white border-white/10 placeholder-slate-500'
+                  : 'bg-[#F6F8FC] text-slate-900 border-slate-200 placeholder-slate-400'
               )}
             />
           </div>
+
+          {selectedUsers.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+              {selectedUsers.map((u) => {
+                const targetId = u.uid || u.id;
+                return (
+                  <div
+                    key={targetId}
+                    className={cn(
+                      'flex items-center gap-1.5 pl-1.5 pr-1 py-1 rounded-xl border text-xs font-medium shrink-0',
+                      isDark
+                        ? 'bg-arvdoul-purple/20 text-purple-200 border-arvdoul-purple/40'
+                        : 'bg-purple-50 text-purple-900 border-purple-200'
+                    )}
+                  >
+                    <LazyImage
+                      src={u.photoURL}
+                      alt={u.displayName}
+                      className="w-5 h-5 rounded-full object-cover shrink-0"
+                    />
+                    <span className="max-w-[110px] truncate">{u.displayName}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${u.displayName || 'user'}`}
+                      onClick={() => toggleUserSelection(u)}
+                      className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg hover:bg-black/15 transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Search bar */}
-      <div className={cn(
-        'border-b p-4',
-        theme === 'dark' ? 'border-gray-800' : 'border-gray-200'
-      )}>
-        <div className="relative">
-          <Search className={cn(
-            'absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5',
-            theme === 'dark' ? 'text-gray-500' : 'text-gray-400'
-          )} />
-          <input aria-label="Search users..."
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search users..."
-            className={cn(
-              'w-full pl-10 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
-              searchQuery ? 'pr-10' : 'pr-4',
-              theme === 'dark'
-                ? 'bg-gray-800 text-white border border-gray-700'
-                : 'bg-gray-100 text-gray-900 border border-gray-200'
-            )}
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Clear search"
-              className={cn(
-                'absolute right-2 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full transition-colors',
-                theme === 'dark' ? 'text-gray-400 hover:bg-white/10 hover:text-white' : 'text-gray-500 hover:bg-slate-200 hover:text-slate-900'
-              )}
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Users list */}
-      <div className="flex-1 overflow-y-auto">
-        {searching ? (
-          <div className="p-4 text-center text-gray-500">
-            Searching...
-          </div>
-        ) : loadingFriends && !debouncedQuery ? (
-          <div className="p-4 text-center text-gray-500">
-            Loading friends...
-          </div>
-        ) : (debouncedQuery ? searchError : friendsError) ? (
+      {/* Contacts & Search Directory */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        {searchQuery.trim() ? (
+          searchError ? (
+            <div className="p-4">
+              <ErrorState
+                title="Search failed"
+                message={searchError}
+                onRetry={() => setSearchNonce((n) => n + 1)}
+              />
+            </div>
+          ) : searching && mergedSearchList.length === 0 ? (
+            <DirectorySkeleton isDark={isDark} count={5} />
+          ) : mergedSearchList.length === 0 ? (
+            <div className="p-10 text-center">
+              <UserPlus className={cn('w-10 h-10 mx-auto mb-3 opacity-45', isDark ? 'text-slate-400' : 'text-slate-500')} />
+              <p className={cn('text-sm font-medium', isDark ? 'text-slate-300' : 'text-slate-700')}>
+                No users matched “{searchQuery.trim()}”
+              </p>
+              <p className={cn('text-xs mt-1', isDark ? 'text-slate-500' : 'text-slate-400')}>
+                Try searching by display name or @username
+              </p>
+            </div>
+          ) : (
+            <div className="p-4 space-y-2">
+              <p className={cn('text-xs font-semibold px-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                Results ({mergedSearchList.length})
+              </p>
+              <div className="space-y-1.5">
+                {mergedSearchList.map((u, idx) => renderUserRow(u, idx))}
+              </div>
+            </div>
+          )
+        ) : loadingFriends && flatKeyboardList.length === 0 ? (
+          <DirectorySkeleton isDark={isDark} count={6} />
+        ) : friendsError && flatKeyboardList.length === 0 ? (
           <div className="p-4">
             <ErrorState
-              title={debouncedQuery ? 'Search failed' : 'Could not load your friends'}
-              message={debouncedQuery ? searchError : friendsError}
-              onRetry={() => (debouncedQuery ? setSearchNonce((n) => n + 1) : setFriendsNonce((n) => n + 1))}
+              title="Could not load your friends"
+              message={friendsError}
+              onRetry={() => setFriendsNonce((n) => n + 1)}
             />
           </div>
-        ) : displayUsers.length === 0 ? (
-          <div className="p-8 text-center">
-            <UserPlus className={cn(
-              'w-12 h-12 mx-auto mb-3 opacity-50',
-              theme === 'dark' ? 'text-gray-500' : 'text-gray-400'
-            )} />
-            <p className={cn(
-              'text-sm',
-              theme === 'dark' ? 'text-gray-400' : 'text-gray-600'
-            )}>
-              {debouncedQuery ? 'No users found' : 'No friends yet'}
+        ) : flatKeyboardList.length === 0 ? (
+          <div className="p-10 text-center">
+            <UserPlus className={cn('w-12 h-12 mx-auto mb-3 opacity-45', isDark ? 'text-slate-400' : 'text-slate-500')} />
+            <p className={cn('text-sm font-semibold', isDark ? 'text-slate-200' : 'text-slate-800')}>
+              No contacts available yet
+            </p>
+            <p className={cn('text-xs mt-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
+              Use the search bar above to find anyone on Arvdoul.
             </p>
           </div>
         ) : (
-          <div className="divide-y" style={{ borderColor: theme === 'dark' ? '#374151' : '#e5e7eb' }}>
-            {displayUsers.map((u) => {
-              const uid = u.uid || u.id;
-              const isSelected = selectedUsers.some((su) => (su.uid || su.id) === uid);
-              return (
-                <button
-                  key={uid}
-                  type="button"
-                  onClick={() => toggleUserSelection(u)}
-                  className={cn(
-                    'w-full px-4 py-3 text-left transition-colors flex items-center gap-3',
-                    isSelected
-                      ? isDark
-                        ? 'bg-purple-500/15 hover:bg-purple-500/20'
-                        : 'bg-purple-50 hover:bg-purple-100'
-                      : isDark
-                        ? 'hover:bg-white/[0.04]'
-                        : 'hover:bg-slate-100/80'
-                  )}
-                >
-                  <div className="relative">
-                    {(() => {
-                      const resolvedName = pickDisplayName([u.displayName, u.username], { fallback: `user ${uid.slice(0, 6)}` });
-                      return u.photoURL ? (
-                        <LazyImage
-                          src={u.photoURL}
-                          alt={resolvedName}
-                          className="w-11 h-11 rounded-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-11 h-11 rounded-full bg-arvdoul-gradient flex items-center justify-center text-white font-bold">
-                          {resolvedName[0]?.toUpperCase() || '?'}
-                        </div>
-                      );
-                    })()}
-                    {isSelected && (
-                      <div className="absolute inset-0 rounded-full ring-2 ring-arvdoul-purple" />
-                    )}
+          <div className="p-4 space-y-5 pb-24 sm:pb-6">
+            {mode === 'direct' && (
+              <button
+                type="button"
+                onClick={() => setMode('group')}
+                className={cn(
+                  'w-full px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-colors',
+                  isDark
+                    ? 'bg-[#090F2D] border-arvdoul-purple/30 hover:border-arvdoul-purple/60'
+                    : 'bg-white border-purple-200 hover:border-purple-400'
+                )}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
+                    style={{ background: BRAND_GRADIENT }}
+                  >
+                    <Users className="w-5 h-5" aria-hidden="true" />
                   </div>
-                  <div className="flex-1">
-                    <div className={cn(
-                      'font-medium',
-                      theme === 'dark' ? 'text-white' : 'text-gray-900'
-                    )}>
-                      {pickDisplayName([u.displayName, u.username], { fallback: `user ${uid.slice(0, 6)}` })}
-                    </div>
-                    <div className={cn(
-                      'text-sm',
-                      theme === 'dark' ? 'text-gray-400' : 'text-gray-600'
-                    )}>
-                      @{u.username || uid.substring(0, 8)}
-                    </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate">Create a group chat</p>
+                    <p className={cn('text-xs truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                      Message multiple friends in one space
+                    </p>
                   </div>
-                </button>
-              );
-            })}
+                </div>
+                <ChevronRight className="w-4 h-4 text-purple-400 shrink-0" aria-hidden="true" />
+              </button>
+            )}
+
+            {recentsFiltered.length > 0 && (
+              <section aria-label="Recent conversations" className="space-y-2">
+                <div className={cn('flex items-center gap-1.5 px-1 text-xs font-semibold', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                  <Clock className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
+                  <span>Recent</span>
+                </div>
+                <div className="space-y-1.5">
+                  {recentsFiltered.map((u) => renderUserRow(u, keyboardCounter++))}
+                </div>
+              </section>
+            )}
+
+            {friendsFiltered.length > 0 && (
+              <section aria-label="Friends" className="space-y-2">
+                <div className={cn('flex items-center gap-1.5 px-1 text-xs font-semibold', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                  <Users className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
+                  <span>Friends ({friendsFiltered.length})</span>
+                </div>
+                <div className="space-y-1.5">
+                  {friendsFiltered.map((u) => renderUserRow(u, keyboardCounter++))}
+                </div>
+              </section>
+            )}
+
+            {suggestedFiltered.length > 0 && (
+              <section aria-label="Following and suggested" className="space-y-2">
+                <div className={cn('flex items-center gap-1.5 px-1 text-xs font-semibold', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                  <Sparkles className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
+                  <span>Suggested</span>
+                </div>
+                <div className="space-y-1.5">
+                  {suggestedFiltered.map((u) => renderUserRow(u, keyboardCounter++))}
+                </div>
+              </section>
+            )}
           </div>
         )}
       </div>
 
-      {hasTopAppBar && (
+      {/* Sticky Bottom CTA when Group Mode or TopAppBar owns top chrome */}
+      {(mode === 'group' || hasTopAppBar) && (
         <div
           className={cn(
-            'shrink-0 border-t px-4 py-3 flex items-center justify-between gap-3',
-            isDark ? 'bg-[#050B24] border-white/[0.08]' : 'bg-white border-slate-200'
+            'shrink-0 border-t px-4 py-3 flex items-center justify-between gap-3 backdrop-blur-xl',
+            isDark ? 'bg-[#050B24]/95 border-white/[0.08]' : 'bg-white/95 border-slate-200/80'
           )}
         >
-          <span className={cn('text-xs font-medium truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
-            {selectedUsers.length === 0
-              ? 'Select 1 person for DM or 2+ for a group'
-              : selectedUsers.length === 1
-                ? 'Direct conversation selected'
-                : `Group chat · ${selectedUsers.length} selected`}
+          <span className={cn('text-xs font-medium truncate tabular-nums', isDark ? 'text-slate-400' : 'text-slate-500')}>
+            {mode === 'group'
+              ? selectedUsers.length < 2
+                ? `Select ${2 - selectedUsers.length} more ${selectedUsers.length === 1 ? 'person' : 'people'} for a group`
+                : `Group chat · ${selectedUsers.length} members selected`
+              : 'Tap any person to open chat immediately'}
           </span>
-          <button
-            type="button"
-            onClick={handleCreateConversation}
-            disabled={selectedUsers.length === 0 || loading}
-            className={cn(
-              'min-h-[44px] px-5 rounded-xl text-sm font-semibold transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              selectedUsers.length > 0 && !loading
-                ? 'bg-arvdoul-gradient text-white hover:brightness-105 shadow-sm'
-                : isDark
-                  ? 'bg-white/10 text-slate-500 cursor-not-allowed'
-                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-            )}
-          >
-            {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : selectedUsers.length > 1 ? (
-              'Create Group'
-            ) : (
-              'Start Chat'
-            )}
-          </button>
+          {mode === 'group' && (
+            <button
+              type="button"
+              onClick={handleCreateConversation}
+              disabled={selectedUsers.length < 2 || loading}
+              className={cn(
+                'min-h-[44px] px-5 rounded-xl text-xs font-bold transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                selectedUsers.length >= 2 && !loading
+                  ? 'text-white hover:brightness-105 shadow-sm'
+                  : isDark
+                    ? 'bg-white/10 text-slate-500 cursor-not-allowed'
+                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              )}
+              style={selectedUsers.length >= 2 && !loading ? { background: BRAND_GRADIENT } : undefined}
+            >
+              {loading ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                `Create Group (${selectedUsers.length})`
+              )}
+            </button>
+          )}
         </div>
       )}
     </div>

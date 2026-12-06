@@ -442,12 +442,15 @@ export const useMessagingStore = create((set, get) => ({
   },
 
   reactToMessage: async (conversationId, messageId, userId, reaction) => {
+    let previousReactions = null;
     set(
       produce((draft) => {
         const messages = draft.messages[conversationId] || [];
         const msgIndex = messages.findIndex((m) => m.id === messageId);
         if (msgIndex !== -1) {
           const msg = messages[msgIndex];
+          previousReactions = msg.reactions ? { ...msg.reactions } : {};
+          if (!msg.reactions) msg.reactions = {};
           if (msg.reactions[userId] === reaction) {
             delete msg.reactions[userId];
           } else {
@@ -460,6 +463,17 @@ export const useMessagingStore = create((set, get) => ({
     try {
       await messagingService.reactToMessage(conversationId, messageId, userId, reaction);
     } catch (error) {
+      if (previousReactions !== null) {
+        set(
+          produce((draft) => {
+            const messages = draft.messages[conversationId] || [];
+            const msgIndex = messages.findIndex((m) => m.id === messageId);
+            if (msgIndex !== -1) {
+              messages[msgIndex].reactions = previousReactions;
+            }
+          })
+        );
+      }
       console.error('Reaction error:', error);
       throw error;
     }
@@ -515,16 +529,16 @@ export const useMessagingStore = create((set, get) => ({
   markConversationAsRead: async (conversationId, userId) => {
     const resolvedUid = userId || messagingService.getService?.()?.auth?.currentUser?.uid;
     if (!resolvedUid) return;
+    set(
+      produce((draft) => {
+        draft.unreadCounts[conversationId] = 0;
+        draft.totalUnreadCount = Object.values(draft.unreadCounts).reduce((a, b) => a + b, 0);
+        const conv = draft.conversations.find((c) => c.id === conversationId);
+        if (conv) conv.unreadCount = 0;
+      })
+    );
     try {
       await messagingService.markConversationAsRead(conversationId, resolvedUid);
-      set(
-        produce((draft) => {
-          draft.unreadCounts[conversationId] = 0;
-          draft.totalUnreadCount = Object.values(draft.unreadCounts).reduce((a, b) => a + b, 0);
-          const conv = draft.conversations.find((c) => c.id === conversationId);
-          if (conv) conv.unreadCount = 0;
-        })
-      );
     } catch (error) {
       console.error('Mark read error:', error);
     }

@@ -49,11 +49,62 @@ import {
   PhoneIncoming,
   PhoneOutgoing,
   PhoneMissed,
+  Trash2,
 } from 'lucide-react';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { listDraftConversationMap, toEpochMs } from '../config/messagingContracts.js';
-import { patchWarmConversationPreview, readWarmConversations, writeWarmConversations } from '../utils/localContentCache.js';
+import {
+  patchWarmConversationPreview,
+  patchWarmConversationUnread,
+  readWarmConversations,
+  writeWarmConversations,
+} from '../utils/localContentCache.js';
 import { ConversationsSkeleton } from '../components/UI/Skeleton.jsx';
+
+function formatInboxTimestamp(ms) {
+  if (!ms || !Number.isFinite(ms) || ms <= 0) return '';
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const diffDays = Math.round((startOfToday - startOfDate) / (24 * 60 * 60 * 1000));
+  if (diffDays <= 0) {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  if (diffDays === 1) return 'Yesterday';
+  if (diffDays < 7) {
+    return date.toLocaleDateString([], { weekday: 'short' });
+  }
+  return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function renderHighlightedText(text, query, isDark) {
+  const source = typeof text === 'string' ? text : '';
+  const needle = String(query || '').trim();
+  if (!source || !needle) return source;
+  const lowerSrc = source.toLowerCase();
+  const lowerNeedle = needle.toLowerCase();
+  const matchIdx = lowerSrc.indexOf(lowerNeedle);
+  if (matchIdx < 0) return source;
+  const before = source.slice(0, matchIdx);
+  const matched = source.slice(matchIdx, matchIdx + needle.length);
+  const after = source.slice(matchIdx + needle.length);
+  return (
+    <>
+      {before}
+      <mark
+        className={cn(
+          'rounded px-0.5 font-semibold',
+          isDark ? 'bg-arvdoul-purple/35 text-purple-200' : 'bg-purple-200/80 text-purple-950'
+        )}
+      >
+        {matched}
+      </mark>
+      {after}
+    </>
+  );
+}
 
 const FILTER_TABS = [
   { id: 'all', label: 'All', icon: Inbox },
@@ -125,8 +176,7 @@ function mapServiceConversation(c, uid) {
     }
   );
 
-  const lastRawMs = toEpochMs(c.lastActivity);
-  const rawTime = lastRawMs > 0 ? new Date(lastRawMs) : null;
+  const lastRawMs = Math.max(toEpochMs(c.lastActivity), toEpochMs(lastMsg.timestamp));
 
   const rawXp = other?.experience ?? other?.xp;
   const derivedLevel = rawXp != null
@@ -158,6 +208,16 @@ function mapServiceConversation(c, uid) {
     }
   }
 
+  const myLastReadMs = toEpochMs(c.lastRead?.[uid]);
+  const myLastDeliveredMs = toEpochMs(c.lastDelivered?.[uid]);
+  const rawUnread = Number(c.unreadCount) || 0;
+  const recentlyArrivedUnread =
+    !isOwnLastMessage &&
+    rawUnread === 0 &&
+    lastRawMs > 0 &&
+    lastRawMs > myLastReadMs + 1500 &&
+    Date.now() - lastRawMs < 120000;
+
   return {
     id: c.id,
     isAd: false,
@@ -180,11 +240,13 @@ function mapServiceConversation(c, uid) {
     isOwnLastMessage,
     lastMessageRead,
     lastMessageDelivered,
-    time:
-      rawTime && !Number.isNaN(rawTime.getTime())
-        ? rawTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        : '',
-    unread: Number(c.unreadCount) || 0,
+    lastActivityMs: lastRawMs,
+    myLastDeliveredMs,
+    myLastReadMs,
+    disableReadReceipts: Boolean(c.disableReadReceipts),
+    needsUnreadResync: recentlyArrivedUnread,
+    time: formatInboxTimestamp(lastRawMs),
+    unread: recentlyArrivedUnread ? 1 : rawUnread,
     muted: Boolean(c.mutedBy?.includes(uid)),
     pinned: Boolean(c.pinnedBy?.includes(uid)),
     category: c.archivedBy?.includes(uid)
@@ -239,10 +301,13 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   const [searchingGlobal, setSearchingGlobal] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const [markingAllRead, setMarkingAllRead] = useState(false);
+  const [typingMap, setTypingMap] = useState({});
   const conversationsRef = useRef(conversations);
   const requestsRef = useRef(messageRequests);
+  const activeConvRef = useRef(activeConversationId);
   useEffect(() => { conversationsRef.current = conversations; }, [conversations]);
   useEffect(() => { requestsRef.current = messageRequests; }, [messageRequests]);
+  useEffect(() => { activeConvRef.current = activeConversationId; }, [activeConversationId]);
 
   const vibeAuthorIds = useMemo(
     () => new Set(activeVibeCreators.map((v) => v.userId)),
@@ -276,6 +341,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     let unsubscribeLive = null;
     let fallbackTimer = null;
     let initialSnapshotReceived = false;
+    let unreadResyncTimer = null;
     const applyServerConversations = (rawList, { hasMore: nextHasMore, nextCursor: cursor, merge = false } = {}) => {
       if (cancelled || !user?.uid) return;
       initialSnapshotReceived = true;
@@ -283,7 +349,13 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         clearTimeout(fallbackTimer);
         fallbackTimer = null;
       }
-      const mapped = (rawList || []).map((c) => mapServiceConversation(c, user.uid));
+      const mapped = (rawList || []).map((c) => {
+        const item = mapServiceConversation(c, user.uid);
+        if (activeConvRef.current && item.id === activeConvRef.current) {
+          return { ...item, unread: 0, needsUnreadResync: false };
+        }
+        return item;
+      });
       // The live inbox subscription only carries page 1. Once the user has
       // loaded later pages, replacing the list and resetting the cursor throws
       // that work away, so merge page-1 updates into the existing list instead.
@@ -303,6 +375,57 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       setConversationsError(null);
       setLoadingConversations(false);
       writeWarmConversations(user.uid, { conversations: nextList, messageRequests: requestsRef.current });
+
+      // Real-time inbox delivery receipt ack for newly arrived inbound messages
+      const deliverTargets = mapped
+        .filter(
+          (item) =>
+            !item.isAd &&
+            !item.isOwnLastMessage &&
+            !item.disableReadReceipts &&
+            item.lastActivityMs > 0 &&
+            item.lastActivityMs > (item.myLastDeliveredMs || 0)
+        )
+        .slice(0, 4);
+      if (deliverTargets.length > 0) {
+        import('../services/messagesService.js')
+          .then(({ getMessagingService }) => {
+            const svc = getMessagingService();
+            deliverTargets.forEach((item) => {
+              svc.markConversationDelivered?.(item.id, user.uid).catch(logIgnored('src/screens/MessagingScreen.jsx:deliverAck'));
+            });
+          })
+          .catch(logIgnored('src/screens/MessagingScreen.jsx:deliverImport'));
+      }
+
+      // Single delayed unread shard reconciliation when an incoming message arrives
+      // before the onMessageCreated Cloud Function finishes incrementing unread_counters.
+      const resyncIds = mapped.filter((item) => item.needsUnreadResync).map((item) => item.id).slice(0, 8);
+      if (resyncIds.length > 0) {
+        if (unreadResyncTimer) clearTimeout(unreadResyncTimer);
+        unreadResyncTimer = setTimeout(async () => {
+          if (cancelled || !user?.uid) return;
+          try {
+            const { getMessagingService } = await import('../services/messagesService.js');
+            const svc = getMessagingService();
+            if (typeof svc.getUnreadCountsForUser !== 'function') return;
+            const unreadMap = await svc.getUnreadCountsForUser(user.uid, resyncIds);
+            if (cancelled || !(unreadMap instanceof Map) || unreadMap.size === 0) return;
+            setConversations((prev) => {
+              const updated = prev.map((c) => {
+                if (!unreadMap.has(c.id)) return c;
+                if (activeConvRef.current && c.id === activeConvRef.current) return { ...c, unread: 0 };
+                const serverVal = Number(unreadMap.get(c.id)) || 0;
+                return { ...c, unread: serverVal, needsUnreadResync: false };
+              });
+              writeWarmConversations(user.uid, { conversations: updated, messageRequests: requestsRef.current });
+              return updated;
+            });
+          } catch (e) {
+            logIgnored('src/screens/MessagingScreen.jsx:unreadResync')(e);
+          }
+        }, 1500);
+      }
     };
     const load = async (force = false) => {
       if (!user?.uid) {
@@ -408,7 +531,16 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     const handleFocus = () => {
       if (document.visibilityState === 'visible') load(false);
     };
-    const handleReadSync = () => load(true);
+    const handleReadSync = (event) => {
+      const readConvId = event?.detail?.conversationId;
+      if (user?.uid && readConvId) {
+        patchWarmConversationUnread(user.uid, readConvId, 0);
+        setConversations((prev) =>
+          prev.map((c) => (c.id === readConvId ? { ...c, unread: 0, needsUnreadResync: false } : c))
+        );
+      }
+      load(true);
+    };
     const handleMessageSent = (event) => {
       const detail = event?.detail;
       if (!user?.uid || !detail?.conversationId) {
@@ -432,6 +564,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         if (idx < 0) return prev;
         const target = prev[idx];
         const tsDate = detail.timestamp ? new Date(detail.timestamp) : new Date();
+        const tsMs = !Number.isNaN(tsDate.getTime()) ? tsDate.getTime() : Date.now();
         const nextItem = {
           ...target,
           preview: typeof detail.preview === 'string' ? detail.preview : target.preview,
@@ -439,9 +572,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
             detail.type && detail.type !== 'text'
               ? detail.type
               : (detail.type === 'text' ? null : target.attachmentType),
-          time: !Number.isNaN(tsDate.getTime())
-            ? tsDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-            : target.time,
+          time: formatInboxTimestamp(tsMs) || target.time,
+          lastActivityMs: tsMs,
+          unread: 0,
           isOwnLastMessage: true,
           lastMessageRead: false,
           lastMessageDelivered: false,
@@ -464,6 +597,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     return () => {
       cancelled = true;
       if (fallbackTimer) clearTimeout(fallbackTimer);
+      if (unreadResyncTimer) clearTimeout(unreadResyncTimer);
       if (typeof unsubscribeLive === 'function') unsubscribeLive();
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('arvdoul:messages-read', handleReadSync);
@@ -661,6 +795,49 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     [user?.uid]
   );
 
+  const handleMarkSingleRead = useCallback(
+    async (conversationId) => {
+      if (!user?.uid || !conversationId) return;
+      setOpenMenuId(null);
+      patchWarmConversationUnread(user.uid, conversationId, 0);
+      setConversations((prev) => {
+        const next = prev.map((c) => (c.id === conversationId ? { ...c, unread: 0 } : c));
+        writeWarmConversations(user.uid, { conversations: next, messageRequests: requestsRef.current });
+        return next;
+      });
+      try {
+        const { getMessagingService } = await import('../services/messagesService.js');
+        await getMessagingService().markConversationAsRead(conversationId, user.uid);
+      } catch (err) {
+        toast.error(err?.message || 'Could not mark conversation as read');
+      }
+    },
+    [user?.uid]
+  );
+
+  const handleHideConversation = useCallback(
+    async (conversationId) => {
+      if (!user?.uid || !conversationId) return;
+      setOpenMenuId(null);
+      const prevSnapshot = conversationsRef.current;
+      setConversations((prev) => {
+        const next = prev.filter((c) => c.id !== conversationId);
+        writeWarmConversations(user.uid, { conversations: next, messageRequests: requestsRef.current });
+        return next;
+      });
+      try {
+        const { getMessagingService } = await import('../services/messagesService.js');
+        await getMessagingService().hideConversation?.(conversationId, user.uid);
+        toast.success('Conversation removed from inbox');
+      } catch (err) {
+        setConversations(prevSnapshot);
+        writeWarmConversations(user.uid, { conversations: prevSnapshot, messageRequests: requestsRef.current });
+        toast.error(err?.message || 'Could not remove conversation');
+      }
+    },
+    [user?.uid]
+  );
+
   const draftMap = useMemo(
     () => (user?.uid ? listDraftConversationMap(user.uid) : {}),
     [user?.uid, conversations, draftVersion]
@@ -688,8 +865,64 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       return true;
     });
 
-    return filtered.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+    return filtered.sort((a, b) => {
+      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+      if (pinDiff !== 0) return pinDiff;
+      const msA = Number(a.lastActivityMs) || 0;
+      const msB = Number(b.lastActivityMs) || 0;
+      if (msA > 0 || msB > 0) return msB - msA;
+      return 0;
+    });
   }, [conversations, searchQuery, activeFilter, pinnedOnly]);
+
+  // Live RTDB typing indicators for visible top active rows (zero Firestore listeners)
+  const typingWatchKey = useMemo(
+    () =>
+      filteredConversations
+        .filter((c) => !c.isAd && c.category !== 'archived')
+        .slice(0, 10)
+        .map((c) => c.id)
+        .join(','),
+    [filteredConversations]
+  );
+
+  useEffect(() => {
+    if (!user?.uid || !typingWatchKey) {
+      setTypingMap({});
+      return undefined;
+    }
+    const ids = typingWatchKey.split(',').filter(Boolean);
+    let cancelled = false;
+    const unsubs = [];
+    import('../services/messagesService.js')
+      .then(({ getMessagingService }) => {
+        if (cancelled) return;
+        const svc = getMessagingService();
+        if (typeof svc.subscribeToTyping !== 'function') return;
+        ids.forEach((cid) => {
+          const unsub = svc.subscribeToTyping(cid, user.uid, (typingData) => {
+            if (cancelled) return;
+            const active = Boolean(typingData && Object.keys(typingData).length > 0);
+            setTypingMap((prev) => {
+              if (Boolean(prev[cid]) === active) return prev;
+              const next = { ...prev };
+              if (active) next[cid] = true;
+              else delete next[cid];
+              return next;
+            });
+          });
+          if (typeof unsub === 'function') unsubs.push(unsub);
+        });
+      })
+      .catch(logIgnored('src/screens/MessagingScreen.jsx:typingSub'));
+
+    return () => {
+      cancelled = true;
+      unsubs.forEach((fn) => {
+        try { fn(); } catch { /* noop */ }
+      });
+    };
+  }, [user?.uid, typingWatchKey]);
 
   const activeThreadCount = useMemo(
     () => conversations.filter((c) => !c.isAd && c.category !== 'archived').length,
@@ -1714,7 +1947,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                               isDark ? 'text-white' : 'text-slate-900'
                             )}
                           >
-                            {item.name}
+                            {renderHighlightedText(item.name, searchQuery, isDark)}
                           </h3>
                           {item.verified && (
                             <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
@@ -1752,7 +1985,16 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                       </div>
 
                       <div className="flex items-center justify-between gap-2 mt-0.5">
-                        {draftMap[item.id]?.text ? (
+                        {typingMap[item.id] ? (
+                          <div className="flex items-center gap-1.5 text-xs min-w-0 flex-1 text-purple-500 dark:text-purple-300 font-semibold">
+                            <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                              <span className="w-1 h-1 rounded-full bg-current animate-bounce" style={{ animationDelay: '0ms' }} />
+                              <span className="w-1 h-1 rounded-full bg-current animate-bounce" style={{ animationDelay: '140ms' }} />
+                              <span className="w-1 h-1 rounded-full bg-current animate-bounce" style={{ animationDelay: '280ms' }} />
+                            </span>
+                            <span className="truncate">typing...</span>
+                          </div>
+                        ) : draftMap[item.id]?.text ? (
                           <div className="flex items-center gap-1 text-xs min-w-0 flex-1">
                             <span className="font-semibold text-amber-500 shrink-0">Draft:</span>
                             <p className={cn('truncate italic', isDark ? 'text-slate-300' : 'text-slate-600')}>
@@ -1809,7 +2051,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             </span>
                           )}
                           <p className="truncate">
-                            {item.preview || (item.attachmentType ? '' : 'No messages yet')}
+                            {item.preview
+                              ? renderHighlightedText(item.preview, searchQuery, isDark)
+                              : (item.attachmentType ? '' : 'No messages yet')}
                           </p>
                         </div>
                         )}
@@ -1859,6 +2103,21 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             : 'bg-white border-slate-200 text-slate-800'
                         )}
                       >
+                        {item.unread > 0 && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => handleMarkSingleRead(item.id)}
+                            className={cn(
+                              'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors',
+                              isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                            )}
+                          >
+                            <CheckCheck className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
+                            <span>Mark as read</span>
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           role="menuitem"
@@ -1915,6 +2174,38 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                               role="menuitem"
                               onClick={() => {
                                 setOpenMenuId(null);
+                                navigate(`/call/${item.id}?type=audio`);
+                              }}
+                              className={cn(
+                                'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors',
+                                isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                              )}
+                            >
+                              <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Voice call</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                navigate(`/call/${item.id}?type=video`);
+                              }}
+                              className={cn(
+                                'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors',
+                                isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                              )}
+                            >
+                              <Video className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Video call</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpenMenuId(null);
                                 navigate(`/profile/${item.peerId}`);
                               }}
                               className={cn(
@@ -1958,6 +2249,19 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                         >
                           <Settings className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Settings</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => handleHideConversation(item.id)}
+                          className={cn(
+                            'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors text-rose-500',
+                            isDark ? 'hover:bg-rose-500/15' : 'hover:bg-rose-50'
+                          )}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Hide chat</span>
                         </button>
                       </div>
                     </>
@@ -2013,7 +2317,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                         <LazyImage src={hit.conversationAvatar} alt={hit.conversationName} className="w-9 h-9 rounded-full object-cover shrink-0" />
                         <div className="min-w-0 flex-1">
                           <p className="text-xs font-semibold truncate">{hit.conversationName}</p>
-                          <p className={cn('text-xs truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>{hit.content}</p>
+                          <p className={cn('text-xs truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                            {renderHighlightedText(hit.content, searchQuery, isDark)}
+                          </p>
                         </div>
                       </button>
                     ))}

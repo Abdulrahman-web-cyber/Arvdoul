@@ -39,7 +39,7 @@ import MessageInput from '../components/messaging/MessageInput.jsx';
 import MessageBubble from '../components/messaging/MessageBubble.jsx';
 import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
 import { ChatSkeleton } from '../components/UI/Skeleton.jsx';
-import { patchWarmConversationPreview, readWarmThread, writeWarmThread, removeWarmThread } from '../utils/localContentCache.js';
+import { patchWarmConversationPreview, patchWarmConversationUnread, readWarmThread, writeWarmThread, removeWarmThread } from '../utils/localContentCache.js';
 import EmptyState from '../design-system/EmptyState.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { cn } from '../lib/utils';
@@ -79,6 +79,8 @@ import {
   UploadCloud,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
   Download,
   Timer,
   Send,
@@ -171,6 +173,13 @@ export default function ChatScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState(null);
   const [searching, setSearching] = useState(false);
+  const [showInlineSearch, setShowInlineSearch] = useState(false);
+  const [inlineSearchQuery, setInlineSearchQuery] = useState('');
+  const [inlineSearchIndex, setInlineSearchIndex] = useState(0);
+  const [isTabVisible, setIsTabVisible] = useState(() => (
+    typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'
+  ));
+  const inlineSearchInputRef = useRef(null);
   const [pinnedMessages, setPinnedMessages] = useState([]);
   const [pinnedBannerIndex, setPinnedBannerIndex] = useState(0);
   const [sharedMedia, setSharedMedia] = useState([]);
@@ -326,6 +335,9 @@ export default function ChatScreen() {
     setShowInfoPanel(false);
     setSearchQuery('');
     setSearchResults(null);
+    setShowInlineSearch(false);
+    setInlineSearchQuery('');
+    setInlineSearchIndex(0);
     setPinnedMessages([]);
     setPinnedBannerIndex(0);
     setPinnedIds([]);
@@ -549,28 +561,79 @@ export default function ChatScreen() {
     };
   }, [conversationId]);
 
+  // Track browser tab visibility so read receipts and reaction polling stay honest.
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return undefined;
+    const syncVisibility = () => {
+      setIsTabVisible(document.visibilityState !== 'hidden');
+    };
+    document.addEventListener('visibilitychange', syncVisibility);
+    window.addEventListener('focus', syncVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibility);
+      window.removeEventListener('focus', syncVisibility);
+    };
+  }, []);
+
+  // Lightweight visible-tab reaction sync for active threads without adding another Firestore listener.
+  useEffect(() => {
+    if (!conversationId || !uid || !isTabVisible) return undefined;
+    let cancelled = false;
+    const syncRecentReactions = async () => {
+      if (cancelled || document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const recentMsgs = messagesRef.current
+        .filter((m) => m?.id && !m._local && !m.isDeleted)
+        .slice(-30);
+      if (recentMsgs.length === 0) return;
+      try {
+        const reactionsMap = await getMessagingService().loadMessageReactions?.(conversationId, recentMsgs);
+        if (cancelled || !reactionsMap || typeof reactionsMap.get !== 'function' || reactionsMap.size === 0) return;
+        setMessages((prev) => {
+          let changed = false;
+          const next = prev.map((m) => {
+            if (!reactionsMap.has(m.id)) return m;
+            const nextReactions = reactionsMap.get(m.id) || {};
+            const prevJson = JSON.stringify(m.reactions || {});
+            const nextJson = JSON.stringify(nextReactions);
+            if (prevJson === nextJson) return m;
+            changed = true;
+            return { ...m, reactions: nextReactions };
+          });
+          return changed ? next : prev;
+        });
+      } catch {
+        /* best-effort visible-tab reaction sync */
+      }
+    };
+
+    syncRecentReactions();
+    const timer = setInterval(syncRecentReactions, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [conversationId, uid, isTabVisible]);
+
   // Conversation-level read position (spec §17): ONE debounced write marks
-  // everything up to the latest message as read — never N per-message writes.
+  // everything up to the latest message as read — only when tab is visible and at bottom.
   const readTimerRef = useRef(null);
   const lastReadMsgIdRef = useRef(null);
-  // Depend on the newest message ID, not on the array: `messages` is a new
-  // reference on every snapshot, so this ran a read transaction (10 shard
-  // reads + a conversation write on a hot doc) for every inbound message even
-  // when nothing new was unread.
   const newestMessageId = messages.length ? messages[messages.length - 1]?.id : null;
   useEffect(() => {
-    if (!conversationId || !uid || !newestMessageId) return;
+    if (!conversationId || !uid || !newestMessageId || !isTabVisible || !atBottom) return;
     if (lastReadMsgIdRef.current === newestMessageId) return;
     if (readTimerRef.current) clearTimeout(readTimerRef.current);
     readTimerRef.current = setTimeout(() => {
       lastReadMsgIdRef.current = newestMessageId;
+      patchWarmConversationUnread(uid, conversationId, 0);
       getMessagingService().markConversationAsRead(conversationId, uid).catch((e) => {
         lastReadMsgIdRef.current = null;
         console.warn('[Chat] mark-as-read failed; unread badge may be stale', e?.message);
       });
-    }, 600);
+    }, 500);
     return () => { if (readTimerRef.current) clearTimeout(readTimerRef.current); };
-  }, [conversationId, uid, newestMessageId]);
+  }, [conversationId, uid, newestMessageId, isTabVisible, atBottom]);
 
   const reconcileSentMessage = useCallback((localId, res) => {
     if (res?.offlineQueued) {
@@ -625,14 +688,38 @@ export default function ChatScreen() {
         if (!conversationId || !uid || !data.messageId || !trimmed) {
           return { success: false, failed: true };
         }
-        const msg = { id: data.messageId };
-        await getMessagingService().editMessage(msg.id, conversationId, uid, trimmed);
+        const targetId = data.messageId;
+        const prevSnapshot = messagesRef.current.find((m) => m.id === targetId) || null;
+        const editSnapshot = editingMessage;
+        const isLatestMsg = messagesRef.current.length > 0 && messagesRef.current[messagesRef.current.length - 1]?.id === targetId;
+
+        // Optimistically update message text right away
         setMessages((prev) =>
-          prev.map((m) => (m.id === msg.id ? { ...m, content: trimmed, isEdited: true } : m))
+          prev.map((m) => (m.id === targetId ? { ...m, content: trimmed, isEdited: true } : m))
         );
         setEditingMessage(null);
-        toastSuccess('Message updated');
-        return { success: true };
+        if (isLatestMsg) {
+          patchWarmConversationPreview(uid, conversationId, {
+            preview: trimmed,
+            type: prevSnapshot?.type || 'text',
+            senderId: prevSnapshot?.senderId || uid,
+            timestamp: prevSnapshot?.createdAt || new Date(),
+            moveToTop: false,
+          });
+        }
+
+        try {
+          await getMessagingService().editMessage(targetId, conversationId, uid, trimmed);
+          toastSuccess('Message updated');
+          return { success: true };
+        } catch (err) {
+          if (prevSnapshot) {
+            setMessages((prev) => prev.map((m) => (m.id === targetId ? prevSnapshot : m)));
+          }
+          if (editSnapshot) setEditingMessage(editSnapshot);
+          toastError(err?.message || 'Could not update message');
+          return { success: false, failed: true };
+        }
       }
 
       const msgType = data?.type || 'text';
@@ -748,7 +835,7 @@ export default function ChatScreen() {
         return { success: false, failed: true, error: err };
       }
     },
-    [conversationId, uid, reconcileSentMessage, replyTo]
+    [conversationId, uid, reconcileSentMessage, replyTo, editingMessage]
   );
 
   const handleVotePoll = useCallback(
@@ -1098,11 +1185,27 @@ export default function ChatScreen() {
 
   const handleReaction = useCallback(
     async (messageId, reaction) => {
-      if (!conversationId || !uid) return;
+      if (!conversationId || !uid || !messageId || !reaction) return;
+      const prevMsg = messagesRef.current.find((m) => m.id === messageId);
+      const prevReactions = prevMsg?.reactions ? { ...prevMsg.reactions } : {};
+      const nextReactions = { ...prevReactions };
+      if (nextReactions[uid] === reaction) {
+        delete nextReactions[uid];
+      } else {
+        nextReactions[uid] = reaction;
+      }
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === messageId ? { ...m, reactions: nextReactions } : m))
+      );
+
       try {
         await getMessagingService().reactToMessage(conversationId, messageId, uid, reaction);
       } catch (err) {
-        toastError(err.message || 'Failed to react');
+        setMessages((prev) =>
+          prev.map((m) => (m.id === messageId ? { ...m, reactions: prevReactions } : m))
+        );
+        toastError(err?.message || 'Failed to react');
       }
     },
     [conversationId, uid]
@@ -1457,17 +1560,71 @@ export default function ChatScreen() {
     }
   }, [showInfoPanel, infoTab, loadDrawerSharedTab]);
 
+  const openInlineSearch = useCallback(() => {
+    setShowInlineSearch(true);
+    setTimeout(() => {
+      inlineSearchInputRef.current?.focus?.();
+      inlineSearchInputRef.current?.select?.();
+    }, 30);
+  }, []);
+
   useEffect(() => {
     const onChatAction = (e) => {
+      const targetMatch = !e?.detail?.conversationId || e.detail.conversationId === conversationId;
+      if (!targetMatch) return;
       if (e?.detail?.action === 'open_info') {
-        if (!e.detail.conversationId || e.detail.conversationId === conversationId) {
-          openInfoPanel();
-        }
+        openInfoPanel();
+      } else if (e?.detail?.action === 'open_search') {
+        openInlineSearch();
       }
     };
     window.addEventListener('arvdoul:chat_action', onChatAction);
     return () => window.removeEventListener('arvdoul:chat_action', onChatAction);
-  }, [conversationId, openInfoPanel]);
+  }, [conversationId, openInfoPanel, openInlineSearch]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        openInlineSearch();
+      } else if (e.key === 'Escape' && showInlineSearch) {
+        setShowInlineSearch(false);
+        setInlineSearchQuery('');
+        setInlineSearchIndex(0);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openInlineSearch, showInlineSearch]);
+
+  const inlineSearchMatches = useMemo(() => {
+    const needle = inlineSearchQuery.trim().toLowerCase();
+    if (!needle) return [];
+    const matched = [];
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (!m || m.isDeleted) continue;
+      const hay = `${m.content || ''} ${m.pollQuestion || ''}`.toLowerCase();
+      if (hay.includes(needle)) matched.push(m.id);
+    }
+    return matched;
+  }, [messages, inlineSearchQuery]);
+
+  const activeSearchMatchId = inlineSearchMatches.length > 0
+    ? inlineSearchMatches[inlineSearchIndex % inlineSearchMatches.length]
+    : null;
+
+  useEffect(() => {
+    setInlineSearchIndex(0);
+  }, [inlineSearchQuery]);
+
+  useEffect(() => {
+    if (!showInlineSearch || !activeSearchMatchId) return;
+    const el = document.getElementById(`msg-${activeSearchMatchId}`);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [showInlineSearch, activeSearchMatchId]);
 
   const runSearch = useCallback(async () => {
     const q = searchQuery.trim();
@@ -1995,10 +2152,16 @@ export default function ChatScreen() {
 
       // Grouping: same sender within 5 minutes = one visual group.
       const groupStart = !(msg.senderId === lastSender && lastTime && ts && (ts - lastTime) < 5 * 60 * 1000);
-      items.push({ kind: 'message', message: msg, groupStart });
+      items.push({ kind: 'message', message: msg, groupStart, groupEnd: true });
       lastSender = msg.senderId;
       lastTime = ts;
     });
+
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].kind !== 'message') continue;
+      const next = items[i + 1];
+      items[i].groupEnd = !next || next.kind !== 'message' || Boolean(next.groupStart);
+    }
 
     return items;
   }, [messages, conversation, uid]);
@@ -2185,6 +2348,19 @@ export default function ChatScreen() {
           )}
           <button
             type="button"
+            onClick={() => (showInlineSearch ? setShowInlineSearch(false) : openInlineSearch())}
+            aria-label="Search messages in conversation"
+            className={cn(
+              'min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+              showInlineSearch
+                ? 'bg-arvdoul-purple/20 text-purple-400'
+                : isDark ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-slate-200/70 text-slate-700'
+            )}
+          >
+            <Search className="w-4 h-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             onClick={openInfoPanel}
             aria-label="Conversation info"
             className={cn('min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', isDark ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-slate-200/70 text-slate-700')}
@@ -2193,6 +2369,98 @@ export default function ChatScreen() {
           </button>
         </div>
       </header>
+      )}
+
+      {/* Inline In-Thread Search Bar (Ctrl/Cmd+F or Search button) */}
+      {showInlineSearch && (
+        <div
+          className={cn(
+            'border-b backdrop-blur-xl px-3 sm:px-5 py-2 flex items-center gap-2 max-w-4xl w-full mx-auto shrink-0',
+            isDark ? 'bg-[#090F2D]/95 border-white/[0.08]' : 'bg-white/95 border-slate-200/80'
+          )}
+        >
+          <Search className="w-4 h-4 text-purple-400 shrink-0" aria-hidden="true" />
+          <input
+            ref={inlineSearchInputRef}
+            type="text"
+            value={inlineSearchQuery}
+            onChange={(e) => setInlineSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && inlineSearchMatches.length > 0) {
+                e.preventDefault();
+                setInlineSearchIndex((idx) => (idx + 1) % inlineSearchMatches.length);
+              }
+            }}
+            placeholder="Find in conversation…"
+            aria-label="Find in conversation"
+            className={cn(
+              'flex-1 min-w-0 bg-transparent text-xs sm:text-sm outline-none placeholder:opacity-60',
+              isDark ? 'text-white' : 'text-slate-900'
+            )}
+          />
+          {inlineSearchQuery.trim() && (
+            <span className="text-[11px] font-semibold tabular-nums opacity-70 shrink-0">
+              {inlineSearchMatches.length > 0
+                ? `${(inlineSearchIndex % inlineSearchMatches.length) + 1} / ${inlineSearchMatches.length}`
+                : '0 matches'}
+            </span>
+          )}
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              disabled={inlineSearchMatches.length === 0}
+              onClick={() => setInlineSearchIndex((idx) => (idx + 1) % inlineSearchMatches.length)}
+              aria-label="Older matching message"
+              className={cn(
+                'min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center disabled:opacity-35 transition-colors',
+                isDark ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+              )}
+            >
+              <ChevronUp className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              disabled={inlineSearchMatches.length === 0}
+              onClick={() => setInlineSearchIndex((idx) => (idx - 1 + inlineSearchMatches.length) % inlineSearchMatches.length)}
+              aria-label="Newer matching message"
+              className={cn(
+                'min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center disabled:opacity-35 transition-colors',
+                isDark ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+              )}
+            >
+              <ChevronDown className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery(inlineSearchQuery);
+                setInfoTab('search');
+                openInfoPanel();
+              }}
+              className={cn(
+                'min-h-[36px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors',
+                isDark ? 'text-purple-300 hover:bg-white/10' : 'text-purple-700 hover:bg-purple-50'
+              )}
+            >
+              History
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowInlineSearch(false);
+                setInlineSearchQuery('');
+                setInlineSearchIndex(0);
+              }}
+              aria-label="Close message search"
+              className={cn(
+                'min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center transition-colors',
+                isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+              )}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Pinned Message Strip */}
@@ -2366,8 +2634,15 @@ export default function ChatScreen() {
           }
           const msg = item.message;
           const isOwn = msg.senderId === uid || msg.sender === 'me';
+          const isActiveSearchMatch = Boolean(showInlineSearch && activeSearchMatchId && activeSearchMatchId === msg.id);
           return (
-            <div key={msg.id} id={`msg-${msg.id}`}>
+            <div
+              key={msg.id}
+              id={`msg-${msg.id}`}
+              className={cn(
+                isActiveSearchMatch && 'rounded-2xl ring-2 ring-amber-400/80 ring-offset-2 ring-offset-transparent transition-shadow'
+              )}
+            >
             <MessageBubble
               key={`${msg.id}-bubble`}
               message={msg}
@@ -2411,6 +2686,8 @@ export default function ChatScreen() {
               onOpenMediaLightbox={(m) => setLightboxMediaId(m.id)}
               isGroup={conversation?.participantCount > 2}
               isGroupStart={item.groupStart}
+              isGroupEnd={item.groupEnd}
+              highlightQuery={showInlineSearch ? inlineSearchQuery.trim() : ''}
               preferMenuBelow={itemIdx < 3}
               theme={isDark ? 'dark' : 'light'}
             />
@@ -3464,21 +3741,25 @@ export default function ChatScreen() {
                 const awaitingServerTimestamp = Boolean(infoTarget._local || infoTarget._awaitingServerTimestamp);
                 const readRaw = conversation?.lastRead?.[pid];
                 const delivRaw = conversation?.lastDelivered?.[pid];
-                const isRead = (Array.isArray(infoTarget.readBy) && infoTarget.readBy.includes(pid)) || (!awaitingServerTimestamp && readRaw && msgMs > 0 && toEpochMs(readRaw) >= msgMs);
-                const isDelivered = isRead || (Array.isArray(infoTarget.deliveredTo) && infoTarget.deliveredTo.includes(pid)) || (!awaitingServerTimestamp && delivRaw && msgMs > 0 && toEpochMs(delivRaw) >= msgMs);
+                const readMs = toEpochMs(readRaw);
+                const delivMs = toEpochMs(delivRaw);
+                const isRead = (Array.isArray(infoTarget.readBy) && infoTarget.readBy.includes(pid)) || (!awaitingServerTimestamp && readMs > 0 && msgMs > 0 && readMs >= msgMs);
+                const isDelivered = isRead || (Array.isArray(infoTarget.deliveredTo) && infoTarget.deliveredTo.includes(pid)) || (!awaitingServerTimestamp && delivMs > 0 && msgMs > 0 && delivMs >= msgMs);
+                const readLabel = readMs > 0 ? format(new Date(readMs), 'MMM d, p') : '';
+                const delivLabel = delivMs > 0 ? format(new Date(delivMs), 'MMM d, p') : '';
                 return (
-                  <div key={pid} className={cn('flex items-center justify-between p-2.5 rounded-xl border text-xs', isDark ? 'border-white/10' : 'border-slate-200')}>
+                  <div key={pid} className={cn('flex items-center justify-between gap-2 p-2.5 rounded-xl border text-xs', isDark ? 'border-white/10' : 'border-slate-200')}>
                     <span className="font-semibold truncate">{prof?.displayName || `user ${String(pid).slice(0, 6)}`}</span>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] shrink-0">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] shrink-0 tabular-nums">
                       {isRead ? (
                         <>
                           <CheckCheck className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
-                          <span className="text-blue-400 font-semibold">Read</span>
+                          <span className="text-blue-400 font-semibold">Read{readLabel ? ` · ${readLabel}` : ''}</span>
                         </>
                       ) : isDelivered ? (
                         <>
                           <CheckCheck className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
-                          <span className="opacity-75">Delivered</span>
+                          <span className="opacity-75">Delivered{delivLabel ? ` · ${delivLabel}` : ''}</span>
                         </>
                       ) : (
                         <>

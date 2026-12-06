@@ -679,6 +679,20 @@ export function writeWarmStories(userId, data, scope = 'feed') {
 }
 
 /** Synchronous, uid-scoped warm Messaging inbox cache */
+function serializeTimestampMap(map) {
+  if (!map || typeof map !== 'object') return null;
+  const out = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (!v) continue;
+    if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    else if (typeof v?.toMillis === 'function') out[k] = v.toMillis();
+    else if (typeof v?.toDate === 'function') out[k] = v.toDate().getTime();
+    else if (v instanceof Date) out[k] = v.getTime();
+    else if (typeof v === 'string') out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 export function readWarmConversations(userId) {
   if (!userId) return null;
   return readWarmJson(`${LOCAL_CONVS_WARM_PREFIX}${userId}`, SHORT_WARM_TTL_MS);
@@ -714,6 +728,9 @@ export function writeWarmConversations(userId, data) {
       participantInfo: c.participantInfo || {},
       lastMessage: c.lastMessage || null,
       lastMessageAt: c.lastMessageAt instanceof Date ? c.lastMessageAt.toISOString() : c.lastMessageAt || null,
+      lastActivityMs: Number(c.lastActivityMs) || 0,
+      lastRead: serializeTimestampMap(c.lastRead),
+      lastDelivered: serializeTimestampMap(c.lastDelivered),
       unreadCount: c.unreadCount ?? 0,
       unreadCounts: c.unreadCounts || null,
       isMuted: Boolean(c.isMuted ?? c.muted),
@@ -730,10 +747,39 @@ export function writeWarmConversations(userId, data) {
   });
 }
 
+export function patchWarmConversationUnread(userId, conversationId, unreadCount = 0) {
+  if (!userId || !conversationId) return;
+  const warm = readWarmConversations(userId);
+  if (!warm || !Array.isArray(warm.conversations)) return;
+  let changed = false;
+  const updateList = (list) =>
+    (Array.isArray(list) ? list : []).map((c) => {
+      if (!c || c.id !== conversationId) return c;
+      changed = true;
+      return {
+        ...c,
+        unread: unreadCount,
+        unreadCount,
+        lastRead: {
+          ...(c.lastRead || {}),
+          [userId]: Date.now(),
+        },
+      };
+    });
+  const nextConvs = updateList(warm.conversations);
+  const nextReqs = updateList(warm.messageRequests);
+  if (changed) {
+    writeWarmConversations(userId, {
+      conversations: nextConvs,
+      messageRequests: nextReqs,
+    });
+  }
+}
+
 export function patchWarmConversationPreview(
   userId,
   conversationId,
-  { preview, type = 'text', senderId = null, timestamp = null } = {}
+  { preview, type = 'text', senderId = null, timestamp = null, moveToTop = true } = {}
 ) {
   if (!userId || !conversationId) return;
   const warm = readWarmConversations(userId);
@@ -743,6 +789,7 @@ export function patchWarmConversationPreview(
 
   const target = warm.conversations[idx];
   const tsDate = timestamp ? new Date(timestamp) : new Date();
+  const tsMs = !Number.isNaN(tsDate.getTime()) ? tsDate.getTime() : Date.now();
   const formattedTime = !Number.isNaN(tsDate.getTime())
     ? tsDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : target.time;
@@ -752,11 +799,16 @@ export function patchWarmConversationPreview(
     attachmentType: type && type !== 'text' ? type : (type === 'text' ? null : target.attachmentType),
     time: formattedTime,
     lastMessageAt: !Number.isNaN(tsDate.getTime()) ? tsDate.toISOString() : target.lastMessageAt,
+    lastActivityMs: tsMs,
     isOwnLastMessage: senderId ? senderId === userId : true,
     lastMessageRead: false,
     lastMessageDelivered: false,
+    unread: 0,
+    unreadCount: 0,
   };
-  const reordered = [nextItem, ...warm.conversations.slice(0, idx), ...warm.conversations.slice(idx + 1)];
+  const reordered = moveToTop
+    ? [nextItem, ...warm.conversations.slice(0, idx), ...warm.conversations.slice(idx + 1)]
+    : warm.conversations.map((c, i) => (i === idx ? nextItem : c));
   writeWarmConversations(userId, {
     conversations: reordered,
     messageRequests: Array.isArray(warm.messageRequests) ? warm.messageRequests : [],

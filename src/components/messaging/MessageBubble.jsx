@@ -1,6 +1,6 @@
 // src/components/messaging/MessageBubble.jsx
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { MESSAGING_CONFIG } from '../../services/messagesService.js';
@@ -52,13 +52,58 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import RichText from '../Shared/RichText.jsx';
+import { tokenizeRichText } from '../../utils/entityParser.js';
 
-const REACTION_EMOJIS =
-  (MESSAGING_CONFIG && MESSAGING_CONFIG.REACTION_TYPES) || ['👍', '❤️', '😂', '😮', '😢', '🔥'];
-const EXTRA_REACTION_EMOJIS = ['🎉', '👏', '🙏', '💯', '🤩', '🤔', '🥂', '💜'];
+const ALL_REACTION_EMOJIS =
+  (MESSAGING_CONFIG && Array.isArray(MESSAGING_CONFIG.REACTION_TYPES) && MESSAGING_CONFIG.REACTION_TYPES.length > 0)
+    ? MESSAGING_CONFIG.REACTION_TYPES
+    : ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👏', '🙏', '💯', '🤩', '🤔', '🥂', '💜'];
+const REACTION_EMOJIS = ALL_REACTION_EMOJIS.slice(0, 6);
+const EXTRA_REACTION_EMOJIS = ALL_REACTION_EMOJIS.slice(6);
 
 function toMillis(val) {
   return toEpochMs(val);
+}
+
+function buildWaveformBars(seedStr, count = 24) {
+  const s = String(seedStr || 'arvdoul-voice');
+  let hash = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    hash ^= s.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const bars = [];
+  for (let i = 0; i < count; i++) {
+    hash ^= hash << 13;
+    hash ^= hash >>> 17;
+    hash ^= hash << 5;
+    const norm = Math.abs(hash) % 74;
+    bars.push(24 + norm);
+  }
+  return bars;
+}
+
+function renderHighlightedSegments(text, query) {
+  const raw = String(text || '');
+  const needle = String(query || '').trim();
+  if (!needle) return raw;
+  const lower = raw.toLowerCase();
+  const qLower = needle.toLowerCase();
+  const parts = [];
+  let cursor = 0;
+  let idx = lower.indexOf(qLower, cursor);
+  while (idx !== -1) {
+    if (idx > cursor) parts.push(raw.slice(cursor, idx));
+    parts.push(
+      <mark key={`hl_${idx}`} className="rounded px-0.5 bg-amber-300/90 text-slate-950 font-semibold">
+        {raw.slice(idx, idx + needle.length)}
+      </mark>
+    );
+    cursor = idx + needle.length;
+    idx = lower.indexOf(qLower, cursor);
+  }
+  if (cursor < raw.length) parts.push(raw.slice(cursor));
+  return parts.length > 0 ? parts : raw;
 }
 
 const MessageBubble = React.memo(
@@ -100,6 +145,8 @@ const MessageBubble = React.memo(
     theme,
     isGroup,
     isGroupStart = true,
+    isGroupEnd = true,
+    highlightQuery = '',
     preferMenuBelow = false,
   }) => {
     const [showReactions, setShowReactions] = useState(false);
@@ -116,6 +163,10 @@ const MessageBubble = React.memo(
     const longPressTimerRef = useRef(null);
     const touchStartRef = useRef(null);
     const swipeOffsetRef = useRef(0);
+    const waveformBars = useMemo(
+      () => buildWaveformBars(message?.id || message?.media?.url, 24),
+      [message?.id, message?.media?.url]
+    );
 
     if (!message) return null;
 
@@ -124,15 +175,6 @@ const MessageBubble = React.memo(
 
     const msgMs = toMillis(createdAt);
     const time = msgMs ? format(new Date(msgMs), 'p') : '';
-
-    const hasOtherRead = Boolean(
-      (Array.isArray(message.readBy) && message.readBy.some((u) => u !== message.senderId)) ||
-      (peerLastReadAt && msgMs && msgMs <= toMillis(peerLastReadAt))
-    );
-    const hasOtherDelivered = Boolean(
-      (Array.isArray(message.deliveredTo) && message.deliveredTo.some((u) => u !== message.senderId)) ||
-      (peerLastDeliveredAt && msgMs && msgMs <= toMillis(peerLastDeliveredAt))
-    );
 
     const canEditWithinWindow = Boolean(
       isOwn &&
@@ -299,6 +341,20 @@ const MessageBubble = React.memo(
         onTouchEnd={handleTouchEnd}
         onTouchMove={handleTouchMove}
       >
+        {swipeOffsetX > 8 && (
+          <div
+            aria-hidden="true"
+            className={cn(
+              'absolute -left-9 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center shadow-md pointer-events-none transition-transform',
+              swipeOffsetX >= 46
+                ? 'bg-arvdoul-purple text-white scale-110'
+                : isDark ? 'bg-white/15 text-slate-200' : 'bg-slate-200 text-slate-700'
+            )}
+            style={{ opacity: Math.min(1, swipeOffsetX / 44) }}
+          >
+            <Reply className="w-3.5 h-3.5" />
+          </div>
+        )}
         {selectionMode && (
           <button
             type="button"
@@ -325,6 +381,9 @@ const MessageBubble = React.memo(
               </div>
             )}
           </div>
+        )}
+        {!isOwn && isGroup && !isGroupStart && (
+          <div className="w-7 shrink-0" aria-hidden="true" />
         )}
 
         <div
@@ -425,12 +484,32 @@ const MessageBubble = React.memo(
                 if (e.target.closest('button, a, audio, video, input')) return;
                 setShowQuickActions((prev) => !prev);
               }}
+              onDoubleClick={(e) => {
+                if (selectionMode || !onReaction || _pending || _failed) return;
+                if (e.target.closest('button, a, audio, video, input')) return;
+                onReaction(id, '❤️');
+              }}
               className={cn(
                 'px-3.5 py-2.5 rounded-[20px] break-words transition-all relative overflow-hidden cursor-pointer sm:cursor-default',
                 isOwn
-                  ? cn('text-white shadow-sm', isGroupStart ? 'rounded-br-md' : 'rounded-r-md')
+                  ? cn(
+                      'text-white shadow-sm',
+                      isGroupStart && isGroupEnd
+                        ? 'rounded-br-md'
+                        : isGroupStart
+                          ? 'rounded-br-md'
+                          : isGroupEnd
+                            ? 'rounded-tr-md rounded-br-md'
+                            : 'rounded-r-md'
+                    )
                   : cn(
-                      isGroupStart ? 'rounded-bl-md' : 'rounded-l-md',
+                      isGroupStart && isGroupEnd
+                        ? 'rounded-bl-md'
+                        : isGroupStart
+                          ? 'rounded-bl-md'
+                          : isGroupEnd
+                            ? 'rounded-tl-md rounded-bl-md'
+                            : 'rounded-l-md',
                       isDark
                         ? 'bg-[#11193B] text-white border border-white/[0.08] shadow-sm'
                         : 'bg-white text-slate-900 border border-slate-200/80 shadow-xs'
@@ -498,14 +577,68 @@ const MessageBubble = React.memo(
                   })()}
                   {content && (
                     <p dir="auto" className="text-[14px] leading-relaxed whitespace-pre-wrap select-text">
-                      <RichText
-                        text={content}
-                        onNavigate={onNavigate}
-                        mentionClassName={isOwn ? 'font-semibold underline text-white cursor-pointer' : 'font-semibold text-purple-600 dark:text-purple-300 hover:underline cursor-pointer'}
-                        hashtagClassName={isOwn ? 'font-semibold underline text-white/95 cursor-pointer' : 'font-semibold text-sky-600 dark:text-sky-300 hover:underline cursor-pointer'}
-                        linkClassName={isOwn ? 'underline text-white break-all' : 'underline text-blue-600 dark:text-sky-300 break-all'}
-                        stopPropagation
-                      />
+                      {highlightQuery && String(content).toLowerCase().includes(highlightQuery.toLowerCase()) ? (
+                        tokenizeRichText(content).map((token, tIdx) => {
+                          if (token.type === 'mention') {
+                            return (
+                              <button
+                                key={`hm_${tIdx}`}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onNavigate?.(`/profile/${encodeURIComponent(token.value)}`);
+                                }}
+                                className={isOwn ? 'font-semibold underline text-white cursor-pointer' : 'font-semibold text-purple-600 dark:text-purple-300 hover:underline cursor-pointer'}
+                              >
+                                {renderHighlightedSegments(token.raw, highlightQuery)}
+                              </button>
+                            );
+                          }
+                          if (token.type === 'hashtag') {
+                            return (
+                              <button
+                                key={`hh_${tIdx}`}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onNavigate?.(`/search?q=${encodeURIComponent(`#${token.value}`)}`);
+                                }}
+                                className={isOwn ? 'font-semibold underline text-white/95 cursor-pointer' : 'font-semibold text-sky-600 dark:text-sky-300 hover:underline cursor-pointer'}
+                              >
+                                {renderHighlightedSegments(token.raw, highlightQuery)}
+                              </button>
+                            );
+                          }
+                          if (token.type === 'url') {
+                            return (
+                              <a
+                                key={`hu_${tIdx}`}
+                                href={token.value}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className={isOwn ? 'underline text-white break-all' : 'underline text-blue-600 dark:text-sky-300 break-all'}
+                              >
+                                {renderHighlightedSegments(token.display || token.value, highlightQuery)}
+                              </a>
+                            );
+                          }
+                          return (
+                            <React.Fragment key={`ht_${tIdx}`}>
+                              {renderHighlightedSegments(token.raw, highlightQuery)}
+                            </React.Fragment>
+                          );
+                        })
+                      ) : (
+                        <RichText
+                          text={content}
+                          onNavigate={onNavigate}
+                          mentionClassName={isOwn ? 'font-semibold underline text-white cursor-pointer' : 'font-semibold text-purple-600 dark:text-purple-300 hover:underline cursor-pointer'}
+                          hashtagClassName={isOwn ? 'font-semibold underline text-white/95 cursor-pointer' : 'font-semibold text-sky-600 dark:text-sky-300 hover:underline cursor-pointer'}
+                          linkClassName={isOwn ? 'underline text-white break-all' : 'underline text-blue-600 dark:text-sky-300 break-all'}
+                          stopPropagation
+                        />
+                      )}
                     </p>
                   )}
                   {sharedInternalPath && onNavigate && (
@@ -666,7 +799,11 @@ const MessageBubble = React.memo(
                       loading="lazy"
                     />
                   </button>
-                  {content && <p dir="auto" className="text-[14px] leading-relaxed whitespace-pre-wrap">{content}</p>}
+                  {content && (
+                    <p dir="auto" className="text-[14px] leading-relaxed whitespace-pre-wrap">
+                      {renderHighlightedSegments(content, highlightQuery)}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -796,7 +933,11 @@ const MessageBubble = React.memo(
                     className="max-w-xs sm:max-w-sm rounded-xl max-h-72"
                     preload="metadata"
                   />
-                  {content && <p dir="auto" className="text-[14px] leading-relaxed whitespace-pre-wrap">{content}</p>}
+                  {content && (
+                    <p dir="auto" className="text-[14px] leading-relaxed whitespace-pre-wrap">
+                      {renderHighlightedSegments(content, highlightQuery)}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -864,15 +1005,24 @@ const MessageBubble = React.memo(
                         el.currentTime = ratio * el.duration;
                         setAudioProgress(ratio * 100);
                       }}
-                      className={cn('w-full block h-2 rounded-full overflow-hidden cursor-pointer', isOwn ? 'bg-white/25' : isDark ? 'bg-white/10' : 'bg-slate-200')}
+                      className="w-full h-6 flex items-center gap-[2px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
                     >
-                      <div
-                        className={cn('h-full rounded-full transition-all duration-100', isOwn ? 'bg-white' : '')}
-                        style={{
-                          width: `${audioProgress}%`,
-                          ...(!isOwn ? { background: BRAND_GRADIENT } : undefined),
-                        }}
-                      />
+                      {waveformBars.map((barHeight, barIdx) => {
+                        const thresholdPct = ((barIdx + 0.5) / waveformBars.length) * 100;
+                        const isPlayed = audioProgress >= thresholdPct;
+                        return (
+                          <span
+                            key={barIdx}
+                            className={cn(
+                              'flex-1 rounded-full transition-colors duration-100',
+                              isPlayed
+                                ? isOwn ? 'bg-white' : 'bg-purple-500 dark:bg-purple-400'
+                                : isOwn ? 'bg-white/30' : isDark ? 'bg-white/15' : 'bg-slate-300'
+                            )}
+                            style={{ height: `${barHeight}%` }}
+                          />
+                        );
+                      })}
                     </button>
                   </div>
                   <button
