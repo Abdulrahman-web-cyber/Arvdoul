@@ -331,7 +331,8 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       } catch (err) {
         if (!cancelled && conversationsRef.current.length === 0) {
           const rawMsg = String(err?.message || '');
-          const isIndexErr = rawMsg.toLowerCase().includes('requires an index');
+          const rawCode = String(err?.code || '').toLowerCase();
+          const isIndexErr = rawCode.includes('failed-precondition') || rawMsg.toLowerCase().includes('requires an index') || rawMsg.toLowerCase().includes('index');
           setConversationsError(isIndexErr ? 'Messages are syncing. Tap Retry to refresh.' : (rawMsg || 'Could not load your conversations.'));
           setConversations([]);
         }
@@ -368,8 +369,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   }
                   if (conversationsRef.current.length === 0 && payload?.error) {
                     const rawErr = String(payload.error || '');
+                    const lowerErr = rawErr.toLowerCase();
                     setConversationsError(
-                      rawErr.toLowerCase().includes('requires an index')
+                      lowerErr.includes('requires an index') || lowerErr.includes('failed-precondition')
                         ? 'Messages are syncing. Tap Retry to refresh.'
                         : rawErr
                     );
@@ -516,7 +518,8 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       setHasMore(Boolean(res.hasMore && res.nextCursor));
       setNextCursor(res.nextCursor || null);
     } catch (err) {
-      toast.error(err?.message || 'Could not load more conversations');
+      const rawErr = String(err?.message || '');
+      toast.error(rawErr.toLowerCase().includes('index') ? 'Messages are syncing. Please retry.' : (rawErr || 'Could not load more conversations'));
     } finally {
       setLoadingMore(false);
     }
@@ -753,8 +756,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       } catch (err) {
         if (!cancelled) {
           const rawErr = String(err?.message || '');
+          const lowerErr = rawErr.toLowerCase();
           setCallsError(
-            rawErr.toLowerCase().includes('requires an index')
+            lowerErr.includes('requires an index') || lowerErr.includes('failed-precondition')
               ? 'Call history is syncing. Tap Retry in a moment.'
               : (rawErr || 'Could not load call history')
           );

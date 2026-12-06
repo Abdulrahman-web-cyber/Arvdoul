@@ -165,6 +165,18 @@ const MessageInput = React.memo(
       };
     }, [attachedFiles]);
 
+    useEffect(() => {
+      const el = textInputRef.current;
+      if (!el) return;
+      if (!text) {
+        el.style.height = 'auto';
+        return;
+      }
+      el.style.height = 'auto';
+      const maxPx = Number.parseInt(maxHeight, 10) || 120;
+      el.style.height = `${Math.min(el.scrollHeight, maxPx)}px`;
+    }, [text, maxHeight]);
+
     useEffect(
       () => () => {
         clearTimeout(typingTimeoutRef.current);

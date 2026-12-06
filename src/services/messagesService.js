@@ -1229,37 +1229,47 @@ class UltimateMessagingService {
       const convsRef = this.fs.collection(this.firestore, 'conversations');
       const pageSize = options.limit || 50;
       let snap;
-      let usedFallback = false;
-      try {
-        let q = this.fs.query(
-          convsRef,
-          this.fs.where('participants', 'array-contains', userId),
-          this.fs.where('isActive', '==', true),
-          this.fs.orderBy('lastActivity', 'desc'),
-          this.fs.limit(pageSize * 2)
-        );
-        if (options.startAfter) {
-          const cursorSnap = await this.fs.getDoc(
-            this.fs.doc(this.firestore, 'conversations', String(options.startAfter))
-          );
-          if (cursorSnap.exists()) q = this.fs.query(q, this.fs.startAfter(cursorSnap));
-        }
-
-        snap = await this.fs.getDocs(q);
-      } catch (indexErr) {
-        const msg = String(indexErr?.message || '').toLowerCase();
-        const code = String(indexErr?.code || '').toLowerCase();
-        if (!code.includes('failed-precondition') && !msg.includes('index')) {
-          throw indexErr;
-        }
-        usedFallback = true;
-        logger.warn('[messagesService] getUserConversations falling back without isActive index filter', { error: indexErr?.message });
+      let usedFallback = Boolean(this._useSimpleInboxQuery);
+      if (usedFallback) {
         const fallbackQ = this.fs.query(
           convsRef,
           this.fs.where('participants', 'array-contains', userId),
           this.fs.limit(Math.min(pageSize * 4, 200))
         );
         snap = await this.fs.getDocs(fallbackQ);
+      } else {
+        try {
+          let q = this.fs.query(
+            convsRef,
+            this.fs.where('participants', 'array-contains', userId),
+            this.fs.where('isActive', '==', true),
+            this.fs.orderBy('lastActivity', 'desc'),
+            this.fs.limit(pageSize * 2)
+          );
+          if (options.startAfter) {
+            const cursorSnap = await this.fs.getDoc(
+              this.fs.doc(this.firestore, 'conversations', String(options.startAfter))
+            );
+            if (cursorSnap.exists()) q = this.fs.query(q, this.fs.startAfter(cursorSnap));
+          }
+
+          snap = await this.fs.getDocs(q);
+        } catch (indexErr) {
+          const msg = String(indexErr?.message || '').toLowerCase();
+          const code = String(indexErr?.code || '').toLowerCase();
+          if (!code.includes('failed-precondition') && !msg.includes('index')) {
+            throw indexErr;
+          }
+          usedFallback = true;
+          this._useSimpleInboxQuery = true;
+          logger.warn('[messagesService] getUserConversations falling back without isActive index filter', { error: indexErr?.message });
+          const fallbackQ = this.fs.query(
+            convsRef,
+            this.fs.where('participants', 'array-contains', userId),
+            this.fs.limit(Math.min(pageSize * 4, 200))
+          );
+          snap = await this.fs.getDocs(fallbackQ);
+        }
       }
       this._trackRead('getUserConversations', 1);
       const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
@@ -1911,28 +1921,74 @@ class UltimateMessagingService {
     return { success: true };
   }
 
+  _sanitizeStreamError(err, fallback = 'Messages are syncing. Tap Retry to refresh.') {
+    const code = String(err?.code || '').toLowerCase();
+    const msg = String(err?.message || '');
+    const lower = msg.toLowerCase();
+    if (code.includes('failed-precondition') || lower.includes('requires an index') || lower.includes('index')) {
+      return fallback;
+    }
+    return msg || fallback;
+  }
+
   async loadMessageReactions(conversationId, messages = []) {
     const reactionsMap = new Map();
     if (!conversationId || !Array.isArray(messages) || messages.length === 0) return reactionsMap;
     try {
       await this.ensureInitialized();
       const ids = messages.map((m) => m?.id).filter(Boolean);
-      for (let i = 0; i < ids.length; i += 30) {
-        const chunk = ids.slice(i, i + 30);
-        const rSnap = await this.fs.getDocs(
-          this.fs.query(
-            this.fs.collectionGroup(this.firestore, 'reactions'),
-            this.fs.where('conversationId', '==', conversationId),
-            this.fs.where('messageId', 'in', chunk),
-            this.fs.limit(300)
-          )
+      let useSubcollectionFallback = Boolean(this._useReactionSubcollectionFallback);
+      if (!useSubcollectionFallback) {
+        try {
+          for (let i = 0; i < ids.length; i += 30) {
+            const chunk = ids.slice(i, i + 30);
+            const rSnap = await this.fs.getDocs(
+              this.fs.query(
+                this.fs.collectionGroup(this.firestore, 'reactions'),
+                this.fs.where('conversationId', '==', conversationId),
+                this.fs.where('messageId', 'in', chunk),
+                this.fs.limit(300)
+              )
+            );
+            this._trackRead('loadMessageReactions', 1);
+            rSnap.forEach((d) => {
+              const data = d.data() || {};
+              if (!reactionsMap.has(data.messageId)) reactionsMap.set(data.messageId, {});
+              reactionsMap.get(data.messageId)[d.id] = data.emoji;
+            });
+          }
+        } catch (groupErr) {
+          const gCode = String(groupErr?.code || '').toLowerCase();
+          const gMsg = String(groupErr?.message || '').toLowerCase();
+          if (gCode.includes('failed-precondition') || gMsg.includes('index')) {
+            this._useReactionSubcollectionFallback = true;
+            useSubcollectionFallback = true;
+          } else {
+            throw groupErr;
+          }
+        }
+      }
+      if (useSubcollectionFallback) {
+        const subPath = this._getMessageSubcollectionPath(conversationId);
+        const targetIds = ids.slice(-30);
+        await Promise.allSettled(
+          targetIds.map(async (mid) => {
+            const rSnap = await this.fs.getDocs(
+              this.fs.query(
+                this.fs.collection(this.firestore, ...subPath.split('/'), mid, 'reactions'),
+                this.fs.limit(50)
+              )
+            );
+            if (!rSnap.empty) {
+              const mapObj = {};
+              rSnap.forEach((d) => {
+                const emoji = d.data()?.emoji;
+                if (emoji) mapObj[d.id] = emoji;
+              });
+              if (Object.keys(mapObj).length > 0) reactionsMap.set(mid, mapObj);
+            }
+          })
         );
-        this._trackRead('loadMessageReactions', 1);
-        rSnap.forEach((d) => {
-          const data = d.data() || {};
-          if (!reactionsMap.has(data.messageId)) reactionsMap.set(data.messageId, {});
-          reactionsMap.get(data.messageId)[d.id] = data.emoji;
-        });
       }
       if (reactionsMap.size > 0) {
         messages.forEach((m) => {
@@ -2191,9 +2247,10 @@ class UltimateMessagingService {
           },
           (err) => {
             const code = String(err?.code || '').toLowerCase();
-            const msg = String(err?.message || 'Live message stream interrupted');
-            if (!isFallback && !tornDown && messagesRefForFallback && (code.includes('failed-precondition') || msg.toLowerCase().includes('index'))) {
-              logger.warn('[messagesService] live message stream falling back without composite index', { conversationId, error: msg });
+            const rawMsg = String(err?.message || 'Live message stream interrupted');
+            if (!isFallback && !tornDown && messagesRefForFallback && (code.includes('failed-precondition') || rawMsg.toLowerCase().includes('index'))) {
+              this._useUnfilteredMessageQuery = true;
+              logger.warn('[messagesService] live message stream falling back without composite index', { conversationId, error: rawMsg });
               try { unsubscribeMessages?.(); } catch { /* noop */ }
               const fallbackQ = this.fs.query(
                 messagesRefForFallback,
@@ -2204,6 +2261,7 @@ class UltimateMessagingService {
               return;
             }
             logger.warn('[messagesService] subscription error', err);
+            const msg = this._sanitizeStreamError(err, 'Live message stream interrupted');
             const isRecoverable = err?.code === 'unavailable' || err?.code === 'deadline-exceeded';
             emitState(isRecoverable ? 'reconnecting' : 'error', msg);
             callback({ type: 'subscription_error', error: msg, message: msg, conversationId });
@@ -2267,13 +2325,19 @@ class UltimateMessagingService {
         if (tornDown) return;
         const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, date);
         const messagesRef = this.fs.collection(this.firestore, ...messagesSubPath.split('/'));
-        const q = this.fs.query(
-          messagesRef,
-          this.fs.where('isDeleted', '==', false),
-          this.fs.orderBy('createdAt', 'desc'),
-          this.fs.limit(50)
-        );
-        unsubscribeMessages = listenMessages(q, handleSnapshot, false, messagesRef);
+        const q = this._useUnfilteredMessageQuery
+          ? this.fs.query(
+              messagesRef,
+              this.fs.orderBy('createdAt', 'desc'),
+              this.fs.limit(50)
+            )
+          : this.fs.query(
+              messagesRef,
+              this.fs.where('isDeleted', '==', false),
+              this.fs.orderBy('createdAt', 'desc'),
+              this.fs.limit(50)
+            );
+        unsubscribeMessages = listenMessages(q, handleSnapshot, Boolean(this._useUnfilteredMessageQuery), messagesRef);
 
         clearTimeout(monthlyRebindTimer);
         if (messagesSubPath.startsWith(`conversations/${conversationId}/messages_`)) {
@@ -2301,7 +2365,7 @@ class UltimateMessagingService {
         this.conversationsCache.set(conversationId, { ...(cachedConv || {}), ...incomingData });
         callback({ type: 'conversation_updated', conversation: incomingData, conversationId });
       }, (err) => {
-        const msg = err?.message || 'Conversation metadata stream error';
+        const msg = this._sanitizeStreamError(err, 'Conversation metadata stream error');
         logger.warn('[messagesService] conversation subscription error', err);
         callback({ type: 'subscription_error', error: msg, message: msg, conversationId });
       });
@@ -2310,8 +2374,8 @@ class UltimateMessagingService {
         callback({ type: 'typing_update', typing, conversationId });
       });
     }).catch((err) => {
-      const msg = err?.message || 'Failed to subscribe to conversation';
-      logger.warn('[messagesService] subscribeToConversation failed', { error: msg });
+      const msg = this._sanitizeStreamError(err, 'Failed to subscribe to conversation');
+      logger.warn('[messagesService] subscribeToConversation failed', { error: err?.message || msg });
       emitState('error', msg);
       callback({ type: 'subscription_error', error: msg, message: msg, conversationId });
     });
@@ -2421,7 +2485,11 @@ class UltimateMessagingService {
           });
         } catch (err) {
           logger.warn('[messagesService] inbox snapshot enrich failed', { error: err?.message });
-          callback({ success: false, state: 'error', error: err?.message || 'Inbox refresh failed' });
+          callback({
+            success: false,
+            state: 'error',
+            error: this._sanitizeStreamError(err, 'Inbox refresh failed'),
+          });
         }
       };
 
@@ -2433,6 +2501,7 @@ class UltimateMessagingService {
             const code = String(err?.code || '').toLowerCase();
             const msg = String(err?.message || '').toLowerCase();
             if (!isFallback && !tornDown && !fallbackUnsub && (code.includes('failed-precondition') || msg.includes('index'))) {
+              this._useSimpleInboxQuery = true;
               logger.warn('[messagesService] inbox index missing, switching to client-sorted fallback');
               if (typeof unsubscribe === 'function') {
                 try { unsubscribe(); } catch { /* noop */ }
@@ -2454,15 +2523,28 @@ class UltimateMessagingService {
             callback({
               success: false,
               state: isRecoverable ? 'reconnecting' : 'error',
-              error: err?.message || 'Inbox stream error',
+              error: this._sanitizeStreamError(err, 'Inbox stream error'),
             });
           }
         );
 
-      unsubscribe = attachInboxListener(q, false);
+      if (this._useSimpleInboxQuery) {
+        const simpleQ = this.fs.query(
+          convsRef,
+          this.fs.where('participants', 'array-contains', userId),
+          this.fs.limit(pageSize * 2)
+        );
+        unsubscribe = attachInboxListener(simpleQ, true);
+      } else {
+        unsubscribe = attachInboxListener(q, false);
+      }
     }).catch((err) => {
       logger.warn('[messagesService] inbox subscription init failed', { error: err?.message });
-      callback({ success: false, state: 'error', error: err?.message || 'Inbox initialization failed' });
+      callback({
+        success: false,
+        state: 'error',
+        error: this._sanitizeStreamError(err, 'Inbox initialization failed'),
+      });
     });
 
     return cleanup;
@@ -4066,17 +4148,37 @@ class UltimateMessagingService {
       if (seenPaths.has(messagesSubPath)) continue;
       seenPaths.add(messagesSubPath);
       const messagesRef = this.fs.collection(this.firestore, ...messagesSubPath.split('/'));
-      const q = this.fs.query(
-        messagesRef,
-        this.fs.where('isDeleted', '==', false),
-        this.fs.where('createdAt', '<', this.fs.Timestamp.fromDate(baseDate)),
-        this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(1)
-      );
-      const snap = await this.fs.getDocs(q);
+      let snap;
+      try {
+        const q = this.fs.query(
+          messagesRef,
+          this.fs.where('isDeleted', '==', false),
+          this.fs.where('createdAt', '<', this.fs.Timestamp.fromDate(baseDate)),
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(1)
+        );
+        snap = await this.fs.getDocs(q);
+      } catch (indexErr) {
+        const code = String(indexErr?.code || '').toLowerCase();
+        const msg = String(indexErr?.message || '').toLowerCase();
+        if (!code.includes('failed-precondition') && !msg.includes('index')) {
+          throw indexErr;
+        }
+        const fallbackQ = this.fs.query(
+          messagesRef,
+          this.fs.where('createdAt', '<', this.fs.Timestamp.fromDate(baseDate)),
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(10)
+        );
+        snap = await this.fs.getDocs(fallbackQ);
+      }
       if (!snap.empty) {
-        const doc = snap.docs[0];
-        return { id: doc.id, ...doc.data() };
+        for (const docSnap of snap.docs) {
+          const data = docSnap.data() || {};
+          if (!data.isDeleted) {
+            return { id: docSnap.id, ...data };
+          }
+        }
       }
     }
     return null;
@@ -4491,6 +4593,35 @@ class UltimateMessagingService {
   async _fetchMessagesFromShards(conversationId, conversation, { limit, startAfterDate, threadId }) {
     const path = `conversations/${conversationId}/messages`;
     const ref = this.fs.collection(this.firestore, ...path.split('/'));
+    const runSingleFieldFallback = async () => {
+      const fallbackWindow = Math.min(Math.max((limit + 1) * 3, 60), 200);
+      let fallbackQ = this.fs.query(
+        ref,
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(fallbackWindow)
+      );
+      if (startAfterDate) {
+        fallbackQ = this.fs.query(
+          fallbackQ,
+          this.fs.startAt(this.fs.Timestamp.fromDate(startAfterDate)),
+          this.fs.limit(fallbackWindow)
+        );
+      }
+      const fallbackSnap = await this.fs.getDocs(fallbackQ);
+      const targetThreadId = threadId || null;
+      const filtered = fallbackSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((m) => !m.isDeleted && (targetThreadId ? m.threadId === targetThreadId : !m.threadId));
+      return {
+        messages: filtered.slice(0, limit),
+        hasMore: filtered.length > limit || fallbackSnap.docs.length === fallbackWindow,
+      };
+    };
+
+    if (this._useSimpleShardsQuery) {
+      return runSingleFieldFallback();
+    }
+
     // The page size is applied at this call site (not only inside the helper)
     // so the bounded-read contract is visible to the cost analyzer.
     const pageQuery = this.fs.query(
@@ -4509,35 +4640,12 @@ class UltimateMessagingService {
       if (!code.includes('failed-precondition') && !msg.includes('index')) {
         throw indexErr;
       }
-      // Graceful fallback while composite (isDeleted, threadId, createdAt) index builds:
-      // query on (isDeleted, createdAt) (already indexed) and filter threadId in JS.
-      logger.warn('[messagesService] _fetchMessagesFromShards falling back without threadId index constraint', {
+      this._useSimpleShardsQuery = true;
+      logger.warn('[messagesService] _fetchMessagesFromShards falling back to single-field createdAt query', {
         conversationId,
         error: indexErr?.message,
       });
-      const fallbackWindow = Math.min(Math.max((limit + 1) * 3, 60), 200);
-      let fallbackQ = this.fs.query(
-        ref,
-        this.fs.where('isDeleted', '==', false),
-        this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(fallbackWindow)
-      );
-      if (startAfterDate) {
-        fallbackQ = this.fs.query(
-          fallbackQ,
-          this.fs.startAt(this.fs.Timestamp.fromDate(startAfterDate)),
-          this.fs.limit(fallbackWindow)
-        );
-      }
-      const fallbackSnap = await this.fs.getDocs(fallbackQ);
-      const targetThreadId = threadId || null;
-      const filtered = fallbackSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((m) => (targetThreadId ? m.threadId === targetThreadId : !m.threadId));
-      return {
-        messages: filtered.slice(0, limit),
-        hasMore: filtered.length > limit || fallbackSnap.docs.length === fallbackWindow,
-      };
+      return runSingleFieldFallback();
     }
   }
 

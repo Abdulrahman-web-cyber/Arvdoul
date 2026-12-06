@@ -822,6 +822,7 @@ class UltimateCommentService {
       }
 
       const { doc, runTransaction, serverTimestamp, arrayUnion, arrayRemove } = this.firestoreMethods;
+      await countersManager._ensure();
       const commentRef = doc(this.firestore, 'comments', commentId);
       const likeRef = doc(this.firestore, 'comments', commentId, 'likes', userId);
       const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);
@@ -887,6 +888,7 @@ class UltimateCommentService {
       }
 
       const { doc, runTransaction, serverTimestamp, arrayUnion, arrayRemove } = this.firestoreMethods;
+      await countersManager._ensure();
       const commentRef = doc(this.firestore, 'comments', commentId);
       const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);
       const likeRef = doc(this.firestore, 'comments', commentId, 'likes', userId);
@@ -947,6 +949,7 @@ class UltimateCommentService {
       await this._ensureInitialized();
 
       const { doc, runTransaction, serverTimestamp, arrayRemove } = this.firestoreMethods;
+      await countersManager._ensure();
       const commentRef = doc(this.firestore, 'comments', commentId);
       const likeRef = doc(this.firestore, 'comments', commentId, 'likes', userId);
       const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);

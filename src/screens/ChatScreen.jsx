@@ -90,6 +90,43 @@ import { pickDisplayName } from '../services/profileReadModel.js';
 import { format, isSameDay } from "date-fns";
 import { LazyImage } from '../components/Shared/LazyImage';
 
+function sanitizeChatError(err, fallback = 'Messages are syncing. Tap Retry to refresh.') {
+  const code = String(err?.code || '').toLowerCase();
+  const msg = typeof err === 'string' ? err : String(err?.message || '');
+  const lower = msg.toLowerCase();
+  if (code.includes('failed-precondition') || lower.includes('requires an index') || lower.includes('index')) {
+    return fallback;
+  }
+  return msg || fallback;
+}
+
+function mergeAndSortMessages(prev, incoming, localToServerMap, viewerUid) {
+  if (!incoming || incoming.isDeleted) return prev;
+  if (viewerUid && Array.isArray(incoming.deletedFor) && incoming.deletedFor.includes(viewerUid)) {
+    return prev.filter((m) => m.id !== incoming.id);
+  }
+  const idx = prev.findIndex(
+    (m) => m.id === incoming.id || (localToServerMap && localToServerMap.get(m.id) === incoming.id)
+  );
+  let next;
+  if (idx >= 0) {
+    next = [...prev];
+    next[idx] = {
+      ...prev[idx],
+      ...incoming,
+      _local: false,
+      _pending: false,
+      _failed: false,
+      _queued: false,
+      _awaitingServerTimestamp: false,
+    };
+  } else {
+    next = [...prev, incoming];
+  }
+  next.sort((a, b) => toEpochMs(a.createdAt) - toEpochMs(b.createdAt));
+  return next;
+}
+
 export default function ChatScreen() {
   const { conversationId } = useParams();
   const navigate = useNavigate();
@@ -256,11 +293,12 @@ export default function ChatScreen() {
         }
       }
     } catch (err) {
+      const safeMsg = sanitizeChatError(err, 'Failed to load messages');
       if (messagesRef.current.length === 0) {
-        setLoadError(err.message || 'Failed to load messages');
+        setLoadError(safeMsg);
       } else {
         setStreamState('error');
-        setStreamError(err?.message || 'Could not refresh latest messages');
+        setStreamError(sanitizeChatError(err, 'Could not refresh latest messages'));
       }
     } finally {
       setLoading(false);
@@ -364,10 +402,10 @@ export default function ChatScreen() {
           if (cancelled) return;
           if (event.type === 'subscription_state') {
             setStreamState(event.state || 'live');
-            setStreamError(event.error || null);
+            setStreamError(event.error ? sanitizeChatError(event.error) : null);
           } else if (event.type === 'subscription_error') {
             setStreamState((prev) => (prev === 'reconnecting' ? 'reconnecting' : 'error'));
-            setStreamError(event.message || event.error || 'Connection interrupted');
+            setStreamError(sanitizeChatError(event.message || event.error, 'Connection interrupted'));
           } else if (event.type === 'conversation_updated') {
             setConversation(event.conversation);
             if (Array.isArray(event.conversation?.pinnedMessages)) {
@@ -382,25 +420,7 @@ export default function ChatScreen() {
                 pendingRef.current.delete(incoming.id);
               }
               if (incoming.id) recentlySentRef.current.delete(incoming.id);
-              setMessages((prev) => {
-                const idx = prev.findIndex(
-                  (m) => m.id === incoming.id || localToServerRef.current.get(m.id) === incoming.id
-                );
-                if (idx >= 0) {
-                  const next = [...prev];
-                  next[idx] = {
-                    ...prev[idx],
-                    ...incoming,
-                    _local: false,
-                    _pending: false,
-                    _failed: false,
-                    _queued: false,
-                    _awaitingServerTimestamp: false,
-                  };
-                  return next;
-                }
-                return [...prev, incoming];
-              });
+              setMessages((prev) => mergeAndSortMessages(prev, incoming, localToServerRef.current, uid));
               if (incoming.senderId && incoming.senderId !== uid) {
                 svc.markConversationDelivered?.(conversationId, uid)?.catch?.(() => {});
               }
@@ -408,16 +428,7 @@ export default function ChatScreen() {
           } else if (event.type === 'message_updated' && event.message) {
             const updated = event.message;
             if (updated.id) recentlySentRef.current.delete(updated.id);
-            setMessages((prev) => {
-              if (Array.isArray(updated.deletedFor) && updated.deletedFor.includes(uid)) {
-                return prev.filter((m) => m.id !== updated.id);
-              }
-              return prev.map((m) => (
-                m.id === updated.id
-                  ? { ...m, ...updated, _local: false, _pending: false, _awaitingServerTimestamp: false }
-                  : m
-              ));
-            });
+            setMessages((prev) => mergeAndSortMessages(prev, updated, localToServerRef.current, uid));
           } else if (event.type === 'message_removed' && event.messageId) {
             setMessages((prev) => prev.filter((m) => m.id !== event.messageId));
           }
@@ -428,11 +439,21 @@ export default function ChatScreen() {
         }
       } catch (err) {
         if (!cancelled) {
-          removeWarmThread(uid, conversationId);
-          setConversation(null);
-          setMessages([]);
-          setPinnedIds([]);
-          setLoadError(err.message || 'Failed to open conversation');
+          const errCode = String(err?.code || '').toLowerCase();
+          const errMsg = String(err?.message || '').toLowerCase();
+          const isAccessDenied = errCode.includes('permission-denied') || errMsg.includes('not a participant') || errMsg.includes('access denied');
+          if (isAccessDenied) {
+            removeWarmThread(uid, conversationId);
+            setConversation(null);
+            setMessages([]);
+            setPinnedIds([]);
+          }
+          if (messagesRef.current.length === 0 || isAccessDenied) {
+            setLoadError(sanitizeChatError(err, 'Failed to open conversation'));
+          } else {
+            setStreamState('error');
+            setStreamError(sanitizeChatError(err, 'Live updates paused'));
+          }
           setLoading(false);
         }
       }
@@ -513,7 +534,7 @@ export default function ChatScreen() {
       }).catch((e) => {
         console.warn('Reconnect message reload failed', e?.message);
         setStreamState('error');
-        setStreamError(e?.message || 'Reconnect failed');
+        setStreamError(sanitizeChatError(e, 'Reconnect failed'));
       });
     };
     const goOffline = () => {
@@ -660,6 +681,8 @@ export default function ChatScreen() {
           timestamp: optimisticCreatedAt,
         });
       }
+      const replySnapshot = replyTo;
+      if (replySnapshot) setReplyTo(null);
       setMessages((prev) => [
         ...prev,
         {
@@ -667,6 +690,7 @@ export default function ChatScreen() {
           _local: true,
           _pending: true,
           _awaitingServerTimestamp: true,
+          deliveryState: MESSAGE_DELIVERY_STATES.SENDING,
           senderId: uid,
           type: msgType,
           content: data.content,
@@ -679,7 +703,7 @@ export default function ChatScreen() {
                 anonymousVotes: Boolean(data.anonymousVotes),
               }
             : {}),
-          replyTo: replyTo ? { messageId: replyTo.id, senderName: replyTo.senderName, content: replyTo.content } : null,
+          replyTo: replySnapshot ? { messageId: replySnapshot.id, senderName: replySnapshot.senderName, content: replySnapshot.content } : null,
           createdAt: optimisticCreatedAt,
         },
       ]);
@@ -697,7 +721,6 @@ export default function ChatScreen() {
             timestamp: new Date(),
           });
         }
-        setReplyTo(null);
         return { success: true, messageId: res?.messageId || localId, res };
       } catch (err) {
         pendingRef.current.delete(localId);
@@ -939,16 +962,21 @@ export default function ChatScreen() {
           timestamp: new Date(),
         });
       }
+      const replySnapshot = replyTo;
+      if (replySnapshot) setReplyTo(null);
       setMessages((prev) => [
         ...prev,
         {
           id: localId,
           _local: true,
           _pending: true,
+          _awaitingServerTimestamp: true,
+          deliveryState: MESSAGE_DELIVERY_STATES.SENDING,
           senderId: uid,
           type,
           content,
           media: { fileName: file.name, isVoice, durationSec, mediaKind: mediaPayload.mediaKind },
+          replyTo: replySnapshot ? { messageId: replySnapshot.id, senderName: replySnapshot.senderName, content: replySnapshot.content } : null,
           createdAt: new Date(),
         },
       ]);
@@ -971,7 +999,6 @@ export default function ChatScreen() {
             timestamp: new Date(),
           });
         }
-        if (replyTo) setReplyTo(null);
         return { success: true, messageId: res?.messageId || localId, res };
       } catch (err) {
         pendingRef.current.delete(localId);

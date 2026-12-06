@@ -304,6 +304,10 @@ class SocialGraphService {
         });
         if (actorTargets) {
           this._writeCache(this.actorEdgeSetCache, actorCacheKey, actorTargets, 250);
+          if (warmField && viewerId === this._viewerScope()) {
+            const prevWarm = readWarmSafetyGraph(viewerId) || {};
+            writeWarmSafetyGraph(viewerId, { ...prevWarm, [warmField]: [...actorTargets] });
+          }
         }
       } catch (fbErr) {
         const fbMsg = String(fbErr?.message || '').toLowerCase();
@@ -355,9 +359,7 @@ class SocialGraphService {
         const isMissingIndex = code === 'failed-precondition' || msg.includes('requires an index');
         const isTimeout = msg.includes('timeout') || code === 'deadline-exceeded';
         if (isMissingIndex || isTimeout) {
-          if (isMissingIndex) {
-            this._actorFallbackSpecs.add(specKey);
-          }
+          this._actorFallbackSpecs.add(specKey);
           logger.warn('[SocialGraph] _actorScopedIds falling back to single-field actor query', {
             specKey,
             reason: isMissingIndex ? 'missing-index' : 'timeout',
@@ -418,8 +420,19 @@ class SocialGraphService {
         } catch (firstErr) {
           const msg = String(firstErr?.message || '').toLowerCase();
           const code = String(firstErr?.code || '').toLowerCase();
-          const isTransient = msg.includes('timeout') || code === 'unavailable' || code === 'deadline-exceeded';
-          if (!isTransient) throw firstErr;
+          const isTimeout = msg.includes('timeout') || code === 'deadline-exceeded';
+          const isUnavailable = code === 'unavailable';
+          if (isTimeout && viewerId === this._viewerScope()) {
+            const warm = readWarmSafetyGraph(viewerId);
+            if (warm && (Array.isArray(warm.blockedIds) || Array.isArray(warm.blockedByIds))) {
+              const isBlocking = new Set(warm.blockedIds || []).has(targetId);
+              const isBlockedBy = new Set(warm.blockedByIds || []).has(targetId);
+              const status = { isBlocking, isBlockedBy, isBlocked: isBlocking || isBlockedBy };
+              this._writeCache(this.blockCache, cacheKey, status);
+              return status;
+            }
+          }
+          if (!isUnavailable) throw firstErr;
           await new Promise((r) => setTimeout(r, 150));
           results = await fetchBlocks();
         }
@@ -663,7 +676,11 @@ class SocialGraphService {
   /** Cache-scope token for the signed-in viewer ('anon' before auth). */
   _viewerScope() {
     try {
-      return (typeof window !== 'undefined' && window._arvdoul_auth?.currentUser?.uid) || 'anon';
+      return (
+        this.auth?.currentUser?.uid ||
+        (typeof window !== 'undefined' && window._arvdoul_auth?.currentUser?.uid) ||
+        'anon'
+      );
     } catch {
       return 'anon';
     }
@@ -748,6 +765,19 @@ class SocialGraphService {
         new Set(ids),
         250
       );
+      if (userId === this._viewerScope()) {
+        const prevWarm = readWarmSafetyGraph(userId) || {};
+        const warmKeyMap = {
+          blocked: 'blockedIds',
+          blocked_by: 'blockedByIds',
+          muted: 'mutedIds',
+          restricted: 'restrictedIds',
+        };
+        const warmKey = warmKeyMap[kind];
+        if (warmKey) {
+          writeWarmSafetyGraph(userId, { ...prevWarm, [warmKey]: ids });
+        }
+      }
     }
     const result = {
       ids,
@@ -1067,9 +1097,7 @@ class SocialGraphService {
         edgeMap = await this.getEdgeSet(
           userId,
           page.ids,
-          sameViewerAsOwner
-            ? { include: ['follow', 'block', 'mute', 'restrict'], includeRequests: true }
-            : { include: ['follow'], includeRequests: false }
+          { include: ['follow'], includeRequests: false }
         );
       } catch (err) {
         if (String(err?.code || '').includes('permission-denied')) {

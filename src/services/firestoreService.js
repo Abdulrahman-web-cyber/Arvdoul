@@ -1119,12 +1119,26 @@ class EnterpriseFirestoreService {
       }
 
       const { doc, runTransaction, serverTimestamp } = this.firestoreMethods;
+      await countersManager._ensure();
       const postRef = doc(this.firestore, 'posts', postId);
       const userLikeRef = doc(this.firestore, 'users', userId, 'liked_posts', postId);
       const postLikeRef = doc(this.firestore, 'posts', postId, 'likes', userId);
       let alreadyLiked = false;
       let postExists = true;
       let authorId = null;
+
+      const stripUndefined = (val) => {
+        if (val === undefined) return null;
+        if (Array.isArray(val)) return val.map((item) => stripUndefined(item));
+        if (val && typeof val === 'object' && Object.getPrototypeOf(val) === Object.prototype) {
+          const out = {};
+          for (const [k, v] of Object.entries(val)) {
+            if (v !== undefined) out[k] = stripUndefined(v);
+          }
+          return out;
+        }
+        return val;
+      };
 
       // No inner catch: a failed transaction surfaces as success:false so the
       // caller can roll back the optimistic heart instead of showing a like
@@ -1135,25 +1149,26 @@ class EnterpriseFirestoreService {
           postExists = false;
           return;
         }
-        authorId = postSnap.data().authorId;
+        const postData = postSnap.data() || {};
+        authorId = postData.authorId || null;
         const likeSnap = await transaction.get(userLikeRef);
         alreadyLiked = likeSnap.exists();
         if (!alreadyLiked) {
           await countersManager.incrementInTransaction(transaction, { docPath: `posts/${postId}`, field: 'likes' });
-          const postData = postSnap.data();
+          const cleanMedia = Array.isArray(postData.media) ? stripUndefined(postData.media) : [];
           transaction.set(userLikeRef, {
             postId,
             likedAt: serverTimestamp(),
             snapshot: {
               id: postId,
-              content: postData.content || '',
+              content: typeof postData.content === 'string' ? postData.content : '',
               type: postData.type || 'text',
-              media: postData.media || [],
+              media: cleanMedia,
               authorId: postData.authorId || '',
               authorName: postData.authorName || '',
               authorPhoto: postData.authorPhoto || '',
-              createdAt: postData.createdAt || serverTimestamp()
-            }
+              createdAt: postData.createdAt || serverTimestamp(),
+            },
           });
           transaction.set(postLikeRef, { userId, likedAt: serverTimestamp() });
         }
@@ -1248,6 +1263,7 @@ class EnterpriseFirestoreService {
     try {
       await this.ensureInitialized();
       const { doc, runTransaction } = this.firestoreMethods;
+      await countersManager._ensure();
       const userLikeRef = doc(this.firestore, 'users', userId, 'liked_posts', postId);
       const postLikeRef = doc(this.firestore, 'posts', postId, 'likes', userId);
 

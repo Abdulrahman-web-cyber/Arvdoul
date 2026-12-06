@@ -979,7 +979,13 @@ export const ProfileHeroSection = memo(({
   const rawLevel = typeof profile?.level === 'number' ? profile.level : toFiniteNumber(level);
   const visibleLevel = levelAllowed && rawLevel !== null && rawLevel > 0 ? Math.floor(rawLevel) : null;
   const isVerified = Boolean(resolveVerifiedFlag(profile));
-  const isCreator = creatorAllowed && Boolean(resolveCreatorFlag(profile || {}, {}, levelAllowed ? rawLevel : null));
+  const hasExplicitCreatorStanding = Boolean(
+    profile?.isCreator === true ||
+    profile?.creatorStatus === 'approved' ||
+    (typeof profile?.creatorTier === 'string' &&
+      !['', 'standard', 'none', 'basic'].includes(profile.creatorTier.toLowerCase()))
+  );
+  const isCreator = creatorAllowed && hasExplicitCreatorStanding && Boolean(resolveCreatorFlag(profile || {}, {}, levelAllowed ? rawLevel : null));
   // Only an explicit flag counts; an arbitrary `subscription` object is not proof of an active plan.
   const isPremium = profile?.isPremium === true;
 

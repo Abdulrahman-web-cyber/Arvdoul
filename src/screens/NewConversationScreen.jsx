@@ -41,7 +41,9 @@ const NewConversationScreen = () => {
     const uid = user?.uid;
     if (!uid || toUserId) return [];
     const warm = readWarmConnections(uid, uid);
-    return Array.isArray(warm?.friends) ? warm.friends : [];
+    return Array.isArray(warm?.friends)
+      ? warm.friends.filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== uid)
+      : [];
   }, [user?.uid, toUserId]);
   const [friends, setFriends] = useState(() => warmFriendsSeed);
   const [loadingFriends, setLoadingFriends] = useState(() => warmFriendsSeed.length === 0);
@@ -105,7 +107,7 @@ const NewConversationScreen = () => {
           };
           if (sharePostId) await sharePost();
           if (shareProfileId) await shareProfile();
-          await loadConversations(user.uid, { force: true });
+          void loadConversations(user.uid, { force: true });
           navigate(`/messages/${conversation.id}`, { replace: true });
         } else {
           toast.error('Could not start conversation');
@@ -130,7 +132,8 @@ const NewConversationScreen = () => {
     const warm = readWarmConnections(user.uid, user.uid);
     const hasWarmFriends = Array.isArray(warm?.friends) && warm.friends.length > 0;
     if (hasWarmFriends) {
-      setFriends((prev) => (prev.length > 0 ? prev : warm.friends));
+      const filteredWarm = warm.friends.filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== user.uid);
+      setFriends((prev) => (prev.length > 0 ? prev : filteredWarm));
       setLoadingFriends(false);
     }
     const loadFriends = async () => {
@@ -140,7 +143,26 @@ const NewConversationScreen = () => {
         const result = await userService.getFriends(user.uid, { limit: 50 });
         if (cancelled) return;
         if (result.success) {
-          setFriends(result.friends || []);
+          let contactList = (result.friends || []).filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== user.uid);
+          if (contactList.length === 0) {
+            const followingRes = typeof userService.getFollowing === 'function'
+              ? await userService.getFollowing(user.uid, { viewerId: user.uid, limit: 30 }).catch(() => null)
+              : null;
+            if (cancelled) return;
+            const followingList = Array.isArray(followingRes?.following)
+              ? followingRes.following
+              : (Array.isArray(followingRes?.friends) ? followingRes.friends : []);
+            contactList = followingList.filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== user.uid);
+            if (contactList.length === 0 && typeof userService.getSuggestions === 'function') {
+              const suggRes = await userService.getSuggestions(user.uid, 20).catch(() => null);
+              if (cancelled) return;
+              const suggList = Array.isArray(suggRes?.suggestions)
+                ? suggRes.suggestions
+                : (Array.isArray(suggRes) ? suggRes : []);
+              contactList = suggList.filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== user.uid);
+            }
+          }
+          setFriends(contactList);
         } else if (!hasWarmFriends) {
           setFriendsError(result.error || 'Could not load your friends.');
         }
@@ -170,7 +192,8 @@ const NewConversationScreen = () => {
         setSearchError(null);
         const result = await userService.searchUsers(debouncedQuery, { limit: 20 });
         if (result.success) {
-          setSearchResults(result.users || []);
+          const selfUid = user?.uid;
+          setSearchResults((result.users || []).filter((u) => (u?.uid || u?.id) && (u.uid || u.id) !== selfUid));
         } else {
           setSearchError(result.error || 'Search failed.');
           setSearchResults([]);
@@ -185,7 +208,7 @@ const NewConversationScreen = () => {
     };
 
     search();
-  }, [debouncedQuery, searchNonce]);
+  }, [debouncedQuery, searchNonce, user?.uid]);
 
   const toggleUserSelection = useCallback((userToToggle) => {
     const targetId = userToToggle.uid || userToToggle.id;
@@ -271,7 +294,7 @@ const NewConversationScreen = () => {
             }
           }
         }
-        await loadConversations(user.uid, { force: true });
+        void loadConversations(user.uid, { force: true });
         navigate(`/messages/${direct.conversationId}`);
         return;
       }
@@ -345,7 +368,7 @@ const NewConversationScreen = () => {
             toast.error('Conversation created, but profile could not be sent');
           }
         }
-        await loadConversations(user.uid, { force: true });
+        void loadConversations(user.uid, { force: true });
         if (!sharePostId && !shareProfileId) toast.success('Conversation created');
         navigate(`/messages/${createdConvId}`);
       } else {
@@ -522,12 +545,26 @@ const NewConversationScreen = () => {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search users..."
             className={cn(
-              'w-full pl-10 pr-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+              'w-full pl-10 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+              searchQuery ? 'pr-10' : 'pr-4',
               theme === 'dark'
                 ? 'bg-gray-800 text-white border border-gray-700'
                 : 'bg-gray-100 text-gray-900 border border-gray-200'
             )}
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className={cn(
+                'absolute right-2 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full transition-colors',
+                theme === 'dark' ? 'text-gray-400 hover:bg-white/10 hover:text-white' : 'text-gray-500 hover:bg-slate-200 hover:text-slate-900'
+              )}
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
 

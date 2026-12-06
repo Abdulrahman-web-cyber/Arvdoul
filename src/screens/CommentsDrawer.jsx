@@ -1320,6 +1320,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   const revalidatedOnOpenRef = useRef(false);
   const fetchLockRef = useRef(false);
   const fetchLockTimeoutRef = useRef(null);
+  const loadSeqRef = useRef(0);
   const deepLinkScrolledRef = useRef(false);
 
   useEffect(() => { drawerHeightRef.current = drawerHeight; }, [drawerHeight]);
@@ -1328,6 +1329,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     revalidatedOnOpenRef.current = false;
     initialLoadLockRef.current = false;
     fetchLockRef.current = false;
+    loadSeqRef.current += 1;
     setSearchResultsState(null);
     setShowSearch(false);
     setReplyTarget(null);
@@ -1428,17 +1430,17 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   const pendingSortRef = useRef(null);
   const loadComments = useCallback(async (reset = false, { silent = false, sortBy: sortByOverride = null } = {}) => {
     if (!postId || !isOpen) return;
-    if (fetchLockRef.current) {
-      if (reset && sortByOverride) {
-        pendingSortRef.current = sortByOverride;
-      }
+    if (!reset && fetchLockRef.current) {
       return;
     }
+    const reqSeq = ++loadSeqRef.current;
     fetchLockRef.current = true;
     if (fetchLockTimeoutRef.current) clearTimeout(fetchLockTimeoutRef.current);
     fetchLockTimeoutRef.current = setTimeout(() => {
-      fetchLockRef.current = false;
-      console.warn('Fetch lock released by timeout');
+      if (loadSeqRef.current === reqSeq) {
+        fetchLockRef.current = false;
+        console.warn('Fetch lock released by timeout');
+      }
     }, FETCH_TIMEOUT);
 
     const effectiveRanking = sortByOverride || ranking;
@@ -1461,7 +1463,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         cacheFirst: false,
         expectedCount: post?.stats?.comments,
       });
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || loadSeqRef.current !== reqSeq) return;
       if (result.success) {
         if (reset) setComments(postId, result.comments, effectiveRanking, preservedPinnedId, result.hasMore, result.nextCursor);
         else appendComments(postId, result.comments, result.hasMore, result.nextCursor);
@@ -1471,7 +1473,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         throw new Error(result.error || 'Unknown error');
       }
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || loadSeqRef.current !== reqSeq) return;
       console.warn('Comment load fallback to local store:', err);
       let recoveredLocal = false;
       try {
@@ -1480,6 +1482,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           const hiddenAuthors = currentUser?.uid
             ? await getSocialGraphService().getHiddenAuthorIds(currentUser.uid).catch(() => new Set())
             : new Set();
+          if (!mountedRef.current || loadSeqRef.current !== reqSeq) return;
           const filteredLocal = hiddenAuthors.size > 0
             ? localStored.filter((c) => !hiddenAuthors.has(c.userId))
             : localStored;
@@ -1497,13 +1500,15 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         else setLoadMoreError(!recoveredLocal);
       }
     } finally {
-      if (reset && !silent) setLoadingInitial(postId, false);
-      if (fetchLockTimeoutRef.current) clearTimeout(fetchLockTimeoutRef.current);
-      fetchLockRef.current = false;
-      const queuedSort = pendingSortRef.current;
-      if (queuedSort && mountedRef.current && isOpen) {
-        pendingSortRef.current = null;
-        loadComments(true, { sortBy: queuedSort });
+      if (loadSeqRef.current === reqSeq) {
+        if (reset && !silent) setLoadingInitial(postId, false);
+        if (fetchLockTimeoutRef.current) clearTimeout(fetchLockTimeoutRef.current);
+        fetchLockRef.current = false;
+        const queuedSort = pendingSortRef.current;
+        if (queuedSort && mountedRef.current && isOpen) {
+          pendingSortRef.current = null;
+          loadComments(true, { sortBy: queuedSort });
+        }
       }
     }
   }, [postId, post?.pinnedCommentId, post?.stats?.comments, ranking, postState.nextCursor, currentUser?.uid, isOpen, setLoadingInitial, setComments, appendComments]);
@@ -1549,12 +1554,22 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         }
         for (const fresh of update.comments) {
           const currentState = useCommentsStore.getState().getPostState(postId);
-          if (currentState.byId[fresh.id]) {
-            const safePatch = { ...fresh };
+          const existingEntry = currentState.byId[fresh.id];
+          if (existingEntry) {
+            const safePatch = {
+              ...fresh,
+              repliesCount: Math.max(existingEntry.repliesCount || 0, fresh.repliesCount || 0),
+              ...(existingEntry.childrenIds?.length ? { childrenIds: existingEntry.childrenIds } : {}),
+              ...(existingEntry.hasMoreReplies !== undefined ? { hasMoreReplies: existingEntry.hasMoreReplies } : {}),
+            };
             if (pendingLikes.current.has(fresh.id)) {
               delete safePatch.likes;
               delete safePatch.likesBy;
               delete safePatch.userLiked;
+            }
+            if ([...pendingReactions.current].some((k) => k.startsWith(`${fresh.id}_`))) {
+              delete safePatch.reactionCounts;
+              delete safePatch.userReaction;
             }
             updateComment(postId, fresh.id, safePatch);
           } else {
@@ -1798,7 +1813,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           newById[commentId] = {
             ...p,
             childrenIds: mergedIds,
-            repliesCount: result.total,
+            repliesCount: Math.max(result.total || 0, mergedIds.length),
             hasMoreReplies: result.hasMore,
           };
           return { commentsByPost: { ...state.commentsByPost, [postId]: { ...post, byId: newById } } };

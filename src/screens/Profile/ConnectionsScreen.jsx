@@ -241,7 +241,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     const rows = lists.flat();
     const allIds = [...new Set(
       rows
-        .filter((u) => typeof u?.isFollowing !== 'boolean' || typeof u?.isFollower !== 'boolean')
+        .filter((u) => !u?.isMutualFriend && (typeof u?.isFollowing !== 'boolean' || typeof u?.isFollower !== 'boolean'))
         .map((u) => u?.id || u?.uid)
         .filter((id) => id && id !== currentUserId)
     )];
@@ -597,9 +597,16 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             return;
           }
           if (!slice.hasWarm) {
+            const rawMsg = String(slice.rejected?.message || '');
+            const lowerMsg = rawMsg.toLowerCase();
+            const safeMsg = lowerMsg.includes('timeout') || lowerMsg.includes('deadline-exceeded')
+              ? 'Connection is slow — tap Retry to reload.'
+              : lowerMsg.includes('index')
+                ? 'Connections are syncing — tap Retry in a moment.'
+                : (rawMsg || `Could not load ${initialFetchTab}.`);
             setTabErrors((prev) => ({
               ...prev,
-              [initialFetchTab]: slice.rejected?.message || `Could not load ${initialFetchTab}.`,
+              [initialFetchTab]: safeMsg,
             }));
           }
         } else {
@@ -680,7 +687,15 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           const denied = err?.code === 'permission-denied' || err?.code === 'functions/permission-denied';
           if (routeIsOwner || !denied) {
             if (!hasWarmConns) {
-              setLoadError(err?.message || 'Unable to load connections. Please try again.');
+              const rawMsg = String(err?.message || '');
+              const lowerMsg = rawMsg.toLowerCase();
+              setLoadError(
+                lowerMsg.includes('timeout') || lowerMsg.includes('deadline-exceeded')
+                  ? 'Network is slow — please try again.'
+                  : lowerMsg.includes('index')
+                    ? 'Connections are syncing — please retry.'
+                    : (rawMsg || 'Unable to load connections. Please try again.')
+              );
             }
           } else {
             setPermissionDenied(true);

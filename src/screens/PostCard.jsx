@@ -694,7 +694,7 @@ function PostCardContent({
   const engagementRef = useRef(engagement);
   useEffect(() => { engagementRef.current = engagement; }, [engagement]);
 
-  const targetAuthorId = post.authorId || post.userId || null;
+  const targetAuthorId = post.authorId || post.userId || post.creatorId || post.author?.uid || post.author?.id || null;
 
   // Sync batched follow status when resolved by parent feed; only issue a
   // per-card lookup when the parent did not supply batched edge state.
@@ -1267,9 +1267,17 @@ function PostCardContent({
     if (!dirtyLikeRef.current) {
       pendingLikeBaselineRef.current = takeSnapshot();
     }
-    const newLiked = !engagementRef.current.liked;
+    const baseLiked = dirtyLikeRef.current ? desiredLikedRef.current : engagementRef.current.liked;
+    const newLiked = !baseLiked;
     dirtyLikeRef.current = true;
     desiredLikedRef.current = newLiked;
+    engagementRef.current = {
+      ...engagementRef.current,
+      liked: newLiked,
+      likeCount: typeof engagementRef.current.likeCount === 'number'
+        ? Math.max(0, engagementRef.current.likeCount + (newLiked ? 1 : -1))
+        : engagementRef.current.likeCount,
+    };
     dispatch({ type: 'SET_LIKED', payload: newLiked });
     triggerHaptic('light');
 
@@ -1294,11 +1302,13 @@ function PostCardContent({
           // A rate-limited / failed write returns success:false (no throw). Roll
           // the optimistic heart back so the UI never shows an unpersisted like.
           if (res && res.success === false && !res.localOnly) {
+            if (desiredLikedRef.current !== targetLiked) continue;
             const baseline = pendingLikeBaselineRef.current;
             dirtyLikeRef.current = false;
             pendingLikeBaselineRef.current = null;
             if (baseline) {
               desiredLikedRef.current = baseline.liked;
+              engagementRef.current = { ...engagementRef.current, liked: baseline.liked, likeCount: baseline.likeCount };
               setLocalLike(userId, post.id, baseline.liked);
               if (mountedRef.current) rollbackTo(baseline);
             }
@@ -1534,7 +1544,12 @@ function PostCardContent({
       );
     } catch (err) {
       rollbackTo(snapshot);
-      toast.error(err?.message || 'Could not update follow');
+      const rawMsg = String(err?.message || '');
+      const lowerMsg = rawMsg.toLowerCase();
+      const friendlyMsg = (lowerMsg.includes('timeout') || lowerMsg.includes('deadline-exceeded') || lowerMsg.includes('unavailable'))
+        ? 'Network slow — please try again'
+        : (rawMsg || 'Could not update follow');
+      toast.error(friendlyMsg);
       if (process.env.NODE_ENV === 'development') console.error(err);
     }
   }, [currentUser, targetAuthorId, takeSnapshot, rollbackTo]);
