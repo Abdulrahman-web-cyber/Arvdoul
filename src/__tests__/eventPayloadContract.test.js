@@ -96,6 +96,7 @@ describe('event-payload contract', () => {
           'arvdoul:friend-request-changed',
           'arvdoul:messages-read',
           'arvdoul:notification-read',
+          'arvdoul:notification-incoming',
           'arvdoul:open_location_setup',
           'arvdoul:open_perspective_modal',
           'arvdoul:open_profile_options',
