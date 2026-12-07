@@ -899,6 +899,11 @@ class UltimateNotificationsService {
           actionUrl: this._validateActionUrl(payload.data?.click_action || payload.data?.url),
           actions: this._safeParseActions(payload.data?.actions),
         });
+        // The inbox is not mounted on most screens, so its snapshot listener
+        // cannot announce a new unread. Refresh the nav badge here too.
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
+        }
       }
     });
   }

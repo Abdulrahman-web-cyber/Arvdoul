@@ -43,6 +43,14 @@ describe('notification delivery reliability', () => {
     expect(read('functions/pushQueue.js')).toMatch(/shouldDeliver\([^)]*'push'\)/);
   });
 
+  test('a foreground push refreshes the nav badge outside the inbox', () => {
+    const service = read('src/services/notificationsService.js');
+    expect(service).toMatch(/_pushMessageUnsub = this\.messagingMethods\.onMessage/);
+    expect(service).toMatch(/dispatchEvent\(new CustomEvent\('arvdoul:notification-incoming'\)\)/);
+    const hook = read('src/hooks/useNavBadges.js');
+    expect(hook).toContain("addEventListener('arvdoul:notification-incoming'");
+  });
+
   test('the writer stamps the recipient fields the read rules authorize on', () => {
     const writer = read('functions/notificationWriter.js');
     expect(writer).toMatch(/recipientId,\s*\n\s*userId:\s*recipientId,/);
