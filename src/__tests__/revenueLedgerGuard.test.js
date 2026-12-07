@@ -1,0 +1,37 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+describe('platform revenue ledger', () => {
+  const monetization = read('functions/monetization.js');
+
+  test('a settled coin purchase records real cash revenue in the same transaction', () => {
+    expect(monetization).toMatch(/collection\('platform_revenue'\)\.doc\(`coin_\$\{key\}`\)/);
+    expect(monetization).toMatch(/grossCents:\s*pkg\.priceUsdCents/);
+    expect(monetization).toMatch(/stripePaymentIntentId:\s*paymentIntent\.id/);
+  });
+
+  test('subscription invoices record revenue idempotently by Stripe invoice id', () => {
+    expect(monetization).toMatch(/collection\('platform_revenue'\)\.doc\(`invoice_\$\{invoice\.id\}`\)/);
+    expect(monetization).toMatch(/grossCents:\s*Number\(invoice\.amount_paid \|\| 0\)/);
+  });
+
+  test('revenue records are retained, never expired by a Firestore TTL', () => {
+    const occurrences = monetization.split('platform_revenue').slice(1);
+    expect(occurrences.length).toBeGreaterThanOrEqual(2);
+    for (const tail of occurrences) {
+      expect(tail.slice(0, 700)).not.toMatch(/expireAt/);
+    }
+  });
+
+  test('clients can never read or write the revenue ledger', () => {
+    const rules = read('firestore.rules');
+    const block = rules.match(/match \/platform_revenue\/\{entryId\} \{[\s\S]*?\n {4}\}/);
+    expect(block).toBeTruthy();
+    expect(block[0]).toContain('allow read: if isAdmin();');
+    expect(block[0]).toContain('allow write: if false;');
+  });
+});

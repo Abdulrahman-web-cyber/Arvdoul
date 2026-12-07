@@ -1543,7 +1543,7 @@ describe('Account isolation (audit N002) - persisted identity cannot bleed accou
 
   test('profile identity is bound to the live auth session', () => {
     const highlights = fs.readFileSync(path.join(root, 'src/screens/Profile/HighlightsScreen.jsx'), 'utf8');
-    expect(highlights).toContain('const currentUser = authUser || storeUser;');
+    expect(highlights).toContain('const currentUser = authUser || (authUid && storeUser?.uid === authUid ? storeUser : null);');
     expect(highlights).not.toContain('const currentUser = storeUser || authUser;');
 
     const creatorDashboard = fs.readFileSync(path.join(root, 'src/screens/Profile/CreatorDashboardScreen.jsx'), 'utf8');
@@ -1639,7 +1639,7 @@ describe('PostCard / CommentsDrawer - live-session identity only', () => {
   test('no fabricated local_user identity is written from localStorage', () => {
     const card = fs.readFileSync(path.join(root, 'src/screens/PostCard.jsx'), 'utf8');
     expect(card).not.toContain("'local_user'");
-    expect(card).toContain('const userId = currentUser?.uid || null;');
+    expect(card).toContain('const uid = currentUser?.uid || null;');
 
     const drawer = fs.readFileSync(path.join(root, 'src/screens/CommentsDrawer.jsx'), 'utf8');
     expect(drawer).not.toContain("displayName: 'You'");
@@ -4215,7 +4215,8 @@ describe('N392 — missing timestamps are omitted, not claimed as "just now"', (
   test('PostCard omits the posted-at label when createdAt is absent', () => {
     const s = read('src/screens/PostCard.jsx');
     expect(s).not.toMatch(/catch \{ return 'just now'; \}/);
-    expect(s).toMatch(/postedDateTime && <span>\{postedDateTime\}<\/span>/);
+    expect(s).toMatch(/postedDateTime && \(/);
+    expect(s).toMatch(/<time dateTime=\{postedDate\?\.toISOString\(\)\}>\{postedDateTime\}<\/time>/);
   });
 
   test('CommentsDrawer renders no age rather than "just now" for a timeless comment', () => {

@@ -206,7 +206,7 @@ export default function BlockedAccountsScreen() {
                 onClick={() => setActiveTab(tab.id)}
                 style={isActive ? { background: BRAND_GRADIENT } : undefined}
                 className={cn(
-                  'flex-1 min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-sm font-semibold border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                  'flex-1 min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-sm font-semibold border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isActive
                     ? 'text-white border-transparent shadow-sm'
                     : cn(isDark ? 'bg-white/5 border-white/10 hover:bg-white/10' : 'bg-white border-gray-200 hover:bg-gray-50', text)
@@ -229,7 +229,7 @@ export default function BlockedAccountsScreen() {
               placeholder={`Filter ${activeTab} accounts`}
               aria-label={`Filter ${activeTab} accounts`}
               className={cn(
-                'w-full min-h-[44px] pl-10 pr-10 rounded-xl border text-sm transition focus:outline-none focus:ring-2 focus:ring-arvdoul-purple-500',
+                'w-full min-h-[44px] pl-10 pr-10 rounded-xl border text-sm transition focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
                 isDark
                   ? 'bg-white/[0.04] border-white/10 text-white placeholder-gray-500'
                   : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'
@@ -311,7 +311,7 @@ export default function BlockedAccountsScreen() {
                         disabled={busy}
                         onClick={() => handleLift(item)}
                         className={cn(
-                          'shrink-0 min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple-500',
+                          'shrink-0 min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                           isDark ? 'border-white/20 hover:bg-white/10 text-white' : 'border-gray-300 hover:bg-gray-100 text-gray-800'
                         )}
                       >

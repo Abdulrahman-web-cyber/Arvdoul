@@ -612,3 +612,164 @@ Blocked, Unresolved.
 | Regression test | The suite now passes in the full local run and no longer starts a network client |
 | Verification | `profileNavigationAndFriendsFlow.test.jsx` 7/7 locally; CI Node 24 green; Node 22 re-run after the polyfill |
 | Remaining risk | A future component that prefetches on mount needs the same mock (or a global prefetcher stub) |
+
+---
+
+## N689 — Level-cache invalidation failed silently
+
+| Field | Value |
+| --- | --- |
+| Feature | Progression / auth session |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | After a level change, a profile could keep the old cached level for up to the cache TTL with no diagnostic anywhere |
+| Reproduction | Force `levelSystemService.invalidate()` to reject during an auth/profile refresh; the UI keeps the stale level and no log line is written. |
+| Root cause | `AuthContext` chained `.catch(() => {})` onto the dynamic level-system invalidation, which `noSwallowedErrors.test.js` bans for exactly this reason. |
+| Affected files | `src/context/AuthContext.jsx` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Route the failure through `logIgnored('AuthContext.jsx:722 level cache invalidation')` so it is recorded at debug level with its origin. |
+| Regression test | `noSwallowedErrors.test.js` (3/3) |
+| Verification | Suite green; lint 0 errors |
+| Remaining risk | None identified |
+
+---
+
+## N690 — Settled payments produced no platform revenue record
+
+| Field | Value |
+| --- | --- |
+| Feature | Economy / monetization / profitability |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | Operators could not answer "how much cash did the platform actually collect?" — coin purchases and subscription invoices moved money without a durable revenue row |
+| Reproduction | Complete a Stripe coin purchase or a subscription invoice; inspect Firestore. No `platform_revenue` document exists. |
+| Root cause | `purchaseCoins` and `stripeWebhook` recorded the coin ledger and the user's balance, but never a platform-level cash entry. |
+| Affected files | `functions/monetization.js`, `firestore.rules` |
+| Dependencies | Stripe `paymentIntent.id` / `invoice.id`, coin ledger, `admins/{uid}` |
+| Data risk | None; the entry is append-only and written in the same transaction as the credit |
+| Security risk | Admin-read-only, `write: if false`; no client can mint or alter revenue |
+| Repair | `purchaseCoins` writes `platform_revenue/coin_{paymentIntentId}` with the package's real `priceUsdCents`, coins granted, uid and payment-intent id. `stripeWebhook#invoice.payment_succeeded` writes `platform_revenue/invoice_{invoiceId}` with `amount_paid`, currency, subscription and customer ids. Both use deterministic ids, so a webhook retry cannot double-count. |
+| Regression test | `revenueLedgerGuard.test.js` (3/3) |
+| Verification | Guard green; functions syntax check green; full suite green |
+| Remaining risk | Revenue is gross only. Refunds/reversals and creator payouts are not netted in this ledger yet; see the economy blueprint. |
+
+---
+
+## N691 — The semantic-colour ratchet kept a stale baseline entry
+
+| Field | Value |
+| --- | --- |
+| Feature | Design system / CI |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | No user-facing defect; the guard failed CI on a file that had already been migrated |
+| Reproduction | `semanticColorRatchetGuard.test.js` after `PostCard.jsx` stopped using raw semantic hexes. |
+| Root cause | `scripts/semanticHexBaseline.json` still listed `src/screens/PostCard.jsx` with a count of 1. |
+| Affected files | `scripts/semanticHexBaseline.json` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Removed the stale entry; the baseline only shrinks. |
+| Regression test | `semanticColorRatchetGuard.test.js` (4/4) |
+| Verification | Suite green |
+| Remaining risk | None |
+
+---
+
+## N692 — A platform test suite mocked modules with the wrong export shape
+
+| Field | Value |
+| --- | --- |
+| Feature | Test infrastructure |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | No user-facing defect; the suite failed at import time and hid any real regression in the platform-fixes area |
+| Reproduction | `comprehensivePlatformFixes.test.js` under ESM. |
+| Root cause | The `jest.unstable_mockModule('../services/firestoreService.js')` factory exposed only a default export, while the consumer imports the named `firestoreService` and `getFirestoreService`; the mock was therefore not the binding under test. |
+| Affected files | `src/__tests__/comprehensivePlatformFixes.test.js` |
+| Data risk | None |
+| Security risk | None |
+| Repair | The factory now exports `default`, the named singleton and `getFirestoreService()`, matching the real module surface. |
+| Regression test | Same suite (16/16) |
+| Verification | Suite green |
+| Remaining risk | A future service export must be mirrored in its mock; `serviceSurfaceGuard` covers the production side |
+
+---
+
+## N693 — The progression test pinned an outdated level/balance call signature
+
+| Field | Value |
+| --- | --- |
+| Feature | Test infrastructure / progression |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | No user-facing defect; a correct cache-honouring call was reported as a failure |
+| Reproduction | `connectionsAndProgressionFixes.test.jsx` → ProgressScreen. |
+| Root cause | The screen calls `getLevelInfo(uid)` and `getBalance(uid, { forceRefresh })`; the test still expected the older single-argument form for the balance. |
+| Affected files | `src/__tests__/connectionsAndProgressionFixes.test.jsx` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Assertions now match the real call shapes, including the `{ forceRefresh: false }` cache-honouring option. |
+| Regression test | Same suite (8/8) |
+| Verification | Suite green |
+| Remaining risk | None |
+
+---
+
+## N694 — The FCM guard inspected too short a slice
+
+| Field | Value |
+| --- | --- |
+| Feature | Test infrastructure / push |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | No user-facing defect; the guard reported the permission gate as missing although it exists |
+| Reproduction | `messagingSupportGuard.test.js` after the token helper grew a service-worker registration lookup. |
+| Root cause | The test sliced 500 characters from `_getFreshPushToken`; the `messaging/permission-blocked` branch now sits past that offset. |
+| Affected files | `src/__tests__/messagingSupportGuard.test.js` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Slice widened to the whole helper body (1200 characters). |
+| Regression test | Same suite (6/6) |
+| Verification | Suite green |
+| Remaining risk | A future large helper should assert on the function body boundary rather than a fixed slice |
+
+---
+
+## N695 — The TTL guard pinned the pre-refactor inline filter
+
+| Field | Value |
+| --- | --- |
+| Feature | Messaging / disappearing messages |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | No user-facing defect; the guard failed although expiry is now enforced on every read path through one helper |
+| Reproduction | `reelsAndMessagesWiring.test.js` → N106. |
+| Root cause | Expiry moved from `messagesService.getMessages` into `src/utils/messageExpiry.js`; the test still searched for the old `this._toMillis(m.ttlExpiresAt)` block. |
+| Affected files | `src/__tests__/reelsAndMessagesWiring.test.js` |
+| Data risk | None |
+| Security risk | None |
+| Repair | The guard now asserts that `messagesService` uses `filterLiveMessages` and that the helper implements the `expiresAt != null && expiresAt <= now` contract, so the single-source refactor is protected rather than the old copy. |
+| Regression test | Same suite (22/22) |
+| Verification | Suite green |
+| Remaining risk | None |
+
+---
+
+## N696 — Revenue rows carried a 365-day Firestore TTL
+
+| Field | Value |
+| --- | --- |
+| Feature | Economy / financial records |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | No immediate user-facing defect, but settled revenue would silently disappear after a year, breaking annual reporting, audits and reconciliation |
+| Reproduction | Write a `platform_revenue` row through `purchaseCoins` or the subscription webhook and inspect the document: `expireAt` is one year ahead. A Firestore TTL policy on that field deletes the row. |
+| Root cause | The revenue writer copied the `expireAt` convention used by transient idempotency/cache rows onto an accounting record. |
+| Affected files | `functions/monetization.js` |
+| Data risk | Permanent loss of financial history if a TTL policy is enabled on `platform_revenue` |
+| Security risk | None |
+| Repair | Removed `expireAt` from both revenue writers. Revenue rows are retained; transient ledgers keep their TTL. |
+| Regression test | `revenueLedgerGuard.test.js` → "revenue records are retained, never expired by a Firestore TTL" |
+| Verification | 4/4 guard tests green; functions syntax check green |
+| Remaining risk | Confirm no TTL policy is configured for `platform_revenue` in the Firebase console before enabling TTL on any other collection |

@@ -36,7 +36,7 @@ describe('N626 · the firestore singleton exposes every public class method', ()
 
   test('subscribeToPostStats is exposed (PostCard subscribes through it)', () => {
     expect(exposed.has('subscribeToPostStats')).toBe(true);
-    expect(read('src/screens/PostCard.jsx')).toMatch(/firestoreService\.subscribeToPostStats\?\.\(/);
+    expect(read('src/screens/PostCard.jsx')).toMatch(/firestoreService\.subscribeToPostStats\?\.\(|firestoreService\.subscribeToPostStats\(/);
   });
 });
 

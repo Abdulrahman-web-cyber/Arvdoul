@@ -993,17 +993,11 @@ export const ProfileHeroSection = memo(({
 
   const creatorLabel = useMemo(() => {
     if (!isCreator) return null;
-    if (profile?.isTopCreator === true || profile?.topCreator === true || profile?.creatorStanding === 'top') {
-      return 'Top Creator';
-    }
-    const rawTier = typeof profile?.creatorTier === 'string' ? profile.creatorTier.trim().toLowerCase() : '';
-    if (rawTier && !['standard', 'none', 'basic'].includes(rawTier)) {
-      const tierObj = LevelModule.CREATOR_TIERS?.[rawTier];
-      if (tierObj?.name) return tierObj.name;
-    }
-    if (isVerified) return 'Verified Creator';
-    return 'Creator';
-  }, [isCreator, profile?.isTopCreator, profile?.topCreator, profile?.creatorStanding, profile?.creatorTier, isVerified]);
+    // Canonical badge: 'Top Creator' is earned at LEVEL_GATES.verifiedPriority,
+    // never granted by a stored flag a client could set.
+    const badge = LevelModule.getIdentityBadge?.(rawLevel, { isCreator: true });
+    return badge?.label || 'Creator';
+  }, [isCreator, rawLevel]);
 
   // Royal designation: presentation of the resolver result on the projected profile only.
   const isRoyal = titlesAllowed && Boolean(resolveRoyalFlag(profile));

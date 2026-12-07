@@ -41,7 +41,8 @@ describe('notification in-app routing', () => {
 
   test('the writer persists actionUrl so the inbox can navigate', () => {
     const writer = read('functions/notificationWriter.js');
-    expect(writer).toMatch(/actionUrl:\s*notificationDoc\.actionUrl/);
+    expect(writer).toMatch(/actionUrl:\s*normalizeActionUrl\(notificationDoc\.actionUrl\)/);
+    expect(writer).toMatch(/normalizeActionUrl\(notificationDoc\.metadata\?\.actionUrl\)/);
   });
 
   test('sendNotification merges data and passes a normalised actionUrl', () => {

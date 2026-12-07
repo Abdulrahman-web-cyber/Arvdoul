@@ -206,3 +206,35 @@ Verification after the batch:
 | `jest --listTests --testPathIgnorePatterns=…` | 283 suites, `platformSystemsJourneys` excluded |
 
 Remaining risk: the emulator suites (rules/two-account) are only verifiable in CI; local runs skip them without Java 21+.
+
+---
+
+# Batch 3 — 2026-12-03
+
+Baseline `origin/main` @ `45ad43c`; branch `audit/platform-reliability-and-economy`.
+Changes are in the working tree at the time of this log; no commit was created
+because the review step requires an explicit diff review first.
+
+| Finding | Files | Root cause | Repair | Tests | Remaining risk |
+| --- | --- | --- | --- | --- | --- |
+| N689 | `src/context/AuthContext.jsx` | `.catch(() => {})` hid a failed level-cache invalidation | `logIgnored('AuthContext.jsx:722 …')` | `noSwallowedErrors` 3/3 | none |
+| N690 | `functions/monetization.js`, `firestore.rules` | settled payments had no platform cash record | append-only `platform_revenue` rows in the existing transaction/webhook path; admin read, client write denied | `revenueLedgerGuard` 3/3; functions syntax | gross only; refunds/payouts not netted |
+| N691 | `scripts/semanticHexBaseline.json` | stale entry for a migrated file | removed entry | `semanticColorRatchetGuard` 4/4 | none |
+| N692 | `src/__tests__/comprehensivePlatformFixes.test.js` | ESM mock lacked named exports | factory exposes `default` + named singleton + getter | 16/16 | future exports need mirroring |
+| N693 | `src/__tests__/connectionsAndProgressionFixes.test.jsx` | assertion used the old call signature | match `{ forceRefresh: false }` for balance | 8/8 | none |
+| N694 | `src/__tests__/messagingSupportGuard.test.js` | 500-char slice missed the permission branch | widened to 1200 | 6/6 | fixed-size slice remains a maintenance risk |
+| N695 | `src/__tests__/reelsAndMessagesWiring.test.js` | pinned the pre-refactor inline TTL filter | assert `filterLiveMessages` + helper contract | 22/22 | none |
+| N696 | `functions/monetization.js` | revenue rows copied the transient `expireAt` convention | removed TTL from both revenue writers | `revenueLedgerGuard` 4/4 | confirm no TTL policy is configured on the collection |
+
+## Verification
+
+- `npm run lint` → 0 errors.
+- `npm run build` → exit 0.
+- `npm test -- --silent` → 289/289 suites, 2966 passed, 5 skipped, 0 failed.
+- `node --check` on `functions/events.js`, `functions/monetization.js`,
+  `functions/notifications.js`, `functions/xpAward.js` → pass.
+
+## Emulator/production
+
+Not run. Java 21+ is absent, so the rules, two-account, dedupe, shard-forgery
+and Storage-live suites remain blocked. No deploy was performed.

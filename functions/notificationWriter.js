@@ -8,6 +8,7 @@
 
 const admin = require('firebase-admin');
 const { randomUUID: uuidv4 } = require('node:crypto');
+const { log } = require('./logger');
 
 const NOTIFICATION_SHARDS = 10;
 
@@ -62,20 +63,61 @@ function isDNDActive(dnd, now = new Date()) {
  *
  * @param {string} recipientId
  * @param {string} type
+ * @param {'inApp'|'push'} channel
  * @returns {Promise<{ deliver: boolean, reason?: string }>}
  */
-async function shouldDeliver(recipientId, type) {
+async function shouldDeliver(recipientId, type, channel = 'inApp') {
   const prefKey = CATEGORY_PREF_MAP[type];
-  if (!prefKey) return { deliver: true }; // transactional notice — never gated
   const db = admin.firestore();
-  const snap = await db.collection('user_settings').doc(recipientId).get();
-  const prefs = snap.exists ? snap.data().notificationPreferences : null;
+  let prefs = null;
+  try {
+    const snap = await db.collection('user_settings').doc(recipientId).get();
+    prefs = snap.exists ? snap.data().notificationPreferences : null;
+  } catch (err) {
+    // Preferences are a refinement, not an authorization boundary. A transient
+    // settings read must not drop the notification entirely.
+    log('WARNING', 'Notification preference read failed; delivering', {
+      recipientId,
+      type,
+      error: err.message,
+    });
+    return { deliver: true };
+  }
   if (!prefs) return { deliver: true };
+  if (channel === 'push' && prefs.push === false) return { deliver: false, reason: 'push_disabled' };
+  if (channel === 'inApp' && prefs.inApp === false) return { deliver: false, reason: 'in_app_disabled' };
+  if (!prefKey) return { deliver: true }; // transactional notice — never gated
   if (prefs[prefKey] === false) return { deliver: false, reason: `category_${prefKey}_disabled` };
   if (prefs.doNotDisturb?.enabled && isDNDActive(prefs.doNotDisturb)) {
     return { deliver: false, reason: 'DND active' };
   }
   return { deliver: true };
+}
+
+/**
+ * A block is mutual: neither direction may receive the other party's social
+ * notification. Server producers used to write gift/vibe/event notices without
+ * consulting the graph, so blocking cut the client-callable path only.
+ *
+ * @returns {Promise<boolean>}
+ */
+async function isBlockedPair(db, senderId, recipientId) {
+  if (!senderId || senderId === recipientId) return false;
+  try {
+    const [outgoing, incoming] = await db.getAll(
+      db.collection('blocks').doc(`${senderId}_${recipientId}`),
+      db.collection('blocks').doc(`${recipientId}_${senderId}`)
+    );
+    return Boolean(outgoing?.exists || incoming?.exists);
+  } catch (err) {
+    // Fail open: a graph blip must not stop a legitimate notification.
+    log('WARNING', 'Notification block check failed; allowing write', {
+      senderId,
+      recipientId,
+      error: err.message,
+    });
+    return false;
+  }
 }
 
 /**
@@ -104,9 +146,17 @@ function normalizeActionUrl(value) {
  */
 async function writeNotification(recipientId, notificationDoc = {}) {
   if (!recipientId) throw new Error('writeNotification requires a recipientId');
+  const db = admin.firestore();
+  if (await isBlockedPair(db, notificationDoc.senderId, recipientId)) {
+    log('INFO', 'Notification suppressed by block', {
+      senderId: notificationDoc.senderId,
+      recipientId,
+      type: notificationDoc.type || 'system',
+    });
+    return null;
+  }
   const gate = await shouldDeliver(recipientId, notificationDoc.type || 'system');
   if (!gate.deliver) return null;
-  const db = admin.firestore();
   const FieldValue = admin.firestore.FieldValue;
   const notificationId = notificationDoc.id || uuidv4();
   const notifRef = db.collection('users').doc(recipientId).collection('notifications').doc(notificationId);
@@ -119,6 +169,10 @@ async function writeNotification(recipientId, notificationDoc = {}) {
     if (existing.exists) return;
     tx.set(notifRef, {
       id: notificationId,
+      // The read/update rules authorize on the recipient field. Omitting it
+      // made every server-written notification unreadable by its own owner.
+      recipientId,
+      userId: recipientId,
       type: notificationDoc.type || 'system',
       title: notificationDoc.title || 'Notification',
       message: notificationDoc.message || '',
@@ -132,7 +186,11 @@ async function writeNotification(recipientId, notificationDoc = {}) {
       metadata: notificationDoc.metadata || {},
       // In-app routing target. Persisted because the inbox screen navigates on
       // `actionUrl`; dropping it left `event_update` and similar taps inert.
-      actionUrl: notificationDoc.actionUrl || null,
+      // Producers that only put it in `metadata` (video, stories, gifts) get
+      // the same validated value lifted onto the document.
+      actionUrl: normalizeActionUrl(notificationDoc.actionUrl)
+        || normalizeActionUrl(notificationDoc.metadata?.actionUrl)
+        || null,
       createdAt: FieldValue.serverTimestamp(),
     });
     const shardIndex = Math.floor(Math.random() * NOTIFICATION_SHARDS);
@@ -151,6 +209,7 @@ module.exports = {
   normalizeActionUrl,
   NOTIFICATION_SHARDS,
   shouldDeliver,
+  isBlockedPair,
   isDNDActive,
   CATEGORY_PREF_MAP,
 };

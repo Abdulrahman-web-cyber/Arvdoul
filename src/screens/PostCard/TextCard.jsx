@@ -1380,7 +1380,9 @@ function TextCardBody({ text, contentKey, tokens, isDark: isDarkProp, postId, on
   // Theme: explicit token theme or isDark prop wins; otherwise follow the system.
   const tokenTheme = tokens && (tokens.theme === 'dark' || tokens.theme === 'light')
     ? tokens.theme
-    : (isDarkProp === true ? 'dark' : isDarkProp === false ? 'light' : null);
+    : (tokens?.isDark === true ? 'dark'
+      : tokens?.isDark === false ? 'light'
+        : (isDarkProp === true ? 'dark' : isDarkProp === false ? 'light' : null));
   const systemDark = useSystemDark(!tokenTheme);
   const isDark = tokenTheme ? tokenTheme === 'dark' : systemDark;
 

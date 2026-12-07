@@ -42,6 +42,11 @@ async function persistPushTask(userId, payload) {
     userId,
     payload,
     status: 'pending',
+    retries: 0,
+    // The sweeper only sees pending rows whose `nextRetryAt` is due. Without
+    // this a row whose onCreate trigger never fired (deploy, cold start,
+    // crash) stayed pending forever and the push was silently lost.
+    nextRetryAt: new Date(),
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
 }
@@ -59,7 +64,7 @@ async function enqueuePush(userId, payload) {
   // The recipient's category / DND settings gate push too, not just the in-app
   // record: a gift push that ignored `giftNotifications` reached the phone of a
   // user who had switched it off.
-  const gate = await shouldDeliver(userId, payload?.type || payload?.data?.type || 'system');
+  const gate = await shouldDeliver(userId, payload?.type || payload?.data?.type || 'system', 'push');
   if (!gate.deliver) return { queued: 'skipped', reason: gate.reason };
 
   const { projectId, location, queueName, workerUrl } = getPushQueueConfig();

@@ -32,7 +32,7 @@ function fnBlock(name) {
 
 describe('notification unread shards lose no decrements (N486)', () => {
   test('a decrement helper scans the shards and targets a non-empty one', () => {
-    const body = fnBlock('decrementUnreadShard');
+    const body = fnBlock('planUnreadDecrement');
     expect(body).toMatch(/t\.getAll\(\.\.\.refs\)/);
     // Finds the first shard whose count is > 0 rather than a random shard.
     expect(body).toMatch(/c\s*>\s*0/);
@@ -40,17 +40,20 @@ describe('notification unread shards lose no decrements (N486)', () => {
   });
 
   test('the helper never no-ops on a positive total (clamp drift is corrected)', () => {
-    const body = fnBlock('decrementUnreadShard');
-    // Only an already-zero total is a no-op; otherwise a shard is written.
-    expect(body).toMatch(/if\s*\(total\s*<=\s*0\)\s*return/);
-    expect(body).toMatch(/t\.set\(refs\[idx\]/);
+    const body = fnBlock('planUnreadDecrement');
+    // Only an already-zero total is a no-op; otherwise a shard write is planned.
+    expect(body).toMatch(/if\s*\(total\s*<=\s*0\)\s*return null/);
+    expect(body).toMatch(/ref:\s*refs\[idx\]/);
   });
 
-  test('markNotificationRead and deleteNotification use the helper, not a random shard', () => {
+  test('markNotificationRead and deleteNotification decrement in the same transaction', () => {
     const read = src.slice(src.indexOf('exports.markNotificationRead'), src.indexOf('exports.markAllNotificationsRead'));
     const del = src.slice(src.indexOf('exports.deleteNotification'), src.indexOf('exports.getUserNotifications'));
-    expect(read).toMatch(/await decrementUnreadShard\(userId\)/);
-    expect(del).toMatch(/await decrementUnreadShard\(userId\)/);
+    expect(read).toMatch(/planUnreadDecrement\(t,\s*userId\)/);
+    expect(del).toMatch(/planUnreadDecrement\(t,\s*userId\)/);
+    // The record write and the counter write share one transaction.
+    expect(read).toMatch(/t\.update\(notifRef,[\s\S]*?t\.set\(plan\.ref/);
+    expect(del).toMatch(/t\.delete\(notifRef\);[\s\S]*?t\.set\(plan\.ref/);
     // The old lost-decrement pattern is gone from both.
     expect(read).not.toMatch(/Math\.random\(\)\s*\*\s*shardCount/);
     expect(del).not.toMatch(/Math\.random\(\)\s*\*\s*shardCount/);

@@ -205,8 +205,15 @@ class LocalTTLCache {
   }
 }
 
+function stableStringify(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`;
+}
+
 function fastHash(obj) {
-  const str = JSON.stringify(obj, Object.keys(obj).sort());
+  const str = stableStringify(obj);
   let hash = 0;
   for (let i = 0; i < str.length; i++) {
     hash = ((hash << 5) - hash) + str.charCodeAt(i);
@@ -287,12 +294,39 @@ class AnalyticsBuffer {
   }
 }
 
+// Search results cross into localStorage and every result card. A raw hit can
+// carry a whole community `members` map or an event `attendees` map, so only
+// display/authorization fields leave the service.
+const SEARCH_RAW_FIELDS = new Set([
+  'objectID', 'id', 'type', 'authorId', 'authorName', 'authorPhoto', 'authorIsPrivate',
+  'userId', 'creatorId', 'createdBy', 'organizerId', 'displayName', 'name', 'username',
+  'handle', 'photoURL', 'title', 'text', 'content', 'caption', 'description', 'bio',
+  'mediaURL', 'mediaUrl', 'thumbnailUrl', 'image', 'images', 'videoUrl', 'audioUrl',
+  'createdAt', 'updatedAt', 'startDate', 'endDate', 'location', 'event', 'hashtags',
+  'tags', 'category', 'communityId', 'memberCount', 'membersCount', 'likeCount',
+  'commentCount', 'shareCount', 'viewCount', 'likes', 'comments', 'shares', 'views',
+  'isVerified', 'isCreator', 'status', 'visibility', 'price', 'currency', 'url',
+  'slug', 'coverImage', 'score', '_score', '_isSponsored', 'sponsored',
+  '_highlightResult', 'highlight', 'reason',
+]);
+
+function sanitizeSearchRaw(rawHit, type) {
+  const raw = rawHit && typeof rawHit === 'object' ? rawHit : {};
+  const safe = {};
+  for (const key of SEARCH_RAW_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(raw, key)) safe[key] = raw[key];
+  }
+  if (!safe.id && safe.objectID) safe.id = safe.objectID;
+  if (!safe.type) safe.type = type;
+  return safe;
+}
+
 class SearchResultItem {
   constructor(rawHit, type, source, score = 0) {
     this.id = rawHit.objectID || rawHit.id;
     this.type = type;
     this.source = source;
-    this.raw = rawHit;
+    this.raw = sanitizeSearchRaw(rawHit, type);
     this.score = score;
     this.metadata = {
       authorId: rawHit.authorId,
@@ -366,7 +400,8 @@ class UltimateSearchService {
    * base-index name (`users`) or the singular result type (`user`). */
   static _hitAuthorId(hit, type) {
     if (type === 'users' || type === 'user') return hit.objectID || hit.id;
-    return hit.authorId || hit.userId || hit.creatorId || hit.uid || null;
+    return hit.authorId || hit.userId || hit.creatorId || hit.uid
+      || hit.createdBy || hit.organizerId || null;
   }
 
   /**
@@ -576,7 +611,8 @@ class UltimateSearchService {
         if (isStale()) return { success: false, aborted: true, items: [] };
         const viewerId = this._resolveViewerId(options);
         const blocked = await this._getBlockedUserIds(viewerId);
-        const filteredItems = this._filterBlockedItems(cached.items, blocked);
+        const filteredItems = this._filterBlockedItems(cached.items, blocked)
+          .filter((item) => item?.raw?.authorIsPrivate !== true);
         return { ...cached, items: filteredItems, cached: true };
       }
     }
@@ -682,10 +718,14 @@ class UltimateSearchService {
       // More pages exist when the window overflows, the provider reported more
       // hits than the window already contains, or the window is full (a further
       // window may exist — the client confirms with the next query).
-      const windowFull = finalHits.length >= windowSize;
-      const hasMore = finalHits.length > start + paginated.length
+      // A full window is not proof of another page: once the provider window is
+      // exhausted the next request returned an empty page but hasMore stayed
+      // true forever. Only a full served page plus a known remaining hit counts.
+      const pageFull = paginated.length === hitsPerPage;
+      const hasMore = pageFull && (
+        finalHits.length > start + paginated.length
         || (source === 'algolia' && providerNbHits > start + paginated.length)
-        || windowFull;
+      );
       const totalPages = hitsPerPage > 0 ? Math.ceil(total / hitsPerPage) : 1;
 
       const response = {
@@ -731,7 +771,7 @@ class UltimateSearchService {
         query: query || '',
         page,
         hitsPerPage: Math.min(hitsPerPage, SEARCH_CONFIG.MAX_HITS_PER_PAGE),
-        ...(filters && { filters }),
+        ...(typeof filters === 'string' && filters && { filters }),
         ...(facetFilters && { facetFilters: this._normalizeFacetFilters(facetFilters) }),
         highlightPreTag: SEARCH_CONFIG.HIGHLIGHT_PRE_TAG,
         highlightPostTag: SEARCH_CONFIG.HIGHLIGHT_POST_TAG,
@@ -1479,7 +1519,10 @@ class UltimateSearchService {
   async _firestoreSearchPlaces(queryStr, limitCount) {
     const cleanQ = String(queryStr || '').trim().toLowerCase();
     const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
-    const { hits } = await this._firestoreSearchPosts(queryStr, limitCount, null, {});
+    // Reuse the post search pipeline but keep only place-typed documents; the
+    // previous unfiltered call searched every post and re-ranked the same work
+    // twice, so Places showed ordinary text posts.
+    const { hits } = await this._firestoreSearchPosts(queryStr, limitCount, null, { typeFilter: 'place' });
     const withPlaces = hits.filter((h) => {
       const loc = h.location?.displayName || h.location?.city || (typeof h.location === 'string' ? h.location : '') || h.event?.location || '';
       if (!loc) return false;

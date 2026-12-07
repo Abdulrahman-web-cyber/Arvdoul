@@ -1,4 +1,5 @@
 import { logIgnored } from './logIgnored.js';
+import { isMessageExpired } from './messageExpiry.js';
 /**
  * Device-local content caches.
  *
@@ -919,7 +920,10 @@ export function readWarmThread(userId, conversationId) {
 
 export function writeWarmThread(userId, conversationId, data) {
   if (!userId || !conversationId || !data || typeof data !== 'object') return;
-  const compactMsgs = (Array.isArray(data.messages) ? data.messages.slice(-25) : []).map((m) => ({
+  const compactMsgs = (Array.isArray(data.messages) ? data.messages : [])
+    .filter((m) => !isMessageExpired(m))
+    .slice(-25)
+    .map((m) => ({
     id: m.id,
     senderId: m.senderId,
     type: m.type,
@@ -937,6 +941,7 @@ export function writeWarmThread(userId, conversationId, data) {
     deletedForEveryone: Boolean(m.deletedForEveryone),
     readBy: Array.isArray(m.readBy) ? m.readBy : undefined,
     deliveredTo: Array.isArray(m.deliveredTo) ? m.deliveredTo : undefined,
+    ttlExpiresAt: m.ttlExpiresAt instanceof Date ? m.ttlExpiresAt.toISOString() : m.ttlExpiresAt || null,
   }));
   writeWarmJson(`${LOCAL_MSGS_WARM_PREFIX}${userId}_${conversationId}`, {
     conversation: data.conversation || null,

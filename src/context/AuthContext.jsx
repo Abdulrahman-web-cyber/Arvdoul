@@ -719,7 +719,7 @@ export function AuthProvider({ children }) {
                 });
                 import('../services/levelSystemService.js')
                   .then(({ levelSystemService }) => levelSystemService.invalidate?.(uid))
-                  .catch(() => {});
+                  .catch(logIgnored('AuthContext.jsx:722 level cache invalidation'));
               }
               if (profile.isProfileComplete === true || profile.profileCompletedAt) {
                 writeWarmProfile(uid, profile);

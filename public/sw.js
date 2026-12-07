@@ -17,8 +17,25 @@
  * in-app SWUpdateBanner posts SKIP_WAITING, so "Update available" is reachable.
  */
 
-const CACHE_NAME = 'arvdoul-v3';
+const CACHE_NAME = 'arvdoul-v4';
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/icons/icon.png', '/logo/logo-light.png', '/logo/logo-dark.png', '/assets/default-profile.png'];
+
+/** Only a same-origin path may become a notification target. */
+function safeNotificationUrl(value) {
+  if (typeof value !== 'string') return '/notifications';
+  const trimmed = value.trim();
+  if (!trimmed) return '/notifications';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.startsWith('/\\') && !/[\s\\]/.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const url = new URL(trimmed, self.location.origin);
+    if (url.origin === self.location.origin) return `${url.pathname}${url.search}${url.hash}`;
+  } catch (err) {
+    // fall through to the inbox
+  }
+  return '/notifications';
+}
 
 // File extensions safe for cache-first (versioned bundles + static media).
 const STATIC_EXT_RE = /\.(?:js|css|png|jpe?g|gif|webp|svg|avif|woff2?|ttf|otf|eot|ico|mp4|webm|mp3|m4a|ogg|wasm|json)$/i;
@@ -110,6 +127,27 @@ self.addEventListener('fetch', (event) => {
 });
 
 /* ================= FCM PUSH NOTIFICATIONS ================= */
+// A foreground FCM message is handled by the page (`onMessage`), which posts
+// this message so the notification is rendered through the same service worker
+// as a background push. Without this listener the post was a no-op and
+// foreground notifications never appeared.
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== 'SHOW_NOTIFICATION') return;
+  const payload = event.data.payload || {};
+  const title = payload.title || 'Arvdoul';
+  const options = {
+    body: payload.message || payload.body || 'You have a new notification',
+    icon: '/icons/icon.png',
+    badge: '/icons/icon.png',
+    data: { url: safeNotificationUrl(payload.actionUrl) },
+    tag: payload.id ? `arvdoul-${payload.id}` : undefined,
+  };
+  if (Array.isArray(payload.actions) && payload.actions.length > 0) {
+    options.actions = payload.actions;
+  }
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -118,12 +156,14 @@ self.addEventListener('push', (event) => {
     data = { title: 'Arvdoul', body: event.data ? event.data.text() : 'New notification' };
   }
 
-  const rawUrl = data.notification?.click_action
+  const rawUrl = safeNotificationUrl(
+    data.notification?.click_action
     || data.click_action
     || data.url
     || data.data?.click_action
     || data.data?.url
-    || '/notifications';
+    || '/notifications'
+  );
   const title = data.notification?.title || data.title || 'Arvdoul';
   const options = {
     body: data.notification?.body || data.body || 'You have a new notification',
@@ -143,7 +183,7 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const raw = event.notification.data?.url || event.notification.data?.click_action || '/notifications';
-  const url = typeof raw === 'string' && raw.trim() ? raw : '/notifications';
+  const url = safeNotificationUrl(raw);
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {

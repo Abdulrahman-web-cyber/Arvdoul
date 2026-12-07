@@ -181,8 +181,9 @@ describe('End-to-end regression invariants across PostCard, AudioCard, Stories, 
   test('PostCard reads fresh.post.question and rolls back failed reactions', () => {
     const src = read('src/screens/PostCard.jsx');
     expect(src).toMatch(/fresh\?\.post\?\.question\s*\|\|\s*fresh\?\.question/);
-    expect(src).toMatch(/rollbackTo\(snapshot\)[\s\S]*toast\.error\('Could not update reaction'\)/);
-    expect(src).toMatch(/`arvdoul_reaction_\$\{effectiveUserId\}_\$\{post\.id\}`/);
+    expect(src).toContain("type: 'ROLLBACK_REACTION', payload: baseline");
+    expect(src).toContain("toastIfMounted(toast.error, 'Could not update reaction')");
+    expect(src).toContain('arvdoul_reaction_${uid}_${postId}');
   });
 
   test('AudioCard applies crossOrigin="anonymous" with automatic fallback retry when CORS is absent', () => {

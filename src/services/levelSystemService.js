@@ -188,7 +188,8 @@ class LevelSystemService {
                   userId,
                   newLevel: data.newLevel,
                   experience: data.experience ?? null,
-                  coinReward: data.coinReward || 0,
+                  // coinReward is carried once, on xp_updated. Repeating it here
+                  // made every listener credit the same level-up twice.
                 },
               }));
             }
@@ -257,7 +258,8 @@ class LevelSystemService {
                   userId,
                   newLevel: data.newLevel,
                   experience: data.experience ?? null,
-                  coinReward: data.coinReward || 0,
+                  // coinReward is carried once, on xp_updated. Repeating it here
+                  // made every listener credit the same level-up twice.
                 },
               }));
             }

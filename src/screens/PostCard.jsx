@@ -56,7 +56,7 @@ const cn = (...classes) => classes.filter(Boolean).join(' ');
  * backdrop blur; inner surfaces are plain translucent fills so a long feed stays smooth.
  */
 const POSTCARD_CSS = `
-[data-pc-theme]{--pc-focus:#4D9BFF;--pc-brand:#055BFB;--pc-brand-press:#0449C9;--pc-danger:#FF4D67}
+[data-pc-theme]{--pc-focus:#4D9BFF;--pc-brand:var(--arv-brand-blue);--pc-brand-press:#0449C9;--pc-danger:#FF4D67}
 [data-pc-theme="dark"]{
   --pc-text:#FFFFFF;--pc-text2:rgba(255,255,255,.72);--pc-text3:rgba(255,255,255,.52);--pc-link:#6EB1FF;
   --pc-card:linear-gradient(180deg,rgba(26,36,86,.52) 0%,rgba(9,15,44,.68) 100%);
@@ -840,7 +840,7 @@ function getSharedBlockedUserIds(uid) {
   if (entry?.ids && now - entry.ts < SHARED_BLOCKED_IDS_TTL_MS) return Promise.resolve(entry.ids);
   if (entry?.promise) return entry.promise;
   const promise = Promise.resolve()
-    .then(() => callService(userService.getBlockedUserIds, uid))
+    .then(() => userService.getBlockedUserIds(uid))
     .then((res) => {
       const list = res instanceof Set ? res : (Array.isArray(res) ? res : (res?.ids || []));
       const ids = list instanceof Set ? list : new Set(list);
@@ -862,17 +862,17 @@ function getSharedBlockedUserIds(uid) {
 const InlineComments = React.memo(({ postId, totalComments, onViewAll, isVisible, currentUser }) => {
   const uid = currentUser?.uid || null;
   const [preview, setPreview] = useState([]);
-  const [blocked, setBlocked] = useState(uid ? undefined : new Set()); // undefined = loading, null = unverifiable
+  const [blockedUserIds, setBlockedUserIds] = useState(uid ? undefined : new Set()); // undefined = loading, null = unverifiable
   useEffect(() => {
-    if (!uid) { setBlocked(new Set()); return undefined; }
+    if (!uid) { setBlockedUserIds(new Set()); return undefined; }
     let cancelled = false;
-    setBlocked(undefined);
-    getSharedBlockedUserIds(uid).then((ids) => { if (!cancelled) setBlocked(ids); });
+    setBlockedUserIds(undefined);
+    getSharedBlockedUserIds(uid).then((ids) => { if (!cancelled) setBlockedUserIds(ids); });
     return () => { cancelled = true; };
   }, [uid]);
 
   useEffect(() => {
-    if (!isVisible || totalComments === 0 || !blocked) return undefined;
+    if (!isVisible || totalComments === 0 || !blockedUserIds) return undefined;
     const controller = new AbortController();
     setPreview([]);
     Promise.resolve()
@@ -880,12 +880,12 @@ const InlineComments = React.memo(({ postId, totalComments, onViewAll, isVisible
       .then((res) => { if (!controller.signal.aborted && res?.success && Array.isArray(res.comments)) setPreview(res.comments); })
       .catch(() => { console.warn('Comment preview read failed'); });
     return () => controller.abort();
-  }, [postId, isVisible, totalComments, blocked]);
+  }, [postId, isVisible, totalComments, blockedUserIds]);
 
   // A block is mutual: never preview a commenter the viewer blocked or who blocked them.
   const visiblePreview = useMemo(
-    () => (blocked ? preview.filter((c) => c && !blocked.has(c.userId || c.user?.id)) : []),
-    [preview, blocked]
+    () => (blockedUserIds ? preview.filter((c) => !blockedUserIds.has(c.userId || c.user?.id)) : []),
+    [preview, blockedUserIds]
   );
   if (!visiblePreview.length) return null;
   return (
@@ -1036,6 +1036,34 @@ function PostCardContent({
   const engagementRef = useRef(engagement);
   useEffect(() => { engagementRef.current = engagement; }, [engagement]);
 
+  // A shard snapshot can arrive after an optimistic like/comment and still
+  // carry the pre-write sum. Remember what this card just committed so a
+  // short-lived stale value cannot visibly roll the count backwards.
+  const lastCommittedLikeRef = useRef(null);
+  const lastCommittedCommentRef = useRef(null);
+  const dispatchGuardedStats = useCallback((stats) => {
+    if (!stats || typeof stats !== 'object') return;
+    const payload = { ...stats };
+    const now = Date.now();
+    const guard = (ref, key) => {
+      const committed = ref.current;
+      if (!committed || now - committed.at > 4000) return;
+      if (Number.isFinite(payload[key]) && payload[key] < committed.count) delete payload[key];
+    };
+    guard(lastCommittedLikeRef, 'likes');
+    guard(lastCommittedCommentRef, 'comments');
+    if (Object.keys(payload).length > 0) dispatch({ type: 'UPDATE_STATS', payload });
+  }, []);
+
+  useEffect(() => {
+    if (dirtyLikeRef.current && typeof engagement.likeCount === 'number') {
+      lastCommittedLikeRef.current = { count: engagement.likeCount, at: Date.now() };
+    }
+    if (typeof engagement.commentCount === 'number') {
+      lastCommittedCommentRef.current = { count: engagement.commentCount, at: Date.now() };
+    }
+  }, [engagement.likeCount, engagement.commentCount]);
+
   const targetAuthorId = post.authorId || post.userId || null;
   const isAuthor = Boolean(uid && targetAuthorId && uid === targetAuthorId);
 
@@ -1069,7 +1097,7 @@ function PostCardContent({
     if (!uid || !targetAuthorId || uid === targetAuthorId) return undefined;
     let cancelled = false;
     Promise.resolve()
-      .then(() => callService(userService.getFollowStatus, uid, targetAuthorId))
+      .then(() => userService.getFollowStatus(uid, targetAuthorId))
       .then((res) => {
         if (cancelled) return;
         if (res?.isFollowing) dispatch({ type: 'SET_FOLLOW_STATE', payload: 'following' });
@@ -1167,13 +1195,36 @@ function PostCardContent({
     if (!postId || !isVisible || typeof firestoreService.subscribeToPostStats !== 'function') return undefined;
     let active = true;
     const unsub = firestoreService.subscribeToPostStats(postId, (stats) => {
-      if (active) dispatch({ type: 'UPDATE_STATS', payload: stats });
+      if (active) dispatchGuardedStats(stats);
     });
     return () => {
       active = false;
       if (typeof unsub === 'function') unsub();
     };
-  }, [postId, isVisible]);
+  }, [postId, isVisible, dispatchGuardedStats]);
+
+  // Cross-surface mutations (a comment added from the drawer, an edit, a poll
+  // vote) arrive as window events. The card previously ignored them, so its
+  // counts stayed stale until remount. Like/share are deliberately excluded:
+  // this card already applies those optimistically and the service re-emits them.
+  useEffect(() => {
+    if (!postId || typeof window === 'undefined') return undefined;
+    const handlePostMutated = (event) => {
+      const detail = event?.detail;
+      if (!detail || detail.postId !== postId) return;
+      if (detail.type === 'comment_added') {
+        const current = engagementRef.current.commentCount;
+        dispatchGuardedStats({ comments: current == null ? null : current + 1 });
+      } else if (detail.type === 'comment_deleted') {
+        const current = engagementRef.current.commentCount;
+        dispatchGuardedStats({ comments: current == null ? null : Math.max(0, current - 1) });
+      } else if (detail.type === 'updated' && detail.updates?.stats) {
+        dispatchGuardedStats(detail.updates.stats);
+      }
+    };
+    window.addEventListener('arvdoul:post_mutated', handlePostMutated);
+    return () => window.removeEventListener('arvdoul:post_mutated', handlePostMutated);
+  }, [postId, dispatchGuardedStats]);
 
   // View impression: once per mounted card, never for the author; a failure re-arms for a later retry.
   const viewRecordedRef = useRef(false);

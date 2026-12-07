@@ -220,7 +220,7 @@ const CreatorCard = memo(({ creator, index, onFollow, onClick, isDark, isFollowB
           className={cn(
             'w-full min-h-[44px] py-2 rounded-full font-semibold text-sm flex items-center justify-center gap-1.5 disabled:opacity-60',
             'shadow-lg hover:shadow-xl transition-shadow duration-200',
-            'focus:outline-none focus:ring-2 focus:ring-arvdoul-purple-500',
+            'focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
             creator.isFollowing || isRequested
               ? isDark
                 ? 'bg-white/10 border border-white/20 text-white'

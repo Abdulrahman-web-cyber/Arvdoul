@@ -1,9 +1,9 @@
 # Arvdoul — Master Platform Audit
 
-Status: in progress (batch 1 complete)
-Branch: `audit/platform-wide-reliability`
-Baseline: `main` @ `52334c9` (merge of PR #61, `audit/n634-message-shards`)
-Audit date: 2026-12-03
+Status: audit complete for the local environment; emulator/production verification blocked
+Branch: `audit/platform-reliability-and-economy`
+Baseline: `origin/main` @ `45ad43c`
+Audit date: 2026-12-03 (batch 3)
 
 ## 1. Repository baseline
 
@@ -11,8 +11,8 @@ Audit date: 2026-12-03
 | --- | --- |
 | Remote | `Abdulrahman-web-cyber/Arvdoul` |
 | Baseline branch | `main` |
-| Baseline commit | `52334c9` |
-| Audit branch | `audit/platform-wide-reliability` |
+| Baseline commit | `45ad43c` |
+| Audit branch | `audit/platform-reliability-and-economy` |
 | Prior audit branch | `audit/n634-message-shards` (merged into `main` by PR #61) |
 | Node | v24.22.3 |
 | npm | 12.2.2 |
@@ -108,3 +108,76 @@ Suspected / unresolved: N666, N667, N668, N670.
   callable, so this only affects emulator/offline dev.
 - **Emulator suites** — `twoAccountJourneys`, rules compile and adversarial
   shard checks require Java 21+. Not run.
+
+---
+
+# Batch 3 — final local verification (2026-12-03)
+
+## Baseline and branch
+
+| Item | Value |
+| --- | --- |
+| Remote | `Abdulrahman-web-cyber/Arvdoul` |
+| Baseline | `origin/main` @ `45ad43c` (`feat: enhance XP system, user cleanup, and UI`) |
+| Audit branch | `audit/platform-reliability-and-economy` |
+| Shallow clone | yes (`git rev-parse --is-shallow-repository` → `true`); no history rewrite performed |
+| Working tree | application changes uncommitted at the time of this report |
+
+## What was verified locally
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| ESLint | Passed (0 errors, 723 warnings) | `npm run lint` |
+| Production build | Passed | `npm run build`, exit 0, built in 5.12 s |
+| Cloud Functions syntax | Passed | `node --check` on every modified `functions/*.js` |
+| Full Jest suite | **289/289 suites passed; 2966 passed, 5 skipped, 0 failed** | `/tmp/jest-full2.log`, exit 0, 35.2 s |
+| Invariant guards | 7 suites / 100 tests passed | rules compile (static), cost, architecture, service surface, XP wiring, brand hex, deploy integrity |
+| New revenue guard | 3/3 passed | `revenueLedgerGuard.test.js` |
+
+The 5 skipped tests are the live Storage-emulator half of
+`storageRulesPathAlignment.test.js`; no Storage emulator is available here.
+
+## Repairs completed in this batch
+
+| Finding | Repair |
+| --- | --- |
+| N689 | Level-cache invalidation now logs through `logIgnored` instead of an empty catch |
+| N690 | `platform_revenue` ledger for settled coin purchases and subscription invoices; admin-read-only, client-write-denied |
+| N691 | Removed the stale `PostCard.jsx` semantic-hex baseline |
+| N692 | Corrected the ESM service-mock export shape |
+| N693 | Corrected the progression call-signature assertions |
+| N694 | Widened the FCM guard's source slice |
+| N695 | Re-pointed the TTL guard at the shared expiry helper |
+| N696 | Removed the 365-day TTL from `platform_revenue` rows so financial history is retained |
+
+Earlier batches on this branch also carry the profile, messaging, search,
+notification, community, live, gift-policy and avatar repairs recorded in the
+defect register (N657-N688).
+
+## Still blocked
+
+| Item | Reason |
+| --- | --- |
+| Firestore rules emulator suite | Java 21+ is not installed; `firebase-tools` rejects older runtimes |
+| Two-account journey suite | Requires the Firestore emulator and two authenticated contexts |
+| Storage rules live enforcement | Requires the Storage emulator |
+| Production behaviour | No deployment or production credentials were used; this is deliberate |
+| Stripe live-mode revenue | No live Stripe event was sent; the ledger is proven by source guard and unit logic only |
+
+## Economy blueprint
+
+The full target-state economy, creator-business, advertising and global
+profitability design is in
+[`ARVDOUL_MASTER_ECONOMY_BLUEPRINT.md`](./ARVDOUL_MASTER_ECONOMY_BLUEPRINT.md).
+It separates implemented capability (§2) from proposed work.
+
+## Remaining risk
+
+- Revenue is gross cash only. Refunds, chargebacks, tax, Stripe fees and creator
+  payouts are not netted in `platform_revenue`; the blueprint defines the next
+  accounting layer.
+- Profile privacy scopes are still not a hard data boundary for the identity
+  fields that remain on the world-signed-in-readable `users/{uid}` document
+  (N640 phase 3).
+- A production deploy, rules publish and index build remain manual steps that
+  require explicit authorization.
