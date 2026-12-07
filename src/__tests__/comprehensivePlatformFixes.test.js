@@ -26,19 +26,29 @@ const mockGetEdgeSet = jest.fn(async () => new Map([
   ['a2', { uid: 'a2', isFollowing: false, requestStatus: 'pending' }],
 ]));
 
-jest.unstable_mockModule('../services/firestoreService.js', () => ({
-  __esModule: true,
-  default: {
+jest.unstable_mockModule('../services/firestoreService.js', () => {
+  const service = {
     getLikedPostIds: mockGetLiked,
     getSavedPostIds: mockGetSaved,
-  },
-}));
+  };
+  return {
+    __esModule: true,
+    default: service,
+    firestoreService: service,
+    getFirestoreService: () => service,
+  };
+});
 
-jest.unstable_mockModule('../services/socialGraphService.js', () => ({
-  getSocialGraphService: () => ({
+jest.unstable_mockModule('../services/socialGraphService.js', () => {
+  const service = {
     getEdgeSet: mockGetEdgeSet,
-  }),
-}));
+    getRelationship: async () => ({ isFollowing: false, isBlocking: false, isBlockedBy: false }),
+    getHiddenAuthorIds: async () => new Set(),
+    invalidate: () => {},
+    clearCache: () => {},
+  };
+  return { getSocialGraphService: () => service, socialGraphService: service, default: service };
+});
 
 describe('1. CommentsDrawer and commentService contracts', () => {
   test('CommentsDrawer supports optimistic prepend before initial load and preserves Virtuoso non-zero flex height', () => {

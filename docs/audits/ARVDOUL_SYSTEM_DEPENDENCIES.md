@@ -144,3 +144,43 @@ producer (comments/stories/video/monetization/communities)
 `videoId` → `/sparks/:id`, `postId` → `/post/:id`,
 `storyId|vibeId` → `/stories?vibeId=`, `communityId` → channels deep link,
 `conversationId` → `/messages/:id`. Anything else keeps the inbox fallback.
+
+## Economy — cash revenue (N690)
+
+```
+Stripe Checkout (coins)
+  └─ stripeWebhook checkout.session.completed
+       └─ purchaseCoins(uid, packageId, paymentIntentId)
+            ├─ users_private/{uid}.coins            (+pkg.coins)
+            ├─ coin_transactions/{id}               (immutable ledger)
+            └─ platform_revenue/coin_{paymentIntentId}
+                 grossCents = pkg.priceUsdCents
+                 source = 'coin_purchase'
+
+Stripe Billing (subscription)
+  └─ stripeWebhook invoice.payment_succeeded
+       ├─ users/{uid}.subscription              (tier/status)
+       ├─ coin grant                            (tier monthly grant)
+       └─ platform_revenue/invoice_{invoiceId}
+            grossCents = invoice.amount_paid
+            source = 'subscription_invoice'
+```
+
+Readers: `admins/{uid}` only (`allow read: if isAdmin()`), writes `false`.
+Deterministic ids make a webhook retry idempotent. Not yet netted: Stripe fees,
+tax, refunds, chargebacks, creator payouts. Those belong in the next accounting
+layer described by `ARVDOUL_MASTER_ECONOMY_BLUEPRINT.md`.
+
+## Messaging — disappearing messages (N695)
+
+```
+messagesService.getMessages / subscribeToConversation / warm cache (ChatScreen)
+  └─ src/utils/messageExpiry.js
+       ├─ toMillis(ttlExpiresAt)   (Timestamp | Date | number | ISO string)
+       ├─ isMessageExpired         (null ttl = never expires)
+       └─ filterLiveMessages       (every read path shares one contract)
+```
+
+A message without `ttlExpiresAt` is never hidden; an expired message is removed
+from the live snapshot with a `message_removed` callback so the open chat cannot
+keep rendering it.

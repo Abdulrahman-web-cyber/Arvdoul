@@ -52,8 +52,10 @@ describe('messages ordering is chronological (N107)', () => {
 
   test('TTL is enforced in-memory without hiding field-less messages (N106)', () => {
     expect(svc).not.toMatch(/where\('ttlExpiresAt', '>'/);
-    expect(svc).toMatch(/const ttl = this\._toMillis\(m\.ttlExpiresAt\)/);
-    expect(svc).toMatch(/ttl === null \|\| ttl > nowMs/);
+    expect(svc).toContain('filterLiveMessages');
+    const expiry = read('src/utils/messageExpiry.js');
+    expect(expiry).toMatch(/toMillis\(message\?\.ttlExpiresAt\)/);
+    expect(expiry).toMatch(/expiresAt != null && expiresAt <= now/);
   });
 });
 

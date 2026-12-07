@@ -416,7 +416,7 @@ describe('ProgressScreen live hydration & zero-fabrication guard', () => {
       // No `experience` on the auth profile, so the 60s level cache is honoured and
       // no forced read is issued on mount.
       expect(mockGetLevelInfo).toHaveBeenCalledWith('viewer-2');
-      expect(mockMonSvc.getBalance).toHaveBeenCalledWith('viewer-2');
+      expect(mockMonSvc.getBalance).toHaveBeenCalledWith('viewer-2', { forceRefresh: false });
       expect(mockUserSvc.getUserProfile).toHaveBeenCalledWith('viewer-2', 'viewer-2');
     });
 

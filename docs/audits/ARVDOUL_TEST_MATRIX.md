@@ -74,3 +74,45 @@ production credentials or data were used.
 - No browser/device session: Spark playback, gestures, and visual regressions
   are unverified.
 - The `vendor` chunk (1.28 MB) is measured but not optimised in this batch.
+
+---
+
+# Batch 3 — final local run (2026-12-03)
+
+Baseline `origin/main` @ `45ad43c`; branch `audit/platform-reliability-and-economy`.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| ESLint | `npm run lint` | **0 errors**, 723 warnings |
+| Production build | `npm run build` | **exit 0**, 5.12 s |
+| Full Jest | `npm test -- --silent` | **289/289 suites, 2966 passed, 5 skipped, 0 failed** (35.2 s, exit 0) |
+| Invariant guards | 7 targeted suites | 100/100 passed |
+| Revenue ledger | `npx jest src/__tests__/revenueLedgerGuard.test.js` | 3/3 passed |
+| Functions syntax | `node --check functions/*.js` (modified files) | pass |
+
+## Suites repaired in batch 3
+
+| Suite | Before | After | Repair |
+| --- | --- | --- | --- |
+| `comprehensivePlatformFixes.test.js` | import-time failure | 16/16 | ESM mock now exports `default`, `firestoreService`, `getFirestoreService` |
+| `noSwallowedErrors.test.js` | 1 failure | 3/3 | empty catch replaced with `logIgnored` |
+| `postCardFieldRealityGuard.test.js` | 1 failure | 9/9 | follow status read directly through `userService` |
+| `semanticColorRatchetGuard.test.js` | 1 failure | 4/4 | stale baseline entry removed |
+| `connectionsAndProgressionFixes.test.jsx` | 1 failure | 8/8 | call signatures aligned with the screen |
+| `messagingSupportGuard.test.js` | 1 failure | 6/6 | source slice widened |
+| `reelsAndMessagesWiring.test.js` | 1 failure | 22/22 | TTL guard follows the shared helper |
+| `revenueLedgerGuard.test.js` | new | 3/3 | pins both revenue writers and the admin-only rule |
+
+## Blocked verification
+
+| Suite | Status | Reason |
+| --- | --- | --- |
+| `firestoreRulesCompile.test.js` (emulator half) | Blocked | Java 21+ unavailable |
+| `twoAccountJourneys.test.js` | Blocked | no Firestore emulator |
+| `counterShardForgeryGuard.test.js` (emulator half) | Blocked | no Firestore emulator |
+| `messageDedupeGuard.test.js` (emulator half) | Blocked | no Firestore emulator |
+| `storyShardForgeryGuard.test.js` (emulator half) | Blocked | no Firestore emulator |
+| `storageRulesPathAlignment.test.js` (live half) | Skipped | no Storage emulator |
+| Production journeys 1-12 | Blocked | no deployment authorization or production credentials |
+
+Passing tests are not a substitute for those runs. No production claim is made.

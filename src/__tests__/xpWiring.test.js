@@ -80,7 +80,9 @@ describe('XP recipient resolution (like/follow/gift are received, not self)', ()
     expect(levelSystem).toContain("RECIPIENT_XP_ACTIONS = new Set(['like_received', 'follow_received', 'gift_received'])");
     expect(levelSystem).toContain('async function resolveRecipientXp');
     // like_received must check the like edge exists before crediting the author.
-    expect(levelSystem).toContain('posts/${source}/likes/${actorUid}');
+    // `source` may be a legacy video id, so the edge is checked on the resolved
+    // post id (`targetId`), not the raw source.
+    expect(levelSystem).toContain('posts/${targetId}/likes/${actorUid}');
     // follow_received must check the follow edge exists before crediting.
     expect(levelSystem).toContain('follows/${follower}_${following}');
   });
