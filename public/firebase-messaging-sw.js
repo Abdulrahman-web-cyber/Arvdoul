@@ -1,4 +1,36 @@
 /* Firebase Messaging Service Worker for background push notifications */
+function safeNotificationUrl(value) {
+  if (typeof value !== 'string') return '/notifications';
+  const trimmed = value.trim();
+  if (!trimmed) return '/notifications';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.startsWith('/\\') && !/[\s\\]/.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const url = new URL(trimmed, self.location.origin);
+    if (url.origin === self.location.origin) return `${url.pathname}${url.search}${url.hash}`;
+  } catch (err) {
+    // fall through to the inbox
+  }
+  return '/notifications';
+}
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== 'SHOW_NOTIFICATION') return;
+  const payload = event.data.payload || {};
+  const options = {
+    body: payload.message || payload.body || 'You have a new notification',
+    icon: '/icons/icon.png',
+    badge: '/icons/icon.png',
+    data: { url: safeNotificationUrl(payload.actionUrl) },
+    tag: payload.id ? `arvdoul-${payload.id}` : undefined,
+  };
+  if (Array.isArray(payload.actions) && payload.actions.length > 0) {
+    options.actions = payload.actions;
+  }
+  event.waitUntil(self.registration.showNotification(payload.title || 'Arvdoul', options));
+});
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -7,12 +39,14 @@ self.addEventListener('push', (event) => {
     data = { title: 'Arvdoul', body: event.data ? event.data.text() : 'New notification' };
   }
 
-  const rawUrl = data.notification?.click_action
+  const rawUrl = safeNotificationUrl(
+    data.notification?.click_action
     || data.click_action
     || data.url
     || data.data?.click_action
     || data.data?.url
-    || '/notifications';
+    || '/notifications'
+  );
   const title = data.notification?.title || data.title || 'Arvdoul';
   const options = {
     body: data.notification?.body || data.body || 'You have a new notification',
@@ -32,7 +66,7 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const raw = event.notification.data?.url || event.notification.data?.click_action || '/notifications';
-  const url = typeof raw === 'string' && raw.trim() ? raw : '/notifications';
+  const url = safeNotificationUrl(raw);
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {

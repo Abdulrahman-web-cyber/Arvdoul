@@ -4,7 +4,14 @@
 // id (`postId`, `videoId`, `storyId`, `communityId`) or `actionUrl` without a
 // `clickAction`. The dispatcher only read `clickAction`/`conversationId`, so
 // those taps opened /notifications instead of the content they were about.
-const IN_APP = (value) => (typeof value === 'string' && value.startsWith('/') ? value : '');
+const IN_APP = (value) => {
+  if (typeof value !== 'string' || !value.startsWith('/')) return '';
+  // `//host` is protocol-relative (an external navigation), and `/\host` is
+  // normalised to the same by some browsers. A push payload must only ever
+  // hand the app a same-origin path.
+  if (value.startsWith('//') || value.startsWith('/\\') || /[\s\\]/.test(value)) return '';
+  return value;
+};
 
 function derivePushLink(payload = {}) {
   const data = payload.data || {};

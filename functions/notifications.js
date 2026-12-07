@@ -63,24 +63,30 @@ const NOTIFICATION_SHARDS = 10;
 // of the account). Pick a shard that actually holds a count instead, and
 // decrement the real total when they are all empty (a drift correction, never a
 // silent no-op).
-async function decrementUnreadShard(userId) {
-  await runTransactionWithRetry(async (t) => {
-    const refs = [];
-    for (let i = 0; i < NOTIFICATION_SHARDS; i++) {
-      refs.push(db.collection('notification_counters').doc(`${userId}_shard_${i}`));
-    }
-    const snaps = await t.getAll(...refs);
-    let total = 0;
-    let idx = -1;
-    snaps.forEach((s, i) => {
-      const c = s.exists ? (s.data().count || 0) : 0;
-      total += c;
-      if (idx === -1 && c > 0) idx = i;
-    });
-    if (total <= 0) return; // already zero — nothing to decrement
-    if (idx === -1) idx = 0;
-    t.set(refs[idx], { count: Math.max(0, (snaps[idx].data()?.count || 0) - 1) }, { merge: true });
+/**
+ * Read the shards and return the single shard write that decrements the sum by
+ * one. The read happens before any write so it can be composed into the same
+ * transaction as the notification update (a read after a write is rejected).
+ */
+async function planUnreadDecrement(t, userId) {
+  const refs = [];
+  for (let i = 0; i < NOTIFICATION_SHARDS; i++) {
+    refs.push(db.collection('notification_counters').doc(`${userId}_shard_${i}`));
+  }
+  const snaps = await t.getAll(...refs);
+  let total = 0;
+  let idx = -1;
+  snaps.forEach((s, i) => {
+    const c = s.exists ? (s.data().count || 0) : 0;
+    total += c;
+    if (idx === -1 && c > 0) idx = i;
   });
+  if (total <= 0) return null;
+  if (idx === -1) idx = 0;
+  return {
+    ref: refs[idx],
+    next: Math.max(0, (snaps[idx].data()?.count || 0) - 1),
+  };
 }
 
 // ----------------------------------------------------------------------
@@ -179,11 +185,34 @@ async function processPushTask(docRef, taskData, pushId) {
     // Bounded: a user has a handful of devices. An unbounded read of the
     // device subcollection is still a read of every token on every push.
     const tokensSnap = await db.collection('push_tokens').doc(userId).collection('devices').limit(50).get();
-    if (tokensSnap.empty) { await docRef.delete(); return; }
+    if (tokensSnap.empty) {
+      // A device can register moments after the event (first login, permission
+      // grant, token refresh). Deleting the task made that push unrecoverable;
+      // keep it pending for the sweeper until the retry budget is spent.
+      await docRef.update({
+        retries: FieldValue.increment(1),
+        lastError: 'no_push_tokens',
+        status: 'pending',
+        claimedAt: FieldValue.delete(),
+        nextRetryAt: new Date(Date.now() + 5 * 60 * 1000),
+        updatedAt: FieldValue.serverTimestamp(),
+      }).catch(() => {});
+      return;
+    }
 
     const tokens = [];
     tokensSnap.forEach(doc => tokens.push({ token: doc.data().token, deviceId: doc.id }));
-    if (tokens.length === 0) { await docRef.delete(); return; }
+    if (tokens.length === 0) {
+      await docRef.update({
+        retries: FieldValue.increment(1),
+        lastError: 'no_push_tokens',
+        status: 'pending',
+        claimedAt: FieldValue.delete(),
+        nextRetryAt: new Date(Date.now() + 5 * 60 * 1000),
+        updatedAt: FieldValue.serverTimestamp(),
+      }).catch(() => {});
+      return;
+    }
 
     const tokenChunks = chunkArray(tokens, 500);
     const invalidSet = new Set();
@@ -201,7 +230,7 @@ async function processPushTask(docRef, taskData, pushId) {
       const message = {
         notification: {
           title: payload.title || 'New Notification',
-          body: payload.body || '',
+          body: payload.body || payload.message || 'Open Arvdoul to see what happened.',
         },
         data: {
           pushId: String(pushId || ''),
@@ -214,8 +243,11 @@ async function processPushTask(docRef, taskData, pushId) {
         },
         tokens: chunk.map(t => t.token),
       };
-      if (pushLink) {
-        message.webpush = { fcmOptions: { link: String(pushLink) } };
+      // `fcmOptions.link` requires an absolute HTTPS URL. Our deep links are
+      // same-origin paths, so sending one here made FCM reject the message;
+      // the service worker reads `click_action`/`url` from `data` instead.
+      if (/^https:\/\//i.test(pushLink)) {
+        message.webpush = { fcmOptions: { link: pushLink } };
       }
       if (payload.imageUrl) message.notification.imageUrl = payload.imageUrl;
       const response = await admin.messaging().sendEachForMulticast(message);
@@ -628,13 +660,25 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   // was then never written, and the callable still reported success.
   const enqueuePushTask = async () => {
     if (!pushEnabled) return;
-    await db.collection('push_queue').doc(pushId).set({
-      userId: recipientId,
-      payload,
-      status: 'pending',
-      retries: 0,
-      createdAt: FieldValue.serverTimestamp(),
-    });
+    // `set` overwrote a completed task with the same deterministic id, so a
+    // replayed call re-sent a push that had already been delivered. Create
+    // only when the task does not exist yet.
+    try {
+      await db.collection('push_queue').doc(pushId).create({
+        userId: recipientId,
+        payload,
+        status: 'pending',
+        retries: 0,
+        nextRetryAt: new Date(),
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    } catch (err) {
+      if (err?.code !== 6) { // 6 = ALREADY_EXISTS
+        // The inbox record is already committed; a push-queue failure must not
+        // turn a successful notification into a client-visible error.
+        log('WARNING', 'Push task enqueue failed', { pushId, recipientId, error: err?.message });
+      }
+    }
   };
 
   const senderAvatar = senderSnap.exists ? (senderData.photoURL || senderData.avatar || null) : null;
@@ -682,12 +726,18 @@ exports.markNotificationRead = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('invalid-argument', 'notificationId is required.');
   }
   const notifRef = db.collection('users').doc(userId).collection('notifications').doc(notificationId);
-  const snap = await notifRef.get();
-  if (!snap.exists) return { success: false };
-  if (snap.data().read) return { success: true, alreadyRead: true };
-  await notifRef.update({ read: true, readAt: FieldValue.serverTimestamp() });
-  await decrementUnreadShard(userId);
-  return { success: true };
+  // Record + unread counter in one transaction: the old `update()` followed by
+  // a separate shard transaction could mark the row read and then fail the
+  // decrement, leaving the badge permanently one too high.
+  return runTransactionWithRetry(async (t) => {
+    const snap = await t.get(notifRef);
+    if (!snap.exists) return { success: false };
+    if (snap.data().read) return { success: true, alreadyRead: true };
+    const plan = await planUnreadDecrement(t, userId);
+    t.update(notifRef, { read: true, readAt: FieldValue.serverTimestamp() });
+    if (plan) t.set(plan.ref, { count: plan.next }, { merge: true });
+    return { success: true };
+  });
 });
 
 // ======================================================================
@@ -760,14 +810,15 @@ exports.deleteNotification = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('invalid-argument', 'notificationId is required.');
   }
   const notifRef = db.collection('users').doc(userId).collection('notifications').doc(notificationId);
-  const snap = await notifRef.get();
-  if (!snap.exists) return { success: false };
-  const wasUnread = !snap.data().read;
-  await notifRef.delete();
-  if (wasUnread) {
-    await decrementUnreadShard(userId);
-  }
-  return { success: true };
+  return runTransactionWithRetry(async (t) => {
+    const snap = await t.get(notifRef);
+    if (!snap.exists) return { success: false };
+    const wasUnread = !snap.data().read;
+    const plan = wasUnread ? await planUnreadDecrement(t, userId) : null;
+    t.delete(notifRef);
+    if (plan) t.set(plan.ref, { count: plan.next }, { merge: true });
+    return { success: true };
+  });
 });
 
 // ======================================================================
@@ -827,24 +878,31 @@ exports.getNotificationStats = functions.https.onCall(async (data, context) => {
   for (let i = 0; i < shardCount; i++) {
     shardRefs.push(db.collection('notification_counters').doc(`${userId}_shard_${i}`));
   }
-  const [shardSnaps, totalSnap] = await Promise.all([
+  const [shardSnaps, totalSnap, unreadSnap] = await Promise.all([
     db.getAll(...shardRefs),
     db.collection('users').doc(userId).collection('notifications').count().get(),
+    db.collection('users').doc(userId).collection('notifications')
+      .where('read', '==', false).count().get(),
   ]);
   let unread = 0;
   shardSnaps.forEach((snap) => {
     if (snap.exists) unread += Number(snap.data()?.count || 0);
   });
   const total = totalSnap.data().count;
-  // A fallback client read (or a lost shard decrement) can leave the counter
-  // above the number of real notifications. Clamping the response hid that
-  // drift forever; repair the shards when the projection is impossible.
-  if (unread > total) {
+  const actualUnread = unreadSnap.data().count;
+  // The counter is a cache of the inbox, not a second source of truth. A lost
+  // decrement (or a legacy write that skipped the shard) must be repaired from
+  // the actual unread rows, in either direction — clamping at `total` hid an
+  // over-count forever, and a lost increment was never noticed.
+  if (unread !== actualUnread) {
     const batch = db.batch();
-    batch.set(shardRefs[0], { count: total, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+    batch.set(shardRefs[0], {
+      count: actualUnread,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
     for (let i = 1; i < shardRefs.length; i++) batch.set(shardRefs[i], { count: 0 });
     await batch.commit();
-    unread = total;
+    unread = actualUnread;
   }
   unread = Math.max(0, unread);
   const read = Math.max(0, total - unread);
@@ -941,14 +999,15 @@ exports.processBulkNotifications = functions.firestore
       // Route through the canonical writer so the unread shard is bumped too;
       // a direct `set()` here left every bulk notification counted as read
       // (the Alerts badge never moved) even though `read: false`.
-      await writeNotification(recipientId, {
+      const writtenId = await writeNotification(recipientId, {
         id: notificationId,
         type: template.type || 'system',
         title: template.title || 'Announcement',
         message: template.message || '',
+        actionUrl: template.actionUrl || template.metadata?.actionUrl || '/notifications',
         metadata: template.metadata || {},
       });
-      delivered++;
+      if (writtenId) delivered++;
     }
     await snap.ref.update({
       status: 'completed',
@@ -1029,6 +1088,7 @@ exports.generateNotificationDigest = functions.pubsub
             type: 'digest',
             title: 'Your digest',
             message: `You have ${digestMessage}`,
+            actionUrl: '/notifications',
           });
         }
         // Email delivery (respects the email opt-out).

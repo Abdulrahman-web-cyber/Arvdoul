@@ -675,9 +675,10 @@ class UltimateNotificationsService {
           });
           await batch.commit();
         }
+        const prev = this._readUnreadAdjustment(userId) || { zeroedAt: 0, delta: 0 };
         this._writeUnreadAdjustment(userId, {
           zeroedAt: unreadSnap.size < 100 ? Date.now() : 0,
-          delta: unreadSnap.size,
+          delta: (prev.delta || 0) + unreadSnap.size,
         });
         this._invalidateUserCache(userId);
         this._notifyCountChanged();
@@ -700,7 +701,18 @@ class UltimateNotificationsService {
     } catch (err) {
       if (this._isCallableUnavailableError?.(err)) {
         const notifRef = this.fs.doc(this.firestore, 'users', userId, 'notifications', notificationId);
+        let wasUnread = false;
+        try {
+          const snap = await this.fs.getDoc(notifRef);
+          wasUnread = snap.exists() && snap.data()?.read !== true;
+        } catch (readErr) {
+          logger.debug('[Notifications] delete fallback pre-read skipped', { error: readErr?.message });
+        }
         await this.fs.deleteDoc(notifRef);
+        if (wasUnread) {
+          const prev = this._readUnreadAdjustment(userId) || { zeroedAt: 0, delta: 0 };
+          this._writeUnreadAdjustment(userId, { ...prev, delta: (prev.delta || 0) + 1 });
+        }
         this._invalidateUserCache(userId);
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
           window.dispatchEvent(new CustomEvent('arvdoul:notification-deleted', { detail: { id: notificationId } }));

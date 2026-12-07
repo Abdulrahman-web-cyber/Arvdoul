@@ -21,6 +21,8 @@
 const functions = require('firebase-functions');
 const { log } = require('./logger');
 const admin = require('firebase-admin');
+const { enqueuePush } = require('./pushQueue');
+const { shouldDeliver } = require('./notificationWriter');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -42,49 +44,46 @@ const NOTIFICATION_SHARDS = 10;
 async function notifyAuthorPublished(postId, authorId) {
   const notifId = `scheduled_published_${postId}`;
   const notifRef = db.collection('users').doc(authorId).collection('notifications').doc(notifId);
-  try {
-    await notifRef.create({
-      id: notifId,
-      type: 'system',
-      title: 'Your scheduled post is live',
-      message: 'The post you scheduled has been published.',
-      read: false,
-      clicked: false,
-      senderId: null,
-      senderName: null,
-      metadata: { postId },
-      createdAt: FieldValue.serverTimestamp(),
-    });
-  } catch (err) {
-    // ALREADY_EXISTS => a previous run already notified; anything else is a
-    // real failure but must not block the publish itself.
-    if (err && err.code !== 6) {
-      log('WARNING', 'Scheduled-post notification failed', { postId, authorId, error: err.message });
-    }
-    return;
-  }
-
-  const shardIndex = Math.floor(Math.random() * NOTIFICATION_SHARDS);
-  try {
-    await db.collection('notification_counters').doc(`${authorId}_shard_${shardIndex}`)
-      .set({ count: FieldValue.increment(1) }, { merge: true });
-  } catch (err) {
-    log('WARNING', 'Scheduled-post unread counter failed', { postId, authorId, error: err.message });
-  }
-
-  try {
-    await db.collection('push_queue').doc(`push_${notifId}`).set({
-      userId: authorId,
-      payload: {
-        title: 'Your scheduled post is live',
-        body: 'Tap to view it.',
+  const inAppGate = await shouldDeliver(authorId, 'system');
+  if (inAppGate.deliver) {
+    try {
+      await notifRef.create({
+        id: notifId,
+        recipientId: authorId,
+        userId: authorId,
         type: 'system',
-        targetId: postId,
-        priority: 'normal',
-      },
-      status: 'pending',
-      retries: 0,
-      createdAt: FieldValue.serverTimestamp(),
+        title: 'Your scheduled post is live',
+        message: 'The post you scheduled has been published.',
+        read: false,
+        clicked: false,
+        senderId: null,
+        senderName: null,
+        actionUrl: `/post/${postId}`,
+        metadata: { postId },
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      const shardIndex = Math.floor(Math.random() * NOTIFICATION_SHARDS);
+      await db.collection('notification_counters').doc(`${authorId}_shard_${shardIndex}`)
+        .set({ count: FieldValue.increment(1) }, { merge: true });
+    } catch (err) {
+      // ALREADY_EXISTS => a previous run already notified; anything else is a
+      // real failure but must not block the publish itself.
+      if (err && err.code !== 6) {
+        log('WARNING', 'Scheduled-post notification failed', { postId, authorId, error: err.message });
+      }
+    }
+  }
+
+  // Push is gated separately: a recipient who muted the in-app inbox may still
+  // want the push. `enqueuePush` applies the push channel preference and DND.
+  try {
+    await enqueuePush(authorId, {
+      title: 'Your scheduled post is live',
+      body: 'Tap to view it.',
+      type: 'system',
+      targetId: postId,
+      actionUrl: `/post/${postId}`,
+      priority: 'normal',
     });
   } catch (err) {
     log('WARNING', 'Scheduled-post push enqueue failed', { postId, authorId, error: err.message });

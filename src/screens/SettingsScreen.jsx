@@ -19,6 +19,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useProfileStore } from '../store/profileStore.js';
 import { settingsService, DEFAULT_SETTINGS, mergeSettings } from '../services/settingsService.js';
+import { logger } from '../utils/Logger.js';
 import { levelSystemService, getPerksForLevel, getLifetimeRewards, LEVEL_GATES } from '../services/levelSystemService.js';
 import userServiceDefault, { getUserService } from '../services/userService.js';
 import { callFunction, FUNCTIONS } from '../services/callableService.js';
@@ -442,17 +443,33 @@ export default function SettingsScreen() {
   // — the document the server actually reads when dispatching a notification.
   // Without the mirror these switches were inert.
   const handleNotificationChannel = useCallback(async (path, value) => {
-    await updateSetting(path, value);
-    if (!uid) return;
+    if (!uid) {
+      await updateSetting(path, value);
+      return;
+    }
     const channel = path === 'notifications.push' ? 'push'
       : path === 'notifications.email' ? 'email'
         : null;
-    if (!channel) return;
+    if (!channel) {
+      await updateSetting(path, value);
+      return;
+    }
     try {
       const { default: notificationsService } = await import('../services/notificationsService.js');
+      // Turning push on must actually acquire an FCM token, not just flip a
+      // preference the server reads while no device is registered.
+      if (channel === 'push' && value) {
+        const permission = await notificationsService.requestPushPermission(uid);
+        if (!permission?.success) {
+          toast.error('Browser notifications are blocked. Allow them in your browser settings.');
+          return;
+        }
+      }
+      await updateSetting(path, value);
       await notificationsService.updateUserNotificationPreferences(uid, { [channel]: value });
     } catch (err) {
-      console.warn('Failed to sync notification preference:', err);
+      logger.warn('[Settings] Notification channel update failed:', { error: err?.message, channel });
+      toast.error('Could not update notification settings.');
     }
   }, [uid, updateSetting]);
 

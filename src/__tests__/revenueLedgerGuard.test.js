@@ -29,7 +29,7 @@ describe('platform revenue ledger', () => {
 
   test('clients can never read or write the revenue ledger', () => {
     const rules = read('firestore.rules');
-    const block = rules.match(/match \/platform_revenue\/\{entryId\} \{[\s\S]*?\n    \}/);
+    const block = rules.match(/match \/platform_revenue\/\{entryId\} \{[\s\S]*?\n {4}\}/);
     expect(block).toBeTruthy();
     expect(block[0]).toContain('allow read: if isAdmin();');
     expect(block[0]).toContain('allow write: if false;');
