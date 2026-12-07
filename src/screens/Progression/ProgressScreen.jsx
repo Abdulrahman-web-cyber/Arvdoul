@@ -88,10 +88,28 @@ export default function ProgressScreen() {
   }, [loadProgression]);
 
   useEffect(() => {
+    if (!authProfile) return;
+    const rawStreak = authProfile.activeStreak;
+    if (rawStreak != null && Number.isFinite(Number(rawStreak)) && Number(rawStreak) >= 0) {
+      setActiveStreak(Number(rawStreak));
+    }
+    const rawDays = authProfile.activeDaysCount ?? authProfile.activeDays;
+    if (rawDays != null && Number.isFinite(Number(rawDays)) && Number(rawDays) >= 0) {
+      setActiveDaysCount(Number(rawDays));
+    }
+  }, [authProfile?.activeStreak, authProfile?.activeDaysCount, authProfile?.activeDays]);
+
+  useEffect(() => {
     if (!currentUid) return;
     const onProgressionUpdate = (event) => {
       const targetUid = event?.detail?.userId;
       if (targetUid && targetUid !== currentUid) return;
+      if (typeof event?.detail?.activeStreak === 'number') {
+        setActiveStreak(event.detail.activeStreak);
+      }
+      if (typeof event?.detail?.activeDaysCount === 'number') {
+        setActiveDaysCount(event.detail.activeDaysCount);
+      }
       levelSystemService.invalidate(currentUid);
       loadProgression({ forceProfileRefresh: true });
     };

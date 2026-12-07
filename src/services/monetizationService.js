@@ -531,38 +531,53 @@ class MonetizationService {
     }
 
     const run = (async () => {
-      await this._ensureInitialized();
-      let experience = 0;
-      let hasStanding = false;
-      if (userId) {
-        try {
-          const userRef = doc(this.db, 'users', userId);
-          const userSnap = await withBoundedTimeout(getDoc(userRef), 3500, 'user level read');
-          if (userSnap.exists()) {
-            const data = userSnap.data();
-            experience = Number(data.experience) || 0;
-            hasStanding = data.level !== undefined || data.experience !== undefined;
+      try {
+        await this._ensureInitialized();
+        let experience = null;
+        let hasStanding = false;
+        let readSucceeded = false;
+        if (userId) {
+          try {
+            const userRef = doc(this.db, 'users', userId);
+            const userSnap = await withBoundedTimeout(getDoc(userRef), 3500, 'user level read');
+            readSucceeded = true;
+            if (userSnap.exists()) {
+              const data = userSnap.data() || {};
+              const rawXp = data.experience ?? data.xp;
+              const parsedXp = Number(rawXp);
+              hasStanding = data.level !== undefined || rawXp !== undefined;
+              experience = Number.isFinite(parsedXp) && parsedXp >= 0 ? parsedXp : (hasStanding ? 0 : null);
+            }
+          } catch (e) {
+            log.error('Failed to fetch user level info:', e);
           }
-        } catch (e) {
-          log.error('Failed to fetch user level info:', e);
         }
+        // Delegate to the canonical curve (src/shared/levelConfig.cjs). Absent or
+        // unreadable standing stays null so callers never pair a stale level with 0 XP.
+        if (!hasStanding || experience === null) {
+          return {
+            level: null,
+            experience: null,
+            nextLevelXP: null,
+            xpToNextLevel: null,
+            progress: null,
+          };
+        }
+        const info = getLevelInfo(experience);
+        const value = {
+          level: info.level,
+          experience,
+          nextLevelXP: info.nextLevelXp,
+          xpToNextLevel: info.xpToNext,
+          progress: info.progress,
+        };
+        if (userId && readSucceeded) {
+          this._levelCache.set(userId, { value, at: Date.now() });
+        }
+        return value;
+      } finally {
+        if (userId) this._levelInflight.delete(userId);
       }
-      // Delegate to the canonical curve (src/shared/levelConfig.cjs) rather than
-      // re-deriving level/progress from a locally-held copy of the level table,
-      // which is the drift AGENTS.md forbids. Absent standing stays unknown.
-      const info = getLevelInfo(experience);
-      const value = {
-        level: hasStanding ? info.level : null,
-        experience,
-        nextLevelXP: info.nextLevelXp,
-        xpToNextLevel: info.xpToNext,
-        progress: info.progress,
-      };
-      if (userId) {
-        this._levelCache.set(userId, { value, at: Date.now() });
-        this._levelInflight.delete(userId);
-      }
-      return value;
     })();
 
     if (userId) this._levelInflight.set(userId, run);

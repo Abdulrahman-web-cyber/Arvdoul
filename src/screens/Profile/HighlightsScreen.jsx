@@ -27,10 +27,11 @@ export default function HighlightsScreen() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { theme } = useTheme();
-  const { user: authUser } = useAuth();
+  const { user: authUser, authInitialized } = useAuth();
   const storeUser = useAppStore(state => state.currentUser);
-  const currentUser = authUser || storeUser;
-  const currentUserId = currentUser?.uid || authUser?.uid || localStorage.getItem('arvdoul_uid') || localStorage.getItem('uid');
+  const authUid = authUser?.uid || null;
+  const currentUser = authUser || (authUid && storeUser?.uid === authUid ? storeUser : null);
+  const currentUserId = authUid || null;
   
   const [highlights, setHighlights] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -85,6 +86,7 @@ export default function HighlightsScreen() {
   
   // Load highlights
   useEffect(() => {
+    if (!authInitialized) return;
     const loadHighlights = async () => {
       if (!currentUserId) {
         setLoading(false);
@@ -106,7 +108,7 @@ export default function HighlightsScreen() {
     };
     
     loadHighlights();
-  }, [currentUserId, reloadNonce]);
+  }, [currentUserId, authInitialized, reloadNonce]);
   
   const handleCreateHighlight = useCallback(() => {
     setShowCreate(true);
@@ -186,19 +188,41 @@ export default function HighlightsScreen() {
             <h2 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">Story Highlights</h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">Curate your best memories on your profile</p>
           </div>
-          <button
-            type="button"
-            onClick={handleCreateHighlight}
-            className="min-h-[44px] px-4 py-2 rounded-2xl font-bold text-xs text-white hover:opacity-95 shadow-md transition-opacity flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            style={{ background: BRAND_GRADIENT }}
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Highlight</span>
-          </button>
+          {currentUserId ? (
+            <button
+              type="button"
+              onClick={handleCreateHighlight}
+              className="min-h-[44px] px-4 py-2 rounded-2xl font-bold text-xs text-white hover:opacity-95 shadow-md transition-opacity flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              style={{ background: BRAND_GRADIENT }}
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Highlight</span>
+            </button>
+          ) : null}
         </div>
-        {loading ? (
+        {!authInitialized || loading ? (
           <div className="flex items-center justify-center py-20" role="status" aria-label="Loading highlights">
             <Loader2 className="w-8 h-8 text-purple-500 animate-spin" />
+          </div>
+        ) : !currentUserId ? (
+          <div className={cn(
+            'text-center py-16 px-6 rounded-3xl border',
+            theme === 'dark' ? 'bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]' : 'bg-white border-slate-200/90 shadow-sm'
+          )}>
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              Sign in required
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
+              Sign in to view and manage your story highlights.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/login')}
+              className="min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-bold text-white hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0 shadow-md"
+              style={{ background: BRAND_GRADIENT }}
+            >
+              Sign In
+            </button>
           </div>
         ) : loadError ? (
           <ErrorState

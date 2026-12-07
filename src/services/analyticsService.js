@@ -379,9 +379,11 @@ class UltimateAnalyticsService {
         };
       }
 
-      // Get ranking safely
+      // Get ranking safely (reuse pre-fetched profileAnalyticsSnap to avoid duplicate read)
       try {
-        analytics.ranking = await this.getCreatorRanking(userId);
+        analytics.ranking = await this.getCreatorRanking(userId, {
+          prefetchedData: profileAnalyticsSnap.exists() ? profileAnalyticsSnap.data() : null,
+        });
       } catch (rankErr) {
         // A failed ranking read is *unknown*, not a measured "0 creators".
         // `getCreatorRanking`'s own catch already returns an unavailable shape;
@@ -557,17 +559,21 @@ class UltimateAnalyticsService {
    * @param {string} userId - User ID
    * @returns {Object} Ranking data
    */
-  async getCreatorRanking(userId) {
+  async getCreatorRanking(userId, { prefetchedData = undefined } = {}) {
     try {
-      await this._ensureInitialized();
-      const { doc, getDoc } = await import('firebase/firestore');
+      let analyticsData = prefetchedData;
+      if (analyticsData === undefined) {
+        await this._ensureInitialized();
+        const { doc, getDoc } = await import('firebase/firestore');
 
-      // `profile_analytics/{uid}` is owner/admin-only per firestore.rules, so a
-      // cross-user `profile_analytics` collection query is always rejected with
-      // `permission-denied`. Read only the caller's own doc and keep ranking
-      // unavailable unless a positive, maintained score & cohort exist.
-      const ownSnap = await getDoc(doc(this.firestore, 'profile_analytics', userId));
-      const userScore = ownSnap.exists() ? ownSnap.data()?.coinsEarned : null;
+        // `profile_analytics/{uid}` is owner/admin-only per firestore.rules, so a
+        // cross-user `profile_analytics` collection query is always rejected with
+        // `permission-denied`. Read only the caller's own doc and keep ranking
+        // unavailable unless a positive, maintained score & cohort exist.
+        const ownSnap = await getDoc(doc(this.firestore, 'profile_analytics', userId));
+        analyticsData = ownSnap.exists() ? ownSnap.data() : null;
+      }
+      const userScore = analyticsData?.coinsEarned ?? null;
 
       let ranking = {
         position: null,

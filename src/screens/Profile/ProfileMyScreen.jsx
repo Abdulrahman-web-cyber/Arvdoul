@@ -59,7 +59,7 @@ import ProfileTabsBar from '../../components/profile/ProfileTabsBar';
 import ProfilePinnedPosts from '../../components/profile/ProfilePinnedPosts';
 import ProfileFeedGrid from '../../components/profile/ProfileFeedGrid';
 import { ProfileSkeleton } from '../../components/UI/Skeleton.jsx';
-import { readWarmProfile } from '../../utils/localContentCache.js';
+import { readWarmConnections, readWarmProfile } from '../../utils/localContentCache.js';
 import ProfileCreatorDashboard from '../../components/profile/ProfileCreatorDashboard';
 
 /**
@@ -684,14 +684,30 @@ export default function ProfileMyScreen() {
       userId: currentUserId,
     });
 
-    const resolvedExperience = firstKnown(toAmount, [levelReady ? experience : null, base.experience, base.xp]);
+    const resolvedExperience = firstKnown(toAmount, [
+      levelReady && toCount(level) !== null ? experience : null,
+      base.experience,
+      base.xp,
+      ownerFallback.experience,
+      ownerFallback.xp,
+    ]);
     const resolvedCoins = firstKnown(toAmount, [
       balanceReady ? balance : null,
       base.coins,
       base.coinBalance,
     ]);
     const resolvedLikes = firstKnown(toCount, [postsReady ? postsLikesCount : null, base.likesReceived, base.likesCount]);
-    const resolvedFriends = firstKnown(toCount, [profileReady ? friendCount : null, base.friendCount]);
+    const warmConns = isOwnerView && currentUserId ? readWarmConnections(currentUserId, currentUserId) : null;
+    const warmFriendsCount = Array.isArray(warmConns?.friends) ? warmConns.friends.length : null;
+    const resolvedFriends = firstKnown(toCount, [profileReady ? friendCount : null, base.friendCount, warmFriendsCount]);
+    const isExplicitCreator = Boolean(
+      base.isCreator === true ||
+      base.creatorStatus === 'approved' ||
+      (typeof base.creatorTier === 'string' &&
+        !['', 'standard', 'none', 'basic'].includes(base.creatorTier.toLowerCase())) ||
+      ownerFallback.isCreator === true ||
+      ownerFallback.creatorStatus === 'approved'
+    );
     const overrideUrl = isOwnerView && avatarOverride.uid === currentUserId ? avatarOverride.url : null;
     const hasExplicitReset = Boolean(
       isOwnerView &&
@@ -704,6 +720,7 @@ export default function ProfileMyScreen() {
     return {
       ...base,
       ...identity,
+      isExplicitCreator,
       coins: resolvedCoins,
       ...(resolvedExperience !== null ? { experience: resolvedExperience } : {}),
       ...(resolvedLikes !== null ? { likesReceived: resolvedLikes } : {}),
@@ -924,21 +941,25 @@ export default function ProfileMyScreen() {
   }, [currentUserId, viewAs, authUserProfileKey, loadContext]);
 
   // Analytics load separately so a timeframe change never re-fetches profile or posts. Owner only.
-  // Refreshes smoothly in background so profile view counts are always fresh.
+  // Uses AnalyticsService + warm analytics cache (forceRefresh only on explicit pull-to-refresh).
   useEffect(() => {
     if (!currentUserId || !isOwnerView) return undefined;
-    const refreshAnalytics = () => {
-      settleAction(() => useAnalyticsStore.getState().loadAnalytics(currentUserId, timeframe, { forceRefresh: true }));
-    };
-    refreshAnalytics();
-    window.addEventListener('focus', refreshAnalytics);
-    return () => window.removeEventListener('focus', refreshAnalytics);
+    settleAction(() => useAnalyticsStore.getState().loadAnalytics(currentUserId, timeframe, { forceRefresh: false }));
+    return undefined;
   }, [currentUserId, isOwnerView, timeframe]);
 
   // Pending friend & follow requests badge count (owner view only, refreshed on request events)
   useEffect(() => {
     if (!currentUserId || !isOwnerView) return undefined;
     let active = true;
+    const warmConns = readWarmConnections(currentUserId, currentUserId);
+    if (warmConns && (Array.isArray(warmConns.receivedFriendRequests) || Array.isArray(warmConns.followRequests))) {
+      setPendingRequestsState({
+        uid: currentUserId,
+        friend: Array.isArray(warmConns.receivedFriendRequests) ? warmConns.receivedFriendRequests.length : 0,
+        follow: Array.isArray(warmConns.followRequests) ? warmConns.followRequests.length : 0,
+      });
+    }
     const syncCounts = async () => {
       try {
         const { getUserService } = await import('../../services/userService.js');

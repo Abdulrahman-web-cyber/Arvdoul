@@ -210,10 +210,19 @@ exports.recordActiveDay = functions
       // Post-commit and best-effort: the day is already recorded, so a failed
       // award must not turn a successful record into an error.
       if (result && !result.alreadyRecordedToday) {
-        await awardXpSafe(uid, 'daily_login', { source: today });
+        const dailyAward = await awardXpSafe(uid, 'daily_login', { source: today });
+        let streakAward = null;
         if (result.activeStreak > 0 && result.activeStreak % 7 === 0) {
-          await awardXpSafe(uid, 'streak_milestone', { source: `${result.activeStreak}_${today}` });
+          streakAward = await awardXpSafe(uid, 'streak_milestone', { source: `${result.activeStreak}_${today}` });
         }
+        const totalXpAwarded = (dailyAward?.xpAwarded || 0) + (streakAward?.xpAwarded || 0);
+        const finalAward = streakAward?.experience != null ? streakAward : dailyAward;
+        result.xpAwarded = totalXpAwarded;
+        result.leveledUp = Boolean(dailyAward?.leveledUp || streakAward?.leveledUp);
+        if (finalAward?.newLevel != null) result.newLevel = finalAward.newLevel;
+        if (finalAward?.experience != null) result.experience = finalAward.experience;
+        result.coinReward = (dailyAward?.coinReward || 0) + (streakAward?.coinReward || 0);
+
         if (result.activeDaysCount === 1 || (result.activeStreak > 0 && result.activeStreak % 7 === 0)) {
           await evaluateAchievementsForUser(uid).catch((e) =>
             functions.logger.warn('active-day achievement evaluation failed', { uid, error: e.message })

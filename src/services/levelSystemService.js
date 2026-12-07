@@ -176,6 +176,7 @@ class LevelSystemService {
                 userId,
                 action,
                 xpAwarded: data.xpAwarded || 0,
+                experience: data.experience ?? null,
                 newLevel: data.newLevel,
                 leveledUp: Boolean(data.leveledUp),
                 coinReward: data.coinReward || 0,
@@ -186,6 +187,7 @@ class LevelSystemService {
                 detail: {
                   userId,
                   newLevel: data.newLevel,
+                  experience: data.experience ?? null,
                   coinReward: data.coinReward || 0,
                 },
               }));
@@ -241,8 +243,24 @@ class LevelSystemService {
                 action: 'daily_login',
                 activeStreak: data.activeStreak,
                 activeDaysCount: data.activeDaysCount,
+                lastActiveDay: data.lastActiveDay,
+                xpAwarded: data.xpAwarded || 0,
+                experience: data.experience ?? null,
+                newLevel: data.newLevel ?? null,
+                leveledUp: Boolean(data.leveledUp),
+                coinReward: data.coinReward || 0,
               },
             }));
+            if (data.leveledUp) {
+              window.dispatchEvent(new CustomEvent('arvdoul:level_up', {
+                detail: {
+                  userId,
+                  newLevel: data.newLevel,
+                  experience: data.experience ?? null,
+                  coinReward: data.coinReward || 0,
+                },
+              }));
+            }
           }
           return data;
         }

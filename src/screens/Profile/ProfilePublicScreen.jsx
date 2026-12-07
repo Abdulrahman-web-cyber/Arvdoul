@@ -612,9 +612,16 @@ export default function ProfilePublicScreen() {
       typeof likesCountForTarget === 'number' && Number.isFinite(likesCountForTarget)
         ? likesCountForTarget
         : unknownNumber(profileData.likesReceived ?? profileData.likesCount);
+    const isExplicitCreator = Boolean(
+      profileData.isCreator === true ||
+      profileData.creatorStatus === 'approved' ||
+      (typeof profileData.creatorTier === 'string' &&
+        !['', 'standard', 'none', 'basic'].includes(profileData.creatorTier.toLowerCase()))
+    );
     return {
       ...profileData,
       ...identity,
+      isExplicitCreator,
       ...(typeof friendCountForTarget === 'number' ? { friendCount: friendCountForTarget } : {}),
       likesReceived: resolvedLikes,
       isPrivate: Boolean(profileData.isPrivate),

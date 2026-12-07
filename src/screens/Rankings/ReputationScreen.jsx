@@ -13,7 +13,6 @@ import {
   Zap,
 } from 'lucide-react';
 import reputationService from '../../services/reputationService.js';
-import { getStoredUid } from '../../utils/security.js';
 import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { cn } from '../../lib/utils';
@@ -21,11 +20,11 @@ import { toast } from 'sonner';
 
 export default function ReputationScreen() {
   const { isDark } = useTheme();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const navigate = useNavigate();
   const { userId } = useParams();
 
-  const targetUserId = userId || user?.uid || getStoredUid();
+  const targetUserId = userId || user?.uid || null;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -33,7 +32,7 @@ export default function ReputationScreen() {
 
   const fetchReputation = useCallback(async () => {
     if (!targetUserId) {
-      setLoading(false);
+      if (authInitialized) setLoading(false);
       return;
     }
     setLoading(true);
@@ -47,13 +46,13 @@ export default function ReputationScreen() {
     } finally {
       setLoading(false);
     }
-  }, [targetUserId]);
+  }, [targetUserId, authInitialized]);
 
   useEffect(() => {
     fetchReputation();
   }, [fetchReputation]);
 
-  if (loading) {
+  if ((!authInitialized && !userId) || loading) {
     return (
       <div className={cn(
         'min-h-screen p-4',
@@ -61,6 +60,33 @@ export default function ReputationScreen() {
       )}>
         <div className="max-w-2xl mx-auto pt-4">
           <TopAppLoadingBanner isAnimating={true} label="Loading standing..." />
+        </div>
+      </div>
+    );
+  }
+
+  if (!targetUserId) {
+    return (
+      <div className={cn(
+        'min-h-screen flex items-center justify-center p-6',
+        isDark ? 'bg-[#03071B] text-slate-200' : 'bg-[#F6F8FC] text-slate-900'
+      )}>
+        <div className={cn(
+          'max-w-sm w-full rounded-2xl border p-6 text-center space-y-3',
+          isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200 shadow-sm'
+        )}>
+          <h2 className="text-base font-bold">Sign in to view standing</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Access your multidimensional civic standing by signing in.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/login')}
+            className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-white cursor-pointer"
+            style={{ background: BRAND_GRADIENT }}
+          >
+            Sign In
+          </button>
         </div>
       </div>
     );

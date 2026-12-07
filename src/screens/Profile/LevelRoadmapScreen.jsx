@@ -107,7 +107,7 @@ export default function LevelRoadmapScreen() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { theme } = useTheme();
-  const { user: authUser } = useAuth();
+  const { user: authUser, userProfile: authUserProfile } = useAuth();
   const { hasTopAppBar } = useLayoutChrome();
   const isDark = theme === 'dark' || theme === 'midnight';
 
@@ -136,10 +136,15 @@ export default function LevelRoadmapScreen() {
     setSearchParams(nextParams, { replace: true });
   }, [searchParams, setSearchParams]);
 
-  const fetchTargetProfile = useCallback(async () => {
+  const fetchTargetProfile = useCallback(async ({ force = false } = {}) => {
     if (!targetUid) return;
-    if (isOwner && storeProfile && (storeProfile.uid === targetUid || storeProfile.id === targetUid)) {
+    if (!force && isOwner && storeProfile && (storeProfile.uid === targetUid || storeProfile.id === targetUid)) {
       setRemoteProfile(storeProfile);
+      setLoadError(null);
+      return;
+    }
+    if (!force && isOwner && authUserProfile && (authUserProfile.uid === targetUid || authUserProfile.id === targetUid)) {
+      setRemoteProfile(authUserProfile);
       setLoadError(null);
       return;
     }
@@ -153,21 +158,39 @@ export default function LevelRoadmapScreen() {
     } finally {
       setLoading(false);
     }
-  }, [targetUid, currentUid, isOwner, storeProfile]);
+  }, [targetUid, currentUid, isOwner, storeProfile, authUserProfile]);
 
   useEffect(() => {
     fetchTargetProfile();
   }, [fetchTargetProfile]);
 
+  useEffect(() => {
+    if (!targetUid) return undefined;
+    const onXpEvent = (event) => {
+      const eventUid = event?.detail?.userId;
+      if (eventUid && eventUid !== targetUid) return;
+      fetchTargetProfile({ force: true });
+    };
+    window.addEventListener('arvdoul:xp_updated', onXpEvent);
+    window.addEventListener('arvdoul:level_up', onXpEvent);
+    return () => {
+      window.removeEventListener('arvdoul:xp_updated', onXpEvent);
+      window.removeEventListener('arvdoul:level_up', onXpEvent);
+    };
+  }, [targetUid, fetchTargetProfile]);
+
   const profile = useMemo(() => {
     if (isOwner) {
       if (storeProfile && (storeProfile.uid === currentUid || storeProfile.id === currentUid)) {
-        return storeProfile;
+        return { ...(authUserProfile || {}), ...storeProfile };
+      }
+      if (authUserProfile && (authUserProfile.uid === currentUid || authUserProfile.id === currentUid)) {
+        return { ...authUserProfile, ...(remoteProfile || {}) };
       }
       return remoteProfile || authUser || {};
     }
     return remoteProfile || {};
-  }, [isOwner, storeProfile, currentUid, remoteProfile, authUser]);
+  }, [isOwner, storeProfile, authUserProfile, currentUid, remoteProfile, authUser]);
 
   const rawLvl = profile?.level;
   const currentLevel =

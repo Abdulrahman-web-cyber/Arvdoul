@@ -47,6 +47,7 @@ class ProfessionalUserService {
     this.inFlightRequests = new Map();
     this._dailyFollowerSnapshotDone = new Set();
     this._recordedActiveDays = new Set();
+    this._activeDayInflight = new Map();
     this._cacheCleanupInterval = null;
 
     // User service ready
@@ -157,7 +158,11 @@ class ProfessionalUserService {
     const key = `${userId}_${todayStr}`;
     if (this._recordedActiveDays.has(key)) return true;
     try {
-      if (typeof localStorage !== 'undefined' && localStorage.getItem(`arvdoul_active_day_${userId}`) === todayStr) {
+      if (
+        typeof localStorage !== 'undefined' &&
+        (localStorage.getItem(`arvdoul_active_day_${userId}`) === todayStr ||
+          localStorage.getItem(`arvdoul_daily_login_${userId}`) === todayStr)
+      ) {
         this._recordedActiveDays.add(key);
         return true;
       }
@@ -171,8 +176,40 @@ class ProfessionalUserService {
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(`arvdoul_active_day_${userId}`, todayStr);
+        localStorage.setItem(`arvdoul_daily_login_${userId}`, todayStr);
       }
     } catch { /* storage restricted */ }
+  }
+
+  _recordActiveDayOnce(userId, todayStr) {
+    if (!userId || !todayStr || this._hasRecordedActiveDay(userId, todayStr)) {
+      return Promise.resolve(null);
+    }
+    const key = `${userId}_${todayStr}`;
+    const existing = this._activeDayInflight.get(key);
+    if (existing) return existing;
+
+    const req = import('./levelSystemService.js')
+      .then(({ levelSystemService }) => levelSystemService.recordActiveDay({ userId }))
+      .then((res) => {
+        if (res?.success) {
+          this._markRecordedActiveDay(userId, todayStr);
+        }
+        return res;
+      })
+      .catch((err) => {
+        this._recordedActiveDays.delete(key);
+        logger.debug('recordActiveDay skipped', { userId, error: err?.message });
+        return null;
+      })
+      .finally(() => {
+        if (this._activeDayInflight.get(key) === req) {
+          this._activeDayInflight.delete(key);
+        }
+      });
+
+    this._activeDayInflight.set(key, req);
+    return req;
   }
 
   /**
@@ -758,16 +795,7 @@ class ProfessionalUserService {
       if (full.lastActiveDay === todayStr) {
         this._markRecordedActiveDay(targetUid, todayStr);
       } else if (!this._hasRecordedActiveDay(targetUid, todayStr)) {
-        this._markRecordedActiveDay(targetUid, todayStr);
-        import('./levelSystemService.js').then(({ levelSystemService }) => {
-          levelSystemService.recordActiveDay({ userId: targetUid }).catch((err) => {
-            this._recordedActiveDays.delete(`${targetUid}_${todayStr}`);
-            logger.warn('recordActiveDay failed; streak/XP day may be missed', { userId: targetUid, error: err?.message });
-          });
-        }).catch((err) => {
-          this._recordedActiveDays.delete(`${targetUid}_${todayStr}`);
-          logger.warn('levelSystemService import failed', { error: err?.message });
-        });
+        this._recordActiveDayOnce(targetUid, todayStr);
       }
     }
 
@@ -2984,7 +3012,7 @@ class ProfessionalUserService {
     }
   }
 
-  async updateLastActive(userId) {
+  async updateLastActive(userId, { skipActiveDay = false } = {}) {
     try {
       await this._ensureInitialized();
       const { doc, setDoc, serverTimestamp } = await import('firebase/firestore');
@@ -2995,16 +3023,10 @@ class ProfessionalUserService {
         { isOnline: true, lastActive: serverTimestamp(), updatedAt: serverTimestamp() },
         { merge: true }
       );
-      const todayStr = new Date().toISOString().slice(0, 10);
-      if (!this._hasRecordedActiveDay(userId, todayStr)) {
-        this._markRecordedActiveDay(userId, todayStr);
-        try {
-          const { callFunction, FUNCTIONS } = await import('./callableService.js');
-          await callFunction(FUNCTIONS.RECORD_ACTIVE_DAY, { userId });
-        } catch (callErr) {
-          this._recordedActiveDays.delete(`${userId}_${todayStr}`);
-          // Non-blocking: fails gracefully if offline or not signed in
-          logger.debug('recordActiveDay skipped', { userId, error: callErr?.message });
+      if (!skipActiveDay) {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        if (!this._hasRecordedActiveDay(userId, todayStr)) {
+          await this._recordActiveDayOnce(userId, todayStr);
         }
       }
     } catch (e) {

@@ -30,6 +30,7 @@ export const LOCAL_CONNECTIONS_WARM_PREFIX = 'arvdoul_conns_warm_';
 export const LOCAL_SETTINGS_WARM_PREFIX = 'arvdoul_settings_warm_';
 export const LOCAL_ADMIN_WARM_PREFIX = 'arvdoul_admin_warm_';
 export const LOCAL_GRAPH_WARM_PREFIX = 'arvdoul_graph_warm_';
+export const LOCAL_ANALYTICS_WARM_PREFIX = 'arvdoul_analytics_warm_';
 
 const CREATE_POST_DB_NAME = 'arvdoul_create_post_v6';
 const CREATE_POST_DB_VERSION = 5;
@@ -151,7 +152,8 @@ export function sweepStaleWarmCaches({
       key.startsWith(LOCAL_MSGS_WARM_PREFIX) ||
       key.startsWith(LOCAL_NOTIFS_WARM_PREFIX) ||
       key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) ||
-      key.startsWith(LOCAL_ADMIN_WARM_PREFIX);
+      key.startsWith(LOCAL_ADMIN_WARM_PREFIX) ||
+      key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX);
 
     if (!isWarm) continue;
 
@@ -165,7 +167,8 @@ export function sweepStaleWarmCaches({
         key.startsWith(LOCAL_CONVS_WARM_PREFIX) ||
         key.startsWith(LOCAL_MSGS_WARM_PREFIX) ||
         key.startsWith(LOCAL_NOTIFS_WARM_PREFIX) ||
-        key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX)) &&
+        key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX)) &&
       !key.includes(`_${currentUid}`)
     ) {
       storage.removeItem(key);
@@ -178,7 +181,7 @@ export function sweepStaleWarmCaches({
       const parsed = JSON.parse(raw);
       const ttl = (key.startsWith(LOCAL_PROFILE_WARM_PREFIX) || key.startsWith(LOCAL_FEED_WARM_PREFIX))
         ? WARM_TTL_MS
-        : SHORT_WARM_TTL_MS;
+        : (key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ? ANALYTICS_WARM_TTL_MS : SHORT_WARM_TTL_MS);
       const ts = Number(parsed?.ts) || 0;
       const schemaOld = parsed?.v != null && parsed.v < WARM_CACHE_SCHEMA_VERSION;
       if (!parsed || typeof parsed !== 'object' || !ts || (now - ts) > ttl || schemaOld) {
@@ -219,7 +222,8 @@ export function sweepStaleWarmCaches({
         entry.key.startsWith(LOCAL_SPARKS_WARM_PREFIX) ||
         entry.key.startsWith(LOCAL_STORIES_WARM_PREFIX) ||
         entry.key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) ||
-        entry.key.startsWith(LOCAL_NOTIFS_WARM_PREFIX)
+        entry.key.startsWith(LOCAL_NOTIFS_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX)
       ) {
         storage.removeItem(entry.key);
         entry.dropped = true;
@@ -1004,6 +1008,36 @@ export function writeWarmAdminStatus(userId, isAdmin) {
 }
 
 const SAFETY_GRAPH_WARM_TTL_MS = 3 * 60 * 1000;
+const ANALYTICS_WARM_TTL_MS = 3 * 60 * 1000;
+
+/** Synchronous, uid-scoped warm Analytics cache so Profile views/reach/dashboard paint at Frame 1. */
+export function readWarmAnalytics(userId, timeframe = '30d') {
+  if (!userId) return null;
+  const tf = String(timeframe || '30d').trim() || '30d';
+  return readWarmJson(`${LOCAL_ANALYTICS_WARM_PREFIX}${userId}_${tf}`, ANALYTICS_WARM_TTL_MS);
+}
+
+export function writeWarmAnalytics(userId, timeframe = '30d', data) {
+  if (!userId || !data || typeof data !== 'object') return;
+  const tf = String(timeframe || '30d').trim() || '30d';
+  writeWarmJson(`${LOCAL_ANALYTICS_WARM_PREFIX}${userId}_${tf}`, {
+    ...data,
+    dailyStats: Array.isArray(data.dailyStats) ? data.dailyStats.slice(-90) : [],
+    topPosts: Array.isArray(data.topPosts)
+      ? data.topPosts.slice(0, 10).map((p) => ({
+          id: p?.id,
+          type: p?.type,
+          content: typeof p?.content === 'string' ? p.content.slice(0, 180) : '',
+          likes: p?.likes,
+          comments: p?.comments,
+          shares: p?.shares,
+          views: p?.views,
+          engagement: p?.engagement,
+          createdAt: p?.createdAt,
+        }))
+      : [],
+  });
+}
 
 /** Synchronous, uid-scoped warm safety graph cache (blocks + reverse blocks + mutes + restricts). */
 export function readWarmSafetyGraph(userId) {
@@ -1114,6 +1148,7 @@ const WARM_PREFIXES_TO_PURGE = [
   LOCAL_SETTINGS_WARM_PREFIX,
   LOCAL_ADMIN_WARM_PREFIX,
   LOCAL_GRAPH_WARM_PREFIX,
+  LOCAL_ANALYTICS_WARM_PREFIX,
   COMMENT_DRAFT_PREFIX,
   'arvdoul_coins_',
 ];
@@ -1190,6 +1225,9 @@ export default {
   LOCAL_SETTINGS_WARM_PREFIX,
   LOCAL_ADMIN_WARM_PREFIX,
   LOCAL_GRAPH_WARM_PREFIX,
+  LOCAL_ANALYTICS_WARM_PREFIX,
+  readWarmAnalytics,
+  writeWarmAnalytics,
   readWarmProfile,
   writeWarmProfile,
   patchWarmProfile,

@@ -143,9 +143,16 @@ export default function ProfilePreviewScreen({
       coinCandidates: [p.coins, p.coinBalance],
       userId: currentUserId,
     });
+    const isExplicitCreator = Boolean(
+      p.isCreator === true ||
+      p.creatorStatus === 'approved' ||
+      (typeof p.creatorTier === 'string' &&
+        !['', 'standard', 'none', 'basic'].includes(p.creatorTier.toLowerCase()))
+    );
     return {
       ...p,
       ...identity,
+      isExplicitCreator,
       bio: p.bio || '',
       location: p.location || '',
       website: p.website || '',

@@ -664,17 +664,53 @@ export function AuthProvider({ children }) {
               JSON.stringify(profile.links || []) !== JSON.stringify(prevProfileRef.current?.links || []) ||
               profile.displayName !== prevProfileRef.current?.displayName ||
               profile.username !== prevProfileRef.current?.username ||
-              profile.photoURL !== prevProfileRef.current?.photoURL;
+              profile.photoURL !== prevProfileRef.current?.photoURL ||
+              profile.level !== prevProfileRef.current?.level ||
+              profile.experience !== prevProfileRef.current?.experience ||
+              profile.xp !== prevProfileRef.current?.xp ||
+              profile.activeStreak !== prevProfileRef.current?.activeStreak ||
+              profile.activeDaysCount !== prevProfileRef.current?.activeDaysCount ||
+              profile.lastActiveDay !== prevProfileRef.current?.lastActiveDay ||
+              profile.reputation !== prevProfileRef.current?.reputation ||
+              profile.reputationScore !== prevProfileRef.current?.reputationScore ||
+              profile.coins !== prevProfileRef.current?.coins ||
+              profile.isCreator !== prevProfileRef.current?.isCreator ||
+              profile.creatorStatus !== prevProfileRef.current?.creatorStatus ||
+              profile.creatorTier !== prevProfileRef.current?.creatorTier ||
+              profile.isVerified !== prevProfileRef.current?.isVerified ||
+              JSON.stringify(profile.activeTitle || null) !== JSON.stringify(prevProfileRef.current?.activeTitle || null);
+
+            const progressionChanged = Boolean(
+              !isFirstSnapshot &&
+              prevProfileRef.current &&
+              (profile.level !== prevProfileRef.current?.level ||
+                profile.experience !== prevProfileRef.current?.experience ||
+                profile.xp !== prevProfileRef.current?.xp ||
+                profile.activeStreak !== prevProfileRef.current?.activeStreak ||
+                profile.activeDaysCount !== prevProfileRef.current?.activeDaysCount)
+            );
+
             if (changed) {
               prevProfileRef.current = profile;
               setUserProfile(profile);
               syncUserWithAppStore(firebaseUser, profile, setCurrentUserRef.current);
+              const nextRawXp = profile.experience ?? profile.xp;
+              const nextXp = nextRawXp !== undefined && nextRawXp !== null && Number.isFinite(Number(nextRawXp)) ? Number(nextRawXp) : null;
+              const nextLevel = profile.level !== undefined && profile.level !== null && Number.isFinite(Number(profile.level)) ? Number(profile.level) : null;
               useProfileStore.setState((s) => {
                 if (s.profile && (s.profile.uid === uid || s.profile.id === uid)) {
-                  return { profile: { ...s.profile, ...profile } };
+                  const nextState = { profile: { ...s.profile, ...profile } };
+                  if (nextXp !== null) nextState.experience = nextXp;
+                  if (nextLevel !== null) nextState.level = nextLevel;
+                  return nextState;
                 }
                 return s;
               });
+              if (progressionChanged) {
+                import('../services/levelSystemService.js')
+                  .then(({ levelSystemService }) => levelSystemService.invalidate?.(uid))
+                  .catch(() => {});
+              }
               if (profile.isProfileComplete === true || profile.profileCompletedAt) {
                 writeWarmProfile(uid, profile);
               }
@@ -705,7 +741,10 @@ export function AuthProvider({ children }) {
                 syncUserWithAppStore(firebaseUser, merged, setCurrentUserRef.current);
                 useProfileStore.setState((s) => {
                   if (s.profile && (s.profile.uid === uid || s.profile.id === uid)) {
-                    return { profile: { ...s.profile, ...merged } };
+                    const nextState = { profile: { ...s.profile, ...merged } };
+                    if (nextXp !== null) nextState.experience = nextXp;
+                    if (nextLevel !== null) nextState.level = nextLevel;
+                    return nextState;
                   }
                   return s;
                 });
@@ -721,27 +760,70 @@ export function AuthProvider({ children }) {
               let shouldCreditDailyLogin = profile.lastActiveDay !== today && !_attemptedDailyLogin.has(dailyKey);
               if (shouldCreditDailyLogin) {
                 try {
-                  if (localStorage.getItem(`arvdoul_daily_login_${uid}`) === today) {
+                  if (
+                    localStorage.getItem(`arvdoul_daily_login_${uid}`) === today ||
+                    localStorage.getItem(`arvdoul_active_day_${uid}`) === today
+                  ) {
                     shouldCreditDailyLogin = false;
                   }
                 } catch { /* storage restricted */ }
               }
               if (shouldCreditDailyLogin) {
                 _attemptedDailyLogin.add(dailyKey);
+                userService._markRecordedActiveDay?.(uid, today);
                 import('../services/levelSystemService.js')
-                  .then(({ levelSystemService }) =>
+                  .then(({ levelSystemService, getLevelInfo }) =>
                     levelSystemService.recordActiveDay({ userId: uid }).then((res) => {
                       levelSystemService.invalidate?.(uid);
+                      if (!isMounted.current || generation !== profileListenerGenerationRef.current) return res;
+                      if (res?.success) {
+                        const patch = {
+                          ...(res.activeStreak != null ? { activeStreak: res.activeStreak } : {}),
+                          ...(res.activeDaysCount != null ? { activeDaysCount: res.activeDaysCount } : {}),
+                          lastActiveDay: res.lastActiveDay || today,
+                          ...(res.experience != null ? { experience: res.experience } : {}),
+                          ...(res.newLevel != null ? { level: res.newLevel } : {}),
+                        };
+                        const base = prevProfileRef.current || profile;
+                        const updated = { ...base, ...patch };
+                        prevProfileRef.current = updated;
+                        setUserProfile(updated);
+                        syncUserWithAppStore(firebaseUser, updated, setCurrentUserRef.current);
+                        useProfileStore.setState((s) => {
+                          if (s.profile && (s.profile.uid === uid || s.profile.id === uid)) {
+                            const nextXpVal = res.experience ?? s.experience;
+                            const nextLvlVal = res.newLevel ?? s.level;
+                            const nextInfo = typeof nextXpVal === 'number' && typeof getLevelInfo === 'function'
+                              ? getLevelInfo(nextXpVal)
+                              : s.levelInfo;
+                            return {
+                              profile: { ...s.profile, ...patch },
+                              ...(typeof nextXpVal === 'number' ? { experience: nextXpVal } : {}),
+                              ...(typeof nextLvlVal === 'number' ? { level: nextLvlVal } : {}),
+                              ...(nextInfo ? { levelInfo: nextInfo } : {}),
+                            };
+                          }
+                          return s;
+                        });
+                        if (updated.isProfileComplete === true || updated.profileCompletedAt) {
+                          writeWarmProfile(uid, updated);
+                        }
+                      }
+                      try {
+                        localStorage.setItem(`arvdoul_daily_login_${uid}`, today);
+                        localStorage.setItem(`arvdoul_active_day_${uid}`, today);
+                      } catch { /* ignore */ }
                       return res;
                     })
                   )
-                  .then(() => {
-                    try { localStorage.setItem(`arvdoul_daily_login_${uid}`, today); } catch { /* ignore */ }
-                  })
-                  .catch((err) => console.warn('[Auth] daily-login XP not credited', err?.message));
+                  .catch((err) => {
+                    _attemptedDailyLogin.delete(dailyKey);
+                    userService._recordedActiveDays?.delete(`${uid}_${today}`);
+                    console.warn('[Auth] daily-login XP not credited', err?.message);
+                  });
               }
               if (userService?.updateLastActive) {
-                userService.updateLastActive(uid).catch((err) =>
+                userService.updateLastActive(uid, { skipActiveDay: true }).catch((err) =>
                   console.warn('[Auth] last-active update failed', err?.message));
               }
               const deviceId = getOrCreateDeviceId();

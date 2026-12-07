@@ -15,6 +15,8 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { logger } from '../utils/Logger.js';
+import { readWarmAnalytics, writeWarmAnalytics } from '../utils/localContentCache.js';
+
 const initialState = {
   // Analytics data
   analytics: null,
@@ -57,15 +59,25 @@ export const useAnalyticsStore = create(
       const forceRefresh = Boolean(options?.forceRefresh);
       const requestId = (get().requestSeq || 0) + 1;
       const dataScopeChanged = get().analyticsUserId !== userId || get().analyticsTimeframe !== selectedTimeframe;
+      const warmHit = !forceRefresh && dataScopeChanged ? readWarmAnalytics(userId, selectedTimeframe) : null;
 
       set((state) => {
         state.requestSeq = requestId;
         state.analyticsUserId = userId;
         state.analyticsTimeframe = selectedTimeframe;
-        state.loading = !(!dataScopeChanged && state.analytics && forceRefresh);
         state.error = null;
         state.timeframe = selectedTimeframe;
-        if (dataScopeChanged) {
+        if (warmHit) {
+          state.analytics = warmHit;
+          state.loading = false;
+          state.dailyStats = warmHit.dailyStats || [];
+          state.topPosts = warmHit.topPosts || [];
+          state.ranking = warmHit.ranking || null;
+          state.demographics = warmHit.demographics || null;
+          state.growthRate = typeof warmHit.growthRate === 'number' ? warmHit.growthRate : null;
+          state.activeDays = typeof warmHit.activeDays === 'number' ? warmHit.activeDays : null;
+        } else if (dataScopeChanged) {
+          state.loading = true;
           state.analytics = null;
           state.dailyStats = [];
           state.topPosts = [];
@@ -73,6 +85,8 @@ export const useAnalyticsStore = create(
           state.demographics = null;
           state.growthRate = null;
           state.activeDays = null;
+        } else {
+          state.loading = !state.analytics && !forceRefresh;
         }
       });
       
@@ -81,6 +95,8 @@ export const useAnalyticsStore = create(
         
         const analytics = await analyticsService.getUserAnalytics(userId, selectedTimeframe, { forceRefresh });
         if (get().requestSeq !== requestId || get().analyticsUserId !== userId) return;
+
+        writeWarmAnalytics(userId, selectedTimeframe, analytics);
 
         set((state) => {
           state.analytics = analytics;
@@ -94,23 +110,30 @@ export const useAnalyticsStore = create(
           state.activeDays = typeof analytics.activeDays === 'number' ? analytics.activeDays : null;
         });
       } catch (error) {
-        // A failed read is *unknown*, not zero: the fabricated all-zero
-        // fallback rendered "0 views / 0 reach / 0 engagement / 0 coins earned"
-        // as if measured, and cleared `error` so the dashboard's error branch
-        // was unreachable. Surface the failure and leave analytics null.
+        // A failed read is *unknown*, not zero: never fabricate all-zero metrics.
+        // If warm/cached analytics for this exact scope already hydrated, preserve
+        // it instead of blanking the UI while still recording the refresh error.
         logger.error('Analytics load failed', { userId, error: error?.message });
         if (get().requestSeq !== requestId || get().analyticsUserId !== userId) return;
+        const current = get();
+        const hasWarmForScope = Boolean(
+          current.analytics &&
+          current.analyticsUserId === userId &&
+          current.analyticsTimeframe === selectedTimeframe
+        );
         set((state) => {
-          state.analytics = null;
           state.loading = false;
           state.error = error?.message || 'Could not load analytics.';
-          state.dailyStats = [];
-          state.topPosts = [];
-          state.ranking = null;
-          state.demographics = null;
-          // A failed read is unknown, not a measured 0.
-          state.growthRate = null;
-          state.activeDays = null;
+          if (!hasWarmForScope) {
+            state.analytics = null;
+            state.dailyStats = [];
+            state.topPosts = [];
+            state.ranking = null;
+            state.demographics = null;
+            // A failed read is unknown, not a measured 0.
+            state.growthRate = null;
+            state.activeDays = null;
+          }
         });
       }
     },

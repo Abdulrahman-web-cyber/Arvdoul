@@ -54,13 +54,29 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
     const usedTodayXp = todayEntry[action] || 0;
     const allowed = Math.max(0, Math.min(count, Math.floor((rule.dailyCap - usedTodayXp) / rule.xp)));
     if (allowed <= 0) {
-      result = { success: true, xpAwarded: 0, leveledUp: false, newLevel: dataDoc.level || 1, coinReward: 0, capped: true };
+      result = {
+        success: true,
+        xpAwarded: 0,
+        leveledUp: false,
+        newLevel: dataDoc.level || 1,
+        experience: Number(dataDoc.experience) || 0,
+        coinReward: 0,
+        capped: true,
+      };
       return;
     }
 
     const recent = privateDoc.xpAwards || dataDoc.xpAwards || {};
     if ((xpLedgerSnap && xpLedgerSnap.exists) || (idempotencyKey && recent[idempotencyKey] === today)) {
-      result = { success: true, xpAwarded: 0, leveledUp: false, newLevel: dataDoc.level || 1, coinReward: 0, duplicate: true };
+      result = {
+        success: true,
+        xpAwarded: 0,
+        leveledUp: false,
+        newLevel: dataDoc.level || 1,
+        experience: Number(dataDoc.experience) || 0,
+        coinReward: 0,
+        duplicate: true,
+      };
       return;
     }
 
@@ -118,6 +134,7 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
       xpAwarded,
       leveledUp,
       newLevel: patch.level,
+      experience,
       coinReward,
       info: { level: patch.level, progress: after.progress, xpToNext: after.xpToNext },
     };

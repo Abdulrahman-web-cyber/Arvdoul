@@ -892,6 +892,7 @@ export const ProfileHeroSection = memo(({
   const [bioDraft, setBioDraft] = useState('');
   const [bioLinkDraft, setBioLinkDraft] = useState('');
   const [bioLinkLabelDraft, setBioLinkLabelDraft] = useState('');
+  const [bioInlineError, setBioInlineError] = useState('');
   const [savingBioInline, setSavingBioInline] = useState(false);
   const [callPending, setCallPending] = useState(false);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState(null);
@@ -937,7 +938,7 @@ export const ProfileHeroSection = memo(({
       : caps.canFollow === true;
   const canFollowAction = Boolean(onFollowToggle) && followPermitted;
 
-  const { user: authUser } = useAuth();
+  const { user: authUser, updateUserProfile: updateAuthUserProfile } = useAuth();
   const handleStartCall = useCallback(async () => {
     if (!profileUid || !authUser?.uid || callInFlightRef.current) return;
     callInFlightRef.current = true;
@@ -978,12 +979,14 @@ export const ProfileHeroSection = memo(({
   const rawLevel = typeof profile?.level === 'number' ? profile.level : toFiniteNumber(level);
   const visibleLevel = levelAllowed && rawLevel !== null && rawLevel > 0 ? Math.floor(rawLevel) : null;
   const isVerified = Boolean(resolveVerifiedFlag(profile));
-  const hasExplicitCreatorStanding = Boolean(
-    profile?.isCreator === true ||
-    profile?.creatorStatus === 'approved' ||
-    (typeof profile?.creatorTier === 'string' &&
-      !['', 'standard', 'none', 'basic'].includes(profile.creatorTier.toLowerCase()))
-  );
+  const hasExplicitCreatorStanding = typeof profile?.isExplicitCreator === 'boolean'
+    ? profile.isExplicitCreator
+    : Boolean(
+        profile?.isCreator === true ||
+        profile?.creatorStatus === 'approved' ||
+        (typeof profile?.creatorTier === 'string' &&
+          !['', 'standard', 'none', 'basic'].includes(profile.creatorTier.toLowerCase()))
+      );
   const isCreator = creatorAllowed && hasExplicitCreatorStanding && Boolean(resolveCreatorFlag(profile || {}, {}, levelAllowed ? rawLevel : null));
   // Only an explicit flag counts; an arbitrary `subscription` object is not proof of an active plan.
   const isPremium = profile?.isPremium === true;
@@ -991,7 +994,7 @@ export const ProfileHeroSection = memo(({
   const creatorLabel = useMemo(() => {
     if (!isCreator) return null;
     if (profile?.isTopCreator === true || profile?.topCreator === true || profile?.creatorStanding === 'top') {
-      return LevelModule.getIdentityBadge?.(LevelModule.LEVEL_GATES?.verifiedPriority ?? 50, { isCreator: true })?.label || 'Top Creator';
+      return 'Top Creator';
     }
     const rawTier = typeof profile?.creatorTier === 'string' ? profile.creatorTier.trim().toLowerCase() : '';
     if (rawTier && !['standard', 'none', 'basic'].includes(rawTier)) {
@@ -999,8 +1002,8 @@ export const ProfileHeroSection = memo(({
       if (tierObj?.name) return tierObj.name;
     }
     if (isVerified) return 'Verified Creator';
-    return LevelModule.getIdentityBadge?.(visibleLevel ?? rawLevel ?? 1, { isCreator: true })?.label || 'Creator';
-  }, [isCreator, profile?.isTopCreator, profile?.topCreator, profile?.creatorStanding, profile?.creatorTier, isVerified, visibleLevel, rawLevel]);
+    return 'Creator';
+  }, [isCreator, profile?.isTopCreator, profile?.topCreator, profile?.creatorStanding, profile?.creatorTier, isVerified]);
 
   // Royal designation: presentation of the resolver result on the projected profile only.
   const isRoyal = titlesAllowed && Boolean(resolveRoyalFlag(profile));
@@ -1116,16 +1119,20 @@ export const ProfileHeroSection = memo(({
     setBioDraft(bio || '');
     setBioLinkDraft(websiteHref || rawWebsite || bioLinks[0]?.href || '');
     setBioLinkLabelDraft(bioLinks[0]?.title || '');
+    setBioInlineError('');
     setEditingBioInline(true);
   }, [bio, websiteHref, rawWebsite, bioLinks]);
 
   const handleSaveInlineBio = useCallback(async (e) => {
     e?.preventDefault?.();
     if (!isOwner || !profileUid || savingBioInline) return;
+    setBioInlineError('');
     const trimmedBio = bioDraft.trim();
     const maxBioLen = PROFILE_CONSTRAINTS?.BIO?.MAX_LENGTH || PROFILE_CONSTRAINTS?.bio?.maxLength || 500;
     if (trimmedBio.length > maxBioLen) {
-      toast.error(`Bio must be ${maxBioLen} characters or less`);
+      const msg = `Bio must be ${maxBioLen} characters or less`;
+      setBioInlineError(msg);
+      toast.error(msg);
       return;
     }
     let cleanUrl = bioLinkDraft.trim();
@@ -1134,7 +1141,9 @@ export const ProfileHeroSection = memo(({
     }
     const sanitizedUrl = cleanUrl ? sanitizeProfileUrl(cleanUrl) : '';
     if (cleanUrl && !sanitizedUrl) {
-      toast.error('Enter a valid http:// or https:// bio link URL');
+      const msg = 'Enter a valid http:// or https:// bio link URL';
+      setBioInlineError(msg);
+      toast.error(msg);
       return;
     }
     const cleanLabel = bioLinkLabelDraft.trim().slice(0, PROFILE_CONSTRAINTS?.LINKS?.TITLE_MAX_LENGTH || 50);
@@ -1159,13 +1168,16 @@ export const ProfileHeroSection = memo(({
     };
     setSavingBioInline(true);
     try {
-      const [{ getUserService }, profileStoreMod, appStoreMod] = await Promise.all([
-        import('../../services/userService.js'),
+      const [profileStoreMod, appStoreMod] = await Promise.all([
         import('../../store/profileStore.js'),
         import('../../store/appStore.js'),
       ]);
-      const svc = getUserService();
-      await svc.updateUserProfile(profileUid, updates);
+      if (authUser?.uid === profileUid && typeof updateAuthUserProfile === 'function') {
+        await updateAuthUserProfile(updates, { silent: true });
+      } else {
+        const { getUserService } = await import('../../services/userService.js');
+        await getUserService().updateUserProfile(profileUid, updates);
+      }
       const { useProfileStore, patchCachedProfile } = profileStoreMod;
       const store = useProfileStore.getState();
       const storeUid = store.profile?.uid || store.profile?.id;
@@ -1195,11 +1207,13 @@ export const ProfileHeroSection = memo(({
       toast.success('Bio and link updated');
       if (mountedRef.current) setEditingBioInline(false);
     } catch (err) {
-      toast.error(err?.message || 'Could not update bio');
+      const msg = err?.message || 'Could not update bio';
+      if (mountedRef.current) setBioInlineError(msg);
+      toast.error(msg);
     } finally {
       if (mountedRef.current) setSavingBioInline(false);
     }
-  }, [isOwner, profileUid, savingBioInline, bioDraft, bioLinkDraft, bioLinkLabelDraft, profile?.links]);
+  }, [isOwner, profileUid, savingBioInline, bioDraft, bioLinkDraft, bioLinkLabelDraft, profile?.links, authUser?.uid, updateAuthUserProfile]);
 
   const showInlineBack = Boolean(onBack && !hasTopAppBar);
   const showHeroRefresh = Boolean(onRefresh && !showInlineBack);
@@ -1554,7 +1568,18 @@ export const ProfileHeroSection = memo(({
               </div>
             )}
             {isOwner && editingBioInline && (
-              <form onSubmit={handleSaveInlineBio} className="phs-bio-edit phs-lg" data-tier="subtle">
+              <form
+                onSubmit={handleSaveInlineBio}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && !savingBioInline) {
+                    e.stopPropagation();
+                    setBioInlineError('');
+                    setEditingBioInline(false);
+                  }
+                }}
+                className="phs-bio-edit phs-lg"
+                data-tier="subtle"
+              >
                 <label className="block text-[11px] font-semibold mb-1 opacity-80" htmlFor="phs-inline-bio">
                   Bio ({bioDraft.length}/{PROFILE_CONSTRAINTS?.BIO?.MAX_LENGTH || 500})
                 </label>
@@ -1562,7 +1587,10 @@ export const ProfileHeroSection = memo(({
                   id="phs-inline-bio"
                   rows={3}
                   value={bioDraft}
-                  onChange={(e) => setBioDraft(e.target.value)}
+                  onChange={(e) => {
+                    setBioInlineError('');
+                    setBioDraft(e.target.value);
+                  }}
                   maxLength={PROFILE_CONSTRAINTS?.BIO?.MAX_LENGTH || 500}
                   placeholder="Tell citizens who you are and what you build..."
                   className="phs-bio-field"
@@ -1577,6 +1605,7 @@ export const ProfileHeroSection = memo(({
                         <button
                           type="button"
                           onClick={() => {
+                            setBioInlineError('');
                             setBioLinkDraft('');
                             setBioLinkLabelDraft('');
                           }}
@@ -1591,7 +1620,10 @@ export const ProfileHeroSection = memo(({
                       type="text"
                       inputMode="url"
                       value={bioLinkDraft}
-                      onChange={(e) => setBioLinkDraft(e.target.value)}
+                      onChange={(e) => {
+                        setBioInlineError('');
+                        setBioLinkDraft(e.target.value);
+                      }}
                       placeholder="https://yoursite.com"
                       className="phs-bio-field"
                     />
@@ -1611,10 +1643,18 @@ export const ProfileHeroSection = memo(({
                     />
                   </div>
                 </div>
+                {bioInlineError && (
+                  <p role="alert" className="mt-2 text-xs font-medium text-rose-500 dark:text-rose-400">
+                    {bioInlineError}
+                  </p>
+                )}
                 <div className="phs-bio-row">
                   <button
                     type="button"
-                    onClick={() => setEditingBioInline(false)}
+                    onClick={() => {
+                      setBioInlineError('');
+                      setEditingBioInline(false);
+                    }}
                     disabled={savingBioInline}
                     className="phs-bio-btn phs-lg"
                     data-tier="subtle"

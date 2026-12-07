@@ -435,6 +435,20 @@ export const useProfileStore = create(
           'followerCount',
           'followingCount',
           'friendCount',
+          'level',
+          'experience',
+          'xp',
+          'activeStreak',
+          'activeDaysCount',
+          'lastActiveDay',
+          'reputation',
+          'reputationScore',
+          'coins',
+          'isCreator',
+          'creatorStatus',
+          'creatorTier',
+          'isVerified',
+          'activeTitle',
         ];
         const hasDiff = syncedFields.some((k) => {
           if (!(k in authProfile)) return false;
@@ -453,15 +467,23 @@ export const useProfileStore = create(
         if (!hasDiff) {
           return true;
         }
+        const rawHydratedXp = authProfile.experience ?? authProfile.xp;
         set((state) => {
           state.profile = { ...state.profile, ...authProfile, id: userId, uid: userId };
           if (typeof authProfile.friendCount === 'number' && Number.isFinite(authProfile.friendCount)) {
             state.friendCount = authProfile.friendCount;
           }
+          if (typeof authProfile.level === 'number' && Number.isFinite(authProfile.level)) {
+            state.level = authProfile.level;
+          }
+          if (rawHydratedXp !== undefined && rawHydratedXp !== null && Number.isFinite(Number(rawHydratedXp))) {
+            state.experience = Number(rawHydratedXp);
+          }
           state.loading = false;
         });
         return true;
       }
+      const rawInitXp = authProfile.experience ?? authProfile.xp;
       set((state) => {
         state.profile = { ...authProfile, id: userId, uid: userId };
         state.viewerUid = userId;
@@ -470,6 +492,9 @@ export const useProfileStore = create(
         state.error = null;
         if (typeof authProfile.level === 'number' && Number.isFinite(authProfile.level)) {
           state.level = authProfile.level;
+        }
+        if (rawInitXp !== undefined && rawInitXp !== null && Number.isFinite(Number(rawInitXp))) {
+          state.experience = Number(rawInitXp);
         }
         if (typeof authProfile.friendCount === 'number' && Number.isFinite(authProfile.friendCount)) {
           state.friendCount = authProfile.friendCount;
