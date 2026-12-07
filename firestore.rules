@@ -1792,6 +1792,13 @@ service cloud.firestore {
       allow read: if isSignedIn() && (resource.data.creatorId == uid() || isAdmin());
       allow write: if false;
     }
+    match /platform_revenue/{entryId} {
+      // Financial records written only by `functions/monetization.js`
+      // (Stripe purchase/subscription settlement). Admin-readable for the
+      // profitability dashboard; clients can never create or alter revenue.
+      allow read: if isAdmin();
+      allow write: if false;
+    }
     match /affiliate_links/{linkId} {
       allow read: if isSignedIn();
       allow write: if false;
@@ -2215,8 +2222,32 @@ service cloud.firestore {
         return exists(callPath) ? get(callPath).data.get('participants', []) : [];
       }
       // Calls are private to participants (prevents reading others' call/SDP data).
-      allow read, update, delete: if isSignedIn() && uid() in resource.data.participants;
+      // A participant may only change signalling/state fields. The member list
+      // and caller identity are immutable: allowing a participant to append a
+      // third uid would grant that uid read access to the SDP/ICE subcollection.
+      allow read: if isSignedIn() && uid() in resource.data.participants;
       allow create: if isSignedIn() && uid() in request.resource.data.participants;
+      allow update: if isSignedIn()
+        && uid() in resource.data.participants
+        && request.resource.data.participants == resource.data.participants
+        && (
+          request.resource.data.callerId == resource.data.callerId
+          || (
+            resource.data.status in ['ended', 'cancelled', 'rejected', 'missed', 'timed_out', 'failed']
+            && request.resource.data.callerId == uid()
+          )
+        )
+        && request.resource.data.get('conversationId', null) == resource.data.get('conversationId', null)
+        && (
+          resource.data.get('calleeIds', []).size() == 0
+          || request.resource.data.get('calleeIds', []) == resource.data.get('calleeIds', [])
+        )
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'offer', 'answer', 'updatedAt', 'createdAt', 'endedAt', 'endedBy',
+          'connectedAt', 'answeredAt', 'acceptedAt', 'acceptedBy', 'duration',
+          'quality', 'endReason', 'expiresAt', 'ringTimeoutMs', 'iceServers',
+        ]);
+      allow delete: if false;
       match /ice/{candidateId} {
         allow read, write: if isSignedIn() && uid() in callParticipants();
       }

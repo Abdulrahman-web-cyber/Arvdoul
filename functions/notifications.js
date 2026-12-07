@@ -836,7 +836,17 @@ exports.getNotificationStats = functions.https.onCall(async (data, context) => {
     if (snap.exists) unread += Number(snap.data()?.count || 0);
   });
   const total = totalSnap.data().count;
-  unread = Math.max(0, Math.min(unread, total));
+  // A fallback client read (or a lost shard decrement) can leave the counter
+  // above the number of real notifications. Clamping the response hid that
+  // drift forever; repair the shards when the projection is impossible.
+  if (unread > total) {
+    const batch = db.batch();
+    batch.set(shardRefs[0], { count: total, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+    for (let i = 1; i < shardRefs.length; i++) batch.set(shardRefs[i], { count: 0 });
+    await batch.commit();
+    unread = total;
+  }
+  unread = Math.max(0, unread);
   const read = Math.max(0, total - unread);
   return { success: true, stats: { total, read, unread, openRate: total ? (read / total) : 0 } };
 });

@@ -649,6 +649,34 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
           createdAt: nowGiftTS,
           expireAt: giftExpireAt,
         });
+
+        // `creator_earnings_ledger` is the creator-facing earnings record read
+        // by getCreatorEarningsLedger and the post analytics split. Nothing
+        // wrote it, so every creator's earnings screen was permanently empty
+        // even though gift coins had been credited. Gross equals net today
+        // (no platform commission is taken), and both fields are stored so a
+        // future commission does not require a schema migration.
+        t.set(admin.firestore().collection('creator_earnings_ledger').doc(), {
+          creatorId: authorUid,
+          sourceType: 'gift',
+          sourceId: giftTxRef.id,
+          postId,
+          grossCoins: giftValue,
+          platformFeeCoins: 0,
+          netCoins: giftValue,
+          currency: 'coins',
+          createdAt: nowGiftTS,
+          expireAt: giftExpireAt,
+        });
+
+        // Lifetime earnings become real the moment a real credit exists.
+        // `totalEarned` is intentionally not seeded at signup (an unknown is
+        // not zero), so the first gift is what establishes it.
+        t.set(admin.firestore().collection('users').doc(authorUid), {
+          totalEarned: admin.firestore.FieldValue.increment(giftValue),
+          lifetimeCoinsEarned: admin.firestore.FieldValue.increment(giftValue),
+          updatedAt: nowGiftTS,
+        }, { merge: true });
       }
 
       createLedgerEntry(t, `users:${senderUid}`, `users:${authorUid}`, giftValue, { reason: 'gift', postId, giftType, transactionId: giftTxRef.id });
@@ -1436,6 +1464,20 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
           latestInvoice: invoice.id,
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
+        // Subscription cash revenue. Deterministic id = the Stripe invoice, so
+        // a webhook redelivery cannot double-count MRR.
+        await db.collection('platform_revenue').doc(`invoice_${invoice.id}`).set({
+          type: 'subscription_invoice',
+          userId,
+          tier: subData.tier || null,
+          invoiceId: invoice.id,
+          subscriptionId: subscriptionId || null,
+          grossCents: Number(invoice.amount_paid || 0),
+          currency: invoice.currency || 'usd',
+          billingReason: invoice.billing_reason || null,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          // No TTL: a financial record is retained, never expired by Firestore.
+        }, { merge: true });
         // The tier + monthly grant live on the subscription doc (written at
         // subscribe time). Never read them from a `config/monetization` doc
         // that nothing writes — that silently granted 0 coins.
@@ -1760,6 +1802,19 @@ exports.purchaseCoins = functions.https.onCall(async (data, context) => {
       });
       const supplyRef = admin.firestore().collection('system').doc('coin_supply');
       t.set(supplyRef, { totalCoins: admin.firestore.FieldValue.increment(pkg.coins) }, { merge: true });
+      // Real cash revenue, recorded in the same transaction as the coin grant
+      // so a credited purchase can never be missing from the ledger.
+      t.set(admin.firestore().collection('platform_revenue').doc(`coin_${key}`), {
+        type: 'coin_purchase',
+        userId: uid,
+        packageId,
+        grossCents: pkg.priceUsdCents,
+        currency: 'usd',
+        stripePaymentIntentId: paymentIntent.id,
+        idempotencyKey: key,
+        createdAt: serverTS(),
+        // No TTL: a financial record is retained, never expired by Firestore.
+      });
       return resultData;
     });
 
