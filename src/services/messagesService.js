@@ -1,4 +1,5 @@
 import { logIgnored } from '../utils/logIgnored.js';
+import { filterLiveMessages, isMessageExpired } from '../utils/messageExpiry.js';
 // src/services/messagesService.js
 
 // 1. Firestore Security Rules (template at end of file).
@@ -2046,11 +2047,7 @@ class UltimateMessagingService {
         });
       }
 
-      const nowMs = Date.now();
-      const liveMessages = messages.filter((m) => {
-        const ttl = this._toMillis(m.ttlExpiresAt);
-        return ttl === null || ttl > nowMs;
-      });
+      const liveMessages = filterLiveMessages(messages);
       liveMessages.sort((a, b) => this._messageTime(a) - this._messageTime(b));
 
       await this.loadMessagePollVotes(conversationId, liveMessages);
@@ -2118,14 +2115,18 @@ class UltimateMessagingService {
       }
       const shardSnaps = await Promise.all(shardRefs.map((ref) => transaction.get(ref)));
       shardSnaps.forEach((snap, idx) => {
-        const count = snap.exists() ? (snap.data()?.count || 0) : 0;
-        if (count > 0) totalReset += count;
+        const count = snap.exists() ? (Number(snap.data()?.count) || 0) : 0;
+        // The counter's value is the SUM of its shards, including negative
+        // shards left by a decrement that landed on an empty shard. Adding only
+        // the positives zeroed the shards but left the total too high, which is
+        // how the badge drifted upward and could go negative on the next read.
+        totalReset += count;
         if (snap.exists() && count !== 0) {
-          transaction.set(shardRefs[idx], { count: 0 });
+          transaction.set(shardRefs[idx], { count: 0, updatedAt: this.fs.serverTimestamp() });
         }
       });
-      if (totalReset > 0) {
-        await this._decrementTotalUnread(userId, totalReset, transaction);
+      if (totalReset !== 0) {
+        await this._adjustTotalUnread(userId, -totalReset, transaction);
       }
       if (!receiptsDisabled) {
         transaction.update(convRef, {
@@ -2136,8 +2137,8 @@ class UltimateMessagingService {
     });
     this.conversationsCache.delete(conversationId);
     this._invalidateUserConversationsCache?.(userId);
-    this._notifyUnreadChanged({ conversationId, userId, cleared: totalReset });
-    return { success: true, cleared: totalReset };
+    this._notifyUnreadChanged({ conversationId, userId, cleared: Math.max(0, totalReset) });
+    return { success: true, cleared: Math.max(0, totalReset) };
   }
 
   async markAllConversationsAsRead(userId, conversationIds = []) {
@@ -2292,6 +2293,15 @@ class UltimateMessagingService {
         snap.docChanges().forEach((change) => {
           const msg = change.doc.data() || {};
           const hiddenForViewer = Array.isArray(msg.deletedFor) && msg.deletedFor.includes(userId);
+          // Expiry is a read-time contract on every path, not only getMessages.
+          // Without this, a message that expired while the chat was open stayed
+          // visible through the live snapshot (and could be re-cached).
+          if (isMessageExpired(msg)) {
+            if (change.type !== 'added' && !hiddenForViewer) {
+              callback({ type: 'message_removed', messageId: change.doc.id, conversationId });
+            }
+            return;
+          }
           if (change.type === 'added' && !change.doc.metadata.hasPendingWrites) {
             if (!hiddenForViewer && !msg.isDeleted) {
               const needsAsyncHydrate = (msg.encrypted && msg.encryptedData && this.unlockedPrivateKeys.get(userId))
@@ -4514,10 +4524,20 @@ class UltimateMessagingService {
 
   async _decrementTotalUnread(userId, delta, transaction) {
     if (delta <= 0) return;
+    return this._adjustTotalUnread(userId, -delta, transaction);
+  }
+
+  /**
+   * Apply a signed delta to the user total. `markConversationAsRead` reconciles
+   * the exact sum of the conversation shards, which can be negative; the total
+   * must move in either direction or it permanently over/under-counts.
+   */
+  async _adjustTotalUnread(userId, delta, transaction) {
+    if (!userId || !Number.isFinite(delta) || delta === 0) return;
     const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.TOTAL_SHARD_COUNT;
     const shard = Math.floor(Math.random() * shardCount);
     const totalCounterRef = this.fs.doc(this.firestore, 'user_unread_totals', userId, 'shards', shard.toString());
-    this._writeShardDelta(totalCounterRef, -delta, transaction);
+    await this._writeShardDelta(totalCounterRef, delta, transaction);
   }
 
   /**
@@ -4550,8 +4570,9 @@ class UltimateMessagingService {
     }
     const snapshots = await Promise.all(promises);
     let total = 0;
-    snapshots.forEach(snap => { if (snap.exists()) total += snap.data().count; });
-    return total;
+    snapshots.forEach(snap => { if (snap.exists()) total += Number(snap.data().count) || 0; });
+    // A negative sum is a corrupt projection, never a negative badge.
+    return Math.max(0, total);
   }
 
   async getUnreadCount(userId, conversationId) {
@@ -4564,8 +4585,8 @@ class UltimateMessagingService {
     }
     const snapshots = await Promise.all(shardPromises);
     let total = 0;
-    snapshots.forEach(snap => { if (snap.exists()) total += snap.data().count; });
-    return total;
+    snapshots.forEach(snap => { if (snap.exists()) total += Number(snap.data().count) || 0; });
+    return Math.max(0, total);
   }
 
   /**

@@ -129,7 +129,7 @@ class CallService {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
       await setDoc(ref, { conversationId, ...ringFields, createdAt: serverTimestamp() });
-    } else if (CALL_TERMINAL_STATES.includes(snap.data().status)) {
+    } else if (CALL_TERMINAL_STATES.has(snap.data().status)) {
       await updateDoc(ref, { ...ringFields, offer: null, answer: null, updatedAt: serverTimestamp() });
     }
     return callId;

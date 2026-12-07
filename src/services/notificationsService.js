@@ -591,7 +591,7 @@ class UltimateNotificationsService {
     }
     try {
       const result = await this.cfMarkRead({ notificationId, userId });
-      this._unreadAdjustment.delete(userId);
+      this._writeUnreadAdjustment(userId, null);
       this._invalidateUserCache(userId);
       this._notifyCountChanged();
       return result.data;
@@ -627,8 +627,8 @@ class UltimateNotificationsService {
       }
       await this.fs.updateDoc(notifRef, { read: true, readAt: this.fs.serverTimestamp() });
       if (wasUnread) {
-        const prev = this._unreadAdjustment.get(userId) || { zeroedAt: 0, delta: 0 };
-        this._unreadAdjustment.set(userId, { ...prev, delta: (prev.delta || 0) + 1 });
+        const prev = this._readUnreadAdjustment(userId) || { zeroedAt: 0, delta: 0 };
+        this._writeUnreadAdjustment(userId, { ...prev, delta: (prev.delta || 0) + 1 });
       }
       this._invalidateUserCache(userId);
       this._notifyCountChanged();
@@ -658,7 +658,7 @@ class UltimateNotificationsService {
     await this.ensureInitialized();
     try {
       const result = await this.cfMarkAllRead({ userId });
-      this._unreadAdjustment.delete(userId);
+      this._writeUnreadAdjustment(userId, null);
       this._invalidateUserCache(userId);
       this._notifyCountChanged();
       return result.data;
@@ -675,7 +675,7 @@ class UltimateNotificationsService {
           });
           await batch.commit();
         }
-        this._unreadAdjustment.set(userId, {
+        this._writeUnreadAdjustment(userId, {
           zeroedAt: unreadSnap.size < 100 ? Date.now() : 0,
           delta: unreadSnap.size,
         });
@@ -746,19 +746,10 @@ class UltimateNotificationsService {
     if (!supported) throw new Error('FCM not supported');
     const permission = await Notification.requestPermission();
     if (permission === 'granted') {
-      if (hasServiceWorker) {
-        const base = import.meta.env.BASE_URL || '/';
-        try {
-          // The app-wide SW (`public/sw.js`) already carries the `push` and
-          // `notificationclick` handlers, so registering `firebase-messaging-sw.js`
-          // here is what FCM's `getToken()` binds to. A previous line also
-          // registered `sw-notifications.js`, which does not exist — the
-          // registration rejected and an empty catch hid it.
-          await navigator.serviceWorker.register(`${base}firebase-messaging-sw.js`);
-        } catch (err) {
-          logger.warn('Push service worker registration failed', { error: err?.message });
-        }
-      }
+      // `public/sw.js` is the single app-shell worker and already carries the
+      // `push`/`notificationclick` handlers. Registering a second worker at the
+      // default scope (`firebase-messaging-sw.js`) replaces it, disabling the
+      // update banner, precache and background sync. Bind FCM to the one worker.
       const token = await this._getFreshPushToken();
       if (token) {
         await this._savePushToken(userId, token);
@@ -775,7 +766,13 @@ class UltimateNotificationsService {
     if (!hasNotification || Notification.permission !== 'granted') return null;
     try {
       const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
-      const token = await this.messagingMethods.getToken(this.messaging, { vapidKey });
+      const registration = hasServiceWorker
+        ? await navigator.serviceWorker.ready.catch(() => null)
+        : null;
+      const token = await this.messagingMethods.getToken(this.messaging, {
+        vapidKey,
+        ...(registration ? { serviceWorkerRegistration: registration } : {}),
+      });
       return token;
     } catch (err) {
       if (
@@ -1043,7 +1040,7 @@ class UltimateNotificationsService {
             else if (change.type === 'modified') modified.push(notification);
           });
           if (!isFirstSnapshot && added.some((n) => n && n.read === false)) {
-            this._unreadAdjustment.delete(userId);
+            this._writeUnreadAdjustment(userId, null);
           }
           // Never hold the batch behind the graph read: use the cached set when it is
           // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
@@ -1109,6 +1106,37 @@ class UltimateNotificationsService {
     return this._getTotalUnreadCount(userId);
   }
 
+  _readUnreadAdjustment(userId) {
+    const memory = this._unreadAdjustment.get(userId);
+    if (memory) return memory;
+    if (typeof localStorage === 'undefined') return null;
+    try {
+      const raw = localStorage.getItem(`arvdoul_notif_unread_adjustment_${userId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        this._unreadAdjustment.set(userId, parsed);
+        return parsed;
+      }
+    } catch (err) {
+      logger.debug('[Notifications] unread adjustment cache read skipped', { error: err?.message });
+    }
+    return null;
+  }
+
+  _writeUnreadAdjustment(userId, value) {
+    if (!userId) return;
+    if (value) this._unreadAdjustment.set(userId, value);
+    else this._unreadAdjustment.delete(userId);
+    if (typeof localStorage === 'undefined') return;
+    try {
+      if (value) localStorage.setItem(`arvdoul_notif_unread_adjustment_${userId}`, JSON.stringify(value));
+      else localStorage.removeItem(`arvdoul_notif_unread_adjustment_${userId}`);
+    } catch (err) {
+      logger.debug('[Notifications] unread adjustment cache write skipped', { error: err?.message });
+    }
+  }
+
   async _getTotalUnreadCount(userId) {
     const shardCount = NOTIFICATIONS_CONFIG.PERFORMANCE.NOTIFICATION_SHARDS;
     const reads = [];
@@ -1123,7 +1151,7 @@ class UltimateNotificationsService {
         total += Number(res.value.data()?.count || 0);
       }
     }
-    const adj = this._unreadAdjustment.get(userId);
+    const adj = this._readUnreadAdjustment(userId);
     if (adj?.zeroedAt && Date.now() - adj.zeroedAt < 10 * 60 * 1000) {
       return 0;
     }

@@ -218,7 +218,7 @@ class ProfessionalUserService {
       })
       .catch((err) => {
         this._clearRecordedActiveDay(userId, todayStr);
-        logger.debug('recordActiveDay skipped', { userId, error: err?.message });
+        logger.debug('recordActiveDay failed', { userId, error: err?.message });
         return null;
       })
       .finally(() => {
