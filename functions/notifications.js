@@ -940,39 +940,70 @@ exports.createBulkNotificationJob = functions.https.onCall(async (data, context)
 });
 
 // ======================================================================
-// 11. processBulkNotifications (worker triggered on job creation)
+// 11. processBulkNotifications (paged worker)
 // ======================================================================
 // Real fan-out: the audience is resolved server-side, bounded per run, and
 // each recipient is written through the same preference/DND gate as an
-// interactive notification. The job records its progress so a large audience
-// is drained across invocations instead of silently marked "completed".
+// interactive notification. A cursor is persisted on the job so every account
+// is reached across invocations instead of the first 400 being marked
+// "completed" and the rest silently skipped.
 const BULK_BATCH_SIZE = 400;
+const BULK_CLAIM_TIMEOUT_MS = 10 * 60 * 1000;
 
 async function resolveBulkAudience(job) {
-  const { audience, filters } = job || {};
+  const { audience, filters, cursor } = job || {};
   if (audience === 'all_users' || !audience) {
-    const snap = await db.collection('users').select().limit(BULK_BATCH_SIZE).get();
-    return snap.docs.map((d) => d.id);
+    let q = db.collection('users').select().limit(BULK_BATCH_SIZE);
+    if (cursor) q = q.startAfter(db.collection('users').doc(cursor));
+    const snap = await q.get();
+    return {
+      recipients: snap.docs.map((d) => d.id),
+      nextCursor: snap.size === BULK_BATCH_SIZE ? snap.docs[snap.docs.length - 1].id : null,
+    };
   }
   if (audience === 'followers') {
     const creatorId = filters?.creatorId;
-    if (!creatorId) return [];
-    const snap = await db.collection('follows')
+    if (!creatorId) return { recipients: [], nextCursor: null };
+    let q = db.collection('follows')
       .where('followingId', '==', creatorId)
       .select()
-      .limit(BULK_BATCH_SIZE)
-      .get();
-    return snap.docs.map((d) => d.data().followerId).filter(Boolean);
+      .limit(BULK_BATCH_SIZE);
+    if (cursor) q = q.startAfter(db.collection('follows').doc(cursor));
+    const snap = await q.get();
+    return {
+      recipients: snap.docs.map((d) => d.data().followerId).filter(Boolean),
+      nextCursor: snap.size === BULK_BATCH_SIZE ? snap.docs[snap.docs.length - 1].id : null,
+    };
   }
-  return [];
+  return { recipients: [], nextCursor: null };
 }
 
-exports.processBulkNotifications = functions.firestore
-  .document('bulk_notification_jobs/{jobId}')
-  .onCreate(async (snap) => {
+async function claimBulkJob(jobRef) {
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(jobRef);
+    if (!snap.exists) return null;
     const job = snap.data();
-    if (job.status !== 'pending') return;
-    const recipients = [...new Set(await resolveBulkAudience(job))];
+    if (job.status === 'completed') return null;
+    const processingAt = job.processingAt?.toDate?.();
+    if (
+      job.status === 'processing'
+      && processingAt
+      && Date.now() - processingAt.getTime() < BULK_CLAIM_TIMEOUT_MS
+    ) {
+      return null;
+    }
+    tx.update(jobRef, { status: 'processing', processingAt: FieldValue.serverTimestamp() });
+    return job;
+  });
+}
+
+async function processBulkJob(jobRef) {
+  const job = await claimBulkJob(jobRef);
+  if (!job) return { processed: 0, hasMore: false };
+
+  try {
+    const { recipients: rawRecipients, nextCursor } = await resolveBulkAudience(job);
+    const recipients = [...new Set(rawRecipients)];
     const template = job.template || {};
     let delivered = 0;
 
@@ -1009,13 +1040,53 @@ exports.processBulkNotifications = functions.firestore
       });
       if (writtenId) delivered++;
     }
-    await snap.ref.update({
-      status: 'completed',
-      totalTargets: recipients.length,
-      processed: delivered,
-      completedAt: FieldValue.serverTimestamp(),
+
+    await jobRef.update({
+      status: nextCursor ? 'pending' : 'completed',
+      cursor: nextCursor,
+      totalTargets: FieldValue.increment(recipients.length),
+      processed: FieldValue.increment(delivered),
+      lastError: FieldValue.delete(),
+      ...(nextCursor ? {} : { completedAt: FieldValue.serverTimestamp() }),
     });
-    log('INFO', 'Bulk notification fan-out completed', { jobId: snap.id, recipients: recipients.length, delivered });
+    log('INFO', 'Bulk notification page processed', {
+      jobId: jobRef.id,
+      recipients: recipients.length,
+      delivered,
+      hasMore: Boolean(nextCursor),
+    });
+    return { processed: recipients.length, hasMore: Boolean(nextCursor) };
+  } catch (err) {
+    await jobRef.update({
+      status: 'pending',
+      lastError: String(err?.message || err).slice(0, 300),
+      nextRetryAt: new Date(Date.now() + 5 * 60 * 1000),
+    }).catch((updateErr) => log('ERROR', 'bulk job retry state write failed', { error: updateErr.message }));
+    log('ERROR', 'Bulk notification page failed', { jobId: jobRef.id, error: err.message });
+    return { processed: 0, hasMore: true };
+  }
+}
+
+exports.processBulkNotifications = functions.firestore
+  .document('bulk_notification_jobs/{jobId}')
+  .onCreate(async (snap) => {
+    await processBulkJob(snap.ref);
+  });
+
+exports.drainBulkNotificationJobs = functions.pubsub
+  .schedule('every 5 minutes')
+  .onRun(async () => {
+    const snap = await db.collection('bulk_notification_jobs')
+      .where('status', '==', 'pending')
+      .limit(10)
+      .get();
+    for (const doc of snap.docs) {
+      const job = doc.data();
+      const nextRetryAt = job.nextRetryAt?.toDate?.();
+      if (nextRetryAt && nextRetryAt.getTime() > Date.now()) continue;
+      await processBulkJob(doc.ref);
+    }
+    return null;
   });
 
 // ======================================================================

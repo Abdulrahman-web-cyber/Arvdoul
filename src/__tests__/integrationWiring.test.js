@@ -92,7 +92,7 @@ describe('notification channel wiring', () => {
     expect(src).not.toContain('For demonstration, we won');
     expect(src).not.toContain('omitted for brevity');
     expect(src).toContain('resolveBulkAudience');
-    expect(src).toMatch(/totalTargets:\s*recipients\.length/);
+    expect(src).toMatch(/totalTargets:\s*FieldValue\.increment\(recipients\.length\)/);
   });
 
   test('sendEmailNotification is admin-gated and derives the recipient', () => {

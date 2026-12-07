@@ -51,6 +51,14 @@ describe('notification delivery reliability', () => {
     expect(hook).toContain("addEventListener('arvdoul:notification-incoming'");
   });
 
+  test('bulk fan-out pages past the first batch instead of completing early', () => {
+    const src = read('functions/notifications.js');
+    expect(src).toMatch(/nextCursor: snap\.size === BULK_BATCH_SIZE/);
+    expect(src).toMatch(/status: nextCursor \? 'pending' : 'completed'/);
+    expect(src).toMatch(/exports\.drainBulkNotificationJobs/);
+    expect(src).toMatch(/where\('status', '==', 'pending'\)/);
+  });
+
   test('the writer stamps the recipient fields the read rules authorize on', () => {
     const writer = read('functions/notificationWriter.js');
     expect(writer).toMatch(/recipientId,\s*\n\s*userId:\s*recipientId,/);
