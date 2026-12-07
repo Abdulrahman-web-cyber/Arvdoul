@@ -3,38 +3,56 @@
 // Aspect-preserving canvas crop utility with decode timeout and byte-budget step-down
 // so avatars and cropped uploads reliably meet Firebase Storage size constraints.
 
-export const createImage = (url, timeoutMs = 8000) =>
-  new Promise((resolve, reject) => {
-    const image = new Image();
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
+export const createImage = (url, timeoutMs = 8000) => {
+  const trimmed = String(url || '').trim();
+  const isHttp = /^https?:/i.test(trimmed);
+
+  const loadSingle = (src, useCrossOrigin) =>
+    new Promise((resolve, reject) => {
+      const image = new Image();
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('Image load timed out'));
+        }
+      }, timeoutMs);
+
+      image.addEventListener('load', () => {
+        if (settled) return;
         settled = true;
-        reject(new Error('Image load timed out'));
-      }
-    }, timeoutMs);
+        clearTimeout(timer);
+        if (!image.naturalWidth && !image.width) {
+          reject(new Error('Image has zero dimensions'));
+          return;
+        }
+        resolve(image);
+      });
 
-    image.addEventListener('load', () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (!image.naturalWidth && !image.width) {
-        reject(new Error('Image has zero dimensions'));
-        return;
+      image.addEventListener('error', (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error || new Error('Failed to load image'));
+      });
+
+      if (useCrossOrigin) {
+        image.setAttribute('crossOrigin', 'anonymous');
       }
-      resolve(image);
+      image.src = src;
     });
 
-    image.addEventListener('error', (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      reject(error || new Error('Failed to load image'));
-    });
-
-    image.setAttribute('crossOrigin', 'anonymous');
-    image.src = url;
+  return loadSingle(trimmed, isHttp).catch(async (err) => {
+    if (!isHttp) throw err;
+    const res = await fetch(trimmed, { mode: 'cors', cache: 'reload' });
+    if (!res.ok) throw err;
+    const blob = await res.blob();
+    const fallbackUrl = URL.createObjectURL(blob);
+    const loaded = await loadSingle(fallbackUrl, false);
+    loaded._arvdoulFallbackUrl = fallbackUrl;
+    return loaded;
   });
+};
 
 function getRadianAngle(degreeValue) {
   return (degreeValue * Math.PI) / 180;
@@ -55,7 +73,12 @@ export async function getCroppedImg(
   const image = await createImage(imageSrc);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas 2D context not available');
+  if (!ctx) {
+    if (image?._arvdoulFallbackUrl) {
+      URL.revokeObjectURL(image._arvdoulFallbackUrl);
+    }
+    throw new Error('Canvas 2D context not available');
+  }
 
   const rotRad = getRadianAngle(rotation);
   const imgW = image.naturalWidth || image.width;
@@ -66,10 +89,16 @@ export async function getCroppedImg(
   canvas.width = Math.max(1, Math.round(bBoxWidth));
   canvas.height = Math.max(1, Math.round(bBoxHeight));
 
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.rotate(rotRad);
-  ctx.translate(-imgW / 2, -imgH / 2);
-  ctx.drawImage(image, 0, 0);
+  try {
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(rotRad);
+    ctx.translate(-imgW / 2, -imgH / 2);
+    ctx.drawImage(image, 0, 0);
+  } finally {
+    if (image?._arvdoulFallbackUrl) {
+      URL.revokeObjectURL(image._arvdoulFallbackUrl);
+    }
+  }
 
   const safeCropX = Math.max(0, Math.round(pixelCrop?.x || 0));
   const safeCropY = Math.max(0, Math.round(pixelCrop?.y || 0));

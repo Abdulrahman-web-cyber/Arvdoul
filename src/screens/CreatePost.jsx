@@ -1262,6 +1262,8 @@ function CreatePostProvider({ children }) {
         detail: {
           title,
           step: state.step,
+          postType: state.postType || null,
+          autoSaveStatus,
           canPublish: canPublishForTopBar,
           isPublishing: Boolean(state.loading),
           isEditing: Boolean(state.editPostId),
@@ -1275,6 +1277,7 @@ function CreatePostProvider({ children }) {
     state.loading,
     state.editPostId,
     state.scheduledTime,
+    autoSaveStatus,
     canPublishForTopBar,
   ]);
 
@@ -1296,6 +1299,20 @@ function CreatePostProvider({ children }) {
         publishPost();
       }
     };
+    const handleComposerNext = () => {
+      if (
+        stateRef.current.step === 2 &&
+        canProceedForState(stateRef.current) &&
+        !stateRef.current.loading
+      ) {
+        dispatch({ type: 'SET_STEP', payload: 3 });
+      }
+    };
+    const handleComposerSaveDraft = () => {
+      if (stateRef.current.postType && !stateRef.current.editPostId) {
+        saveDraft();
+      }
+    };
     const handleComposerBack = () => {
       if (stateRef.current.step > 2) {
         dispatch({ type: 'SET_STEP', payload: stateRef.current.step - 1 });
@@ -1306,12 +1323,16 @@ function CreatePostProvider({ children }) {
       }
     };
     window.addEventListener('arvdoul:composer_publish', handleComposerPublish);
+    window.addEventListener('arvdoul:composer_next', handleComposerNext);
+    window.addEventListener('arvdoul:composer_save_draft', handleComposerSaveDraft);
     window.addEventListener('arvdoul:composer_back', handleComposerBack);
     return () => {
       window.removeEventListener('arvdoul:composer_publish', handleComposerPublish);
+      window.removeEventListener('arvdoul:composer_next', handleComposerNext);
+      window.removeEventListener('arvdoul:composer_save_draft', handleComposerSaveDraft);
       window.removeEventListener('arvdoul:composer_back', handleComposerBack);
     };
-  }, [publishPost, goBackToLauncher, navigate]);
+  }, [publishPost, saveDraft, goBackToLauncher, navigate]);
 
   const servicesValue = useMemo(
     () => ({
@@ -2019,30 +2040,34 @@ function CreatePostShell({ children }) {
   return (
     <div className="flex flex-col flex-1">
       {state.step > 1 && <StepIndicator />}
-      <div className="flex-1 px-3 sm:px-6 pb-24 lg:pb-6">{children}</div>
-      <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0 z-20 flex justify-between items-center gap-3 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC]/95 dark:bg-[#03071B]/95 backdrop-blur-xl border-t border-slate-200/70 dark:border-white/10">
-        <button
-          type="button"
-          onClick={() => {
-            if (state.step <= 1) goBackToLauncher();
-            else dispatch({ type: 'SET_STEP', payload: state.step - 1 });
-          }}
-          className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
-        >
-          {state.step === 3 ? 'Back to Edit' : 'Back'}
-        </button>
+      <div className={hasTopAppBar ? 'flex-1 px-3 sm:px-6 pb-8' : 'flex-1 px-3 sm:px-6 pb-24 lg:pb-6'}>
+        {children}
+      </div>
+      {!hasTopAppBar && (
+        <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0 z-20 flex justify-between items-center gap-3 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F6F8FC]/95 dark:bg-[#03071B]/95 backdrop-blur-xl border-t border-slate-200/70 dark:border-white/10">
+          <button
+            type="button"
+            onClick={() => {
+              if (state.step <= 1) goBackToLauncher();
+              else dispatch({ type: 'SET_STEP', payload: state.step - 1 });
+            }}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-semibold hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+          >
+            {state.step === 3 ? 'Back to Edit' : 'Back'}
+          </button>
 
-        {state.step === 2 ? (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={saveDraft}
-              className="hidden sm:inline-flex min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors items-center gap-1.5"
-            >
-              <Icons.Save className="w-3.5 h-3.5" />
-              <span>Save Draft</span>
-            </button>
-            {!hasTopAppBar && (
+          {state.step === 2 ? (
+            <div className="flex items-center gap-2">
+              {!state.editPostId && (
+                <button
+                  type="button"
+                  onClick={saveDraft}
+                  className="hidden sm:inline-flex min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors items-center gap-1.5"
+                >
+                  <Icons.Save className="w-3.5 h-3.5" />
+                  <span>Save Draft</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => publishPost()}
@@ -2058,53 +2083,55 @@ function CreatePostShell({ children }) {
                   <span>{state.editPostId ? 'Save Changes' : 'Publish'}</span>
                 )}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => dispatch({ type: 'SET_STEP', payload: 3 })}
-              disabled={!ready}
-              className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm transition-opacity flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed"
-              style={ready ? { background: BRAND_GRADIENT } : { backgroundColor: '#64748b' }}
-            >
-              <span>Options</span>
-              <Icons.ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={saveDraft}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors flex items-center gap-1.5"
-            >
-              <Icons.Save className="w-3.5 h-3.5" />
-              <span>Save Draft</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => publishPost()}
-              disabled={state.loading || !ready}
-              className="min-h-[44px] px-6 py-2 rounded-xl font-semibold text-white text-sm shadow-lg hover:opacity-95 transition-opacity flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
-              style={{ background: BRAND_GRADIENT }}
-            >
-              {state.loading ? (
-                <>
-                  <LoadingSpinner size="xs" color="white" />
-                  <span>Publishing...</span>
-                </>
-              ) : (
-                <span>
-                  {state.editPostId
-                    ? 'Save Changes'
-                    : state.scheduledTime
-                    ? 'Schedule Post'
-                    : 'Publish Post'}
-                </span>
+              <button
+                type="button"
+                onClick={() => dispatch({ type: 'SET_STEP', payload: 3 })}
+                disabled={!ready}
+                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl font-semibold text-white text-xs sm:text-sm transition-opacity flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed"
+                style={ready ? { background: BRAND_GRADIENT } : { backgroundColor: '#64748b' }}
+              >
+                <span>Options</span>
+                <Icons.ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              {!state.editPostId && (
+                <button
+                  type="button"
+                  onClick={saveDraft}
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors flex items-center gap-1.5"
+                >
+                  <Icons.Save className="w-3.5 h-3.5" />
+                  <span>Save Draft</span>
+                </button>
               )}
-            </button>
-          </div>
-        )}
-      </div>
+              <button
+                type="button"
+                onClick={() => publishPost()}
+                disabled={state.loading || !ready}
+                className="min-h-[44px] px-6 py-2 rounded-xl font-semibold text-white text-sm shadow-lg hover:opacity-95 transition-opacity flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
+                style={{ background: BRAND_GRADIENT }}
+              >
+                {state.loading ? (
+                  <>
+                    <LoadingSpinner size="xs" color="white" />
+                    <span>Publishing...</span>
+                  </>
+                ) : (
+                  <span>
+                    {state.editPostId
+                      ? 'Save Changes'
+                      : state.scheduledTime
+                      ? 'Schedule Post'
+                      : 'Publish Post'}
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

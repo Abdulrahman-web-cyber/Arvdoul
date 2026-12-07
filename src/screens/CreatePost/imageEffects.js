@@ -53,26 +53,46 @@ export function loadImage(source) {
       return;
     }
 
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    let objectUrl = null;
-    img.onload = () => resolve(img);
-    img.onerror = () => {
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-        objectUrl = null;
-      }
-      reject(new Error('Failed to load image'));
-    };
-
     if (source instanceof File || source instanceof Blob) {
-      objectUrl = URL.createObjectURL(source);
+      const img = new Image();
+      const objectUrl = URL.createObjectURL(source);
+      img.onload = () => resolve(img);
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Failed to load image'));
+      };
       img.src = objectUrl;
-    } else if (typeof source === 'string') {
-      img.src = source;
-    } else {
-      reject(new Error('Invalid image source'));
+      return;
     }
+
+    if (typeof source === 'string') {
+      const trimmed = source.trim();
+      const isHttp = /^https?:/i.test(trimmed);
+      const img = new Image();
+      if (isHttp) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = () => resolve(img);
+      img.onerror = async () => {
+        if (isHttp) {
+          try {
+            const res = await fetch(trimmed, { mode: 'cors', cache: 'reload' });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const blob = await res.blob();
+            const fallbackImg = await loadImage(blob);
+            resolve(fallbackImg);
+            return;
+          } catch {
+            /* fall through */
+          }
+        }
+        reject(new Error('Failed to load image'));
+      };
+      img.src = trimmed;
+      return;
+    }
+
+    reject(new Error('Invalid image source'));
   });
 }
 
@@ -80,19 +100,7 @@ export function loadImage(source) {
  * Load image and revoke object URL after loading
  */
 export async function loadImageSafe(source) {
-  let objectUrl = null;
-  try {
-    if (source instanceof File || source instanceof Blob) {
-      objectUrl = URL.createObjectURL(source);
-      const img = await loadImage(objectUrl);
-      return img;
-    }
-    return await loadImage(source);
-  } finally {
-    if (objectUrl) {
-      URL.revokeObjectURL(objectUrl);
-    }
-  }
+  return await loadImage(source);
 }
 
 /**
@@ -881,28 +889,40 @@ export async function compressImage(file, options = {}) {
 /**
  * Get image dimensions without loading full image
  */
-export function getImageDimensions(source) {
+export async function getImageDimensions(source) {
+  if (source instanceof HTMLImageElement) {
+    return { width: source.naturalWidth, height: source.naturalHeight };
+  }
+
+  if (source instanceof File || source instanceof Blob) {
+    try {
+      return await new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(source);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          resolve({ width: img.naturalWidth, height: img.naturalHeight });
+        };
+        img.onerror = (err) => {
+          URL.revokeObjectURL(url);
+          reject(err);
+        };
+        img.src = url;
+      });
+    } catch (err) {
+      if (typeof createImageBitmap === 'function') {
+        const bitmap = await createImageBitmap(source);
+        try {
+          return { width: bitmap.width, height: bitmap.height };
+        } finally {
+          bitmap.close?.();
+        }
+      }
+      throw err;
+    }
+  }
+
   return new Promise((resolve, reject) => {
-    if (source instanceof HTMLImageElement) {
-      resolve({ width: source.naturalWidth, height: source.naturalHeight });
-      return;
-    }
-    
-    if (source instanceof File || source instanceof Blob) {
-      const url = URL.createObjectURL(source);
-      const img = new Image();
-      img.onload = () => {
-        URL.revokeObjectURL(url);
-        resolve({ width: img.naturalWidth, height: img.naturalHeight });
-      };
-      img.onerror = (err) => {
-        URL.revokeObjectURL(url);
-        reject(err);
-      };
-      img.src = url;
-      return;
-    }
-    
     const img = new Image();
     img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
     img.onerror = reject;

@@ -460,6 +460,16 @@ class StorageSecurityService {
     if (allowedGroup === 'IMAGES' || isSupportedImageFile(file)) {
       return normalizeImageFile(file);
     }
+    if (!(file instanceof File) || !file.name) {
+      const cleanMime = String(file.type || 'application/octet-stream').toLowerCase().split(';')[0].trim();
+      const subExt = cleanMime.includes('/') ? cleanMime.split('/')[1].replace(/[^a-z0-9]/g, '').slice(0, 8) : '';
+      const ext = subExt || 'bin';
+      const generatedName = `upload_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+      return new File([file], generatedName, {
+        type: cleanMime,
+        lastModified: typeof file.lastModified === 'number' ? file.lastModified : Date.now(),
+      });
+    }
     return file;
   }
 
@@ -545,31 +555,27 @@ class StorageSecurityService {
 
   validateFileName(fileName) {
     const errors = [];
-    
+
+    if (!fileName || typeof fileName !== 'string' || !fileName.trim()) {
+      errors.push('File name is missing');
+      return { valid: false, errors };
+    }
+
     // Check for null bytes
     if (fileName.includes('\0')) {
       errors.push('File name contains null bytes');
     }
-    
+
     // Check for directory traversal
     if (fileName.includes('..') || fileName.includes('/') || fileName.includes('\\')) {
       errors.push('File name contains path traversal characters');
     }
-    
+
     // Check length
     if (fileName.length > 255) {
       errors.push('File name too long (max 255 characters)');
     }
-    
-    // Check for forbidden characters
-    const forbiddenChars = ['<', '>', ':', '"', '|', '?', '*'];
-    for (const char of forbiddenChars) {
-      if (fileName.includes(char)) {
-        errors.push(`File name contains forbidden character: "${char}"`);
-        break;
-      }
-    }
-    
+
     return {
       valid: errors.length === 0,
       errors
@@ -730,46 +736,61 @@ class StorageSecurityService {
   }
 
   async compressImage(file, { maxSize = STORAGE_CONFIG.SECURITY.MAX_IMAGE_SIZE, quality = 0.85 } = {}) {
-    const img = await new Promise((resolve, reject) => {
-      const el = new Image();
-      const objectUrl = URL.createObjectURL(file);
-      let settled = false;
-      const revoke = () => {
-        try {
-          URL.revokeObjectURL(objectUrl);
-        } catch {
-          /* ignore */
-        }
-      };
-      const timer = setTimeout(() => {
-        if (!settled) {
+    let img;
+    let isBitmap = false;
+    try {
+      img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        let settled = false;
+        const revoke = () => {
+          try {
+            URL.revokeObjectURL(objectUrl);
+          } catch {
+            /* ignore */
+          }
+        };
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            revoke();
+            reject(new Error('Image decode timed out'));
+          }
+        }, 8000);
+
+        el.onload = () => {
+          if (settled) return;
           settled = true;
+          clearTimeout(timer);
           revoke();
-          reject(new Error('Image decode timed out'));
-        }
-      }, 8000);
+          if (!el.naturalWidth || !el.naturalHeight) {
+            reject(new Error('Image has zero dimensions'));
+            return;
+          }
+          resolve(el);
+        };
 
-      el.onload = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        revoke();
-        if (!el.naturalWidth || !el.naturalHeight) {
-          reject(new Error('Image has zero dimensions'));
-          return;
+        el.onerror = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          revoke();
+          reject(new Error('Failed to load image'));
+        };
+        el.src = objectUrl;
+      });
+    } catch (decodeErr) {
+      if (typeof createImageBitmap === 'function') {
+        img = await createImageBitmap(file);
+        isBitmap = true;
+        if (!img?.width || !img?.height) {
+          img?.close?.();
+          throw new Error('Image has zero dimensions');
         }
-        resolve(el);
-      };
-
-      el.onerror = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        revoke();
-        reject(new Error('Failed to load image'));
-      };
-      el.src = objectUrl;
-    });
+      } else {
+        throw decodeErr;
+      }
+    }
 
     const sourceType = String(file.type || 'image/jpeg').toLowerCase().split(';')[0].trim();
     // Large PNGs (>1.5MB or >maxSize) bloat dramatically on canvas.toBlob('image/png') because
@@ -816,38 +837,44 @@ class StorageSecurityService {
         );
       });
 
-    let currentMaxDim = 2048;
-    let currentQuality = Math.min(0.92, Math.max(0.5, Number(quality) || 0.85));
-    let blob = await encodeAt(currentMaxDim, currentQuality, outputMime);
+    try {
+      let currentMaxDim = 2048;
+      let currentQuality = Math.min(0.92, Math.max(0.5, Number(quality) || 0.85));
+      let blob = await encodeAt(currentMaxDim, currentQuality, outputMime);
 
-    // Step down quality & dimensions until within maxSize (e.g., 2MB avatar, 10MB post)
-    let attempts = 0;
-    while (blob.size > maxSize && attempts < 4) {
-      attempts += 1;
-      outputMime = 'image/jpeg';
-      currentQuality = Math.max(0.55, currentQuality - 0.12);
-      if (attempts >= 2) {
-        currentMaxDim = Math.round(currentMaxDim * 0.72);
+      // Step down quality & dimensions until within maxSize (e.g., 2MB avatar, 10MB post)
+      let attempts = 0;
+      while (blob.size > maxSize && attempts < 4) {
+        attempts += 1;
+        outputMime = 'image/jpeg';
+        currentQuality = Math.max(0.55, currentQuality - 0.12);
+        if (attempts >= 2) {
+          currentMaxDim = Math.round(currentMaxDim * 0.72);
+        }
+        blob = await encodeAt(currentMaxDim, currentQuality, outputMime);
       }
-      blob = await encodeAt(currentMaxDim, currentQuality, outputMime);
+
+      const actualType = blob.type || outputMime;
+      const ext = getFileExtensionForMime(actualType, 'jpg');
+      const outName = replaceFileExtension(file.name, ext);
+
+      const compressedFile = new File([blob], outName, {
+        type: actualType,
+        lastModified: Date.now()
+      });
+
+      this.logger.info('Image compressed', {
+        originalSize: file.size,
+        compressedSize: compressedFile.size,
+        reduction: ((1 - compressedFile.size / Math.max(1, file.size)) * 100).toFixed(2) + '%'
+      });
+
+      return compressedFile;
+    } finally {
+      if (isBitmap && typeof img?.close === 'function') {
+        img.close();
+      }
     }
-
-    const actualType = blob.type || outputMime;
-    const ext = getFileExtensionForMime(actualType, 'jpg');
-    const outName = replaceFileExtension(file.name, ext);
-
-    const compressedFile = new File([blob], outName, {
-      type: actualType,
-      lastModified: Date.now()
-    });
-
-    this.logger.info('Image compressed', {
-      originalSize: file.size,
-      compressedSize: compressedFile.size,
-      reduction: ((1 - compressedFile.size / Math.max(1, file.size)) * 100).toFixed(2) + '%'
-    });
-
-    return compressedFile;
   }
 }
 
@@ -939,19 +966,50 @@ class EnterpriseStorageService {
   async getFirebaseInfrastructure() {
     try {
       const firebase = await import('../firebase/firebase.js');
-      
+
       // Ensure Firebase is initialized
       if (!firebase.isFirebaseInitialized?.()) {
         await firebase.initializeFirebase?.();
       }
-      
-      // Wait for Firebase to be ready
+
+      // Wait for Firebase core and auth persistence hydration before Storage ops
       await firebase.awaitFirebaseReady?.();
-      
+      if (firebase.authPersistenceReady) {
+        await Promise.race([
+          Promise.resolve(firebase.authPersistenceReady).catch(() => null),
+          new Promise((resolve) => setTimeout(resolve, 2500)),
+        ]);
+      }
+
       return firebase;
     } catch (error) {
       this.logger.error('Failed to load Firebase infrastructure', { error: error.message });
       throw new Error('Firebase infrastructure could not be loaded');
+    }
+  }
+
+  async ensureAuthSessionForUpload(firebase, expectedUserId) {
+    if (!expectedUserId) return;
+    try {
+      const authInstance =
+        (typeof firebase?.getAuthInstance === 'function'
+          ? await firebase.getAuthInstance().catch(() => null)
+          : null) || firebase?.auth;
+      if (authInstance && typeof authInstance.authStateReady === 'function') {
+        await Promise.race([
+          authInstance.authStateReady().catch(() => null),
+          new Promise((resolve) => setTimeout(resolve, 1500)),
+        ]);
+      }
+      if (!authInstance?.currentUser?.uid) {
+        const authErr = new Error('Please sign in again to upload files.');
+        authErr.code = 'storage/unauthenticated';
+        throw authErr;
+      }
+    } catch (err) {
+      if (err?.code === 'storage/unauthenticated') {
+        throw err;
+      }
     }
   }
 
@@ -992,20 +1050,20 @@ class EnterpriseStorageService {
     const uploadId = `${operationId}_upload`;
     
     try {
-      this.logger.audit('upload_file_start', { 
-        operationId, 
-        fileName: file.name,
-        fileSize: file.size,
-        path 
+      this.logger.audit('upload_file_start', {
+        operationId,
+        fileName: file?.name || 'blob',
+        fileSize: file?.size || 0,
+        path
       });
-      
+
       // Validate & normalize file
       const validation = this.securityService.validateFile(file, {
         maxSize: options.maxSize,
         allowedTypes: options.allowedTypes,
         compressImages: options.compressImages,
       });
-      
+
       if (!validation.valid) {
         throw new Error(`File validation failed: ${validation.errors.join(', ')}`);
       }
@@ -1037,29 +1095,37 @@ class EnterpriseStorageService {
         const fileSizeMB = (fileToUpload.size / (1024 * 1024)).toFixed(2);
         throw new Error(`File size (${fileSizeMB}MB) exceeds maximum allowed (${maxSizeMB}MB)`);
       }
-      
+
       // Generate secure path if not provided
       const finalPath = path || this.securityService.generateSecurePath(
         options.userId || 'anonymous',
         fileToUpload.type,
         validation.safeFileName
       );
-      
+
+      const firebase = await this.getFirebaseInfrastructure();
+      await this.ensureAuthSessionForUpload(firebase, options.userId);
       const storage = await this.getStorageInstance();
       const storageRef = ref(storage, finalPath);
-      
+
+      const extraMetadata = Object.fromEntries(
+        Object.entries(options.metadata || {})
+          .filter(([, v]) => v !== undefined && v !== null)
+          .map(([k, v]) => [k, String(v)])
+      );
+
       // Prepare metadata (never send application/octet-stream for recognized images)
       const fileMetadata = {
         contentType: fileToUpload.type || validation.fileType || 'application/octet-stream',
         customMetadata: {
-          originalName: validation.originalName,
-          safeName: validation.safeFileName,
+          originalName: String(validation.originalName || 'upload'),
+          safeName: String(validation.safeFileName || 'upload'),
           uploadedAt: new Date().toISOString(),
-          size: fileToUpload.size.toString(),
-          operationId,
-          userId: options.userId || 'anonymous',
-          sessionId: this.logger.sessionId,
-          ...options.metadata
+          size: String(fileToUpload.size),
+          operationId: String(operationId),
+          userId: String(options.userId || 'anonymous'),
+          sessionId: String(this.logger.sessionId),
+          ...extraMetadata
         }
       };
       
@@ -1133,14 +1199,14 @@ class EnterpriseStorageService {
       this.logger.failUploadLog(uploadId, error);
       this.activeUploads.delete(uploadId);
       
-      this.logger.error('File upload failed', { 
+      this.logger.error('File upload failed', {
         operationId,
-        fileName: file.name,
-        error: error.message,
-        duration: Date.now() - startTime 
+        fileName: file?.name || 'blob',
+        error: error?.message,
+        duration: Date.now() - startTime
       });
-      
-      throw this.enhanceError(error, `Failed to upload file: ${error.message}`);
+
+      throw this.enhanceError(error, `Failed to upload file: ${error?.message || 'Unknown error'}`);
     }
   }
 
@@ -1150,13 +1216,13 @@ class EnterpriseStorageService {
         const startTime = Date.now();
         const operationId = this.generateOperationId();
         const uploadId = `${operationId}_progress`;
-        
+
         try {
-          this.logger.audit('upload_with_progress_start', { 
-            operationId, 
-            fileName: file.name,
-            fileSize: file.size,
-            path 
+          this.logger.audit('upload_with_progress_start', {
+            operationId,
+            fileName: file?.name || 'blob',
+            fileSize: file?.size || 0,
+            path
           });
           
           // Validate & normalize file
@@ -1206,21 +1272,29 @@ class EnterpriseStorageService {
           validation.safeFileName
         );
         
+        const firebase = await this.getFirebaseInfrastructure();
+        await this.ensureAuthSessionForUpload(firebase, options.userId);
         const storage = await this.getStorageInstance();
         const storageRef = ref(storage, finalPath);
-        
+
+        const extraMetadata = Object.fromEntries(
+          Object.entries(options.metadata || {})
+            .filter(([, v]) => v !== undefined && v !== null)
+            .map(([k, v]) => [k, String(v)])
+        );
+
         // Prepare metadata
         const fileMetadata = {
           contentType: fileToUpload.type || validation.fileType || 'application/octet-stream',
           customMetadata: {
-            originalName: validation.originalName,
-            safeName: validation.safeFileName,
+            originalName: String(validation.originalName || 'upload'),
+            safeName: String(validation.safeFileName || 'upload'),
             uploadedAt: new Date().toISOString(),
-            size: fileToUpload.size.toString(),
-            operationId,
-            userId: options.userId || 'anonymous',
-            sessionId: this.logger.sessionId,
-            ...options.metadata
+            size: String(fileToUpload.size),
+            operationId: String(operationId),
+            userId: String(options.userId || 'anonymous'),
+            sessionId: String(this.logger.sessionId),
+            ...extraMetadata
           }
         };
         
@@ -1309,13 +1383,13 @@ class EnterpriseStorageService {
               return;
             }
             
-            this.logger.error('Upload with progress failed', { 
+            this.logger.error('Upload with progress failed', {
               operationId,
-              fileName: file.name,
-              error: error.message
+              fileName: file?.name || 'blob',
+              error: error?.message
             });
-            
-            reject(this.enhanceError(error, `Upload failed: ${error.message}`));
+
+            reject(this.enhanceError(error, `Upload failed: ${error?.message || 'Unknown error'}`));
           },
           async () => {
             if (settled) return;
@@ -1385,7 +1459,7 @@ class EnterpriseStorageService {
               
               this.logger.error('Failed to get download URL after upload', { 
                 operationId,
-                error: urlError.message 
+                error: urlError?.message 
               });
               
               reject(this.enhanceError(urlError, 'Upload complete but failed to get download URL'));
@@ -1397,14 +1471,14 @@ class EnterpriseStorageService {
         this.metrics.errors.count++;
         this.logger.failUploadLog(uploadId, error);
         this.activeUploads.delete(uploadId);
-        
-        this.logger.error('Upload with progress initialization failed', { 
+
+        this.logger.error('Upload with progress initialization failed', {
           operationId,
-          fileName: file.name,
-          error: error.message 
+          fileName: file?.name || 'blob',
+          error: error?.message
         });
-        
-        reject(this.enhanceError(error, `Upload initialization failed: ${error.message}`));
+
+        reject(this.enhanceError(error, `Upload initialization failed: ${error?.message || 'Unknown error'}`));
       }
       })().catch(reject);
     });
@@ -2002,14 +2076,15 @@ class EnterpriseStorageService {
       'storage/project-not-found': 'Storage project not found.'
     };
     
-    const errorCode = error.code || 'unknown';
-    const errorMessage = errorMap[errorCode] || error.message || defaultMessage;
-    
+    const errObj = error || {};
+    const errorCode = errObj.code || 'unknown';
+    const errorMessage = errorMap[errorCode] || errObj.message || defaultMessage;
+
     const enhancedError = new Error(errorMessage);
     enhancedError.code = errorCode;
     enhancedError.originalError = error;
     enhancedError.timestamp = new Date().toISOString();
-    
+
     return enhancedError;
   }
 

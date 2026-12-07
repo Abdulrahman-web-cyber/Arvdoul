@@ -554,8 +554,8 @@ const PerfectAvatarUploader = React.memo(
         return;
       }
       const normalized = normalizeImageFile(file);
-      if (normalized.size > 5 * 1024 * 1024) {
-        toast.error("Maximum file size is 5MB");
+      if (normalized.size > 15 * 1024 * 1024) {
+        toast.error("Maximum file size is 15MB");
         return;
       }
       try {
@@ -586,7 +586,7 @@ const PerfectAvatarUploader = React.memo(
         setTimeout(() => setUploadProgress(0), 1000);
       } catch (error) {
         console.error("Avatar upload error:", error);
-        toast.error("Upload failed. Please try again.");
+        toast.error(error?.message || "Upload failed. Please try again.");
         setUploadProgress(0);
       }
     };

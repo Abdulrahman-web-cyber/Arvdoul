@@ -102,6 +102,7 @@ class UploadManager {
     this._abortControllers = new Map();
     this._processingSet = new Set();
     this._retryTimers = new Map();
+    this._retryCounts = new Map();
     this._destroyed = false;
   }
 
@@ -216,6 +217,7 @@ class UploadManager {
       this.active.delete(item.id);
       this._abortControllers.delete(item.id);
       this._processingSet.delete(item.id);
+      this._retryCounts.delete(item.id);
 
       this.onComplete?.(item.id, {
         url: result.downloadURL,
@@ -228,6 +230,7 @@ class UploadManager {
         this.active.delete(item.id);
         this._abortControllers.delete(item.id);
         this._processingSet.delete(item.id);
+        this._retryCounts.delete(item.id);
         return;
       }
 
@@ -242,7 +245,7 @@ class UploadManager {
       };
       const userMessage = errorMap[error?.code] || errorMap[error?.message] || error?.message || 'Upload failed';
 
-      const retryCount = (item.retryCount || 0) + 1;
+      const retryCount = (this._retryCounts.get(item.id) ?? item.retryCount ?? 0) + 1;
       if (retryCount <= this.maxRetries && !this._destroyed && error?.message !== 'Please sign in to upload images') {
         this._updateState(item.id, UPLOAD_STATES.RETRYING, 0);
         const delay = Math.min(1000 * Math.pow(2, retryCount), 16000);
@@ -251,8 +254,8 @@ class UploadManager {
           if (this._destroyed || this.cancelled.has(item.id)) return;
           this.active.delete(item.id);
           this._abortControllers.delete(item.id);
-          item.retryCount = retryCount;
-          this.queue.unshift(item);
+          this._retryCounts.set(item.id, retryCount);
+          this.queue.unshift({ ...item, retryCount });
           this._process();
         }, delay);
         this._retryTimers.set(item.id, retryTimer);
@@ -262,6 +265,7 @@ class UploadManager {
         this.active.delete(item.id);
         this._abortControllers.delete(item.id);
         this._processingSet.delete(item.id);
+        this._retryCounts.delete(item.id);
         this.onError?.(item.id, new Error(userMessage));
         toast.error(userMessage);
       }
@@ -286,6 +290,7 @@ class UploadManager {
     this.cancelled.delete(id);
     this.completed.delete(id);
     this._processingSet.delete(id);
+    this._retryCounts.delete(id);
     this.active.delete(id);
     const retryTimer = this._retryTimers.get(id);
     if (retryTimer) {
@@ -303,6 +308,7 @@ class UploadManager {
 
   cancel(id) {
     this.cancelled.add(id);
+    this._retryCounts.delete(id);
     const retryTimer = this._retryTimers.get(id);
     if (retryTimer) {
       clearTimeout(retryTimer);
@@ -325,6 +331,7 @@ class UploadManager {
       clearTimeout(timer);
     }
     this._retryTimers.clear();
+    this._retryCounts.clear();
     for (const controller of this._abortControllers.values()) {
       controller.abort();
     }
@@ -735,17 +742,17 @@ const Thumbnail = React.memo(
         )}
 
         {isError && (
-          <div className="absolute inset-0 bg-rose-950/80 flex flex-col items-center justify-center gap-0.5 p-1">
+          <button
+            type="button"
+            onClick={onRetry}
+            className="absolute inset-0 bg-rose-950/85 hover:bg-rose-900/90 flex flex-col items-center justify-center gap-0.5 p-1 min-h-[44px] focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            aria-label={`Retry uploading ${item.name || 'image'}`}
+          >
             <Icons.AlertCircle className="w-4 h-4 text-white" />
-            <button
-              type="button"
-              onClick={onRetry}
-              className="text-[10px] font-semibold text-white underline focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-              aria-label={`Retry uploading ${item.name || 'image'}`}
-            >
+            <span className="text-[10px] font-semibold text-white underline">
               Retry
-            </button>
-          </div>
+            </span>
+          </button>
         )}
 
         {isCancelled && (
@@ -754,14 +761,14 @@ const Thumbnail = React.memo(
           </div>
         )}
 
-        <span className="absolute top-1.5 left-1.5 bg-black/75 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border border-white/15 tabular-nums pointer-events-none">
+        <span className="absolute top-1.5 left-1.5 z-10 bg-black/75 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border border-white/15 tabular-nums pointer-events-none">
           {index + 1}
         </span>
 
         <button
           type="button"
           onClick={onRemove}
-          className="absolute top-1 right-1 bg-black/75 hover:bg-rose-600 text-white w-7 h-7 rounded-full flex items-center justify-center transition-colors border border-white/15 focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
+          className="absolute top-1 right-1 z-10 bg-black/75 hover:bg-rose-600 text-white w-7 h-7 rounded-full flex items-center justify-center transition-colors border border-white/15 focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
           aria-label={`Remove photo ${index + 1}`}
         >
           <Icons.X className="w-3.5 h-3.5" />
@@ -1646,7 +1653,18 @@ export default function CreateImage() {
           item.width = img.naturalWidth || img.width;
           item.height = img.naturalHeight || img.height;
         } catch (err) {
-          console.warn('[CreateImage] Dimension probe failed:', err?.message);
+          if (typeof createImageBitmap === 'function') {
+            try {
+              const bitmap = await createImageBitmap(file);
+              item.width = bitmap.width;
+              item.height = bitmap.height;
+              bitmap.close?.();
+            } catch (bitmapErr) {
+              console.warn('[CreateImage] Dimension probe failed:', bitmapErr?.message || err?.message);
+            }
+          } else {
+            console.warn('[CreateImage] Dimension probe failed:', err?.message);
+          }
         }
         newItems.push(item);
       }
@@ -1738,13 +1756,18 @@ export default function CreateImage() {
       if (!editingId) return;
       const item = mediaItems.find((m) => m.id === editingId);
       if (!item) return;
-      if (item.preview && item.preview.startsWith('blob:')) {
+
+      const { blob: _blob, url: editedObjectUrl, ...cleanUpdates } = updatedData || {};
+      const nextFile = cleanUpdates.file ? normalizeImageFile(cleanUpdates.file) : null;
+
+      if (item.preview && item.preview.startsWith('blob:') && item.preview !== editedObjectUrl) {
         URL.revokeObjectURL(item.preview);
         objectUrlsRef.current = objectUrlsRef.current.filter((u) => u !== item.preview);
       }
 
       // If previous file was uploaded during this session and replaced by an edited file, delete old asset
-      if (updatedData.file) {
+      if (nextFile) {
+        offlineQueuedIdsRef.current.delete(editingId);
         const prevPath = item.storagePath || extractStoragePathFromUrl(item.url);
         if (prevPath && sessionUploadedPathsRef.current.has(prevPath)) {
           sessionUploadedPathsRef.current.delete(prevPath);
@@ -1752,12 +1775,11 @@ export default function CreateImage() {
         }
       }
 
-      const { blob: _blob, url: editedObjectUrl, ...cleanUpdates } = updatedData || {};
       const newPreview =
         cleanUpdates.preview ||
         (editedObjectUrl && editedObjectUrl.startsWith('blob:') ? editedObjectUrl : null) ||
-        (cleanUpdates.file ? URL.createObjectURL(cleanUpdates.file) : item.preview);
-      if (newPreview && newPreview.startsWith('blob:')) {
+        (nextFile ? URL.createObjectURL(nextFile) : item.preview);
+      if (newPreview && newPreview.startsWith('blob:') && !objectUrlsRef.current.includes(newPreview)) {
         objectUrlsRef.current.push(newPreview);
       }
 
@@ -1768,12 +1790,15 @@ export default function CreateImage() {
           id: editingId,
           updates: {
             ...cleanUpdates,
+            ...(nextFile ? { file: nextFile, name: nextFile.name, size: nextFile.size } : {}),
             preview: newPreview,
-            url: cleanUpdates.file ? null : item.url,
-            storagePath: cleanUpdates.file ? null : item.storagePath,
+            url: nextFile ? null : item.url,
+            storagePath: nextFile ? null : item.storagePath,
+            error: null,
+            retryCount: 0,
             edited: true,
-            state: cleanUpdates.file ? UPLOAD_STATES.QUEUED : UPLOAD_STATES.EDITED,
-            progress: cleanUpdates.file ? 0 : 100,
+            state: nextFile ? UPLOAD_STATES.QUEUED : UPLOAD_STATES.EDITED,
+            progress: nextFile ? 0 : 100,
           },
         },
       });
@@ -1791,12 +1816,17 @@ export default function CreateImage() {
 
   const handleCollageSave = useCallback(
     (collageResult) => {
+      if (mediaItems.length >= MAX_IMAGES) {
+        toast.error(`Maximum ${MAX_IMAGES} photos reached — remove one before adding a collage`);
+        setShowCollage(false);
+        return;
+      }
       if (collageResult?.file) {
-        handleFiles([collageResult.file]);
+        handleFiles([normalizeImageFile(collageResult.file)]);
       }
       setShowCollage(false);
     },
-    [handleFiles]
+    [handleFiles, mediaItems.length]
   );
 
   useEffect(() => {
@@ -1837,7 +1867,7 @@ export default function CreateImage() {
   }, [mediaItems, selectedId, removeMedia, expandedPreview]);
 
   const allUploadsComplete = useMemo(
-    () => mediaItems.every((m) => isMediaReady(m) || !m.file),
+    () => mediaItems.every((m) => isMediaReady(m) || !m.file || m.state === UPLOAD_STATES.CANCELLED),
     [mediaItems]
   );
 
@@ -1875,30 +1905,49 @@ export default function CreateImage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {hasMedia && mediaItems.length < MAX_IMAGES && (
+            <button
+              type="button"
+              onClick={handleAddImage}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            >
+              <Icons.Plus className="w-3.5 h-3.5 text-arvdoul-purple" />
+              <span>Add Photos</span>
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => setShowCollage(true)}
+            onClick={() => {
+              if (mediaItems.length >= MAX_IMAGES) {
+                toast.error(`Maximum ${MAX_IMAGES} photos reached — remove one before creating a collage`);
+                return;
+              }
+              setShowCollage(true);
+            }}
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <Icons.LayoutGrid className="w-3.5 h-3.5 text-arvdoul-purple" />
             <span>Collage</span>
           </button>
 
-          <button
-            type="button"
-            onClick={saveDraft}
-            disabled={autoSaveStatus === 'saving' || !allUploadsComplete}
-            title={!allUploadsComplete ? 'Waiting for uploads to finish' : 'Save draft'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-            style={{ background: BRAND_GRADIENT }}
-          >
-            {autoSaveStatus === 'saving' ? (
-              <LoadingSpinner size="xs" color="white" />
-            ) : (
-              <Icons.Save className="w-3.5 h-3.5" />
-            )}
-            <span>Save Draft</span>
-          </button>
+          {!state.editPostId && (
+            <button
+              type="button"
+              onClick={saveDraft}
+              disabled={autoSaveStatus === 'saving' || !allUploadsComplete}
+              title={!allUploadsComplete ? 'Waiting for uploads to finish' : 'Save draft'}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              style={{ background: BRAND_GRADIENT }}
+            >
+              {autoSaveStatus === 'saving' ? (
+                <LoadingSpinner size="xs" color="white" />
+              ) : (
+                <Icons.Save className="w-3.5 h-3.5" />
+              )}
+              <span>Save Draft</span>
+            </button>
+          )}
         </div>
       </div>
 

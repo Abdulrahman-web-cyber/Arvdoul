@@ -7,7 +7,7 @@ import { useSound } from "../../hooks/useSound.js";
 import { useAnalytics } from "../../hooks/useAnalytics.js";
 import { useTheme } from "../../context/ThemeContext";
 import { cn } from "../../lib/utils.js";
-import { Search, Menu, X, ChevronLeft, SlidersHorizontal, RefreshCw, QrCode, Share2, MoreVertical, Plus, Phone, Video, Gift, Info, CheckCircle2, Camera, Calendar, Settings, WifiOff, Flame, LayoutGrid, Smartphone, Sparkles } from "lucide-react";
+import { Search, Menu, X, ChevronLeft, SlidersHorizontal, RefreshCw, QrCode, Share2, MoreVertical, Plus, Phone, Video, Gift, Info, CheckCircle2, Camera, Calendar, Settings, WifiOff, Flame, LayoutGrid, Smartphone, Sparkles, Bookmark, Check } from "lucide-react";
 import { resolveActorName } from "../../services/profileReadModel.js";
 import { ArvdoulEmblem, ArvdoulWordmark } from "./ArvdoulLogo";
 import { BRAND_GRADIENT, brandHexRgba, brandRgba, tokens } from '../../design-system/tokens.js';
@@ -1948,11 +1948,17 @@ export const TopAppBar = ({
               )}
 
               {currentMode === "composer" && (
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
                     <CircularButton
-                      icon={X}
-                      label="Close"
+                      icon={composerHeaderState?.step >= 2 ? ChevronLeft : X}
+                      label={
+                        composerHeaderState?.step === 3
+                          ? "Back to compose"
+                          : composerHeaderState?.step === 2
+                          ? "Back to formats"
+                          : "Close"
+                      }
                       theme={theme}
                       onClick={() => {
                         if (onBack) {
@@ -1965,26 +1971,84 @@ export const TopAppBar = ({
                       }}
                     />
                     <span
-                      className="text-base font-bold"
+                      className="text-sm sm:text-base font-bold truncate"
                       style={{ color: tokens.textPrimary }}
                     >
-                      {contextualTitle}
+                      {composerHeaderState?.title || contextualTitle}
                     </span>
                   </div>
-                  {(!composerHeaderState || composerHeaderState.step === 2) && (
-                    <button
-                      type="button"
-                      disabled={Boolean(composerHeaderState && (!composerHeaderState.canPublish || composerHeaderState.isPublishing))}
-                      onClick={() => {
-                        if (onAction) onAction();
-                        else window.dispatchEvent(new CustomEvent("arvdoul:composer_publish", { detail: { source: "topbar" } }));
-                      }}
-                      className="min-h-[40px] px-4 py-1.5 rounded-full text-white text-xs font-bold shadow-lg hover:brightness-110 active:scale-95 transition-all disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
-                      style={{ backgroundImage: tokens.brandGradient }}
-                    >
-                      {composerHeaderState?.isPublishing ? "Publishing..." : composerHeaderState?.scheduledTime ? "Schedule" : "Publish"}
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {composerHeaderState && composerHeaderState.step >= 2 && !composerHeaderState.isEditing && (
+                      <button
+                        type="button"
+                        aria-label="Save draft"
+                        title="Save draft"
+                        disabled={composerHeaderState.autoSaveStatus === "saving"}
+                        onClick={() => {
+                          window.dispatchEvent(new CustomEvent("arvdoul:composer_save_draft", { detail: { source: "topbar" } }));
+                        }}
+                        className="min-h-[40px] min-w-[40px] px-2.5 sm:px-3 py-1.5 rounded-full border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                        style={{
+                          background: tokens.iconBg,
+                          borderColor: tokens.iconBorder,
+                          color: tokens.textPrimary,
+                        }}
+                      >
+                        {composerHeaderState.autoSaveStatus === "saving" ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : composerHeaderState.autoSaveStatus === "saved" ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                        ) : (
+                          <Bookmark className="w-3.5 h-3.5" />
+                        )}
+                        <span className="hidden sm:inline">
+                          {composerHeaderState.autoSaveStatus === "saving"
+                            ? "Saving"
+                            : composerHeaderState.autoSaveStatus === "saved"
+                            ? "Saved"
+                            : "Draft"}
+                        </span>
+                      </button>
+                    )}
+                    {composerHeaderState?.step === 2 && (
+                      <button
+                        type="button"
+                        disabled={!composerHeaderState.canPublish || composerHeaderState.isPublishing}
+                        onClick={() => {
+                          window.dispatchEvent(new CustomEvent("arvdoul:composer_next", { detail: { source: "topbar" } }));
+                        }}
+                        className="min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition-all active:scale-95 disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
+                        style={{
+                          background: tokens.iconBg,
+                          borderColor: tokens.iconBorder,
+                          color: tokens.textPrimary,
+                        }}
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span>Options</span>
+                      </button>
+                    )}
+                    {(!composerHeaderState || composerHeaderState.step >= 2) && (
+                      <button
+                        type="button"
+                        disabled={Boolean(composerHeaderState && (!composerHeaderState.canPublish || composerHeaderState.isPublishing))}
+                        onClick={() => {
+                          if (onAction) onAction();
+                          else window.dispatchEvent(new CustomEvent("arvdoul:composer_publish", { detail: { source: "topbar" } }));
+                        }}
+                        className="min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-full text-white text-xs font-bold shadow-lg hover:brightness-110 active:scale-95 transition-all disabled:opacity-45 disabled:pointer-events-none cursor-pointer whitespace-nowrap shrink-0"
+                        style={{ backgroundImage: tokens.brandGradient }}
+                      >
+                        {composerHeaderState?.isPublishing
+                          ? "Publishing..."
+                          : composerHeaderState?.isEditing
+                          ? "Save"
+                          : composerHeaderState?.scheduledTime
+                          ? "Schedule"
+                          : "Publish"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

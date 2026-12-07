@@ -5,8 +5,9 @@ import { motion } from "framer-motion";
 import { Grid, Columns, Layout, Download, X, Sparkles, Image as ImageIcon, Plus, ArrowLeftRight } from "lucide-react";
 import { toast } from 'sonner';
 import { cn } from '../../lib/utils';
-import { tokens } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT, tokens } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
 export const COLLAGE_LAYOUTS = [
   { id: 'grid-2', count: 2, label: 'Split Vertical', icon: Columns },
@@ -78,11 +79,17 @@ export default function Collage({
 
   // Add more images
   const handleAddImage = (e) => {
-    const files = Array.from(e.target.files || []).filter((f) => f.type?.startsWith('image/'));
-    if (!files.length) return;
+    const files = Array.from(e.target.files || [])
+      .filter((f) => isSupportedImageFile(f))
+      .map((f) => normalizeImageFile(f));
+    if (!files.length) {
+      e.target.value = '';
+      return;
+    }
     const availableSlots = 6 - selectedImages.length;
     if (availableSlots <= 0) {
       toast.info('Maximum 6 images in a single collage');
+      e.target.value = '';
       return;
     }
 
@@ -148,19 +155,56 @@ export default function Collage({
     }
     ctx.fillRect(0, 0, baseWidth, baseHeight);
 
-    // Preload HTMLImages
-    const loadedImages = await Promise.all(
-      selectedImages.map(
-        (item) =>
-          new Promise((resolve) => {
-            const img = new Image();
-            img.crossOrigin = 'anonymous';
-            img.onload = () => resolve(img);
-            img.onerror = () => resolve(null);
-            img.src = item.url;
-          })
-      )
-    );
+    // Preload HTMLImages safely (avoid crossOrigin on blob/data URLs and recover from cache-poisoned HTTP CORS)
+    const loadCollageSource = async (item) => {
+      const decodeUrl = (src, withCors) =>
+        new Promise((resolve) => {
+          const img = new Image();
+          if (withCors) img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = () => resolve(null);
+          img.src = src;
+        });
+
+      if (item.file) {
+        const localUrl = URL.createObjectURL(item.file);
+        try {
+          const loaded = await decodeUrl(localUrl, false);
+          if (loaded) return loaded;
+        } finally {
+          try { URL.revokeObjectURL(localUrl); } catch { /* noop */ }
+        }
+      }
+
+      const rawUrl = String(item.url || '').trim();
+      if (!rawUrl) return null;
+      const isHttp = /^https?:/i.test(rawUrl);
+      const direct = await decodeUrl(rawUrl, isHttp);
+      if (direct) return direct;
+
+      if (isHttp) {
+        try {
+          const res = await fetch(rawUrl, { mode: 'cors', cache: 'reload' });
+          if (res.ok) {
+            const blob = await res.blob();
+            const fallbackUrl = URL.createObjectURL(blob);
+            try {
+              return await decodeUrl(fallbackUrl, false);
+            } finally {
+              try { URL.revokeObjectURL(fallbackUrl); } catch { /* noop */ }
+            }
+          }
+        } catch {
+          /* fall through */
+        }
+      }
+      return null;
+    };
+
+    const loadedImages = await Promise.all(selectedImages.map(loadCollageSource));
+    if (loadedImages.some((img) => !img)) {
+      throw new Error('Unable to load one or more selected photos for the collage');
+    }
 
     const pad = Math.round((spacing / 100) * baseWidth * 0.1);
     const cornerRadius = Math.round((radius / 100) * baseWidth * 0.08);
@@ -266,32 +310,39 @@ export default function Collage({
       const canvas = await renderCollageToCanvas();
       if (!canvas) throw new Error('Canvas render failed');
 
-      canvas.toBlob((blob) => {
-        if (!blob) {
-          toast.error('Failed to create collage image', { id: 'collage_export' });
-          setIsExporting(false);
-          return;
-        }
-
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
-        const file = new File([blob], `collage_${Date.now()}.jpg`, { type: 'image/jpeg' });
-
-        toast.success('Collage created successfully! ✨', { id: 'collage_export' });
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+      if (!blob) {
+        toast.error('Failed to create collage image', { id: 'collage_export' });
         setIsExporting(false);
+        return;
+      }
 
-        if (saveDirectlyToPost && onSave) {
-          onSave({ file, blob, url: dataUrl });
-        } else {
-          // Download to device
-          const a = document.createElement('a');
-          a.href = dataUrl;
-          a.download = `arvdoul_collage_${Date.now()}.jpg`;
-          a.click();
-        }
-      }, 'image/jpeg', 0.92);
+      const exportUrl = URL.createObjectURL(blob);
+      const file = new File([blob], `collage_${Date.now()}.jpg`, { type: 'image/jpeg' });
+
+      toast.success('Collage created successfully', { id: 'collage_export' });
+      setIsExporting(false);
+
+      if (saveDirectlyToPost && onSave) {
+        onSave({ file, blob, url: exportUrl });
+        setTimeout(() => {
+          try { URL.revokeObjectURL(exportUrl); } catch { /* noop */ }
+        }, 1500);
+      } else {
+        // Download to device
+        const a = document.createElement('a');
+        a.href = exportUrl;
+        a.download = `arvdoul_collage_${Date.now()}.jpg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => {
+          try { URL.revokeObjectURL(exportUrl); } catch { /* noop */ }
+        }, 4000);
+      }
     } catch (err) {
       console.error('Collage export error:', err);
-      toast.error('Error generating collage', { id: 'collage_export' });
+      toast.error(err?.message || 'Error generating collage', { id: 'collage_export' });
       setIsExporting(false);
     }
   };
@@ -313,7 +364,10 @@ export default function Collage({
         {/* Modal Header */}
         <div className={cn('flex items-center justify-between px-6 py-4 border-b shrink-0', isDark ? 'border-white/10' : 'border-slate-200')}>
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-white shadow-lg shadow-purple-600/30">
+            <div
+              className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-purple-600/30"
+              style={{ background: BRAND_GRADIENT }}
+            >
               <Grid className="w-5 h-5" />
             </div>
             <div>
@@ -326,7 +380,7 @@ export default function Collage({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className={cn('p-2 rounded-xl transition', isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100')}
+            className={cn('min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition', isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -459,7 +513,7 @@ export default function Collage({
                       type="button"
                       onClick={() => handleRemoveImage(img.id)}
                       aria-label={`Remove thumbnail ${idx + 1}`}
-                      className="absolute top-1 right-1 p-0.5 rounded-full bg-black/60 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition"
+                      className="absolute top-1 right-1 p-1 rounded-full bg-black/65 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition after:content-[''] after:absolute after:-inset-2"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -512,13 +566,14 @@ export default function Collage({
                     key={ar.id}
                     onClick={() => setAspectRatio(ar.id)}
                     className={cn(
-                      "py-1.5 rounded-xl text-xs font-semibold transition text-center",
+                      "min-h-[38px] py-1.5 rounded-xl text-xs font-semibold transition text-center",
                       aspectRatio === ar.id
-                        ? "bg-arvdoul-gradient text-white shadow"
+                        ? "text-white shadow"
                         : isDark
                         ? "bg-white/5 text-slate-400 hover:text-white"
                         : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                     )}
+                    style={aspectRatio === ar.id ? { background: BRAND_GRADIENT } : undefined}
                   >
                     {ar.id}
                   </button>
@@ -591,7 +646,7 @@ export default function Collage({
           <button
             type="button"
             onClick={onClose}
-            className={cn('px-4 py-2 rounded-xl text-xs font-semibold', isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900')}
+            className={cn('min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold', isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900')}
           >
             Cancel
           </button>
@@ -602,7 +657,7 @@ export default function Collage({
               onClick={() => handleExport(false)}
               disabled={selectedImages.length < 2 || isExporting}
               className={cn(
-                'px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-40',
+                'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-40',
                 isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200'
               )}
             >
@@ -614,7 +669,8 @@ export default function Collage({
               type="button"
               onClick={() => handleExport(true)}
               disabled={selectedImages.length < 2 || isExporting}
-              className="px-5 py-2.5 rounded-full bg-arvdoul-gradient hover:opacity-95 text-white text-xs font-bold shadow-lg shadow-purple-600/30 active:scale-95 transition disabled:opacity-40 flex items-center gap-1.5"
+              className="min-h-[44px] px-5 py-2.5 rounded-full hover:opacity-95 text-white text-xs font-bold shadow-lg shadow-purple-600/30 active:scale-95 transition disabled:opacity-40 flex items-center gap-1.5"
+              style={{ background: BRAND_GRADIENT }}
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Add to Post</span>

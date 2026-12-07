@@ -17,7 +17,11 @@ import {
   deleteUploadedStorageAsset,
   extractStoragePathFromUrl,
 } from './postMediaPipeline.js';
-import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
+import {
+  isSupportedImageFile,
+  normalizeImageFile,
+  replaceFileExtension,
+} from '../../utils/imageUploadUtils.js';
 
 const DateTimePicker = lazy(() => import('react-datepicker'));
 
@@ -46,14 +50,26 @@ const compressImage = (file) =>
       canvas.height = height;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        reject(new Error('Canvas 2D context unavailable'));
+        if (file.size <= MAX_COVER_SIZE) {
+          resolve(file);
+        } else {
+          reject(new Error('Canvas 2D context unavailable'));
+        }
         return;
       }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
       ctx.drawImage(img, 0, 0, width, height);
+      const jpgName = replaceFileExtension(file.name || 'event_cover.jpg', 'jpg');
       canvas.toBlob(
         (blob) => {
-          if (blob) resolve(new File([blob], file.name || 'event_cover.jpg', { type: 'image/jpeg' }));
-          else reject(new Error('Compression failed'));
+          if (blob) {
+            resolve(new File([blob], jpgName, { type: 'image/jpeg', lastModified: Date.now() }));
+          } else if (file.size <= MAX_COVER_SIZE) {
+            resolve(file);
+          } else {
+            reject(new Error('Compression failed'));
+          }
         },
         'image/jpeg',
         0.85
@@ -61,7 +77,11 @@ const compressImage = (file) =>
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      reject(new Error('Failed to load image'));
+      if (file.size <= MAX_COVER_SIZE) {
+        resolve(file);
+      } else {
+        reject(new Error('Failed to load image'));
+      }
     };
     img.src = objectUrl;
   });

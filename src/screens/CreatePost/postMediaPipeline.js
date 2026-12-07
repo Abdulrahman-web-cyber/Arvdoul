@@ -42,6 +42,8 @@ export async function generateImageThumbnailBlob(file) {
         finish(null);
         return;
       }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, h);
       ctx.drawImage(img, 0, 0, w, h);
       canvas.toBlob(
         (blob) => {
