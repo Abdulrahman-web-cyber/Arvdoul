@@ -40,6 +40,7 @@ import MessageBubble from '../components/messaging/MessageBubble.jsx';
 import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
 import { ChatSkeleton } from '../components/UI/Skeleton.jsx';
 import { patchWarmConversationPreview, patchWarmConversationUnread, readWarmThread, writeWarmThread, removeWarmThread } from '../utils/localContentCache.js';
+import { filterLiveMessages } from '../utils/messageExpiry.js';
 import EmptyState from '../design-system/EmptyState.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { cn } from '../lib/utils';
@@ -324,7 +325,7 @@ export default function ChatScreen() {
     setLoadError(null);
     setConversation(warm?.conversation ?? null);
     setPeerMeta(null);
-    setMessages(Array.isArray(warm?.messages) ? warm.messages : []);
+    setMessages(filterLiveMessages(Array.isArray(warm?.messages) ? warm.messages : []));
     setTypingUsers({});
     setReplyTo(null);
     setEditingMessage(null);
@@ -817,6 +818,9 @@ export default function ChatScreen() {
           clientId: localId,
         });
         reconcileSentMessage(localId, res);
+        // Sending ends the typing burst; otherwise the peer keeps seeing
+        // "typing…" until the 4s expiry timer even though the message arrived.
+        getMessagingService().sendTypingIndicator?.(conversationId, uid, false).catch?.(() => {});
         if (!res?.offlineQueued && uid && conversationId) {
           patchWarmConversationPreview(uid, conversationId, {
             preview: typeof data.content === 'string' ? data.content : '',
@@ -1095,6 +1099,9 @@ export default function ChatScreen() {
           },
         });
         reconcileSentMessage(localId, res);
+        // Sending ends the typing burst; otherwise the peer keeps seeing
+        // "typing…" until the 4s expiry timer even though the message arrived.
+        getMessagingService().sendTypingIndicator?.(conversationId, uid, false).catch?.(() => {});
         if (!res?.offlineQueued && uid && conversationId) {
           patchWarmConversationPreview(uid, conversationId, {
             preview: content || '',

@@ -190,9 +190,11 @@ export default function ProfilePublicScreen() {
       setShowScannerModal(false);
       setShowOptionsMenu(false);
       setShowVerificationModal(false);
-    } else if (relationshipError) {
-      setRelationshipError(false);
     }
+    // Always clear a previous relationship error when a load starts. Keying
+    // this on `relationshipError` inside a memoized callback with stale deps
+    // left the error screen permanent after a successful retry.
+    setRelationshipError(false);
 
     const safetyTimer = setTimeout(() => {
       if (isMountedRef.current) setLocalLoading(false);

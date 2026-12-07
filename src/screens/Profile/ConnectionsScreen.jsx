@@ -1452,7 +1452,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     tabVisible.friends && {
       id: 'friends',
       label: isOwner ? 'Friends' : 'Mutual',
-      count: tabCount('friends', isOwner ? (targetProfile?.friendCount ?? storeFriendCount) : targetProfile?.friendCount, friends.length),
+      // A visitor sees the mutual list, never the target's total friend count.
+      count: tabCount('friends', isOwner ? (targetProfile?.friendCount ?? storeFriendCount) : friends.length, friends.length),
       icon: ShieldCheck,
     },
     tabVisible.requests && { id: 'requests', label: 'Requests', count: combinedRequestsCount, icon: Inbox },

@@ -167,18 +167,29 @@ export default function ProfilePreviewScreen({
     return resolveCapabilities({
       viewer: isOwnerView ? authUser : { uid: `preview_${viewPerspective}_visitor` },
       target: effectiveProfile,
+      // Preview must project the real relationship, never assert one to make a
+      // perspective look populated. A private profile viewed as "follower" by a
+      // non-follower correctly stays masked.
       relationship: isOwnerView
         ? { isOwner: true }
         : {
             isOwner: false,
-            isFollowing: viewPerspective === 'follower' || viewPerspective === 'connection',
-            isFollower: viewPerspective === 'follower' || viewPerspective === 'connection',
-            isMutualFriend: viewPerspective === 'connection',
+            isFollowing: storeFollowStatus?.isFollowing === true,
+            isFollower: storeFollowStatus?.isFollower === true,
+            isMutualFriend: storeFollowStatus?.isMutualFriend === true,
             requestStatus: storeFollowStatus?.requestStatus ?? null,
           },
       viewAs: isOwnerView ? null : viewPerspective,
     });
-  }, [authUser, effectiveProfile, viewPerspective, storeFollowStatus?.requestStatus]);
+  }, [
+    authUser,
+    effectiveProfile,
+    viewPerspective,
+    storeFollowStatus?.isFollowing,
+    storeFollowStatus?.isFollower,
+    storeFollowStatus?.isMutualFriend,
+    storeFollowStatus?.requestStatus,
+  ]);
 
   // Apply the capability decision once; the view layer never re-derives it.
   const projectedProfile = useMemo(
