@@ -9,7 +9,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import passportService from '../../services/passportService';
-import { shareProfile, copyToClipboard } from '../../utils/shareUtils';
+import { shareUrl, copyToClipboard } from '../../utils/shareUtils';
 import { generateQrDataUrl } from '../../utils/qrCodeGenerator';
 import { readWarmProfile } from '../../utils/localContentCache.js';
 import {
@@ -214,12 +214,12 @@ export default function PassportScreen() {
   }, [showQR]);
 
   const handleShare = async () => {
-    if (!passport) return;
+    if (!passport?.passportUrl) return;
     try {
-      const res = await shareProfile({
-        id: passport.userId,
-        username: passport.username,
-        displayName: passport.displayName,
+      const subject = passport.displayName || passport.username || 'Citizen';
+      const res = await shareUrl(passport.passportUrl, {
+        title: `${subject} · Arvdoul Sovereign Passport`,
+        text: `Verify ${subject}'s Arvdoul Citizen Passport`,
       });
       if (res.copied) {
         toast.success('Passport credential link copied');

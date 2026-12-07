@@ -8,8 +8,8 @@
  * @component
  */
 
-import { memo } from "react";
-import { Users, UserCheck } from "lucide-react";
+import { memo, useState } from "react";
+import { Users, UserCheck, ChevronDown } from "lucide-react";
 import { cn } from '../../lib/utils';
 import { LazyImage } from '../../components/Shared/LazyImage';
 
@@ -25,8 +25,10 @@ const ProfileSocialContext = memo(({
   theme = 'dark',
   capabilities = null,
   onFriendClick,
+  onCommunityClick = null,
 }) => {
   const isDark = theme === 'dark';
+  const [communitiesExpanded, setCommunitiesExpanded] = useState(false);
 
   const communitiesCount = Array.isArray(sharedCommunities) ? sharedCommunities.length : 0;
   const canShowFriends = capabilities?.canViewFriends === true;
@@ -60,6 +62,16 @@ const ProfileSocialContext = memo(({
 
   const followsYou = Boolean(relationship?.isFollower || relationship?.followsYou);
   const mutualFollow = followsYou && isFollowing;
+
+  const canClickCommunity = typeof onCommunityClick === 'function';
+  const handleCommunitiesTrigger = () => {
+    if (!canClickCommunity || communitiesCount === 0) return;
+    if (communitiesCount === 1) {
+      onCommunityClick(sharedCommunities[0]);
+    } else {
+      setCommunitiesExpanded((prev) => !prev);
+    }
+  };
 
   return (
     <div
@@ -120,28 +132,66 @@ const ProfileSocialContext = memo(({
         )}
 
         {canShowCommunities && (
-          <div
-            className={cn(
-              "flex items-center gap-3 px-4 py-3",
-              isDark ? "bg-transparent" : "bg-white"
-            )}
-          >
-            <div className={cn(
-              "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
-              isDark ? "bg-white/[0.06] text-purple-300" : "bg-purple-50 text-arvdoul-purple"
-            )}>
-              <Users className="w-3.5 h-3.5" />
-            </div>
+          canClickCommunity ? (
+            <button
+              type="button"
+              onClick={handleCommunitiesTrigger}
+              aria-expanded={communitiesCount > 1 ? communitiesExpanded : undefined}
+              className={cn(
+                "flex items-center gap-3 px-4 py-3 transition-colors cursor-pointer group text-left w-full",
+                isDark ? "bg-transparent hover:bg-white/[0.04]" : "bg-white hover:bg-slate-50"
+              )}
+            >
+              <div className={cn(
+                "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
+                isDark ? "bg-white/[0.06] text-purple-300" : "bg-purple-50 text-arvdoul-purple"
+              )}>
+                <Users className="w-3.5 h-3.5" />
+              </div>
 
-            <div className="min-w-0">
-              <div className="text-xs font-semibold truncate">
-                {communitiesCount} shared {communitiesCount === 1 ? 'community' : 'communities'}
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold truncate group-hover:text-arvdoul-purple dark:group-hover:text-purple-300 transition-colors">
+                  {communitiesCount} shared {communitiesCount === 1 ? 'community' : 'communities'}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {communitiesSnippet}
+                </div>
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {communitiesSnippet}
+              {communitiesCount > 1 && (
+                <ChevronDown
+                  className={cn(
+                    "w-3.5 h-3.5 shrink-0 transition-transform",
+                    communitiesExpanded && "rotate-180",
+                    isDark ? "text-slate-400" : "text-slate-500"
+                  )}
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+          ) : (
+            <div
+              className={cn(
+                "flex items-center gap-3 px-4 py-3",
+                isDark ? "bg-transparent" : "bg-white"
+              )}
+            >
+              <div className={cn(
+                "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
+                isDark ? "bg-white/[0.06] text-purple-300" : "bg-purple-50 text-arvdoul-purple"
+              )}>
+                <Users className="w-3.5 h-3.5" />
+              </div>
+
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">
+                  {communitiesCount} shared {communitiesCount === 1 ? 'community' : 'communities'}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {communitiesSnippet}
+                </div>
               </div>
             </div>
-          </div>
+          )
         )}
 
         {canShowRelationship && (
@@ -193,6 +243,35 @@ const ProfileSocialContext = memo(({
           </div>
         )}
       </div>
+
+      {communitiesExpanded && canClickCommunity && canShowCommunities && communitiesCount > 1 && (
+        <div
+          className={cn(
+            "border-t px-4 py-2.5 flex flex-wrap gap-2",
+            isDark ? "border-white/[0.08] bg-white/[0.02]" : "border-slate-200/80 bg-white/90"
+          )}
+        >
+          {sharedCommunities.map((comm, idx) => {
+            const label = comm?.name || comm?.title || 'Community';
+            const key = comm?.id || comm?.communityId || idx;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => onCommunityClick(comm)}
+                className={cn(
+                  "min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer",
+                  isDark
+                    ? "bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.1] text-slate-200"
+                    : "bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800"
+                )}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 });

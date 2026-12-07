@@ -74,6 +74,7 @@ const SearchScreen = memo(() => {
   const [showFilters, setShowFilters] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [followBusyIds, setFollowBusyIds] = useState(() => new Set());
 
   const {
     query,
@@ -206,6 +207,45 @@ const SearchScreen = memo(() => {
     })();
     return () => { cancelled = true; };
   }, [user?.uid, trendingCreatorIds, setTrending]);
+
+  useEffect(() => {
+    const onFollowChanged = (evt) => {
+      const detail = evt?.detail;
+      if (!detail?.targetUserId || !detail?.followState) return;
+      const isFollowing = detail.followState === 'following';
+      const requestStatus = detail.followState === 'requested' ? 'pending' : null;
+      setTrending((prev) => {
+        if (!prev || !Array.isArray(prev.creators)) return prev;
+        let touched = false;
+        const nextCreators = prev.creators.map((c) => {
+          if ((c.id || c.uid) !== detail.targetUserId) return c;
+          touched = true;
+          return { ...c, isFollowing, requestStatus };
+        });
+        return touched ? { ...prev, creators: nextCreators } : prev;
+      });
+    };
+    const onAuthorHidden = (evt) => {
+      const detail = evt?.detail || {};
+      const hiddenId = detail.targetId;
+      if (!hiddenId) return;
+      if (detail.action === 'block' || detail.action === 'mute') {
+        setTrending((prev) => {
+          if (!prev || !Array.isArray(prev.creators)) return prev;
+          return {
+            ...prev,
+            creators: prev.creators.filter((c) => (c.id || c.uid) !== hiddenId),
+          };
+        });
+      }
+    };
+    window.addEventListener('arvdoul:follow-changed', onFollowChanged);
+    window.addEventListener('arvdoul:author_hidden', onAuthorHidden);
+    return () => {
+      window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
+      window.removeEventListener('arvdoul:author_hidden', onAuthorHidden);
+    };
+  }, [setTrending]);
 
   // Handle search submission
   const handleSearch = useCallback((searchQuery = query) => {
@@ -348,27 +388,32 @@ const SearchScreen = memo(() => {
       toast.error('Sign in to follow creators');
       return;
     }
-    if (!creatorId || creatorId === user.uid) return;
+    if (!creatorId || creatorId === user.uid || followBusyIds.has(creatorId)) return;
     const creators = Array.isArray(trending?.creators) ? trending.creators : [];
     const target = creators.find((c) => (c.id || c.uid) === creatorId);
     const wasFollowing = Boolean(target?.isFollowing);
     const wasRequested = Boolean(target?.requestStatus === 'pending');
     const applyState = (following, requestStatus = null) => {
-      if (!trending || !Array.isArray(trending.creators)) return;
-      setTrending({
-        ...trending,
-        creators: trending.creators.map((c) => ((c.id || c.uid) === creatorId
-          ? { ...c, isFollowing: following, requestStatus }
-          : c)),
+      setTrending((prev) => {
+        if (!prev || !Array.isArray(prev.creators)) return prev;
+        return {
+          ...prev,
+          creators: prev.creators.map((c) => ((c.id || c.uid) === creatorId
+            ? { ...c, isFollowing: following, requestStatus }
+            : c)),
+        };
       });
     };
+    setFollowBusyIds((prev) => new Set(prev).add(creatorId));
     // Optimistic: a private target becomes a *pending request*, not a follow.
     applyState(!wasFollowing && !wasRequested, null);
     try {
+      let finalFollowState = 'none';
       if (wasFollowing || wasRequested) {
         if (wasRequested) await getUserService().cancelFollowRequest(user.uid, creatorId);
         else await getUserService().unfollowUser(user.uid, creatorId);
         applyState(false, null);
+        finalFollowState = 'none';
         toast.success(wasRequested ? 'Request withdrawn' : 'Unfollowed');
       } else {
         const res = await getUserService().followUser(user.uid, creatorId);
@@ -376,17 +421,28 @@ const SearchScreen = memo(() => {
         // "Requested" rather than claiming a completed follow.
         if (res?.requested || res?.requestStatus === 'pending') {
           applyState(false, 'pending');
+          finalFollowState = 'requested';
           toast.success('Follow request sent');
         } else {
           applyState(true, null);
+          finalFollowState = 'following';
           toast.success('Following');
         }
       }
+      window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+        detail: { targetUserId: creatorId, followState: finalFollowState },
+      }));
     } catch (err) {
       applyState(wasFollowing, wasRequested ? 'pending' : null);
       toast.error(err?.message || 'Could not update follow');
+    } finally {
+      setFollowBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(creatorId);
+        return next;
+      });
     }
-  }, [user?.uid, trending, setTrending]);
+  }, [user?.uid, trending?.creators, followBusyIds, setTrending]);
 
   // Show search results or home content
   const renderContent = () => {
@@ -450,6 +506,7 @@ const SearchScreen = memo(() => {
           creators={Array.isArray(trending?.creators) ? trending.creators : []}
           onFollow={handleFollow}
           onCreatorClick={handleCreatorClick}
+          followBusyIds={followBusyIds}
         />
 
         {/* Bottom Spacer for Navigation */}

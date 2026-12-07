@@ -1102,6 +1102,7 @@ exports.likeVideo = onCall(async (data, context) => {
 
     if (action === 'liked' && ownerId && ownerId !== uid) {
       await Promise.allSettled([
+        awardXpSafe(ownerId, 'like_received', { source: `${primaryId}_${uid}` }),
         enqueuePush(ownerId, {
           type: 'like',
           senderId: uid,
@@ -1165,6 +1166,7 @@ exports.shareVideo = onCall(async (data, context) => {
         platform,
         createdAt: FieldValue.serverTimestamp(),
       }),
+      awardXpSafe(uid, 'post_shared', { source: primaryRef.id }),
     ]);
 
     return { success: true, postId: primaryRef.id };

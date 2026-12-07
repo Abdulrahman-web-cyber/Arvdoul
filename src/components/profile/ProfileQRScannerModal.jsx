@@ -21,7 +21,12 @@ import { X, Camera, Upload, Search, CheckCircle2, AlertCircle, Loader2, ScanLine
 import { toast } from 'sonner';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { useAuth } from '../../context/AuthContext';
 import { getUserService } from '../../services/userService';
+import { getProfileHandle } from '../../utils/shareUtils';
+import { pickDisplayName, pickHandle } from '../../services/profileReadModel.js';
+import { getSafeAvatarUrl } from '../../utils/avatarUtils';
+import { LazyImage } from '../Shared/LazyImage';
 
 const ProfileQRScannerModal = memo(({
   isOpen,
@@ -29,6 +34,8 @@ const ProfileQRScannerModal = memo(({
   theme = 'light',
 }) => {
   const navigate = useNavigate();
+  const { user: currentUser } = useAuth();
+  const viewerId = currentUser?.uid || null;
   const isDark = theme === 'dark';
 
   const videoRef = useRef(null);
@@ -43,6 +50,7 @@ const ProfileQRScannerModal = memo(({
   const [isProcessing, setIsProcessing] = useState(false);
   const [manualInput, setManualInput] = useState('');
   const [scannedResult, setScannedResult] = useState(null);
+  const [lookupError, setLookupError] = useState(null);
 
   // Stop camera helper
   const stopCamera = useCallback(() => {
@@ -107,46 +115,60 @@ const ProfileQRScannerModal = memo(({
 
   // Handle successful detection
   const handleDetected = useCallback(async (targetIdOrUsername) => {
-    if (isProcessing) return;
+    if (isProcessing || !targetIdOrUsername) return;
     setIsProcessing(true);
+    setLookupError(null);
+    setScannedResult(null);
     stopCamera();
 
-    toast.success(`QR Code detected! Loading profile...`);
+    const loadingToastId = toast.loading('Looking up Arvdoul citizen...');
 
-    // Fetch user to verify profile
     try {
       const userService = getUserService();
       let targetProfile = null;
 
-      // Try fetching by userId or username
-      targetProfile = await userService.getUserProfile(targetIdOrUsername).catch(() => null);
+      targetProfile = await userService.getUserProfile(targetIdOrUsername, viewerId).catch(() => null);
       if (!targetProfile) {
-        targetProfile = await userService.getUserByUsername(targetIdOrUsername).catch(() => null);
+        targetProfile = await userService.getUserByUsername(targetIdOrUsername, viewerId).catch(() => null);
       }
 
-      const finalId = targetProfile?.id || targetProfile?.uid || targetIdOrUsername;
+      if (!targetProfile) {
+        toast.error('No profile found for that QR code or handle', { id: loadingToastId });
+        setLookupError(`No citizen found matching "${targetIdOrUsername}". Check the handle or code and try again.`);
+        return;
+      }
+
+      if (targetProfile.isBlocked || targetProfile.isBlockedBy || targetProfile.isBlocking) {
+        toast.error('This profile is unavailable', { id: loadingToastId });
+        setLookupError('This profile cannot be opened due to privacy or block settings.');
+        return;
+      }
+
+      const finalId = targetProfile.id || targetProfile.uid || targetIdOrUsername;
+      const resolvedUsername = pickHandle([targetProfile.username, targetProfile.handle]) || '';
+      const resolvedName = pickDisplayName([targetProfile.displayName, targetProfile.name], { fallback: resolvedUsername || 'Citizen' });
+      const avatar = getSafeAvatarUrl(targetProfile.photoURL, resolvedName, finalId);
+      const navHandle = getProfileHandle(targetProfile) || finalId;
+
+      toast.success(`Found ${resolvedName}`, { id: loadingToastId });
       setScannedResult({
         id: finalId,
-        username: targetProfile?.username || targetIdOrUsername,
-        displayName: targetProfile?.displayName || targetIdOrUsername,
-        photoURL: targetProfile?.photoURL || null,
+        username: resolvedUsername,
+        displayName: resolvedName,
+        photoURL: avatar,
       });
 
-      // Navigate after brief confirmation
       setTimeout(() => {
         onClose();
-        navigate(`/profile/${finalId}`);
-      }, 900);
+        navigate(`/profile/${encodeURIComponent(navHandle)}`);
+      }, 750);
     } catch (e) {
-      // Direct navigation fallback
-      setTimeout(() => {
-        onClose();
-        navigate(`/profile/${targetIdOrUsername}`);
-      }, 700);
+      toast.error('Could not verify profile right now. Please try again.', { id: loadingToastId });
+      setLookupError('Unable to reach Arvdoul directory. Check your connection and try again.');
     } finally {
       setIsProcessing(false);
     }
-  }, [isProcessing, navigate, onClose, stopCamera]);
+  }, [isProcessing, viewerId, navigate, onClose, stopCamera]);
 
   // Real-time camera scanner loop
   const startScanningLoop = useCallback(() => {
@@ -277,24 +299,27 @@ const ProfileQRScannerModal = memo(({
     try {
       const img = new Image();
       const objectUrl = URL.createObjectURL(file);
-      img.src = objectUrl;
+      let canvas;
+      try {
+        img.src = objectUrl;
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+        });
 
-      await new Promise((resolve, reject) => {
-        img.onload = resolve;
-        img.onerror = reject;
-      });
-
-      const natW = img.naturalWidth || img.width;
-      const natH = img.naturalHeight || img.height;
-      const maxDim = 1024;
-      const scale = Math.min(1, maxDim / Math.max(natW, natH));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(natW * scale));
-      canvas.height = Math.max(1, Math.round(natH * scale));
+        const natW = img.naturalWidth || img.width;
+        const natH = img.naturalHeight || img.height;
+        const maxDim = 1024;
+        const scale = Math.min(1, maxDim / Math.max(natW, natH));
+        canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(natW * scale));
+        canvas.height = Math.max(1, Math.round(natH * scale));
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-      URL.revokeObjectURL(objectUrl);
 
       if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
         try {
@@ -596,16 +621,42 @@ const ProfileQRScannerModal = memo(({
           </form>
         )}
 
+        {/* Lookup Error Banner */}
+        {lookupError && !scannedResult && (
+          <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-start justify-between gap-2.5 animate-fade-in mb-3">
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+              <p className="text-xs text-rose-500 dark:text-rose-300 leading-snug">
+                {lookupError}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setLookupError(null);
+                if (activeMode === 'camera') startCamera();
+              }}
+              className="shrink-0 px-2.5 py-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-[11px] font-bold text-rose-600 dark:text-rose-200 cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Scanned Result Banner */}
         {scannedResult && (
           <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-3 animate-fade-in mb-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
-            <div className="truncate">
-              <div className="text-xs font-bold text-emerald-500 truncate">
+            {scannedResult.photoURL ? (
+              <LazyImage src={scannedResult.photoURL} alt="" className="w-9 h-9 rounded-full object-cover shrink-0 ring-2 ring-emerald-500/40" />
+            ) : (
+              <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+            )}
+            <div className="truncate min-w-0">
+              <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 truncate">
                 Found {scannedResult.displayName}
               </div>
-              <div className="text-[11px] text-slate-400 truncate">
-                Opening profile @{scannedResult.username}...
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {scannedResult.username ? `Opening @${scannedResult.username}...` : 'Opening profile...'}
               </div>
             </div>
           </div>

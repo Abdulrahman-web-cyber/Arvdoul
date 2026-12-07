@@ -47,7 +47,35 @@ export function getPassportUrl(profile) {
  */
 export function getGlobalIdentityCode(profile) {
   const id = typeof profile === 'string' ? profile.trim() : (profile?.uid || profile?.id || '');
-  return id ? `ARV-${String(id).toUpperCase()}` : '';
+  return id ? `ARV-${String(id)}` : '';
+}
+
+/**
+ * Shares an arbitrary Arvdoul URL using the native share sheet when available,
+ * otherwise copies the link to the clipboard.
+ *
+ * @returns {Promise<{shared: boolean, copied: boolean, cancelled: boolean, url: string}>}
+ */
+export async function shareUrl(url, { title, text } = {}) {
+  const safeUrl = typeof url === 'string' ? url.trim() : '';
+  if (!safeUrl) {
+    throw new Error('A shareable URL is required');
+  }
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ ...(title ? { title } : {}), url: safeUrl, ...(text ? { text } : {}) });
+      return { shared: true, copied: false, cancelled: false, url: safeUrl };
+    } catch (error) {
+      // The user dismissing the share sheet is not an error.
+      if (error?.name === 'AbortError') {
+        return { shared: false, copied: false, cancelled: true, url: safeUrl };
+      }
+    }
+  }
+
+  await copyToClipboard(safeUrl);
+  return { shared: false, copied: true, cancelled: false, url: safeUrl };
 }
 
 /**
@@ -59,21 +87,7 @@ export function getGlobalIdentityCode(profile) {
 export async function shareProfile(profile, { title, text } = {}) {
   const url = getProfileUrl(profile);
   const shareTitle = title || `${profile?.displayName || 'Profile'} on Arvdoul`;
-
-  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-    try {
-      await navigator.share({ title: shareTitle, url, ...(text ? { text } : {}) });
-      return { shared: true, copied: false, cancelled: false, url };
-    } catch (error) {
-      // The user dismissing the share sheet is not an error.
-      if (error?.name === 'AbortError') {
-        return { shared: false, copied: false, cancelled: true, url };
-      }
-    }
-  }
-
-  await copyToClipboard(url);
-  return { shared: false, copied: true, cancelled: false, url };
+  return shareUrl(url, { title: shareTitle, text });
 }
 
 /** Copies text using the async clipboard API with an execCommand fallback. */

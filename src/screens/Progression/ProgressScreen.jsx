@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { unknownNumber } from '../../lib/unknownNumber.js';
-import { levelSystemService, getCitizenTier, getPerksForLevel, LEVEL_PERKS, getPrestigeInfo, XP_RULES } from "../../services/levelSystemService";
+import { levelSystemService, getCitizenTier, getPerksForLevel, LEVEL_PERKS, getPrestigeInfo, XP_RULES, getLevelInfo } from "../../services/levelSystemService";
 import { getMonetizationService } from "../../services/monetizationService.js";
 import { getUserService } from "../../services/userService.js";
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -45,7 +45,7 @@ export default function ProgressScreen() {
         shouldForceLevel
           ? levelSystemService.getLevelInfo(currentUid, { force: true })
           : levelSystemService.getLevelInfo(currentUid),
-        getMonetizationService().getBalance(currentUid),
+        getMonetizationService().getBalance(currentUid, { forceRefresh: forceProfileRefresh }),
       ];
       if (forceProfileRefresh || snapshot?.activeDaysCount == null) {
         requests.push(getUserService().getUserProfile(currentUid, currentUid));
@@ -102,13 +102,27 @@ export default function ProgressScreen() {
   useEffect(() => {
     if (!currentUid) return;
     const onProgressionUpdate = (event) => {
-      const targetUid = event?.detail?.userId;
+      const detail = event?.detail;
+      const targetUid = detail?.userId;
       if (targetUid && targetUid !== currentUid) return;
-      if (typeof event?.detail?.activeStreak === 'number') {
-        setActiveStreak(event.detail.activeStreak);
+      if (typeof detail?.activeStreak === 'number') {
+        setActiveStreak(detail.activeStreak);
       }
-      if (typeof event?.detail?.activeDaysCount === 'number') {
-        setActiveDaysCount(event.detail.activeDaysCount);
+      if (typeof detail?.activeDaysCount === 'number') {
+        setActiveDaysCount(detail.activeDaysCount);
+      }
+      if (detail?.experience != null && Number.isFinite(Number(detail.experience))) {
+        const nextXp = Number(detail.experience);
+        const computed = getLevelInfo(nextXp);
+        setLevelInfo((prev) => ({
+          ...(prev || {}),
+          ...computed,
+          ...(detail?.newLevel != null ? { level: Number(detail.newLevel) } : {}),
+          experience: nextXp,
+        }));
+      }
+      if (typeof detail?.coinReward === 'number' && detail.coinReward > 0) {
+        setLiveBalance((prev) => (typeof prev === 'number' ? prev + detail.coinReward : prev));
       }
       levelSystemService.invalidate(currentUid);
       loadProgression({ forceProfileRefresh: true });

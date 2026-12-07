@@ -295,6 +295,33 @@ const deleteUserDataHandler = async (data, context) => {
       }
     }
 
+    // Private-account follow requests, mutes, and restricts (both directions)
+    const directionalEdgeSpecs = [
+      { coll: 'follow_requests', a: 'fromUserId', b: 'toUserId' },
+      { coll: 'mutes', a: 'muterId', b: 'mutedId' },
+      { coll: 'restricts', a: 'restricterId', b: 'restrictedId' },
+    ];
+    for (const spec of directionalEdgeSpecs) {
+      let edgeDocs = (await db.collection(spec.coll)
+        .where(spec.a, '==', userId).limit(1000).get()).docs;
+      edgeDocs = edgeDocs.concat(
+        (await db.collection(spec.coll).where(spec.b, '==', userId).limit(1000).get()).docs
+      );
+      const uniqueEdgeIds = [...new Set(edgeDocs.map(d => d.id))];
+      const edgeBatches = chunkArray(uniqueEdgeIds, 500);
+      for (const batch of edgeBatches) {
+        const wb = db.batch();
+        batch.forEach(id => wb.delete(db.collection(spec.coll).doc(id)));
+        await wb.commit();
+        totalDeleted += batch.length;
+        if (totalDeleted >= MAX_DIRECT_DELETIONS) {
+          remaining.push(spec.coll);
+          await enqueueDeletionTask(userId, remaining, cursors);
+          return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
+        }
+      }
+    }
+
     // Posts, Comments, Stories (with subcollection cleanup)
     await processCollectionWithSubs('posts', 'authorId');
     if (totalDeleted >= MAX_DIRECT_DELETIONS) {
@@ -363,6 +390,15 @@ const deleteUserDataHandler = async (data, context) => {
       log('warn', 'users_private cleanup failed during deletion', { userId, error: err.message });
     });
     await userDocRef.delete();
+
+    // Remove user's own recommendations tree and references in others' recommendations.
+    try {
+      const ownRecsRef = db.collection('user_recommendations').doc(userId);
+      await deleteSubcollectionsSequentially(ownRecsRef, ['users']);
+      await ownRecsRef.delete().catch(() => {});
+    } catch (err) {
+      log('WARN', 'Could not delete own user_recommendations tree', { userId, error: err.message });
+    }
 
     // Remove from user recommendations (collection group). Bounded pages: the
     // group spans every `users` subcollection at any depth, so an unbounded
@@ -508,15 +544,28 @@ exports.getMutualFriends = functions.https.onCall(async (data, context) => {
       throw new functions.https.HttpsError('permission-denied', 'This profile does not share its friends list with you.');
     }
 
-    const [myFollowsSnap, otherFollowsSnap] = await Promise.all([
+    const [myFollowsSnap, otherFollowsSnap, blocksOutSnap, blocksInSnap, mutesOutSnap] = await Promise.all([
       db.collection('follows').where('followerId', '==', uid).limit(200).get(),
       db.collection('follows').where('followerId', '==', otherUserId).limit(200).get(),
+      db.collection('blocks').where('blockerId', '==', uid).limit(200).get(),
+      db.collection('blocks').where('blockedId', '==', uid).limit(200).get(),
+      db.collection('mutes').where('muterId', '==', uid).limit(200).get(),
     ]);
-    const myFollowing = new Set(myFollowsSnap.docs.map(d => d.data().followingId));
+
+    const hiddenSet = new Set([uid, otherUserId]);
+    blocksOutSnap.docs.forEach(d => { const id = d.data()?.blockedId; if (id) hiddenSet.add(id); });
+    blocksInSnap.docs.forEach(d => { const id = d.data()?.blockerId; if (id) hiddenSet.add(id); });
+    mutesOutSnap.docs.forEach(d => { const id = d.data()?.mutedId; if (id) hiddenSet.add(id); });
+
+    const myFollowing = new Set(myFollowsSnap.docs.map(d => d.data()?.followingId).filter(Boolean));
     const mutualIds = [];
+    const seenMutual = new Set();
     for (const doc of otherFollowsSnap.docs) {
-      const id = doc.data().followingId;
-      if (myFollowing.has(id)) mutualIds.push(id);
+      const id = doc.data()?.followingId;
+      if (id && !hiddenSet.has(id) && !seenMutual.has(id) && myFollowing.has(id)) {
+        seenMutual.add(id);
+        mutualIds.push(id);
+      }
     }
 
     const profiles = [];
@@ -525,14 +574,26 @@ exports.getMutualFriends = functions.https.onCall(async (data, context) => {
       const ids = mutualIds.slice(0, 50);
       const userSnaps = ids.length ? await db.getAll(...ids.map((id) => db.collection('users').doc(id))) : [];
       userSnaps.forEach(snap => {
-        if (snap.exists) {
-          const u = snap.data();
-          profiles.push({
-            id: snap.id, username: u.username, displayName: u.displayName,
-            photoURL: u.photoURL, isPrivate: u.isPrivate,
-            followerCount: u.followerCount, followingCount: u.followingCount,
-          });
+        if (!snap.exists) return;
+        const u = snap.data() || {};
+        if (u.isDeleted === true || u.status === 'deleted' || u.isBanned === true || u.banned === true || u.isSuspended === true) {
+          return;
         }
+        profiles.push({
+          id: snap.id,
+          uid: snap.id,
+          username: u.username || '',
+          displayName: u.displayName || '',
+          photoURL: u.photoURL || '',
+          bio: u.bio || '',
+          isPrivate: Boolean(u.isPrivate),
+          isVerified: Boolean(u.isVerified || u.verified),
+          verified: Boolean(u.isVerified || u.verified),
+          isCreator: Boolean(u.isCreator),
+          level: u.level ?? u.citizenLevel ?? null,
+          followerCount: Number(u.followerCount ?? 0),
+          followingCount: Number(u.followingCount ?? 0),
+        });
       });
     }
 
@@ -551,79 +612,203 @@ exports.getMutualFriends = functions.https.onCall(async (data, context) => {
 });
 
 // ----------------------------------------------------------------------
-//  3. generateFriendRecommendations (callable – admin only)
+//  3. generateFriendRecommendations (callable – self or admin)
 // ----------------------------------------------------------------------
 exports.generateFriendRecommendations = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
-  await checkRateLimit(uid, 'friendRecommendations', 5, 60000);
-  if (!(await checkIsAdmin(context))) {
-    throw new functions.https.HttpsError('permission-denied', 'Only administrators can generate recommendations.');
+  await checkRateLimit(uid, 'friendRecommendations', 10, 60000);
+
+  const requestedTarget = typeof data?.userId === 'string' && data.userId.trim() ? data.userId.trim() : uid;
+  const isSelf = requestedTarget === uid;
+  if (!isSelf && !(await checkIsAdmin(context))) {
+    throw new functions.https.HttpsError('permission-denied', 'You can only generate recommendations for your own account.');
   }
 
-  const targetUserId = data.userId || uid;
+  const targetUserId = requestedTarget;
+  const reqLimit = Math.min(Math.max(Number(data?.limit) || 20, 1), 30);
+
   // Admin-triggered write to another user's recommendations: audit it.
-  await writeAudit(uid, 'generate_friend_recommendations', targetUserId, {}, 'user');
+  if (!isSelf) {
+    await writeAudit(uid, 'generate_friend_recommendations', targetUserId, { limit: reqLimit }, 'user');
+  }
+
   try {
     const recsRef = db.collection('user_recommendations').doc(targetUserId).collection('users');
-    const existingSnap = await recsRef.limit(500).get();
-    if (!existingSnap.empty) {
-      const batch = db.batch();
-      existingSnap.docs.forEach(d => batch.delete(d.ref));
-      await batch.commit();
-    }
 
-    const theirFollowsSnap = await db.collection('follows')
-      .where('followerId', '==', targetUserId)
-      .limit(100)
-      .get();
-    const followingIds = new Set(theirFollowsSnap.docs.map(d => d.data().followingId));
-    if (followingIds.size === 0) return { success: true, count: 0 };
+    const [
+      theirFollowsSnap,
+      followersOfTargetSnap,
+      blocksOutSnap,
+      blocksInSnap,
+      mutesOutSnap,
+      pendingFollowReqSnap,
+    ] = await Promise.all([
+      db.collection('follows').where('followerId', '==', targetUserId).limit(200).get(),
+      db.collection('follows').where('followingId', '==', targetUserId).limit(200).get(),
+      db.collection('blocks').where('blockerId', '==', targetUserId).limit(200).get(),
+      db.collection('blocks').where('blockedId', '==', targetUserId).limit(200).get(),
+      db.collection('mutes').where('muterId', '==', targetUserId).limit(200).get(),
+      db.collection('follow_requests')
+        .where('fromUserId', '==', targetUserId)
+        .where('status', '==', 'pending')
+        .limit(200)
+        .get(),
+    ]);
 
-    const followersOfTargetSnap = await db.collection('follows')
-      .where('followingId', '==', targetUserId)
-      .limit(200)
-      .get();
-    const followersOfTarget = new Set(followersOfTargetSnap.docs.map(d => d.data().followerId));
+    const followingIds = new Set(theirFollowsSnap.docs.map(d => d.data()?.followingId).filter(Boolean));
+    const followersOfTarget = new Set(followersOfTargetSnap.docs.map(d => d.data()?.followerId).filter(Boolean));
 
-    const mutualSet = new Set([...followingIds].filter(id => followersOfTarget.has(id)));
-    if (mutualSet.size === 0) return { success: true, count: 0 };
+    const excludedIds = new Set([targetUserId, ...followingIds]);
+    blocksOutSnap.docs.forEach(d => { const id = d.data()?.blockedId; if (id) excludedIds.add(id); });
+    blocksInSnap.docs.forEach(d => { const id = d.data()?.blockerId; if (id) excludedIds.add(id); });
+    mutesOutSnap.docs.forEach(d => { const id = d.data()?.mutedId; if (id) excludedIds.add(id); });
+    pendingFollowReqSnap.docs.forEach(d => { const id = d.data()?.toUserId; if (id) excludedIds.add(id); });
 
-    const candidateCount = new Map();
-    const mutualArray = [...mutualSet];
-    for (let i = 0; i < mutualArray.length; i += 10) {
-      const batch = mutualArray.slice(i, i + 10);
-      await Promise.all(batch.map(async (friendId) => {
+    const candidateScore = new Map();
+    const mutualArray = [...followingIds].filter(id => followersOfTarget.has(id)).slice(0, 12);
+    const sampledIds = new Set(mutualArray);
+
+    // Sample friends-of-friends from mutuals first (stronger social signal)
+    for (let i = 0; i < mutualArray.length; i += 6) {
+      const slice = mutualArray.slice(i, i + 6);
+      await Promise.all(slice.map(async (friendId) => {
         const snap = await db.collection('follows')
           .where('followerId', '==', friendId)
-          .limit(50)
+          .limit(30)
           .get();
         snap.docs.forEach(doc => {
-          const candidate = doc.data().followingId;
-          if (candidate !== targetUserId && !followingIds.has(candidate)) {
-            candidateCount.set(candidate, (candidateCount.get(candidate) || 0) + 1);
+          const candidate = doc.data()?.followingId;
+          if (candidate && !excludedIds.has(candidate)) {
+            const weight = followersOfTarget.has(candidate) ? 4 : 3;
+            candidateScore.set(candidate, (candidateScore.get(candidate) || 0) + weight);
           }
         });
       }));
     }
 
-    const sorted = [...candidateCount.entries()]
+    // If few mutual connections exist, sample broader following graph (up to 6 non-mutual follows)
+    if (mutualArray.length < 6 && followingIds.size > 0) {
+      const extraFollows = [...followingIds]
+        .filter(id => !sampledIds.has(id))
+        .slice(0, 6);
+      if (extraFollows.length > 0) {
+        await Promise.all(extraFollows.map(async (followedId) => {
+          const snap = await db.collection('follows')
+            .where('followerId', '==', followedId)
+            .limit(30)
+            .get();
+          snap.docs.forEach(doc => {
+            const candidate = doc.data()?.followingId;
+            if (candidate && !excludedIds.has(candidate)) {
+              const weight = followersOfTarget.has(candidate) ? 2 : 1;
+              candidateScore.set(candidate, (candidateScore.get(candidate) || 0) + weight);
+            }
+          });
+        }));
+      }
+    }
+
+    // Also lightly boost existing followers whom the user does not follow back yet ("Follow Back" candidates)
+    for (const followerId of followersOfTarget) {
+      if (!excludedIds.has(followerId)) {
+        candidateScore.set(followerId, (candidateScore.get(followerId) || 0) + 2);
+      }
+    }
+
+    // Supplement with active creators & notable citizens if FoF yields fewer than reqLimit
+    if (candidateScore.size < reqLimit) {
+      const [creatorsSnap, popularSnap] = await Promise.all([
+        db.collection('users')
+          .where('isCreator', '==', true)
+          .orderBy('followerCount', 'desc')
+          .limit(30)
+          .get()
+          .catch(() => ({ docs: [] })),
+        db.collection('users')
+          .orderBy('followerCount', 'desc')
+          .limit(30)
+          .get()
+          .catch(() => ({ docs: [] })),
+      ]);
+
+      const addFallbackDocs = (docs, baseWeight) => {
+        docs.forEach(doc => {
+          const id = doc.id;
+          if (!id || excludedIds.has(id) || candidateScore.has(id)) return;
+          const u = doc.data() || {};
+          if (u.isDeleted === true || u.status === 'deleted' || u.isBanned === true || u.banned === true || u.isSuspended === true) {
+            return;
+          }
+          const followerBoost = Math.min(Number(u.followerCount || 0) / 10000, 0.45);
+          candidateScore.set(id, baseWeight + followerBoost);
+        });
+      };
+
+      addFallbackDocs(creatorsSnap.docs || [], 0.6);
+      if (candidateScore.size < reqLimit) {
+        addFallbackDocs(popularSnap.docs || [], 0.3);
+      }
+    }
+
+    const rankedIds = [...candidateScore.entries()]
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 20);
+      .slice(0, Math.min(candidateScore.size, reqLimit * 2));
 
-    const batch = db.batch();
-    sorted.forEach(([recId, score]) => {
-      batch.set(recsRef.doc(recId), {
-        userId: recId,
-        score,
-        updatedAt: FieldValue.serverTimestamp(),
+    const recommendations = [];
+    if (rankedIds.length > 0) {
+      const userSnaps = await db.getAll(...rankedIds.map(([id]) => db.collection('users').doc(id)));
+      const scoreById = new Map(rankedIds);
+      for (const snap of userSnaps) {
+        if (!snap.exists) continue;
+        const u = snap.data() || {};
+        if (u.isDeleted === true || u.status === 'deleted' || u.isBanned === true || u.banned === true || u.isSuspended === true) {
+          continue;
+        }
+        recommendations.push({
+          id: snap.id,
+          uid: snap.id,
+          userId: snap.id,
+          username: u.username || '',
+          displayName: u.displayName || '',
+          photoURL: u.photoURL || '',
+          bio: u.bio || '',
+          isVerified: Boolean(u.isVerified || u.verified),
+          verified: Boolean(u.isVerified || u.verified),
+          isCreator: Boolean(u.isCreator),
+          isPrivate: Boolean(u.isPrivate),
+          level: u.level ?? u.citizenLevel ?? null,
+          followerCount: Number(u.followerCount ?? 0),
+          followingCount: Number(u.followingCount ?? 0),
+          score: Number((scoreById.get(snap.id) || 0).toFixed(3)),
+        });
+        if (recommendations.length >= reqLimit) break;
+      }
+    }
+
+    const existingSnap = await recsRef.limit(500).get();
+    if (!existingSnap.empty) {
+      const delBatch = db.batch();
+      existingSnap.docs.forEach(d => delBatch.delete(d.ref));
+      await delBatch.commit();
+    }
+
+    if (recommendations.length > 0) {
+      const writeBatch = db.batch();
+      recommendations.forEach((rec) => {
+        writeBatch.set(recsRef.doc(rec.id), {
+          userId: rec.id,
+          score: rec.score,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
       });
-    });
-    await batch.commit();
+      await writeBatch.commit();
+    }
 
-    log('INFO', 'Recommendations regenerated for user', { targetUserId, count: sorted.length });
-    return { success: true, count: sorted.length };
+    log('INFO', 'Recommendations regenerated for user', { targetUserId, count: recommendations.length, isSelf });
+    return { success: true, recommendations, count: recommendations.length };
   } catch (error) {
-    log('ERROR', 'generateFriendRecommendations failed', { uid, error: error.message });
+    if (error instanceof functions.https.HttpsError) throw error;
+    log('ERROR', 'generateFriendRecommendations failed', { uid, targetUserId, error: error.message });
     throw new functions.https.HttpsError('internal', error.message);
   }
 });

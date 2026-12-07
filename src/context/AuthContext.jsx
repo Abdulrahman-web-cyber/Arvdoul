@@ -6,8 +6,9 @@ import { createContext, useContext, useState, useEffect, useCallback, useMemo, u
 import { useNavigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { useAppStore } from "../store/appStore";
-import { useProfileStore } from "../store/profileStore";
+import { useProfileStore, patchCachedProfile } from "../store/profileStore";
 import { useAnalyticsStore } from "../store/analyticsStore";
+import { getLevelInfo } from "../shared/levelConfig.cjs";
 import {
   computeProfileComplete,
   needsOnboarding as computeNeedsOnboarding,
@@ -697,16 +698,25 @@ export function AuthProvider({ children }) {
               const nextRawXp = profile.experience ?? profile.xp;
               const nextXp = nextRawXp !== undefined && nextRawXp !== null && Number.isFinite(Number(nextRawXp)) ? Number(nextRawXp) : null;
               const nextLevel = profile.level !== undefined && profile.level !== null && Number.isFinite(Number(profile.level)) ? Number(profile.level) : null;
+              const nextLevelInfo = nextXp !== null ? getLevelInfo(nextXp) : null;
               useProfileStore.setState((s) => {
                 if (s.profile && (s.profile.uid === uid || s.profile.id === uid)) {
                   const nextState = { profile: { ...s.profile, ...profile } };
                   if (nextXp !== null) nextState.experience = nextXp;
                   if (nextLevel !== null) nextState.level = nextLevel;
+                  if (nextLevelInfo) nextState.levelInfo = nextLevelInfo;
                   return nextState;
                 }
                 return s;
               });
               if (progressionChanged) {
+                patchCachedProfile(uid, {
+                  ...(nextXp !== null ? { experience: nextXp } : {}),
+                  ...(nextLevel !== null ? { level: nextLevel } : {}),
+                  ...(profile.activeStreak != null ? { activeStreak: profile.activeStreak } : {}),
+                  ...(profile.activeDaysCount != null ? { activeDaysCount: profile.activeDaysCount } : {}),
+                  ...(profile.lastActiveDay ? { lastActiveDay: profile.lastActiveDay } : {}),
+                });
                 import('../services/levelSystemService.js')
                   .then(({ levelSystemService }) => levelSystemService.invalidate?.(uid))
                   .catch(() => {});
@@ -744,6 +754,7 @@ export function AuthProvider({ children }) {
                     const nextState = { profile: { ...s.profile, ...merged } };
                     if (nextXp !== null) nextState.experience = nextXp;
                     if (nextLevel !== null) nextState.level = nextLevel;
+                    if (nextLevelInfo) nextState.levelInfo = nextLevelInfo;
                     return nextState;
                   }
                   return s;
@@ -757,26 +768,26 @@ export function AuthProvider({ children }) {
             if (isFirstSnapshot) {
               const today = new Date().toISOString().slice(0, 10);
               const dailyKey = `${uid}:${today}`;
+              if (profile.lastActiveDay === today) {
+                userService._markRecordedActiveDay?.(uid, today);
+              }
               let shouldCreditDailyLogin = profile.lastActiveDay !== today && !_attemptedDailyLogin.has(dailyKey);
               if (shouldCreditDailyLogin) {
                 try {
-                  if (
-                    localStorage.getItem(`arvdoul_daily_login_${uid}`) === today ||
-                    localStorage.getItem(`arvdoul_active_day_${uid}`) === today
-                  ) {
+                  if (localStorage.getItem(`arvdoul_daily_login_verified_${uid}`) === today) {
                     shouldCreditDailyLogin = false;
                   }
                 } catch { /* storage restricted */ }
               }
               if (shouldCreditDailyLogin) {
                 _attemptedDailyLogin.add(dailyKey);
-                userService._markRecordedActiveDay?.(uid, today);
                 import('../services/levelSystemService.js')
-                  .then(({ levelSystemService, getLevelInfo }) =>
+                  .then(({ levelSystemService, getLevelInfo: computeLevel }) =>
                     levelSystemService.recordActiveDay({ userId: uid }).then((res) => {
                       levelSystemService.invalidate?.(uid);
                       if (!isMounted.current || generation !== profileListenerGenerationRef.current) return res;
                       if (res?.success) {
+                        userService._markRecordedActiveDay?.(uid, today);
                         const patch = {
                           ...(res.activeStreak != null ? { activeStreak: res.activeStreak } : {}),
                           ...(res.activeDaysCount != null ? { activeDaysCount: res.activeDaysCount } : {}),
@@ -793,8 +804,8 @@ export function AuthProvider({ children }) {
                           if (s.profile && (s.profile.uid === uid || s.profile.id === uid)) {
                             const nextXpVal = res.experience ?? s.experience;
                             const nextLvlVal = res.newLevel ?? s.level;
-                            const nextInfo = typeof nextXpVal === 'number' && typeof getLevelInfo === 'function'
-                              ? getLevelInfo(nextXpVal)
+                            const nextInfo = typeof nextXpVal === 'number' && typeof computeLevel === 'function'
+                              ? computeLevel(nextXpVal)
                               : s.levelInfo;
                             return {
                               profile: { ...s.profile, ...patch },
@@ -805,20 +816,17 @@ export function AuthProvider({ children }) {
                           }
                           return s;
                         });
+                        patchCachedProfile(uid, patch);
                         if (updated.isProfileComplete === true || updated.profileCompletedAt) {
                           writeWarmProfile(uid, updated);
                         }
                       }
-                      try {
-                        localStorage.setItem(`arvdoul_daily_login_${uid}`, today);
-                        localStorage.setItem(`arvdoul_active_day_${uid}`, today);
-                      } catch { /* ignore */ }
                       return res;
                     })
                   )
                   .catch((err) => {
                     _attemptedDailyLogin.delete(dailyKey);
-                    userService._recordedActiveDays?.delete(`${uid}_${today}`);
+                    userService._clearRecordedActiveDay?.(uid, today);
                     console.warn('[Auth] daily-login XP not credited', err?.message);
                   });
               }
@@ -1735,6 +1743,113 @@ export function AuthProvider({ children }) {
       console.warn('Failed to cleanup reCAPTCHA:', error);
     }
   }, [authService]);
+
+  useEffect(() => {
+    const uid = user?.uid || null;
+    if (!uid || typeof window === 'undefined') return undefined;
+
+    const applyProgressionEvent = (evt) => {
+      const detail = evt?.detail;
+      if (!detail || (detail.userId && detail.userId !== uid)) return;
+      const xpVal = detail.experience != null && Number.isFinite(Number(detail.experience))
+        ? Number(detail.experience)
+        : null;
+      const lvlVal = detail.newLevel != null && Number.isFinite(Number(detail.newLevel))
+        ? Number(detail.newLevel)
+        : null;
+      const coinDelta = detail.coinReward != null && Number.isFinite(Number(detail.coinReward))
+        ? Number(detail.coinReward)
+        : 0;
+      const patch = {
+        ...(xpVal !== null ? { experience: xpVal } : {}),
+        ...(lvlVal !== null ? { level: lvlVal } : {}),
+        ...(detail.activeStreak != null ? { activeStreak: detail.activeStreak } : {}),
+        ...(detail.activeDaysCount != null ? { activeDaysCount: detail.activeDaysCount } : {}),
+        ...(detail.lastActiveDay ? { lastActiveDay: detail.lastActiveDay } : {}),
+      };
+      if (Object.keys(patch).length === 0 && coinDelta <= 0) return;
+
+      const baseProfile = prevProfileRef.current && (prevProfileRef.current.uid === uid || prevProfileRef.current.id === uid)
+        ? prevProfileRef.current
+        : (userProfile && (userProfile.uid === uid || userProfile.id === uid) ? userProfile : null);
+      if (baseProfile) {
+        const nextCoins = coinDelta > 0 && typeof baseProfile.coins === 'number'
+          ? baseProfile.coins + coinDelta
+          : baseProfile.coins;
+        const updated = {
+          ...baseProfile,
+          ...patch,
+          ...(nextCoins !== undefined ? { coins: nextCoins } : {}),
+        };
+        prevProfileRef.current = updated;
+        setUserProfile(updated);
+        syncUserWithAppStore(user, updated, setCurrentUserRef.current);
+        if (updated.isProfileComplete === true || updated.profileCompletedAt) {
+          writeWarmProfile(uid, updated);
+        }
+      }
+
+      const nextInfo = xpVal !== null ? getLevelInfo(xpVal) : null;
+      useProfileStore.setState((s) => {
+        const next = {};
+        if (s.profile && (s.profile.uid === uid || s.profile.id === uid)) {
+          next.profile = { ...s.profile, ...patch };
+          if (xpVal !== null) next.experience = xpVal;
+          if (lvlVal !== null) next.level = lvlVal;
+          if (nextInfo) next.levelInfo = nextInfo;
+          if (coinDelta > 0 && typeof s.balance === 'number') {
+            next.balance = s.balance + coinDelta;
+          }
+        } else if (s.isOwner) {
+          if (xpVal !== null) next.experience = xpVal;
+          if (lvlVal !== null) next.level = lvlVal;
+          if (nextInfo) next.levelInfo = nextInfo;
+          if (coinDelta > 0 && typeof s.balance === 'number') {
+            next.balance = s.balance + coinDelta;
+          }
+        }
+        return Object.keys(next).length > 0 ? next : s;
+      });
+      patchCachedProfile(uid, patch);
+    };
+
+    const handleVisibilityRollover = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const curProfile = prevProfileRef.current;
+      if (!curProfile || (curProfile.uid && curProfile.uid !== uid)) return;
+      const today = new Date().toISOString().slice(0, 10);
+      const dailyKey = `${uid}:${today}`;
+      if (curProfile.lastActiveDay === today || _attemptedDailyLogin.has(dailyKey)) return;
+      try {
+        if (localStorage.getItem(`arvdoul_daily_login_verified_${uid}`) === today) return;
+      } catch { /* ignore */ }
+      _attemptedDailyLogin.add(dailyKey);
+      import('../services/levelSystemService.js')
+        .then(({ levelSystemService }) => levelSystemService.recordActiveDay({ userId: uid }))
+        .then((res) => {
+          if (res?.success) {
+            userService?._markRecordedActiveDay?.(uid, today);
+          }
+        })
+        .catch(() => {
+          _attemptedDailyLogin.delete(dailyKey);
+          userService?._clearRecordedActiveDay?.(uid, today);
+        });
+    };
+
+    window.addEventListener('arvdoul:xp_updated', applyProgressionEvent);
+    window.addEventListener('arvdoul:level_up', applyProgressionEvent);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityRollover);
+    }
+    return () => {
+      window.removeEventListener('arvdoul:xp_updated', applyProgressionEvent);
+      window.removeEventListener('arvdoul:level_up', applyProgressionEvent);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityRollover);
+      }
+    };
+  }, [user, userProfile, userService]);
 
   const signOut = useCallback(async ({ redirectTo = '/' } = {}) => {
     if (!authService) throw new Error('Auth service not ready');

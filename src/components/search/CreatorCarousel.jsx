@@ -2,10 +2,11 @@
 
 import { memo, useCallback, useRef } from "react";
 import { motion } from 'framer-motion';
-import { Award, Users } from 'lucide-react';
+import { Award, Users, Loader2 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { cn, formatCount } from '../../lib/searchUtils';
 import { brandRgba } from '../../design-system/tokens.js';
+import { pickHandle, resolveActorName } from '../../services/profileReadModel.js';
 import ProfileAvatar from '../profile/ProfileAvatar';
 /**
  * Creator Carousel Component
@@ -16,6 +17,7 @@ const CreatorCarousel = memo(({
   onCreatorClick,
   loading = false,
   title = 'Recommended Creators',
+  followBusyIds = null,
 }) => {
   const { isDark, glass, spring, colors } = useTheme();
   const scrollRef = useRef(null);
@@ -70,16 +72,21 @@ const CreatorCarousel = memo(({
         ) : creators.length === 0 ? (
           <EmptyCarousel isDark={isDark} />
         ) : (
-          creators.map((creator, index) => (
-            <CreatorCard
-              key={creator.id || creator.uid || index}
-              creator={creator}
-              index={index}
-              onFollow={onFollow}
-              onClick={onCreatorClick}
-              isDark={isDark}
-            />
-          ))
+          creators.map((creator, index) => {
+            const cid = creator.id || creator.uid;
+            const isFollowBusy = Boolean(followBusyIds && typeof followBusyIds.has === 'function' && cid && followBusyIds.has(cid));
+            return (
+              <CreatorCard
+                key={cid || index}
+                creator={creator}
+                index={index}
+                onFollow={onFollow}
+                onClick={onCreatorClick}
+                isDark={isDark}
+                isFollowBusy={isFollowBusy}
+              />
+            );
+          })
         )}
       </div>
     </div>
@@ -123,11 +130,16 @@ ArrowButton.displayName = 'ArrowButton';
 /**
  * Creator Card Component
  */
-const CreatorCard = memo(({ creator, index, onFollow, onClick, isDark }) => {
+const CreatorCard = memo(({ creator, index, onFollow, onClick, isDark, isFollowBusy = false }) => {
+  const creatorId = creator.id || creator.uid;
+  const displayName = resolveActorName([creator.displayName, creator.name, creator.username], creatorId);
+  const handle = pickHandle([creator.username, creator.handle]);
+
   const handleFollow = useCallback((e) => {
     e.stopPropagation();
-    onFollow?.(creator.id || creator.uid);
-  }, [onFollow, creator]);
+    if (isFollowBusy) return;
+    onFollow?.(creatorId);
+  }, [onFollow, creatorId, isFollowBusy]);
 
   const handleClick = useCallback(() => {
     onClick?.(creator);
@@ -145,7 +157,7 @@ const CreatorCard = memo(({ creator, index, onFollow, onClick, isDark }) => {
       whileTap={{ scale: 0.98 }}
       onClick={handleClick}
       className={cn(
-        'flex-shrink-0 w-[190px] h-[240px] rounded-3xl overflow-hidden',
+        'flex-shrink-0 w-[190px] h-[246px] rounded-3xl overflow-hidden',
         'backdrop-blur-2xl border snap-start cursor-pointer transition-shadow duration-300',
         isDark
           ? 'bg-white/[0.06] border-white/12'
@@ -158,7 +170,7 @@ const CreatorCard = memo(({ creator, index, onFollow, onClick, isDark }) => {
         <div className="flex justify-center mb-3">
           <ProfileAvatar
             src={creator.photoURL || creator.avatar}
-            name={creator.displayName || creator.name}
+            name={displayName}
             size={72}
             isVerified={creator.isVerified}
           />
@@ -171,19 +183,23 @@ const CreatorCard = memo(({ creator, index, onFollow, onClick, isDark }) => {
               'font-bold text-base truncate max-w-full',
               isDark ? 'text-white' : 'text-gray-900'
             )}>
-              {creator.displayName || creator.name}
+              {displayName}
             </h3>
             {creator.isVerified && (
               <Award className="w-4 h-4 text-blue-400 flex-shrink-0" />
             )}
           </div>
           
-          <p className={cn(
-            'text-xs mb-2',
-            isDark ? 'text-gray-400' : 'text-gray-500'
-          )}>
-            @{creator.username || 'username'}
-          </p>
+          {handle ? (
+            <p className={cn(
+              'text-xs mb-2 truncate',
+              isDark ? 'text-gray-400' : 'text-gray-500'
+            )}>
+              @{handle}
+            </p>
+          ) : (
+            <div className="h-4 mb-2" aria-hidden="true" />
+          )}
           
           <p className={cn(
             'text-xs tabular-nums',
@@ -196,14 +212,15 @@ const CreatorCard = memo(({ creator, index, onFollow, onClick, isDark }) => {
         {/* Follow Button */}
         <motion.button
           type="button"
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
+          disabled={isFollowBusy}
+          whileHover={{ scale: isFollowBusy ? 1 : 1.05 }}
+          whileTap={{ scale: isFollowBusy ? 1 : 0.95 }}
           onClick={handleFollow}
-          aria-label={`${followLabel} ${creator.displayName || creator.name || 'creator'}`}
+          aria-label={`${followLabel} ${displayName || 'creator'}`}
           className={cn(
-            'w-full py-2.5 rounded-full font-semibold text-sm',
+            'w-full min-h-[44px] py-2 rounded-full font-semibold text-sm flex items-center justify-center gap-1.5 disabled:opacity-60',
             'shadow-lg hover:shadow-xl transition-shadow duration-200',
-            'focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50',
+            'focus:outline-none focus:ring-2 focus:ring-arvdoul-purple-500',
             creator.isFollowing || isRequested
               ? isDark
                 ? 'bg-white/10 border border-white/20 text-white'
@@ -211,7 +228,7 @@ const CreatorCard = memo(({ creator, index, onFollow, onClick, isDark }) => {
               : 'bg-arvdoul-gradient text-white'
           )}
         >
-          {followLabel}
+          {isFollowBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : followLabel}
         </motion.button>
       </div>
     </motion.div>

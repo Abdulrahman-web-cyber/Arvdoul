@@ -335,6 +335,23 @@ class MonetizationService {
     this.cfCancelSubscription = null;
     this.cfGetPayoutSettings = null;
     this.cfCreatePayoutAccount = null;
+
+    this._onProgressionEvent = (evt) => {
+      const detail = evt?.detail;
+      const uid = detail?.userId || auth?.currentUser?.uid || null;
+      if (uid) {
+        this._levelCache.delete(uid);
+        if (detail?.leveledUp || (Number(detail?.coinReward) || 0) > 0) {
+          this.invalidateBalanceCache(uid);
+        }
+      } else {
+        this._levelCache.clear();
+      }
+    };
+    if (hasWindow && typeof window.addEventListener === 'function') {
+      window.addEventListener('arvdoul:xp_updated', this._onProgressionEvent);
+      window.addEventListener('arvdoul:level_up', this._onProgressionEvent);
+    }
   }
 
   async _ensureInitialized() {
@@ -1106,7 +1123,14 @@ class MonetizationService {
 
   destroy() {
     this.destroyed = true;
-    if (this.cleanupInterval) clearInterval(this.cleanupInterval);
+    if (this.cleanupInterval) {
+      clearInterval(this.cleanupInterval);
+      this.cleanupInterval = null;
+    }
+    if (hasWindow && this._onProgressionEvent && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('arvdoul:xp_updated', this._onProgressionEvent);
+      window.removeEventListener('arvdoul:level_up', this._onProgressionEvent);
+    }
     if (this.offlineQueue) this.offlineQueue.destroy();
     this.adCache.clear();
     this.initialized = false;

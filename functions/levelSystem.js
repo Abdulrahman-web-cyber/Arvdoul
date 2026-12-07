@@ -54,13 +54,21 @@ async function resolveRecipientXp(action, actorUid, source, hintUserId) {
   if (action === 'like_received') {
     // `source` is the liked post; the caller's own like edge must exist.
     if (!source) return null;
-    const postSnap = await db.doc(`posts/${source}`).get();
+    let targetId = source;
+    let postSnap = await db.doc(`posts/${targetId}`).get();
+    if (!postSnap.exists) {
+      const migSnap = await db.doc(`video_migration_map/${source}`).get().catch(() => null);
+      if (migSnap?.exists && migSnap.data()?.postId) {
+        targetId = migSnap.data().postId;
+        postSnap = await db.doc(`posts/${targetId}`).get();
+      }
+    }
     if (!postSnap.exists) return null;
     const authorId = postSnap.data().authorId || postSnap.data().userId;
     if (!authorId || authorId === actorUid) return null;
-    const likeSnap = await db.doc(`posts/${source}/likes/${actorUid}`).get();
+    const likeSnap = await db.doc(`posts/${targetId}/likes/${actorUid}`).get();
     if (!likeSnap.exists) return null;
-    return { uid: authorId, source: `${source}_${actorUid}` };
+    return { uid: authorId, source: `${targetId}_${actorUid}` };
   }
   if (action === 'follow_received') {
     // `source` is the follower, `hintUserId` the followed user. The edge is
@@ -152,8 +160,8 @@ exports.recordActiveDay = functions
         if (lastActiveDay === today) {
           result = {
             success: true,
-            activeStreak: userData.activeStreak || 1,
-            activeDaysCount: userData.activeDaysCount || 1,
+            activeStreak: Number(userData.activeStreak) || 1,
+            activeDaysCount: Number(userData.activeDaysCount) || 1,
             alreadyRecordedToday: true,
             lastActiveDay: today,
           };
@@ -162,12 +170,12 @@ exports.recordActiveDay = functions
 
         let newStreak = 1;
         if (lastActiveDay === yesterday) {
-          newStreak = (userData.activeStreak || 0) + 1;
+          newStreak = (Number(userData.activeStreak) || 0) + 1;
         } else {
           newStreak = 1;
         }
 
-        const newDaysCount = (userData.activeDaysCount || 0) + 1;
+        const newDaysCount = (Number(userData.activeDaysCount) || 0) + 1;
 
         tx.set(ledgerRef, {
           uid,
@@ -179,8 +187,17 @@ exports.recordActiveDay = functions
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
 
+        const baseProgression = {};
+        if (userData.experience === undefined && userData.xp === undefined) {
+          baseProgression.experience = 0;
+        }
+        if (userData.level === undefined) {
+          baseProgression.level = 1;
+        }
+
         tx.set(userRef, {
           ...(userSnap.exists ? {} : { uid }),
+          ...baseProgression,
           lastActiveDay: today,
           activeStreak: newStreak,
           activeDaysCount: newDaysCount,

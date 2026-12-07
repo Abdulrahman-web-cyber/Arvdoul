@@ -20,6 +20,7 @@ const ProfileMutualFriends = memo(({
   theme = 'light',
   capabilities = null,
   onFriendPress,
+  onCommunityPress = null,
 }) => {
   return (
     <ProfileSocialContext
@@ -34,6 +35,7 @@ const ProfileMutualFriends = memo(({
       theme={theme}
       capabilities={capabilities}
       onFriendClick={onFriendPress}
+      onCommunityClick={onCommunityPress}
     />
   );
 });

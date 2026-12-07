@@ -13,15 +13,21 @@ const MAX_COMMUNITY_READ = 200;
 // Pages of 20 scanned per search request (100 docs); "Load More" continues.
 const COMMUNITIES_SEARCH_MAX_PAGES = 5;
 
+const MY_COMMUNITIES_CACHE_TTL_MS = 2 * 60 * 1000;
+
 class CommunityService {
   constructor() {
     this.db = null;
     this.initialized = false;
     this._channelCache = new Map();
+    this._myCommunitiesCache = null;
+    this._myCommunitiesInflight = new Map();
   }
 
   clearCache() {
     this._channelCache.clear();
+    this._myCommunitiesCache = null;
+    this._myCommunitiesInflight.clear();
   }
 
   async initialize() {
@@ -45,6 +51,7 @@ class CommunityService {
       inviteOnly: data?.settings?.inviteOnly ?? data?.inviteOnly,
       discoveryEnabled: data?.settings?.discoveryEnabled ?? data?.discoveryEnabled,
     });
+    this._myCommunitiesCache = null;
     return community;
   }
 
@@ -64,12 +71,14 @@ class CommunityService {
     // The community document is server-write-only; the callable re-checks the
     // caller's role from the members map.
     await callFunction(FUNCTIONS.UPDATE_COMMUNITY_SETTINGS, { communityId, updates: data || {} });
+    this._myCommunitiesCache = null;
     return true;
   }
 
   async deleteCommunity(communityId, userId) {
     await this.initialize();
     await callFunction(FUNCTIONS.DELETE_COMMUNITY, { communityId });
+    this._myCommunitiesCache = null;
     return true;
   }
 
@@ -193,6 +202,7 @@ class CommunityService {
   async joinCommunity(communityId, userId) {
     await this.initialize();
     const result = await callFunction(FUNCTIONS.JOIN_COMMUNITY, { communityId });
+    this._myCommunitiesCache = null;
     return { success: true, requiresApproval: result?.requiresApproval === true };
   }
 
@@ -202,6 +212,7 @@ class CommunityService {
     // authenticated caller: equal means a self-leave, different means a kick
     // (which requires owner/admin, re-checked server-side).
     await callFunction(FUNCTIONS.LEAVE_COMMUNITY, { communityId, targetUserId: userId });
+    this._myCommunitiesCache = null;
     return true;
   }
 
@@ -241,12 +252,51 @@ class CommunityService {
     return true;
   }
 
-  async getUserCommunities(userId) {
+  async getUserCommunities(userId, { forceRefresh = false } = {}) {
     await this.initialize();
+    const cacheKey = userId || '__self__';
+    if (
+      !forceRefresh &&
+      this._myCommunitiesCache &&
+      this._myCommunitiesCache.key === cacheKey &&
+      Date.now() - this._myCommunitiesCache.timestamp < MY_COMMUNITIES_CACHE_TTL_MS
+    ) {
+      return this._myCommunitiesCache.communities;
+    }
+    const existing = !forceRefresh ? this._myCommunitiesInflight.get(cacheKey) : null;
+    if (existing) return existing;
+
     // Membership lives in a map field, so this is resolved server-side rather
     // than with a dynamic field-path query the rules cannot express.
-    const result = await callFunction(FUNCTIONS.GET_MY_COMMUNITIES, {});
-    return result?.communities || [];
+    const req = (async () => {
+      try {
+        const result = await callFunction(FUNCTIONS.GET_MY_COMMUNITIES, {});
+        const communities = Array.isArray(result?.communities) ? result.communities : [];
+        this._myCommunitiesCache = { key: cacheKey, communities, timestamp: Date.now() };
+        return communities;
+      } finally {
+        if (this._myCommunitiesInflight.get(cacheKey) === req) {
+          this._myCommunitiesInflight.delete(cacheKey);
+        }
+      }
+    })();
+    this._myCommunitiesInflight.set(cacheKey, req);
+    return req;
+  }
+
+  async getSharedCommunities(viewerId, targetUserId, { limit: maxCount = 10 } = {}) {
+    if (!viewerId || !targetUserId || viewerId === targetUserId) return [];
+    const mine = await this.getUserCommunities(viewerId);
+    const cap = Math.max(1, Math.min(Number(maxCount) || 10, 50));
+    const shared = [];
+    for (const c of mine) {
+      if (!c || c.isDeleted === true || c.privacy === 'secret') continue;
+      if (c.members && Object.prototype.hasOwnProperty.call(c.members, targetUserId)) {
+        shared.push(c);
+        if (shared.length >= cap) break;
+      }
+    }
+    return shared;
   }
 
   async getUserManagedCommunities(userId) {

@@ -51,15 +51,16 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
     const today = new Date().toISOString().slice(0, 10);
     const counters = privateDoc.xpCounters || dataDoc.xpCounters || {};
     const todayEntry = counters[today] || {};
-    const usedTodayXp = todayEntry[action] || 0;
+    const usedTodayXp = Number(todayEntry[action]) || 0;
     const allowed = Math.max(0, Math.min(count, Math.floor((rule.dailyCap - usedTodayXp) / rule.xp)));
+    const currentXp = Number(dataDoc.experience ?? dataDoc.xp) || 0;
     if (allowed <= 0) {
       result = {
         success: true,
         xpAwarded: 0,
         leveledUp: false,
-        newLevel: dataDoc.level || 1,
-        experience: Number(dataDoc.experience) || 0,
+        newLevel: Number(dataDoc.level) || 1,
+        experience: currentXp,
         coinReward: 0,
         capped: true,
       };
@@ -72,8 +73,8 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
         success: true,
         xpAwarded: 0,
         leveledUp: false,
-        newLevel: dataDoc.level || 1,
-        experience: Number(dataDoc.experience) || 0,
+        newLevel: Number(dataDoc.level) || 1,
+        experience: currentXp,
         coinReward: 0,
         duplicate: true,
       };
@@ -81,8 +82,8 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
     }
 
     const xpAwarded = allowed * rule.xp;
-    const experience = (dataDoc.experience || 0) + xpAwarded;
-    const before = computeLevelInfo(dataDoc.experience || 0);
+    const experience = currentXp + xpAwarded;
+    const before = computeLevelInfo(currentXp);
     const after = computeLevelInfo(experience);
     const leveledUp = after.level > before.level;
     const coinReward = leveledUp ? getLevelUpReward(before.level, after.level) : 0;
@@ -110,7 +111,11 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
     // Prune expired daily keys so xpAwards / xpCounters stay strictly O(today).
     const prunedAwards = {};
     for (const [k, day] of Object.entries(recent)) {
-      if (day === today) prunedAwards[k] = day;
+      if (day === today) {
+        prunedAwards[k] = day;
+      } else {
+        prunedAwards[k] = admin.firestore.FieldValue.delete();
+      }
     }
     if (idempotencyKey) prunedAwards[idempotencyKey] = today;
 

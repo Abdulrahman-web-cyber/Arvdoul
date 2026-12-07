@@ -247,11 +247,57 @@ export default function NotificationsScreen() {
       }
       loadPendingRequestsOnly();
     };
+    const onAuthorHidden = (event) => {
+      const detail = event?.detail || {};
+      const targetId = detail.targetId;
+      if (!targetId) return;
+      if (detail.action === 'block') {
+        setNotifications((prev) => prev.filter((n) => n.user?.id !== targetId));
+        setRequests((prev) => prev.filter((r) => r.fromUserId !== targetId));
+        setFollowRequests((prev) => prev.filter((r) => r.fromUserId !== targetId));
+        setFollowers((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
+        setFollowing((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
+        setRecommended((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
+      } else if (detail.action === 'mute') {
+        setRecommended((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
+      } else if (detail.action === 'unblock') {
+        loadPendingRequestsOnly();
+      }
+    };
+    const onFollowChanged = (event) => {
+      const detail = event?.detail;
+      if (!detail?.targetUserId || !detail?.followState) return;
+      const targetId = detail.targetUserId;
+      const isFollowing = detail.followState === 'following';
+      const requestStatus = detail.followState === 'requested' ? 'pending' : null;
+      setFollowStates((prev) => ({
+        ...prev,
+        [targetId]: {
+          ...(prev[targetId] || {}),
+          isFollowing,
+          requestStatus,
+          isMutualFriend: isFollowing ? Boolean(prev[targetId]?.isFollower) : false,
+        },
+      }));
+      setFollowers((prev) => prev.map((u) => ((u.id || u.uid) === targetId
+        ? { ...u, isFollowing, requestStatus, isMutualFriend: isFollowing }
+        : u)));
+      setRecommended((prev) => prev.map((u) => ((u.id || u.uid) === targetId
+        ? { ...u, isFollowing, requestStatus }
+        : u)));
+      if (!isFollowing) {
+        setFollowing((prev) => prev.filter((u) => (u.id || u.uid) !== targetId));
+      }
+    };
     window.addEventListener('arvdoul:friend-request-changed', onReqChange);
     window.addEventListener('arvdoul:follow-request-changed', onReqChange);
+    window.addEventListener('arvdoul:author_hidden', onAuthorHidden);
+    window.addEventListener('arvdoul:follow-changed', onFollowChanged);
     return () => {
       window.removeEventListener('arvdoul:friend-request-changed', onReqChange);
       window.removeEventListener('arvdoul:follow-request-changed', onReqChange);
+      window.removeEventListener('arvdoul:author_hidden', onAuthorHidden);
+      window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
     };
   }, [loadPendingRequestsOnly]);
 
@@ -363,10 +409,10 @@ export default function NotificationsScreen() {
   }, [mainTab, loadNetwork]);
 
   useEffect(() => {
-    if (networkTab === 'followRequests' && followRequests.length === 0) {
+    if (!networkLoading && networkTab === 'followRequests' && followRequests.length === 0) {
       setNetworkTab('requests');
     }
-  }, [networkTab, followRequests.length]);
+  }, [networkLoading, networkTab, followRequests.length]);
 
   const handleNetworkRequest = async (requestId, accept) => {
     if (!user?.uid || pendingNetworkAction) return;
@@ -521,9 +567,15 @@ export default function NotificationsScreen() {
         const result = await svc.followUser(user.uid, targetId);
         if (result?.requested || result?.requestStatus === 'pending') {
           setNetworkActionState((prev) => ({ ...prev, [targetId]: 'requested' }));
+          window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+            detail: { targetUserId: targetId, followState: 'requested' },
+          }));
           toast.success('Follow request sent');
         } else {
           setNetworkActionState((prev) => ({ ...prev, [targetId]: 'following' }));
+          window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+            detail: { targetUserId: targetId, followState: 'following' },
+          }));
           toast.success(`Now following ${label}`);
         }
       } catch (followErr) {
@@ -548,6 +600,9 @@ export default function NotificationsScreen() {
           ...prev,
           [targetId]: { ...(prev[targetId] || {}), isFollowing: false, isMutualFriend: false, requestStatus: null },
         }));
+        window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+          detail: { targetUserId: targetId, followState: 'none' },
+        }));
         toast.info(`Unfollowed ${label}`);
       } else {
         const result = await svc.followUser(user.uid, targetId);
@@ -555,6 +610,9 @@ export default function NotificationsScreen() {
           setFollowStates((prev) => ({
             ...prev,
             [targetId]: { ...(prev[targetId] || {}), isFollowing: false, isMutualFriend: false, requestStatus: 'pending' },
+          }));
+          window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+            detail: { targetUserId: targetId, followState: 'requested' },
           }));
           toast.success('Follow request sent');
         } else {
@@ -568,6 +626,9 @@ export default function NotificationsScreen() {
               isMutualFriend: Boolean(prev[targetId]?.isFollower || followers.some((u) => (u.id || u.uid) === targetId)),
               requestStatus: null,
             },
+          }));
+          window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+            detail: { targetUserId: targetId, followState: 'following' },
           }));
           toast.success(`Following ${label}`);
         }
@@ -585,6 +646,9 @@ export default function NotificationsScreen() {
     try {
       await getUserService().cancelFollowRequest(user.uid, targetId);
       setFollowStates((prev) => ({ ...prev, [targetId]: { isFollowing: false, requestStatus: null } }));
+      window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
+        detail: { targetUserId: targetId, followState: 'none' },
+      }));
       toast.info('Follow request withdrawn');
     } catch {
       toast.error('Could not withdraw the request. Please try again.');

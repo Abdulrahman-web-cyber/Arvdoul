@@ -177,6 +177,25 @@ class ProfessionalUserService {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(`arvdoul_active_day_${userId}`, todayStr);
         localStorage.setItem(`arvdoul_daily_login_${userId}`, todayStr);
+        localStorage.setItem(`arvdoul_daily_login_verified_${userId}`, todayStr);
+      }
+    } catch { /* storage restricted */ }
+  }
+
+  _clearRecordedActiveDay(userId, todayStr) {
+    if (!userId || !todayStr) return;
+    this._recordedActiveDays.delete(`${userId}_${todayStr}`);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        if (localStorage.getItem(`arvdoul_active_day_${userId}`) === todayStr) {
+          localStorage.removeItem(`arvdoul_active_day_${userId}`);
+        }
+        if (localStorage.getItem(`arvdoul_daily_login_${userId}`) === todayStr) {
+          localStorage.removeItem(`arvdoul_daily_login_${userId}`);
+        }
+        if (localStorage.getItem(`arvdoul_daily_login_verified_${userId}`) === todayStr) {
+          localStorage.removeItem(`arvdoul_daily_login_verified_${userId}`);
+        }
       }
     } catch { /* storage restricted */ }
   }
@@ -198,7 +217,7 @@ class ProfessionalUserService {
         return res;
       })
       .catch((err) => {
-        this._recordedActiveDays.delete(key);
+        this._clearRecordedActiveDay(userId, todayStr);
         logger.debug('recordActiveDay skipped', { userId, error: err?.message });
         return null;
       })
@@ -517,7 +536,7 @@ class ProfessionalUserService {
    * @param {string} username - Username, optionally prefixed with '@'
    * @returns {Promise<Object|null>} Profile, or null when not found
    */
-  async getUserByUsername(username) {
+  async getUserByUsername(username, requesterId = null) {
     if (!username || typeof username !== 'string') return null;
     const clean = username.replace(/^@/, '').toLowerCase().trim();
     if (!clean) return null;
@@ -530,7 +549,7 @@ class ProfessionalUserService {
         const snap = await getDoc(doc(this.firestore, collection, clean));
         const userId = snap.exists() ? snap.data()?.userId : null;
         if (userId) {
-          const profile = await this.getUserProfile(userId);
+          const profile = await this.getUserProfile(userId, requesterId);
           if (profile) return profile;
         }
       } catch (error) {
@@ -1588,7 +1607,6 @@ class ProfessionalUserService {
   async followUser(followerId, followingId) {
     if (followerId === followingId) throw new Error('Cannot follow yourself');
     await this._ensureInitialized();
-    await this._assertNotBlocked(followerId, followingId);
 
     // Client-side UX guard against follow-storm abuse (server enforces real limits).
     const rl = rateLimiter.checkAndHit(`follow:${followerId}`, { max: 60, windowMs: 60000 });
@@ -1598,6 +1616,7 @@ class ProfessionalUserService {
 
     // Offline-first: queue the op and resolve optimistically when the device is offline.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      await this._assertNotBlocked(followerId, followingId);
       let cachedTargetIsPrivate = false;
       try {
         const memCached =
@@ -1631,33 +1650,34 @@ class ProfessionalUserService {
     const { doc, getDoc, setDoc, updateDoc, runTransaction, serverTimestamp } = await import('firebase/firestore');
 
     // A private account must approve a follow before it grants content access.
-    // Creating the edge directly (the old behaviour) let anyone unilaterally
-    // follow a private account and thereby read its posts, so a follow against a
-    // private target becomes a pending request the owner approves.
+    // Run the block check and the target privacy lookup in parallel so Follow taps
+    // complete in a single round-trip while still failing closed on either check.
     let targetIsPrivate = null;
-    try {
-      const cachedRaw = typeof socialGraphService?._readCache === 'function' && socialGraphService.rawProfileCache
-        ? socialGraphService._readCache(socialGraphService.rawProfileCache, followingId, 60000)
-        : null;
-      if (cachedRaw && typeof cachedRaw.isPrivate === 'boolean') {
-        targetIsPrivate = cachedRaw.isPrivate;
-      } else {
-        const memProfile =
-          this.cache?.get?.(`profile_${followingId}_${followerId}_normal`)?.data ||
-          this.cache?.get?.(`profile_${followingId}`)?.data;
-        if (memProfile && typeof memProfile.isPrivate === 'boolean') {
-          targetIsPrivate = memProfile.isPrivate;
-        }
+    const cachedRaw = typeof socialGraphService?._readCache === 'function' && socialGraphService.rawProfileCache
+      ? socialGraphService._readCache(socialGraphService.rawProfileCache, followingId, 60000)
+      : null;
+    if (cachedRaw && typeof cachedRaw.isPrivate === 'boolean') {
+      targetIsPrivate = cachedRaw.isPrivate;
+    } else {
+      const memProfile =
+        this.cache?.get?.(`profile_${followingId}_${followerId}_normal`)?.data ||
+        this.cache?.get?.(`profile_${followingId}`)?.data;
+      if (memProfile && typeof memProfile.isPrivate === 'boolean') {
+        targetIsPrivate = memProfile.isPrivate;
       }
-      if (targetIsPrivate === null) {
-        const targetSnap = await getDoc(doc(this.firestore, 'users', followingId));
-        targetIsPrivate = targetSnap.exists() && targetSnap.data()?.isPrivate === true;
-      }
-    } catch (privacyErr) {
-      // Unknown privacy is not public. Abort instead of creating an edge that
-      // could bypass a private account's approval boundary.
-      logger.warn('Follow target privacy lookup failed; refusing the follow', { followingId, error: privacyErr?.message });
-      throw privacyErr;
+    }
+
+    if (targetIsPrivate === null) {
+      const [, targetSnap] = await Promise.all([
+        this._assertNotBlocked(followerId, followingId),
+        getDoc(doc(this.firestore, 'users', followingId)).catch((privacyErr) => {
+          logger.warn('Follow target privacy lookup failed; refusing the follow', { followingId, error: privacyErr?.message });
+          throw privacyErr;
+        }),
+      ]);
+      targetIsPrivate = targetSnap.exists() && targetSnap.data()?.isPrivate === true;
+    } else {
+      await this._assertNotBlocked(followerId, followingId);
     }
 
     if (targetIsPrivate) {
@@ -2772,10 +2792,19 @@ class ProfessionalUserService {
     }
   }
 
-  async getBlockedUsers(userId) {
+  async getBlockedUsers(userId, options = {}) {
     const { getSocialGraphService } = await import('./socialGraphService.js');
-    const res = await getSocialGraphService().listConnections(userId, 'blocked', { viewerId: userId, limit: 100 });
-    return { success: true, blockedUsers: res.connections };
+    const res = await getSocialGraphService().listConnections(userId, 'blocked', {
+      viewerId: userId,
+      limit: options.limit ?? 100,
+      startAfter: options.startAfter ?? null,
+    });
+    return {
+      success: true,
+      blockedUsers: res.connections,
+      hasMore: Boolean(res.hasMore),
+      nextCursor: res.nextCursor || null,
+    };
   }
 
   /**
@@ -2858,10 +2887,19 @@ class ProfessionalUserService {
     }
   }
 
-  async getMutedUsers(userId) {
+  async getMutedUsers(userId, options = {}) {
     const { getSocialGraphService } = await import('./socialGraphService.js');
-    const res = await getSocialGraphService().listConnections(userId, 'muted', { viewerId: userId, limit: 100 });
-    return { success: true, mutedUsers: res.connections };
+    const res = await getSocialGraphService().listConnections(userId, 'muted', {
+      viewerId: userId,
+      limit: options.limit ?? 100,
+      startAfter: options.startAfter ?? null,
+    });
+    return {
+      success: true,
+      mutedUsers: res.connections,
+      hasMore: Boolean(res.hasMore),
+      nextCursor: res.nextCursor || null,
+    };
   }
 
   async restrictUser(restricterId, restrictedId) {
@@ -2917,10 +2955,19 @@ class ProfessionalUserService {
     }
   }
 
-  async getRestrictedUsers(userId) {
+  async getRestrictedUsers(userId, options = {}) {
     const { getSocialGraphService } = await import('./socialGraphService.js');
-    const res = await getSocialGraphService().listConnections(userId, 'restricted', { viewerId: userId, limit: 100 });
-    return { success: true, restrictedUsers: res.connections };
+    const res = await getSocialGraphService().listConnections(userId, 'restricted', {
+      viewerId: userId,
+      limit: options.limit ?? 100,
+      startAfter: options.startAfter ?? null,
+    });
+    return {
+      success: true,
+      restrictedUsers: res.connections,
+      hasMore: Boolean(res.hasMore),
+      nextCursor: res.nextCursor || null,
+    };
   }
 
   // Routed through the reportContent callable so rate limiting, de-duplication
@@ -3131,6 +3178,11 @@ export const addCoins = (uid, amount, reason) => getUserService().addCoins(uid, 
 export const followUser = (fid, tid) => getUserService().followUser(fid, tid);
 export const unfollowUser = (fid, tid) => getUserService().unfollowUser(fid, tid);
 export const getFollowStatus = (fid, tid, opts) => getUserService().getFollowStatus(fid, tid, opts);
+export const getFollowStates = (viewerId, targetIds) => getUserService().getFollowStates(viewerId, targetIds);
+export const getFollowRequests = (uid) => getUserService().getFollowRequests(uid);
+export const getFollowRequestStatus = (from, to) => getUserService().getFollowRequestStatus(from, to);
+export const approveFollowRequest = (reqId, ownerId) => getUserService().approveFollowRequest(reqId, ownerId);
+export const declineFollowRequest = (reqId, ownerId) => getUserService().declineFollowRequest(reqId, ownerId);
 export const cancelFollowRequest = (from, to) => getUserService().cancelFollowRequest(from, to);
 export const checkFollowStatus = (fid, tid) => getUserService().checkFollowStatus(fid, tid);
 export const getRelationshipState = (a, b) => getUserService().getRelationshipState(a, b);
@@ -3153,16 +3205,16 @@ export const getFriendRequests = (uid, type) => getUserService().getFriendReques
 export const blockUser = (bid, bd) => getUserService().blockUser(bid, bd);
 export const unblockUser = (bid, bd) => getUserService().unblockUser(bid, bd);
 export const isBlocked = (bid, bd) => getUserService().isBlocked(bid, bd);
-export const getBlockedUsers = (uid) => getUserService().getBlockedUsers(uid);
+export const getBlockedUsers = (uid, opts) => getUserService().getBlockedUsers(uid, opts);
 export const getBlockedUserIds = (uid) => getUserService().getBlockedUserIds(uid);
 export const muteUser = (mid, md) => getUserService().muteUser(mid, md);
 export const unmuteUser = (mid, md) => getUserService().unmuteUser(mid, md);
 export const isMuted = (mid, md) => getUserService().isMuted(mid, md);
-export const getMutedUsers = (uid) => getUserService().getMutedUsers(uid);
+export const getMutedUsers = (uid, opts) => getUserService().getMutedUsers(uid, opts);
 export const restrictUser = (rid, rd) => getUserService().restrictUser(rid, rd);
 export const unrestrictUser = (rid, rd) => getUserService().unrestrictUser(rid, rd);
 export const isRestricted = (rid, rd) => getUserService().isRestricted(rid, rd);
-export const getRestrictedUsers = (uid) => getUserService().getRestrictedUsers(uid);
+export const getRestrictedUsers = (uid, opts) => getUserService().getRestrictedUsers(uid, opts);
 
 // Reporting
 export const reportUser = (rid, reportedId, reason, details) => getUserService().reportUser(rid, reportedId, reason, details);
@@ -3205,6 +3257,11 @@ const userServiceExport = Object.assign(getUserService, {
   followUser,
   unfollowUser,
   getFollowStatus,
+  getFollowStates,
+  getFollowRequests,
+  getFollowRequestStatus,
+  approveFollowRequest,
+  declineFollowRequest,
   cancelFollowRequest,
   checkFollowStatus,
   getRelationshipState,
@@ -3224,6 +3281,7 @@ const userServiceExport = Object.assign(getUserService, {
   unblockUser,
   isBlocked,
   getBlockedUsers,
+  getBlockedUserIds,
   muteUser,
   unmuteUser,
   isMuted,

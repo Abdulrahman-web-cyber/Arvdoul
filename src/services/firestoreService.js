@@ -517,12 +517,17 @@ class EnterpriseFirestoreService {
       this.cache.set(postId, { ...cleanPostDoc, id: postId, _cachedAt: Date.now() });
       this.invalidateCachePattern(`user_posts_${postData.authorId}*`);
 
-      // Level system: award post_created XP (best-effort, never breaks publish).
+      // Level system: award post_created (and audio_track_created for audio posts) XP (best-effort, never breaks publish).
       try {
         const { levelSystemService } = await import('./levelSystemService.js');
         levelSystemService
           .awardExperience({ userId: postData.authorId, action: 'post_created', source: postId })
           .catch((err) => logger.warn('Post XP award failed', { postId, error: err?.message }));
+        if (String(postData.type || '').toLowerCase() === 'audio') {
+          levelSystemService
+            .awardExperience({ userId: postData.authorId, action: 'audio_track_created', source: postId })
+            .catch((err) => logger.warn('Audio track XP award failed', { postId, error: err?.message }));
+        }
       } catch (e) {
         logger.warn('Post XP award failed', { postId, error: e?.message });
       }

@@ -1775,7 +1775,10 @@ export const useProfileStore = create(
           }
         });
         
-        toast.error('Failed to follow user');
+        const errMsg = typeof error?.message === 'string' && error.message && !/permission|insufficient|firestore/i.test(error.message)
+          ? error.message
+          : 'Failed to follow user';
+        toast.error(errMsg);
         return { success: false, error };
       }
     },

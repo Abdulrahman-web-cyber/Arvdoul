@@ -26,6 +26,7 @@ const ProfileQRCodeModal = memo(({
   theme = 'light',
 }) => {
   const [copied, setCopied] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [qrLoading, setQrLoading] = useState(true);
   const [showScanner, setShowScanner] = useState(false);
@@ -37,7 +38,7 @@ const ProfileQRCodeModal = memo(({
 
   // Deterministic global identity code from canonical helper
   const globalUniqueCode = useMemo(() => {
-    return getGlobalIdentityCode(profile) || `ARV-${String(profile?.id || profile?.uid || 'USER').toUpperCase()}`;
+    return getGlobalIdentityCode(profile) || `ARV-${String(profile?.id || profile?.uid || 'USER')}`;
   }, [profile]);
 
   // Canonical globally-unique URL format via shareUtils
@@ -95,6 +96,17 @@ const ProfileQRCodeModal = memo(({
       setTimeout(() => setCopied(false), 2000);
     } catch {
       toast.error('Failed to copy URL');
+    }
+  };
+
+  const handleCopyIdentityCode = async () => {
+    try {
+      await copyToClipboard(globalUniqueCode);
+      setCopiedId(true);
+      toast.success('Global ID copied to clipboard!');
+      setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      toast.error('Failed to copy Global ID');
     }
   };
 
@@ -186,7 +198,7 @@ const ProfileQRCodeModal = memo(({
                 )}
               </div>
               <div className="text-[11px] font-medium text-slate-500">
-                @{username}
+                {username ? `@${username}` : globalUniqueCode}
               </div>
             </div>
           </div>
@@ -219,11 +231,17 @@ const ProfileQRCodeModal = memo(({
             )}
           </div>
 
-          {/* Global Identity Stamp */}
-          <div className="mt-2.5 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-600 flex items-center gap-1.5">
-            <ShieldCheck className="w-3 h-3 text-emerald-600" />
-            <span className="font-mono tracking-wider">{globalUniqueCode}</span>
-          </div>
+          {/* Global Identity Stamp (tap to copy) */}
+          <button
+            type="button"
+            onClick={handleCopyIdentityCode}
+            title="Copy Global Identity Code"
+            className="mt-2.5 px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-[10px] font-semibold text-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+            <span className="font-mono tracking-wider truncate max-w-[200px]">{globalUniqueCode}</span>
+            {copiedId ? <Check className="w-3 h-3 text-emerald-600 shrink-0" /> : <Copy className="w-3 h-3 text-slate-400 shrink-0" />}
+          </button>
 
           {/* Branding footer */}
           <div className="text-[9px] font-bold tracking-wider text-purple-600 uppercase mt-2">

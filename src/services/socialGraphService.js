@@ -459,8 +459,8 @@ class SocialGraphService {
       return new Set(await existingInflight);
     }
 
-    const QUERY_TIMEOUT_MS = 2500;
-    const FALLBACK_TIMEOUT_MS = 3000;
+    const QUERY_TIMEOUT_MS = 4500;
+    const FALLBACK_TIMEOUT_MS = 5500;
 
     const warmField = (() => {
       if (equalsEntries.length > 0) return null;
@@ -1553,30 +1553,50 @@ class SocialGraphService {
   }
 
   /** Friend suggestions, server-authoritative when the callable is available.
-   *  Blocked/blocked-by/muted users are excluded from both paths. */
+   *  Blocked/blocked-by/muted users, already-followed users, and users with a
+   *  pending outgoing follow request are excluded from all paths. */
   async getSuggestions(userId, { limit = 20 } = {}) {
     if (!userId) return [];
-    // A blocked, blocked-by or muted user must never be suggested — the
-    // server callable and the friends-of-friends fallback both ran without a
-    // safety filter, so a blocker could reappear in the viewer's list.
-    const hidden = await this.getHiddenAuthorIds(userId);
+    // A blocked, blocked-by or muted user must never be suggested — plus avoid
+    // suggesting users the viewer already follows or has already requested.
+    const [hidden, mine, pendingReqSnap] = await Promise.all([
+      this.getHiddenAuthorIds(userId),
+      this.listEdges(userId, 'following', { limit: 100 }).catch(() => ({ ids: [] })),
+      (async () => {
+        try {
+          await this._ensureInitialized();
+          const { collection: col, query: qFn, where: wFn, getDocs: gDocs, limit: fLim } = await import('firebase/firestore');
+          return await gDocs(qFn(col(this.firestore, 'follow_requests'), wFn('fromUserId', '==', userId), fLim(100)));
+        } catch {
+          return null;
+        }
+      })(),
+    ]);
+    const mySet = new Set(mine?.ids || []);
+    const pendingSet = new Set();
+    if (pendingReqSnap) {
+      pendingReqSnap.forEach((d) => {
+        const data = d.data() || {};
+        if (data.status === 'pending' && data.toUserId) pendingSet.add(data.toUserId);
+      });
+    }
     const isHidden = (id) => !id || id === userId || hidden.has(id);
+    const isExcluded = (id) => isHidden(id) || mySet.has(id) || pendingSet.has(id);
+
     try {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const data = await callFunction(FUNCTIONS.GENERATE_FRIEND_RECOMMENDATIONS, { userId, limit });
       const recs = data?.recommendations || [];
       if (recs.length > 0) {
-        const ids = recs.map((r) => r.userId || r.id || r.uid).filter((id) => !isHidden(id));
+        const ids = recs.map((r) => r.userId || r.id || r.uid).filter((id) => !isExcluded(id)).slice(0, limit);
         return ids.length ? await this.hydrateProfiles(ids, { viewerId: userId }) : [];
       }
     } catch (err) {
       logger.debug('[SocialGraph] suggestions fallback', { error: err?.message });
     }
     // Bounded fallback: friends-of-friends sampled from a capped following list.
-    const mine = await this.listEdges(userId, 'following', { limit: 50 });
-    const mySet = new Set(mine.ids);
     let top = [];
-    if (mine.ids.length > 0) {
+    if ((mine?.ids || []).length > 0) {
       const sample = mine.ids.slice(0, 10);
       // Pre-check each sampled peer's `followingList` scope so we never issue a
       // `follows` list query against an ONLY_ME/CONNECTIONS profile and hit permission-denied.
@@ -1610,7 +1630,7 @@ class SocialGraphService {
       for (const res of pages) {
         if (res.status !== 'fulfilled' || !Array.isArray(res.value?.ids)) continue;
         for (const candId of res.value.ids) {
-          if (isHidden(candId) || mySet.has(candId)) continue;
+          if (isExcluded(candId)) continue;
           candidateCounts.set(candId, (candidateCounts.get(candId) || 0) + 1);
         }
       }
@@ -1628,7 +1648,7 @@ class SocialGraphService {
     );
     const fallbackIds = snap.docs
       .filter((d) => {
-        if (isHidden(d.id) || mySet.has(d.id)) return false;
+        if (isExcluded(d.id)) return false;
         const status = String(d.data()?.accountStatus || 'active').toLowerCase();
         return status !== 'banned' && status !== 'deleted' && status !== 'suspended';
       })

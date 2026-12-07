@@ -117,6 +117,7 @@ export default function ProfilePublicScreen() {
   const [relationship, setRelationship] = useState(null);
   const [relationshipResolved, setRelationshipResolved] = useState(false);
   const [relationshipError, setRelationshipError] = useState(false);
+  const [sharedCommunities, setSharedCommunities] = useState([]);
   const [viewMode, setViewMode] = useState(() => {
     try {
       return localStorage.getItem('arvdoul_profile_view_mode') || 'grid';
@@ -180,6 +181,7 @@ export default function ProfilePublicScreen() {
       setRelationship(null);
       setRelationshipResolved(false);
       setRelationshipError(false);
+      setSharedCommunities([]);
       setFriendshipStatus('none');
       setPendingRequestId(null);
       setFriendRequestLoading(false);
@@ -249,9 +251,19 @@ export default function ProfilePublicScreen() {
           target: currentProfile || { uid: resolvedUid },
           relationship: rel || {},
         });
+        const loadSharedCommunities = () => {
+          if (!loadCaps.canViewCommunities) return;
+          import('../../services/communityService.js')
+            .then(({ getCommunityService }) => getCommunityService().getSharedCommunities(currentUserId, resolvedUid))
+            .then((list) => {
+              if (isMountedRef.current && Array.isArray(list)) setSharedCommunities(list);
+            })
+            .catch(logIgnored('src/screens/Profile/ProfilePublicScreen.jsx:getSharedCommunities'));
+        };
         const areFriends = Boolean(rel.isMutualFriend);
         if (areFriends) {
           if (isMountedRef.current) setFriendshipStatus('friends');
+          loadSharedCommunities();
           if (loadCaps.canViewContent) {
             void Promise.allSettled([
               store.loadPosts(resolvedUid, { limit: 12 }),
@@ -260,6 +272,7 @@ export default function ProfilePublicScreen() {
             ]);
           }
         } else {
+          loadSharedCommunities();
           const secondaryTasksList = [
             userService.getFriendRequestStatus(currentUserId, resolvedUid),
           ];
@@ -1007,6 +1020,7 @@ export default function ProfilePublicScreen() {
             mutualFriendsResolved={mutualFriendsResolved}
             mutualFriendsTotal={mutualFriendsTotal}
             mutualFriendsTruncated={mutualFriendsTruncated}
+            sharedCommunities={capabilities?.canViewCommunities ? sharedCommunities : []}
             relationship={relationship}
             isFollowing={isFollowing}
             targetName={pickDisplayName([effectiveProfile?.displayName, effectiveProfile?.name], { fallback: null }) || ((effectiveProfile?.id || effectiveProfile?.uid || userId) ? `user ${String(effectiveProfile?.id || effectiveProfile?.uid || userId).slice(0, 6)}` : 'this user')}
@@ -1015,6 +1029,10 @@ export default function ProfilePublicScreen() {
             // The mutual-friends card is a summary, and `ProfileSocialContext`
             // invokes the handler with no argument — route to the full friends list.
             onFriendPress={() => navigate(`/profile/${effectiveProfile?.id || effectiveProfile?.uid || userId}/friends`)}
+            onCommunityPress={(community) => {
+              const targetCommId = community?.id || community?.communityId;
+              if (targetCommId) navigate(`/community/${targetCommId}`);
+            }}
           />
 
           {/* 3. Public Civic Ledger Summary */}
