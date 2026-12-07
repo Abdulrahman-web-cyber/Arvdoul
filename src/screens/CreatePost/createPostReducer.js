@@ -544,8 +544,12 @@ export function canProceedForState(state) {
       case 'text':
       case 'question':
         return hasText;
-      case 'image':
-        return (state.mediaItems?.length || 0) > 0 || hasText;
+      case 'image': {
+        const items = state.mediaItems || [];
+        const hasErrored = items.some((m) => m.state === 'error' || Boolean(m.error));
+        if (hasErrored) return false;
+        return items.length > 0 || hasText;
+      }
       case 'video':
         return (
           (state.mediaItems?.length || 0) > 0 ||

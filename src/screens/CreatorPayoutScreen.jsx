@@ -473,6 +473,11 @@ export default function CreatorPayoutScreen() {
             <p className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">
               {earnings.ads == null ? '—' : earnings.ads.toLocaleString()} <span className="text-xs font-normal text-slate-500 dark:text-slate-400">Coins</span>
             </p>
+            {Number(ledgerSummary?.totalCashCents || 0) > 0 && (
+              <p className="text-[11px] font-semibold text-emerald-500 tabular-nums mt-0.5">
+                +${(Number(ledgerSummary.totalCashCents) / 100).toFixed(2)} USD Rev-Share
+              </p>
+            )}
           </div>
 
           <div className={cn(

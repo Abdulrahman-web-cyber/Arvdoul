@@ -17,6 +17,7 @@ import {
   deleteUploadedStorageAsset,
   extractStoragePathFromUrl,
 } from './postMediaPipeline.js';
+import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
 const DateTimePicker = lazy(() => import('react-datepicker'));
 
@@ -203,11 +204,12 @@ export default function CreateEvent() {
   const handleCoverUpload = useCallback(
     async (file) => {
       if (!file) return;
-      if (!file.type.startsWith('image/')) {
-        toast.error('Please select an image file');
+      if (!isSupportedImageFile(file)) {
+        toast.error('Please select a supported image file');
         return;
       }
-      if (file.size > MAX_COVER_SIZE) {
+      const normalized = normalizeImageFile(file);
+      if (normalized.size > MAX_COVER_SIZE) {
         toast.error('Cover image must be under 10 MB');
         return;
       }
@@ -224,7 +226,7 @@ export default function CreateEvent() {
       setUploadingCover(true);
       setUploadProgress(0);
       try {
-        const compressed = await compressImage(file);
+        const compressed = await compressImage(normalized);
         const result = await uploadSingleMediaAsset({
           file: compressed,
           folder: 'events',

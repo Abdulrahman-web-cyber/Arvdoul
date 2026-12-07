@@ -1705,9 +1705,10 @@ export default function NotificationsScreen() {
                           isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
                         )}
                       >
-                        <div
+                        <button
+                          type="button"
                           onClick={() => peerUid && navigate(`/profile/${peerUid}`)}
-                          className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+                          className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           {reqAvatar ? (
                             <LazyImage
@@ -1729,7 +1730,7 @@ export default function NotificationsScreen() {
                               {reqHandle ? `@${reqHandle}` : (reqUser.bio || 'Wants to connect with you')}
                             </p>
                           </div>
-                        </div>
+                        </button>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
@@ -1784,9 +1785,10 @@ export default function NotificationsScreen() {
                           isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
                         )}
                       >
-                        <div
+                        <button
+                          type="button"
                           onClick={() => navigate(`/profile/${req.fromUserId || reqUser.id || reqUser.uid}`)}
-                          className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+                          className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           {reqAvatar ? (
                             <LazyImage
@@ -1808,7 +1810,7 @@ export default function NotificationsScreen() {
                               {reqUser.bio || 'Requested to follow you'}
                             </p>
                           </div>
-                        </div>
+                        </button>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
@@ -1859,9 +1861,10 @@ export default function NotificationsScreen() {
                           isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
                         )}
                       >
-                        <div
+                        <button
+                          type="button"
                           onClick={() => navigate(`/profile/${fId}`)}
-                          className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+                          className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           {fUser.photoURL ? (
                             <LazyImage
@@ -1883,7 +1886,7 @@ export default function NotificationsScreen() {
                               <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>{fUser.bio}</p>
                             )}
                           </div>
-                        </div>
+                        </button>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
@@ -1946,9 +1949,10 @@ export default function NotificationsScreen() {
                           isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
                         )}
                       >
-                        <div
+                        <button
+                          type="button"
                           onClick={() => navigate(`/profile/${gId}`)}
-                          className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+                          className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           {gUser.photoURL ? (
                             <LazyImage
@@ -1970,7 +1974,7 @@ export default function NotificationsScreen() {
                               <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>{gUser.bio}</p>
                             )}
                           </div>
-                        </div>
+                        </button>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
@@ -2018,9 +2022,10 @@ export default function NotificationsScreen() {
                         isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/80"
                       )}
                     >
-                      <div
+                      <button
+                        type="button"
                         onClick={() => navigate(`/profile/${rId}`)}
-                        className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+                        className="flex items-center gap-3 min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         {rUser.photoURL ? (
                           <LazyImage
@@ -2042,7 +2047,7 @@ export default function NotificationsScreen() {
                             {rUser.bio || 'Suggested creator'}
                           </p>
                         </div>
-                      </div>
+                      </button>
                       <button
                         type="button"
                         onClick={(e) => {

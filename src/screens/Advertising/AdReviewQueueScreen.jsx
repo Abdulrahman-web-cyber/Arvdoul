@@ -77,7 +77,7 @@ export default function AdReviewQueueScreen() {
               type="button"
               aria-label="Back to Advertising Center"
               onClick={() => navigate('/ads')}
-              className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center"
+              className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center"
             >
               <Icons.ArrowLeft className="w-4 h-4" />
             </button>
@@ -160,7 +160,7 @@ export default function AdReviewQueueScreen() {
                             type="button"
                             disabled={busyId === rev.id}
                             onClick={() => handleReviewDecision(rev, 'approved')}
-                            className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
+                            className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
                           >
                             Approve
                           </button>
@@ -168,7 +168,7 @@ export default function AdReviewQueueScreen() {
                             type="button"
                             disabled={busyId === rev.id}
                             onClick={() => handleReviewDecision(rev, 'rejected')}
-                            className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold disabled:opacity-50"
+                            className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold disabled:opacity-50"
                           >
                             Reject
                           </button>
@@ -217,7 +217,7 @@ export default function AdReviewQueueScreen() {
                           type="button"
                           disabled={busyId === d.id}
                           onClick={() => handleResolveDispute(d, 'approved')}
-                          className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
                         >
                           Approve Refund
                         </button>
@@ -225,7 +225,7 @@ export default function AdReviewQueueScreen() {
                           type="button"
                           disabled={busyId === d.id}
                           onClick={() => handleResolveDispute(d, 'rejected')}
-                          className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold disabled:opacity-50"
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold disabled:opacity-50"
                         >
                           Reject
                         </button>

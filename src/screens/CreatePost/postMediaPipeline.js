@@ -178,9 +178,14 @@ export async function uploadComposerMedia(
 ) {
   if (!uid) throw new Error('You must be signed in to upload media');
   const service = storageService || getStorageService();
-  const validItems = (Array.isArray(mediaItems) ? mediaItems : []).filter(
-    (m) => (m.file || m.url || m.preview) && !m.error
-  );
+  const allItems = Array.isArray(mediaItems) ? mediaItems : [];
+  const erroredItem = allItems.find((m) => m.error || m.state === 'error');
+  if (erroredItem) {
+    throw new Error(
+      `One or more media files failed to upload (${erroredItem.name || 'image'}). Please retry or remove them before publishing.`
+    );
+  }
+  const validItems = allItems.filter((m) => m.file || m.url || m.preview);
   if (validItems.length === 0) return [];
 
   let completed = 0;

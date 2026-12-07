@@ -17,6 +17,11 @@ import {
 } from "../services/userService.js";
 import storageService from "../services/storageService.js";
 import { brandRgba, tokens } from "../design-system/tokens.js";
+import {
+  isSupportedImageFile,
+  normalizeImageFile,
+  extractUploadedUrl,
+} from "../utils/imageUploadUtils.js";
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Design system (shared with Signup, Login, OTP and Verify Email screens)
@@ -535,8 +540,8 @@ const PerfectAvatarUploader = React.memo(
       if (!currentAvatar && displayName && userId) {
         try {
           setAvatarPreview(generateDefaultAvatar(userId, displayName));
-        } catch (error) {
-          setAvatarPreview("/assets/default-profile.png");
+        } catch {
+          setAvatarPreview("");
         }
       } else if (currentAvatar) {
         setAvatarPreview(currentAvatar);
@@ -544,35 +549,39 @@ const PerfectAvatarUploader = React.memo(
     }, [currentAvatar, displayName, userId]);
 
     const handleFileSelect = async (file) => {
-      if (!file || !file.type.startsWith("image/")) {
+      if (!file || !isSupportedImageFile(file)) {
         toast.error("Please select a valid image");
         return;
       }
-      if (file.size > 5 * 1024 * 1024) {
+      const normalized = normalizeImageFile(file);
+      if (normalized.size > 5 * 1024 * 1024) {
         toast.error("Maximum file size is 5MB");
         return;
       }
       try {
         const reader = new FileReader();
         reader.onloadend = () => setAvatarPreview(reader.result);
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(normalized);
         setUploadProgress(10);
         const uploadPath = `avatars/${userId}/${Date.now()}_${Math.random()
           .toString(36)
-          .substr(2, 9)}_${file.name.replace(/\s+/g, "_")}`;
+          .substr(2, 9)}_${normalized.name.replace(/\s+/g, "_")}`;
         const result = await storageService.uploadFileWithProgress(
-          file,
+          normalized,
           uploadPath,
           {
             userId,
+            allowedTypes: 'IMAGES',
+            maxSize: 2 * 1024 * 1024,
             onProgress: (progressData) =>
               setUploadProgress(progressData.progress),
           }
         );
+        const downloadUrl = extractUploadedUrl(result);
         setUploadProgress(100);
-        if (result.success && onUpload) {
-          onUpload(result.downloadURL);
-          toast.success("🎉 Profile picture updated!");
+        if (downloadUrl && onUpload) {
+          onUpload(downloadUrl);
+          toast.success("Profile picture updated");
         }
         setTimeout(() => setUploadProgress(0), 1000);
       } catch (error) {

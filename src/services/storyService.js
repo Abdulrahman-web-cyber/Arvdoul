@@ -2803,47 +2803,100 @@ class UltimateStoryService {
             reject(enhanceError({ code: 'cancelled' }, 'Upload cancelled'));
             return;
           }
-          const url = await this.st.getDownloadURL(uploadTask.snapshot.ref);
-          resolve({ url, path, size: file.size, type: resolvedContentType, name: file.name });
+          try {
+            const url = await this.st.getDownloadURL(uploadTask.snapshot.ref);
+            resolve({ url, path, size: file.size, type: resolvedContentType, name: file.name });
+          } catch (urlErr) {
+            reject(enhanceError(urlErr, 'Upload completed but URL retrieval failed'));
+          }
         }
       );
     });
   }
 
   async _safeCompressImage(file) {
-    if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
-    try { return await this._compressImage(file); } catch (err) { return file; }
+    const cleanType = String(file?.type || '').toLowerCase().split(';')[0].trim();
+    if (!cleanType.startsWith('image/') || cleanType === 'image/gif' || cleanType === 'image/svg+xml') {
+      return file;
+    }
+    try {
+      const compressed = await this._compressImage(file);
+      if (compressed.size >= file.size && file.size <= STORY_CONFIG.MAX_IMAGE_SIZE_MB * 1024 * 1024) {
+        return file;
+      }
+      return compressed;
+    } catch {
+      return file;
+    }
   }
 
   async _compressImage(file) {
+    const { replaceFileExtension, getFileExtensionForMime } = await import('../utils/imageUploadUtils.js');
     return new Promise((resolve, reject) => {
       const img = new Image();
       const objectUrl = URL.createObjectURL(file);
+      let settled = false;
       const cleanupUrl = () => {
         try { URL.revokeObjectURL(objectUrl); } catch { /* noop */ }
       };
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          cleanupUrl();
+          reject(new Error('Image compression timed out'));
+        }
+      }, 8000);
       img.onload = () => {
+        if (settled) return;
+        clearTimeout(timer);
         cleanupUrl();
+        if (!img.naturalWidth || !img.naturalHeight) {
+          settled = true;
+          reject(new Error('Image has zero dimensions'));
+          return;
+        }
         const canvas = document.createElement('canvas');
-        let { width, height } = img;
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
         const { MAX_WIDTH, MAX_HEIGHT, QUALITY } = STORY_CONFIG.IMAGE_COMPRESSION;
         if (width > MAX_WIDTH || height > MAX_HEIGHT) {
           const ratio = Math.min(MAX_WIDTH / width, MAX_HEIGHT / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
         }
-        canvas.width = width; canvas.height = height;
+        canvas.width = width;
+        canvas.height = height;
         const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          settled = true;
+          reject(new Error('Canvas context unavailable'));
+          return;
+        }
+        const sourceType = String(file.type || 'image/jpeg').toLowerCase().split(';')[0].trim();
+        const outMime = sourceType === 'image/webp' ? 'image/webp' : 'image/jpeg';
+        if (outMime === 'image/jpeg') {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+        }
         ctx.drawImage(img, 0, 0, width, height);
         canvas.toBlob(
           (blob) => {
+            if (settled) return;
+            settled = true;
             if (!blob) return reject(new Error('Compression produced empty blob'));
-            resolve(new File([blob], file.name, { type: file.type, lastModified: Date.now() }));
+            const actualMime = blob.type || outMime;
+            const ext = getFileExtensionForMime(actualMime, 'jpg');
+            const outName = replaceFileExtension(file.name || 'story.jpg', ext);
+            resolve(new File([blob], outName, { type: actualMime, lastModified: Date.now() }));
           },
-          file.type, QUALITY
+          outMime,
+          QUALITY
         );
       };
       img.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         cleanupUrl();
         reject(new Error('Failed to load image for compression'));
       };

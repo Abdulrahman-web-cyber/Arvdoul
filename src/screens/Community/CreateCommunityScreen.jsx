@@ -9,6 +9,12 @@ import { getCommunityService } from '../../services/communityService';
 import { getStorageService } from '../../services/storageService';
 import { useAuth } from '../../context/AuthContext';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import {
+  isSupportedImageFile,
+  normalizeImageFile,
+  extractUploadedUrl,
+  getFileExtensionForMime,
+} from '../../utils/imageUploadUtils.js';
 
 const CreateCommunityScreen = () => {
   const navigate = useNavigate();
@@ -70,31 +76,28 @@ const CreateCommunityScreen = () => {
   const handleImageSelect = useCallback(async (type, file) => {
     if (!file) return;
 
-    // Validate file
-    const validTypes = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!validTypes.includes(file.type)) {
-      toast.error('Please select a valid image file (JPEG, PNG, or WebP)');
+    if (!isSupportedImageFile(file)) {
+      toast.error('Please select a valid image file (JPEG, PNG, WebP, GIF, or HEIC)');
       return;
     }
 
-    // Check file size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('Image size must be less than 5MB');
+    const normalized = normalizeImageFile(file);
+    if (normalized.size > 10 * 1024 * 1024) {
+      toast.error('Image size must be less than 10MB');
       return;
     }
 
-    // Create preview
     const reader = new FileReader();
     reader.onload = (e) => {
       if (type === 'avatar') {
         handleChange('avatarPreview', e.target.result);
-        handleChange('avatar', file);
+        handleChange('avatar', normalized);
       } else {
         handleChange('coverPreview', e.target.result);
-        handleChange('cover', file);
+        handleChange('cover', normalized);
       }
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(normalized);
   }, [handleChange]);
 
   // Handle tag input
@@ -184,13 +187,27 @@ const CreateCommunityScreen = () => {
       let coverUrl = '';
 
       if (formData.avatar) {
-        const avatarPath = `communities/${user.uid}/avatar_${Date.now()}`;
-        avatarUrl = await storageService.uploadFile(formData.avatar, avatarPath);
+        const normalizedAvatar = normalizeImageFile(formData.avatar);
+        const ext = getFileExtensionForMime(normalizedAvatar.type, 'jpg');
+        const avatarPath = `communities/${user.uid}/avatar_${Date.now()}.${ext}`;
+        const avatarRes = await storageService.uploadFile(normalizedAvatar, avatarPath, {
+          userId: user.uid,
+          allowedTypes: 'IMAGES',
+          maxSize: 10 * 1024 * 1024,
+        });
+        avatarUrl = extractUploadedUrl(avatarRes);
       }
 
       if (formData.cover) {
-        const coverPath = `communities/${user.uid}/cover_${Date.now()}`;
-        coverUrl = await storageService.uploadFile(formData.cover, coverPath);
+        const normalizedCover = normalizeImageFile(formData.cover);
+        const ext = getFileExtensionForMime(normalizedCover.type, 'jpg');
+        const coverPath = `communities/${user.uid}/cover_${Date.now()}.${ext}`;
+        const coverRes = await storageService.uploadFile(normalizedCover, coverPath, {
+          userId: user.uid,
+          allowedTypes: 'IMAGES',
+          maxSize: 10 * 1024 * 1024,
+        });
+        coverUrl = extractUploadedUrl(coverRes);
       }
 
       // Create community

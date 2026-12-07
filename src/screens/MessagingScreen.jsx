@@ -1401,7 +1401,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   aria-selected={isActive}
                   onClick={() => setActiveFilter(tab.id)}
                   className={cn(
-                    'min-h-[40px] sm:min-h-[36px] px-3.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    'min-h-[44px] sm:min-h-[40px] px-3.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     isActive
                       ? 'text-white border-transparent shadow-sm'
                       : isDark
@@ -1452,7 +1452,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                     type="button"
                     onClick={() => navigate('/vibes')}
                     className={cn(
-                      'text-xs font-medium rounded px-1.5 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                      'text-xs font-medium rounded-xl px-2.5 py-2 min-h-[44px] sm:min-h-[36px] inline-flex items-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       isDark ? 'text-purple-300 hover:text-white' : 'text-purple-600 hover:text-purple-800'
                     )}
                   >
@@ -1536,7 +1536,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   type="button"
                   onClick={() => setPinnedOnly((v) => !v)}
                   className={cn(
-                    'text-xs font-medium transition-colors rounded px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    'text-xs font-medium transition-colors rounded-xl px-2.5 py-2 min-h-[44px] sm:min-h-[36px] inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     pinnedOnly
                       ? 'text-purple-500 font-semibold'
                       : isDark
@@ -1800,7 +1800,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             type="button"
                             onClick={() => navigate(`/call/${redialTarget}?type=audio`)}
                             aria-label={`Voice call ${peerName}`}
-                            className={cn('min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center transition-colors', isDark ? 'hover:bg-white/10 text-purple-300' : 'hover:bg-slate-100 text-purple-600')}
+                            className={cn('min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors', isDark ? 'hover:bg-white/10 text-purple-300' : 'hover:bg-slate-100 text-purple-600')}
                           >
                             <Phone className="w-4 h-4" aria-hidden="true" />
                           </button>
@@ -1808,7 +1808,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             type="button"
                             onClick={() => navigate(`/call/${redialTarget}?type=video`)}
                             aria-label={`Video call ${peerName}`}
-                            className={cn('min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center transition-colors', isDark ? 'hover:bg-white/10 text-purple-300' : 'hover:bg-slate-100 text-purple-600')}
+                            className={cn('min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors', isDark ? 'hover:bg-white/10 text-purple-300' : 'hover:bg-slate-100 text-purple-600')}
                           >
                             <Video className="w-4 h-4" aria-hidden="true" />
                           </button>
@@ -1845,7 +1845,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   type="button"
                   onClick={() => setConversationsNonce((n) => n + 1)}
                   className={cn(
-                    'shrink-0 px-2.5 py-1 rounded-lg font-semibold transition-colors',
+                    'shrink-0 min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl font-semibold transition-colors',
                     isDark ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-white hover:bg-slate-100 text-slate-900 border border-slate-200'
                   )}
                 >
@@ -2126,7 +2126,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             role="menuitem"
                             onClick={() => handleMarkSingleRead(item.id)}
                             className={cn(
-                              'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors',
+                              'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors',
                               isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                             )}
                           >
@@ -2140,7 +2140,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                           role="menuitem"
                           onClick={() => handleTogglePin(item.id, item.pinned)}
                           className={cn(
-                            'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors',
+                            'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors',
                             isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                           )}
                         >
@@ -2153,7 +2153,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                           role="menuitem"
                           onClick={() => handleToggleMute(item.id, item.muted)}
                           className={cn(
-                            'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors',
+                            'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors',
                             isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                           )}
                         >
@@ -2172,7 +2172,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             handleToggleArchive(item.id, item.category === 'archived', item.type)
                           }
                           className={cn(
-                            'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors',
+                            'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors',
                             isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                           )}
                         >
@@ -2194,7 +2194,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                                 navigate(`/call/${item.id}?type=audio`);
                               }}
                               className={cn(
-                                'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors',
+                                'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors',
                                 isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                               )}
                             >
@@ -2210,7 +2210,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                                 navigate(`/call/${item.id}?type=video`);
                               }}
                               className={cn(
-                                'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors',
+                                'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors',
                                 isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                               )}
                             >
@@ -2226,7 +2226,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                                 navigate(`/profile/${item.peerId}`);
                               }}
                               className={cn(
-                                'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors',
+                                'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors',
                                 isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                               )}
                             >
@@ -2242,7 +2242,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                                 navigate(`/gift/${item.peerId}`);
                               }}
                               className={cn(
-                                'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors text-purple-500 dark:text-purple-300',
+                                'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors text-purple-500 dark:text-purple-300',
                                 isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                               )}
                             >
@@ -2260,7 +2260,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             navigate(`/messages/${item.id}/settings`);
                           }}
                           className={cn(
-                            'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors',
+                            'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors',
                             isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                           )}
                         >
@@ -2273,7 +2273,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                           role="menuitem"
                           onClick={() => handleHideConversation(item.id)}
                           className={cn(
-                            'w-full text-left px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors text-rose-500',
+                            'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors text-rose-500',
                             isDark ? 'hover:bg-rose-500/15' : 'hover:bg-rose-50'
                           )}
                         >

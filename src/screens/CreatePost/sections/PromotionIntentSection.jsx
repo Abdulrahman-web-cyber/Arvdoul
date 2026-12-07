@@ -200,10 +200,28 @@ export default function PromotionIntentSection() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label
+                htmlFor="promo-budget-type"
+                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+              >
+                Budget Pacing
+              </label>
+              <select
+                id="promo-budget-type"
+                value={promo.budgetType || 'daily'}
+                onChange={(e) => updatePromo({ budgetType: e.target.value })}
+                className={INPUT_CLASS}
+              >
+                <option value="daily">Daily Cap</option>
+                <option value="lifetime">Lifetime Budget</option>
+              </select>
+            </div>
+
+            <div>
+              <label
                 htmlFor="promo-daily-budget"
                 className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
               >
-                Daily Budget (USD)
+                {(promo.budgetType || 'daily') === 'lifetime' ? 'Total Budget (USD)' : 'Daily Budget (USD)'}
               </label>
               <input
                 id="promo-daily-budget"
@@ -259,7 +277,57 @@ export default function PromotionIntentSection() {
                 className={`${INPUT_CLASS} tabular-nums`}
               />
             </div>
+
+            <div>
+              <label
+                htmlFor="promo-bid-cap"
+                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+              >
+                Max Bid Cap (USD)
+              </label>
+              <select
+                id="promo-bid-cap"
+                value={String(promo.bidCapCents || 100)}
+                onChange={(e) => updatePromo({ bidCapCents: Number(e.target.value) })}
+                className={`${INPUT_CLASS} tabular-nums`}
+              >
+                <option value="50">$0.50 (Economy)</option>
+                <option value="100">$1.00 (Standard)</option>
+                <option value="150">$1.50 (Priority)</option>
+                <option value="250">$2.50 (Aggressive)</option>
+                <option value="500">$5.00 (Dominant)</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="promo-freq-cap"
+                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+              >
+                Daily Cap / Viewer
+              </label>
+              <input
+                id="promo-freq-cap"
+                type="number"
+                min="1"
+                max="15"
+                value={promo.dailyFrequencyCap || 3}
+                onChange={(e) =>
+                  updatePromo({ dailyFrequencyCap: Math.max(1, Math.min(15, Number(e.target.value) || 3)) })
+                }
+                className={`${INPUT_CLASS} tabular-nums`}
+              />
+            </div>
           </div>
+
+          {state.scheduledTime && (
+            <div className="p-2.5 rounded-xl border border-blue-500/25 bg-blue-500/10 text-xs text-blue-700 dark:text-blue-200 flex items-center gap-2">
+              <Icons.CalendarClock className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                Scheduled post sync: campaign start date automatically aligns with {new Date(state.scheduledTime).toLocaleString()}.
+              </span>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

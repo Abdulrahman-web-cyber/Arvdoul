@@ -365,10 +365,10 @@ const PMS_CSS = `
 .pms-note--inline .pms-note-icon svg{width:18px;height:18px}
 .pms-note--inline h3{font-size:14px}
 .pms-note--inline p{font-size:12.5px}
-.pms-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 8px 8px 16px;font-size:13.5px;font-weight:600;color:var(--tx)}
+.pms-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 8px 8px 16px;font-size:13.5px;font-weight:600;color:var(--tx)}
 .pms-banner[data-tone="error"]{--base:var(--err-bg)}
 .pms-banner[data-tone="error"] > span{color:var(--err)}
-.pms-banner .pms-btn{min-height:40px;padding:0 14px;font-size:13px;flex:none}
+.pms-banner .pms-btn{min-height:44px;padding:0 16px;font-size:13px;flex:none}
 .pms-skel{width:100%;border-radius:24px;background:var(--sk)}
 .pms-pulse{animation:pms-pulse 1.6s ease-in-out infinite}
 @keyframes pms-pulse{0%,100%{opacity:1}50%{opacity:.55}}

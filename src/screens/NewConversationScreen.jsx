@@ -36,6 +36,12 @@ import { LazyImage } from '../components/Shared/LazyImage';
 import { pickDisplayName } from '../services/profileReadModel.js';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { readWarmConnections, readWarmConversations } from '../utils/localContentCache.js';
+import {
+  isSupportedImageFile,
+  normalizeImageFile,
+  getFileExtensionForMime,
+  extractUploadedUrl,
+} from '../utils/imageUploadUtils.js';
 
 function normalizeContact(u, selfUid, source = 'contact') {
   if (!u || typeof u !== 'object') return null;
@@ -437,19 +443,21 @@ const NewConversationScreen = () => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      toast.error('Please choose an image file');
+    if (!isSupportedImageFile(file)) {
+      toast.error('Please choose a supported image file');
       return;
     }
+    const normalized = normalizeImageFile(file);
+    const ext = getFileExtensionForMime(normalized.type, 'jpg');
     setUploadingPhoto(true);
     try {
       if (!user?.uid) throw new Error('You must be signed in to upload');
       const result = await storageService.uploadFile(
-        file,
-        `group-photos/${user.uid}/photo_${Date.now()}`,
-        { userId: user.uid }
+        normalized,
+        `group-photos/${user.uid}/photo_${Date.now()}.${ext}`,
+        { userId: user.uid, allowedTypes: 'IMAGES', maxSize: 10 * 1024 * 1024 }
       );
-      const url = result?.downloadURL || result?.url;
+      const url = extractUploadedUrl(result);
       if (!url) throw new Error('Upload did not return a URL');
       setGroupPhoto(url);
     } catch {

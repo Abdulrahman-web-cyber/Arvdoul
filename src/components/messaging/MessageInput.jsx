@@ -39,6 +39,7 @@ import {
   loadScopedDraft,
   clearScopedDraft,
 } from '../../config/messagingContracts.js';
+import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
 function formatClock(sec) {
   const s = Math.max(0, Math.floor(sec || 0));
@@ -327,7 +328,8 @@ const MessageInput = React.memo(
 
     const validateAndStageFiles = (incomingFiles) => {
       const accepted = [];
-      for (const file of incomingFiles) {
+      for (const rawFile of incomingFiles) {
+        const file = isSupportedImageFile(rawFile) ? normalizeImageFile(rawFile) : rawFile;
         const check = validateAttachmentFile(file);
         if (!check.valid) {
           toast.error(check.error || `Cannot attach "${file?.name || 'file'}".`);

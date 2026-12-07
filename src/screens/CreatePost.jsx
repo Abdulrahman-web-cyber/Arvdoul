@@ -809,7 +809,12 @@ function CreatePostProvider({ children }) {
       dispatch({ type: 'CLEAR_ERROR' });
 
       const current = overrideState || stateRef.current;
-      const communityId = current.communityId || communityIdParam;
+      const communityId =
+        current.communityId ||
+        (current.identityMeta?.publishAs === 'community'
+          ? current.identityMeta?.communityDestinationId
+          : null) ||
+        communityIdParam;
 
       try {
         const [{ executePostPublish }] = await Promise.all([
@@ -846,7 +851,11 @@ function CreatePostProvider({ children }) {
             toast.success('Post updated');
             navigate(`/post/${result.postId}`);
           } else if (result.isScheduled) {
-            toast.success('Post scheduled');
+            toast.success(
+              result.linkedCampaignId
+                ? 'Post & Ad Campaign scheduled'
+                : 'Post scheduled'
+            );
             navigate('/profile');
           } else {
             if (result.linkedCampaignId) {
@@ -858,7 +867,8 @@ function CreatePostProvider({ children }) {
             } else {
               toast.success('Post published');
             }
-            navigate(communityId ? `/community/${communityId}` : '/home');
+            const targetCommunityId = result.communityId || communityId;
+            navigate(targetCommunityId ? `/community/${targetCommunityId}` : '/home');
           }
         }
         return result;

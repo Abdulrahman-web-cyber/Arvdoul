@@ -27,6 +27,8 @@ export default function AdvertisingDashboardScreen() {
   const [editTitle, setEditTitle] = useState('');
   const [editBudgetUsd, setEditBudgetUsd] = useState('10');
   const [editObjective, setEditObjective] = useState('reach');
+  const [editBidCapCents, setEditBidCapCents] = useState('500');
+  const [editFrequencyCap, setEditFrequencyCap] = useState('3');
   const [savingEdit, setSavingEdit] = useState(false);
 
   const loadDashboard = useCallback(async () => {
@@ -97,6 +99,8 @@ export default function AdvertisingDashboardScreen() {
     setEditTitle(camp.title || '');
     setEditBudgetUsd(String(Math.max(1, Math.round((camp.budgetCents || 1000) / 100))));
     setEditObjective(camp.objective || 'reach');
+    setEditBidCapCents(String(Math.max(50, Number(camp.bidCapCents || 500))));
+    setEditFrequencyCap(String(Math.max(1, Number(camp.dailyFrequencyCap || 3))));
   };
 
   const handleSaveEdit = async (e) => {
@@ -105,10 +109,14 @@ export default function AdvertisingDashboardScreen() {
     setSavingEdit(true);
     try {
       const budgetCents = Math.max(100, Math.round(Number(editBudgetUsd || 1) * 100));
+      const bidCapCents = Math.max(50, Math.round(Number(editBidCapCents || 500)));
+      const dailyFrequencyCap = Math.max(1, Math.min(20, Math.round(Number(editFrequencyCap || 3))));
       await advertisingService.updateAdCampaign(editing.id, {
         title: editTitle.trim() || editing.title,
         budgetCents,
         objective: editObjective,
+        bidCapCents,
+        dailyFrequencyCap,
       });
       toast.success('Campaign updated.');
       setEditing(null);
@@ -137,14 +145,14 @@ export default function AdvertisingDashboardScreen() {
             <button
               type="button"
               onClick={() => navigate('/ads/billing')}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-white/[0.04] text-xs font-semibold hover:border-arvdoul-purple/50 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-white/[0.04] text-xs font-semibold hover:border-arvdoul-purple/50 transition-colors whitespace-nowrap"
             >
               Billing &amp; Funds
             </button>
             <button
               type="button"
               onClick={() => navigate('/ads/analytics')}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-white/[0.04] text-xs font-semibold hover:border-arvdoul-purple/50 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-white/[0.04] text-xs font-semibold hover:border-arvdoul-purple/50 transition-colors whitespace-nowrap"
             >
               Ad Analytics
             </button>
@@ -152,7 +160,7 @@ export default function AdvertisingDashboardScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/ads/review')}
-                className="min-h-[42px] px-4 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-500/15 transition-colors whitespace-nowrap"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-500/15 transition-colors whitespace-nowrap"
               >
                 Moderation Queue
               </button>
@@ -160,7 +168,7 @@ export default function AdvertisingDashboardScreen() {
             <button
               type="button"
               onClick={() => navigate('/ads/create')}
-              className="min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-semibold shadow-md hover:opacity-95 transition-opacity flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-semibold shadow-md hover:opacity-95 transition-opacity flex items-center gap-1.5 whitespace-nowrap"
               style={{ background: BRAND_GRADIENT }}
             >
               <Icons.Plus className="w-4 h-4" aria-hidden="true" />
@@ -321,7 +329,7 @@ export default function AdvertisingDashboardScreen() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleSubmitReview(camp)}
-                          className="min-h-[38px] px-3 py-1.5 rounded-xl text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+                          className="min-h-[44px] px-3.5 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
                           style={{ background: BRAND_GRADIENT }}
                         >
                           Submit Review
@@ -332,7 +340,7 @@ export default function AdvertisingDashboardScreen() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleToggleStatus(camp)}
-                          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50 whitespace-nowrap"
+                          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50 whitespace-nowrap"
                         >
                           {camp.status === 'active' ? 'Pause' : 'Resume'}
                         </button>
@@ -340,19 +348,40 @@ export default function AdvertisingDashboardScreen() {
                       <button
                         type="button"
                         onClick={() => openEditModal(camp)}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 whitespace-nowrap"
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 whitespace-nowrap"
                       >
                         Edit
                       </button>
                       <button
                         type="button"
                         onClick={() => navigate(`/ads/analytics?campaignId=${encodeURIComponent(camp.id)}`)}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl border border-arvdoul-purple/40 text-arvdoul-purple text-xs font-semibold hover:bg-arvdoul-purple/10 whitespace-nowrap"
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arvdoul-purple/40 text-arvdoul-purple text-xs font-semibold hover:bg-arvdoul-purple/10 whitespace-nowrap"
                       >
                         Analytics
                       </button>
                     </div>
                   </div>
+
+                  {/* Budget utilization bar */}
+                  {(() => {
+                    const budget = Math.max(1, Number(camp.budgetCents || 0));
+                    const spent = Math.max(0, Number(camp.spentCents || 0));
+                    const pct = Math.min(100, Math.round((spent / budget) * 100));
+                    return (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          <span>Budget Utilization</span>
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">{pct}%</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{ width: `${pct}%`, background: BRAND_GRADIENT }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs tabular-nums">
                     <div>
@@ -460,18 +489,52 @@ export default function AdvertisingDashboardScreen() {
                 ))}
               </select>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="edit-camp-bidcap" className="block text-xs font-medium mb-1">
+                  Bid Cap (Cents CPM)
+                </label>
+                <input
+                  id="edit-camp-bidcap"
+                  type="number"
+                  min="50"
+                  max="10000"
+                  step="10"
+                  value={editBidCapCents}
+                  onChange={(e) => setEditBidCapCents(e.target.value)}
+                  className={`${INPUT_CLASS} tabular-nums`}
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-camp-freqcap" className="block text-xs font-medium mb-1">
+                  Daily Viewer Cap
+                </label>
+                <input
+                  id="edit-camp-freqcap"
+                  type="number"
+                  min="1"
+                  max="20"
+                  step="1"
+                  value={editFrequencyCap}
+                  onChange={(e) => setEditFrequencyCap(e.target.value)}
+                  className={`${INPUT_CLASS} tabular-nums`}
+                  required
+                />
+              </div>
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setEditing(null)}
-                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingEdit}
-                className="min-h-[40px] px-5 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50"
+                className="min-h-[44px] px-5 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50"
                 style={{ background: BRAND_GRADIENT }}
               >
                 {savingEdit ? 'Saving...' : 'Save Changes'}

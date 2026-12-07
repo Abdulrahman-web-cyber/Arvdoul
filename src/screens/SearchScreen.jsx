@@ -566,9 +566,9 @@ const SearchScreen = memo(() => {
                     window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: '' }));
                   }}
                   aria-label="Clear search"
-                  className="absolute right-3 p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white"
+                  className="absolute right-1 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
@@ -610,22 +610,23 @@ const SearchScreen = memo(() => {
           </button>
         </div>
 
-        {/* Category Pills Bar */}
+        {/* Category Filter Bar */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
           {CATEGORIES.map((cat) => {
             const Icon = cat.icon;
             const isSelected = selectedTab === cat.id;
             return (
               <button
+                type="button"
                 key={cat.id}
                 onClick={() => handleCategoryClick(cat.id)}
                 className={cn(
-                  "flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all shrink-0",
+                  "min-h-[44px] sm:min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all shrink-0 cursor-pointer border",
                   isSelected
-                    ? "bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue text-white shadow-md shadow-purple-500/25"
+                    ? "bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue text-white border-transparent shadow-md shadow-purple-500/20"
                     : isDark
-                    ? "bg-white/[0.06] text-white/70 hover:bg-white/[0.12] hover:text-white"
-                    : "bg-black/[0.05] text-gray-700 hover:bg-black/[0.09] hover:text-gray-900"
+                    ? "bg-white/[0.06] border-white/[0.08] text-white/75 hover:bg-white/[0.12] hover:text-white"
+                    : "bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 hover:text-slate-900 shadow-sm"
                 )}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -695,12 +696,13 @@ const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark }) =>
         </span>
       </div>
       <button
+        type="button"
         onClick={onClear}
         className={cn(
-          'text-xs font-medium px-3 py-1.5 rounded-full',
+          'min-h-[44px] sm:min-h-[38px] text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer',
           'bg-gradient-to-r from-arvdoul-purple/10 to-arvdoul-blue/10',
           'hover:from-arvdoul-purple/20 hover:to-arvdoul-blue/20',
-          isDark ? 'text-arvdoul-purple' : 'text-arvdoul-indigo',
+          isDark ? 'text-purple-300' : 'text-arvdoul-indigo',
           'transition-all duration-200'
         )}
       >
@@ -709,39 +711,38 @@ const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark }) =>
     </div>
     <div className="flex flex-wrap gap-2">
       {recent.slice(0, 8).map((item, index) => (
-        <motion.button
+        <motion.div
           key={item}
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: index * 0.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => onSelect(item)}
+          transition={{ delay: index * 0.04 }}
           className={cn(
-            'h-[40px] px-4 rounded-full',
-            'flex items-center gap-2',
-            'backdrop-blur-xl border border-white/10',
-            'shadow-lg',
-            isDark 
-              ? 'bg-white/5 text-gray-200 hover:bg-white/10' 
-              : 'bg-white/70 text-gray-700 hover:bg-white/90',
+            'min-h-[44px] rounded-2xl',
+            'inline-flex items-center overflow-hidden',
+            'backdrop-blur-xl border',
+            isDark
+              ? 'bg-white/[0.05] border-white/10 text-gray-200 hover:bg-white/[0.09]'
+              : 'bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 shadow-sm',
             'transition-all duration-200'
           )}
-          style={{
-            boxShadow: isDark 
-              ? '0 4px 15px rgba(0, 0, 0, 0.3)' 
-              : '0 4px 15px rgba(0, 0, 0, 0.1)',
-          }}
         >
-          <Search className="w-3.5 h-3.5 text-gray-400" />
-          <span className="text-sm font-medium">{item}</span>
-          <X
-            className="w-3.5 h-3.5 text-gray-500 hover:text-red-400 transition-colors"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemove(item);
-            }}
-          />
-        </motion.button>
+          <button
+            type="button"
+            onClick={() => onSelect(item)}
+            className="min-h-[44px] pl-3.5 pr-1.5 flex items-center gap-2 text-sm font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          >
+            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+            <span className="truncate max-w-[180px]">{item}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onRemove(item)}
+            aria-label={`Remove recent search ${item}`}
+            className="min-w-[40px] min-h-[44px] pr-1.5 flex items-center justify-center text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </motion.div>
       ))}
     </div>
   </motion.div>
@@ -780,11 +781,13 @@ const ForYouSection = memo(({ isDark, onSelect }) => (
           whileHover={{ scale: 1.05, y: -5 }}
           whileTap={{ scale: 0.98 }}
           className={cn(
-            'flex-shrink-0 w-[180px] h-[150px] rounded-2xl overflow-hidden text-left',
+            'flex-shrink-0 w-[180px] h-[150px] rounded-2xl overflow-hidden text-left border border-white/15',
             'cursor-pointer relative group'
           )}
           style={{
-            boxShadow: `0 10px 40px ${brandRgba(0.3)}`,
+            boxShadow: isDark
+              ? `0 10px 28px -12px ${brandRgba(0.45)}`
+              : `0 10px 24px -12px ${brandRgba(0.28)}`,
           }}
         >
           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent z-10" />
@@ -839,43 +842,36 @@ const ExploreCategories = memo(({ onCategoryClick, isDark }) => (
     )}>
       Explore Categories
     </h2>
-    <div className="grid grid-cols-4 gap-3">
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
       {CATEGORIES.map((category, index) => {
         const Icon = category.icon;
         return (
           <motion.button
+            type="button"
             key={category.id}
-            initial={{ opacity: 0, scale: 0.8 }}
+            initial={{ opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: index * 0.05 }}
-            whileTap={{ scale: 0.9 }}
+            transition={{ delay: index * 0.04 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => onCategoryClick(category.id)}
             className={cn(
-              'flex flex-col items-center justify-center p-3 rounded-2xl',
-              'backdrop-blur-xl border border-white/10',
-              'transition-all duration-200',
+              'min-h-[104px] flex flex-col items-center justify-center p-3.5 rounded-2xl border cursor-pointer',
+              'backdrop-blur-xl transition-all duration-200',
               'focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50',
-              isDark 
-                ? 'bg-white/5 hover:bg-white/10' 
-                : 'bg-white/50 hover:bg-white/70',
+              isDark
+                ? 'bg-[#080F2E]/85 border-white/10 hover:bg-[#0D163E]'
+                : 'bg-white border-slate-200/80 hover:bg-slate-50 shadow-sm'
             )}
-            style={{
-              boxShadow: isDark 
-                ? '0 8px 32px rgba(0, 0, 0, 0.3)' 
-                : '0 8px 32px rgba(0, 0, 0, 0.1)',
-            }}
           >
-            <div className={cn(
-              'w-11 h-11 rounded-xl mb-2 flex items-center justify-center',
-              'shadow-lg'
-            )}
-            style={{ background: ARVDOUL_GRADIENT }}
+            <div
+              className="w-11 h-11 rounded-xl mb-2 flex items-center justify-center shadow-md"
+              style={{ background: ARVDOUL_GRADIENT }}
             >
               <Icon className="w-5 h-5 text-white" />
             </div>
             <span className={cn(
-              'text-[11px] font-semibold text-center leading-tight',
-              isDark ? 'text-gray-200' : 'text-gray-700'
+              'text-xs font-semibold text-center leading-tight',
+              isDark ? 'text-gray-200' : 'text-slate-700'
             )}>
               {category.label}
             </span>

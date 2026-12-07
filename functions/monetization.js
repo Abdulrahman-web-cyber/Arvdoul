@@ -2097,11 +2097,31 @@ exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
 exports.getAd = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
-    const { placement, userId, context: adContext = {} } = data;
+    const { placement, context: adContext = {} } = data || {};
     if (!placement) throw new functions.https.HttpsError('invalid-argument', 'placement is required.');
     await checkRateLimit(uid, 'getAd', 30, 60000);
 
     const now = new Date();
+    const requestedAdId = typeof adContext?.adId === 'string' ? adContext.adId.trim() : '';
+    if (requestedAdId) {
+      const adSnap = await admin.firestore().collection('ads').doc(requestedAdId).get();
+      if (adSnap.exists) {
+        const specific = { id: adSnap.id, ...adSnap.data() };
+        const started = !specific.startDate?.toDate || specific.startDate.toDate() <= now;
+        const notEnded = !specific.endDate?.toDate || specific.endDate.toDate() >= now;
+        if (specific.active === true && started && notEnded) {
+          return {
+            success: true,
+            ad: {
+              id: specific.id, type: specific.type, media: specific.media, link: specific.link,
+              title: specific.title, cta: specific.cta, advertiserId: specific.advertiserId,
+            },
+            cacheTTL: 300,
+          };
+        }
+      }
+    }
+
     const snap = await admin.firestore().collection('ads')
       .where('active', '==', true)
       .where('placements', 'array-contains', placement)

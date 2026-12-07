@@ -287,7 +287,7 @@ export async function resolveLiveAuthenticatedAuthor(userSnapshot) {
 
 export async function executePostPublish({
   current,
-  communityId,
+  communityId: rawCommunityId,
   userSnapshot,
   services,
   isOffline,
@@ -298,6 +298,12 @@ export async function executePostPublish({
   onDeleteDraft,
   onEnqueueOffline,
 }) {
+  const communityId =
+    rawCommunityId ||
+    (current?.identityMeta?.publishAs === 'community'
+      ? current?.identityMeta?.communityDestinationId
+      : null) ||
+    null;
   let eventPublishError = null;
   const userNow = await resolveLiveAuthenticatedAuthor(userSnapshot);
 
@@ -305,9 +311,55 @@ export async function executePostPublish({
     throw new Error('Please select a post type.');
   }
 
+  // Ensure tracked affiliate attribution is registered when an affiliate URL is provided
+  let resolvedAffiliateLinkId = current?.commercialSettings?.affiliateLinkId || null;
+  const rawAffiliateUrl = String(current?.commercialSettings?.affiliateUrl || '').trim();
+  const rawPromoCode = String(current?.commercialSettings?.promoCode || '').trim();
+  if (
+    !resolvedAffiliateLinkId &&
+    /^https?:\/\//i.test(rawAffiliateUrl) &&
+    current?.commercialSettings?.disclosureType &&
+    current.commercialSettings.disclosureType !== 'none'
+  ) {
+    try {
+      const { default: creatorEarningsService } = await import('../../services/creatorEarningsService.js');
+      const linkRes = await creatorEarningsService.createAffiliateLink({
+        postId: current.editPostId || null,
+        label:
+          current.commercialSettings?.productTag ||
+          current.commercialSettings?.affiliateLabel ||
+          'Featured offer',
+        destinationUrl: rawAffiliateUrl,
+        commissionRatePct: 10,
+      });
+      if (linkRes?.linkId) {
+        resolvedAffiliateLinkId = linkRes.linkId;
+      }
+      if (rawPromoCode) {
+        await creatorEarningsService
+          .createPromoCode({
+            code: rawPromoCode,
+            discountText: current.commercialSettings?.productTag || 'Creator offer',
+          })
+          .catch(() => null);
+      }
+    } catch (affErr) {
+      console.warn('[postPublishPipeline] Affiliate attribution setup skipped:', affErr?.message);
+    }
+  }
+  const effectiveCurrent = resolvedAffiliateLinkId && resolvedAffiliateLinkId !== current?.commercialSettings?.affiliateLinkId
+    ? {
+        ...current,
+        commercialSettings: {
+          ...(current.commercialSettings || {}),
+          affiliateLinkId: resolvedAffiliateLinkId,
+        },
+      }
+    : current;
+
   const { effectiveText, sanitizedContent, sanitizedJSON } = extractSanitizedContent(
-    current.content,
-    current.contentJSON
+    effectiveCurrent.content,
+    effectiveCurrent.contentJSON
   );
 
   const editPostId = current.editPostId || null;
@@ -630,10 +682,10 @@ export async function executePostPublish({
       }
 
       const mergedTags = extractMergedHashtags(effectiveText, current.hashtags);
-      const sparkSubType = current.typeData?.video?.subType || 'spark';
+      const sparkSubType = effectiveCurrent.typeData?.video?.subType || 'spark';
       const sparkDuration =
-        Number(firstVideoItem?.duration || current.typeData?.video?.duration || 0) || null;
-      const controlMeta = buildControlMetadata(current);
+        Number(firstVideoItem?.duration || effectiveCurrent.typeData?.video?.duration || 0) || null;
+      const controlMeta = buildControlMetadata(effectiveCurrent);
       const { mentions: resolvedMentions, taggedUsers: resolvedTaggedUsers } = await resolvePostEntityFields({
         effectiveText,
         contentJSON: sanitizedJSON,
@@ -805,9 +857,9 @@ export async function executePostPublish({
         }
       }
 
-      const rawLink = current.typeData?.link || {};
+      const rawLink = effectiveCurrent.typeData?.link || {};
       const linkMeta = rawLink.metadata || null;
-      const controlMeta = buildControlMetadata(current);
+      const controlMeta = buildControlMetadata(effectiveCurrent);
       const entityText =
         effectiveType === 'event' && current.typeData?.event?.description
           ? `${effectiveText} ${current.typeData.event.description}`.trim()
@@ -1004,10 +1056,10 @@ export async function executePostPublish({
 
     let linkedCampaignId = null;
     let promotionError = null;
-    if (current.promotionIntent?.enabled && !isScheduled && result?.postId) {
+    if (effectiveCurrent.promotionIntent?.enabled && result?.postId) {
       try {
         const { default: advertisingService } = await import('../../services/advertisingService.js');
-        const promo = current.promotionIntent;
+        const promo = effectiveCurrent.promotionIntent;
         const kindMap = {
           boost_post: 'post',
           promote_profile: 'profile',
@@ -1042,14 +1094,19 @@ export async function executePostPublish({
             interests: promo.targetInterests || [],
             ageMin: Number(promo.targetAgeMin || 18),
           },
-          budgetType: 'daily',
+          budgetType: promo.budgetType === 'lifetime' ? 'lifetime' : 'daily',
           budgetCents: Math.max(100, Number(promo.dailyBudgetCents || 1000)),
+          bidCapCents: Math.max(10, Number(promo.bidCapCents || 100)),
+          dailyFrequencyCap: Math.max(1, Math.min(20, Number(promo.dailyFrequencyCap || 3))),
           currency: promo.currency || 'USD',
           durationDays: Number(promo.durationDays || 7),
+          ...(isScheduled && effectiveCurrent.scheduledTime
+            ? { startDate: new Date(effectiveCurrent.scheduledTime).toISOString() }
+            : {}),
           adAuthorizationCode,
-          destinationUrl: current.commercialSettings?.ctaUrl || current.commercialSettings?.affiliateUrl || '',
-          ctaLabel: current.commercialSettings?.ctaLabel || 'Learn More',
-          disclosureType: current.commercialSettings?.disclosureType || 'sponsored_ad',
+          destinationUrl: effectiveCurrent.commercialSettings?.ctaUrl || effectiveCurrent.commercialSettings?.affiliateUrl || '',
+          ctaLabel: effectiveCurrent.commercialSettings?.ctaLabel || 'Learn More',
+          disclosureType: effectiveCurrent.commercialSettings?.disclosureType || 'sponsored_ad',
           complianceNotes: promo.complianceNotes || '',
           submitForReview: Boolean(promo.submitForReview),
         });

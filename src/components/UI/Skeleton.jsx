@@ -224,7 +224,7 @@ export function ProfileContentSkeleton({ isDark, viewMode = 'grid', activeTab = 
 export function ProfileSkeleton({ isDark }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-[#080E2B]/90 border-white/[0.07]'
+    ? 'bg-[#080F2E]/90 border-white/[0.08]'
     : 'bg-white border-slate-200/80 shadow-sm';
   const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
   const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
@@ -232,47 +232,48 @@ export function ProfileSkeleton({ isDark }) {
   return (
     <div
       className={cn(
-        'w-full min-h-screen max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 py-4 pb-20 space-y-4 sm:space-y-5 animate-pulse',
+        'w-full min-h-screen max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 pt-2 pb-20 space-y-4 sm:space-y-5 lg:space-y-6 animate-pulse',
         dark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
       )}
       aria-busy="true"
       aria-label="Loading profile"
     >
-      {/* Centered Portrait Hero matching ProfileHeroSection */}
-      <div className="px-2 sm:px-6 pt-2 pb-4 flex flex-col items-center text-center">
-        <div className={cn('w-24 h-24 sm:w-28 sm:h-28 rounded-full mb-3.5', block)} />
-        <div className={cn('h-6 w-44 rounded-lg mb-2', block)} />
-        <div className={cn('h-3.5 w-28 rounded-md mb-2.5', blockSoft)} />
+      {/* Centered Portrait Hero matching ProfileHeroSection 1:1 */}
+      <div className="w-full max-w-[520px] mx-auto pt-1 pb-1 flex flex-col items-center text-center">
+        <div className={cn('w-24 h-24 sm:w-28 sm:h-28 rounded-full', block)} />
+        <div className={cn('h-7 w-44 rounded-lg mt-2.5', block)} />
+        <div className={cn('h-4 w-28 rounded-md mt-1.5', blockSoft)} />
 
-        {/* Level & designation pills */}
-        <div className="flex items-center justify-center gap-2 mb-3">
+        {/* Level & earned designations row */}
+        <div className="flex items-center justify-center gap-1.5 mt-2">
           <div className={cn('h-[30px] w-24 rounded-full', block)} />
           <div className={cn('h-[30px] w-20 rounded-full', blockSoft)} />
         </div>
 
-        {/* Location / website / joined row */}
-        <div className="flex items-center justify-center gap-3 mb-2.5">
-          <div className={cn('h-3 w-20 rounded-md', blockSoft)} />
-          <div className={cn('h-3 w-24 rounded-md', blockSoft)} />
-          <div className={cn('h-3 w-16 rounded-md', blockSoft)} />
+        {/* One metadata row: Location · Website · Joined */}
+        <div className="flex items-center justify-center gap-3 mt-2.5">
+          <div className={cn('h-3.5 w-20 rounded-md', blockSoft)} />
+          <div className={cn('h-3.5 w-24 rounded-md', blockSoft)} />
+          <div className={cn('h-3.5 w-16 rounded-md', blockSoft)} />
         </div>
-        <div className="w-full max-w-md space-y-2 mb-3">
+
+        {/* Bio + Bio Links */}
+        <div className="w-full max-w-[44ch] space-y-1.5 mt-2.5">
           <div className={cn('h-3.5 w-5/6 mx-auto rounded-md', blockSoft)} />
           <div className={cn('h-3.5 w-3/5 mx-auto rounded-md', blockSoft)} />
         </div>
-        {/* Bio Links placeholder */}
-        <div className="flex items-center justify-center gap-2 mb-4">
+        <div className="flex items-center justify-center gap-2 mt-2.5">
           <div className={cn('h-7 w-28 rounded-[10px]', blockSoft)} />
           <div className={cn('h-7 w-24 rounded-[10px]', blockSoft)} />
         </div>
 
-        {/* Action row: primary button + icon squares */}
-        <div className="flex items-center justify-center gap-2 w-full max-w-md">
-          <div className={cn('h-11 flex-1 rounded-2xl', block)} />
-          <div className={cn('w-11 h-11 rounded-2xl shrink-0', blockSoft)} />
-          <div className={cn('w-11 h-11 rounded-2xl shrink-0', blockSoft)} />
-          <div className={cn('w-11 h-11 rounded-2xl shrink-0', blockSoft)} />
-          <div className={cn('w-11 h-11 rounded-2xl shrink-0', blockSoft)} />
+        {/* Action row: primary button + 4 icon controls */}
+        <div className="flex items-stretch justify-center gap-1.5 sm:gap-2 w-full mt-3">
+          <div className={cn('h-[44px] sm:h-[46px] flex-1 rounded-[16px]', block)} />
+          <div className={cn('w-[44px] h-[44px] sm:w-[46px] sm:h-[46px] rounded-[16px] shrink-0', blockSoft)} />
+          <div className={cn('w-[44px] h-[44px] sm:w-[46px] sm:h-[46px] rounded-[16px] shrink-0', blockSoft)} />
+          <div className={cn('w-[44px] h-[44px] sm:w-[46px] sm:h-[46px] rounded-[16px] shrink-0', blockSoft)} />
+          <div className={cn('w-[44px] h-[44px] sm:w-[46px] sm:h-[46px] rounded-[16px] shrink-0', blockSoft)} />
         </div>
       </div>
 

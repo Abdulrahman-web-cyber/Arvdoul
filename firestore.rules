@@ -1807,6 +1807,9 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow write: if false;
     }
+    match /ad_delivery_viewer_caps/{docId} {
+      allow read, write: if false; // server-only daily frequency cap counters
+    }
     match /idempotency_ledger/{key} {
       allow read, write: if false; // server-only
     }

@@ -91,7 +91,9 @@ const POSTCARD_CSS = `
 .pc-name{max-width:100%;min-width:0;padding:0;border:0;background:none;font:inherit;font-size:15px;line-height:1.3;font-weight:650;letter-spacing:-.005em;color:var(--pc-text);text-align:left;cursor:pointer;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-verified{width:15px;height:15px;flex:none;color:var(--pc-link)}
-.pc-tag{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 7px;border-radius:999px;background:var(--pc-surface);border:1px solid var(--pc-hairline);
+.pc-tag-inline{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:650;line-height:1.2;color:var(--pc-text2);white-space:nowrap}
+.pc-tag-inline svg{width:12px;height:12px;flex:none;color:var(--pc-link)}
+.pc-tag{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 7px;border-radius:8px;background:var(--pc-surface);border:1px solid var(--pc-hairline);
   font-size:10.5px;font-weight:650;line-height:1;color:var(--pc-text2);white-space:nowrap}
 .pc-tag svg{width:11px;height:11px;flex:none}
 .pc-meta{display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px;margin-top:2px;font-size:12.5px;line-height:1.35;color:var(--pc-text2);min-width:0}
@@ -127,7 +129,7 @@ const POSTCARD_CSS = `
 .pc-note-main span{min-width:0;overflow-wrap:anywhere}
 .pc-note-danger svg{color:var(--pc-danger)}.pc-note-warn svg{color:var(--pc-warn)}.pc-note-link svg{color:var(--pc-link)}
 .pc-pill{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:0 8px;border-radius:8px;background:var(--pc-surface-hover);font-size:11px;font-weight:700;color:var(--pc-text2);text-transform:uppercase;letter-spacing:.02em}
-.pc-cta{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-height:44px;padding:0 16px;border-radius:999px;background:var(--pc-brand);color:#fff;font-size:12.5px;font-weight:650;text-decoration:none;transition:background-color .14s,transform .14s}
+.pc-cta{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-height:44px;padding:0 16px;border-radius:16px;background:var(--pc-brand);color:#fff;font-size:12.5px;font-weight:650;text-decoration:none;transition:background-color .14s,transform .14s}
 .pc-cta svg{width:13px;height:13px}
 @media (hover:hover){.pc-cta:hover{background:var(--pc-brand-press)}}
 .pc-cta:active{transform:scale(.97)}
@@ -137,8 +139,8 @@ const POSTCARD_CSS = `
 
 /* content */
 .pc-body{margin:0;padding:2px 14px 8px;font-size:15px;line-height:1.5;color:var(--pc-text);white-space:pre-line;overflow-wrap:anywhere}
-.pc-tags{display:flex;flex-wrap:wrap;gap:2px 10px;padding:0 14px 8px}
-.pc-tags button{min-height:32px;padding:0;border:0;background:none;font:inherit;font-size:13.5px;font-weight:600;color:var(--pc-link);cursor:pointer}
+.pc-tags{display:flex;flex-wrap:wrap;gap:0 10px;padding:0 14px 6px}
+.pc-tags button{min-height:44px;padding:0 2px;border:0;background:none;font:inherit;font-size:13.5px;font-weight:600;color:var(--pc-link);cursor:pointer}
 @media (hover:hover){.pc-tags button:hover{text-decoration:underline}}
 .pc-repost-ctx{display:flex;align-items:center;gap:6px;padding:0 14px 4px;font-size:12.5px;color:var(--pc-text2)}
 .pc-repost-ctx svg{width:13px;height:13px;flex:none}
@@ -159,7 +161,7 @@ const POSTCARD_CSS = `
 
 /* comments preview */
 .pc-comments{padding:0 14px 6px}
-.pc-comments-all{display:inline-flex;align-items:center;min-height:36px;padding:0;border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--pc-text2);cursor:pointer;font-variant-numeric:tabular-nums}
+.pc-comments-all{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--pc-text2);cursor:pointer;font-variant-numeric:tabular-nums}
 @media (hover:hover){.pc-comments-all:hover{color:var(--pc-text)}}
 .pc-comment{display:flex;gap:8px;padding:4px 0}
 .pc-comment img{width:26px;height:26px;flex:none;border-radius:50%;object-fit:cover}
@@ -1001,15 +1003,21 @@ function PostCardContent({
   // Impressions: once per mounted card; a failed write re-arms the flag so a later visibility change can retry.
   const adImpressionRecordedRef = useRef(false);
   useEffect(() => {
-    if (!isVisible || !isAd || !activeCampaignId || !uid || adImpressionRecordedRef.current) return;
+    if (!isVisible || (!isAd && !post.adCampaignId) || !activeCampaignId || !uid || adImpressionRecordedRef.current) return;
     adImpressionRecordedRef.current = true;
     Promise.resolve()
-      .then(() => callService(advertisingService.recordAdDeliveryEvent, { campaignId: activeCampaignId, eventType: 'impression', placement: 'home' }))
+      .then(() =>
+        callService(advertisingService.recordAdDeliveryEvent, {
+          campaignId: activeCampaignId,
+          eventType: 'impression',
+          placement: post._adPlacement || 'home',
+        })
+      )
       .catch(() => {
         adImpressionRecordedRef.current = false;
         console.warn('Ad impression delivery recording failed');
       });
-  }, [isVisible, isAd, activeCampaignId, uid]);
+  }, [isVisible, isAd, post.adCampaignId, post._adPlacement, activeCampaignId, uid]);
 
   // Author standing (verified / creator / premium) comes from the feed; a caller without it renders no badge.
   const isVerified = Boolean(authorStanding?.isVerified);
@@ -1904,15 +1912,25 @@ function PostCardContent({
           <div className="pc-name-row">
             <button type="button" className="pc-name" onClick={openAuthor}>{authorName}</button>
             {isVerified && <CheckCircle className="pc-verified" role="img" aria-label="Verified" />}
-            {isPremium && <span className="pc-tag"><Crown aria-hidden="true" />Premium</span>}
-            {isCreator && <span className="pc-tag"><Zap aria-hidden="true" />Creator</span>}
             {isSponsored && <span className="pc-tag">Sponsored</span>}
           </div>
           <div className="pc-meta">
             {post.authorUsername && <span>@{post.authorUsername}</span>}
-            {postedDateTime && (
+            {isPremium && (
               <>
                 {post.authorUsername && <span aria-hidden="true">·</span>}
+                <span className="pc-tag-inline"><Crown aria-hidden="true" />Premium</span>
+              </>
+            )}
+            {isCreator && (
+              <>
+                {(post.authorUsername || isPremium) && <span aria-hidden="true">·</span>}
+                <span className="pc-tag-inline"><Zap aria-hidden="true" />Creator</span>
+              </>
+            )}
+            {postedDateTime && (
+              <>
+                {(post.authorUsername || isPremium || isCreator) && <span aria-hidden="true">·</span>}
                 <time dateTime={postedDate?.toISOString()}>{postedDateTime}</time>
               </>
             )}

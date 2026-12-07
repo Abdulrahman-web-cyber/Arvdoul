@@ -1,9 +1,11 @@
 // src/screens/Advertising/CampaignBuilderScreen.jsx
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as Icons from 'lucide-react';
 import { toast } from 'sonner';
+import { useAuth } from '../../context/AuthContext.jsx';
 import advertisingService from '../../services/advertisingService.js';
+import { getFirestoreService } from '../../services/firestoreService.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import {
   AD_OBJECTIVES,
@@ -15,6 +17,7 @@ import {
 
 export default function CampaignBuilderScreen() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
 
   const [title, setTitle] = useState(
@@ -32,6 +35,11 @@ export default function CampaignBuilderScreen() {
   const [budgetType, setBudgetType] = useState('daily');
   const [budgetUsd, setBudgetUsd] = useState('15');
   const [durationDays, setDurationDays] = useState('7');
+  const [bidCapCents, setBidCapCents] = useState('150');
+  const [dailyFrequencyCap, setDailyFrequencyCap] = useState('3');
+  const [headline, setHeadline] = useState('');
+  const [bodyCopy, setBodyCopy] = useState('');
+  const [mediaUrl, setMediaUrl] = useState('');
   const [destinationUrl, setDestinationUrl] = useState('');
   const [ctaLabel, setCtaLabel] = useState('Learn More');
   const [locationsText, setLocationsText] = useState('Global');
@@ -41,11 +49,46 @@ export default function CampaignBuilderScreen() {
   const [submitNow, setSubmitNow] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
+  const [myPosts, setMyPosts] = useState([]);
+  const [adAccount, setAdAccount] = useState(null);
+
+  useEffect(() => {
+    if (!user?.uid) return undefined;
+    let active = true;
+    Promise.all([
+      advertisingService.getOrCreateAdAccount('USD').catch(() => null),
+      getFirestoreService().getPostsByUser(user.uid, { limit: 15, forceRefresh: false }).catch(() => []),
+    ]).then(([accRes, posts]) => {
+      if (!active) return;
+      if (accRes?.account) setAdAccount(accRes.account);
+      if (Array.isArray(posts)) setMyPosts(posts.filter((p) => p && !p.isDeleted));
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.uid]);
+
+  const selectedPost = myPosts.find((p) => p.id === sourcePostId) || null;
+
   const togglePlacement = (id) => {
     setPlacements((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
       return next.length > 0 ? next : ['home'];
     });
+  };
+
+  const handleSelectPost = (postId) => {
+    setSourcePostId(postId);
+    const found = myPosts.find((p) => p.id === postId);
+    if (found) {
+      if (!title.trim() || title === 'Post Promotion Campaign') {
+        setTitle(`${(found.content || 'Post').slice(0, 40)} Campaign`);
+      }
+      if (!headline.trim()) setHeadline((found.content || '').slice(0, 80));
+      if (!bodyCopy.trim()) setBodyCopy((found.content || '').slice(0, 240));
+      const postThumb = found.thumbnailUrl || found.mediaUrl || found.media?.[0]?.url || '';
+      if (!mediaUrl.trim() && postThumb) setMediaUrl(postThumb);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -67,8 +110,13 @@ export default function CampaignBuilderScreen() {
         placements,
         budgetType,
         budgetCents,
+        bidCapCents: Math.max(10, Number(bidCapCents || 150)),
+        dailyFrequencyCap: Math.max(1, Math.min(20, Number(dailyFrequencyCap || 3))),
         currency: 'USD',
         durationDays: Math.max(1, Math.min(90, Number(durationDays || 7))),
+        headline: headline.trim() || title.trim(),
+        body: bodyCopy.trim(),
+        mediaUrl: mediaUrl.trim(),
         destinationUrl: destinationUrl.trim(),
         ctaLabel: ctaLabel.trim() || 'Learn More',
         complianceNotes: complianceNotes.trim(),
@@ -98,16 +146,21 @@ export default function CampaignBuilderScreen() {
     }
   };
 
+  const previewHeadline = headline.trim() || title.trim() || 'Your Sponsored Headline';
+  const previewBody = bodyCopy.trim() || selectedPost?.content || 'Sponsored message preview across Arvdoul feeds.';
+  const previewMedia = mediaUrl.trim() || selectedPost?.thumbnailUrl || selectedPost?.mediaUrl || selectedPost?.media?.[0]?.url || '';
+  const lowBalance = adAccount && Number(adAccount.balanceCents || 0) < 100;
+
   return (
     <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] text-slate-900 dark:text-white px-4 sm:px-6 lg:px-8 py-6">
       <div className="max-w-4xl mx-auto space-y-6">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
               aria-label="Back to Advertising Center"
               onClick={() => navigate('/ads')}
-              className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10"
+              className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10"
             >
               <Icons.ArrowLeft className="w-4 h-4" />
             </button>
@@ -120,7 +173,33 @@ export default function CampaignBuilderScreen() {
               </p>
             </div>
           </div>
+
+          {adAccount && (
+            <button
+              type="button"
+              onClick={() => navigate('/ads/billing')}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold tabular-nums flex items-center gap-2"
+            >
+              <Icons.Wallet className="w-3.5 h-3.5 text-arvdoul-purple" />
+              <span>Balance: ${(Number(adAccount.balanceCents || 0) / 100).toFixed(2)}</span>
+            </button>
+          )}
         </div>
+
+        {lowBalance && (
+          <div className="p-3.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span className="text-amber-800 dark:text-amber-200 font-medium">
+              Your Ad Account balance is below $1.00. You can draft or submit now, and fund your account before activation.
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('/ads/billing')}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-500 text-white font-semibold"
+            >
+              Fund Ad Account
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-4`}>
@@ -159,6 +238,27 @@ export default function CampaignBuilderScreen() {
                 </button>
               ))}
             </div>
+
+            {myPosts.length > 0 && (promotionKind === 'post' || promotionKind === 'spark_video') && (
+              <div>
+                <label htmlFor="camp-pick-post" className="block text-xs font-medium mb-1">
+                  Select From Your Published Posts (Preserves Organic Stats)
+                </label>
+                <select
+                  id="camp-pick-post"
+                  value={sourcePostId}
+                  onChange={(e) => handleSelectPost(e.target.value)}
+                  className={INPUT_CLASS}
+                >
+                  <option value="">Choose one of your posts...</option>
+                  {myPosts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      [{(p.type || 'post').toUpperCase()}] {(p.content || p.title || p.id).slice(0, 64)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
@@ -216,7 +316,7 @@ export default function CampaignBuilderScreen() {
                   key={pl.id}
                   type="button"
                   onClick={() => togglePlacement(pl.id)}
-                  className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
                     placements.includes(pl.id)
                       ? 'bg-arvdoul-purple text-white border-arvdoul-purple'
                       : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200'
@@ -229,8 +329,106 @@ export default function CampaignBuilderScreen() {
           </div>
 
           <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-4`}>
-            <h2 className="text-sm font-semibold">3. Budget, Targeting &amp; Destination</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <h2 className="text-sm font-semibold">3. Creative Copy &amp; Destination</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="camp-headline" className="block text-xs font-medium mb-1">
+                  Sponsored Headline
+                </label>
+                <input
+                  id="camp-headline"
+                  type="text"
+                  value={headline}
+                  onChange={(e) => setHeadline(e.target.value)}
+                  placeholder="Headline shown on sponsored card"
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div>
+                <label htmlFor="camp-media-url" className="block text-xs font-medium mb-1">
+                  Creative Image URL (optional)
+                </label>
+                <input
+                  id="camp-media-url"
+                  type="url"
+                  value={mediaUrl}
+                  onChange={(e) => setMediaUrl(e.target.value)}
+                  placeholder="https://..."
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="camp-body" className="block text-xs font-medium mb-1">
+                Primary Ad Text
+              </label>
+              <textarea
+                id="camp-body"
+                rows={2}
+                value={bodyCopy}
+                onChange={(e) => setBodyCopy(e.target.value)}
+                placeholder="Tell viewers what makes your offer valuable..."
+                className={INPUT_CLASS}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="camp-url" className="block text-xs font-medium mb-1">
+                  Destination URL (optional)
+                </label>
+                <input
+                  id="camp-url"
+                  type="url"
+                  value={destinationUrl}
+                  onChange={(e) => setDestinationUrl(e.target.value)}
+                  placeholder="https://..."
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div>
+                <label htmlFor="camp-cta" className="block text-xs font-medium mb-1">
+                  CTA Button Label
+                </label>
+                <input
+                  id="camp-cta"
+                  type="text"
+                  value={ctaLabel}
+                  onChange={(e) => setCtaLabel(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
+
+            {/* Live Sponsored Card Preview */}
+            <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-white/10 bg-white/70 dark:bg-[#060B24]/90 space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-arvdoul-purple">Live Sponsored Preview</span>
+                <span>{placements.join(' · ')}</span>
+              </div>
+              <p className="text-sm font-bold text-slate-900 dark:text-white">{previewHeadline}</p>
+              <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{previewBody}</p>
+              {previewMedia && (
+                <img
+                  src={previewMedia}
+                  alt={previewHeadline}
+                  className="w-full max-h-48 object-cover rounded-xl border border-slate-200/70 dark:border-white/10"
+                />
+              )}
+              <div className="flex justify-end">
+                <span
+                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-white"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  {ctaLabel.trim() || 'Learn More'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-4`}>
+            <h2 className="text-sm font-semibold">4. Budget, Bidding &amp; Targeting</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label htmlFor="camp-budget-type" className="block text-xs font-medium mb-1">
                   Budget Type
@@ -275,6 +473,37 @@ export default function CampaignBuilderScreen() {
                 />
               </div>
               <div>
+                <label htmlFor="camp-bid-cap" className="block text-xs font-medium mb-1">
+                  Max Auction Bid Cap
+                </label>
+                <select
+                  id="camp-bid-cap"
+                  value={bidCapCents}
+                  onChange={(e) => setBidCapCents(e.target.value)}
+                  className={`${INPUT_CLASS} tabular-nums`}
+                >
+                  <option value="50">$0.50 (Economy)</option>
+                  <option value="100">$1.00 (Standard)</option>
+                  <option value="150">$1.50 (Priority)</option>
+                  <option value="250">$2.50 (Aggressive)</option>
+                  <option value="500">$5.00 (Dominant)</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="camp-freq-cap" className="block text-xs font-medium mb-1">
+                  Daily Cap / Viewer
+                </label>
+                <input
+                  id="camp-freq-cap"
+                  type="number"
+                  min="1"
+                  max="20"
+                  value={dailyFrequencyCap}
+                  onChange={(e) => setDailyFrequencyCap(e.target.value)}
+                  className={`${INPUT_CLASS} tabular-nums`}
+                />
+              </div>
+              <div>
                 <label htmlFor="camp-age-min" className="block text-xs font-medium mb-1">
                   Min Age
                 </label>
@@ -313,31 +542,6 @@ export default function CampaignBuilderScreen() {
                   value={interestsText}
                   onChange={(e) => setInterestsText(e.target.value)}
                   placeholder="Creators, Fashion, Software"
-                  className={INPUT_CLASS}
-                />
-              </div>
-              <div>
-                <label htmlFor="camp-url" className="block text-xs font-medium mb-1">
-                  Destination URL (optional)
-                </label>
-                <input
-                  id="camp-url"
-                  type="url"
-                  value={destinationUrl}
-                  onChange={(e) => setDestinationUrl(e.target.value)}
-                  placeholder="https://..."
-                  className={INPUT_CLASS}
-                />
-              </div>
-              <div>
-                <label htmlFor="camp-cta" className="block text-xs font-medium mb-1">
-                  CTA Button Label
-                </label>
-                <input
-                  id="camp-cta"
-                  type="text"
-                  value={ctaLabel}
-                  onChange={(e) => setCtaLabel(e.target.value)}
                   className={INPUT_CLASS}
                 />
               </div>

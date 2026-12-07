@@ -1942,7 +1942,7 @@ export default function HomeScreen() {
                   initial={{ opacity: 0, y: -20 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -20 }}
-                  className="absolute top-12 left-1/2 -translate-x-1/2 z-50 cursor-pointer bg-arvdoul-gradient text-white py-1.5 px-5 rounded-full text-xs font-semibold shadow-lg backdrop-blur-sm"
+                  className="absolute top-12 left-1/2 -translate-x-1/2 z-50 min-h-[44px] cursor-pointer bg-arvdoul-gradient text-white py-2 px-5 rounded-2xl text-xs font-semibold shadow-lg backdrop-blur-sm"
                   onClick={insertNewPosts}
                 >
                   {newPostsCount} new post{newPostsCount > 1 ? 's' : ''} – tap to refresh
@@ -1954,7 +1954,7 @@ export default function HomeScreen() {
               onClick={handleRefresh}
               aria-label="Refresh feed"
               title="Refresh feed"
-              className="absolute top-12 right-3 z-40 rounded-full bg-black/40 dark:bg-white/10 backdrop-blur-md p-2 text-white shadow-lg transition-colors hover:bg-black/60 cursor-pointer"
+              className="absolute top-12 right-3 z-40 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-black/45 dark:bg-[#080F2E]/85 border border-white/15 backdrop-blur-md text-white shadow-lg transition-colors hover:bg-black/65 dark:hover:bg-[#0E1844] cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
             </button>
@@ -1990,14 +1990,15 @@ export default function HomeScreen() {
                     <button
                       type="button"
                       onClick={() => navigate('/create-post')}
-                      className="px-5 py-2.5 rounded-full bg-arvdoul-gradient text-white font-semibold text-sm shadow-lg hover:opacity-95 transition-opacity cursor-pointer"
+                      className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-arvdoul-gradient text-white font-semibold text-sm shadow-lg hover:opacity-95 transition-opacity cursor-pointer"
                     >
                       Create Post
                     </button>
                   {activeFeedTab !== 'foryou' && (
                     <button
+                      type="button"
                       onClick={() => setActiveFeedTab('foryou')}
-                      className="px-5 py-2.5 rounded-full bg-gray-100 dark:bg-white/10 text-gray-800 dark:text-white font-semibold text-sm hover:bg-gray-200 dark:hover:bg-white/20 transition-colors cursor-pointer"
+                      className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-gray-100 dark:bg-white/10 text-gray-800 dark:text-white font-semibold text-sm hover:bg-gray-200 dark:hover:bg-white/20 transition-colors cursor-pointer"
                     >
                       View For You
                     </button>
@@ -2014,7 +2015,7 @@ export default function HomeScreen() {
               fallback={({ reset }) => (
                 <div className="text-center p-8">
                   <p className="text-red-500 mb-4">Feed crashed</p>
-                  <button onClick={reset} className="px-4 py-2 bg-purple-500 text-white rounded-full">Retry</button>
+                  <button type="button" onClick={reset} className="min-h-[44px] px-5 py-2.5 bg-arvdoul-gradient text-white font-semibold rounded-2xl cursor-pointer">Retry</button>
                 </div>
               )}
             >
@@ -2053,7 +2054,7 @@ export default function HomeScreen() {
                     <div className="pt-2 pb-2 space-y-2">
                       {/* Compact Collapsible Filter & Monetization Control Bar */}
                       <div className="px-4">
-                        <div className="flex items-center justify-between gap-2 p-1.5 rounded-2xl bg-white/70 dark:bg-[#0f1424]/70 border border-gray-200/80 dark:border-white/10 backdrop-blur-md shadow-sm">
+                        <div className="flex items-center justify-between gap-2 p-1.5 rounded-2xl bg-white/85 dark:bg-[#080F2E]/85 border border-slate-200/80 dark:border-white/10 backdrop-blur-md shadow-sm">
                           {/* Active Tab Indicator & Arrow Toggle Button */}
                           <button
                             type="button"
@@ -2061,7 +2062,7 @@ export default function HomeScreen() {
                               triggerHaptic('light');
                               setIsFilterShelfOpen(prev => !prev);
                             }}
-                            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-arvdoul-purple/10 dark:bg-arvdoul-purple/20 border border-arvdoul-purple/30 text-arvdoul-purple dark:text-purple-200 font-bold text-xs transition-all hover:border-arvdoul-purple/50 cursor-pointer"
+                            className="min-h-[44px] sm:min-h-[38px] flex items-center gap-2 px-3.5 py-2 rounded-xl bg-arvdoul-purple/10 dark:bg-arvdoul-purple/20 border border-arvdoul-purple/30 text-arvdoul-purple dark:text-purple-200 font-bold text-xs transition-all hover:border-arvdoul-purple/50 cursor-pointer"
                           >
                             <span className="truncate max-w-[130px]">{activeCategoryObj.label}</span>
                             <motion.span
@@ -2075,14 +2076,14 @@ export default function HomeScreen() {
 
                           {/* Monetization Quick Stats: Coins & Rewards */}
                           <div className="flex items-center gap-1.5">
-                            {/* Coins Balance Pill */}
+                            {/* Coins Balance */}
                             <button
                               type="button"
                               onClick={() => {
                                 triggerHaptic('light');
                                 navigate('/coins');
                               }}
-                              className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold tabular-nums transition-colors cursor-pointer"
+                              className="min-h-[44px] sm:min-h-[38px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold tabular-nums transition-colors cursor-pointer"
                               title="Arvdoul Coins Balance"
                             >
                               <Coins className="w-3.5 h-3.5 text-amber-500" />
@@ -2096,7 +2097,7 @@ export default function HomeScreen() {
                                 triggerHaptic('medium');
                                 handleOpenRewardAd();
                               }}
-                              className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold tabular-nums shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
+                              className="min-h-[44px] sm:min-h-[38px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold tabular-nums shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
                               title="Watch Sponsored Ad for Free Coins"
                             >
                               <Gift className="w-3.5 h-3.5" />
@@ -2116,7 +2117,7 @@ export default function HomeScreen() {
                               transition={{ duration: 0.22, ease: 'easeOut' }}
                               className="overflow-hidden mt-2"
                             >
-                              <div className="p-3 rounded-2xl bg-white/95 dark:bg-[#0f1424]/95 border border-purple-500/20 shadow-lg backdrop-blur-xl space-y-2">
+                              <div className="p-3 rounded-2xl bg-white/95 dark:bg-[#080F2E]/95 border border-purple-500/20 shadow-lg backdrop-blur-xl space-y-2">
                                 <div className="flex items-center justify-between pb-1 border-b border-gray-100 dark:border-white/5">
                                   <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
                                     Select Feed View
@@ -2125,9 +2126,9 @@ export default function HomeScreen() {
                                     type="button"
                                     aria-label="Close feed view selector"
                                     onClick={() => setIsFilterShelfOpen(false)}
-                                    className="text-gray-400 hover:text-gray-600 dark:hover:text-white p-0.5 rounded cursor-pointer"
+                                    className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-white rounded-xl cursor-pointer"
                                   >
-                                    <ChevronUp className="w-3.5 h-3.5" />
+                                    <ChevronUp className="w-4 h-4" />
                                   </button>
                                 </div>
                                 <div className="grid grid-cols-2 gap-2">
@@ -2309,7 +2310,7 @@ export default function HomeScreen() {
                 initial={{ scale: 0.92, y: 20 }}
                 animate={{ scale: 1, y: 0 }}
                 exit={{ scale: 0.92, y: 20 }}
-                className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#0f1424] border border-purple-500/30 p-6 shadow-2xl space-y-4 text-center"
+                className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#080F2E] border border-purple-500/25 p-6 shadow-2xl space-y-4 text-center"
               >
                 <div className="w-14 h-14 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-white mx-auto shadow-lg shadow-arvdoul-purple/25">
                   <Coins className="w-7 h-7" />
@@ -2328,7 +2329,7 @@ export default function HomeScreen() {
                   <div className="p-4 rounded-2xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/40 text-left space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-purple-700 dark:text-purple-300">{rewardAd.advertiserId || rewardAd.title || 'Arvdoul Sponsor'}</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-200 dark:bg-purple-800 text-purple-900 dark:text-purple-100 font-bold">SPONSORED</span>
+                      <span className="text-[10px] font-bold tracking-wide text-purple-700 dark:text-purple-300 uppercase">Sponsored</span>
                     </div>
                     {rewardAd.description && (
                       <p className="text-xs text-gray-600 dark:text-gray-300">{rewardAd.description}</p>
@@ -2337,7 +2338,7 @@ export default function HomeScreen() {
                 )}
                 <div className="pt-2 flex items-center justify-center gap-3">
                   {adWatchSeconds > 0 ? (
-                    <div className="w-full py-2.5 rounded-full bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 font-bold text-xs flex items-center justify-center gap-2">
+                    <div className="w-full min-h-[44px] py-2.5 rounded-2xl bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 font-bold text-xs flex items-center justify-center gap-2">
                       <RefreshCw className="w-3.5 h-3.5 animate-spin text-purple-500" />
                       Reward unlocks in {adWatchSeconds}s...
                     </div>
@@ -2346,7 +2347,7 @@ export default function HomeScreen() {
                       type="button"
                       onClick={handleClaimReward}
                       disabled={isClaimingCoins || !rewardAd}
-                      className="w-full py-2.5 rounded-full bg-arvdoul-gradient text-white font-bold text-xs shadow-lg shadow-arvdoul-purple/25 hover:opacity-95 transition-opacity cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="w-full min-h-[44px] py-2.5 rounded-2xl bg-arvdoul-gradient text-white font-bold text-xs shadow-lg shadow-arvdoul-purple/25 hover:opacity-95 transition-opacity cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <Gift className="w-4 h-4" />
                       {isClaimingCoins ? 'Crediting Coins...' : 'Claim Coins Now'}
@@ -2356,7 +2357,7 @@ export default function HomeScreen() {
                 <button
                   type="button"
                   onClick={() => setIsRewardAdOpen(false)}
-                  className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 font-medium cursor-pointer"
+                  className="min-h-[44px] px-5 py-2 rounded-xl text-xs text-gray-500 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10 font-semibold transition-colors cursor-pointer"
                 >
                   Close
                 </button>
@@ -2374,7 +2375,7 @@ export default function HomeScreen() {
           {/* Top Creators */}
           <section className={cn(
             'rounded-2xl border p-4 space-y-3',
-            isDark ? 'bg-[#0b1024]/85 border-white/10' : 'bg-white/90 border-slate-200/80 shadow-sm'
+            isDark ? 'bg-[#080F2E]/90 border-white/10' : 'bg-white border-slate-200/80 shadow-sm'
           )}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2384,7 +2385,7 @@ export default function HomeScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/rankings')}
-                className="text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline flex items-center gap-1"
+                className="min-h-[36px] px-2 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>Leaderboard</span>
                 <ArrowRight className="w-3 h-3" aria-hidden="true" />
@@ -2392,7 +2393,7 @@ export default function HomeScreen() {
             </div>
 
             {topCreators.length > 0 ? (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {topCreators.map((entry) => {
                   const u = entry.user || {};
                   const creatorName = pickDisplayName(
@@ -2407,7 +2408,7 @@ export default function HomeScreen() {
                       type="button"
                       onClick={() => entry.userId && navigate(`/profile/${entry.userId}`)}
                       className={cn(
-                        'w-full flex items-center justify-between gap-2.5 p-2 rounded-xl text-left transition-colors',
+                        'w-full min-h-[44px] flex items-center justify-between gap-2.5 p-2 rounded-xl text-left transition-colors cursor-pointer',
                         isDark ? 'hover:bg-white/5' : 'hover:bg-slate-50'
                       )}
                     >
@@ -2444,7 +2445,7 @@ export default function HomeScreen() {
           {/* Live Audio Spaces */}
           <section className={cn(
             'rounded-2xl border p-4 space-y-3',
-            isDark ? 'bg-[#0b1024]/85 border-white/10' : 'bg-white/90 border-slate-200/80 shadow-sm'
+            isDark ? 'bg-[#080F2E]/90 border-white/10' : 'bg-white border-slate-200/80 shadow-sm'
           )}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2454,7 +2455,7 @@ export default function HomeScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/spaces')}
-                className="text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline flex items-center gap-1"
+                className="min-h-[36px] px-2 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>Open Spaces</span>
                 <ArrowRight className="w-3 h-3" aria-hidden="true" />
@@ -2469,7 +2470,7 @@ export default function HomeScreen() {
                     type="button"
                     onClick={() => navigate('/spaces')}
                     className={cn(
-                      'w-full flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left transition-colors',
+                      'w-full min-h-[48px] flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left transition-colors cursor-pointer',
                       isDark ? 'bg-white/[0.03] border-white/10 hover:bg-white/10' : 'bg-slate-50 border-slate-200/70 hover:bg-slate-100'
                     )}
                   >
@@ -2496,7 +2497,7 @@ export default function HomeScreen() {
                   <button
                     type="button"
                     onClick={() => navigate('/spaces')}
-                    className="text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline shrink-0"
+                    className="min-h-[36px] px-2 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline shrink-0 cursor-pointer"
                   >
                     Start one
                   </button>
@@ -2508,7 +2509,7 @@ export default function HomeScreen() {
           {/* Creator Suite */}
           <section className={cn(
             'rounded-2xl border p-4 space-y-3',
-            isDark ? 'bg-[#0b1024]/85 border-white/10' : 'bg-white/90 border-slate-200/80 shadow-sm'
+            isDark ? 'bg-[#080F2E]/90 border-white/10' : 'bg-white border-slate-200/80 shadow-sm'
           )}>
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">Creator Suite</h2>
             <div className="grid grid-cols-2 gap-2">
@@ -2525,7 +2526,7 @@ export default function HomeScreen() {
                     type="button"
                     onClick={() => navigate(tool.path)}
                     className={cn(
-                      'flex items-center gap-2 p-2.5 rounded-xl border text-left text-xs font-semibold transition-colors',
+                      'min-h-[44px] flex items-center gap-2 p-2.5 rounded-xl border text-left text-xs font-semibold transition-colors cursor-pointer',
                       isDark
                         ? 'bg-white/[0.03] border-white/10 text-slate-200 hover:bg-white/10'
                         : 'bg-slate-50 border-slate-200/80 text-slate-800 hover:bg-slate-100'

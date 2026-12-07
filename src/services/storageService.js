@@ -5,6 +5,13 @@ import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { idempotencyStore } from '../utils/IdempotencyKey.js';
 import { logger } from '../utils/Logger.js';
+import {
+  SAFE_RASTER_IMAGE_MIMES,
+  isSupportedImageFile,
+  normalizeImageFile,
+  replaceFileExtension,
+  getFileExtensionForMime,
+} from '../utils/imageUploadUtils.js';
 
 // Lazy loading for optimal bundle splitting
 let storageModule = null;
@@ -26,7 +33,18 @@ const STORAGE_CONFIG = {
   // Security Settings
   SECURITY: {
     ALLOWED_FILE_TYPES: {
-      IMAGES: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'],
+      IMAGES: [
+        'image/jpeg',
+        'image/jpg',
+        'image/png',
+        'image/gif',
+        'image/webp',
+        'image/heic',
+        'image/heif',
+        'image/avif',
+        'image/bmp',
+        'image/svg+xml'
+      ],
       DOCUMENTS: [
         'application/pdf',
         'application/msword',
@@ -73,7 +91,7 @@ const STORAGE_CONFIG = {
     DOWNLOAD_CHUNK_SIZE: 512 * 1024, // 512KB chunks
     CONCURRENT_UPLOADS: 3,
     CONCURRENT_DOWNLOADS: 5,
-    TIMEOUT: 30000 // 30 seconds
+    TIMEOUT: 120000 // 120 seconds for resilient mobile image/media uploads
   },
 
   // Storage Structure
@@ -188,7 +206,7 @@ class StorageLogger {
     const log = this.uploadLogs.get(uploadId);
     if (log) {
       log.endTime = Date.now();
-      log.duration = log.endTime - log.startTime;
+      log.duration = Math.max(1, log.endTime - log.startTime);
       log.status = 'completed';
       log.result = result;
       
@@ -436,19 +454,37 @@ class StorageSecurityService {
     ];
   }
 
-  validateFile(file, options = {}) {
+  normalizeUploadFile(file, options = {}) {
+    if (!file) return file;
+    const allowedGroup = options.allowedTypes;
+    if (allowedGroup === 'IMAGES' || isSupportedImageFile(file)) {
+      return normalizeImageFile(file);
+    }
+    return file;
+  }
+
+  validateFile(rawFile, options = {}) {
     const errors = [];
     const warnings = [];
     const maxSize = options.maxSize || STORAGE_CONFIG.SECURITY.MAX_FILE_SIZE;
     
-    // Check file existence
-    if (!file) {
+    if (!rawFile) {
       errors.push('No file provided');
       return { valid: false, errors, warnings };
     }
+
+    const file = this.normalizeUploadFile(rawFile, options);
     
-    // Check file size
-    if (file.size > maxSize) {
+    // Check file size (note: large raster images may still be compressed below maxSize when compressImages !== false,
+    // unless caller explicitly validates raw size or skips compression)
+    const canAutoCompressImage =
+      options.compressImages !== false &&
+      STORAGE_CONFIG.OPTIMIZATION.AUTO_COMPRESS_IMAGES &&
+      file.type.startsWith('image/') &&
+      file.type !== 'image/gif' &&
+      file.type !== 'image/svg+xml';
+
+    if (file.size > maxSize && !canAutoCompressImage) {
       const maxSizeMB = (maxSize / (1024 * 1024)).toFixed(2);
       const fileSizeMB = (file.size / (1024 * 1024)).toFixed(2);
       errors.push(`File size (${fileSizeMB}MB) exceeds maximum allowed (${maxSizeMB}MB)`);
@@ -456,8 +492,9 @@ class StorageSecurityService {
     
     // Check file type
     const allowedTypes = this.getAllowedFileTypes(options.allowedTypes);
-    if (allowedTypes.length > 0 && !allowedTypes.includes(file.type)) {
-      errors.push(`File type "${file.type}" is not allowed`);
+    const normalizedType = String(file.type || '').toLowerCase().split(';')[0].trim();
+    if (allowedTypes.length > 0 && !allowedTypes.includes(normalizedType)) {
+      errors.push(`File type "${normalizedType || 'unknown'}" is not allowed`);
     }
     
     // Check file name
@@ -468,14 +505,14 @@ class StorageSecurityService {
     
     // Malware scanning (basic)
     if (STORAGE_CONFIG.SECURITY.SCAN_FOR_MALWARE) {
-      const malwareCheck = this.scanForMalware(file.name, file.type);
+      const malwareCheck = this.scanForMalware(file.name, normalizedType);
       if (!malwareCheck.clean) {
         errors.push(`Potential security threat detected: ${malwareCheck.threat}`);
       }
     }
     
     // Image-specific validation
-    if (file.type.startsWith('image/')) {
+    if (normalizedType.startsWith('image/') && !canAutoCompressImage) {
       const imageValidation = this.validateImage(file, options.maxSize);
       if (!imageValidation.valid) {
         errors.push(...imageValidation.errors);
@@ -490,9 +527,10 @@ class StorageSecurityService {
       errors,
       warnings,
       safeFileName,
-      fileType: file.type,
+      fileType: normalizedType,
       fileSize: file.size,
-      originalName: file.name
+      originalName: file.name,
+      normalizedFile: file
     };
   }
 
@@ -572,18 +610,29 @@ class StorageSecurityService {
     
     // Check file extension vs content type mismatch
     if (fileType) {
-      const extension = fileName.split('.').pop().toLowerCase();
+      const cleanMime = String(fileType).toLowerCase().split(';')[0].trim();
+      const extension = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '';
+      const rasterExtensions = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', 'gif', 'heic', 'heif', 'avif', 'bmp']);
+
+      // Block SVG masquerading under raster extension or vice-versa
+      if ((extension === 'svg' && cleanMime !== 'image/svg+xml') || (cleanMime === 'image/svg+xml' && extension && extension !== 'svg')) {
+        return {
+          clean: false,
+          threat: 'File extension/content type mismatch'
+        };
+      }
+
+      // Allow safe cross-format raster images (e.g. re-encoded PNG/WebP saved as .jpg)
+      if (rasterExtensions.has(extension) && SAFE_RASTER_IMAGE_MIMES.includes(cleanMime)) {
+        return { clean: true };
+      }
+
       const expectedTypes = {
-        'jpg': 'image/jpeg',
-        'jpeg': 'image/jpeg',
-        'png': 'image/png',
-        'webp': 'image/webp',
-        'gif': 'image/gif',
         'pdf': 'application/pdf',
         'txt': 'text/plain'
       };
       
-      if (expectedTypes[extension] && expectedTypes[extension] !== fileType) {
+      if (expectedTypes[extension] && expectedTypes[extension] !== cleanMime) {
         return {
           clean: false,
           threat: 'File extension/content type mismatch'
@@ -640,95 +689,165 @@ class StorageSecurityService {
     return Math.abs(hash).toString(36);
   }
 
-  async compressImageIfNeeded(file) {
-    if (!STORAGE_CONFIG.OPTIMIZATION.AUTO_COMPRESS_IMAGES || 
-        !file.type.startsWith('image/') ||
-        file.size <= 1024 * 1024) { // Don't compress small files (<1MB)
+  async compressImageIfNeeded(file, options = {}) {
+    const cleanType = String(file?.type || '').toLowerCase().split(';')[0].trim();
+    const maxSize = options.maxSize || STORAGE_CONFIG.SECURITY.MAX_IMAGE_SIZE;
+
+    // Never raster-compress animated GIFs or vector SVGs
+    if (
+      !STORAGE_CONFIG.OPTIMIZATION.AUTO_COMPRESS_IMAGES ||
+      !cleanType.startsWith('image/') ||
+      cleanType === 'image/gif' ||
+      cleanType === 'image/svg+xml'
+    ) {
       return file;
     }
-    
+
+    // Small files already below 1MB and within maxSize do not need re-encoding
+    if (file.size <= 1024 * 1024 && file.size <= maxSize) {
+      return file;
+    }
+
     try {
-      return await this.compressImage(file);
+      const compressed = await this.compressImage(file, {
+        maxSize,
+        quality: options.quality ?? STORAGE_CONFIG.OPTIMIZATION.IMAGE_QUALITY / 100,
+      });
+
+      // Keep original when compression made it bigger AND the original fits maxSize
+      if (compressed.size >= file.size && file.size <= maxSize) {
+        return file;
+      }
+
+      return compressed;
     } catch (error) {
-      this.logger.warn('Image compression failed, using original', { 
+      this.logger.warn('Image compression failed, using original', {
         fileName: file.name,
-        error: error.message 
+        error: error.message
       });
       return file;
     }
   }
 
-  async compressImage(file) {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
+  async compressImage(file, { maxSize = STORAGE_CONFIG.SECURITY.MAX_IMAGE_SIZE, quality = 0.85 } = {}) {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
       const objectUrl = URL.createObjectURL(file);
-      const revokeObjectUrl = () => {
+      let settled = false;
+      const revoke = () => {
         try {
           URL.revokeObjectURL(objectUrl);
         } catch {
           /* ignore */
         }
       };
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d');
-      
-      img.onload = () => {
-        revokeObjectUrl();
-        // Calculate new dimensions (maintain aspect ratio)
-        const maxDimension = 2048;
-        let width = img.width;
-        let height = img.height;
-        
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          revoke();
+          reject(new Error('Image decode timed out'));
+        }
+      }, 8000);
+
+      el.onload = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        revoke();
+        if (!el.naturalWidth || !el.naturalHeight) {
+          reject(new Error('Image has zero dimensions'));
+          return;
+        }
+        resolve(el);
+      };
+
+      el.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        revoke();
+        reject(new Error('Failed to load image'));
+      };
+      el.src = objectUrl;
+    });
+
+    const sourceType = String(file.type || 'image/jpeg').toLowerCase().split(';')[0].trim();
+    // Large PNGs (>1.5MB or >maxSize) bloat dramatically on canvas.toBlob('image/png') because
+    // canvas ignores quality for PNG. Encode as JPEG (or WebP if alpha needs preserving).
+    let outputMime = sourceType === 'image/webp' ? 'image/webp' : 'image/jpeg';
+    if (sourceType === 'image/png' && file.size <= Math.min(1.5 * 1024 * 1024, maxSize)) {
+      outputMime = 'image/webp';
+    }
+
+    const encodeAt = (maxDimension, q, mime) =>
+      new Promise((resolve, reject) => {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas 2D context unavailable'));
+          return;
+        }
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
         if (width > height && width > maxDimension) {
-          height = (height * maxDimension) / width;
+          height = Math.max(1, Math.round((height * maxDimension) / width));
           width = maxDimension;
         } else if (height > maxDimension) {
-          width = (width * maxDimension) / height;
+          width = Math.max(1, Math.round((width * maxDimension) / height));
           height = maxDimension;
         }
-        
         canvas.width = width;
         canvas.height = height;
-        
-        // Draw and compress
+        if (mime === 'image/jpeg') {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+        }
         ctx.drawImage(img, 0, 0, width, height);
-        
         canvas.toBlob(
           (blob) => {
             if (!blob) {
               reject(new Error('Failed to compress image'));
               return;
             }
-            
-            const actualType = blob.type || file.type;
-            const ext = actualType === 'image/webp' ? 'webp' : actualType === 'image/png' ? 'png' : 'jpg';
-            const baseName = file.name.includes('.') ? file.name.replace(/\.[^.]+$/, '') : file.name;
-            const outName = actualType === file.type ? file.name : `${baseName}.${ext}`;
-
-            const compressedFile = new File([blob], outName, {
-              type: actualType,
-              lastModified: Date.now()
-            });
-            
-            this.logger.info('Image compressed', {
-              originalSize: file.size,
-              compressedSize: compressedFile.size,
-              reduction: ((1 - compressedFile.size / file.size) * 100).toFixed(2) + '%'
-            });
-            
-            resolve(compressedFile);
+            resolve(blob);
           },
-          file.type,
-          STORAGE_CONFIG.OPTIMIZATION.IMAGE_QUALITY / 100
+          mime,
+          q
         );
-      };
-      
-      img.onerror = () => {
-        revokeObjectUrl();
-        reject(new Error('Failed to load image'));
-      };
-      img.src = objectUrl;
+      });
+
+    let currentMaxDim = 2048;
+    let currentQuality = Math.min(0.92, Math.max(0.5, Number(quality) || 0.85));
+    let blob = await encodeAt(currentMaxDim, currentQuality, outputMime);
+
+    // Step down quality & dimensions until within maxSize (e.g., 2MB avatar, 10MB post)
+    let attempts = 0;
+    while (blob.size > maxSize && attempts < 4) {
+      attempts += 1;
+      outputMime = 'image/jpeg';
+      currentQuality = Math.max(0.55, currentQuality - 0.12);
+      if (attempts >= 2) {
+        currentMaxDim = Math.round(currentMaxDim * 0.72);
+      }
+      blob = await encodeAt(currentMaxDim, currentQuality, outputMime);
+    }
+
+    const actualType = blob.type || outputMime;
+    const ext = getFileExtensionForMime(actualType, 'jpg');
+    const outName = replaceFileExtension(file.name, ext);
+
+    const compressedFile = new File([blob], outName, {
+      type: actualType,
+      lastModified: Date.now()
     });
+
+    this.logger.info('Image compressed', {
+      originalSize: file.size,
+      compressedSize: compressedFile.size,
+      reduction: ((1 - compressedFile.size / Math.max(1, file.size)) * 100).toFixed(2) + '%'
+    });
+
+    return compressedFile;
   }
 }
 
@@ -880,15 +999,17 @@ class EnterpriseStorageService {
         path 
       });
       
-      // Validate file
+      // Validate & normalize file
       const validation = this.securityService.validateFile(file, {
         maxSize: options.maxSize,
-        allowedTypes: options.allowedTypes
+        allowedTypes: options.allowedTypes,
+        compressImages: options.compressImages,
       });
       
       if (!validation.valid) {
         throw new Error(`File validation failed: ${validation.errors.join(', ')}`);
       }
+      const normalizedFile = validation.normalizedFile || file;
 
       // Rate limit: uploads per user per hour (UX guard; storage rules enforce the boundary).
       const rateKey = `storage:upload:${options.userId || 'anonymous'}`;
@@ -902,25 +1023,34 @@ class EnterpriseStorageService {
         return { success: true, duplicate: true, operationId };
       }
 
-      // Compress image if needed
-      let fileToUpload = file;
-      if (options.compressImages !== false && file.type.startsWith('image/')) {
-        fileToUpload = await this.securityService.compressImageIfNeeded(file);
+      // Compress image if needed (respecting caller's maxSize)
+      let fileToUpload = normalizedFile;
+      if (options.compressImages !== false && normalizedFile.type.startsWith('image/')) {
+        fileToUpload = await this.securityService.compressImageIfNeeded(normalizedFile, {
+          maxSize: options.maxSize,
+        });
+      }
+
+      const maxLimit = options.maxSize || (fileToUpload.type.startsWith('image/') ? STORAGE_CONFIG.SECURITY.MAX_IMAGE_SIZE : STORAGE_CONFIG.SECURITY.MAX_FILE_SIZE);
+      if (fileToUpload.size > maxLimit) {
+        const maxSizeMB = (maxLimit / (1024 * 1024)).toFixed(2);
+        const fileSizeMB = (fileToUpload.size / (1024 * 1024)).toFixed(2);
+        throw new Error(`File size (${fileSizeMB}MB) exceeds maximum allowed (${maxSizeMB}MB)`);
       }
       
       // Generate secure path if not provided
       const finalPath = path || this.securityService.generateSecurePath(
         options.userId || 'anonymous',
-        file.type,
+        fileToUpload.type,
         validation.safeFileName
       );
       
       const storage = await this.getStorageInstance();
       const storageRef = ref(storage, finalPath);
       
-      // Prepare metadata
+      // Prepare metadata (never send application/octet-stream for recognized images)
       const fileMetadata = {
-        contentType: fileToUpload.type || 'application/octet-stream',
+        contentType: fileToUpload.type || validation.fileType || 'application/octet-stream',
         customMetadata: {
           originalName: validation.originalName,
           safeName: validation.safeFileName,
@@ -956,11 +1086,12 @@ class EnterpriseStorageService {
       this.cacheManager.setFileMetadata(finalPath, snapshot.metadata);
       
       // Complete upload log and clean activeUploads once
+      const elapsedMs = Math.max(1, Date.now() - startTime);
       this.logger.completeUploadLog(uploadId, {
         path: finalPath,
         downloadURL,
         size: fileToUpload.size,
-        duration: Date.now() - startTime
+        duration: elapsedMs
       });
       
       this.activeUploads.delete(uploadId);
@@ -976,8 +1107,8 @@ class EnterpriseStorageService {
         name: validation.safeFileName,
         type: fileToUpload.type,
         originalName: validation.originalName,
-        duration: Date.now() - startTime,
-        transferRate: (fileToUpload.size / (Date.now() - startTime) * 1000).toFixed(2) // Bytes per second
+        duration: elapsedMs,
+        transferRate: (fileToUpload.size / elapsedMs * 1000).toFixed(2) // Bytes per second
       };
       
       // Cache upload result
@@ -1028,32 +1159,50 @@ class EnterpriseStorageService {
             path 
           });
           
-          // Validate file
+          // Validate & normalize file
           const validation = this.securityService.validateFile(file, {
             maxSize: options.maxSize,
-            allowedTypes: options.allowedTypes
+            allowedTypes: options.allowedTypes,
+            compressImages: options.compressImages,
           });
           
           if (!validation.valid) {
             throw new Error(`File validation failed: ${validation.errors.join(', ')}`);
           }
+          const normalizedFile = validation.normalizedFile || file;
+
+          // Rate limit check matching uploadFile parity
+          const rateKey = `storage:upload:${options.userId || 'anonymous'}`;
+          const rl = rateLimiter.checkAndHit(rateKey, { max: STORAGE_CONFIG.RATE_LIMITS.UPLOADS_PER_HOUR, windowMs: 60 * 60 * 1000 });
+          if (!rl.allowed) {
+            throw new Error('Upload limit reached. Please try again later.');
+          }
         
-        // Compress image if needed
-        let fileToUpload = file;
-        if (options.compressImages !== false && file.type.startsWith('image/')) {
+        // Compress image if needed (respecting maxSize)
+        let fileToUpload = normalizedFile;
+        if (options.compressImages !== false && normalizedFile.type.startsWith('image/')) {
           try {
-            fileToUpload = await this.securityService.compressImageIfNeeded(file);
+            fileToUpload = await this.securityService.compressImageIfNeeded(normalizedFile, {
+              maxSize: options.maxSize,
+            });
           } catch (compressError) {
             this.logger.warn('Image compression failed, using original', {
               error: compressError.message
             });
           }
         }
+
+        const maxLimit = options.maxSize || (fileToUpload.type.startsWith('image/') ? STORAGE_CONFIG.SECURITY.MAX_IMAGE_SIZE : STORAGE_CONFIG.SECURITY.MAX_FILE_SIZE);
+        if (fileToUpload.size > maxLimit) {
+          const maxSizeMB = (maxLimit / (1024 * 1024)).toFixed(2);
+          const fileSizeMB = (fileToUpload.size / (1024 * 1024)).toFixed(2);
+          throw new Error(`File size (${fileSizeMB}MB) exceeds maximum allowed (${maxSizeMB}MB)`);
+        }
         
         // Generate secure path if not provided
         const finalPath = path || this.securityService.generateSecurePath(
           options.userId || 'anonymous',
-          file.type,
+          fileToUpload.type,
           validation.safeFileName
         );
         
@@ -1062,7 +1211,7 @@ class EnterpriseStorageService {
         
         // Prepare metadata
         const fileMetadata = {
-          contentType: fileToUpload.type || 'application/octet-stream',
+          contentType: fileToUpload.type || validation.fileType || 'application/octet-stream',
           customMetadata: {
             originalName: validation.originalName,
             safeName: validation.safeFileName,
@@ -1114,19 +1263,20 @@ class EnterpriseStorageService {
         // Setup progress tracking
         uploadTask.on('state_changed',
           (snapshot) => {
-            const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
+            const totalBytes = Number(snapshot.totalBytes || 0);
+            const progress = totalBytes > 0 ? (snapshot.bytesTransferred / totalBytes) * 100 : 0;
             const currentTime = Date.now();
             
             // Throttle progress updates (max 10 per second)
-            if (currentTime - lastUpdate > 100 || Math.abs(progress - lastProgress) > 5) {
+            if (currentTime - lastUpdate > 100 || Math.abs(progress - lastProgress) > 5 || progress === 100) {
               this.logger.updateUploadProgress(uploadId, progress, snapshot.bytesTransferred);
               
               // Call progress callback if provided
               if (options.onProgress) {
                 const progressData = {
-                  progress: Math.round(progress),
+                  progress: Math.min(100, Math.max(0, Math.round(progress))),
                   bytesTransferred: snapshot.bytesTransferred,
-                  totalBytes: snapshot.totalBytes,
+                  totalBytes,
                   state: snapshot.state,
                   operationId,
                   uploadId
@@ -1173,6 +1323,11 @@ class EnterpriseStorageService {
               const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
               settled = true;
               cleanupSignal();
+
+              auditLogger.log('storage.upload', {
+                userId: options.userId || null,
+                meta: { path: finalPath, size: fileToUpload.size, operationId },
+              });
               
               // Update metrics
               this.metrics.uploads.count++;
@@ -1183,11 +1338,12 @@ class EnterpriseStorageService {
               this.cacheManager.setFileMetadata(finalPath, uploadTask.snapshot.metadata);
               
               // Complete upload log
+              const elapsedMs = Math.max(1, Date.now() - startTime);
               this.logger.completeUploadLog(uploadId, {
                 path: finalPath,
                 downloadURL,
                 size: fileToUpload.size,
-                duration: Date.now() - startTime
+                duration: elapsedMs
               });
               
               this.activeUploads.delete(uploadId);
@@ -1203,8 +1359,8 @@ class EnterpriseStorageService {
                 name: validation.safeFileName,
                 type: fileToUpload.type,
                 originalName: validation.originalName,
-                duration: Date.now() - startTime,
-                transferRate: (fileToUpload.size / Math.max(1, Date.now() - startTime) * 1000).toFixed(2)
+                duration: elapsedMs,
+                transferRate: (fileToUpload.size / elapsedMs * 1000).toFixed(2)
               };
               
               // Cache upload result

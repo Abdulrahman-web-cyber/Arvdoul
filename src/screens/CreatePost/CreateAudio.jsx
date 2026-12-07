@@ -13,6 +13,7 @@ import {
   createMediaRecorderWithBestAudio,
   createRecordedAudioBlobAndFile,
 } from '../../utils/audioRecorderUtils.js';
+import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
 const AUDIO_GENRES = [
   'Original',
@@ -186,16 +187,17 @@ export default function CreateAudio() {
   }, [state.typeData?.audio, audioFile, previewUrl, trackTitle, artistName, selectedGenre, coverUrl]);
 
   const handleCover = useCallback((file) => {
-    if (!file?.type?.startsWith('image/')) {
+    if (!isSupportedImageFile(file)) {
       toast.error('Please select a valid image file for cover art');
       return;
     }
+    const normalized = normalizeImageFile(file);
     if (ownedCoverUrlRef.current) {
       URL.revokeObjectURL(ownedCoverUrlRef.current);
     }
-    const url = URL.createObjectURL(file);
+    const url = URL.createObjectURL(normalized);
     ownedCoverUrlRef.current = url;
-    setCoverFile(file);
+    setCoverFile(normalized);
     setCoverUrl(url);
   }, []);
 

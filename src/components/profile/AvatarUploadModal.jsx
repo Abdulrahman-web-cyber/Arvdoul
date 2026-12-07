@@ -17,6 +17,7 @@ import { getCroppedImg } from '../../utils/cropImage';
 import { toast } from 'sonner';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
 const AvatarUploadModal = memo(({
   isOpen,
@@ -51,15 +52,17 @@ const AvatarUploadModal = memo(({
     onClose?.();
   }, [onClose]);
 
-  const handleFileSelect = useCallback((e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const [isDragging, setIsDragging] = useState(false);
 
-    if (!file.type.startsWith('image/')) {
-      toast.error('Please select an image file (JPEG, PNG, WebP)');
+  const processSelectedFile = useCallback((rawFile) => {
+    if (!rawFile) return;
+
+    if (!isSupportedImageFile(rawFile)) {
+      toast.error('Please select a supported image file (JPEG, PNG, WebP, GIF, or HEIC)');
       return;
     }
 
+    const file = normalizeImageFile(rawFile);
     if (file.size > 10 * 1024 * 1024) {
       toast.error('Image size must be under 10MB');
       return;
@@ -77,12 +80,19 @@ const AvatarUploadModal = memo(({
     reader.readAsDataURL(file);
   }, []);
 
+  const handleFileSelect = useCallback((e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    processSelectedFile(file);
+    e.target.value = '';
+  }, [processSelectedFile]);
+
   const handleSaveCrop = useCallback(async () => {
     if (!imageSrc || !croppedAreaPixels) return;
 
     setIsProcessing(true);
     try {
-      const croppedFile = await getCroppedImg(imageSrc, croppedAreaPixels, 512);
+      const croppedFile = await getCroppedImg(imageSrc, croppedAreaPixels, 0, 512);
       await onUpload(croppedFile);
       handleClose();
     } catch (err) {
@@ -240,7 +250,25 @@ const AvatarUploadModal = memo(({
               </div>
             ) : (
               /* Initial Selection View */
-              <div className="space-y-4 text-center py-2">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  const dropped = e.dataTransfer?.files?.[0];
+                  if (dropped) processSelectedFile(dropped);
+                }}
+                className={cn(
+                  'space-y-4 text-center py-3 px-3 rounded-2xl border-2 border-dashed transition-colors',
+                  isDragging
+                    ? 'border-arvdoul-purple bg-arvdoul-purple/10'
+                    : 'border-transparent'
+                )}
+              >
                 <div className="relative w-32 h-32 mx-auto rounded-full overflow-hidden p-1 shadow-xl" style={{ background: BRAND_GRADIENT }}>
                   <div className="w-full h-full rounded-full overflow-hidden bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
                     {currentAvatarUrl ? (
@@ -256,9 +284,9 @@ const AvatarUploadModal = memo(({
                 </div>
 
                 <div className="space-y-1">
-                  <p className="text-sm font-semibold">Upload a high-resolution photo</p>
+                  <p className="text-sm font-semibold">Upload or drop a high-resolution photo</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Supports JPG, PNG, WebP up to 10MB
+                    Supports JPG, PNG, WebP, HEIC up to 10MB
                   </p>
                 </div>
 

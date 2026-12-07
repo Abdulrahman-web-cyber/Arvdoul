@@ -720,13 +720,13 @@ export default function CreateStory() {
     }
   };
 
-  const handleFilePicked = async (e) => {
-    const rawFile = e.target.files?.[0];
+  const processPickedMediaFile = async (rawFile) => {
     if (!rawFile) return;
-    e.target.value = '';
 
     const inferred = inferVibeMediaKindAndMime(rawFile, activeMode === 'AUDIO' ? 'audio' : null);
-    const file = (!rawFile.type && inferred.mime)
+    const rawMime = String(rawFile.type || '').toLowerCase().trim();
+    const needsMimeRewrite = (!rawMime || rawMime === 'application/octet-stream') && Boolean(inferred.mime);
+    const file = needsMimeRewrite
       ? new File([rawFile], rawFile.name, { type: inferred.mime, lastModified: rawFile.lastModified || Date.now() })
       : rawFile;
 
@@ -787,6 +787,13 @@ export default function CreateStory() {
       setMediaEdits(DEFAULT_MEDIA_EDITS);
       setPreviewSafely(url);
     }
+  };
+
+  const handleFilePicked = async (e) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+    e.target.value = '';
+    await processPickedMediaFile(rawFile);
   };
 
   const handleCaptureVideoCover = () => {
@@ -1499,7 +1506,20 @@ export default function CreateStory() {
         </div>
 
         {/* Center: Studio Canvas */}
-        <div className="relative w-full max-w-[430px] h-[calc(100dvh-1.5rem)] max-h-[840px] min-h-[520px] rounded-3xl bg-[#060918] border border-white/15 shadow-2xl overflow-hidden flex flex-col justify-between text-white">
+        <div
+          onDragOver={(e) => {
+            if (!isTextMode && !cameraActive) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            if (isTextMode || cameraActive) return;
+            const dropped = e.dataTransfer?.files?.[0];
+            if (dropped) {
+              e.preventDefault();
+              void processPickedMediaFile(dropped);
+            }
+          }}
+          className="relative w-full max-w-[430px] h-[calc(100dvh-1.5rem)] max-h-[840px] min-h-[520px] rounded-3xl bg-[#060918] border border-white/15 shadow-2xl overflow-hidden flex flex-col justify-between text-white"
+        >
 
           {/* Media / Canvas Stage */}
           <div

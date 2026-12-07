@@ -6,6 +6,7 @@ const { logger } = require('./logger');
 const { getUserIdFromContext, assertAdmin } = require('./auth');
 const { checkRateLimit } = require('./rateLimit');
 const { writeAudit } = require('./admin');
+const { getMonetizationStripe } = require('./monetization');
 
 const db = admin.firestore();
 const { FieldValue } = admin.firestore;
@@ -116,6 +117,35 @@ exports.getOrCreateAdAccount = functions.https.onCall(async (data, context) => {
   };
 });
 
+async function getOrCreateAdStripeCustomer(uid, stripe) {
+  const privateRef = db.collection('users_private').doc(uid);
+  const [userSnap, privateSnap] = await Promise.all([
+    db.collection('users').doc(uid).get(),
+    privateRef.get(),
+  ]);
+  if (!userSnap.exists) {
+    throw new functions.https.HttpsError('not-found', 'User not found.');
+  }
+  if (privateSnap.data()?.stripeCustomerId) {
+    return { id: privateSnap.data().stripeCustomerId };
+  }
+  let email = privateSnap.data()?.email || userSnap.data()?.email || undefined;
+  if (!email) {
+    try {
+      const authRecord = await admin.auth().getUser(uid);
+      email = authRecord?.email || undefined;
+    } catch {
+      email = undefined;
+    }
+  }
+  const customer = await stripe.customers.create(
+    { email, metadata: { userId: uid } },
+    { idempotencyKey: `cust_${uid}` }
+  );
+  await privateRef.set({ stripeCustomerId: customer.id }, { merge: true });
+  return customer;
+}
+
 exports.fundAdAccount = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'fundAdAccount', 10, 60000);
@@ -125,10 +155,47 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('invalid-argument', 'amountCents must be an integer between 100 ($1) and 50,000,000.');
   }
   const currency = safeCurrency(data?.currency || 'USD');
+  const paymentMethodId = typeof data?.paymentMethodId === 'string' ? data.paymentMethodId.trim() : '';
   const paymentReference = cleanText(data?.paymentReference || '', 120);
+  if (!paymentMethodId) {
+    throw new functions.https.HttpsError(
+      'failed-precondition',
+      'A verified Stripe payment method is required to fund an Ad Account.'
+    );
+  }
+  const stripe = getMonetizationStripe();
+  if (!stripe) {
+    throw new functions.https.HttpsError('failed-precondition', 'Payments are not configured yet.');
+  }
+
   const idempotencyKey = typeof data?.idempotencyKey === 'string' && data.idempotencyKey.trim()
     ? data.idempotencyKey.trim()
     : uuidv4();
+
+  const customer = await getOrCreateAdStripeCustomer(uid, stripe);
+  const paymentIntent = await stripe.paymentIntents.create(
+    {
+      amount: amountCents,
+      currency: currency.toLowerCase(),
+      payment_method: paymentMethodId,
+      customer: customer.id,
+      confirm: true,
+      off_session: true,
+      metadata: {
+        userId: uid,
+        type: 'ad_account_deposit',
+        paymentReference: paymentReference || '',
+      },
+    },
+    { idempotencyKey: `ad_pi_${idempotencyKey}` }
+  );
+
+  if (!paymentIntent || paymentIntent.status !== 'succeeded') {
+    throw new functions.https.HttpsError(
+      'failed-precondition',
+      `Payment not completed (status: ${paymentIntent?.status || 'unknown'}). Please authenticate and try again.`
+    );
+  }
 
   const ledgerRef = db.collection('idempotency_ledger').doc(`ad_fund_${idempotencyKey}`);
   const accountRef = db.collection('ad_accounts').doc(uid);
@@ -156,10 +223,11 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
         };
 
     const newBalanceCents = Number(existing.balanceCents || 0) + amountCents;
+    const effectiveCurrency = existing.currency || currency;
     t.set(accountRef, {
       ...existing,
       ownerId: uid,
-      currency: existing.currency || currency,
+      currency: effectiveCurrency,
       balanceCents: newBalanceCents,
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
@@ -170,9 +238,20 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
       campaignId: null,
       type: 'deposit',
       amountCents,
-      currency: existing.currency || currency,
+      currency: effectiveCurrency,
       balanceAfterCents: newBalanceCents,
-      paymentReference: paymentReference || `direct_${entryRef.id}`,
+      paymentReference: paymentReference || `stripe_${paymentIntent.id}`,
+      stripePaymentIntentId: paymentIntent.id,
+      idempotencyKey,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+
+    t.set(db.collection('platform_revenue').doc(`ad_fund_${idempotencyKey}`), {
+      type: 'ad_account_deposit',
+      userId: uid,
+      grossCents: amountCents,
+      currency: effectiveCurrency.toLowerCase(),
+      stripePaymentIntentId: paymentIntent.id,
       idempotencyKey,
       createdAt: FieldValue.serverTimestamp(),
     });
@@ -181,7 +260,8 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
       success: true,
       balanceCents: newBalanceCents,
       entryId: entryRef.id,
-      currency: existing.currency || currency,
+      currency: effectiveCurrency,
+      stripePaymentIntentId: paymentIntent.id,
     };
 
     t.set(ledgerRef, {
@@ -195,7 +275,7 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
     return out;
   });
 
-  logger.info('Ad account funded', { uid, amountCents, entryId: result.entryId });
+  logger.info('Ad account funded', { uid, amountCents, entryId: result.entryId, stripePaymentIntentId: paymentIntent.id });
   return result;
 });
 
@@ -416,8 +496,25 @@ exports.updateAdCampaign = functions.https.onCall(async (data, context) => {
   }
   if (typeof updates.destinationUrl === 'string') safeUpdates.destinationUrl = cleanText(updates.destinationUrl, 1000);
   if (typeof updates.ctaLabel === 'string') safeUpdates.ctaLabel = cleanText(updates.ctaLabel, 48);
+  if (Number.isInteger(Number(updates.bidCapCents)) && Number(updates.bidCapCents) >= 10) {
+    safeUpdates.bidCapCents = Math.min(Number(updates.bidCapCents), 100_000);
+  }
+  if (Number.isInteger(Number(updates.dailyFrequencyCap)) && Number(updates.dailyFrequencyCap) >= 1) {
+    safeUpdates.dailyFrequencyCap = Math.min(Number(updates.dailyFrequencyCap), 20);
+  }
 
   await ref.update(safeUpdates);
+
+  if (existing.creativeId && (updates.headline || updates.body || updates.mediaUrl || updates.ctaLabel || updates.destinationUrl)) {
+    const creativeUpdates = { updatedAt: FieldValue.serverTimestamp() };
+    if (typeof updates.headline === 'string') creativeUpdates.headline = cleanText(updates.headline, 160);
+    if (typeof updates.body === 'string') creativeUpdates.body = cleanText(updates.body, 1000);
+    if (typeof updates.mediaUrl === 'string') creativeUpdates.mediaUrl = cleanText(updates.mediaUrl, 1000);
+    if (typeof updates.ctaLabel === 'string') creativeUpdates.ctaLabel = cleanText(updates.ctaLabel, 48);
+    if (typeof updates.destinationUrl === 'string') creativeUpdates.destinationUrl = cleanText(updates.destinationUrl, 1000);
+    await db.collection('ad_creatives').doc(existing.creativeId).set(creativeUpdates, { merge: true });
+  }
+
   return { success: true, campaignId };
 });
 
@@ -817,8 +914,8 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
   if (!campaignId || !['impression', 'click'].includes(eventType)) {
     throw new functions.https.HttpsError('invalid-argument', 'Valid campaignId and eventType (impression|click) required.');
   }
+  const safePlacement = VALID_PLACEMENTS.has(placement) ? placement : 'home';
 
-  const chargeCents = eventType === 'click' ? 15 : 2;
   const dateKey = getDateKey();
   const key = typeof idempotencyKey === 'string' && idempotencyKey.trim()
     ? idempotencyKey.trim()
@@ -838,15 +935,50 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
     const campSnap = await t.get(campRef);
     if (!campSnap.exists) throw new functions.https.HttpsError('not-found', 'Campaign not found.');
     const campaign = campSnap.data();
+
+    if (viewerId === campaign.advertiserId) {
+      return { success: true, counted: false, reason: 'self_delivery', chargedCents: 0 };
+    }
     if (campaign.status !== 'active' || campaign.reviewStatus !== 'approved') {
       return { success: false, counted: false, reason: 'inactive_campaign' };
     }
+    const nowIso = new Date().toISOString();
+    if ((campaign.startDate && campaign.startDate > nowIso) || (campaign.endDate && campaign.endDate < nowIso)) {
+      return { success: false, counted: false, reason: 'outside_schedule' };
+    }
 
     const accRef = db.collection('ad_accounts').doc(campaign.advertiserId);
-    const accSnap = await t.get(accRef);
+    const dailyRef = db.collection('ad_daily_metrics').doc(`${campaignId}_${dateKey}`);
+    const capRef = db.collection('ad_delivery_viewer_caps').doc(`${viewerId}_${campaignId}_${dateKey}`);
+    const sourcePostRef = campaign.sourcePostId ? db.collection('posts').doc(campaign.sourcePostId) : null;
+
+    const readPromises = [t.get(accRef), t.get(dailyRef), t.get(capRef)];
+    if (sourcePostRef) readPromises.push(t.get(sourcePostRef));
+    const snaps = await Promise.all(readPromises);
+    const accSnap = snaps[0];
+    const dailySnap = snaps[1];
+    const capSnap = snaps[2];
+    const sourcePostSnap = sourcePostRef ? snaps[3] : null;
+
+    const currentDailyImps = capSnap.exists ? Number(capSnap.data()?.impressions || 0) : 0;
+    const freqCap = Math.max(1, Math.min(Number(campaign.dailyFrequencyCap) || 3, 20));
+    if (eventType === 'impression' && currentDailyImps >= freqCap) {
+      return { success: true, counted: false, reason: 'frequency_cap_reached', chargedCents: 0 };
+    }
+
+    const bidCapCents = Math.max(10, Number(campaign.bidCapCents || 100));
+    const chargeCents = eventType === 'click'
+      ? Math.min(bidCapCents, Math.max(10, Math.round(bidCapCents * 0.15)))
+      : Math.min(bidCapCents, Math.max(1, Math.round(bidCapCents * 0.02)));
+
     const currentBal = accSnap.exists ? Number(accSnap.data()?.balanceCents || 0) : 0;
-    const remainingBudget = Number(campaign.budgetCents || 0) - Number(campaign.spentCents || 0);
-    const effectiveCharge = currentBal >= chargeCents && remainingBudget >= chargeCents ? chargeCents : 0;
+    const totalRemaining = Math.max(0, Number(campaign.budgetCents || 0) - Number(campaign.spentCents || 0));
+    const dailySpent = dailySnap.exists ? Number(dailySnap.data()?.spendCents || 0) : 0;
+    const dailyRemaining = campaign.budgetType === 'daily'
+      ? Math.max(0, Number(campaign.budgetCents || 0) - dailySpent)
+      : totalRemaining;
+    const allowedBudget = campaign.budgetType === 'daily' ? dailyRemaining : totalRemaining;
+    const effectiveCharge = currentBal >= chargeCents && allowedBudget >= chargeCents ? chargeCents : 0;
 
     if (effectiveCharge > 0) {
       const nextBal = currentBal - effectiveCharge;
@@ -864,9 +996,31 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
         currency: campaign.currency || 'USD',
         balanceAfterCents: nextBal,
         eventType,
-        placement,
+        placement: safePlacement,
         createdAt: FieldValue.serverTimestamp(),
       });
+
+      const sourcePostData = sourcePostSnap?.exists ? sourcePostSnap.data() : null;
+      const eligibleShareCreator =
+        campaign.partnerCreatorId ||
+        (sourcePostData?.creatorPrograms?.enableAdRevenueShare ? sourcePostData.authorId : null);
+      if (eligibleShareCreator && eligibleShareCreator !== campaign.advertiserId) {
+        const creatorShareCents = Math.floor(effectiveCharge * 0.35);
+        if (creatorShareCents > 0) {
+          const earnRef = db.collection('creator_earnings_ledger').doc();
+          t.set(earnRef, {
+            creatorId: eligibleShareCreator,
+            sourceType: 'ad_share',
+            amountCents: creatorShareCents,
+            grossCents: effectiveCharge,
+            currency: campaign.currency || 'USD',
+            campaignId,
+            postId: campaign.sourcePostId || null,
+            eventType,
+            createdAt: FieldValue.serverTimestamp(),
+          });
+        }
+      }
     }
 
     const metricUpdates = {
@@ -876,16 +1030,17 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
     };
     if (eventType === 'impression') {
       metricUpdates['metrics.impressions'] = FieldValue.increment(1);
-      metricUpdates['metrics.reach'] = FieldValue.increment(1);
+      if (currentDailyImps === 0) {
+        metricUpdates['metrics.reach'] = FieldValue.increment(1);
+      }
     } else {
       metricUpdates['metrics.clicks'] = FieldValue.increment(1);
     }
-    if (remainingBudget - effectiveCharge <= 0) {
+    if (campaign.budgetType === 'lifetime' && totalRemaining - effectiveCharge <= 0) {
       metricUpdates.status = 'completed';
     }
     t.update(campRef, metricUpdates);
 
-    const dailyRef = db.collection('ad_daily_metrics').doc(`${campaignId}_${dateKey}`);
     t.set(dailyRef, {
       campaignId,
       advertiserId: campaign.advertiserId,
@@ -893,15 +1048,25 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       sourcePostId: campaign.sourcePostId || null,
       dateKey,
       impressions: FieldValue.increment(eventType === 'impression' ? 1 : 0),
-      reach: FieldValue.increment(eventType === 'impression' ? 1 : 0),
+      reach: FieldValue.increment(eventType === 'impression' && currentDailyImps === 0 ? 1 : 0),
       clicks: FieldValue.increment(eventType === 'click' ? 1 : 0),
       conversions: FieldValue.increment(0),
       spendCents: FieldValue.increment(effectiveCharge),
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
 
-    if (campaign.sourcePostId) {
-      t.update(db.collection('posts').doc(campaign.sourcePostId), {
+    t.set(capRef, {
+      viewerId,
+      campaignId,
+      dateKey,
+      impressions: FieldValue.increment(eventType === 'impression' ? 1 : 0),
+      clicks: FieldValue.increment(eventType === 'click' ? 1 : 0),
+      updatedAt: FieldValue.serverTimestamp(),
+      expireAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
+    }, { merge: true });
+
+    if (sourcePostSnap?.exists) {
+      t.update(sourcePostRef, {
         'paidStats.impressions': FieldValue.increment(eventType === 'impression' ? 1 : 0),
         'paidStats.clicks': FieldValue.increment(eventType === 'click' ? 1 : 0),
         'paidStats.spendCents': FieldValue.increment(effectiveCharge),
@@ -961,15 +1126,30 @@ exports.trackAdConversion = functions.https.onCall(async (data, context) => {
   }, { merge: true });
 
   if (campaign.sourcePostId) {
-    batch.update(db.collection('posts').doc(campaign.sourcePostId), {
-      'paidStats.conversions': FieldValue.increment(1),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    const postRef = db.collection('posts').doc(campaign.sourcePostId);
+    const postSnap = await postRef.get();
+    if (postSnap.exists) {
+      batch.update(postRef, {
+        'paidStats.conversions': FieldValue.increment(1),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
   }
   await batch.commit();
 
   return { success: true, conversionId: convRef.id };
 });
+
+function extractViewerAge(userData = {}) {
+  const directAge = Number(userData?.age);
+  if (Number.isFinite(directAge) && directAge >= 13 && directAge <= 120) return directAge;
+  const dobRaw = userData?.birthDate || userData?.dob || userData?.dateOfBirth;
+  if (!dobRaw) return null;
+  const dob = typeof dobRaw?.toDate === 'function' ? dobRaw.toDate() : new Date(dobRaw);
+  if (Number.isNaN(dob.getTime())) return null;
+  const age = Math.floor((Date.now() - dob.getTime()) / (365.25 * 86400000));
+  return age >= 13 && age <= 120 ? age : null;
+}
 
 exports.getEligibleFeedAds = functions.https.onCall(async (data, context) => {
   const viewerId = getUserIdFromContext(context);
@@ -978,39 +1158,139 @@ exports.getEligibleFeedAds = functions.https.onCall(async (data, context) => {
   const placement = VALID_PLACEMENTS.has(data?.placement) ? data.placement : 'home';
   const limitCount = Math.min(Math.max(Number(data?.limit) || 5, 1), 15);
   const nowIso = new Date().toISOString();
+  const dateKey = getDateKey();
 
-  const [blockedIds, snap] = await Promise.all([
+  const [blockedIds, viewerSnap, snap] = await Promise.all([
     resolveMutualBlockedIds(viewerId),
+    db.collection('users').doc(viewerId).get(),
     db.collection('ad_campaigns')
       .where('status', '==', 'active')
       .where('reviewStatus', '==', 'approved')
       .orderBy('createdAt', 'desc')
-      .limit(30)
+      .limit(40)
       .get(),
   ]);
 
-  const ads = [];
+  if (snap.empty) return { success: true, ads: [] };
+
+  const viewerData = viewerSnap.exists ? (viewerSnap.data() || {}) : {};
+  const viewerAge = extractViewerAge(viewerData);
+  const viewerLocation = String(viewerData.location || viewerData.country || viewerData.city || '').toLowerCase();
+  const viewerInterests = new Set(
+    (Array.isArray(viewerData.interests) ? viewerData.interests : []).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean)
+  );
+
+  // Coarse gate before batch hydration
+  const preCandidates = [];
   for (const docSnap of snap.docs) {
     const c = docSnap.data();
+    if (!c) continue;
+    if (c.advertiserId === viewerId) continue;
     if (blockedIds.has(c.advertiserId) || (c.partnerCreatorId && blockedIds.has(c.partnerCreatorId))) continue;
     if (Array.isArray(c.placements) && !c.placements.includes(placement)) continue;
+    if (c.startDate && c.startDate > nowIso) continue;
     if (c.endDate && c.endDate < nowIso) continue;
-    if (Number(c.spentCents || 0) >= Number(c.budgetCents || 0)) continue;
+    if (c.budgetType !== 'daily' && Number(c.spentCents || 0) >= Number(c.budgetCents || 0)) continue;
 
-    ads.push({
-      id: docSnap.id,
-      campaignId: docSnap.id,
-      advertiserId: c.advertiserId,
-      partnerCreatorId: c.partnerCreatorId || null,
-      sourcePostId: c.sourcePostId || null,
-      promotionKind: c.promotionKind,
-      title: c.title,
-      ctaLabel: c.ctaLabel || 'Learn More',
-      destinationUrl: c.destinationUrl || null,
-      sourcePostSnapshot: c.sourcePostSnapshot || null,
-    });
-    if (ads.length >= limitCount) break;
+    const tgt = c.targeting || {};
+    if (viewerAge !== null) {
+      if (Number(tgt.ageMin) && viewerAge < Number(tgt.ageMin)) continue;
+      if (Number(tgt.ageMax) && viewerAge > Number(tgt.ageMax)) continue;
+    }
+    const locs = Array.isArray(tgt.locations) ? tgt.locations.map((l) => String(l || '').trim().toLowerCase()).filter(Boolean) : [];
+    const globalLoc = locs.length === 0 || locs.includes('global') || locs.includes('all') || locs.includes('worldwide');
+    if (!globalLoc && viewerLocation && !locs.some((l) => viewerLocation.includes(l) || l.includes(viewerLocation))) {
+      continue;
+    }
+    preCandidates.push({ id: docSnap.id, data: c });
   }
 
-  return { success: true, ads };
+  if (preCandidates.length === 0) return { success: true, ads: [] };
+
+  // Batch hydrate accounts, daily metrics, viewer frequency caps, creatives, source posts, and advertiser profiles
+  const advertiserIds = [...new Set(preCandidates.map((x) => x.data.advertiserId).filter(Boolean))];
+  const creativeIds = [...new Set(preCandidates.map((x) => x.data.creativeId).filter(Boolean))];
+  const sourcePostIds = [...new Set(preCandidates.map((x) => x.data.sourcePostId).filter(Boolean))];
+
+  const [accSnaps, dailySnaps, capSnaps, creativeSnaps, postSnaps, profileSnaps] = await Promise.all([
+    advertiserIds.length ? db.getAll(...advertiserIds.map((id) => db.collection('ad_accounts').doc(id))) : Promise.resolve([]),
+    db.getAll(...preCandidates.map((x) => db.collection('ad_daily_metrics').doc(`${x.id}_${dateKey}`))),
+    db.getAll(...preCandidates.map((x) => db.collection('ad_delivery_viewer_caps').doc(`${viewerId}_${x.id}_${dateKey}`))),
+    creativeIds.length ? db.getAll(...creativeIds.map((id) => db.collection('ad_creatives').doc(id))) : Promise.resolve([]),
+    sourcePostIds.length ? db.getAll(...sourcePostIds.map((id) => db.collection('posts').doc(id))) : Promise.resolve([]),
+    advertiserIds.length ? db.getAll(...advertiserIds.map((id) => db.collection('users').doc(id))) : Promise.resolve([]),
+  ]);
+
+  const accById = new Map(accSnaps.filter((s) => s.exists).map((s) => [s.id, s.data()]));
+  const dailyByCampId = new Map(dailySnaps.filter((s) => s.exists).map((s) => [s.data().campaignId, s.data()]));
+  const capByCampId = new Map(capSnaps.filter((s) => s.exists).map((s) => [s.data().campaignId, s.data()]));
+  const creativeById = new Map(creativeSnaps.filter((s) => s.exists).map((s) => [s.id, s.data()]));
+  const postById = new Map(postSnaps.filter((s) => s.exists).map((s) => [s.id, s.data()]));
+  const userById = new Map(profileSnaps.filter((s) => s.exists).map((s) => [s.id, s.data()]));
+
+  const scored = [];
+  for (const { id, data: c } of preCandidates) {
+    const acc = accById.get(c.advertiserId);
+    if (!acc || acc.status === 'suspended' || Number(acc.balanceCents || 0) < 2) continue;
+
+    const daily = dailyByCampId.get(id);
+    if (c.budgetType === 'daily' && Number(daily?.spendCents || 0) >= Number(c.budgetCents || 0)) continue;
+
+    const cap = capByCampId.get(id);
+    const freqCap = Math.max(1, Math.min(Number(c.dailyFrequencyCap) || 3, 20));
+    if (Number(cap?.impressions || 0) >= freqCap) continue;
+
+    const creative = (c.creativeId && creativeById.get(c.creativeId)) || {};
+    const post = (c.sourcePostId && postById.get(c.sourcePostId)) || null;
+    if (c.sourcePostId && (!post || post.isDeleted === true)) continue;
+
+    const advUser = userById.get(c.advertiserId) || {};
+    const mediaUrl =
+      creative.mediaUrl ||
+      post?.mediaUrl ||
+      (Array.isArray(post?.media) && post.media[0]?.url) ||
+      post?.thumbnailUrl ||
+      c.sourcePostSnapshot?.thumbnailUrl ||
+      null;
+
+    // Require visual or meaningful text copy for sponsor card rendering
+    const headline = creative.headline || c.title || post?.content?.slice(0, 80) || 'Sponsored';
+    const body = creative.body || post?.content || c.sourcePostSnapshot?.contentPreview || '';
+
+    const metrics = c.metrics || {};
+    const imps = Number(metrics.impressions || 0);
+    const clicks = Number(metrics.clicks || 0);
+    const ctrBoost = imps >= 20 ? Math.min(1, (clicks / imps) * 10) : 0.15;
+    const campInterests = Array.isArray(c.targeting?.interests) ? c.targeting.interests : [];
+    const overlap = campInterests.some((i) => viewerInterests.has(String(i || '').trim().toLowerCase())) ? 0.35 : 0;
+    const bidScore = Number(c.bidCapCents || 100) * (1 + ctrBoost + overlap);
+
+    scored.push({
+      score: bidScore,
+      ad: {
+        id,
+        campaignId: id,
+        advertiserId: c.advertiserId,
+        advertiserName: advUser.displayName || advUser.username || headline,
+        advertiserAvatar: advUser.photoURL || null,
+        partnerCreatorId: c.partnerCreatorId || null,
+        sourcePostId: c.sourcePostId || null,
+        promotionKind: c.promotionKind,
+        objective: c.objective || 'reach',
+        title: headline,
+        headline,
+        description: body,
+        body,
+        mediaUrl,
+        thumbnailUrl: post?.thumbnailUrl || mediaUrl,
+        ctaLabel: creative.ctaLabel || c.ctaLabel || 'Learn More',
+        destinationUrl: creative.destinationUrl || c.destinationUrl || null,
+        disclosureType: creative.disclosureType || 'sponsored_ad',
+        sourcePostSnapshot: c.sourcePostSnapshot || null,
+      },
+    });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return { success: true, ads: scored.slice(0, limitCount).map((s) => s.ad) };
 });

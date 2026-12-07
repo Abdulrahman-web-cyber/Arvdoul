@@ -719,12 +719,14 @@ export default function PostOptionsDrawer({
       const result = await callWithRetry(() => sendGift(currentUser.uid, safePost.id, giftType));
       if (!isValidVersion('gift', version) || !mountedRef.current) return;
       if (result.success) {
-        onPostUpdated?.(safePost.id, {
-          stats: {
-            ...(safePost.stats || {}),
-            gifts: (safePost.stats?.gifts ?? 0) + 1,
-          },
-        });
+        const nextStats = {
+          ...(safePost.stats || {}),
+          gifts: (safePost.stats?.gifts ?? 0) + 1,
+        };
+        onPostUpdated?.(safePost.id, { stats: nextStats });
+        feedService.clearUserCache?.(currentUser.uid);
+        window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', { detail: { postId: safePost.id, action: 'gift', stats: nextStats } }));
+        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: currentUser.uid } }));
         toast.success(`Sent ${giftType}${value != null ? ` (${value} coins)` : ''}`);
         debouncedAnalytics('post_option_click', { action: 'gift', postId: safePost.id, giftType, value });
       }
@@ -741,7 +743,15 @@ export default function PostOptionsDrawer({
     try {
       const result = await callWithRetry(() => boostPost(currentUser.uid, safePost.id, days));
       if (!isValidVersion('boost', version) || !mountedRef.current) return;
-      if (result.success) { toast.success(`Boosted ${days} day(s)`); debouncedAnalytics('post_option_click', { action: 'boost', postId: safePost.id, days }); }
+      if (result.success) {
+        const boostExpiresAt = result.boostData?.expiresAt || result.expiresAt || new Date(Date.now() + Number(days) * 86400000).toISOString();
+        onPostUpdated?.(safePost.id, { isBoosted: true, boostExpiresAt });
+        feedService.clearUserCache?.(currentUser.uid);
+        window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', { detail: { postId: safePost.id, action: 'boost', isBoosted: true, boostExpiresAt } }));
+        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: currentUser.uid } }));
+        toast.success(`Boosted ${days} day(s)`);
+        debouncedAnalytics('post_option_click', { action: 'boost', postId: safePost.id, days });
+      }
       else toast.error(result.error || 'Boost failed');
     } catch { toast.error('Boost failed'); }
     finally { dispatchUI({ type: 'SET_LOADING_ACTION', payload: null }); closeModal(); }

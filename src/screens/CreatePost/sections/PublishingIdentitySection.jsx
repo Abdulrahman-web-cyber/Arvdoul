@@ -1,10 +1,11 @@
 // src/screens/CreatePost/sections/PublishingIdentitySection.jsx
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as Icons from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { useCreatePostServices, useCreatePostState } from '../CreatePostContext.jsx';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../createPostConstants.js';
 import { pickDisplayName, deriveHandle } from '../../../services/profileReadModel.js';
+import { getCommunityService } from '../../../services/communityService.js';
 import { LazyImage } from '../../../components/Shared/LazyImage.jsx';
 
 const IDENTITY_MODES = [
@@ -20,11 +21,33 @@ export default function PublishingIdentitySection() {
   const [collabQuery, setCollabQuery] = useState('');
   const [collabResults, setCollabResults] = useState([]);
   const [searching, setSearching] = useState(false);
+  const [communities, setCommunities] = useState([]);
+  const [loadingCommunities, setLoadingCommunities] = useState(false);
 
   const meta = state.identityMeta || {};
   const collaborators = Array.isArray(meta.collaborators) ? meta.collaborators : [];
   const authorName = pickDisplayName([user?.displayName, user?.username], { fallback: 'You' });
   const handle = deriveHandle(user?.username) || deriveHandle(user?.email) || 'citizen';
+
+  useEffect(() => {
+    if (meta.publishAs !== 'community' || !user?.uid) return undefined;
+    let active = true;
+    setLoadingCommunities(true);
+    getCommunityService()
+      .getUserCommunities(user.uid)
+      .then((list) => {
+        if (active) setCommunities(Array.isArray(list) ? list.filter((c) => c && !c.isDeleted) : []);
+      })
+      .catch((err) => {
+        console.warn('[PublishingIdentitySection] Community list unavailable:', err?.message);
+      })
+      .finally(() => {
+        if (active) setLoadingCommunities(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [meta.publishAs, user?.uid]);
 
   const handleSearch = async (val) => {
     setCollabQuery(val);
@@ -136,26 +159,59 @@ export default function PublishingIdentitySection() {
       </div>
 
       {meta.publishAs === 'community' && (
-        <div>
-          <label
-            htmlFor="identity-community-id"
-            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
-          >
-            Community Destination ID (optional)
-          </label>
-          <input
-            id="identity-community-id"
-            type="text"
-            value={meta.communityDestinationId || ''}
-            onChange={(e) =>
-              dispatch({
-                type: 'SET_IDENTITY_META',
-                payload: { communityDestinationId: e.target.value || null },
-              })
-            }
-            placeholder="Enter community slug or ID"
-            className={INPUT_CLASS}
-          />
+        <div className="space-y-2.5 p-3 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03]">
+          {loadingCommunities ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">Loading your joined communities...</p>
+          ) : communities.length > 0 ? (
+            <div>
+              <label
+                htmlFor="identity-community-select"
+                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
+              >
+                Select Joined Community
+              </label>
+              <select
+                id="identity-community-select"
+                value={meta.communityDestinationId || ''}
+                onChange={(e) =>
+                  dispatch({
+                    type: 'SET_IDENTITY_META',
+                    payload: { communityDestinationId: e.target.value || null },
+                  })
+                }
+                className={INPUT_CLASS}
+              >
+                <option value="">Choose a community...</option>
+                {communities.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name || c.title || c.id}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
+          <div>
+            <label
+              htmlFor="identity-community-id"
+              className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
+            >
+              {communities.length > 0 ? 'Or Enter Community ID Manually' : 'Community Destination ID'}
+            </label>
+            <input
+              id="identity-community-id"
+              type="text"
+              value={meta.communityDestinationId || ''}
+              onChange={(e) =>
+                dispatch({
+                  type: 'SET_IDENTITY_META',
+                  payload: { communityDestinationId: e.target.value.trim() || null },
+                })
+              }
+              placeholder="Enter community slug or ID"
+              className={INPUT_CLASS}
+            />
+          </div>
         </div>
       )}
 

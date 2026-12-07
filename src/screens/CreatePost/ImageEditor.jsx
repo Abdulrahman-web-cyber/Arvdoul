@@ -63,6 +63,7 @@ import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { useTheme } from '../../context/ThemeContext';
 import { BRAND_GRADIENT, tokens, brandRgba} from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Icons (resolved defensively so a lucide-react rename can never crash render)
@@ -1745,8 +1746,10 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
   }, [addObj]);
 
   const handleFiles = useCallback(async (files) => {
-    const list = Array.from(files || []).filter((f) => f.type.startsWith('image/'));
-    if (!list.length) { toast.error('Please choose an image'); return; }
+    const list = Array.from(files || [])
+      .filter((f) => isSupportedImageFile(f))
+      .map((f) => normalizeImageFile(f));
+    if (!list.length) { toast.error('Please choose a supported image'); return; }
     for (const f of list) {
       const url = URL.createObjectURL(f);
       objectUrlsRef.current.push(url);
@@ -1839,13 +1842,14 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
 
       const canvas = createCanvas(outW, outH);
       const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas 2D context unavailable');
       ctx.imageSmoothingQuality = 'high';
       ctx.translate(-area.x, -area.y);
       ctx.translate(bboxW / 2, bboxH / 2);
       ctx.rotate(rad);
       ctx.drawImage(src, -sw / 2, -sh / 2, sw, sh);
 
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.94) || canvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('Could not encode crop');
       const url = URL.createObjectURL(blob);
       objectUrlsRef.current.push(url);
@@ -1942,12 +1946,36 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
       });
       layer.add(group);
       const canvas = stage.toCanvas({ pixelRatio: 1 });
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, mime, quality));
+      let targetFormat = format;
+      let targetMime = mime;
+      let targetQuality = quality;
+      let blob = await new Promise((resolve) => canvas.toBlob(resolve, targetMime, targetQuality));
       if (!blob) throw new Error('Encoding failed');
-      let outFormat = format;
-      if (blob.type && blob.type !== mime) {
+
+      const maxPostBytes = Number(opts.maxBytes || 9.5 * 1024 * 1024);
+      let stepAttempts = 0;
+      while (opts.enforceBudget !== false && blob.size > maxPostBytes && stepAttempts < 4) {
+        stepAttempts += 1;
+        targetFormat = 'jpeg';
+        targetMime = MIME.jpeg;
+        targetQuality = Math.max(0.6, (stepAttempts === 1 ? 0.9 : targetQuality) - 0.1);
+        const fallbackCanvas = createCanvas(w, h);
+        const fbCtx = fallbackCanvas.getContext('2d');
+        if (fbCtx) {
+          fbCtx.fillStyle = '#FFFFFF';
+          fbCtx.fillRect(0, 0, w, h);
+          fbCtx.drawImage(canvas, 0, 0);
+          const nextBlob = await new Promise((resolve) => fallbackCanvas.toBlob(resolve, targetMime, targetQuality));
+          if (nextBlob) blob = nextBlob;
+        } else {
+          break;
+        }
+      }
+
+      let outFormat = targetFormat;
+      if (blob.type && blob.type !== targetMime) {
         outFormat = Object.keys(MIME).find((k) => MIME[k] === blob.type) || 'png';
-        toast.info(`${format.toUpperCase()} isn't supported here – saved as ${outFormat.toUpperCase()}`);
+        toast.info(`${targetFormat.toUpperCase()} isn't supported here – saved as ${outFormat.toUpperCase()}`);
       }
       return { blob, width: w, height: h, format: outFormat };
     } finally {
@@ -1961,7 +1989,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
   }, [media]);
 
   const saveToPost = useCallback(async (opts) => {
-    const out = await exportImage(opts);
+    const out = await exportImage({ enforceBudget: true, maxBytes: 9.5 * 1024 * 1024, ...opts });
     const url = URL.createObjectURL(out.blob);
     const file = new File([out.blob], `${fileBase}-edited.${EXT[out.format]}`, { type: out.blob.type });
     onSave?.({ blob: out.blob, url, file, edited: true, width: out.width, height: out.height, format: out.format });

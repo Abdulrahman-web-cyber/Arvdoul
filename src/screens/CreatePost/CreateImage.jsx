@@ -32,6 +32,7 @@ import {
   deleteUploadedStorageAsset,
   extractStoragePathFromUrl,
 } from './postMediaPipeline.js';
+import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
 const ImageEditor = lazy(() => import('./ImageEditor'));
 const Collage = lazy(() => import('../../components/Shared/Collage'));
@@ -41,7 +42,7 @@ const MAX_IMAGE_SIZE_BYTES = MEDIA_LIMITS.maxImageSizeMB * 1024 * 1024;
 const MAX_CAPTION_LENGTH = 2200;
 const UPLOAD_CONCURRENCY = 3;
 const MAX_RETRIES = 3;
-const UPLOAD_TIMEOUT_MS = 30000;
+const UPLOAD_TIMEOUT_MS = 90000;
 
 const UPLOAD_STATES = {
   IDLE: 'idle',
@@ -182,7 +183,7 @@ class UploadManager {
         uploadTimeout = setTimeout(() => {
           timedOut = true;
           controller.abort();
-          reject(new Error('Upload timed out after 30 seconds'));
+          reject(new Error('Upload timed out after 90 seconds'));
         }, UPLOAD_TIMEOUT_MS);
       });
 
@@ -237,7 +238,7 @@ class UploadManager {
         'storage/canceled': 'Upload was cancelled.',
         'storage/retry-limit-exceeded': 'Upload failed after multiple attempts.',
         'storage/unknown': 'An unknown error occurred. Please try again.',
-        'Upload timed out after 30 seconds': 'Upload timed out. Please check your connection.',
+        'Upload timed out after 90 seconds': 'Upload timed out. Please check your connection.',
       };
       const userMessage = errorMap[error?.code] || errorMap[error?.message] || error?.message || 'Upload failed';
 
@@ -687,12 +688,18 @@ const Thumbnail = React.memo(
           aria-label={`Select photo ${index + 1}${item.name ? `: ${item.name}` : ''}`}
           className="w-full h-full block focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus:outline-none"
         >
-          <LazyImage
-            src={src || '/assets/placeholder.png'}
-            alt={item.alt || item.name || `Photo ${index + 1}`}
-            className="w-full h-full object-cover"
-            draggable={false}
-          />
+          {src ? (
+            <LazyImage
+              src={src}
+              alt={item.alt || item.name || `Photo ${index + 1}`}
+              className="w-full h-full object-cover"
+              draggable={false}
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center">
+              <Icons.Image className="w-5 h-5 text-slate-400" />
+            </div>
+          )}
         </button>
 
         {isUploading && (
@@ -878,34 +885,57 @@ const UploadStatusReadout = React.memo(({ items }) => {
 });
 
 // ─── EMPTY STATE ─────────────────────────────────────────────────────────────
-const EmptyState = React.memo(({ onUpload }) => (
-  <div className="flex flex-col items-center justify-center py-14 px-4 gap-5 text-center">
+const EmptyState = React.memo(({ onUpload, onDropFiles }) => {
+  const [dragActive, setDragActive] = useState(false);
+
+  return (
     <div
-      className="w-20 h-20 rounded-3xl flex items-center justify-center border border-white/15"
-      style={{ background: brandRgba(0.12) }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragActive(false);
+        const dropped = e.dataTransfer?.files;
+        if (dropped?.length) onDropFiles?.(dropped);
+      }}
+      className={`flex flex-col items-center justify-center py-14 px-4 gap-5 text-center rounded-2xl border-2 border-dashed transition-colors ${
+        dragActive
+          ? 'border-arvdoul-purple bg-arvdoul-purple/10'
+          : 'border-slate-200/80 dark:border-white/10'
+      }`}
     >
-      <Icons.Camera className="w-9 h-9 text-arvdoul-purple" />
-    </div>
-    <div className="space-y-1">
-      <h3 className="text-lg font-bold text-slate-900 dark:text-white">Add your photos</h3>
-      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
-        Select up to {MAX_IMAGES} high-resolution photos. Edit, crop, or combine them in a collage.
+      <div
+        className="w-20 h-20 rounded-3xl flex items-center justify-center border border-white/15"
+        style={{ background: brandRgba(0.12) }}
+      >
+        <Icons.Camera className="w-9 h-9 text-arvdoul-purple" />
+      </div>
+      <div className="space-y-1">
+        <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+          {dragActive ? 'Drop photos to add' : 'Add your photos'}
+        </h3>
+        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
+          Drag and drop or select up to {MAX_IMAGES} high-resolution photos. Edit, crop, or combine them in a collage.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onUpload}
+        className="min-h-[44px] px-7 py-2.5 rounded-2xl text-white font-semibold text-sm flex items-center gap-2 shadow-lg hover:opacity-95 active:scale-[0.99] transition-all focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+        style={{ background: BRAND_GRADIENT }}
+      >
+        <Icons.Upload className="w-4 h-4" />
+        <span>Browse Images</span>
+      </button>
+      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+        JPEG, PNG, WebP, HEIC · Up to {MEDIA_LIMITS.maxImageSizeMB}MB per file · Max {MAX_IMAGES}
       </p>
     </div>
-    <button
-      type="button"
-      onClick={onUpload}
-      className="min-h-[44px] px-7 py-2.5 rounded-2xl text-white font-semibold text-sm flex items-center gap-2 shadow-lg hover:opacity-95 active:scale-[0.99] transition-all focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-      style={{ background: BRAND_GRADIENT }}
-    >
-      <Icons.Upload className="w-4 h-4" />
-      <span>Browse Images</span>
-    </button>
-    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-      JPEG, PNG, WebP · Up to {MEDIA_LIMITS.maxImageSizeMB}MB per file · Max {MAX_IMAGES}
-    </p>
-  </div>
-));
+  );
+});
 
 // ─── CAPTION COMPOSER ────────────────────────────────────────────────────────
 const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, searchUsers }) => {
@@ -1559,10 +1589,14 @@ export default function CreateImage() {
 
       const newItems = [];
       const fileArray = Array.from(files || []).slice(0, remaining);
-      for (const file of fileArray) {
-        if (!file.type.startsWith('image/')) continue;
-        if (file.size > MAX_IMAGE_SIZE_BYTES) {
-          toast.error(`${file.name} exceeds ${MEDIA_LIMITS.maxImageSizeMB}MB`);
+      for (const rawFile of fileArray) {
+        if (!isSupportedImageFile(rawFile)) {
+          toast.error(`${rawFile?.name || 'File'} is not a supported image format`);
+          continue;
+        }
+        const file = normalizeImageFile(rawFile);
+        if (file.size > MAX_IMAGE_SIZE_BYTES * 2.5) {
+          toast.error(`${file.name} is too large to process in the browser`);
           continue;
         }
         const preview = URL.createObjectURL(file);
@@ -1588,12 +1622,29 @@ export default function CreateImage() {
         try {
           const img = await new Promise((resolve, reject) => {
             const el = new Image();
-            el.onload = () => resolve(el);
-            el.onerror = reject;
+            let settled = false;
+            const timer = setTimeout(() => {
+              if (!settled) {
+                settled = true;
+                reject(new Error('Image probe timed out'));
+              }
+            }, 5000);
+            el.onload = () => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              resolve(el);
+            };
+            el.onerror = (e) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              reject(e);
+            };
             el.src = preview;
           });
-          item.width = img.width;
-          item.height = img.height;
+          item.width = img.naturalWidth || img.width;
+          item.height = img.naturalHeight || img.height;
         } catch (err) {
           console.warn('[CreateImage] Dimension probe failed:', err?.message);
         }
@@ -1859,9 +1910,22 @@ export default function CreateImage() {
       )}
 
       {/* Main Studio Surface */}
-      <div className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}>
+      <div
+        onDragOver={(e) => {
+          if (hasMedia) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (!hasMedia) return;
+          const dropped = e.dataTransfer?.files;
+          if (dropped?.length) {
+            e.preventDefault();
+            handleFiles(dropped);
+          }
+        }}
+        className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}
+      >
         {!hasMedia ? (
-          <EmptyState onUpload={handleAddImage} />
+          <EmptyState onUpload={handleAddImage} onDropFiles={handleFiles} />
         ) : (
           <>
             <HeroPreview
@@ -1899,20 +1963,43 @@ export default function CreateImage() {
             />
 
             {mediaItems.some((m) => m.state === UPLOAD_STATES.ERROR) && (
-              <div className="flex flex-wrap gap-2">
-                {mediaItems
-                  .filter((m) => m.state === UPLOAD_STATES.ERROR)
-                  .map((m) => (
+              <div className="rounded-2xl border border-rose-500/25 bg-rose-500/8 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                    Some photos could not finish uploading. Retry or remove them before publishing.
+                  </p>
+                  {mediaItems.filter((m) => m.state === UPLOAD_STATES.ERROR).length > 1 && (
                     <button
-                      key={m.id}
                       type="button"
-                      onClick={() => retryUpload(m.id)}
-                      className="min-h-[44px] px-3.5 py-2 text-xs font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl border border-rose-500/25 transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      onClick={() => {
+                        mediaItems
+                          .filter((m) => m.state === UPLOAD_STATES.ERROR)
+                          .forEach((m) => retryUpload(m.id));
+                      }}
+                      className="min-h-[44px] px-3.5 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-xl transition-colors flex items-center gap-1.5"
                     >
                       <Icons.RefreshCw className="w-3.5 h-3.5" />
-                      <span>Retry {m.name}</span>
+                      <span>Retry All</span>
                     </button>
-                  ))}
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {mediaItems
+                    .filter((m) => m.state === UPLOAD_STATES.ERROR)
+                    .map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => retryUpload(m.id)}
+                        className="min-h-[44px] px-3.5 py-2 text-xs font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl border border-rose-500/25 transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      >
+                        <Icons.RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate max-w-[220px]">
+                          Retry {m.name}{m.error ? ` (${m.error})` : ''}
+                        </span>
+                      </button>
+                    ))}
+                </div>
               </div>
             )}
           </>

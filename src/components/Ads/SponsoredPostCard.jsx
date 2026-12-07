@@ -4,6 +4,7 @@
 // Supports light & dark themes, real Firestore impression & click tracking, and Rewarded Ad video modal
 
 import { useState, useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, ExternalLink, MoreHorizontal, Gift, CheckCircle2, ShieldCheck, X, Award } from "lucide-react";
 import { toast } from 'sonner';
@@ -11,20 +12,25 @@ import { cn } from '../../lib/utils';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { getMonetizationService } from '../../services/monetizationService';
+import advertisingService from '../../services/advertisingService';
 import { adMobService, getAdNetworkConfig } from '../../services/adMobService';
 import { AD_REWARD_COINS } from '../../shared/levelConfig.cjs';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 
-// The server (getAd callable) returns a creative as
-// `{ id, type, media, link, title, cta, advertiserId }`. The helpers below
-// accept the documented aliases so a campaign's real fields are used and
-// nothing is invented when a field is absent.
-const adMediaUrl = (ad) => ad?.mediaUrl || ad?.media?.url || ad?.imageUrl || null;
-const adClickUrl = (ad) => ad?.clickUrl || ad?.link || ad?.url || null;
+const adMediaUrl = (ad) => ad?.mediaUrl || ad?.media?.url || ad?.imageUrl || ad?.thumbnailUrl || null;
+const adClickUrl = (ad) => ad?.clickUrl || ad?.destinationUrl || ad?.link || ad?.url || null;
 const adBrandName = (ad) => ad?.brandName || ad?.advertiserName || ad?.title || 'Sponsored';
 const adBrandAvatar = (ad) => ad?.brandAvatar || ad?.advertiserAvatar || ad?.logoUrl || '/assets/ad-fallback.png';
-const adCtaText = (ad) => ad?.ctaText || ad?.cta || 'Learn More';
+const adCtaText = (ad) => ad?.ctaText || ad?.ctaLabel || ad?.cta || 'Learn More';
+
+const toAdPlacement = (placement) => {
+  if (placement === 'feed') return 'home';
+  if (placement === 'search' || placement === 'sparks' || placement === 'explore' || placement === 'home') {
+    return placement;
+  }
+  return 'home';
+};
 
 const hiddenAdsKey = (uid) => `arvdoul_hidden_ads_${uid || 'anon'}`;
 const readHiddenAdIds = (uid) => {
@@ -35,13 +41,15 @@ const readHiddenAdIds = (uid) => {
   }
 };
 
-// Fold the server creative shape onto the fields this card renders.
 const normalizeAd = (ad) => (ad ? {
   ...ad,
+  isCampaignAd: Boolean(ad.campaignId || ad.isCampaignAd),
   brandName: adBrandName(ad),
   brandAvatar: adBrandAvatar(ad),
+  title: ad.headline || ad.title || adBrandName(ad),
+  description: ad.description || ad.body || '',
   mediaUrl: adMediaUrl(ad),
-  clickUrl: adClickUrl(ad),
+  clickUrl: adClickUrl(ad) || (ad.sourcePostId ? `/post/${ad.sourcePostId}` : null),
   ctaText: adCtaText(ad),
 } : ad);
 
@@ -50,16 +58,18 @@ export default function SponsoredPostCard({
   placement = 'home',
   onAdHidden = () => {},
 }) {
+  const navigate = useNavigate();
   const { theme } = useTheme();
   const isDark = theme !== 'light';
   const { user } = useAuth();
+  const campaignPlacement = toAdPlacement(placement);
 
-  const [ad, setAd] = useState(adData || null);
+  const [ad, setAd] = useState(adData ? normalizeAd(adData) : null);
   const [adState, setAdState] = useState(adData ? 'ready' : 'loading');
   const [showMenu, setShowMenu] = useState(false);
   const [hasRecordedImpression, setHasRecordedImpression] = useState(false);
 
-  // Rewarded Ad Modal state
+  // Rewarded Ad Modal state (only active for legacy `ads` inventory supporting watchAd)
   const [isWatchingModalOpen, setIsWatchingModalOpen] = useState(false);
   const [countdown, setCountdown] = useState(15);
   const [isRewarded, setIsRewarded] = useState(false);
@@ -80,24 +90,42 @@ export default function SponsoredPostCard({
     }
   }, []);
 
-  // The ad is whatever the monetization service returns. There is no local
-  // advertiser catalogue: an empty inventory renders an AdSense unit only if
-  // configured, or renders nothing rather than a fabricated sponsor or placeholder box.
   useEffect(() => {
     if (adData) {
       setAd(normalizeAd(adData));
       setAdState('ready');
       return undefined;
     }
+    if (!user?.uid) {
+      setAd(null);
+      setAdState('empty');
+      return undefined;
+    }
     let isMounted = true;
     setAdState('loading');
+    setHasRecordedImpression(false);
     (async () => {
       try {
+        const hidden = readHiddenAdIds(user?.uid);
+        // 1. Prefer real Advertiser Center campaigns (60s deduplicated cache)
+        const campRes = await advertisingService
+          .getEligibleFeedAds(campaignPlacement, 5)
+          .catch(() => null);
+        if (!isMounted) return;
+
+        const eligibleCampaigns = Array.isArray(campRes?.ads) ? campRes.ads : [];
+        const pickedCampaign = eligibleCampaigns.find(
+          (c) => c && !hidden.has(c.id) && (adMediaUrl(c) || c.headline || c.body || c.title)
+        );
+        if (pickedCampaign) {
+          setAd(normalizeAd({ ...pickedCampaign, isCampaignAd: true }));
+          setAdState('ready');
+          return;
+        }
+
+        // 2. Fallback to platform rewarded `ads` inventory
         const fetchedAd = await getMonetizationService().getAd(placement, user?.uid);
         if (!isMounted) return;
-        // "Hide this ad" persists the creative id locally per account; a hidden
-        // ad must not come straight back on the next load.
-        const hidden = readHiddenAdIds(user?.uid);
         if (fetchedAd && adMediaUrl(fetchedAd) && !hidden.has(fetchedAd.id)) {
           setAd(normalizeAd(fetchedAd));
           setAdState('ready');
@@ -112,7 +140,7 @@ export default function SponsoredPostCard({
       }
     })();
     return () => { isMounted = false; };
-  }, [adData, placement, user?.uid]);
+  }, [adData, placement, campaignPlacement, user?.uid]);
 
   useEffect(() => {
     if ((adState !== 'empty' && adState !== 'error') || !webAdConfigured || adSensePushedRef.current) {
@@ -146,7 +174,15 @@ export default function SponsoredPostCard({
           if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
             setHasRecordedImpression(true);
             try {
-              getMonetizationService().recordAdImpression(adId, placement);
+              if (ad?.campaignId) {
+                advertisingService.recordAdDeliveryEvent({
+                  campaignId: ad.campaignId,
+                  eventType: 'impression',
+                  placement: campaignPlacement,
+                }).catch((e) => console.warn('Campaign ad impression note:', e?.message));
+              } else {
+                getMonetizationService().recordAdImpression(adId, placement);
+              }
             } catch (e) {
               console.warn('Ad impression not recorded', e?.message);
             }
@@ -158,24 +194,43 @@ export default function SponsoredPostCard({
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ad?.id, placement, hasRecordedImpression]);
+  }, [ad?.id, ad?.campaignId, placement, campaignPlacement, hasRecordedImpression]);
 
   // Handle CTA Click
   const handleCtaClick = () => {
     const adId = ad?.id;
     if (!adId) return;
     try {
-      getMonetizationService().recordAdImpression(adId, `${placement}_click`);
+      if (ad?.campaignId) {
+        advertisingService.recordAdDeliveryEvent({
+          campaignId: ad.campaignId,
+          eventType: 'click',
+          placement: campaignPlacement,
+        }).catch(() => {});
+        advertisingService.trackAdConversion({
+          campaignId: ad.campaignId,
+          eventType: 'click',
+          valueCents: 0,
+        }).catch(() => {});
+      } else {
+        getMonetizationService().recordAdImpression(adId, `${placement}_click`);
+      }
     } catch (e) {
-      console.warn('Ad click impression not recorded', e?.message);
+      console.warn('Ad click tracking note:', e?.message);
     }
-    if (ad && adClickUrl(ad)) {
-      window.open(adClickUrl(ad), '_blank', 'noopener,noreferrer');
+    const targetUrl = adClickUrl(ad);
+    if (targetUrl) {
+      if (targetUrl.startsWith('/')) {
+        navigate(targetUrl);
+      } else {
+        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      }
     }
   };
 
-  // Start Rewarded Ad Watch
+  // Start Rewarded Ad Watch (only for legacy `ads` inventory)
   const handleStartWatch = () => {
+    if (ad?.isCampaignAd) return;
     setIsWatchingModalOpen(true);
     setCountdown(15);
     setIsRewarded(false);
@@ -196,13 +251,13 @@ export default function SponsoredPostCard({
 
   // Claim Ad Coin Reward
   const handleClaimReward = async () => {
-    if (!ad?.id) return;
+    if (!ad?.id || ad?.isCampaignAd) return;
     setIsClaiming(true);
     try {
       const svc = getMonetizationService();
       const rewardResult = await svc.watchAd(placement, ad.id, 15);
       const coins = rewardResult?.coinsAdded ?? AD_REWARD_COINS;
-      toast.success(`🎉 You earned +${coins} Arvdoul Coins!`, {
+      toast.success(`You earned +${coins} Arvdoul Coins!`, {
         description: 'Coins have been deposited directly into your balance.',
       });
       setIsWatchingModalOpen(false);
@@ -216,8 +271,6 @@ export default function SponsoredPostCard({
   const handleHideAd = () => {
     setShowMenu(false);
     if (!ad?.id) return;
-    // The ad was actually hidden, so it must actually disappear: record the id
-    // locally (a UX preference, not a security control) and drop the card.
     try {
       const key = hiddenAdsKey(user?.uid);
       const list = JSON.parse(localStorage.getItem(key) || '[]');
@@ -309,16 +362,18 @@ export default function SponsoredPostCard({
           </div>
 
           <div className="flex items-center gap-2 relative">
-            {/* Rewarded Button: Watch for Coins */}
-            <button
-              type="button"
-              onClick={handleStartWatch}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition cursor-pointer tabular-nums"
-              title="Watch full ad to earn coins"
-            >
-              <Gift className="w-3 h-3 text-amber-500 dark:text-amber-400" />
-              <span>+{AD_REWARD_COINS} Coins</span>
-            </button>
+            {/* Rewarded Button: Watch for Coins (only for network ads backed by ads/{adId}) */}
+            {!ad.isCampaignAd && (
+              <button
+                type="button"
+                onClick={handleStartWatch}
+                className="flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition cursor-pointer tabular-nums"
+                title="Watch full ad to earn coins"
+              >
+                <Gift className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
+                <span>+{AD_REWARD_COINS} Coins</span>
+              </button>
+            )}
 
             {/* Options Menu */}
             <button
@@ -327,7 +382,7 @@ export default function SponsoredPostCard({
               aria-expanded={showMenu}
               onClick={() => setShowMenu(!showMenu)}
               className={cn(
-                "p-1.5 rounded-lg transition cursor-pointer",
+                "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg transition cursor-pointer",
                 isDark ? "text-gray-400 hover:text-white hover:bg-white/10" : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
               )}
             >
@@ -336,13 +391,13 @@ export default function SponsoredPostCard({
 
             {showMenu && (
               <div className={cn(
-                "absolute right-0 top-8 w-44 rounded-xl border p-1 shadow-xl z-30 backdrop-blur-xl",
+                "absolute right-0 top-11 w-48 rounded-xl border p-1.5 shadow-xl z-30 backdrop-blur-xl",
                 isDark ? "bg-[#03071B]/95 border-white/10" : "bg-white border-gray-200 shadow-lg"
               )}>
                 <button
                   type="button"
                   onClick={handleHideAd}
-                  className="w-full text-left px-3 py-1.5 text-xs text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg cursor-pointer"
+                  className="w-full min-h-[44px] text-left px-3 py-2 text-xs text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg cursor-pointer"
                 >
                   Hide this ad
                 </button>
@@ -351,7 +406,7 @@ export default function SponsoredPostCard({
                   onClick={handleReportAd}
                   disabled={isReporting}
                   className={cn(
-                    "w-full text-left px-3 py-1.5 text-xs rounded-lg cursor-pointer disabled:opacity-50",
+                    "w-full min-h-[44px] text-left px-3 py-2 text-xs rounded-lg cursor-pointer disabled:opacity-50",
                     isDark ? "text-gray-300 hover:bg-white/5" : "text-slate-700 hover:bg-slate-100"
                   )}
                 >
@@ -364,7 +419,7 @@ export default function SponsoredPostCard({
                     toast.info('Ads on Arvdoul are matched based on content tags and creator engagement.');
                   }}
                   className={cn(
-                    "w-full text-left px-3 py-1.5 text-xs rounded-lg cursor-pointer",
+                    "w-full min-h-[44px] text-left px-3 py-2 text-xs rounded-lg cursor-pointer",
                     isDark ? "text-gray-400 hover:bg-white/5" : "text-slate-600 hover:bg-slate-100"
                   )}
                 >
@@ -427,7 +482,7 @@ export default function SponsoredPostCard({
           <button
             type="button"
             onClick={handleCtaClick}
-            className="px-4 py-1.5 rounded-xl text-xs font-bold text-white shadow-md hover:scale-105 active:scale-95 transition cursor-pointer"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white shadow-md hover:scale-105 active:scale-95 transition cursor-pointer"
             style={{ background: BRAND_GRADIENT }}
           >
             {ad.ctaText || 'Visit Sponsor'}

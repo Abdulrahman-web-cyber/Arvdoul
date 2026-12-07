@@ -10,6 +10,12 @@ import { getStorageService } from '../../services/storageService';
 import { useAuth } from '../../context/AuthContext';
 import { format } from 'date-fns';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import {
+  isSupportedImageFile,
+  normalizeImageFile,
+  extractUploadedUrl,
+  getFileExtensionForMime,
+} from '../../utils/imageUploadUtils.js';
 
 const toDateInput = (value) => {
   const d = value?.toDate?.() || (value ? new Date(value) : null);
@@ -80,23 +86,23 @@ const CreateEventScreen = () => {
   const handleImageSelect = useCallback((file) => {
     if (!file) return;
 
-    const validTypes = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!validTypes.includes(file.type)) {
-      toast.error('Please select a valid image file (JPEG, PNG, or WebP)');
+    if (!isSupportedImageFile(file)) {
+      toast.error('Please select a valid image file (JPEG, PNG, WebP, GIF, or HEIC)');
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('Image size must be less than 5MB');
+    const normalized = normalizeImageFile(file);
+    if (normalized.size > 10 * 1024 * 1024) {
+      toast.error('Image size must be less than 10MB');
       return;
     }
 
     const reader = new FileReader();
     reader.onload = (e) => {
       handleChange('coverPreview', e.target.result);
-      handleChange('coverImage', file);
+      handleChange('coverImage', normalized);
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(normalized);
   }, [handleChange]);
 
   // Handle ticket tier changes
@@ -214,8 +220,15 @@ const CreateEventScreen = () => {
       // Upload cover image
       let coverUrl = '';
       if (formData.coverImage) {
-        const coverPath = `events/${user.uid}/cover_${Date.now()}`;
-        coverUrl = await storageService.uploadFile(formData.coverImage, coverPath);
+        const normalizedCover = normalizeImageFile(formData.coverImage);
+        const ext = getFileExtensionForMime(normalizedCover.type, 'jpg');
+        const coverPath = `events/${user.uid}/cover_${Date.now()}.${ext}`;
+        const uploadRes = await storageService.uploadFile(normalizedCover, coverPath, {
+          userId: user.uid,
+          allowedTypes: 'IMAGES',
+          maxSize: 10 * 1024 * 1024,
+        });
+        coverUrl = extractUploadedUrl(uploadRes);
       }
 
       // Parse dates

@@ -1,10 +1,11 @@
 // src/screens/CreatePost/sections/CommercialPartnershipsSection.jsx
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as Icons from 'lucide-react';
 import { toast } from 'sonner';
 import { useCreatePostServices, useCreatePostState } from '../CreatePostContext.jsx';
 import { COMMERCIAL_TYPES, INPUT_CLASS, SURFACE_GLASS_CLASS } from '../createPostConstants.js';
 import collaborationService from '../../../services/collaborationService.js';
+import creatorEarningsService from '../../../services/creatorEarningsService.js';
 
 export default function CommercialPartnershipsSection() {
   const { state, dispatch } = useCreatePostState();
@@ -12,6 +13,8 @@ export default function CommercialPartnershipsSection() {
   const [partnerQuery, setPartnerQuery] = useState('');
   const [partnerResults, setPartnerResults] = useState([]);
   const [issuingAuth, setIssuingAuth] = useState(false);
+  const [savedLinks, setSavedLinks] = useState([]);
+  const [savedCodes, setSavedCodes] = useState([]);
 
   const commercial = state.commercialSettings || {};
   const disclosureType = commercial.disclosureType || 'none';
@@ -19,6 +22,24 @@ export default function CommercialPartnershipsSection() {
   const updateCommercial = (patch) => {
     dispatch({ type: 'SET_COMMERCIAL_SETTINGS', payload: patch });
   };
+
+  useEffect(() => {
+    if (disclosureType === 'none') return undefined;
+    let active = true;
+    creatorEarningsService
+      .listAffiliateAssets()
+      .then((res) => {
+        if (!active) return;
+        setSavedLinks(Array.isArray(res?.affiliateLinks) ? res.affiliateLinks : []);
+        setSavedCodes(Array.isArray(res?.promoCodes) ? res.promoCodes : []);
+      })
+      .catch((err) => {
+        console.warn('[CommercialPartnershipsSection] Affiliate assets load skipped:', err?.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [disclosureType]);
 
   const handlePartnerSearch = async (val) => {
     setPartnerQuery(val);
@@ -219,70 +240,145 @@ export default function CommercialPartnershipsSection() {
       )}
 
       {disclosureType !== 'none' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <div>
-            <label
-              htmlFor="commercial-product-tag"
-              className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
-            >
-              Product or Service Tag
-            </label>
-            <input
-              id="commercial-product-tag"
-              type="text"
-              value={commercial.productTag || ''}
-              onChange={(e) => updateCommercial({ productTag: e.target.value })}
-              placeholder="e.g. Studio Headphones Pro"
-              className={INPUT_CLASS}
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="commercial-promo-code"
-              className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
-            >
-              Promo / Discount Code
-            </label>
-            <input
-              id="commercial-promo-code"
-              type="text"
-              value={commercial.promoCode || ''}
-              onChange={(e) => updateCommercial({ promoCode: e.target.value.toUpperCase() })}
-              placeholder="e.g. ARVDOUL20"
-              className={INPUT_CLASS}
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="commercial-affiliate-url"
-              className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
-            >
-              Affiliate / Destination URL
-            </label>
-            <input
-              id="commercial-affiliate-url"
-              type="url"
-              value={commercial.affiliateUrl || ''}
-              onChange={(e) => updateCommercial({ affiliateUrl: e.target.value, ctaUrl: e.target.value })}
-              placeholder="https://example.com/offer"
-              className={INPUT_CLASS}
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="commercial-cta-label"
-              className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
-            >
-              Call-to-Action Label
-            </label>
-            <input
-              id="commercial-cta-label"
-              type="text"
-              value={commercial.ctaLabel || 'Learn More'}
-              onChange={(e) => updateCommercial({ ctaLabel: e.target.value })}
-              placeholder="Learn More / Shop Now"
-              className={INPUT_CLASS}
-            />
+        <div className="space-y-3 pt-1">
+          {(savedLinks.length > 0 || savedCodes.length > 0) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+              {savedLinks.length > 0 && (
+                <div>
+                  <label
+                    htmlFor="commercial-saved-affiliate"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                  >
+                    Reuse Saved Tracked Link
+                  </label>
+                  <select
+                    id="commercial-saved-affiliate"
+                    value={commercial.affiliateLinkId || ''}
+                    onChange={(e) => {
+                      const selected = savedLinks.find((l) => l.id === e.target.value);
+                      if (selected) {
+                        updateCommercial({
+                          affiliateLinkId: selected.id,
+                          affiliateUrl: selected.destinationUrl || '',
+                          ctaUrl: selected.destinationUrl || '',
+                          affiliateLabel: selected.label || '',
+                          productTag: commercial.productTag || selected.label || '',
+                        });
+                      } else {
+                        updateCommercial({ affiliateLinkId: null });
+                      }
+                    }}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="">Custom or new tracked URL</option>
+                    {savedLinks.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.label || l.destinationUrl} ({l.commissionRatePct || 10}% comm.)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {savedCodes.length > 0 && (
+                <div>
+                  <label
+                    htmlFor="commercial-saved-promo"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                  >
+                    Reuse Saved Promo Code
+                  </label>
+                  <select
+                    id="commercial-saved-promo"
+                    value={savedCodes.some((c) => c.code === commercial.promoCode) ? commercial.promoCode : ''}
+                    onChange={(e) => {
+                      if (e.target.value) updateCommercial({ promoCode: e.target.value });
+                    }}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="">Select promo code...</option>
+                    {savedCodes.map((c) => (
+                      <option key={c.id} value={c.code}>
+                        {c.code}{c.discountText ? ` · ${c.discountText}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="commercial-product-tag"
+                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+              >
+                Product or Service Tag
+              </label>
+              <input
+                id="commercial-product-tag"
+                type="text"
+                value={commercial.productTag || ''}
+                onChange={(e) => updateCommercial({ productTag: e.target.value })}
+                placeholder="e.g. Studio Headphones Pro"
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="commercial-promo-code"
+                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+              >
+                Promo / Discount Code
+              </label>
+              <input
+                id="commercial-promo-code"
+                type="text"
+                value={commercial.promoCode || ''}
+                onChange={(e) => updateCommercial({ promoCode: e.target.value.toUpperCase() })}
+                placeholder="e.g. ARVDOUL20"
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="commercial-affiliate-url"
+                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+              >
+                Affiliate / Destination URL
+              </label>
+              <input
+                id="commercial-affiliate-url"
+                type="url"
+                value={commercial.affiliateUrl || ''}
+                onChange={(e) =>
+                  updateCommercial({
+                    affiliateUrl: e.target.value,
+                    ctaUrl: e.target.value,
+                    affiliateLinkId: null,
+                  })
+                }
+                placeholder="https://example.com/offer"
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="commercial-cta-label"
+                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+              >
+                Call-to-Action Label
+              </label>
+              <input
+                id="commercial-cta-label"
+                type="text"
+                value={commercial.ctaLabel || 'Learn More'}
+                onChange={(e) => updateCommercial({ ctaLabel: e.target.value })}
+                placeholder="Learn More / Shop Now"
+                className={INPUT_CLASS}
+              />
+            </div>
           </div>
         </div>
       )}

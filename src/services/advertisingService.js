@@ -11,31 +11,51 @@ function newIdempotencyKey() {
   return `ad_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+const AD_FEED_CACHE_TTL_MS = 60_000;
+const adFeedCache = new Map();
+const adFeedInflight = new Map();
+
 class AdvertisingService {
   async getOrCreateAdAccount(currency = 'USD') {
     return callFunction(FUNCTIONS.GET_OR_CREATE_AD_ACCOUNT, { currency });
   }
 
-  async fundAdAccount({ amountCents, currency = 'USD', paymentReference = '', idempotencyKey = null }) {
+  async fundAdAccount({
+    amountCents,
+    currency = 'USD',
+    paymentReference = '',
+    paymentMethodId,
+    idempotencyKey = null,
+  }) {
     const key = idempotencyKey || newIdempotencyKey();
-    return callFunction(FUNCTIONS.FUND_AD_ACCOUNT, {
+    const payload = {
       amountCents,
       currency,
       paymentReference,
       idempotencyKey: key,
-    });
+    };
+    if (paymentMethodId) {
+      payload.paymentMethodId = paymentMethodId;
+    }
+    return callFunction(FUNCTIONS.FUND_AD_ACCOUNT, payload);
   }
 
   async createAdCampaign(payload) {
-    return callFunction(FUNCTIONS.CREATE_AD_CAMPAIGN, payload);
+    const res = await callFunction(FUNCTIONS.CREATE_AD_CAMPAIGN, payload);
+    this.clearFeedAdsCache();
+    return res;
   }
 
   async updateAdCampaign(campaignId, updates) {
-    return callFunction(FUNCTIONS.UPDATE_AD_CAMPAIGN, { campaignId, updates });
+    const res = await callFunction(FUNCTIONS.UPDATE_AD_CAMPAIGN, { campaignId, updates });
+    this.clearFeedAdsCache();
+    return res;
   }
 
   async setAdCampaignStatus(campaignId, status) {
-    return callFunction(FUNCTIONS.SET_AD_CAMPAIGN_STATUS, { campaignId, status });
+    const res = await callFunction(FUNCTIONS.SET_AD_CAMPAIGN_STATUS, { campaignId, status });
+    this.clearFeedAdsCache();
+    return res;
   }
 
   async submitAdCampaignForReview(campaignId, complianceNotes = '') {
@@ -51,7 +71,9 @@ class AdvertisingService {
   }
 
   async reviewAdCampaign({ campaignId, reviewId = null, decision, notes = '' }) {
-    return callFunction(FUNCTIONS.REVIEW_AD_CAMPAIGN, { campaignId, reviewId, decision, notes });
+    const res = await callFunction(FUNCTIONS.REVIEW_AD_CAMPAIGN, { campaignId, reviewId, decision, notes });
+    this.clearFeedAdsCache();
+    return res;
   }
 
   async getAdCampaignAnalytics(campaignId) {
@@ -92,8 +114,40 @@ class AdvertisingService {
     return callFunction(FUNCTIONS.TRACK_AD_CONVERSION, { campaignId, eventType, valueCents });
   }
 
-  async getEligibleFeedAds(placement = 'home', limit = 5) {
-    return callFunction(FUNCTIONS.GET_ELIGIBLE_FEED_ADS, { placement, limit });
+  clearFeedAdsCache(placement = null) {
+    if (placement) {
+      for (const k of adFeedCache.keys()) {
+        if (k.startsWith(`${placement}:`)) adFeedCache.delete(k);
+      }
+      return;
+    }
+    adFeedCache.clear();
+  }
+
+  async getEligibleFeedAds(placement = 'home', limit = 5, { forceRefresh = false } = {}) {
+    const cacheKey = `${placement}:${limit}`;
+    if (!forceRefresh) {
+      const hit = adFeedCache.get(cacheKey);
+      if (hit && Date.now() - hit.ts < AD_FEED_CACHE_TTL_MS) {
+        return hit.data;
+      }
+      const inflight = adFeedInflight.get(cacheKey);
+      if (inflight) return inflight;
+    }
+
+    const req = callFunction(FUNCTIONS.GET_ELIGIBLE_FEED_ADS, { placement, limit })
+      .then((res) => {
+        adFeedCache.set(cacheKey, { ts: Date.now(), data: res });
+        return res;
+      })
+      .finally(() => {
+        if (adFeedInflight.get(cacheKey) === req) {
+          adFeedInflight.delete(cacheKey);
+        }
+      });
+
+    adFeedInflight.set(cacheKey, req);
+    return req;
   }
 }
 

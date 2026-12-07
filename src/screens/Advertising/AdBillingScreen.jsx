@@ -7,6 +7,7 @@ import advertisingService from '../../services/advertisingService.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../CreatePost/createPostConstants.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
+import PaymentModal from '../../components/Shared/PaymentModal.jsx';
 
 const formatMoney = (cents = 0, currency = 'USD') =>
   `${currency} ${(Number(cents || 0) / 100).toFixed(2)}`;
@@ -21,6 +22,8 @@ export default function AdBillingScreen() {
   const [depositUsd, setDepositUsd] = useState('50');
   const [paymentRef, setPaymentRef] = useState('');
   const [funding, setFunding] = useState(false);
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [pendingAmountCents, setPendingAmountCents] = useState(0);
 
   const [disputeCampaignId, setDisputeCampaignId] = useState('');
   const [disputeUsd, setDisputeUsd] = useState('10');
@@ -50,25 +53,33 @@ export default function AdBillingScreen() {
     loadBilling();
   }, [loadBilling]);
 
-  const handleDeposit = async (e) => {
+  const handleDeposit = (e) => {
     e.preventDefault();
     const amountCents = Math.round(Number(depositUsd || 0) * 100);
     if (!Number.isInteger(amountCents) || amountCents < 100) {
       toast.error('Minimum deposit is $1.00.');
       return;
     }
+    setPendingAmountCents(amountCents);
+    setPaymentModalOpen(true);
+  };
+
+  const handleConfirmStripeDeposit = async (paymentMethodId) => {
     setFunding(true);
     try {
       await advertisingService.fundAdAccount({
-        amountCents,
+        amountCents: pendingAmountCents,
         currency: account?.currency || 'USD',
         paymentReference: paymentRef.trim(),
+        paymentMethodId,
       });
-      toast.success(`Added ${formatMoney(amountCents, account?.currency || 'USD')} to Ad Account.`);
+      toast.success(`Added ${formatMoney(pendingAmountCents, account?.currency || 'USD')} to Ad Account.`);
       setPaymentRef('');
+      setPaymentModalOpen(false);
       await loadBilling();
     } catch (err) {
       toast.error(err?.message || 'Ad account funding failed.');
+      throw err;
     } finally {
       setFunding(false);
     }
@@ -98,6 +109,28 @@ export default function AdBillingScreen() {
     }
   };
 
+  const handleExportCsv = () => {
+    if (entries.length === 0) return;
+    const header = ['Date', 'Type', 'Reference', 'AmountCents', 'Currency', 'BalanceAfterCents'].join(',');
+    const rows = entries.map((r) =>
+      [
+        `"${r.createdAt || ''}"`,
+        `"${r.type || ''}"`,
+        `"${String(r.paymentReference || r.eventType || r.campaignId || '').replace(/"/g, '""')}"`,
+        r.type === 'spend' ? -Math.abs(Number(r.amountCents || 0)) : Number(r.amountCents || 0),
+        `"${r.currency || 'USD'}"`,
+        Number(r.balanceAfterCents || 0),
+      ].join(',')
+    );
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `arvdoul-ad-billing-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] text-slate-900 dark:text-white px-4 sm:px-6 lg:px-8 py-6">
       <div className="max-w-5xl mx-auto space-y-6">
@@ -107,7 +140,7 @@ export default function AdBillingScreen() {
               type="button"
               aria-label="Back to Advertising Center"
               onClick={() => navigate('/ads')}
-              className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10"
+              className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10"
             >
               <Icons.ArrowLeft className="w-4 h-4" />
             </button>
@@ -124,14 +157,14 @@ export default function AdBillingScreen() {
             <button
               type="button"
               onClick={() => navigate('/wallet')}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 font-semibold"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 font-semibold"
             >
               Coins Wallet
             </button>
             <button
               type="button"
               onClick={() => navigate('/creator-payout')}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 font-semibold"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 font-semibold"
             >
               Creator Payouts
             </button>
@@ -178,10 +211,10 @@ export default function AdBillingScreen() {
             <button
               type="submit"
               disabled={funding}
-              className="w-full min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50"
               style={{ background: BRAND_GRADIENT }}
             >
-              {funding ? 'Processing...' : 'Deposit to Ad Account'}
+              {funding ? 'Processing...' : 'Continue to Card Checkout'}
             </button>
           </form>
 
@@ -240,7 +273,7 @@ export default function AdBillingScreen() {
             <button
               type="submit"
               disabled={filingDispute}
-              className="w-full min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 dark:border-white/20 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 dark:border-white/20 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50"
             >
               {filingDispute ? 'Submitting...' : 'Submit Billing Dispute'}
             </button>
@@ -249,7 +282,19 @@ export default function AdBillingScreen() {
 
         {/* Ledger Table */}
         <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-3`}>
-          <h2 className="text-sm font-semibold">Billing Ledger</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">Billing Ledger</h2>
+            {entries.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-1.5"
+              >
+                <Icons.Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Export CSV</span>
+              </button>
+            )}
+          </div>
           {loading ? (
             <div className="py-8 flex justify-center">
               <LoadingSpinner size="sm" />
@@ -317,6 +362,16 @@ export default function AdBillingScreen() {
           </div>
         )}
       </div>
+
+      <PaymentModal
+        open={paymentModalOpen}
+        title="Fund Advertiser Account"
+        amountLabel={formatMoney(pendingAmountCents, account?.currency || 'USD')}
+        onConfirm={handleConfirmStripeDeposit}
+        onClose={() => {
+          if (!funding) setPaymentModalOpen(false);
+        }}
+      />
     </div>
   );
 }

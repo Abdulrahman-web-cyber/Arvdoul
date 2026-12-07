@@ -87,6 +87,28 @@ export default function AdAnalyticsScreen() {
   const daily = Array.isArray(analytics?.daily) ? analytics.daily : [];
   const currency = analytics?.campaign?.currency || 'USD';
 
+  const handleExportCsv = () => {
+    if (daily.length === 0) return;
+    const header = ['Date', 'Impressions', 'Clicks', 'Conversions', 'SpendCents', 'Currency'].join(',');
+    const rows = daily.map((row) =>
+      [
+        `"${row.dateKey || ''}"`,
+        Number(row.impressions || 0),
+        Number(row.clicks || 0),
+        Number(row.conversions || 0),
+        Number(row.spendCents || 0),
+        `"${currency}"`,
+      ].join(',')
+    );
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `arvdoul-ad-analytics-${selectedId || 'campaign'}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] text-slate-900 dark:text-white px-4 sm:px-6 lg:px-8 py-6">
       <div className="max-w-5xl mx-auto space-y-6">
@@ -96,7 +118,7 @@ export default function AdAnalyticsScreen() {
               type="button"
               aria-label="Back to Advertising Center"
               onClick={() => navigate('/ads')}
-              className="min-h-[42px] min-w-[42px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10"
+              className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10"
             >
               <Icons.ArrowLeft className="w-4 h-4" />
             </button>
@@ -111,14 +133,26 @@ export default function AdAnalyticsScreen() {
           </div>
 
           {selectedId && (
-            <button
-              type="button"
-              onClick={handleRecordTestConversion}
-              className="min-h-[40px] px-4 py-2 rounded-xl text-white text-xs font-semibold"
-              style={{ background: BRAND_GRADIENT }}
-            >
-              Verify Conversion Pixel
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {daily.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-1.5"
+                >
+                  <Icons.Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Export CSV</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleRecordTestConversion}
+                className="min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-semibold"
+                style={{ background: BRAND_GRADIENT }}
+              >
+                Verify Conversion Pixel
+              </button>
+            </div>
           )}
         </div>
 

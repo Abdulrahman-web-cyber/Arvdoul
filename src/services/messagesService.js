@@ -4360,22 +4360,26 @@ class UltimateMessagingService {
     const isVideo = file.type?.startsWith('video/') || check.kind === 'video';
 
     let processedFile = file;
+    if (isImage) {
+      const { normalizeImageFile } = await import('../utils/imageUploadUtils.js');
+      processedFile = normalizeImageFile(file);
+    }
     let dimensions = null;
     let duration = null;
 
     if (isImage) {
-      processedFile = await this._compressImage(file, 1920, 0.8);
+      processedFile = await this._compressImage(processedFile, 1920, 0.82);
       dimensions = await this._getImageDimensions(processedFile);
     } else if (isVideo) {
       duration = await this._getVideoDuration(file);
     }
 
-    const ext = (processedFile.name || 'bin').split('.').pop() || 'bin';
+    const ext = (processedFile.name || 'jpg').split('.').pop() || 'jpg';
     const path = `messages/${conversationId}/${messageId}.${ext}`;
     const fileRef = this.st.ref(this.storage, path);
 
     const uploadTask = this.st.uploadBytesResumable(fileRef, processedFile, {
-      contentType: processedFile.type || 'application/octet-stream',
+      contentType: processedFile.type || (isImage ? 'image/jpeg' : 'application/octet-stream'),
       customMetadata: { messageId, userId, originalName: processedFile.name || 'attachment' },
     });
     options.onUploadTask?.(uploadTask);
@@ -4397,49 +4401,85 @@ class UltimateMessagingService {
           reject(enhanceError(err, 'Upload failed'));
         },
         async () => {
-          const url = await this.st.getDownloadURL(uploadTask.snapshot.ref);
-          const metadata = await this.st.getMetadata(uploadTask.snapshot.ref);
-          resolve({
-            url,
-            path,
-            name: processedFile.name || file.name,
-            size: metadata.size || processedFile.size,
-            type: metadata.contentType || processedFile.type,
-            mediaKind: check.kind,
-            viewOnce: Boolean(options.viewOnce),
-            width: dimensions?.width || null,
-            height: dimensions?.height || null,
-            duration: duration,
-          });
+          try {
+            const url = await this.st.getDownloadURL(uploadTask.snapshot.ref);
+            const metadata = await this.st.getMetadata(uploadTask.snapshot.ref);
+            resolve({
+              url,
+              path,
+              name: processedFile.name || file.name,
+              size: metadata.size || processedFile.size,
+              type: metadata.contentType || processedFile.type,
+              mediaKind: check.kind,
+              viewOnce: Boolean(options.viewOnce),
+              width: dimensions?.width || null,
+              height: dimensions?.height || null,
+              duration: duration,
+            });
+          } catch (completeErr) {
+            reject(enhanceError(completeErr, 'Upload finished but URL retrieval failed'));
+          }
         }
       );
     });
   }
 
   async _compressImage(file, maxWidth, quality = 0.8) {
+    const cleanType = String(file?.type || '').toLowerCase().split(';')[0].trim();
+    if (cleanType === 'image/gif' || cleanType === 'image/svg+xml') {
+      return file;
+    }
+    const { replaceFileExtension } = await import('../utils/imageUploadUtils.js');
     return new Promise((resolve) => {
       const objectUrl = URL.createObjectURL(file);
       const img = new Image();
+      let settled = false;
+      const finish = (out) => {
+        if (settled) return;
+        settled = true;
+        try { URL.revokeObjectURL(objectUrl); } catch { /* noop */ }
+        resolve(out);
+      };
+      const timer = setTimeout(() => finish(file), 8000);
       img.onload = () => {
-        URL.revokeObjectURL(objectUrl);
+        clearTimeout(timer);
+        if (!img.naturalWidth || !img.naturalHeight) {
+          finish(file);
+          return;
+        }
         const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
         if (width > maxWidth) {
-          height *= maxWidth / width;
+          height = Math.max(1, Math.round(height * (maxWidth / width)));
           width = maxWidth;
         }
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          finish(file);
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
         canvas.toBlob((blob) => {
-          resolve(blob ? new File([blob], file.name, { type: 'image/jpeg' }) : file);
+          if (!blob) {
+            finish(file);
+            return;
+          }
+          if (blob.size >= file.size && file.size <= 5 * 1024 * 1024) {
+            finish(file);
+            return;
+          }
+          const outName = replaceFileExtension(file.name || 'image.jpg', 'jpg');
+          finish(new File([blob], outName, { type: 'image/jpeg', lastModified: Date.now() }));
         }, 'image/jpeg', quality);
       };
       img.onerror = () => {
-        URL.revokeObjectURL(objectUrl);
-        resolve(file);
+        clearTimeout(timer);
+        finish(file);
       };
       img.src = objectUrl;
     });
