@@ -320,3 +320,34 @@ performed.
 Not run. Java 21+ is unavailable locally, so emulator-backed rules,
 two-account messaging/blocking and Storage checks remain blocked. No deploy was
 performed.
+
+---
+
+# Batch 7 — 2026-12-03 (saved media, unread state, notification routing, XP safety net)
+
+Branch `audit/create-post-performance`, baseline `346a3c2c`. No deploy,
+migration or production data change was performed.
+
+| Finding | Files | Root cause | Repair | Tests | Remaining risk |
+| --- | --- | --- | --- | --- | --- |
+| N721 | `src/services/videoService.js`, `src/screens/SavedScreen.jsx` | saved rows could carry the raw video id while the server toggles the canonical post id, so an item returned after unsave and `isSaved` read false | canonical-id cleanup on save/unsave, canonical id in the saved row, `isSaved` checks id/canonicalPostId/postId, cursor-paged saved list | `platformReliabilityBatch`, `auditPassRegressionGuards` | legacy duplicate rows are deleted lazily |
+| N722 | `src/services/firestoreService.js` | legacy saved-post rows without a snapshot were dropped, and per-item reads were used for hydration | keep the row, hydrate missing posts with one chunked `documentId() in` query, drop only deleted posts | `commentAndMediaLifecycleGuards`, `platformReliabilityBatch` | 30-doc chunks |
+| N723 | `src/services/messagesService.js`, `src/screens/MessagingScreen.jsx` | the inbox had no way to mark a conversation unread | owner-scoped transaction sets one unread shard only when the conversation total is zero and bumps the total counter | `platformReliabilityBatch` | a conversation already unread is a no-op by design |
+| N724 | `src/screens/NotificationsScreen.jsx` | incoming-call notifications did not open the call screen; destination ids were dropped | route `incoming_call` to `/call/:conversationId`, forward video/story/conversation/call/actionUrl metadata | `platformReliabilityBatch`, `notificationRoutingWiringGuard` | none |
+| N725 | `functions/xpAward.js`, `functions/levelSystem.js`, `functions/civicStanding.js`, `functions/progressionTriggers.js` | persisted posts/comments/stories/follows could miss XP when the client callable failed; reputation/influence/contribution had no writer | server trigger safety net keyed by the same `action:source` idempotency key, and server-derived civic standing written from real aggregates | `platformReliabilityBatch`, `auditPassRegressionGuards`, `deployIntegrity` | functions must be deployed for the trigger to run |
+| N726 | multiple `src/**` files | dead locals, unused props, `console.*`, and a dead LRU class accumulated; source-string guards still expected the old `console.warn` shape | removed dead code/props, adopted `__log`/`logIgnored`, updated the guards to the structured logger alias without weakening their assertions | full Jest suite, ESLint | 55 advisory `react-hooks/exhaustive-deps` warnings remain |
+
+## Verification
+
+- `npm run build` → exit 0 (5.61 s).
+- `npx eslint src --ext .js,.jsx` → 0 errors, 55 `react-hooks/exhaustive-deps` warnings.
+- `NODE_OPTIONS=--experimental-vm-modules npm test -- --watchAll=false` →
+  **296/296 suites, 3021 passed, 5 skipped, 0 failed** (35.7 s), plus the new
+  batch tests (19/19 in `platformReliabilityBatch`).
+- `node --check` on changed/new `functions/*.js` → pass.
+
+## Emulator / production
+
+Not run. Java 21+ is unavailable locally, so emulator-backed rules,
+two-account messaging/blocking and Storage checks remain blocked. No deploy was
+performed.

@@ -160,3 +160,19 @@ describe('Notification taps carry a destination', () => {
     expect(screen).toContain('actionUrl');
   });
 });
+
+describe('Server progression triggers share the client idempotency key', () => {
+  const triggers = read('functions/progressionTriggers.js');
+  const userService = read('src/services/userService.js');
+
+  test('follow XP uses the follower id on both paths so it cannot double-pay', () => {
+    expect(triggers).toMatch(/awardXpSafe\(following, 'follow_received', \{ source: follower \}\)/);
+    expect(userService).toMatch(/action: 'follow_received', source: followerId/);
+  });
+
+  test('post, comment and story triggers key on the persisted document id', () => {
+    expect(triggers).toMatch(/'post_created', \{ source: change\.after\.id \}/);
+    expect(triggers).toMatch(/'comment_created', \{ source: snap\.id \}/);
+    expect(triggers).toMatch(/'story_created', \{ source: change\.after\.id \}/);
+  });
+});

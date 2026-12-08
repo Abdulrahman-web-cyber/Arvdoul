@@ -62,5 +62,5 @@ exports.onFollowProgression = functions.firestore
     const follower = edge.followerId;
     const following = edge.followingId;
     if (!follower || !following || follower === following) return null;
-    return awardXpSafe(following, 'follow_received', { source: `${follower}_${following}` });
+    return awardXpSafe(following, 'follow_received', { source: follower });
   });
