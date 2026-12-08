@@ -200,15 +200,17 @@ Blocked, Unresolved.
 | --- | --- |
 | Feature | Messaging |
 | Severity | Medium |
-| Status | Unresolved |
+| Status | Fixed, Tested |
 | User impact | "Disappearing" messages never disappear |
-| Reproduction | Create a conversation with `ephemeral: true` and `disappearAfter`; send a message. The scheduled callback is empty. |
-| Root cause | `messagesService.sendMessage` schedules `setTimeout(() => {}, …)` with no deletion. |
-| Affected files | `src/services/messagesService.js` |
-| Data risk | Messages persist longer than promised |
-| Security risk | Privacy expectation violated |
-| Repair | Needs a server TTL job + a product decision on delete-for-everyone semantics |
-| Remaining risk | No UI currently creates an ephemeral conversation, so the path is unreachable today |
+| Reproduction | Create a conversation with `ephemeral: true` and `disappearAfter`; send a message and wait past the deadline. |
+| Root cause | The old implementation relied on an empty client timer. Expiry is now a read-time contract in `src/utils/messageExpiry.js`, applied by `getMessages`, the live subscription, warm-cache hydration and `ChatScreen`; `ttlExpiresAt` also remains available for a server TTL policy. |
+| Affected files | `src/services/messagesService.js`, `src/utils/messageExpiry.js`, `src/screens/ChatScreen.jsx` |
+| Data risk | Expired documents may remain in storage until a TTL policy runs, but no read path surfaces them |
+| Security risk | Privacy expectation met on every UI read path |
+| Repair | Every read path filters `isMessageExpired`; the empty timer is gone. |
+| Regression test | `src/__tests__/messageExpiry.test.js`; `reelsAndMessagesWiring.test.js` |
+| Verification | 4/4 helper tests green; live subscription asserts `message_removed` |
+| Remaining risk | A server TTL policy on `messages.ttlExpiresAt` is still recommended for storage cleanup |
 
 ---
 
@@ -218,11 +220,13 @@ Blocked, Unresolved.
 | --- | --- |
 | Feature | Notifications |
 | Severity | Low |
-| Status | Suspected |
+| Status | Fixed, Tested |
 | User impact | Tapping a digest/bulk alert marks it read and navigates nowhere |
-| Root cause | `functions/notifications.js` writes `digest` and bulk `system` records without `actionUrl`; the inbox routes only known ids/types. |
-| Repair | Give each type a real destination (e.g. `/notifications?filter=…`) or make it non-tappable. Needs a product decision. |
-| Remaining risk | Informational notices may be intentionally non-navigating |
+| Root cause | `functions/notifications.js` wrote `digest` and bulk `system` records without `actionUrl`; the inbox routes only known ids/types. |
+| Repair | The digest writer stamps `actionUrl: '/notifications'` and the bulk writer defaults to `template.actionUrl || template.metadata.actionUrl || '/notifications'`; the inbox already routes a `/`-prefixed `actionUrl`. |
+| Regression test | `notificationRoutingWiringGuard.test.js` → "scheduled digest and bulk notices carry a real destination" |
+| Verification | 5/5 routing guard tests green |
+| Remaining risk | Informational notices intentionally land on the inbox, not a deep target |
 
 ---
 
@@ -773,3 +777,163 @@ Blocked, Unresolved.
 | Regression test | `revenueLedgerGuard.test.js` → "revenue records are retained, never expired by a Firestore TTL" |
 | Verification | 4/4 guard tests green; functions syntax check green |
 | Remaining risk | Confirm no TTL policy is configured for `platform_revenue` in the Firebase console before enabling TTL on any other collection |
+
+---
+
+## N697 — Timeout races leaked timers and could throw from a fallback
+
+| Field | Value |
+| --- | --- |
+| Feature | Reliability / auth / feed / notifications / Firebase init |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | No direct visible failure, but every timed-out race retained its closure until the deadline and a throwing fallback raised an uncaught timer exception |
+| Reproduction | Call a bare `Promise.race([work, new Promise(setTimeout)])` where `work` resolves first, then inspect active timers; pass a fallback function that throws. |
+| Root cause | Each module re-implemented the timeout race without clearing its timer; the fallback was invoked outside a `try/catch`. |
+| Affected files | `src/utils/raceWithTimeout.js` (new), `src/services/feedService.js`, `src/services/authService.js`, `src/services/notificationsService.js`, `src/firebase/firebase.js` |
+| Data risk | None |
+| Security risk | None |
+| Repair | One helper clears the timer in `finally` and rejects if a fallback throws; all five call sites use it. |
+| Regression test | `src/__tests__/feedTimeoutLifecycle.test.js` |
+| Verification | 3/3 tests green |
+| Remaining risk | None identified |
+
+---
+
+## N698 — An approval-required invite was reported as a completed join
+
+| Field | Value |
+| --- | --- |
+| Feature | Messaging / group invites |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | Using an invite to a group that requires approval navigated into a conversation the user cannot read and showed "Joined the group" |
+| Reproduction | Create a group with `settings.approvalRequired: true`, create an invite, open `/join/:inviteId` with a second account. |
+| Root cause | The `joinGroupViaInvite` callable returns `pendingApproval`, but `messagesService.joinGroupViaInvite` rebuilt the result and dropped the flag. `JoinGroupScreen` therefore never took its pending branch. |
+| Affected files | `src/services/messagesService.js`, `src/screens/JoinGroupScreen.jsx` |
+| Data risk | No data loss; the server still wrote the pending request |
+| Security risk | No authorization bypass (rules still deny the read); the UI misreported state |
+| Repair | The service now returns `pendingApproval: res?.pendingApproval === true`, so the screen shows the pending state and does not navigate. |
+| Regression test | `groupJoinLifecycleGuard.test.js` → N622b |
+| Verification | 14/14 group-join guard tests green |
+| Remaining risk | None identified |
+
+---
+
+## N699 — Comment pagination used the previous viewer's uid
+
+| Field | Value |
+| --- | --- |
+| Feature | Comments / block filtering |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | After switching accounts without remounting the drawer, "load more" could pass the old uid as `viewerId`, so block/mute filtering and viewer state used the wrong account |
+| Reproduction | Open a post's comments as account A, switch to account B, scroll to load more. |
+| Root cause | `CommentsDrawer.handleLoadMore` read `currentUser?.uid` but omitted it from its `useCallback` dependency array. |
+| Affected files | `src/screens/CommentsDrawer.jsx` |
+| Data risk | None |
+| Security risk | A blocked author's comments could be filtered with the wrong viewer scope |
+| Repair | Added `currentUser?.uid` to the dependency array. |
+| Regression test | `src/__tests__/staleClosureGuards.test.js` |
+| Verification | Static guard green |
+| Remaining risk | None identified |
+
+---
+
+## N700 — Batched post reactions were never hydrated
+
+| Field | Value |
+| --- | --- |
+| Feature | Posts / reactions |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | A reaction supplied by the feed's batched viewer-state read could remain invisible because the card kept its local default |
+| Reproduction | Open a feed page where the viewer had reacted to a post; `viewerState.reaction` is present but the card shows no reaction. |
+| Root cause | `PostCard`'s viewer-state effect depended on `viewerState.hydrated`, `.liked` and `.saved`, but not `.reaction`. |
+| Affected files | `src/screens/PostCard.jsx` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Added `viewerState?.reaction` to the effect dependencies. |
+| Regression test | `src/__tests__/staleClosureGuards.test.js` |
+| Verification | Static guard green |
+| Remaining risk | None identified |
+
+---
+
+## N701 — Profile refresh skipped the Tagged section
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | After opening the Tagged tab, pull-to-refresh did not reload tagged posts |
+| Reproduction | Open own profile → Tagged → refresh. |
+| Root cause | `handleRefresh` captured the initial `taggedState` and omitted it (and `loadTagged`) from its dependency array. |
+| Affected files | `src/screens/Profile/ProfileMyScreen.jsx` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Added `loadTagged`, `taggedState.uid` and `taggedState.status` to the dependencies. |
+| Regression test | `src/__tests__/staleClosureGuards.test.js` |
+| Verification | Static guard green |
+| Remaining risk | None identified |
+
+---
+
+## N702 — The warm public-profile cache stripped only four private fields
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles / local cache privacy |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | None observed while callers pass a projected profile, but a future caller could persist a wallet balance or Stripe id into viewer-readable localStorage |
+| Reproduction | Call `writeWarmPublicProfile` with a raw user document containing `coinBalance`, `lockedCoins`, `earnings` or `stripeCustomerId`; the values survived. |
+| Root cause | The cache sanitised only `email`, `phoneNumber`, `phone` and `coins`. |
+| Affected files | `src/utils/localContentCache.js` |
+| Data risk | Cross-account PII/financial exposure through a shared browser profile |
+| Security risk | Financial and contact data in plaintext localStorage |
+| Repair | Strips every private contact, economic and Stripe field before writing. |
+| Regression test | `instantBootAndWarmCache.test.js` → public-profile warm entries strip private fields |
+| Verification | 9/9 warm-cache tests green |
+| Remaining risk | None identified |
+
+---
+
+## N703 — A slow channel-history request overwrote the newly selected channel
+
+| Field | Value |
+| --- | --- |
+| Feature | Communities / channels |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Switching channels quickly could show the previous channel's messages under the new channel header |
+| Reproduction | Open channel A, immediately switch to channel B while A's history is still loading. |
+| Root cause | `CommunityChannels.loadMessages` applied every resolved page regardless of which channel was current. |
+| Affected files | `src/components/Community/CommunityChannels.jsx` |
+| Data risk | None |
+| Security risk | None (both channels are member-visible) |
+| Repair | A request sequence invalidates stale responses and only the current request clears loading flags. |
+| Regression test | `src/__tests__/staleClosureGuards.test.js` |
+| Verification | Static guard green |
+| Remaining risk | None identified |
+
+---
+
+## N704 — Production dependency advisories (partially repaired)
+
+| Field | Value |
+| --- | --- |
+| Feature | Supply chain / build |
+| Severity | High |
+| Status | Partially fixed; remaining upgrades blocked on major versions |
+| User impact | No direct functional symptom; vulnerable transitive code ships in the browser bundle or server dependencies |
+| Reproduction | `npm audit --omit=dev` before the repair: 1 critical, 7 high, 1 moderate. |
+| Root cause | Outdated direct/transitive packages: `dompurify` 3.5.0, `react-router-dom` 6.30.6, `firebase` 12.19.0 (`@grpc/grpc-js` 1.9.16), `cross-spawn` 7.0.6 via `@google/genai`, `websocket-driver` 0.8.0. |
+| Affected files | `package.json`, `package-lock.json` |
+| Data risk | None |
+| Security risk | Open redirect (React Router), HTML sanitizer bypass (DOMPurify), gRPC certificate validation, Windows command injection (cross-spawn), websocket memory exhaustion |
+| Repair | DOMPurify raised to 3.5.1; `npm install` also resynchronised the lockfile (N671). React Router 7, Firebase 13 and cross-spawn 8 are semver-major and were not forced in this batch. |
+| Regression test | `npm ci --dry-run`; full suite; production build |
+| Verification | `npm ci --dry-run` passes; build and tests pass |
+| Remaining risk | The semver-major upgrades need a dedicated compatibility batch; `npm audit` still reports the React Router/Firebase/cross-spawn advisories |

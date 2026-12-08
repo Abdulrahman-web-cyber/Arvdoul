@@ -116,3 +116,24 @@ Baseline `origin/main` @ `45ad43c`; branch `audit/platform-reliability-and-econo
 | Production journeys 1-12 | Blocked | no deployment authorization or production credentials |
 
 Passing tests are not a substitute for those runs. No production claim is made.
+
+
+---
+
+# Batch 5 — current branch (2026-12-03)
+
+Baseline `origin/main` @ `7260b284`; branch `audit/create-post-performance`.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| ESLint (errors only) | `npm run lint -- --quiet` | exit 0 |
+| Production build | `npm run build` | exit 0, 6.02 s |
+| Lockfile install | `npm ci --dry-run` | exit 0 |
+| Full Jest | `NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false` | 295/295 suites, 3003 passed, 5 skipped, 0 failed (44.3 s) |
+| New guards | `feedTimeoutLifecycle`, `messageExpiry`, `staleClosureGuards` | 15/15 passed |
+| Join guard | `groupJoinLifecycleGuard` | 14/14 passed |
+| Routing guard | `notificationRoutingWiringGuard` | 5/5 passed |
+| Warm cache | `instantBootAndWarmCache` | 9/9 passed |
+
+Blocked as before: Java 21+ emulator suites, two-account device journeys,
+Storage emulator, and any production verification.

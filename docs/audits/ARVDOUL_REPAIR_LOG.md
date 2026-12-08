@@ -238,3 +238,41 @@ because the review step requires an explicit diff review first.
 
 Not run. Java 21+ is absent, so the rules, two-account, dedupe, shard-forgery
 and Storage-live suites remain blocked. No deploy was performed.
+
+---
+
+# Batch 5 — 2026-12-03 (current branch)
+
+Baseline `origin/main` @ `7260b284`; audit branch `audit/create-post-performance`
+(HEAD `e1c5c622` before this batch). No commit or deploy was performed before the
+diff review below.
+
+| Finding | Files | Root cause | Repair | Tests | Remaining risk |
+| --- | --- | --- | --- | --- | --- |
+| N697 | `src/utils/raceWithTimeout.js`, `src/services/feedService.js`, `src/services/authService.js`, `src/services/notificationsService.js`, `src/firebase/firebase.js` | four ad-hoc `Promise.race` timeout helpers never cleared their timers; one invoked a fallback outside `try/catch` | one shared helper clears in `finally` and rejects a throwing fallback; all call sites migrated | `feedTimeoutLifecycle` 3/3 | none |
+| N698 | `src/services/messagesService.js`, `src/__tests__/groupJoinLifecycleGuard.test.js` | the service dropped the callable's `pendingApproval` flag, so an approval-required invite navigated into a forbidden group | return `pendingApproval: res?.pendingApproval === true`; guard added | `groupJoinLifecycleGuard` 14/14 | none |
+| N699 | `src/screens/CommentsDrawer.jsx` | `handleLoadMore` omitted `currentUser?.uid` from its deps | dependency added | `staleClosureGuards` | none |
+| N700 | `src/screens/PostCard.jsx` | viewer-state effect omitted `viewerState.reaction` | dependency added | `staleClosureGuards` | none |
+| N701 | `src/screens/Profile/ProfileMyScreen.jsx` | refresh callback captured the initial tagged state | `loadTagged` + tagged uid/status dependencies | `staleClosureGuards` | none |
+| N702 | `src/utils/localContentCache.js` | public warm cache stripped only 4 private fields | strips all contact, economic and Stripe fields | `instantBootAndWarmCache` 9/9 | none |
+| N703 | `src/components/Community/CommunityChannels.jsx` | a slow old channel response overwrote the newly selected channel | request-sequence guard | `staleClosureGuards` | none |
+| N704 | `package.json`, `package-lock.json` | production advisories; DOMPurify 3.5.0 and a stale lockfile | DOMPurify 3.5.1; lockfile regenerated and `npm ci --dry-run` passes | build + full suite | React Router 7 / Firebase 13 / cross-spawn 8 are semver-major and still pending |
+| N666 | `src/utils/messageExpiry.js`, `messagesService`, `ChatScreen` | read-time expiry is now the single contract | closed as fixed; added `messageExpiry.test.js` | 4/4 | server TTL cleanup still recommended |
+| N667 | `functions/notifications.js` | digest/bulk writers lacked a destination | already fixed in code; guard now pins both `actionUrl` values | `notificationRoutingWiringGuard` 5/5 | none |
+
+## Verification
+
+- `npm run lint -- --quiet` → exit 0.
+- `npm run build` → exit 0 (6.02 s).
+- `npm ci --dry-run` → exit 0.
+- `NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false` →
+  **295/295 suites, 3003 passed, 5 skipped, 0 failed** (44.3 s).
+- Jest still prints its generic "worker process failed to exit gracefully"
+  warning; the new timeout helper removes four known timer-retention sites but
+  the warning is not yet proven to be gone.
+
+## Emulator / production
+
+Not run. Java 21+ is unavailable locally, so rules, two-account and shard
+forgery suites remain blocked. No deploy, migration or production data change
+was performed.
