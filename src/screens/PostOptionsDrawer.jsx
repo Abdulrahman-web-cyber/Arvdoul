@@ -16,6 +16,7 @@ import { useTheme } from '../context/ThemeContext';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { downloadMediaFile, isHlsPlaylistUrl } from '../utils/mediaDownload.js';
+import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -697,7 +698,10 @@ export default function PostOptionsDrawer({
     const version = getNextVersion('tip');
     dispatchUI({ type: 'SET_LOADING_ACTION', payload: 'tip' });
     try {
-      const result = await callWithRetry(() => transferCoins(currentUser.uid, ownerId, amount, 'tip', { postId: safePost.id }));
+      const idempotencyKey = newIdempotencyKey();
+      const result = await callWithRetry(() =>
+        transferCoins(currentUser.uid, ownerId, amount, 'tip', { postId: safePost.id }, idempotencyKey)
+      );
       if (!isValidVersion('tip', version) || !mountedRef.current) return;
       if (result.success) { toast.success(`Tipped ${amount} coins`); debouncedAnalytics('post_option_click', { action: 'tip', postId: safePost.id, amount }); }
       else toast.error(result.error || 'Tip failed');
@@ -716,7 +720,10 @@ export default function PostOptionsDrawer({
     const version = getNextVersion('gift');
     dispatchUI({ type: 'SET_LOADING_ACTION', payload: 'gift' });
     try {
-      const result = await callWithRetry(() => sendGift(currentUser.uid, safePost.id, giftType));
+      const idempotencyKey = newIdempotencyKey();
+      const result = await callWithRetry(() =>
+        sendGift(currentUser.uid, safePost.id, giftType, idempotencyKey)
+      );
       if (!isValidVersion('gift', version) || !mountedRef.current) return;
       if (result.success) {
         const nextStats = {
@@ -741,7 +748,10 @@ export default function PostOptionsDrawer({
     const version = getNextVersion('boost');
     dispatchUI({ type: 'SET_LOADING_ACTION', payload: 'boost' });
     try {
-      const result = await callWithRetry(() => boostPost(currentUser.uid, safePost.id, days));
+      const idempotencyKey = newIdempotencyKey();
+      const result = await callWithRetry(() =>
+        boostPost(currentUser.uid, safePost.id, days, idempotencyKey)
+      );
       if (!isValidVersion('boost', version) || !mountedRef.current) return;
       if (result.success) {
         const boostExpiresAt = result.boostData?.expiresAt || result.expiresAt || new Date(Date.now() + Number(days) * 86400000).toISOString();

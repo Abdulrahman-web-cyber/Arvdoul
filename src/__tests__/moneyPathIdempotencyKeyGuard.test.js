@@ -80,4 +80,17 @@ describe('money-path idempotency keys are retry-stable (N447)', () => {
     // ...and the send is re-entrancy-guarded so a double-tap cannot fire twice.
     expect(tipModal).toMatch(/if \(submitting\) return;/);
   });
+
+  test('post drawer money actions reuse one key across callWithRetry attempts', () => {
+    const drawer = read('src/screens/PostOptionsDrawer.jsx');
+    // The service generates a key inside each invocation, so wrapping the
+    // call itself in a retry made every attempt a new charge.
+    expect(drawer).not.toMatch(/callWithRetry\(\(\)[ \t]*=>[ \t]*(transferCoins|sendGift|boostPost)\(/);
+    for (const action of ['transferCoins', 'sendGift', 'boostPost']) {
+      const pattern = new RegExp(
+        `const idempotencyKey = newIdempotencyKey\\(\\);\\s*const result = await callWithRetry\\(\\(\\) =>\\s*${action}\\([\\s\\S]{0,400}?idempotencyKey\\s*\\)`
+      );
+      expect(drawer).toMatch(pattern);
+    }
+  });
 });
