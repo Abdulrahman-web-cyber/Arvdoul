@@ -933,7 +933,7 @@ Blocked, Unresolved.
 | Affected files | `package.json`, `package-lock.json` |
 | Data risk | None |
 | Security risk | Open redirect (React Router), HTML sanitizer bypass (DOMPurify), gRPC certificate validation, Windows command injection (cross-spawn), websocket memory exhaustion |
-| Repair | DOMPurify raised to 3.5.1; `npm install` also resynchronised the lockfile (N671). React Router 7, Firebase 13 and cross-spawn 8 are semver-major and were not forced in this batch. |
+| Repair | DOMPurify raised to 3.5.1; npm `overrides` pin `@grpc/grpc-js` to 1.14.7 (the version Firebase Admin already resolves) and `websocket-driver` to 0.8.3; `npm install` also resynchronised the lockfile (N671). `npm audit --omit=dev` after the repair: 0 critical for gRPC/websocket, 1 high + 1 moderate for React Router, 1 critical for cross-spawn. |
 | Regression test | `npm ci --dry-run`; full suite; production build |
 | Verification | `npm ci --dry-run` passes; build and tests pass |
-| Remaining risk | The semver-major upgrades need a dedicated compatibility batch; `npm audit` still reports the React Router/Firebase/cross-spawn advisories |
+| Remaining risk | React Router 7 is semver-major and cross-spawn 8 is ESM-only (`node >=22.13`) while `@modelcontextprotocol/sdk` consumes it as CJS; both need a dedicated compatibility batch. Firebase 13 is not required to clear the gRPC advisory after the override. |

@@ -211,5 +211,6 @@ It separates implemented capability (§2) from proposed work.
   reaction, tagged refresh).
 - N702: warm public-profile cache strips all contact/economic/Stripe fields.
 - N703: channel history ignores a response for a channel that is no longer active.
-- N704: DOMPurify patched to 3.5.1 and the lockfile resynchronised; the
-  semver-major advisories remain a dedicated follow-up.
+- N704: DOMPurify patched to 3.5.1, gRPC and websocket-driver overridden to
+  their fixed lines, and the lockfile resynchronised; React Router 7 and the
+  ESM-only cross-spawn 8 remain a dedicated follow-up.
