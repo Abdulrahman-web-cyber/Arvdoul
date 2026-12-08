@@ -140,12 +140,24 @@ const useCommentsStore = create(
           for (const [prevId, prevEntry] of Object.entries(prevById)) {
             if (!prevEntry || byId[prevId]) continue;
             const isTemp = String(prevId).startsWith('temp_');
-            const isJustPosted = Boolean(prevEntry._justPostedAt && now - prevEntry._justPostedAt < 15000);
-            const isLoadedReply = Boolean(prevEntry.parentId && byId[prevEntry.parentId]);
-            if (isTemp || isJustPosted || isLoadedReply) {
+            const isJustPosted = Boolean(prevEntry._justPostedAt && now - prevEntry._justPostedAt < 60000);
+            if (isTemp || isJustPosted) {
               byId[prevId] = prevEntry;
               if (!prevEntry.parentId && !ids.includes(prevId)) {
                 ids.unshift(prevId);
+              }
+            }
+          }
+          for (const [prevId, prevEntry] of Object.entries(prevById)) {
+            if (!prevEntry || byId[prevId]) continue;
+            if (prevEntry.parentId && byId[prevEntry.parentId]) {
+              byId[prevId] = prevEntry;
+              const parentEntry = byId[prevEntry.parentId];
+              if (parentEntry && !(parentEntry.childrenIds || []).includes(prevId)) {
+                byId[prevEntry.parentId] = {
+                  ...parentEntry,
+                  childrenIds: [...(parentEntry.childrenIds || []), prevId],
+                };
               }
             }
           }
@@ -1577,7 +1589,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         for (const goneId of update.removedIds || []) {
           if (String(goneId).startsWith('temp_')) continue;
           const goneEntry = currentSnapshot.byId[goneId];
-          if (goneEntry?._justPostedAt && now - goneEntry._justPostedAt < 15000) continue;
+          if (goneEntry?._justPostedAt && now - goneEntry._justPostedAt < 60000) continue;
           deleteCommentStore(postId, goneId);
         }
         for (const fresh of update.comments) {
@@ -1851,7 +1863,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             if (serverSet.has(cid)) return false;
             if (more) return true;
             const entry = post.byId[cid];
-            return Boolean(String(cid).startsWith('temp_') || (entry?._justPostedAt && now - entry._justPostedAt < 15000));
+            return Boolean(String(cid).startsWith('temp_') || (entry?._justPostedAt && now - entry._justPostedAt < 60000));
           });
           const mergedIds = more
             ? [...new Set([...existingIds, ...newIdsFromServer])]
@@ -1916,7 +1928,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           userLiked: true,
         });
       } else {
-        toast.error('Like failed');
+        toast.error(err?.message || 'Failed to update comment like', { id: `comment_like_${commentId}` });
         updateComment(postId, commentId, {
           likes: comment.likes,
           likesBy: comment.likesBy,
@@ -1967,9 +1979,13 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             userReaction: res.action === 'removed' ? null : emoji,
           });
         }
+        toast.success(
+          res.action === 'removed' ? 'Reaction removed' : 'Reaction updated',
+          { id: `comment_react_${commentId}` }
+        );
       }
     } catch (err) {
-      toast.error('Reaction failed');
+      toast.error(err?.message || 'Reaction failed', { id: `comment_react_${commentId}` });
       updateComment(postId, commentId, {
         reactionCounts: comment.reactionCounts,
         userReaction: comment.userReaction ?? null,
@@ -1996,7 +2012,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       onCommentDeleted?.(postId, commentId);
       toast.success('Comment deleted');
     } catch (err) {
-      toast.error('Delete failed');
+      toast.error(err?.message || 'Could not delete comment');
       initialLoadLockRef.current = false;
       loadComments(true);
     }
@@ -2017,7 +2033,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       await commentService.updateComment(commentId, currentUser.uid, { content: newContent });
       toast.success('Comment updated');
     } catch (err) {
-      toast.error('Edit failed');
+      toast.error(err?.message || 'Could not update comment');
       updateComment(postId, commentId, { content: oldContent, isEdited: wasEdited });
     }
   }, [currentUser, postId, updateComment]);

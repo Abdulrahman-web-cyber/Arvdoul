@@ -17,6 +17,7 @@ import { adMobService, getAdNetworkConfig } from '../../services/adMobService';
 import { AD_REWARD_COINS } from '../../shared/levelConfig.cjs';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { logIgnored } from '../../utils/logIgnored.js';
 
 const adMediaUrl = (ad) => ad?.mediaUrl || ad?.media?.url || ad?.imageUrl || ad?.thumbnailUrl || null;
 const adClickUrl = (ad) => ad?.clickUrl || ad?.destinationUrl || ad?.link || ad?.url || null;
@@ -206,12 +207,12 @@ export default function SponsoredPostCard({
           campaignId: ad.campaignId,
           eventType: 'click',
           placement: campaignPlacement,
-        }).catch(() => {});
+        }).catch(logIgnored('src/components/Ads/SponsoredPostCard.jsx:clickDelivery'));
         advertisingService.trackAdConversion({
           campaignId: ad.campaignId,
           eventType: 'click',
           valueCents: 0,
-        }).catch(() => {});
+        }).catch(logIgnored('src/components/Ads/SponsoredPostCard.jsx:clickConversion'));
       } else {
         getMonetizationService().recordAdImpression(adId, `${placement}_click`);
       }

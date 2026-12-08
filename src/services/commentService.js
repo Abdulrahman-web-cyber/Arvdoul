@@ -698,7 +698,7 @@ class UltimateCommentService {
     try {
       await this._ensureInitialized();
 
-      const comment = await this.getComment(commentId);
+      const comment = await this.getComment(commentId, { viewerId: userId });
       if (!comment.success || comment.comment.userId !== userId) {
         throw new Error('You can only edit your own comments');
       }
@@ -739,6 +739,20 @@ class UltimateCommentService {
       this._invalidateCommentCache(commentId);
       if (comment.comment.postId) {
         this._invalidatePostCache(comment.comment.postId);
+        if (typeof window !== 'undefined' && LOCAL_COMMENTS_PREFIX) {
+          const existingLocal = getLocalComments(comment.comment.postId, userId);
+          if (Array.isArray(existingLocal) && existingLocal.some((lc) => lc?.id === commentId)) {
+            saveLocalComment(comment.comment.postId, {
+              ...comment.comment,
+              ...updates,
+              id: commentId,
+              createdAt: comment.comment.createdAt instanceof Date
+                ? comment.comment.createdAt.toISOString()
+                : comment.comment.createdAt,
+              updatedAt: new Date().toISOString(),
+            }, userId);
+          }
+        }
       }
 
       return { success: true, commentId };
@@ -1388,6 +1402,7 @@ class UltimateCommentService {
         const processSnapshot = async (snapshot, applyClientFilter = false) => {
           if (isDisposed) return;
           const comments = [];
+          const commentMap = new Map();
           snapshot.forEach(docSnap => {
             const data = docSnap.data();
             if (hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId)) return;
@@ -1396,12 +1411,22 @@ class UltimateCommentService {
               if (data.moderationStatus === 'rejected' || data.moderationStatus === 'removed') return;
               if (parentFilter !== undefined && (data.parentId ?? null) !== parentFilter) return;
             }
-            comments.push({
+            const resolved = {
               id: docSnap.id,
               ...data,
               createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
               updatedAt: data.updatedAt?.toDate?.() || new Date()
-            });
+            };
+            comments.push(resolved);
+            commentMap.set(docSnap.id, resolved);
+          });
+
+          this._mergeLocalCommentsIntoSnapshot(comments, commentMap, {
+            postId,
+            viewerId,
+            hiddenAuthors,
+            parentFilter,
+            isFallbackOrEmpty: applyClientFilter || snapshot.empty,
           });
 
           if (applyClientFilter) {
@@ -1409,6 +1434,8 @@ class UltimateCommentService {
             if (options.limit && comments.length > options.limit) {
               comments.length = options.limit;
             }
+          } else if (comments.length > 1) {
+            comments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
           }
 
           // The numeric reaction fields on the doc are never written (the counts
@@ -1500,6 +1527,41 @@ class UltimateCommentService {
 
     setupSubscription();
     return subscriptionId;
+  }
+
+  _mergeLocalCommentsIntoSnapshot(comments, commentMap, {
+    postId,
+    viewerId,
+    hiddenAuthors,
+    parentFilter,
+    isFallbackOrEmpty,
+  }) {
+    if (typeof window === 'undefined') return;
+    try {
+      const localStored = getLocalComments(postId, viewerId);
+      if (!Array.isArray(localStored)) return;
+      const nowMs = Date.now();
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      localStored.forEach((lc) => {
+        if (!lc || !lc.id || commentMap.has(lc.id)) return;
+        if (lc.isDeleted || lc.isHidden) return;
+        if (lc.moderationStatus === 'rejected' || lc.moderationStatus === 'removed') return;
+        if (hiddenAuthors.size > 0 && hiddenAuthors.has(lc.userId)) return;
+        if (parentFilter !== undefined && (lc.parentId ?? null) !== parentFilter) return;
+        const createdMs = new Date(lc.createdAt || lc._clientCreatedAt || 0).getTime();
+        const isFreshLocal = Number.isFinite(createdMs) && Math.abs(nowMs - createdMs) < 120000;
+        if (!isFreshLocal && !isFallbackOrEmpty && !offline) return;
+        const resolvedLocal = {
+          ...lc,
+          createdAt: lc.createdAt ? new Date(lc.createdAt) : new Date(),
+          updatedAt: lc.updatedAt ? new Date(lc.updatedAt) : new Date(),
+        };
+        comments.push(resolvedLocal);
+        commentMap.set(lc.id, resolvedLocal);
+      });
+    } catch (e) {
+      logger.warn('Local comment snapshot merge failed', { error: e?.message });
+    }
   }
 
   unsubscribe(subscriptionId) {

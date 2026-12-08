@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import advertisingService from '../../services/advertisingService.js';
 import { getFirestoreService } from '../../services/firestoreService.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { LazyImage } from '../../components/Shared/LazyImage';
 import {
   AD_OBJECTIVES,
   AD_PLACEMENTS,
@@ -409,7 +410,7 @@ export default function CampaignBuilderScreen() {
               <p className="text-sm font-bold text-slate-900 dark:text-white">{previewHeadline}</p>
               <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{previewBody}</p>
               {previewMedia && (
-                <img
+                <LazyImage
                   src={previewMedia}
                   alt={previewHeadline}
                   className="w-full max-h-48 object-cover rounded-xl border border-slate-200/70 dark:border-white/10"

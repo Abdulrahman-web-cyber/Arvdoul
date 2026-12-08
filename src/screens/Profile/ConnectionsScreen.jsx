@@ -34,8 +34,17 @@ import { getRankTitle, LEVEL_GATES } from "../../shared/levelConfig.cjs";
 import { toast } from 'sonner';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { ConnectionsSkeleton } from '../../components/UI/Skeleton.jsx';
-import { patchWarmConnectionsFollow, readWarmConnections, writeWarmConnections, readWarmProfile, writeWarmProfile } from '../../utils/localContentCache.js';
+import {
+  patchWarmConnectionsFollow,
+  readWarmConnections,
+  writeWarmConnections,
+  readWarmProfile,
+  writeWarmProfile,
+  readWarmPublicProfile,
+  writeWarmPublicProfile,
+} from '../../utils/localContentCache.js';
 import { getUserService } from '../../services/userService.js';
+import { socialGraphService } from '../../services/socialGraphService.js';
 
 const PAGE_SIZE = 30;
 
@@ -158,11 +167,13 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   const [loadingTab, setLoadingTab] = useState(null);
   const [initialResolved, setInitialResolved] = useState(false);
 
-  const persistWarmPatch = useCallback((patch) => {
-    if (!currentUserId || !patch || typeof patch !== 'object') return;
-    const latest = readWarmConnections(currentUserId, currentUserId) || {};
-    writeWarmConnections(currentUserId, currentUserId, { ...latest, ...patch });
-  }, [currentUserId]);
+  const persistWarmPatch = useCallback((patch, targetIdOverride = null) => {
+    const viewerKey = currentUserId || 'anon';
+    const targetKey = targetIdOverride || (routeIsOwner && currentUserId ? currentUserId : resolvedTargetUid);
+    if (!targetKey || !patch || typeof patch !== 'object') return;
+    const latest = readWarmConnections(viewerKey, targetKey) || {};
+    writeWarmConnections(viewerKey, targetKey, { ...latest, ...patch });
+  }, [currentUserId, routeIsOwner, resolvedTargetUid]);
 
   const applyOwnerCountDeltas = useCallback(({ followerDelta = 0, followingDelta = 0, friendDelta = 0 } = {}) => {
     if (!currentUserId) return;
@@ -449,27 +460,50 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         setLoading(false);
         return;
       }
-      const warmConns = routeIsOwner && currentUserId
-        ? readWarmConnections(currentUserId, currentUserId)
+      const storeSnapshot = useProfileStore.getState();
+      const storeProfile = storeSnapshot?.profile || null;
+      const cleanParamLower = String(targetUserId || '').replace(/^@/, '').toLowerCase();
+      const storeMatchesTarget = Boolean(
+        storeProfile && (
+          storeProfile.uid === targetUserId ||
+          storeProfile.id === targetUserId ||
+          (storeProfile.username && String(storeProfile.username).replace(/^@/, '').toLowerCase() === cleanParamLower)
+        )
+      );
+      const warmPubProfile = !routeIsOwner ? readWarmPublicProfile(currentUserId, targetUserId) : null;
+      const preResolvedTargetUid = routeIsOwner && currentUserId
+        ? currentUserId
+        : (storeMatchesTarget ? (storeProfile.uid || storeProfile.id) : (warmPubProfile?.uid || warmPubProfile?.id || targetUserId));
+      const warmConnsKey = routeIsOwner && currentUserId ? currentUserId : preResolvedTargetUid;
+      const warmConns = warmConnsKey
+        ? readWarmConnections(currentUserId || 'anon', warmConnsKey)
         : null;
+      const warmPublicCapsOk = Boolean(
+        routeIsOwner || (
+          warmConns?.capabilities &&
+          !warmConns.capabilities.isBlocked &&
+          (warmConns.capabilities.canViewFollowers || warmConns.capabilities.canViewFollowing || warmConns.capabilities.canViewFriends)
+        )
+      );
+      const usableWarmConns = warmPublicCapsOk ? warmConns : null;
       const requestedInitialTab = activeTabRef.current;
       const warmHasListForTab = Boolean(
-        warmConns && (
-          (requestedInitialTab === 'followers' && Array.isArray(warmConns.followers) && warmConns.followers.length > 0) ||
-          (requestedInitialTab === 'following' && Array.isArray(warmConns.following) && warmConns.following.length > 0) ||
-          (requestedInitialTab === 'friends' && Array.isArray(warmConns.friends) && warmConns.friends.length > 0) ||
-          (requestedInitialTab === 'discover' && Array.isArray(warmConns.suggestions) && warmConns.suggestions.length > 0) ||
-          (requestedInitialTab === 'requests' && ((Array.isArray(warmConns.receivedFriendRequests) && warmConns.receivedFriendRequests.length > 0) || (Array.isArray(warmConns.followRequests) && warmConns.followRequests.length > 0)))
+        usableWarmConns && (
+          (requestedInitialTab === 'followers' && Array.isArray(usableWarmConns.followers) && usableWarmConns.followers.length > 0) ||
+          (requestedInitialTab === 'following' && Array.isArray(usableWarmConns.following) && usableWarmConns.following.length > 0) ||
+          (requestedInitialTab === 'friends' && Array.isArray(usableWarmConns.friends) && usableWarmConns.friends.length > 0) ||
+          (requestedInitialTab === 'discover' && Array.isArray(usableWarmConns.suggestions) && usableWarmConns.suggestions.length > 0) ||
+          (requestedInitialTab === 'requests' && ((Array.isArray(usableWarmConns.receivedFriendRequests) && usableWarmConns.receivedFriendRequests.length > 0) || (Array.isArray(usableWarmConns.followRequests) && usableWarmConns.followRequests.length > 0)))
         )
       );
       const hasWarmConns = Boolean(
-        warmConns && (
-          (Array.isArray(warmConns.followers) && warmConns.followers.length > 0) ||
-          (Array.isArray(warmConns.following) && warmConns.following.length > 0) ||
-          (Array.isArray(warmConns.friends) && warmConns.friends.length > 0) ||
-          (Array.isArray(warmConns.suggestions) && warmConns.suggestions.length > 0) ||
-          (Array.isArray(warmConns.receivedFriendRequests) && warmConns.receivedFriendRequests.length > 0) ||
-          (Array.isArray(warmConns.followRequests) && warmConns.followRequests.length > 0)
+        usableWarmConns && (
+          (Array.isArray(usableWarmConns.followers) && usableWarmConns.followers.length > 0) ||
+          (Array.isArray(usableWarmConns.following) && usableWarmConns.following.length > 0) ||
+          (Array.isArray(usableWarmConns.friends) && usableWarmConns.friends.length > 0) ||
+          (Array.isArray(usableWarmConns.suggestions) && usableWarmConns.suggestions.length > 0) ||
+          (Array.isArray(usableWarmConns.receivedFriendRequests) && usableWarmConns.receivedFriendRequests.length > 0) ||
+          (Array.isArray(usableWarmConns.followRequests) && usableWarmConns.followRequests.length > 0)
         )
       );
 
@@ -479,23 +513,31 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       setViewerMutuals([]);
       setViewerMutualsTotal(0);
       setViewerMutualsTruncated(false);
-      setDiscoverLoaded(Boolean(hasWarmConns && Array.isArray(warmConns?.suggestions) && warmConns.suggestions.length > 0));
+      setDiscoverLoaded(Boolean(hasWarmConns && Array.isArray(usableWarmConns?.suggestions) && usableWarmConns.suggestions.length > 0));
+
+      const immediateSeedProfile = routeIsOwner && currentUserId
+        ? (ownerProfile || (storeMatchesTarget ? storeProfile : null) || readWarmProfile(currentUserId))
+        : ((storeMatchesTarget ? storeProfile : null) || warmPubProfile || null);
 
       if (hasWarmConns) {
-        setFollowers(Array.isArray(warmConns.followers) ? warmConns.followers : []);
-        setFollowing(Array.isArray(warmConns.following) ? warmConns.following : []);
-        setFriends(Array.isArray(warmConns.friends) ? warmConns.friends : []);
-        setSuggestions(Array.isArray(warmConns.suggestions) ? warmConns.suggestions : []);
-        setReceivedFriendRequests(Array.isArray(warmConns.receivedFriendRequests) ? warmConns.receivedFriendRequests : []);
-        setFollowRequests(Array.isArray(warmConns.followRequests) ? warmConns.followRequests : []);
-        setCapabilities({ canViewFollowers: true, canViewFollowing: true, canViewFriends: true, canMessage: true });
-        if (ownerProfile) setTargetProfile(ownerProfile);
+        setFollowers(Array.isArray(usableWarmConns.followers) ? usableWarmConns.followers : []);
+        setFollowing(Array.isArray(usableWarmConns.following) ? usableWarmConns.following : []);
+        setFriends(Array.isArray(usableWarmConns.friends) ? usableWarmConns.friends : []);
+        setSuggestions(Array.isArray(usableWarmConns.suggestions) ? usableWarmConns.suggestions : []);
+        setReceivedFriendRequests(Array.isArray(usableWarmConns.receivedFriendRequests) ? usableWarmConns.receivedFriendRequests : []);
+        setFollowRequests(Array.isArray(usableWarmConns.followRequests) ? usableWarmConns.followRequests : []);
+        setCapabilities(
+          routeIsOwner
+            ? { canViewFollowers: true, canViewFollowing: true, canViewFriends: true, canMessage: true }
+            : usableWarmConns.capabilities
+        );
+        if (immediateSeedProfile) setTargetProfile(immediateSeedProfile);
         setLoading(!warmHasListForTab);
       } else {
         setLoading(true);
         // Route changes must not display the previous target's social graph
         // while the next profile and its permissions are being resolved.
-        setTargetProfile(null);
+        setTargetProfile(immediateSeedProfile || null);
         setCapabilities(null);
         setFollowers([]);
         setFollowing([]);
@@ -517,7 +559,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         if (routeIsOwner && currentUserId) {
           const seedWarm = readWarmProfile(currentUserId);
           const liveUser = currentUserRef.current;
-          const seedProfile = ownerProfile || seedWarm || {
+          const seedProfile = immediateSeedProfile || seedWarm || {
             uid: currentUserId,
             id: currentUserId,
             displayName: liveUser?.displayName || null,
@@ -540,7 +582,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
               resolvedIsOwner: true,
               caps: ownerCaps,
               hasWarmConns,
-              warmConns,
+              warmConns: usableWarmConns,
             }),
           ]);
           if (!isMounted) return;
@@ -558,6 +600,9 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         } else {
           profile = await userService.getUserProfile(targetUserId, currentUserId);
           if (!isMounted) return;
+          if (profile && !profile.isBlocked) {
+            writeWarmPublicProfile(currentUserId, targetUserId, profile);
+          }
         }
 
         const resolvedProfile = profile;
@@ -629,7 +674,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             resolvedIsOwner,
             caps: mergedCaps,
             hasWarmConns,
-            warmConns,
+            warmConns: usableWarmConns,
           });
         if (!isMounted) return;
 
@@ -655,6 +700,24 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           }
         } else {
           loadedTabsRef.current.add(initialFetchTab);
+        }
+
+        if (resolvedIsOwner && currentUserId && initialFetchTab !== 'friends' && resolvedProfile?.friendCount == null && useProfileStore.getState().friendCount == null) {
+          void socialGraphService.getFriendCount(currentUserId)
+            .then((fc) => {
+              if (!isMounted || typeof fc !== 'number') return;
+              useProfileStore.setState((s) => ({
+                friendCount: fc,
+                profile: s.profile && (s.profile.uid === currentUserId || s.profile.id === currentUserId)
+                  ? { ...s.profile, friendCount: fc, friendsCount: fc }
+                  : s.profile,
+              }));
+              const warmProf = readWarmProfile(currentUserId);
+              if (warmProf) {
+                writeWarmProfile(currentUserId, { ...warmProf, friendCount: fc, friendsCount: fc });
+              }
+            })
+            .catch(() => null);
         }
 
         const withState = Array.isArray(slice.list) && slice.list.length > 0
@@ -695,7 +758,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
               persistWarmPatch({
                 ...(nextFriendReqs ? { receivedFriendRequests: nextFriendReqs } : {}),
                 ...(nextFollowReqs ? { followRequests: nextFollowReqs } : {}),
-              });
+              }, resolvedUid);
             }
           }).catch(logIgnored('src/screens/Profile/ConnectionsScreen.jsx:preloadRequests'));
         }
@@ -705,18 +768,18 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           setFollowers(hydrated);
           setCursors((prev) => ({ ...prev, followers: slice.nextCursor || null }));
           setHasMore((prev) => ({ ...prev, followers: Boolean(slice.hasMore) }));
-          if (resolvedIsOwner && currentUserId && !slice.rejected) {
+          if (!slice.rejected) {
             setTabErrors((prev) => ({ ...prev, followers: null }));
-            persistWarmPatch({ followers: hydrated });
+            persistWarmPatch({ followers: hydrated, capabilities: mergedCaps }, resolvedUid);
           }
         } else if (initialFetchTab === 'following') {
           const hydrated = withState(slice.list || []);
           setFollowing(hydrated);
           setCursors((prev) => ({ ...prev, following: slice.nextCursor || null }));
           setHasMore((prev) => ({ ...prev, following: Boolean(slice.hasMore) }));
-          if (resolvedIsOwner && currentUserId && !slice.rejected) {
+          if (!slice.rejected) {
             setTabErrors((prev) => ({ ...prev, following: null }));
-            persistWarmPatch({ following: hydrated });
+            persistWarmPatch({ following: hydrated, capabilities: mergedCaps }, resolvedUid);
           }
         } else if (initialFetchTab === 'friends') {
           const hydrated = withState(slice.list || []);
@@ -728,10 +791,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             setViewerMutualsTotal(Number(slice.viewerMutualsTotal ?? slice.viewerMutuals.length));
             setViewerMutualsTruncated(Boolean(slice.viewerMutualsTruncated));
           }
-          if (resolvedIsOwner && currentUserId && !slice.rejected) {
+          if (!slice.rejected) {
             setTabErrors((prev) => ({ ...prev, friends: null }));
-            persistWarmPatch({ friends: hydrated });
-            syncOwnerFriendCount(hydrated, Boolean(slice.hasMore));
+            persistWarmPatch({ friends: hydrated, capabilities: mergedCaps }, resolvedUid);
+            if (resolvedIsOwner) syncOwnerFriendCount(hydrated, Boolean(slice.hasMore));
           }
         } else if (initialFetchTab === 'discover') {
           const hydrated = withState(slice.list || []);
@@ -875,13 +938,13 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           setFollowers(hydrated);
           setCursors((prev) => ({ ...prev, followers: slice.nextCursor || null }));
           setHasMore((prev) => ({ ...prev, followers: Boolean(slice.hasMore) }));
-          if (resolvedIsOwner && currentUserId) persistWarmPatch({ followers: hydrated });
+          persistWarmPatch({ followers: hydrated, capabilities }, resolvedUid);
         } else if (activeTab === 'following') {
           const hydrated = withState(slice.list || []);
           setFollowing(hydrated);
           setCursors((prev) => ({ ...prev, following: slice.nextCursor || null }));
           setHasMore((prev) => ({ ...prev, following: Boolean(slice.hasMore) }));
-          if (resolvedIsOwner && currentUserId) persistWarmPatch({ following: hydrated });
+          persistWarmPatch({ following: hydrated, capabilities }, resolvedUid);
         } else if (activeTab === 'friends') {
           const hydrated = withState(slice.list || []);
           setFriends(hydrated);
@@ -892,8 +955,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             setViewerMutualsTotal(Number(slice.viewerMutualsTotal ?? slice.viewerMutuals.length));
             setViewerMutualsTruncated(Boolean(slice.viewerMutualsTruncated));
           }
+          persistWarmPatch({ friends: hydrated, capabilities }, resolvedUid);
           if (resolvedIsOwner && currentUserId) {
-            persistWarmPatch({ friends: hydrated });
             syncOwnerFriendCount(hydrated, Boolean(slice.hasMore));
           }
         } else if (activeTab === 'discover') {
@@ -1453,7 +1516,13 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       id: 'friends',
       label: isOwner ? 'Friends' : 'Mutual',
       // A visitor sees the mutual list, never the target's total friend count.
-      count: tabCount('friends', isOwner ? (targetProfile?.friendCount ?? storeFriendCount) : friends.length, friends.length),
+      count: tabCount(
+        'friends',
+        isOwner
+          ? (targetProfile?.friendCount ?? storeFriendCount ?? (friends.length > 0 || loadedTabsRef.current.has('friends') ? friends.length : null))
+          : (friends.length > 0 || loadedTabsRef.current.has('friends') ? friends.length : null),
+        friends.length
+      ),
       icon: ShieldCheck,
     },
     tabVisible.requests && { id: 'requests', label: 'Requests', count: combinedRequestsCount, icon: Inbox },

@@ -19,6 +19,8 @@ import { useAppStore } from '../../store/appStore';
 import { useProfileStore } from '../../store/profileStore';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { writeWarmProfile } from '../../utils/localContentCache.js';
+import { PROFILE_CONSTRAINTS } from '../../config/profileContracts.js';
+import { useLocationSearch } from '../../screens/CreatePost/useLocationSearch.js';
 
 // Popular curated global cities for 1-tap selection
 const POPULAR_LOCATIONS = [
@@ -57,11 +59,17 @@ const ProfileLocationModal = memo(({
   const [isSaving, setIsSaving] = useState(false);
   const [coords, setCoords] = useState(null);
 
+  const {
+    suggestions: remoteSuggestions,
+    loading: remoteLoading,
+  } = useLocationSearch(searchQuery, { enabled: isOpen && searchQuery.trim().length >= 2, limit: 6 });
+
   useEffect(() => {
     if (isOpen) {
       setSelectedLocation(currentLocation || '');
       setSearchQuery('');
       setPrivacy(currentPrivacy || 'public');
+      setCoords(null);
     }
   }, [isOpen, currentLocation, currentPrivacy]);
 
@@ -157,10 +165,11 @@ const ProfileLocationModal = memo(({
     setIsSaving(true);
     try {
       const userService = getUserService();
-      let finalLocation = privacy === 'hidden' ? '' : selectedLocation.trim();
+      const maxLen = PROFILE_CONSTRAINTS?.LOCATION?.MAX_LENGTH || 100;
+      let finalLocation = privacy === 'hidden' ? '' : selectedLocation.trim().slice(0, maxLen);
       // `country_only` keeps the country, not the city.
       if (privacy === 'country_only' && finalLocation.includes(',')) {
-        finalLocation = finalLocation.split(',').pop().trim();
+        finalLocation = finalLocation.split(',').pop().trim().slice(0, maxLen);
       }
 
       const payload = {
@@ -312,8 +321,12 @@ const ProfileLocationModal = memo(({
             <input
               aria-label="Location Name"
               type="text"
+              maxLength={PROFILE_CONSTRAINTS?.LOCATION?.MAX_LENGTH || 100}
               value={selectedLocation}
-              onChange={(e) => setSelectedLocation(e.target.value)}
+              onChange={(e) => {
+                setSelectedLocation(e.target.value);
+                setCoords(null);
+              }}
               placeholder="e.g., Tokyo, Japan or London, UK"
               className={cn(
                 "w-full pl-10 pr-12 py-2.5 min-h-[44px] rounded-2xl text-xs sm:text-sm font-medium border outline-none transition-all focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
@@ -369,7 +382,10 @@ const ProfileLocationModal = memo(({
                 <button
                   key={fullStr}
                   type="button"
-                  onClick={() => setSelectedLocation(fullStr)}
+                  onClick={() => {
+                    setSelectedLocation(fullStr);
+                    setCoords(null);
+                  }}
                   style={isSelected ? { background: BRAND_GRADIENT } : undefined}
                   className={cn(
                     "flex items-center gap-2 p-2 min-h-[44px] rounded-xl text-xs font-medium border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
@@ -390,6 +406,44 @@ const ProfileLocationModal = memo(({
                     <div className="font-semibold truncate">{item.city}</div>
                     <div className="text-[10px] opacity-70 truncate">{item.country}</div>
                   </div>
+                  {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                </button>
+              );
+            })}
+            {remoteLoading && filteredLocations.length === 0 && (
+              <div className="col-span-2 py-2 text-center text-xs text-slate-400">
+                Searching global places...
+              </div>
+            )}
+            {remoteSuggestions.map((item, idx) => {
+              const parts = String(item.displayName || '').split(',').map((s) => s.trim()).filter(Boolean);
+              const compact = parts.length >= 2 ? `${parts[0]}, ${parts[parts.length - 1]}` : (item.displayName || '');
+              const maxLen = PROFILE_CONSTRAINTS?.LOCATION?.MAX_LENGTH || 100;
+              const formatted = compact.slice(0, maxLen);
+              const isSelected = selectedLocation === formatted;
+              return (
+                <button
+                  key={`${item.lat}-${item.lon}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    setSelectedLocation(formatted);
+                    if (Number.isFinite(item.lat) && Number.isFinite(item.lon)) {
+                      setCoords({ lat: item.lat, lng: item.lon });
+                    } else {
+                      setCoords(null);
+                    }
+                  }}
+                  style={isSelected ? { background: BRAND_GRADIENT } : undefined}
+                  className={cn(
+                    "col-span-2 flex items-center justify-between gap-2 p-2 min-h-[40px] rounded-xl text-xs font-medium border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                    isSelected
+                      ? "text-white border-transparent shadow-sm"
+                      : isDark
+                        ? "bg-white/5 border-white/5 hover:bg-white/10 text-slate-300"
+                        : "bg-slate-50 border-slate-200/80 hover:bg-slate-100 text-slate-700"
+                  )}
+                >
+                  <span className="truncate flex-1">{item.displayName}</span>
                   {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                 </button>
               );

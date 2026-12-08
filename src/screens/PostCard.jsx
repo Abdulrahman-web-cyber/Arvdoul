@@ -523,6 +523,7 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, tokens, th
       try {
         await navigator.share({ title: content, url });
         recordShare('native');
+        toast.success('Post shared');
         onClose();
         return;
       } catch (err) {
@@ -699,7 +700,7 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, tokens, th
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => { recordShare(key); onClose(); }}
+              onClick={() => { recordShare(key); toast.success(`Shared to ${label}`); onClose(); }}
             >
               <i><Icon aria-hidden="true" /></i><span>{label}</span><span className="pc-sr"> (opens in a new tab)</span>
             </a>
@@ -1044,31 +1045,57 @@ function PostCardContent({
   const engagementRef = useRef(engagement);
   useEffect(() => { engagementRef.current = engagement; }, [engagement]);
 
-  // A shard snapshot can arrive after an optimistic like/comment and still
-  // carry the pre-write sum. Remember what this card just committed so a
-  // short-lived stale value cannot visibly roll the count backwards.
+  // A shard snapshot or parent re-render can arrive after an optimistic mutation
+  // and still carry the pre-write count. Remember recently committed counts for
+  // all four engagement counters so stale snapshots cannot roll the UI backwards.
+  const STATS_GUARD_WINDOW_MS = 30000;
   const lastCommittedLikeRef = useRef(null);
   const lastCommittedCommentRef = useRef(null);
+  const lastCommittedShareRef = useRef(null);
+  const lastCommittedGiftRef = useRef(null);
+  const recentViewerActionRef = useRef({
+    likedAt: 0,
+    liked: null,
+    savedAt: 0,
+    saved: null,
+    reactionAt: 0,
+    reaction: null,
+  });
+
   const dispatchGuardedStats = useCallback((stats) => {
     if (!stats || typeof stats !== 'object') return;
     const payload = { ...stats };
     const now = Date.now();
     const guard = (ref, key) => {
       const committed = ref.current;
-      if (!committed || now - committed.at > 4000) return;
-      if (Number.isFinite(payload[key]) && payload[key] < committed.count) delete payload[key];
+      if (!committed || now - committed.at > STATS_GUARD_WINDOW_MS) return;
+      if (!Number.isFinite(payload[key])) return;
+      if (committed.mode === 'max') {
+        if (payload[key] > committed.count) delete payload[key];
+      } else if (payload[key] < committed.count) {
+        delete payload[key];
+      }
     };
     guard(lastCommittedLikeRef, 'likes');
     guard(lastCommittedCommentRef, 'comments');
+    guard(lastCommittedShareRef, 'shares');
+    guard(lastCommittedGiftRef, 'gifts');
     if (Object.keys(payload).length > 0) dispatch({ type: 'UPDATE_STATS', payload });
   }, []);
 
   useEffect(() => {
     if (dirtyLikeRef.current && typeof engagement.likeCount === 'number') {
-      lastCommittedLikeRef.current = { count: engagement.likeCount, at: Date.now() };
+      lastCommittedLikeRef.current = {
+        count: engagement.likeCount,
+        mode: desiredLikedRef.current ? 'min' : 'max',
+        at: Date.now(),
+      };
     }
     if (typeof engagement.commentCount === 'number') {
-      lastCommittedCommentRef.current = { count: engagement.commentCount, at: Date.now() };
+      const existingComment = lastCommittedCommentRef.current;
+      if (!existingComment || Date.now() - existingComment.at > STATS_GUARD_WINDOW_MS) {
+        lastCommittedCommentRef.current = { count: engagement.commentCount, mode: 'min', at: Date.now() };
+      }
     }
   }, [engagement.likeCount, engagement.commentCount]);
 
@@ -1128,20 +1155,41 @@ function PostCardContent({
   }, [targetAuthorId]);
 
   useEffect(() => {
-    dispatch({ type: 'UPDATE_STATS', payload: { likes: post.stats?.likes, comments: post.stats?.comments, shares: post.stats?.shares, gifts: post.stats?.gifts } });
-  }, [post.stats?.likes, post.stats?.comments, post.stats?.shares, post.stats?.gifts]);
+    dispatchGuardedStats({
+      likes: post.stats?.likes,
+      comments: post.stats?.comments,
+      shares: post.stats?.shares,
+      gifts: post.stats?.gifts,
+    });
+  }, [post.stats?.likes, post.stats?.comments, post.stats?.shares, post.stats?.gifts, dispatchGuardedStats]);
 
   // Viewer like / save / reaction hydration (batched by the feed, or one read per card).
   useEffect(() => {
     if (!uid || !postId) return undefined;
-    const apply = (source) => dispatch({
-      type: 'HYDRATE_VIEWER_STATE',
-      payload: {
-        liked: dirtyLikeRef.current ? Boolean(engagementRef.current.liked) : Boolean(source.liked || readLocalLikes(uid)[postId]),
-        saved: Boolean(source.saved),
-        reaction: dirtyReactionRef.current ? (engagementRef.current.reaction ?? null) : (source.reaction ?? initialLocalReaction ?? null),
-      },
-    });
+    const apply = (source) => {
+      const now = Date.now();
+      const recent = recentViewerActionRef.current;
+      const keepRecentLike = dirtyLikeRef.current || (now - recent.likedAt < STATS_GUARD_WINDOW_MS);
+      const keepRecentSave = saveBusyRef.current || (now - recent.savedAt < STATS_GUARD_WINDOW_MS);
+      const keepRecentReaction = dirtyReactionRef.current || (now - recent.reactionAt < STATS_GUARD_WINDOW_MS);
+      const nextLiked = keepRecentLike
+        ? Boolean(engagementRef.current.liked)
+        : Boolean(source.liked || readLocalLikes(uid)[postId]);
+      const nextSaved = keepRecentSave
+        ? Boolean(engagementRef.current.saved)
+        : Boolean(source.saved);
+      const nextReaction = keepRecentReaction
+        ? (engagementRef.current.reaction ?? null)
+        : (source.reaction ?? initialLocalReaction ?? null);
+      dispatch({
+        type: 'HYDRATE_VIEWER_STATE',
+        payload: {
+          liked: nextLiked,
+          saved: nextSaved,
+          reaction: nextReaction,
+        },
+      });
+    };
     if (viewerState?.hydrated) { apply(viewerState); return undefined; }
     let cancelled = false;
     Promise.resolve()
@@ -1222,10 +1270,18 @@ function PostCardContent({
       if (!detail || detail.postId !== postId) return;
       if (detail.type === 'comment_added') {
         const current = engagementRef.current.commentCount;
-        dispatchGuardedStats({ comments: current == null ? null : current + 1 });
+        const nextCount = current == null ? null : current + 1;
+        if (nextCount != null) {
+          lastCommittedCommentRef.current = { count: nextCount, mode: 'min', at: Date.now() };
+        }
+        dispatchGuardedStats({ comments: nextCount });
       } else if (detail.type === 'comment_deleted') {
         const current = engagementRef.current.commentCount;
-        dispatchGuardedStats({ comments: current == null ? null : Math.max(0, current - 1) });
+        const nextCount = current == null ? null : Math.max(0, current - 1);
+        if (nextCount != null) {
+          lastCommittedCommentRef.current = { count: nextCount, mode: 'max', at: Date.now() };
+        }
+        dispatchGuardedStats({ comments: nextCount });
       } else if (detail.type === 'updated' && detail.updates?.stats) {
         dispatchGuardedStats(detail.updates.stats);
       }
@@ -1517,22 +1573,48 @@ function PostCardContent({
       pendingLikeBaselineRef.current = { liked, reaction, likeCount };
     }
     const newLiked = !engagementRef.current.liked;
+    const optimisticLikeCount = engagementRef.current.likeCount == null
+      ? null
+      : Math.max(0, engagementRef.current.likeCount + (newLiked ? 1 : -1));
     dirtyLikeRef.current = true;
     desiredLikedRef.current = newLiked;
+    recentViewerActionRef.current.likedAt = now;
+    recentViewerActionRef.current.liked = newLiked;
+    if (optimisticLikeCount != null) {
+      lastCommittedLikeRef.current = {
+        count: optimisticLikeCount,
+        mode: newLiked ? 'min' : 'max',
+        at: now,
+      };
+    }
     dispatch({ type: 'SET_LIKED', payload: newLiked });
     triggerHaptic('light');
     setLocalLike(uid, postId, newLiked);
+    if (mountedRef.current) {
+      toast.success(newLiked ? 'Liked post' : 'Removed like', { id: `post_like_${postId}` });
+    }
 
-    const rollbackLike = () => {
+    const rollbackLike = (reason) => {
       const baseline = pendingLikeBaselineRef.current;
       dirtyLikeRef.current = false;
       pendingLikeBaselineRef.current = null;
+      recentViewerActionRef.current.likedAt = 0;
+      recentViewerActionRef.current.liked = null;
       if (baseline) {
         desiredLikedRef.current = baseline.liked;
         setLocalLike(uid, postId, baseline.liked);
+        if (baseline.likeCount != null) {
+          lastCommittedLikeRef.current = {
+            count: baseline.likeCount,
+            mode: baseline.liked ? 'min' : 'max',
+            at: Date.now(),
+          };
+        }
         if (mountedRef.current) dispatch({ type: 'ROLLBACK_LIKE', payload: baseline });
       }
-      toastIfMounted(toast.error, 'Could not update like');
+      if (mountedRef.current) {
+        toast.error(reason || 'Could not update like. Please try again.', { id: `post_like_${postId}` });
+      }
     };
 
     const flushLikeWrite = async () => {
@@ -1542,6 +1624,7 @@ function PostCardContent({
       try {
         for (;;) {
           const targetLiked = desiredLikedRef.current;
+          const baseline = pendingLikeBaselineRef.current;
           let res;
           if (navigator.onLine) {
             res = targetLiked
@@ -1549,16 +1632,31 @@ function PostCardContent({
               : await callService(firestoreService.unlikePost, postId, uid);
           } else {
             await addToOfflineQueue(targetLiked ? 'like' : 'unlike', { postId, userId: uid });
+            if (mountedRef.current) {
+              toast.info('Like saved offline and will sync when back online', { id: `post_like_${postId}` });
+            }
           }
-          if (res && res.success === false && !res.localOnly) { rollbackLike(); break; }
+          if (res && res.success === false && !res.localOnly) {
+            rollbackLike(userMessage({ message: res.error }, 'Could not update like'));
+            break;
+          }
           if (desiredLikedRef.current === targetLiked) {
             dirtyLikeRef.current = false;
             pendingLikeBaselineRef.current = null;
+            recentViewerActionRef.current.likedAt = Date.now();
+            recentViewerActionRef.current.liked = targetLiked;
+            if (!res?.alreadyLiked && !res?.localOnly && baseline && baseline.liked !== targetLiked) {
+              import('../store/profileStore.js')
+                .then(({ useProfileStore }) => {
+                  useProfileStore.getState().adjustPostLikes?.(postId, targetLiked ? 1 : -1);
+                })
+                .catch(logIgnored('src/screens/PostCard.jsx:adjustPostLikes'));
+            }
             break;
           }
         }
-      } catch {
-        rollbackLike();
+      } catch (err) {
+        rollbackLike(userMessage(err, 'Could not update like'));
       } finally {
         likeInFlightRef.current = false;
       }
@@ -1567,7 +1665,7 @@ function PostCardContent({
     pendingLikeCommitRef.current = flushLikeWrite;
     if (debounceLikeRef.current) clearTimeout(debounceLikeRef.current);
     debounceLikeRef.current = setTimeout(() => { debounceLikeRef.current = null; flushLikeWrite(); }, LIKE_DEBOUNCE_MS);
-  }, [canReact, uid, postId, toastIfMounted]);
+  }, [canReact, uid, postId]);
 
   // Reactions: the same serialized pipeline; rollback restores only the reaction fields.
   const handleReaction = useCallback((reaction) => {
@@ -1580,8 +1678,13 @@ function PostCardContent({
       const { liked, reaction: r, likeCount } = engagementRef.current;
       pendingReactionBaselineRef.current = { liked, reaction: r, likeCount };
     }
+    const now = Date.now();
     dirtyReactionRef.current = true;
     desiredReactionRef.current = newReaction;
+    recentViewerActionRef.current.reactionAt = now;
+    recentViewerActionRef.current.reaction = newReaction;
+    recentViewerActionRef.current.likedAt = now;
+    recentViewerActionRef.current.liked = Boolean(newReaction);
     dispatch({ type: 'SET_REACTION', payload: newReaction });
     triggerHaptic('light');
 
@@ -1593,16 +1696,22 @@ function PostCardContent({
     };
     persist(newReaction);
 
-    const rollbackReaction = () => {
+    const rollbackReaction = (reason) => {
       const baseline = pendingReactionBaselineRef.current;
       dirtyReactionRef.current = false;
       pendingReactionBaselineRef.current = null;
+      recentViewerActionRef.current.reactionAt = 0;
+      recentViewerActionRef.current.likedAt = 0;
       if (baseline) {
         desiredReactionRef.current = baseline.reaction;
         persist(baseline.reaction);
         if (mountedRef.current) dispatch({ type: 'ROLLBACK_REACTION', payload: baseline });
       }
-      toastIfMounted(toast.error, 'Could not update reaction');
+      if (reason && reason !== 'Could not update reaction') {
+        toastIfMounted(toast.error, reason);
+      } else {
+        toastIfMounted(toast.error, 'Could not update reaction');
+      }
     };
 
     const flushReactionWrite = async () => {
@@ -1620,15 +1729,20 @@ function PostCardContent({
           } else {
             await addToOfflineQueue(target ? 'reaction' : 'removeReaction', { postId, userId: uid, reaction: target || undefined });
           }
-          if (res && res.success === false && !res.localOnly) { rollbackReaction(); break; }
+          if (res && res.success === false && !res.localOnly) {
+            rollbackReaction(userMessage({ message: res.error }, 'Could not update reaction'));
+            break;
+          }
           if (desiredReactionRef.current === target) {
             dirtyReactionRef.current = false;
             pendingReactionBaselineRef.current = null;
+            recentViewerActionRef.current.reactionAt = Date.now();
+            recentViewerActionRef.current.reaction = target;
             break;
           }
         }
-      } catch {
-        rollbackReaction();
+      } catch (err) {
+        rollbackReaction(userMessage(err, 'Could not update reaction'));
       } finally {
         reactionInFlightRef.current = false;
       }
@@ -1688,19 +1802,24 @@ function PostCardContent({
     saveBusyRef.current = true;
     const previous = engagementRef.current.saved;
     const newSaved = !previous;
+    recentViewerActionRef.current.savedAt = Date.now();
+    recentViewerActionRef.current.saved = newSaved;
     dispatch({ type: 'SET_SAVED', payload: newSaved });
     triggerHaptic('light');
     try {
       if (navigator.onLine) {
         if (newSaved) await callService(firestoreService.savePost, postId, uid);
         else await callService(firestoreService.unsavePost, postId, uid);
+        toastIfMounted(toast.success, newSaved ? 'Saved' : 'Removed from saved');
       } else {
         await addToOfflineQueue(newSaved ? 'save' : 'unsave', { postId, userId: uid });
+        toastIfMounted(toast.info, newSaved ? 'Save queued — will sync when online' : 'Unsave queued — will sync when online');
       }
-      toastIfMounted(toast.success, newSaved ? 'Saved' : 'Removed from saved');
-    } catch {
+    } catch (err) {
+      recentViewerActionRef.current.savedAt = 0;
+      recentViewerActionRef.current.saved = null;
       if (mountedRef.current) dispatch({ type: 'SET_SAVED', payload: previous });
-      toastIfMounted(toast.error, 'Could not update saved posts');
+      toastIfMounted(toast.error, userMessage(err, 'Could not update saved posts'));
     } finally {
       saveBusyRef.current = false;
     }
@@ -1723,6 +1842,7 @@ function PostCardContent({
       if (isFollowing) {
         await callService(userService.unfollowUser, uid, targetAuthorId);
         finalState = 'none';
+        toastIfMounted(toast.info, 'Unfollowed');
       } else if (isRequested) {
         await callService(userService.cancelFollowRequest, uid, targetAuthorId);
         finalState = 'none';
@@ -1733,8 +1853,10 @@ function PostCardContent({
         if (res?.requested || res?.requestStatus === 'pending') {
           finalState = 'requested';
           if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: 'requested' });
+          toastIfMounted(toast.success, 'Follow request sent');
         } else {
           finalState = 'following';
+          toastIfMounted(toast.success, 'Following');
         }
       }
       window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', { detail: { targetUserId: targetAuthorId, followState: finalState } }));
@@ -1785,7 +1907,9 @@ function PostCardContent({
       const res = await callService(monetizationService.sendGift, uid, postId, giftType);
       if (res?.success) {
         if (mountedRef.current) {
-          dispatch({ type: 'UPDATE_STATS', payload: { gifts: (engagementRef.current.giftCount ?? 0) + 1 } });
+          const nextGiftCount = (engagementRef.current.giftCount ?? 0) + 1;
+          lastCommittedGiftRef.current = { count: nextGiftCount, mode: 'min', at: Date.now() };
+          dispatchGuardedStats({ gifts: nextGiftCount });
           setUi((prev) => ({ ...prev, showGiftPicker: false }));
         }
         const gift = VIRTUAL_GIFTS.find((g) => g.type === giftType);
@@ -1845,10 +1969,12 @@ function PostCardContent({
     setUi((prev) => ({ ...prev, showReactionsPicker: !prev.showReactionsPicker, showShareSheet: false, showGiftPicker: false }));
   }, []);
   const handleReactionSelect = useCallback((reaction) => {
+    const current = dirtyReactionRef.current ? desiredReactionRef.current : engagementRef.current.reaction;
+    const isRemoving = current === reaction.emoji;
     handleReaction(reaction);
-    toast.success(`Reacted with ${reaction.label}`);
+    toast.success(isRemoving ? 'Reaction removed' : `Reacted with ${reaction.label}`, { id: `post_react_${postId}` });
     triggerHaptic('light');
-  }, [handleReaction]);
+  }, [handleReaction, postId]);
 
   const postedDate = useMemo(() => {
     const date = post.createdAt?.toDate?.() || (post.createdAt ? new Date(post.createdAt) : null);
@@ -2332,7 +2458,11 @@ function PostCardContent({
             url={shareUrl}
             content={post.content?.substring(0, 100) || 'Check out this post'}
             onClose={closeShareSheet}
-            onShared={() => dispatch({ type: 'UPDATE_STATS', payload: { shares: engagementRef.current.shareCount == null ? 1 : engagementRef.current.shareCount + 1 } })}
+            onShared={() => {
+              const nextShareCount = engagementRef.current.shareCount == null ? 1 : engagementRef.current.shareCount + 1;
+              lastCommittedShareRef.current = { count: nextShareCount, mode: 'min', at: Date.now() };
+              dispatchGuardedStats({ shares: nextShareCount });
+            }}
             tokens={tokens}
             theme={themeAttr}
             postId={postId}

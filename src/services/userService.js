@@ -16,7 +16,12 @@ import { AVATAR_PALETTES } from '../utils/avatarUtils.js';
 import { resolveCapabilities, canReadPresence } from './profileCapabilityEngine.js';
 import { projectProfileForViewer, resolveActorName, IDENTITY_INFO_FIELDS } from './profileReadModel.js';
 import { socialGraphService } from './socialGraphService.js';
-import { invalidateWarmConnections, invalidateWarmFeedsForAuthor } from '../utils/localContentCache.js';
+import {
+  invalidateWarmConnections,
+  invalidateWarmFeedsForAuthor,
+  patchWarmConnectionsFollow,
+  invalidateWarmPublicProfilesForTarget,
+} from '../utils/localContentCache.js';
 import { buildUserSearchTokens } from '../utils/searchTokens.js';
 
 const USER_CONFIG = {
@@ -130,12 +135,17 @@ class ProfessionalUserService {
         .catch(logIgnored('src/services/userService.js:117'));
     }
     if (emitConnectionsMutated) {
-      invalidateWarmConnections(userId, { preserveSafety });
+      if (!options?.preserveWarmConnections) {
+        invalidateWarmConnections(userId, { preserveSafety });
+      }
+      invalidateWarmPublicProfilesForTarget(userId);
       if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
         window.dispatchEvent(new CustomEvent('arvdoul:connections_mutated', {
           detail: { userId, ...(options?.detail || {}) },
         }));
       }
+    } else {
+      invalidateWarmPublicProfilesForTarget(userId);
     }
   }
 
@@ -806,6 +816,10 @@ class ProfessionalUserService {
       lastActive: lastActiveDate ? lastActiveDate.toISOString() : null
     };
 
+    if (full.likesReceived == null && typeof full.metrics?.totalLikes === 'number' && Number.isFinite(full.metrics.totalLikes)) {
+      full.likesReceived = Math.max(0, full.metrics.totalLikes);
+    }
+
     const relationshipFlags = {};
 
     // Auto-record active day in server-authoritative ledger for owner (at most once per UTC day)
@@ -815,6 +829,9 @@ class ProfessionalUserService {
         this._markRecordedActiveDay(targetUid, todayStr);
       } else if (!this._hasRecordedActiveDay(targetUid, todayStr)) {
         this._recordActiveDayOnce(targetUid, todayStr);
+      }
+      if (typeof socialGraphService?.warmSessionSafetyGraph === 'function') {
+        void socialGraphService.warmSessionSafetyGraph(targetUid);
       }
     }
 
@@ -1725,6 +1742,7 @@ class ProfessionalUserService {
       }
       this._invalidateUserCache(followerId, {
         preserveSafety: true,
+        preserveWarmConnections: true,
         skipFeedInvalidation: true,
         detail: { actorId: followerId, targetId: followingId, action: 'follow_requested' },
       });
@@ -1737,6 +1755,11 @@ class ProfessionalUserService {
         isFollowing: false,
         requestStatus: 'pending',
         deltaApplied: 0,
+      });
+      patchWarmConnectionsFollow(followerId, followingId, {
+        isFollowing: false,
+        isMutualFriend: false,
+        requestStatus: 'pending',
       });
       this._notifyFollowRequestsChanged();
       return { success: true, requested: true, requestStatus: 'pending' };
@@ -1783,6 +1806,7 @@ class ProfessionalUserService {
     }
     this._invalidateUserCache(followerId, {
       preserveSafety: true,
+      preserveWarmConnections: true,
       detail: { actorId: followerId, targetId: followingId, action: 'follow' },
     });
     this._invalidateUserCache(followingId, {
@@ -1794,6 +1818,12 @@ class ProfessionalUserService {
       isFollowing: true,
       requestStatus: null,
       deltaApplied: result.alreadyFollowing ? 0 : 1,
+    });
+    const rawTargetForWarm = socialGraphService.rawProfileCache?.get?.(followingId)?.data || null;
+    patchWarmConnectionsFollow(followerId, followingId, {
+      isFollowing: true,
+      requestStatus: null,
+      targetProfile: rawTargetForWarm,
     });
     return result;
   }
@@ -1833,6 +1863,7 @@ class ProfessionalUserService {
       logger.warn('Follower snapshot failed', { followingId, error: e?.message }));
     this._invalidateUserCache(followerId, {
       preserveSafety: true,
+      preserveWarmConnections: true,
       detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
     });
     this._invalidateUserCache(followingId, {
@@ -1844,6 +1875,11 @@ class ProfessionalUserService {
       isFollowing: false,
       requestStatus: null,
       deltaApplied: result?.alreadyNotFollowing ? 0 : -1,
+    });
+    patchWarmConnectionsFollow(followerId, followingId, {
+      isFollowing: false,
+      isMutualFriend: false,
+      requestStatus: null,
     });
     return result;
   }
@@ -2074,6 +2110,7 @@ class ProfessionalUserService {
     }
     this._invalidateUserCache(fromUserId, {
       preserveSafety: true,
+      preserveWarmConnections: true,
       skipFeedInvalidation: true,
       detail: { actorId: fromUserId, targetId: toUserId, action: 'follow_cancelled' },
     });
@@ -2086,6 +2123,11 @@ class ProfessionalUserService {
       isFollowing: false,
       requestStatus: null,
       deltaApplied: 0,
+    });
+    patchWarmConnectionsFollow(fromUserId, toUserId, {
+      isFollowing: false,
+      isMutualFriend: false,
+      requestStatus: null,
     });
     this._notifyFollowRequestsChanged();
     return { success: true };

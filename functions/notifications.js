@@ -500,14 +500,19 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   }
 
   // Recipient cap: at most N notifications from the same sender per hour.
-  const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
-  const recentCount = await db.collection('users').doc(recipientId).collection('notifications')
-    .where('senderId', '==', senderId)
-    .where('createdAt', '>=', hourAgo)
-    .count()
-    .get();
-  if (recentCount.data().count >= 20) {
-    throw new functions.https.HttpsError('resource-exhausted', 'Too many notifications to this recipient');
+  try {
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    const recentCount = await db.collection('users').doc(recipientId).collection('notifications')
+      .where('senderId', '==', senderId)
+      .where('createdAt', '>=', hourAgo)
+      .count()
+      .get();
+    if (recentCount.data().count >= 20) {
+      throw new functions.https.HttpsError('resource-exhausted', 'Too many notifications to this recipient');
+    }
+  } catch (rateErr) {
+    if (rateErr instanceof functions.https.HttpsError) throw rateErr;
+    log('WARNING', 'Sender hourly notification cap check skipped', { senderId, recipientId, error: rateErr?.message });
   }
 
   // Get recipient preferences and apply DND / channel / category opt-outs

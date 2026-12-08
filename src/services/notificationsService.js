@@ -675,10 +675,24 @@ class UltimateNotificationsService {
           });
           await batch.commit();
         }
-        const prev = this._readUnreadAdjustment(userId) || { zeroedAt: 0, delta: 0 };
+        // Capture current shard sum as baseline so subsequent new unread arrivals
+        // immediately increment above 0 instead of being suppressed for 10 minutes.
+        const shardCount = NOTIFICATIONS_CONFIG.PERFORMANCE.NOTIFICATION_SHARDS;
+        const reads = [];
+        for (let i = 0; i < shardCount; i++) {
+          reads.push(this.fs.getDoc(this.fs.doc(this.firestore, 'notification_counters', `${userId}_shard_${i}`)));
+        }
+        const snaps = await Promise.allSettled(reads);
+        let baselineTotal = 0;
+        for (const res of snaps) {
+          if (res.status === 'fulfilled' && res.value.exists()) {
+            baselineTotal += Number(res.value.data()?.count || 0);
+          }
+        }
         this._writeUnreadAdjustment(userId, {
           zeroedAt: unreadSnap.size < 100 ? Date.now() : 0,
-          delta: (prev.delta || 0) + unreadSnap.size,
+          baselineTotal,
+          delta: 0,
         });
         this._invalidateUserCache(userId);
         this._notifyCountChanged();
@@ -724,22 +738,29 @@ class UltimateNotificationsService {
     }
   }
 
+  _isStatsAuthError(err) {
+    const code = String(err?.code || '').toLowerCase();
+    return code.includes('unauthenticated') || code.includes('permission-denied');
+  }
+
+  async _readNotificationStatsFromShards(userId) {
+    const unread = await this._getTotalUnreadCount(userId).catch(() => 0);
+    return {
+      success: true,
+      // `openRate` is unknown without the totals; 0 would read as a real rate.
+      stats: { total: null, read: null, unread, openRate: null },
+      fromShards: true,
+    };
+  }
+
   async getNotificationStats(userId) {
     await this.ensureInitialized();
     try {
       const result = await this.cfGetNotificationStats({ userId });
       return result.data;
     } catch (err) {
-      if (this._isCallableUnavailableError?.(err)) {
-        const unread = await this._getTotalUnreadCount(userId).catch(() => 0);
-        return {
-          success: true,
-          // `openRate` is unknown without the totals; 0 would read as a real rate.
-          stats: { total: null, read: null, unread, openRate: null },
-          fromShards: true,
-        };
-      }
-      throw err;
+      if (this._isStatsAuthError(err)) throw err;
+      return this._readNotificationStatsFromShards(userId);
     }
   }
 
@@ -753,6 +774,13 @@ class UltimateNotificationsService {
   async requestPushPermission(userId) {
     await this.ensureInitialized();
     if (!hasNotification) throw new Error('Notifications not supported');
+    if (!this.messaging) {
+      try {
+        this.messaging = await getMessagingInstance();
+      } catch {
+        this.messaging = null;
+      }
+    }
     if (!this.messaging || !this.messagingMethods) throw new Error('Push messaging unavailable');
     const supported = await this.messagingMethods.isSupported();
     if (!supported) throw new Error('FCM not supported');
@@ -777,14 +805,22 @@ class UltimateNotificationsService {
     if (!this.messaging || !this.messagingMethods) return null;
     if (!hasNotification || Notification.permission !== 'granted') return null;
     try {
-      const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
-      const registration = hasServiceWorker
-        ? await navigator.serviceWorker.ready.catch(() => null)
-        : null;
-      const token = await this.messagingMethods.getToken(this.messaging, {
-        vapidKey,
+      const vapidKey = import.meta.env?.VITE_FIREBASE_VAPID_KEY;
+      let registration = null;
+      if (hasServiceWorker) {
+        registration = await navigator.serviceWorker.getRegistration?.().catch(() => null);
+        if (!registration && navigator.serviceWorker.ready) {
+          registration = await Promise.race([
+            navigator.serviceWorker.ready.catch(() => null),
+            new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+          ]);
+        }
+      }
+      const tokenOptions = {
+        ...(vapidKey ? { vapidKey } : {}),
         ...(registration ? { serviceWorkerRegistration: registration } : {}),
-      });
+      };
+      const token = await this.messagingMethods.getToken(this.messaging, tokenOptions);
       return token;
     } catch (err) {
       if (
@@ -891,14 +927,22 @@ class UltimateNotificationsService {
     if (!this.messaging || !this.messagingMethods?.onMessage) return;
     if (typeof this._pushMessageUnsub === 'function') return;
     this._pushMessageUnsub = this.messagingMethods.onMessage(this.messaging, (payload) => {
-      if (payload.notification) {
-        this._showNativeNotification({
-          id: payload.data?.notificationId || Date.now().toString(),
-          title: payload.notification.title,
-          message: payload.notification.body,
-          actionUrl: this._validateActionUrl(payload.data?.click_action || payload.data?.url),
-          actions: this._safeParseActions(payload.data?.actions),
-        });
+      const title = payload?.notification?.title || payload?.data?.title;
+      const body = payload?.notification?.body || payload?.data?.body || payload?.data?.message || '';
+      if (title || body || payload?.data?.notificationId) {
+        if (title || body) {
+          this._showNativeNotification({
+            id: payload.data?.notificationId || Date.now().toString(),
+            title: title || 'New notification',
+            message: body,
+            actionUrl: this._validateActionUrl(payload.data?.click_action || payload.data?.url),
+            actions: this._safeParseActions(payload.data?.actions),
+          });
+        }
+        const currentUid = this.authMethods?.getCurrentUser?.()?.uid;
+        if (currentUid) {
+          this._invalidateUserCache(currentUid);
+        }
         // The inbox is not mounted on most screens, so its snapshot listener
         // cannot announce a new unread. Refresh the nav badge here too.
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
@@ -936,20 +980,24 @@ class UltimateNotificationsService {
         payload: notification,
       });
     } else {
-      const n = new Notification(notification.title, {
-        body: notification.message,
-        data: { url: notification.actionUrl, actions: notification.actions },
-      });
-      n.onclick = (e) => {
-        e.preventDefault();
-        window.focus();
-        if (notification.actionUrl) {
-          // SPA navigation event
-          window.dispatchEvent(new CustomEvent('arvdoul:navigate', { detail: { url: notification.actionUrl } }));
-        }
-        n.close();
-      };
-      setTimeout(() => n.close(), 10000);
+      try {
+        const n = new Notification(notification.title, {
+          body: notification.message,
+          data: { url: notification.actionUrl, actions: notification.actions },
+        });
+        n.onclick = (e) => {
+          e.preventDefault();
+          window.focus();
+          if (notification.actionUrl) {
+            // SPA navigation event
+            window.dispatchEvent(new CustomEvent('arvdoul:navigate', { detail: { url: notification.actionUrl } }));
+          }
+          n.close();
+        };
+        setTimeout(() => n.close(), 10000);
+      } catch (err) {
+        logger.debug('[Notifications] Foreground Notification constructor unavailable', { error: err?.message });
+      }
     }
   }
 
@@ -1057,7 +1105,13 @@ class UltimateNotificationsService {
             else if (change.type === 'modified') modified.push(notification);
           });
           if (!isFirstSnapshot && added.some((n) => n && n.read === false)) {
-            this._writeUnreadAdjustment(userId, null);
+            const curAdj = this._readUnreadAdjustment(userId);
+            if (curAdj && typeof curAdj.baselineTotal !== 'number') {
+              this._writeUnreadAdjustment(userId, null);
+            }
+            if (hasWindow && typeof window.dispatchEvent === 'function') {
+              window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
+            }
           }
           // Never hold the batch behind the graph read: use the cached set when it is
           // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
@@ -1155,6 +1209,8 @@ class UltimateNotificationsService {
   }
 
   async _getTotalUnreadCount(userId) {
+    await this.ensureInitialized();
+    if (!userId) return 0;
     const shardCount = NOTIFICATIONS_CONFIG.PERFORMANCE.NOTIFICATION_SHARDS;
     const reads = [];
     for (let i = 0; i < shardCount; i++) {
@@ -1169,13 +1225,23 @@ class UltimateNotificationsService {
       }
     }
     const adj = this._readUnreadAdjustment(userId);
-    if (adj?.zeroedAt && Date.now() - adj.zeroedAt < 10 * 60 * 1000) {
-      return 0;
+    if (adj?.zeroedAt) {
+      const withinWindow = Date.now() - adj.zeroedAt < 10 * 60 * 1000;
+      if (withinWindow && typeof adj.baselineTotal === 'number') {
+        if (total < adj.baselineTotal) {
+          // Server-side reconciliation caught up; clear fallback offset.
+          this._writeUnreadAdjustment(userId, null);
+          return Math.max(0, total);
+        }
+        return Math.max(0, total - adj.baselineTotal - (adj.delta || 0));
+      }
+      // Expired or legacy shape without baselineTotal: discard adjustment.
+      this._writeUnreadAdjustment(userId, null);
     }
     if (adj?.delta > 0) {
       return Math.max(0, total - adj.delta);
     }
-    return total;
+    return Math.max(0, total);
   }
 
   unsubscribe(subscriptionId) {

@@ -24,7 +24,7 @@
  */
 
 import { memo } from "react";
-import { FileText, Users, UserCheck, UserPlus, Eye, Heart, Coins } from "lucide-react";
+import { FileText, Users, UserCheck, UserPlus, Heart, Coins } from "lucide-react";
 import { cn } from '../../lib/utils';
 import { unknownNumber } from '../../lib/unknownNumber.js';
 import { LEVEL_GATES } from '../../shared/levelConfig.cjs';
@@ -89,7 +89,7 @@ const STYLES = `
   --pmg-badge-border:rgba(255,255,255,0.18);
   --pmg-up:#6EE7B7;--pmg-down:#FDA4AF;--pmg-zero:#A8B3CC;
   --pmg-a-posts:#C4B5FD;--pmg-a-followers:#D8B4FE;--pmg-a-following:#67E8F9;
-  --pmg-a-friends:#7DD3FC;--pmg-a-views:#5EEAD4;--pmg-a-likes:#FDA4AF;--pmg-a-coins:#FCD34D;
+  --pmg-a-friends:#7DD3FC;--pmg-a-likes:#FDA4AF;--pmg-a-coins:#FCD34D;
 }
 
 /* ---------- Light: bright translucent glass, cool blue/lavender reflections ---------- */
@@ -127,7 +127,7 @@ const STYLES = `
   --pmg-badge-border:rgba(110,130,220,0.30);
   --pmg-up:#047857;--pmg-down:#E11D48;--pmg-zero:#64748B;
   --pmg-a-posts:#7C1FE0;--pmg-a-followers:var(--arv-brand-violet);--pmg-a-following:#0891B2;
-  --pmg-a-friends:var(--arv-brand-blue);--pmg-a-views:#0E7490;--pmg-a-likes:#E11D48;--pmg-a-coins:#B45309;
+  --pmg-a-friends:var(--arv-brand-blue);--pmg-a-likes:#E11D48;--pmg-a-coins:#B45309;
 }
 
 /* ---------- Grid: single horizontal row across Android & Desktop ---------- */
@@ -263,7 +263,6 @@ button.pmg-tile{cursor:pointer;touch-action:manipulation;user-select:none;-webki
 .pmg-tile[data-metric="followers"] .pmg-icon{color:var(--pmg-a-followers)}
 .pmg-tile[data-metric="following"] .pmg-icon{color:var(--pmg-a-following)}
 .pmg-tile[data-metric="friends"] .pmg-icon{color:var(--pmg-a-friends)}
-.pmg-tile[data-metric="views"] .pmg-icon{color:var(--pmg-a-views)}
 .pmg-tile[data-metric="likes"] .pmg-icon{color:var(--pmg-a-likes)}
 .pmg-tile[data-metric="coins"] .pmg-icon{color:var(--pmg-a-coins)}
 
@@ -301,7 +300,6 @@ const METRIC_DEFS = {
   followers: { label: 'Followers', icon: Users },
   following: { label: 'Following', icon: UserCheck },
   friends: { label: 'Friends', icon: UserPlus },
-  views: { label: 'Profile Views', icon: Eye },
   likes: { label: 'Likes', icon: Heart },
   coins: { label: 'Coins', icon: Coins },
 };
@@ -392,7 +390,6 @@ const resolveGate = (raw) => {
 const STYLE_MARKUP = { __html: STYLES };
 
 const ProfileMetricsGrid = memo(({
-  isOwner = false,
   theme = 'light',
   profile,
   analytics,
@@ -428,34 +425,29 @@ const ProfileMetricsGrid = memo(({
   const followers = showFollowers ? pickCount(profile?.followerCount, profile?.followersCount) : null;
   const following = showFollowing ? pickCount(profile?.followingCount) : null;
   const friends = canViewFriends ? pickCount(profile?.friendCount, profile?.friendsCount) : null;
-  const views = isOwner ? pickCount(analytics?.totalViews, profile?.profileViews, profile?.viewsCount) : null;
-  const likes = pickCount(profile?.likesReceived, profile?.likesCount);
+  const likes = pickCount(profile?.likesReceived, profile?.likesCount, profile?.postsLikesCount, profile?.metrics?.totalLikes);
   const coinsCount = showEconomic ? pickCount(profile?.coins, profile?.coinBalance, profile?.balance) : null;
 
   const followerTrend = showFollowers ? formatGrowth(analytics?.followerGrowth) : null;
-  const viewsTrend = isOwner ? formatGrowth(analytics?.viewsGrowth) : null;
 
-  // Order: Posts, Followers, Following, Friends, Profile Views, Likes, Coins.
+  // Order: Posts, Followers, Following, Friends, Likes, Coins.
   const metrics = [
     { key: 'posts', count: posts, actionable: hasHandler },
     showFollowers && { key: 'followers', count: followers, actionable: hasHandler, trend: followerTrend },
     showFollowing && { key: 'following', count: following, actionable: hasHandler },
     canViewFriends && { key: 'friends', count: friends, actionable: hasHandler },
-    isOwner && { key: 'views', count: views, actionable: hasHandler, trend: viewsTrend },
     { key: 'likes', count: likes, actionable: false },
     showEconomic && { key: 'coins', count: coinsCount, actionable: hasHandler },
   ].filter(Boolean);
 
   const hasTrend = metrics.some((m) => m.trend);
-  // "Profile Views" is the only label that can wrap on very narrow containers.
-  const hasLongLabel = metrics.some((m) => m.key === 'views');
 
   return (
     <div
       role="group"
       aria-label="Profile metrics"
       data-theme={themeName}
-      className={cn("pmg-root", hasTrend && "pmg-has-trend", hasLongLabel && "pmg-has-long")}
+      className={cn("pmg-root", hasTrend && "pmg-has-trend")}
     >
       <style dangerouslySetInnerHTML={STYLE_MARKUP} />
 

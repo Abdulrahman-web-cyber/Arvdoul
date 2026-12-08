@@ -14,7 +14,16 @@
  */
 
 import { create } from 'zustand';
-import { LOCAL_POSTS_KEY, patchWarmConnectionsFollow, patchWarmProfile, readWarmConnections, readWarmProfile, writeWarmProfile } from '../utils/localContentCache.js';
+import {
+  LOCAL_POSTS_KEY,
+  patchWarmConnectionsFollow,
+  patchWarmProfile,
+  readWarmConnections,
+  readWarmProfile,
+  readWarmPublicProfile,
+  writeWarmProfile,
+  writeWarmPublicProfile,
+} from '../utils/localContentCache.js';
 import { immer } from 'zustand/middleware/immer';
 import { toast } from 'sonner';
 import { useAppStore } from './appStore.js';
@@ -262,6 +271,7 @@ export function patchCachedProfile(userId, updates = {}) {
   if (!userId || !updates || typeof updates !== 'object') return;
   const target = String(userId).trim();
   const targetLower = target.toLowerCase();
+  const activeOwnerUid = useAppStore.getState().currentUser?.uid || null;
   for (const [key, entry] of _swrProfileCache.entries()) {
     const cachedUid = entry?.profile?.id || entry?.profile?.uid;
     const cachedUsername = entry?.profile?.username?.toLowerCase?.();
@@ -277,6 +287,9 @@ export function patchCachedProfile(userId, updates = {}) {
         { touchTimestamp: true }
       );
     }
+  }
+  if (activeOwnerUid && (target === activeOwnerUid || targetLower === activeOwnerUid.toLowerCase())) {
+    patchWarmProfile(activeOwnerUid, updates);
   }
 }
 
@@ -527,6 +540,22 @@ export const useProfileStore = create(
           return;
         }
         swrHit = readSwrEntry(dedupeKey);
+        if (!swrHit?.entry?.profile && !options?.viewAs && (!currentUserId || userId !== currentUserId)) {
+          const warmPub = readWarmPublicProfile(currentUserId, userId);
+          if (warmPub && !warmPub.isBlocked) {
+            swrHit = {
+              entry: {
+                profile: warmPub,
+                followStatus: null,
+                followStatusTargetId: warmPub.uid || warmPub.id || userId,
+                friendCount: typeof warmPub.friendCount === 'number' ? warmPub.friendCount : null,
+                level: warmPub.level ?? null,
+                experience: warmPub.experience ?? warmPub.xp ?? null,
+              },
+              isFresh: false,
+            };
+          }
+        }
       } else {
         _inFlightProfileKey = null;
         _inFlightProfilePromise = null;
@@ -785,6 +814,10 @@ export const useProfileStore = create(
           } catch (warmErr) {
             console.warn('Warm profile write failed:', warmErr?.message);
           }
+        } else if (!isOwner && !options?.viewAs && resolvedUid && baseResolvedProfile && !baseResolvedProfile.isBlocked) {
+          try {
+            writeWarmPublicProfile(currentUserId, userId, baseResolvedProfile);
+          } catch { /* ignore */ }
         }
         _lastCompletedProfileKey = dedupeKey;
         _lastCompletedProfileAt = Date.now();
@@ -874,6 +907,10 @@ export const useProfileStore = create(
             } catch (warmErr) {
               console.warn('Warm profile enrichment write failed:', warmErr?.message);
             }
+          } else if (!isOwner && !options?.viewAs && resolvedUid && resolvedProfile && !resolvedProfile.isBlocked) {
+            try {
+              writeWarmPublicProfile(currentUserId, userId, resolvedProfile);
+            } catch { /* ignore */ }
           }
         }).catch((bgErr) => {
           console.warn('Background profile enrichment skipped:', bgErr?.message);
@@ -1149,6 +1186,20 @@ export const useProfileStore = create(
             postsHasMore: result?.hasMore || false,
             postsCursor: result?.nextCursor || null,
           });
+          if (viewerId && userId === viewerId && (!options.viewAs || options.viewAs === 'owner')) {
+            const warmCountPatch = {};
+            if (nextPostsCount !== null) {
+              warmCountPatch.postCount = nextPostsCount;
+              warmCountPatch.postsCount = nextPostsCount;
+            }
+            if (typeof nextLikesCount === 'number' && Number.isFinite(nextLikesCount)) {
+              warmCountPatch.likesReceived = nextLikesCount;
+              warmCountPatch.postsLikesCount = nextLikesCount;
+            }
+            if (Object.keys(warmCountPatch).length > 0) {
+              patchWarmProfile(userId, warmCountPatch);
+            }
+          }
         } catch (error) {
           console.error('❌ Load posts failed:', error);
           if (!get()._isLoadCurrent('posts', __seq)) return;
@@ -1226,6 +1277,14 @@ export const useProfileStore = create(
           state.postsHasMore = result.hasMore || false;
           state.postsCursor = result.nextCursor || null;
         });
+        const viewerNow = get().viewerUid || useAppStore.getState().currentUser?.uid || null;
+        if (viewerNow && userId === viewerNow && !result.hasMore) {
+          const updatedState = get();
+          patchWarmProfile(userId, {
+            ...(typeof updatedState.postsCount === 'number' ? { postCount: updatedState.postsCount, postsCount: updatedState.postsCount } : {}),
+            ...(typeof updatedState.postsLikesCount === 'number' ? { likesReceived: updatedState.postsLikesCount, postsLikesCount: updatedState.postsLikesCount } : {}),
+          });
+        }
       } catch (error) {
         console.error('❌ Load more posts failed:', error);
         if (!get()._isLoadCurrent('posts', __seq)) return;
@@ -2006,6 +2065,8 @@ export const useProfileStore = create(
       if (!postId || !Number.isFinite(Number(delta))) return false;
       const numericDelta = Number(delta);
       let updatedInPosts = false;
+      let targetOwnerUid = null;
+      let nextLikesTotal = null;
       set((state) => {
         const post = state.posts.find((p) => p && p.id === postId);
         if (post) {
@@ -2018,11 +2079,27 @@ export const useProfileStore = create(
         }
         if (typeof state.postsLikesCount === 'number' && Number.isFinite(state.postsLikesCount)) {
           state.postsLikesCount = Math.max(0, state.postsLikesCount + numericDelta);
+          nextLikesTotal = state.postsLikesCount;
         }
         if (state.profile && typeof state.profile.likesReceived === 'number' && Number.isFinite(state.profile.likesReceived)) {
           state.profile.likesReceived = Math.max(0, state.profile.likesReceived + numericDelta);
+          nextLikesTotal = nextLikesTotal ?? state.profile.likesReceived;
+          targetOwnerUid = state.profile.uid || state.profile.id || null;
         }
       });
+      const currentViewer = get().viewerUid || useAppStore.getState().currentUser?.uid || null;
+      if (targetOwnerUid && typeof nextLikesTotal === 'number') {
+        syncActiveSwrCache(targetOwnerUid, {
+          posts: get().posts,
+          postsLikesCount: nextLikesTotal,
+        });
+        if (currentViewer && targetOwnerUid === currentViewer && get().isOwner) {
+          patchWarmProfile(currentViewer, {
+            likesReceived: nextLikesTotal,
+            postsLikesCount: nextLikesTotal,
+          });
+        }
+      }
       return updatedInPosts;
     },
 

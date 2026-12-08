@@ -13,19 +13,42 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { readWarmNavBadges, writeWarmNavBadges } from '../utils/localContentCache.js';
 
 const INITIAL = { messages: 0, notifications: 0, network: 0 };
 const BADGE_FOCUS_COOLDOWN_MS = 30000;
-const BADGE_SHARED_CACHE_TTL_MS = 2500;
+const BADGE_SHARED_CACHE_TTL_MS = 2000;
 
 let sharedState = { uid: null, counts: INITIAL, fetchedAt: 0 };
 let sharedInFlight = { uid: null, promise: null };
 const badgeListeners = new Set();
 
+function normalizeCount(val) {
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+function getSeedCounts(uid) {
+  if (!uid) return INITIAL;
+  if (sharedState.uid === uid) return sharedState.counts;
+  const warm = readWarmNavBadges(uid);
+  if (warm) {
+    sharedState = { uid, counts: warm, fetchedAt: 0 };
+    return warm;
+  }
+  return INITIAL;
+}
+
 function publishCounts(uid, nextCounts) {
-  sharedState = { uid, counts: nextCounts, fetchedAt: Date.now() };
+  const normalized = {
+    messages: normalizeCount(nextCounts?.messages),
+    notifications: normalizeCount(nextCounts?.notifications),
+    network: normalizeCount(nextCounts?.network),
+  };
+  sharedState = { uid, counts: normalized, fetchedAt: Date.now() };
+  if (uid) writeWarmNavBadges(uid, normalized);
   for (const listener of badgeListeners) {
-    listener(uid, nextCounts);
+    listener(uid, normalized);
   }
 }
 
@@ -43,36 +66,65 @@ async function fetchBadgesShared(uid, force = false) {
     return sharedState.counts;
   }
 
+  const prev = getSeedCounts(uid);
+
   const promise = (async () => {
     try {
       const { getMessagingService } = await import('../services/messagesService.js');
       const { getNotificationsService } = await import('../services/notificationsService.js');
       const { getUserService } = await import('../services/userService.js');
 
+      const msgSvc = getMessagingService();
+      const notifSvc = getNotificationsService();
       const userSvc = getUserService();
-      const [messages, stats, requests, followRequests] = await Promise.allSettled([
-        getMessagingService().getTotalUnreadCount(uid),
-        getNotificationsService().getNotificationStats(uid),
+
+      const [messagesRes, statsRes, requestsRes, followRequestsRes] = await Promise.allSettled([
+        msgSvc.getTotalUnreadCount(uid),
+        notifSvc.getNotificationStats(uid),
         userSvc.getFriendRequests(uid, 'received'),
         typeof userSvc.getFollowRequests === 'function'
           ? userSvc.getFollowRequests(uid)
           : Promise.resolve({ requests: [] }),
       ]);
 
-      const friendReqCount =
-        requests.status === 'fulfilled' && Array.isArray(requests.value?.requests)
-          ? requests.value.requests.length
-          : 0;
-      const followReqCount =
-        followRequests.status === 'fulfilled' && Array.isArray(followRequests.value?.requests)
-          ? followRequests.value.requests.length
-          : 0;
+      const nextMessages =
+        messagesRes.status === 'fulfilled' && Number.isFinite(Number(messagesRes.value))
+          ? normalizeCount(messagesRes.value)
+          : prev.messages;
+
+      let nextNotifications = prev.notifications;
+      if (statsRes.status === 'fulfilled') {
+        const rawUnread = statsRes.value?.stats?.unread ?? statsRes.value?.unread;
+        if (rawUnread !== undefined && rawUnread !== null && Number.isFinite(Number(rawUnread))) {
+          nextNotifications = normalizeCount(rawUnread);
+        }
+      }
+
+      const bothRequestsSettled =
+        requestsRes.status === 'fulfilled' || followRequestsRes.status === 'fulfilled';
+      let nextNetwork = prev.network;
+      if (bothRequestsSettled) {
+        const friendReqCount =
+          requestsRes.status === 'fulfilled' && Array.isArray(requestsRes.value?.requests)
+            ? requestsRes.value.requests.length
+            : 0;
+        const followReqCount =
+          followRequestsRes.status === 'fulfilled' && Array.isArray(followRequestsRes.value?.requests)
+            ? followRequestsRes.value.requests.length
+            : 0;
+        if (requestsRes.status === 'fulfilled' && followRequestsRes.status === 'fulfilled') {
+          nextNetwork = friendReqCount + followReqCount;
+        } else if (requestsRes.status === 'fulfilled') {
+          nextNetwork = Math.max(friendReqCount, prev.network);
+        } else {
+          nextNetwork = Math.max(followReqCount, prev.network);
+        }
+      }
 
       const nextCounts = {
-        messages: messages.status === 'fulfilled' ? Number(messages.value) || 0 : 0,
-        notifications:
-          stats.status === 'fulfilled' ? Number(stats.value?.stats?.unread) || 0 : 0,
-        network: friendReqCount + followReqCount,
+        messages: nextMessages,
+        notifications: nextNotifications,
+        network: nextNetwork,
       };
       publishCounts(uid, nextCounts);
       return nextCounts;
@@ -90,7 +142,7 @@ async function fetchBadgesShared(uid, force = false) {
 export function useNavBadges() {
   const { user } = useAuth();
   const uid = user?.uid || null;
-  const [counts, setCounts] = useState(() => (uid && sharedState.uid === uid ? sharedState.counts : INITIAL));
+  const [counts, setCounts] = useState(() => getSeedCounts(uid));
   const lastEventRefreshRef = useRef(0);
 
   const refresh = useCallback(async (force = false) => {
@@ -108,6 +160,9 @@ export function useNavBadges() {
       setCounts(INITIAL);
       return undefined;
     }
+    const seed = getSeedCounts(uid);
+    setCounts(seed);
+
     const listener = (targetUid, nextCounts) => {
       if (targetUid === uid) setCounts(nextCounts);
     };
@@ -118,18 +173,28 @@ export function useNavBadges() {
     const onVisible = () => {
       if (document.visibilityState === 'visible') refresh(false);
     };
-    const onMessageEvent = () => {
-      sharedState = { ...sharedState, fetchedAt: 0 };
+    const onMessageEvent = (e) => {
+      if (e?.type === 'arvdoul:notification-incoming') {
+        const baseCounts = getSeedCounts(uid);
+        const delta = Number(e?.detail?.delta);
+        publishCounts(uid, {
+          ...baseCounts,
+          notifications: baseCounts.notifications + (Number.isFinite(delta) && delta > 0 ? delta : 1),
+        });
+      }
+      if (sharedState.uid === uid) {
+        sharedState = { ...sharedState, fetchedAt: 0 };
+      }
       refresh(true);
     };
     const onNotificationsHeaderState = (e) => {
       const detail = e?.detail;
       if (!detail || typeof detail.unreadCount !== 'number') return;
-      const nextUnread = Math.max(0, Number(detail.unreadCount) || 0);
+      const nextUnread = normalizeCount(detail.unreadCount);
+      const baseCounts = getSeedCounts(uid);
       const nextNetwork = typeof detail.pendingNetworkCount === 'number'
-        ? Math.max(0, Number(detail.pendingNetworkCount) || 0)
-        : (sharedState.uid === uid ? sharedState.counts.network : INITIAL.network);
-      const baseCounts = sharedState.uid === uid ? sharedState.counts : INITIAL;
+        ? normalizeCount(detail.pendingNetworkCount)
+        : baseCounts.network;
       if (baseCounts.notifications !== nextUnread || baseCounts.network !== nextNetwork) {
         publishCounts(uid, {
           ...baseCounts,
@@ -144,9 +209,6 @@ export function useNavBadges() {
     window.addEventListener('arvdoul:messages-read', onMessageEvent);
     window.addEventListener('arvdoul:message-sent', onMessageEvent);
     window.addEventListener('arvdoul:notification-read', onMessageEvent);
-    // The inbox broadcasts this on every new unread doc; without the matching
-    // listener the Alerts badge stayed stale until a focus event (which is
-    // itself throttled by BADGE_FOCUS_COOLDOWN_MS).
     window.addEventListener('arvdoul:notification-incoming', onMessageEvent);
     window.addEventListener('arvdoul:notification-deleted', onMessageEvent);
     window.addEventListener('arvdoul:notifications_header_state', onNotificationsHeaderState);

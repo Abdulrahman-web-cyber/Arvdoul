@@ -696,10 +696,16 @@ export default function ProfileMyScreen() {
       base.coins,
       base.coinBalance,
     ]);
-    const resolvedLikes = firstKnown(toCount, [postsReady ? postsLikesCount : null, base.likesReceived, base.likesCount]);
+    const resolvedLikes = firstKnown(toCount, [
+      postsReady ? postsLikesCount : null,
+      base.likesReceived,
+      base.postsLikesCount,
+      base.likesCount,
+      base.metrics?.totalLikes,
+    ]);
     const warmConns = isOwnerView && currentUserId ? readWarmConnections(currentUserId, currentUserId) : null;
     const warmFriendsCount = Array.isArray(warmConns?.friends) ? warmConns.friends.length : null;
-    const resolvedFriends = firstKnown(toCount, [profileReady ? friendCount : null, base.friendCount, warmFriendsCount]);
+    const resolvedFriends = firstKnown(toCount, [friendCount, base.friendCount, warmFriendsCount]);
     const isExplicitCreator = Boolean(
       base.isCreator === true ||
       base.creatorStatus === 'approved' ||
@@ -1548,7 +1554,6 @@ export default function ProfileMyScreen() {
           <section aria-label="Social presence" className={cn('min-w-0', canShowTreasury ? 'lg:col-span-7' : 'w-full')}>
             <SectionGuard label="Profile metrics" resetKey={ctxKey}>
               <ProfileMetricsGrid
-                isOwner={isOwnerView}
                 theme={theme}
                 profile={displayedProfile}
                 analytics={isOwnerView ? analytics : null}

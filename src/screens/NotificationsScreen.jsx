@@ -710,7 +710,11 @@ export default function NotificationsScreen() {
     };
 
     const formatNotification = (fn, idx) => {
-      const createdAt = fn.createdAt?.toDate?.() || (fn.createdAt ? new Date(fn.createdAt) : null);
+      const rawCreatedAt = fn.createdAt;
+      const createdAt = fn.createdAt?.toDate?.()
+        || (typeof rawCreatedAt?.seconds === 'number' ? new Date(rawCreatedAt.seconds * 1000) : null)
+        || (typeof rawCreatedAt?._seconds === 'number' ? new Date(rawCreatedAt._seconds * 1000) : null)
+        || (rawCreatedAt ? new Date(rawCreatedAt) : null);
       const createdAtMs = createdAt && !Number.isNaN(createdAt.getTime()) ? createdAt.getTime() : 0;
       const ts = createdAt && !Number.isNaN(createdAt.getTime())
         ? createdAt.toLocaleString()

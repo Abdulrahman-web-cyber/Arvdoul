@@ -144,11 +144,18 @@ export function VisibilityPanel({ defaultOpen = false }) {
 export function LocationPanel({ defaultOpen = false }) {
   const { state, dispatch } = useCreatePostState();
   const [query, setQuery] = useState(state.location || '');
-  const { suggestions, loading, error, open, setOpen } = useLocationSearch(query);
+  const { suggestions, loading, error, open, setOpen, retry } = useLocationSearch(query);
 
   useEffect(() => {
     setQuery(state.location || '');
   }, [state.location]);
+
+  const trimmedQuery = typeof query === 'string' ? query.trim() : '';
+  const commitCustomLocation = () => {
+    if (!trimmedQuery) return;
+    dispatch({ type: 'SET_LOCATION', payload: trimmedQuery });
+    setOpen(false);
+  };
 
   return (
     <Panel icon={Icons.MapPin} title="Location" defaultOpen={defaultOpen}>
@@ -161,6 +168,18 @@ export function LocationPanel({ defaultOpen = false }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onFocus={() => setOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && trimmedQuery) {
+                e.preventDefault();
+                if (open && suggestions.length > 0) {
+                  dispatch({ type: 'SET_LOCATION', payload: suggestions[0].displayName });
+                  setQuery(suggestions[0].displayName);
+                  setOpen(false);
+                } else {
+                  commitCustomLocation();
+                }
+              }
+            }}
             onBlur={() => setTimeout(() => setOpen(false), 180)}
             className={INPUT_CLASS}
           />
@@ -182,7 +201,48 @@ export function LocationPanel({ defaultOpen = false }) {
           <p className="mt-1.5 text-xs text-slate-400">Searching places...</p>
         )}
         {error && (
-          <p className="mt-1.5 text-xs text-rose-500">{error}</p>
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-rose-500">
+            <span>{error}</span>
+            <div className="flex items-center gap-2">
+              {trimmedQuery.length >= 2 && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    commitCustomLocation();
+                  }}
+                  className="font-semibold text-arvdoul-purple hover:underline"
+                >
+                  Use &ldquo;{trimmedQuery}&rdquo;
+                </button>
+              )}
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  retry();
+                }}
+                className="font-semibold underline"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        )}
+        {open && !loading && !error && trimmedQuery.length >= 2 && suggestions.length === 0 && (
+          <div className="mt-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#080F2E] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span>No matching places found</span>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                commitCustomLocation();
+              }}
+              className="font-semibold text-arvdoul-purple hover:underline shrink-0"
+            >
+              Use &ldquo;{trimmedQuery}&rdquo;
+            </button>
+          </div>
         )}
         {open && suggestions.length > 0 && (
           <div className="mt-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#080F2E] shadow-xl max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-white/5">

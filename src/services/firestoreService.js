@@ -1124,7 +1124,7 @@ class EnterpriseFirestoreService {
       await this.ensureInitialized();
       const rl = rateLimiter.checkAndHit(`like:${userId}`, { max: 120, windowMs: 60000 });
       if (!rl.allowed) {
-        return { success: false, error: 'rate-limited', localOnly: true };
+        return { success: false, error: 'Too many likes right now. Please slow down.' };
       }
 
       const { doc, runTransaction, serverTimestamp } = this.firestoreMethods;
@@ -1247,6 +1247,31 @@ class EnterpriseFirestoreService {
         }));
       } else if (detail.type === 'question_updated' && detail.question) {
         patchWarmFeedPost(uid, detail.postId, { question: detail.question });
+      } else if (detail.type === 'liked') {
+        patchWarmFeedPost(uid, detail.postId, (p) => ({
+          ...p,
+          stats: { ...(p.stats || {}), likes: (p.stats?.likes ?? 0) + 1 },
+        }));
+      } else if (detail.type === 'unliked') {
+        patchWarmFeedPost(uid, detail.postId, (p) => ({
+          ...p,
+          stats: { ...(p.stats || {}), likes: Math.max(0, (p.stats?.likes ?? 1) - 1) },
+        }));
+      } else if (detail.type === 'comment_added') {
+        patchWarmFeedPost(uid, detail.postId, (p) => ({
+          ...p,
+          stats: { ...(p.stats || {}), comments: (p.stats?.comments ?? 0) + 1 },
+        }));
+      } else if (detail.type === 'comment_deleted') {
+        patchWarmFeedPost(uid, detail.postId, (p) => ({
+          ...p,
+          stats: { ...(p.stats || {}), comments: Math.max(0, (p.stats?.comments ?? 1) - 1) },
+        }));
+      } else if (detail.type === 'shared') {
+        patchWarmFeedPost(uid, detail.postId, (p) => ({
+          ...p,
+          stats: { ...(p.stats || {}), shares: (p.stats?.shares ?? 0) + 1 },
+        }));
       }
       window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', { detail }));
     } catch { /* ignore */ }
@@ -1464,6 +1489,7 @@ class EnterpriseFirestoreService {
           postId, userId: uid, type: 'repost', sharedAt: serverTimestamp(),
         });
       } catch (e) { logger.warn('Repost share-counter update failed:', e?.message); }
+      this._emitPostMutation({ type: 'shared', postId, viewerId: uid, repostId });
       try {
         const { levelSystemService } = await import('./levelSystemService.js');
         // A repost is a share, not a creation: crediting `post_created` (10 XP,

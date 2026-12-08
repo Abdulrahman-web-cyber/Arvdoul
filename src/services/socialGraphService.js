@@ -23,9 +23,11 @@ import { projectProfileForViewer, pickDisplayName, pickHandle, resolveCount } fr
 import { unknownNumber } from '../lib/unknownNumber';
 import {
   readWarmSafetyGraph,
+  readWarmSafetyGraphWithMeta,
   writeWarmSafetyGraph,
   patchWarmSafetyGraph,
   invalidateWarmSafetyGraph,
+  patchWarmProfile,
 } from '../utils/localContentCache.js';
 
 /** Relationship edge kinds returned per target. */
@@ -135,6 +137,7 @@ class SocialGraphService {
     this.presenceCache = new Map();
     this.inflight = new Map();
     this._actorFallbackSpecs = new Set();
+    this._skipWarmAfterClear = false;
   }
 
   async initialize() {
@@ -325,6 +328,15 @@ class SocialGraphService {
         }
       }
     }
+
+    if (deltaApplied !== 0 && followerId === this._viewerScope()) {
+      patchWarmProfile(followerId, (existing) => ({
+        followingCount: Math.max(0, resolveCount(existing.followingCount) + deltaApplied),
+        ...(typeof existing.friendCount === 'number' && mutualDelta !== null && mutualDelta !== 0
+          ? { friendCount: Math.max(0, existing.friendCount + mutualDelta) }
+          : {}),
+      }));
+    }
   }
 
   /**
@@ -403,6 +415,84 @@ class SocialGraphService {
     this.actorEdgeSetCache.clear();
     this.rawProfileCache.clear();
     this.presenceCache.clear();
+    this._skipWarmAfterClear = true;
+  }
+
+  /**
+   * Hydrate L1 `actorEdgeSetCache` from the viewer's warm safety graph (SWR) so
+   * high-frequency checks (Follow button, Message send, Comments) resolve in <1ms
+   * without waiting for cold composite index queries. Stale (>90s) warm caches
+   * trigger a single deduped background refresh.
+   */
+  _seedWarmSafetyIntoL1(viewerId) {
+    if (!viewerId || this._skipWarmAfterClear || viewerId !== this._viewerScope()) return false;
+    const warmMeta = readWarmSafetyGraphWithMeta(viewerId);
+    if (!warmMeta?.data) return false;
+    const { data, ageMs } = warmMeta;
+    let seeded = false;
+    const seedSpec = (key, arr) => {
+      if (!Array.isArray(arr)) return;
+      if (!this._readCache(this.actorEdgeSetCache, key, EDGE_CACHE_TTL_MS)) {
+        this._writeCache(this.actorEdgeSetCache, key, new Set(arr), 250);
+        seeded = true;
+      }
+    };
+    seedSpec(`blocks:blockerId:${viewerId}:`, data.blockedIds);
+    seedSpec(`blocks:blockedId:${viewerId}:`, data.blockedByIds);
+    seedSpec(`mutes:muterId:${viewerId}:`, data.mutedIds);
+    seedSpec(`restricts:restricterId:${viewerId}:`, data.restrictedIds);
+    if (ageMs > 90 * 1000) {
+      void this.warmSessionSafetyGraph(viewerId);
+    }
+    return seeded;
+  }
+
+  /** Non-blocking background refresh of the signed-in viewer's safety edges. */
+  async warmSessionSafetyGraph(userId) {
+    if (!userId || userId !== this._viewerScope()) return null;
+    this._skipWarmAfterClear = false;
+    const inflightKey = `warmSafety_${userId}`;
+    const existing = this.inflight.get(inflightKey);
+    if (existing) return existing;
+    const req = (async () => {
+      try {
+        await this._ensureInitialized();
+        const [blocked, blockedBy, muted] = await Promise.all([
+          this._collectEdgesBounded(userId, 'blocked', 5000),
+          this._collectEdgesBounded(userId, 'blocked_by', 5000),
+          this._collectEdgesBounded(userId, 'muted', 5000),
+        ]);
+        if (blocked.complete) {
+          this._writeCache(this.actorEdgeSetCache, `blocks:blockerId:${userId}:`, new Set(blocked.ids), 250);
+        }
+        if (blockedBy.complete) {
+          this._writeCache(this.actorEdgeSetCache, `blocks:blockedId:${userId}:`, new Set(blockedBy.ids), 250);
+        }
+        if (muted.complete) {
+          this._writeCache(this.actorEdgeSetCache, `mutes:muterId:${userId}:`, new Set(muted.ids), 250);
+        }
+        if (blocked.complete && blockedBy.complete && muted.complete) {
+          const prevWarm = readWarmSafetyGraph(userId) || {};
+          writeWarmSafetyGraph(userId, {
+            ...prevWarm,
+            blockedIds: blocked.ids,
+            blockedByIds: blockedBy.ids,
+            mutedIds: muted.ids,
+          });
+          this._writeCache(this.listCache, `hidden_${userId}`, [
+            ...new Set([...blocked.ids, ...blockedBy.ids, ...muted.ids]),
+          ]);
+        }
+        return true;
+      } catch (err) {
+        logger.debug('[SocialGraph] background safety warm skipped', { userId, error: err?.message });
+        return false;
+      } finally {
+        if (this.inflight.get(inflightKey) === req) this.inflight.delete(inflightKey);
+      }
+    })();
+    this.inflight.set(inflightKey, req);
+    return req;
   }
 
   /** Existing document ids for a list of candidate doc ids, batched in chunks of 30. */
@@ -444,7 +534,20 @@ class SocialGraphService {
     const specKey = `${collectionName}:${actorField}:${otherField}:${equalsKey}`;
     const actorCacheKey = `${collectionName}:${actorField}:${viewerId}:${equalsKey}`;
 
-    const cachedActorSet = this._readCache(this.actorEdgeSetCache, actorCacheKey, EDGE_CACHE_TTL_MS);
+    const warmField = (() => {
+      if (equalsEntries.length > 0) return null;
+      if (collectionName === 'blocks' && actorField === 'blockerId') return 'blockedIds';
+      if (collectionName === 'blocks' && actorField === 'blockedId') return 'blockedByIds';
+      if (collectionName === 'mutes' && actorField === 'muterId') return 'mutedIds';
+      if (collectionName === 'restricts' && actorField === 'restricterId') return 'restrictedIds';
+      return null;
+    })();
+
+    let cachedActorSet = this._readCache(this.actorEdgeSetCache, actorCacheKey, EDGE_CACHE_TTL_MS);
+    if (!cachedActorSet && warmField) {
+      this._seedWarmSafetyIntoL1(viewerId);
+      cachedActorSet = this._readCache(this.actorEdgeSetCache, actorCacheKey, EDGE_CACHE_TTL_MS);
+    }
     if (cachedActorSet) {
       for (const other of unique) {
         if (cachedActorSet.has(other)) found.add(`${viewerId}_${other}`);
@@ -459,17 +562,8 @@ class SocialGraphService {
       return new Set(await existingInflight);
     }
 
-    const QUERY_TIMEOUT_MS = 4500;
-    const FALLBACK_TIMEOUT_MS = 5500;
-
-    const warmField = (() => {
-      if (equalsEntries.length > 0) return null;
-      if (collectionName === 'blocks' && actorField === 'blockerId') return 'blockedIds';
-      if (collectionName === 'blocks' && actorField === 'blockedId') return 'blockedByIds';
-      if (collectionName === 'mutes' && actorField === 'muterId') return 'mutedIds';
-      if (collectionName === 'restricts' && actorField === 'restricterId') return 'restrictedIds';
-      return null;
-    })();
+    const QUERY_TIMEOUT_MS = 2400;
+    const FALLBACK_TIMEOUT_MS = 2800;
 
     const runWithTimeout = async (promise, timeoutMs = QUERY_TIMEOUT_MS) => {
       let timerId;
@@ -605,8 +699,12 @@ class SocialGraphService {
     const blockCached = this._readCache(this.blockCache, cacheKey, EDGE_CACHE_TTL_MS);
     if (blockCached) return blockCached;
 
-    const cachedOutSet = this._readCache(this.actorEdgeSetCache, `blocks:blockerId:${viewerId}:`, EDGE_CACHE_TTL_MS);
-    const cachedInSet = this._readCache(this.actorEdgeSetCache, `blocks:blockedId:${viewerId}:`, EDGE_CACHE_TTL_MS);
+    let cachedOutSet = this._readCache(this.actorEdgeSetCache, `blocks:blockerId:${viewerId}:`, EDGE_CACHE_TTL_MS);
+    let cachedInSet = this._readCache(this.actorEdgeSetCache, `blocks:blockedId:${viewerId}:`, EDGE_CACHE_TTL_MS);
+    if ((!cachedOutSet || !cachedInSet) && this._seedWarmSafetyIntoL1(viewerId)) {
+      cachedOutSet = cachedOutSet || this._readCache(this.actorEdgeSetCache, `blocks:blockerId:${viewerId}:`, EDGE_CACHE_TTL_MS);
+      cachedInSet = cachedInSet || this._readCache(this.actorEdgeSetCache, `blocks:blockedId:${viewerId}:`, EDGE_CACHE_TTL_MS);
+    }
     if (cachedOutSet && cachedInSet) {
       const isBlocking = cachedOutSet.has(targetId);
       const isBlockedBy = cachedInSet.has(targetId);
@@ -618,6 +716,7 @@ class SocialGraphService {
     const existingInflight = this.inflight.get(cacheKey);
     if (existingInflight) return existingInflight;
 
+    this._skipWarmAfterClear = false;
     const req = (async () => {
       try {
         await this._ensureInitialized();

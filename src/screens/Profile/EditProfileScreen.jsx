@@ -35,6 +35,7 @@ import { useAppStore } from '../../store/appStore';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 import { readWarmProfile } from '../../utils/localContentCache.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
 const ProfileLocationModal = lazy(() => import('../../components/profile/ProfileLocationModal'));
 const AvatarUploadModal = lazy(() => import('../../components/profile/AvatarUploadModal'));
@@ -137,8 +138,7 @@ const INTERACTION_FIELDS = [
     options: [['everyone', 'Everyone'], ['friends', 'Friends only'], ['none', 'Nobody']] },
 ];
 
-const AVATAR_ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const AVATAR_MAX_BYTES = 5 * 1024 * 1024; // local sanity limit; storage rules stay authoritative
+const AVATAR_MAX_BYTES = 10 * 1024 * 1024; // storageService auto-compresses to <= 2MB
 const AVATAR_MIN_SIDE = 96;
 const AVATAR_MAX_SIDE = 4096;
 
@@ -655,13 +655,14 @@ function useAvatarEditor(alive) {
   }, []);
   useEffect(() => () => { tokenRef.current += 1; revoke(); }, [revoke]);
 
-  const stage = useCallback(async (file) => {
+  const stage = useCallback(async (rawFile) => {
     tokenRef.current += 1;
     const token = tokenRef.current;
     const current = () => alive.current && token === tokenRef.current;
     const fail = (message) => { if (current()) setState({ status: 'error', error: message }); return { ok: false, error: message }; };
-    if (!(typeof Blob !== 'undefined' && file instanceof Blob)) return fail('That file could not be read.');
-    if (!AVATAR_ALLOWED_TYPES.includes(file.type)) return fail('Use a JPEG, PNG or WebP image.');
+    if (!(typeof Blob !== 'undefined' && rawFile instanceof Blob)) return fail('That file could not be read.');
+    if (!isSupportedImageFile(rawFile)) return fail('Use a JPEG, PNG, WebP, GIF, or HEIC image.');
+    const file = normalizeImageFile(rawFile);
     if (file.size <= 0 || file.size > AVATAR_MAX_BYTES) return fail(`Photos must be under ${Math.round(AVATAR_MAX_BYTES / 1048576)} MB.`);
     let url;
     try { url = URL.createObjectURL(file); } catch { return fail('That image could not be previewed.'); }
@@ -682,7 +683,7 @@ function useAvatarEditor(alive) {
     const { width, height } = size;
     let problem = null;
     if (!width || !height) problem = 'That image could not be decoded. Try a different photo.';
-    else if (Math.abs(width - height) > 1) problem = 'The cropped photo must be square (1:1).';
+    else if (Math.abs(width - height) > 2) problem = 'The cropped photo must be square (1:1).';
     else if (width < AVATAR_MIN_SIDE) problem = `Photos must be at least ${AVATAR_MIN_SIDE}px wide.`;
     else if (width > AVATAR_MAX_SIDE || height > AVATAR_MAX_SIDE) problem = `Photos must be at most ${AVATAR_MAX_SIDE}px wide.`;
     if (problem) { URL.revokeObjectURL(url); return fail(problem); }

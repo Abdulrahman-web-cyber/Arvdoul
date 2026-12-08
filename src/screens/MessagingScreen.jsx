@@ -346,6 +346,18 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     let fallbackTimer = null;
     let initialSnapshotReceived = false;
     let unreadResyncTimer = null;
+    lastInboxLoadRef.current = 0;
+    const warmSnapshotOnMount = user?.uid ? readWarmConversations(user.uid) : null;
+    const hasWarmOnMount = Boolean(
+      Array.isArray(warmSnapshotOnMount?.conversations) && warmSnapshotOnMount.conversations.length > 0
+    );
+    if (user?.uid) {
+      setConversationsError(null);
+      if (conversationsRef.current.length === 0 && !hasWarmOnMount) {
+        setInboxResolved(false);
+        setLoadingConversations(true);
+      }
+    }
     const applyServerConversations = (rawList, { hasMore: nextHasMore, nextCursor: cursor, merge = false } = {}) => {
       if (cancelled || !user?.uid) return;
       initialSnapshotReceived = true;
@@ -472,14 +484,13 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         }
       } finally {
         if (!cancelled) {
-          setInboxResolved(true);
           setLoadingConversations(false);
         }
       }
     };
 
     if (user?.uid) {
-      const warm = readWarmConversations(user.uid);
+      const warm = warmSnapshotOnMount;
       if (warm) {
         if (conversationsRef.current.length === 0 && Array.isArray(warm.conversations) && warm.conversations.length > 0) {
           setConversations(warm.conversations);

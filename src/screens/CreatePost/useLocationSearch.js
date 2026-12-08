@@ -1,13 +1,22 @@
 // src/screens/CreatePost/useLocationSearch.js
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+const LOCATION_CACHE = new Map();
+const LOCATION_CACHE_TTL_MS = 10 * 60 * 1000;
+const LOCATION_CACHE_MAX = 60;
 
 export function useLocationSearch(query, { debounceMs = 350, limit = 5, enabled = true } = {}) {
   const [suggestions, setSuggestions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const abortRef = useRef(null);
   const timerRef = useRef(null);
+
+  const retry = useCallback(() => {
+    setReloadTick((t) => t + 1);
+  }, []);
 
   useEffect(() => {
     clearTimeout(timerRef.current);
@@ -21,22 +30,40 @@ export function useLocationSearch(query, { debounceMs = 350, limit = 5, enabled 
       return;
     }
 
+    const cacheKey = `${trimmed.toLowerCase()}::${limit}`;
+    const cached = LOCATION_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.at < LOCATION_CACHE_TTL_MS && reloadTick === 0) {
+      setSuggestions(cached.items);
+      setLoading(false);
+      setError(null);
+      setOpen(true);
+      return;
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
     setError(null);
 
     timerRef.current = setTimeout(async () => {
+      const timeoutId = setTimeout(() => controller.abort(), 7000);
       try {
         const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(trimmed)}&format=json&limit=${limit}`,
+          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(trimmed)}&format=json&addressdetails=1&limit=${limit}`,
           {
-            headers: { 'User-Agent': 'ArvdoulApp/1.0' },
+            headers: {
+              Accept: 'application/json',
+              'Accept-Language': 'en',
+            },
             signal: controller.signal,
           }
         );
         if (!res.ok) {
-          throw new Error(`Location service returned ${res.status}`);
+          throw new Error(
+            res.status === 429
+              ? 'Location search rate-limited. Please wait a moment.'
+              : `Location service returned ${res.status}`
+          );
         }
         const data = await res.json();
         if (!controller.signal.aborted) {
@@ -45,15 +72,25 @@ export function useLocationSearch(query, { debounceMs = 350, limit = 5, enabled 
             lat: parseFloat(d.lat),
             lon: parseFloat(d.lon),
           }));
+          if (LOCATION_CACHE.size >= LOCATION_CACHE_MAX) {
+            const oldestKey = LOCATION_CACHE.keys().next().value;
+            if (oldestKey) LOCATION_CACHE.delete(oldestKey);
+          }
+          LOCATION_CACHE.set(cacheKey, { items: mapped, at: Date.now() });
           setSuggestions(mapped);
           setOpen(true);
         }
       } catch (err) {
-        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        if (err?.name === 'AbortError' && controller.signal.aborted) {
+          setSuggestions([]);
+          setError('Location lookup timed out or was cancelled');
+          return;
+        }
         console.warn('[useLocationSearch] Lookup failed:', err?.message);
         setSuggestions([]);
-        setError('Location lookup unavailable');
+        setError(err?.message || 'Location lookup unavailable');
       } finally {
+        clearTimeout(timeoutId);
         if (!controller.signal.aborted) {
           setLoading(false);
         }
@@ -64,7 +101,8 @@ export function useLocationSearch(query, { debounceMs = 350, limit = 5, enabled 
       clearTimeout(timerRef.current);
       controller.abort();
     };
-  }, [query, debounceMs, limit, enabled]);
+  }, [query, debounceMs, limit, enabled, reloadTick]);
 
-  return { suggestions, loading, error, open, setOpen };
+  return { suggestions, loading, error, open, setOpen, retry };
 }
+

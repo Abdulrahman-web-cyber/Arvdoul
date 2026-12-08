@@ -826,11 +826,25 @@ class StorageSecurityService {
         ctx.drawImage(img, 0, 0, width, height);
         canvas.toBlob(
           (blob) => {
-            if (!blob) {
-              reject(new Error('Failed to compress image'));
+            if (blob) {
+              resolve(blob);
               return;
             }
-            resolve(blob);
+            if (mime === 'image/webp') {
+              canvas.toBlob(
+                (fallbackBlob) => {
+                  if (!fallbackBlob) {
+                    reject(new Error('Failed to compress image'));
+                    return;
+                  }
+                  resolve(fallbackBlob);
+                },
+                'image/jpeg',
+                q
+              );
+              return;
+            }
+            reject(new Error('Failed to compress image'));
           },
           mime,
           q
@@ -1133,11 +1147,36 @@ class EnterpriseStorageService {
       this.logger.startUploadLog(uploadId, fileToUpload, options.userId);
       this.activeUploads.set(uploadId, { startTime, path: finalPath });
       
-      // Perform upload
-      const snapshot = await this.withTimeout(
-        uploadBytes(storageRef, fileToUpload, fileMetadata),
-        STORAGE_CONFIG.PERFORMANCE.TIMEOUT
-      );
+      // Perform upload with bounded retry for transient network drops
+      const maxAttempts = Math.max(1, Number(STORAGE_CONFIG.PERFORMANCE.MAX_UPLOAD_RETRIES) || 1);
+      const nonRetryableCodes = new Set([
+        'storage/unauthorized',
+        'storage/unauthenticated',
+        'storage/canceled',
+        'storage/quota-exceeded',
+        'storage/invalid-argument',
+      ]);
+      let snapshot = null;
+      let lastUploadErr = null;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          snapshot = await this.withTimeout(
+            uploadBytes(storageRef, fileToUpload, fileMetadata),
+            STORAGE_CONFIG.PERFORMANCE.TIMEOUT
+          );
+          lastUploadErr = null;
+          break;
+        } catch (uploadErr) {
+          lastUploadErr = uploadErr;
+          if (attempt >= maxAttempts || nonRetryableCodes.has(uploadErr?.code) || options.signal?.aborted) {
+            throw uploadErr;
+          }
+          await new Promise((r) => setTimeout(r, 400 * attempt));
+        }
+      }
+      if (!snapshot && lastUploadErr) {
+        throw lastUploadErr;
+      }
       
       const downloadURL = await getDownloadURL(snapshot.ref);
 

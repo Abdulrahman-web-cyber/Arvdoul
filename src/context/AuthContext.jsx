@@ -771,10 +771,11 @@ export function AuthProvider({ children }) {
               if (profile.lastActiveDay === today) {
                 userService._markRecordedActiveDay?.(uid, today);
               }
-              let shouldCreditDailyLogin = profile.lastActiveDay !== today && !_attemptedDailyLogin.has(dailyKey);
+              const hasAnyXp = (Number(profile.experience ?? profile.xp) || 0) > 0;
+              let shouldCreditDailyLogin = (profile.lastActiveDay !== today || !hasAnyXp) && !_attemptedDailyLogin.has(dailyKey);
               if (shouldCreditDailyLogin) {
                 try {
-                  if (localStorage.getItem(`arvdoul_daily_login_verified_${uid}`) === today) {
+                  if (localStorage.getItem(`arvdoul_daily_login_verified_${uid}`) === today && hasAnyXp) {
                     shouldCreditDailyLogin = false;
                   }
                 } catch { /* storage restricted */ }
@@ -1811,6 +1812,36 @@ export function AuthProvider({ children }) {
         return Object.keys(next).length > 0 ? next : s;
       });
       patchCachedProfile(uid, patch);
+      if (detail.leveledUp && lvlVal !== null) {
+        const levelToastKey = `arvdoul_lvl_toast_${uid}_${lvlVal}`;
+        let alreadyShown = false;
+        try {
+          alreadyShown = sessionStorage.getItem(levelToastKey) === '1';
+          if (!alreadyShown) sessionStorage.setItem(levelToastKey, '1');
+        } catch { /* ignore */ }
+        if (!alreadyShown) {
+          const rankLabel = getLevelInfo(xpVal ?? 0)?.title;
+          const coinSuffix = coinDelta > 0 ? ` (+${coinDelta} coins)` : '';
+          toast.success(`Level ${lvlVal}${rankLabel ? ` · ${rankLabel}` : ''} unlocked!${coinSuffix}`, {
+            id: `level-up-${uid}-${lvlVal}`,
+          });
+        }
+      } else if (
+        detail.xpAwarded > 0 &&
+        detail.action === 'daily_login'
+      ) {
+        const dailyToastKey = `arvdoul_daily_xp_toast_${uid}_${new Date().toISOString().slice(0, 10)}`;
+        let alreadyShown = false;
+        try {
+          alreadyShown = sessionStorage.getItem(dailyToastKey) === '1';
+          if (!alreadyShown) sessionStorage.setItem(dailyToastKey, '1');
+        } catch { /* ignore */ }
+        if (!alreadyShown) {
+          toast.success(`+${detail.xpAwarded} XP daily login bonus!`, {
+            id: `daily-xp-${uid}`,
+          });
+        }
+      }
     };
 
     const handleVisibilityRollover = () => {

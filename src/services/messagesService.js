@@ -4602,20 +4602,28 @@ class UltimateMessagingService {
   }
 
   async getTotalUnreadCount(userId) {
+    if (!userId) return 0;
+    await this.ensureInitialized();
     const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.TOTAL_SHARD_COUNT;
     const promises = [];
     for (let shard = 0; shard < shardCount; shard++) {
       const totalCounterRef = this.fs.doc(this.firestore, 'user_unread_totals', userId, 'shards', shard.toString());
       promises.push(this.fs.getDoc(totalCounterRef));
     }
-    const snapshots = await Promise.all(promises);
+    const results = await Promise.allSettled(promises);
     let total = 0;
-    snapshots.forEach(snap => { if (snap.exists()) total += Number(snap.data().count) || 0; });
+    results.forEach((res) => {
+      if (res.status === 'fulfilled' && res.value.exists()) {
+        total += Number(res.value.data().count) || 0;
+      }
+    });
     // A negative sum is a corrupt projection, never a negative badge.
     return Math.max(0, total);
   }
 
   async getUnreadCount(userId, conversationId) {
+    if (!userId || !conversationId) return 0;
+    await this.ensureInitialized();
     const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.SHARD_COUNT;
     const counterId = `unread_${conversationId}_${userId}`;
     const shardPromises = [];
@@ -4623,9 +4631,13 @@ class UltimateMessagingService {
       const shardedCounterRef = this.fs.doc(this.firestore, 'unread_counters', counterId, 'shards', shard.toString());
       shardPromises.push(this.fs.getDoc(shardedCounterRef));
     }
-    const snapshots = await Promise.all(shardPromises);
+    const results = await Promise.allSettled(shardPromises);
     let total = 0;
-    snapshots.forEach(snap => { if (snap.exists()) total += Number(snap.data().count) || 0; });
+    results.forEach((res) => {
+      if (res.status === 'fulfilled' && res.value.exists()) {
+        total += Number(res.value.data().count) || 0;
+      }
+    });
     return Math.max(0, total);
   }
 

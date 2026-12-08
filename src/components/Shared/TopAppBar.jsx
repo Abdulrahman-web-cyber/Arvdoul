@@ -7,7 +7,7 @@ import { useSound } from "../../hooks/useSound.js";
 import { useAnalytics } from "../../hooks/useAnalytics.js";
 import { useTheme } from "../../context/ThemeContext";
 import { cn } from "../../lib/utils.js";
-import { Search, Menu, X, ChevronLeft, SlidersHorizontal, RefreshCw, QrCode, Share2, MoreVertical, Plus, Phone, Video, Gift, Info, CheckCircle2, Camera, Calendar, Settings, WifiOff, Flame, LayoutGrid, Smartphone, Sparkles, Bookmark, Check } from "lucide-react";
+import { Search, Menu, X, ChevronLeft, SlidersHorizontal, RefreshCw, Share2, MoreVertical, Plus, Phone, Video, Gift, Info, CheckCircle2, Camera, Calendar, Settings, WifiOff, Flame, LayoutGrid, Smartphone, Sparkles, Bookmark, Check, Eye } from "lucide-react";
 import { resolveActorName } from "../../services/profileReadModel.js";
 import { ArvdoulEmblem, ArvdoulWordmark } from "./ArvdoulLogo";
 import { BRAND_GRADIENT, brandHexRgba, brandRgba, tokens } from '../../design-system/tokens.js';
@@ -1741,20 +1741,11 @@ export const TopAppBar = ({
 
                   <div className="flex items-center gap-1 sm:gap-1.5">
                     <CircularButton
-                      icon={QrCode}
-                      label="Identity QR Code"
+                      icon={Eye}
+                      label="Profile Views"
                       theme={theme}
-                      onClick={() => {
-                        window.dispatchEvent(new CustomEvent('arvdoul:open_qr_code'));
-                      }}
-                    />
-                    <CircularButton
-                      icon={Share2}
-                      label="Share Profile"
-                      theme={theme}
-                      onClick={() => {
-                        window.dispatchEvent(new CustomEvent('arvdoul:share_profile'));
-                      }}
+                      prefetchPath="/profile/analytics"
+                      onClick={() => navigate("/profile/analytics")}
                     />
                     <CircularButton
                       icon={Search}
@@ -1795,22 +1786,6 @@ export const TopAppBar = ({
                     </h2>
                   </div>
                   <div className="flex items-center gap-1 sm:gap-1.5">
-                    <CircularButton
-                      icon={QrCode}
-                      label="Citizen QR Code"
-                      theme={theme}
-                      onClick={() => {
-                        window.dispatchEvent(new CustomEvent('arvdoul:open_qr_code'));
-                      }}
-                    />
-                    <CircularButton
-                      icon={Share2}
-                      label="Share Profile"
-                      theme={theme}
-                      onClick={() => {
-                        window.dispatchEvent(new CustomEvent('arvdoul:share_profile'));
-                      }}
-                    />
                     <CircularButton
                       icon={MoreVertical}
                       label="Profile Options"
@@ -2028,7 +2003,7 @@ export const TopAppBar = ({
                         <span>Options</span>
                       </button>
                     )}
-                    {(!composerHeaderState || composerHeaderState.step >= 2) && (
+                    {((!composerHeaderState || composerHeaderState.step === 2) || composerHeaderState?.step > 2) && (
                       <button
                         type="button"
                         disabled={Boolean(composerHeaderState && (!composerHeaderState.canPublish || composerHeaderState.isPublishing))}

@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { useProfileStore } from '../store/profileStore.js';
 import { settingsService, DEFAULT_SETTINGS, mergeSettings } from '../services/settingsService.js';
 import { logger } from '../utils/Logger.js';
+import { logIgnored } from '../utils/logIgnored.js';
 import { levelSystemService, getPerksForLevel, getLifetimeRewards, LEVEL_GATES } from '../services/levelSystemService.js';
 import userServiceDefault, { getUserService } from '../services/userService.js';
 import { callFunction, FUNCTIONS } from '../services/callableService.js';
@@ -120,7 +121,7 @@ function OptionPill({ label, active, onClick }) {
 export default function SettingsScreen() {
   const navigate = useNavigate();
   const { theme, isDark: resolvedIsDark, toggleTheme } = useTheme();
-  const { user, signOut } = useAuth();
+  const { user, userProfile, signOut } = useAuth();
   const { t, i18n } = useTranslation();
   const isDark = typeof resolvedIsDark === 'boolean' ? resolvedIsDark : theme !== 'light';
   const uid = user?.uid;
@@ -183,14 +184,33 @@ export default function SettingsScreen() {
   const [profileIsPrivate, setProfileIsPrivate] = useState(false);
 
   useEffect(() => {
-    if (!storeProfile) return;
-    if (storeProfile.privacy) {
-      const merged = { ...DEFAULT_PROFILE_PRIVACY, ...storeProfile.privacy };
+    const src = storeProfile || userProfile;
+    if (!src) return;
+    if (src.privacy) {
+      const merged = { ...DEFAULT_PROFILE_PRIVACY, ...src.privacy };
       profilePrivacyRef.current = merged;
       setProfilePrivacy(merged);
     }
-    setProfileIsPrivate(Boolean(storeProfile.isPrivate));
-  }, [storeProfile]);
+    setProfileIsPrivate(Boolean(src.isPrivate));
+  }, [storeProfile, userProfile]);
+
+  useEffect(() => {
+    if (!uid || typeof window === 'undefined') return undefined;
+    const handleXpEvent = (evt) => {
+      const detail = evt?.detail;
+      if (!detail || (detail.userId && detail.userId !== uid)) return;
+      levelSystemService.invalidate?.(uid);
+      levelSystemService.getLevelInfo(uid, { force: true })
+        .then((next) => setLevelInfo(next))
+        .catch(logIgnored('src/screens/SettingsScreen.jsx:xpEventLevelRefresh'));
+    };
+    window.addEventListener('arvdoul:xp_updated', handleXpEvent);
+    window.addEventListener('arvdoul:level_up', handleXpEvent);
+    return () => {
+      window.removeEventListener('arvdoul:xp_updated', handleXpEvent);
+      window.removeEventListener('arvdoul:level_up', handleXpEvent);
+    };
+  }, [uid]);
 
   const loadSeqRef = useRef(0);
   useEffect(() => {
@@ -203,14 +223,14 @@ export default function SettingsScreen() {
         const [loaded, level, profileDoc] = await Promise.all([
           settingsService.getSettings(targetUid),
           levelSystemService.getLevelInfo(targetUid),
-          !storeProfile && targetUid && typeof userServiceDefault?.getUserProfile === 'function'
+          !storeProfile && !userProfile && targetUid && typeof userServiceDefault?.getUserProfile === 'function'
             ? userServiceDefault.getUserProfile(targetUid).catch(() => null)
             : Promise.resolve(null),
         ]);
         if (!mounted || reqSeq !== loadSeqRef.current) return;
         setSettings(loaded);
         setLevelInfo(level);
-        const resolvedProfile = storeProfile || profileDoc;
+        const resolvedProfile = storeProfile || userProfile || profileDoc;
         if (resolvedProfile?.privacy) {
           const merged = { ...DEFAULT_PROFILE_PRIVACY, ...resolvedProfile.privacy };
           profilePrivacyRef.current = merged;
@@ -427,9 +447,13 @@ export default function SettingsScreen() {
     [handleUpdateProfilePrivacyScopes]
   );
 
-  const handleReduceMotion = (value) => {
+  const handleReduceMotion = async (value) => {
     document.documentElement.classList.toggle('arvdoul-reduce-motion', value);
-    updateSetting('appearance.reduceMotion', value);
+    try {
+      await updateSetting('appearance.reduceMotion', value);
+    } catch {
+      document.documentElement.classList.toggle('arvdoul-reduce-motion', !value);
+    }
   };
 
   const handleLiteMode = (value) => {
@@ -474,11 +498,13 @@ export default function SettingsScreen() {
   }, [uid, updateSetting]);
 
   const handleLanguage = async (code) => {
+    const prevLang = i18n.language;
     try {
       await i18n.changeLanguage(code);
-      updateSetting('appearance.language', code);
+      await updateSetting('appearance.language', code);
       toast.success(t('settings.languageChanged'));
     } catch {
+      try { if (prevLang) await i18n.changeLanguage(prevLang); } catch { /* ignore */ }
       toast.error(t('settings.saveFailed'));
     }
   };
@@ -486,6 +512,18 @@ export default function SettingsScreen() {
   const handleClearCache = async () => {
     try {
       const res = await settingsService.clearApplicationCache();
+      if (uid) {
+        settingsService.invalidate?.(uid);
+        levelSystemService.invalidate?.(uid);
+        userServiceDefault.clearUserCache?.(uid);
+        import('../services/socialGraphService.js')
+          .then(({ socialGraphService }) => socialGraphService?.invalidate?.(uid))
+          .catch(logIgnored('src/screens/SettingsScreen.jsx:clearSocialGraphCache'));
+        import('../services/notificationsService.js')
+          .then(({ default: ns }) => ns?.invalidate?.(uid))
+          .catch(logIgnored('src/screens/SettingsScreen.jsx:clearNotificationsCache'));
+      }
+      setReloadKey((k) => k + 1);
       toast.success(t('settings.cacheCleared', { count: res.cleared.length }));
     } catch {
       toast.error(t('settings.cacheClearFailed'));

@@ -32,6 +32,8 @@ export const LOCAL_SETTINGS_WARM_PREFIX = 'arvdoul_settings_warm_';
 export const LOCAL_ADMIN_WARM_PREFIX = 'arvdoul_admin_warm_';
 export const LOCAL_GRAPH_WARM_PREFIX = 'arvdoul_graph_warm_';
 export const LOCAL_ANALYTICS_WARM_PREFIX = 'arvdoul_analytics_warm_';
+export const LOCAL_NAV_BADGES_WARM_PREFIX = 'arvdoul_nav_badges_warm_';
+export const LOCAL_PUBLIC_PROFILE_WARM_PREFIX = 'arvdoul_pub_profile_warm_';
 
 const CREATE_POST_DB_NAME = 'arvdoul_create_post_v6';
 const CREATE_POST_DB_VERSION = 5;
@@ -154,7 +156,9 @@ export function sweepStaleWarmCaches({
       key.startsWith(LOCAL_NOTIFS_WARM_PREFIX) ||
       key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) ||
       key.startsWith(LOCAL_ADMIN_WARM_PREFIX) ||
-      key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX);
+      key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_NAV_BADGES_WARM_PREFIX) ||
+      key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX);
 
     if (!isWarm) continue;
 
@@ -169,8 +173,11 @@ export function sweepStaleWarmCaches({
         key.startsWith(LOCAL_MSGS_WARM_PREFIX) ||
         key.startsWith(LOCAL_NOTIFS_WARM_PREFIX) ||
         key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) ||
-        key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX)) &&
-      !key.includes(`_${currentUid}`)
+        key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_NAV_BADGES_WARM_PREFIX) ||
+        key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX)) &&
+      !key.includes(`_${currentUid}`) &&
+      !key.startsWith(`${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${currentUid}_`)
     ) {
       storage.removeItem(key);
       removed += 1;
@@ -224,7 +231,8 @@ export function sweepStaleWarmCaches({
         entry.key.startsWith(LOCAL_STORIES_WARM_PREFIX) ||
         entry.key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) ||
         entry.key.startsWith(LOCAL_NOTIFS_WARM_PREFIX) ||
-        entry.key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX)
+        entry.key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX)
       ) {
         storage.removeItem(entry.key);
         entry.dropped = true;
@@ -311,6 +319,9 @@ export function writeWarmProfile(userId, profile) {
   const friendNum = rawFriends != null && Number.isFinite(Number(rawFriends)) ? Number(rawFriends) : null;
   const levelNum = profile.level != null && Number.isFinite(Number(profile.level)) ? Number(profile.level) : null;
 
+  const rawLikes = profile.likesReceived ?? profile.likesCount ?? profile.metrics?.totalLikes ?? profile.postsLikesCount;
+  const likesNum = rawLikes != null && Number.isFinite(Number(rawLikes)) ? Math.max(0, Number(rawLikes)) : null;
+
   const compact = {
     uid: profile.uid || profile.id || userId,
     id: profile.id || profile.uid || userId,
@@ -350,6 +361,8 @@ export function writeWarmProfile(userId, profile) {
     postCount: postNum,
     postsCount: postNum,
     ...(friendNum !== null ? { friendCount: friendNum } : {}),
+    ...(likesNum !== null ? { likesReceived: likesNum, postsLikesCount: likesNum } : {}),
+    ...(profile.metrics && typeof profile.metrics === 'object' ? { metrics: profile.metrics } : {}),
     activeStreak: profile.activeStreak ?? null,
     activeDaysCount: profile.activeDaysCount ?? null,
     activeTitle: profile.activeTitle ?? null,
@@ -363,6 +376,52 @@ export function writeWarmProfile(userId, profile) {
     lastActiveDay: profile.lastActiveDay || null,
   };
   writeWarmJson(`${LOCAL_PROFILE_WARM_PREFIX}${userId}`, compact);
+}
+
+const PUBLIC_PROFILE_WARM_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Viewer-scoped warm cache for projected public profiles (`viewerUid_targetKey`).
+ * Stores only fields already projected for `viewerUid`, so visiting a citizen's
+ * profile paints instantaneously while Firestore + capabilities revalidate cleanly.
+ */
+export function readWarmPublicProfile(viewerUid, targetKey) {
+  if (!targetKey) return null;
+  const vKey = viewerUid || 'anon';
+  const tKey = String(targetKey).replace(/^@/, '').toLowerCase().trim();
+  if (!tKey) return null;
+  return readWarmJson(`${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${vKey}_${tKey}`, PUBLIC_PROFILE_WARM_TTL_MS);
+}
+
+export function writeWarmPublicProfile(viewerUid, targetKey, projected) {
+  if (!targetKey || !projected || typeof projected !== 'object') return;
+  const vKey = viewerUid || 'anon';
+  const tKey = String(targetKey).replace(/^@/, '').toLowerCase().trim();
+  if (!tKey) return;
+  const safe = { ...projected };
+  // Never store private contact/email PII in public warm entries
+  delete safe.email;
+  delete safe.phoneNumber;
+  delete safe.phone;
+  delete safe.coins;
+  writeWarmJson(`${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${vKey}_${tKey}`, safe);
+  if (projected.uid && String(projected.uid).toLowerCase() !== tKey) {
+    writeWarmJson(`${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${vKey}_${String(projected.uid).toLowerCase()}`, safe);
+  }
+}
+
+export function invalidateWarmPublicProfilesForTarget(targetUid, viewerUid = null) {
+  if (typeof window === 'undefined' || !window.localStorage || !targetUid) return;
+  const storage = window.localStorage;
+  const targetNorm = String(targetUid).replace(/^@/, '').toLowerCase().trim();
+  const vPrefix = viewerUid ? `${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${viewerUid}_` : LOCAL_PUBLIC_PROFILE_WARM_PREFIX;
+  for (let i = storage.length - 1; i >= 0; i -= 1) {
+    const key = storage.key(i);
+    if (!key || !key.startsWith(vPrefix)) continue;
+    if (key.endsWith(`_${targetNorm}`) || key.endsWith(`_${targetUid}`)) {
+      storage.removeItem(key);
+    }
+  }
 }
 
 function compactWarmFeedPost(p) {
@@ -1012,7 +1071,28 @@ export function writeWarmAdminStatus(userId, isAdmin) {
   writeWarmJson(`${LOCAL_ADMIN_WARM_PREFIX}${userId}`, isAdmin);
 }
 
-const SAFETY_GRAPH_WARM_TTL_MS = 3 * 60 * 1000;
+/** Synchronous, uid-scoped warm navigation badge cache */
+export function readWarmNavBadges(userId) {
+  if (!userId) return null;
+  const cached = readWarmJson(`${LOCAL_NAV_BADGES_WARM_PREFIX}${userId}`, SHORT_WARM_TTL_MS);
+  if (!cached || typeof cached !== 'object') return null;
+  return {
+    messages: Math.max(0, Number(cached.messages) || 0),
+    notifications: Math.max(0, Number(cached.notifications) || 0),
+    network: Math.max(0, Number(cached.network) || 0),
+  };
+}
+
+export function writeWarmNavBadges(userId, badges) {
+  if (!userId || !badges || typeof badges !== 'object') return;
+  writeWarmJson(`${LOCAL_NAV_BADGES_WARM_PREFIX}${userId}`, {
+    messages: Math.max(0, Number(badges.messages) || 0),
+    notifications: Math.max(0, Number(badges.notifications) || 0),
+    network: Math.max(0, Number(badges.network) || 0),
+  });
+}
+
+const SAFETY_GRAPH_WARM_TTL_MS = 15 * 60 * 1000;
 const ANALYTICS_WARM_TTL_MS = 3 * 60 * 1000;
 
 /** Synchronous, uid-scoped warm Analytics cache so Profile views/reach/dashboard paint at Frame 1. */
@@ -1045,9 +1125,35 @@ export function writeWarmAnalytics(userId, timeframe = '30d', data) {
 }
 
 /** Synchronous, uid-scoped warm safety graph cache (blocks + reverse blocks + mutes + restricts). */
+export function readWarmSafetyGraphWithMeta(userId) {
+  if (typeof window === 'undefined' || !window.localStorage || !userId) return null;
+  const key = `${LOCAL_GRAPH_WARM_PREFIX}${userId}`;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') {
+      window.localStorage.removeItem(key);
+      return null;
+    }
+    if (parsed.v != null && parsed.v < WARM_CACHE_SCHEMA_VERSION) {
+      window.localStorage.removeItem(key);
+      return null;
+    }
+    const ageMs = Math.max(0, Date.now() - (Number(parsed.ts) || 0));
+    if (ageMs > SAFETY_GRAPH_WARM_TTL_MS || !parsed.data || typeof parsed.data !== 'object') {
+      window.localStorage.removeItem(key);
+      return null;
+    }
+    return { data: parsed.data, ts: Number(parsed.ts) || 0, ageMs };
+  } catch {
+    try { window.localStorage.removeItem(key); } catch { /* ignore */ }
+    return null;
+  }
+}
+
 export function readWarmSafetyGraph(userId) {
-  if (!userId) return null;
-  return readWarmJson(`${LOCAL_GRAPH_WARM_PREFIX}${userId}`, SAFETY_GRAPH_WARM_TTL_MS);
+  return readWarmSafetyGraphWithMeta(userId)?.data ?? null;
 }
 
 export function writeWarmSafetyGraph(userId, data) {
@@ -1154,6 +1260,8 @@ const WARM_PREFIXES_TO_PURGE = [
   LOCAL_ADMIN_WARM_PREFIX,
   LOCAL_GRAPH_WARM_PREFIX,
   LOCAL_ANALYTICS_WARM_PREFIX,
+  LOCAL_NAV_BADGES_WARM_PREFIX,
+  LOCAL_PUBLIC_PROFILE_WARM_PREFIX,
   COMMENT_DRAFT_PREFIX,
   'arvdoul_coins_',
 ];
@@ -1231,11 +1339,18 @@ export default {
   LOCAL_ADMIN_WARM_PREFIX,
   LOCAL_GRAPH_WARM_PREFIX,
   LOCAL_ANALYTICS_WARM_PREFIX,
+  LOCAL_NAV_BADGES_WARM_PREFIX,
+  LOCAL_PUBLIC_PROFILE_WARM_PREFIX,
   readWarmAnalytics,
   writeWarmAnalytics,
+  readWarmNavBadges,
+  writeWarmNavBadges,
   readWarmProfile,
   writeWarmProfile,
   patchWarmProfile,
+  readWarmPublicProfile,
+  writeWarmPublicProfile,
+  invalidateWarmPublicProfilesForTarget,
   readWarmFeed,
   writeWarmFeed,
   patchWarmFeedPost,
@@ -1265,6 +1380,7 @@ export default {
   removeWarmSettings,
   readWarmAdminStatus,
   writeWarmAdminStatus,
+  readWarmSafetyGraphWithMeta,
   readWarmSafetyGraph,
   writeWarmSafetyGraph,
   patchWarmSafetyGraph,

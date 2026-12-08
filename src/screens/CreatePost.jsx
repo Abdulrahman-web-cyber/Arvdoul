@@ -867,8 +867,11 @@ function CreatePostProvider({ children }) {
             } else {
               toast.success('Post published');
             }
-            const targetCommunityId = result.communityId || communityId;
-            navigate(targetCommunityId ? `/community/${targetCommunityId}` : '/home');
+            if (result.communityId && result.communityId !== communityId) {
+              navigate(`/community/${result.communityId}`);
+            } else {
+              navigate(communityId ? `/community/${communityId}` : '/home');
+            }
           }
         }
         return result;

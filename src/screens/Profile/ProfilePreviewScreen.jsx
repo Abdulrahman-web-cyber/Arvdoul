@@ -335,7 +335,6 @@ export default function ProfilePreviewScreen({
 
           {/* 2. Key Metrics Grid */}
           <ProfileMetricsGrid
-            isOwner={isOwnerMode}
             theme={theme}
             profile={projectedProfile}
             capabilities={capabilities}

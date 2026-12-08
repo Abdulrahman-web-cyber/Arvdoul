@@ -111,10 +111,12 @@ class LevelSystemService {
       const computed = getLevelInfo(experience);
       const storedLevel = Number(data.level);
       const level = Number.isFinite(storedLevel) && storedLevel > computed.level ? storedLevel : computed.level;
+      const rankTitle = getRankTitle(level);
       const info = {
         ...computed,
         level,
-        rankTitle: getRankTitle(level),
+        title: rankTitle,
+        rankTitle,
         experience,
         activeStreak: data.activeStreak ?? null,
         activeDaysCount: data.activeDaysCount ?? data.activeDays ?? null,
@@ -151,7 +153,7 @@ class LevelSystemService {
     if (!userId) throw new Error('LEVEL_NO_USER: userId is required');
 
     // Server-authoritative path first (best-effort, never blocks the caller).
-    if (typeof navigator !== 'undefined' && navigator.onLine) {
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
       try {
         const { callFunction, FUNCTIONS } = await import('./callableService.js');
         // `userId` is forwarded so the server can resolve a *received* action
@@ -228,7 +230,7 @@ class LevelSystemService {
   async recordActiveDay({ userId }) {
     if (!userId) return { success: false, error: 'User ID required' };
 
-    if (typeof navigator !== 'undefined' && navigator.onLine) {
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
       try {
         const { callFunction, FUNCTIONS } = await import('./callableService.js');
         const data = await callFunction(FUNCTIONS.RECORD_ACTIVE_DAY, { userId });

@@ -148,22 +148,43 @@ exports.recordActiveDay = functions
     const yesterday = yesterdayDate.toISOString().slice(0, 10);
 
     const userRef = db.doc(`users/${uid}`);
+    const privateRef = db.doc(`users_private/${uid}`);
     const ledgerRef = db.doc(`active_days_ledger/${uid}_${today}`);
 
     try {
       let result = null;
+      let needsDailyLoginXp = false;
+      let needsStreakMilestoneXp = false;
       await db.runTransaction(async (tx) => {
-        const userSnap = await tx.get(userRef);
+        const [userSnap, privateSnap] = await Promise.all([
+          tx.get(userRef),
+          tx.get(privateRef),
+        ]);
         const userData = userSnap.exists ? (userSnap.data() || {}) : {};
+        const privateData = privateSnap.exists ? (privateSnap.data() || {}) : {};
         const lastActiveDay = userData.lastActiveDay || null;
+        const currentXp = Number(userData.experience ?? userData.xp) || 0;
+        const computedLvl = computeLevelInfo(currentXp).level;
+        const storedLvl = Number(userData.level);
+        const currentLevel = Math.max(Number.isFinite(storedLvl) ? storedLvl : 0, computedLvl);
+        const recentAwards = privateData.xpAwards || userData.xpAwards || {};
+        const dailyAwardedToday = recentAwards[`daily_login:${today}`] === today;
 
         if (lastActiveDay === today) {
+          const activeStreak = Number(userData.activeStreak) || 1;
+          needsDailyLoginXp = !dailyAwardedToday;
+          needsStreakMilestoneXp = activeStreak > 0 && activeStreak % 7 === 0 && recentAwards[`streak_milestone:${activeStreak}_${today}`] !== today;
           result = {
             success: true,
-            activeStreak: Number(userData.activeStreak) || 1,
+            activeStreak,
             activeDaysCount: Number(userData.activeDaysCount) || 1,
             alreadyRecordedToday: true,
             lastActiveDay: today,
+            experience: currentXp,
+            newLevel: currentLevel,
+            xpAwarded: 0,
+            leveledUp: false,
+            coinReward: 0,
           };
           return;
         }
@@ -212,26 +233,32 @@ exports.recordActiveDay = functions
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
 
+        needsDailyLoginXp = !dailyAwardedToday;
+        needsStreakMilestoneXp = newStreak > 0 && newStreak % 7 === 0;
         result = {
           success: true,
           activeStreak: newStreak,
           activeDaysCount: newDaysCount,
           alreadyRecordedToday: false,
           lastActiveDay: today,
+          experience: currentXp,
+          newLevel: currentLevel,
+          xpAwarded: 0,
+          leveledUp: false,
+          coinReward: 0,
         };
       });
 
       // The first active day counts as the daily login and grants its XP. The
-      // award is keyed on the date, so re-opening the app cannot farm it; the
-      // 7-day (and longer) streak milestones grant the separate streak XP.
-      // Post-commit and best-effort: the day is already recorded, so a failed
-      // award must not turn a successful record into an error.
-      if (result && !result.alreadyRecordedToday) {
-        const dailyAward = await awardXpSafe(uid, 'daily_login', { source: today });
-        let streakAward = null;
-        if (result.activeStreak > 0 && result.activeStreak % 7 === 0) {
-          streakAward = await awardXpSafe(uid, 'streak_milestone', { source: `${result.activeStreak}_${today}` });
-        }
+      // award is keyed on the date + idempotency_ledger, so retrying after an
+      // earlier transient failure works safely without ever double-paying.
+      if (result && (needsDailyLoginXp || needsStreakMilestoneXp)) {
+        const dailyAward = needsDailyLoginXp
+          ? await awardXpSafe(uid, 'daily_login', { source: today })
+          : null;
+        const streakAward = needsStreakMilestoneXp
+          ? await awardXpSafe(uid, 'streak_milestone', { source: `${result.activeStreak}_${today}` })
+          : null;
         const totalXpAwarded = (dailyAward?.xpAwarded || 0) + (streakAward?.xpAwarded || 0);
         const finalAward = streakAward?.experience != null ? streakAward : dailyAward;
         result.xpAwarded = totalXpAwarded;
@@ -240,7 +267,7 @@ exports.recordActiveDay = functions
         if (finalAward?.experience != null) result.experience = finalAward.experience;
         result.coinReward = (dailyAward?.coinReward || 0) + (streakAward?.coinReward || 0);
 
-        if (result.activeDaysCount === 1 || (result.activeStreak > 0 && result.activeStreak % 7 === 0)) {
+        if (!result.alreadyRecordedToday && (result.activeDaysCount === 1 || (result.activeStreak > 0 && result.activeStreak % 7 === 0))) {
           await evaluateAchievementsForUser(uid).catch((e) =>
             functions.logger.warn('active-day achievement evaluation failed', { uid, error: e.message })
           );

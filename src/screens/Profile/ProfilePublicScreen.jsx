@@ -1039,7 +1039,6 @@ export default function ProfilePublicScreen() {
 
           {/* 3. Public Civic Ledger Summary */}
           <ProfileMetricsGrid
-            isOwner={false}
             theme={theme}
             profile={effectiveProfile}
             analytics={null}
