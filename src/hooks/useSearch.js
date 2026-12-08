@@ -1,6 +1,6 @@
 // src/hooks/useSearch.js
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchStore } from '../store/searchStore';
 import searchService from '../services/searchService';
 import { debounce, normalizeQuery, isValidQuery, parseCategory } from '../lib/searchUtils';
@@ -8,6 +8,7 @@ import { debounce, normalizeQuery, isValidQuery, parseCategory } from '../lib/se
 export function useSearch() {
   const abortControllerRef = useRef(null);
   const requestSeqRef = useRef(0);
+  const [searchError, setSearchError] = useState(null);
   
   const {
     query,
@@ -95,6 +96,7 @@ export function useSearch() {
     setLoading(true);
     setIsSearching(true);
     setShowSuggestions(false);
+    setSearchError(null);
 
     try {
       const effectiveFilters = options.filters || filters;
@@ -120,18 +122,21 @@ export function useSearch() {
         setResults(response.items || []);
         setHasMore(response.hasMore || false);
         setCursor(response.nextCursor || null);
+        setSearchError(null);
         if (normalizedQuery) {
           addRecent(normalizedQuery);
         }
       } else {
         setResults([]);
         setHasMore(false);
+        setSearchError('Search could not complete. Please try again.');
       }
     } catch (error) {
       if (controller.signal.aborted || reqSeq !== requestSeqRef.current) return;
       if (error.name !== 'AbortError') {
         console.error('[useSearch] Search error:', error);
         setResults([]);
+        setSearchError(error?.message || 'Search failed. Please try again.');
       }
     } finally {
       if (reqSeq === requestSeqRef.current) {
@@ -158,11 +163,15 @@ export function useSearch() {
           ? ['posts', 'videos']
           : [category];
 
+      const rawCursor = useSearchStore.getState().cursor;
+      const isFallbackCursor = typeof rawCursor === 'string' && rawCursor.startsWith('fc_');
       const response = await searchService.search(normalizedQuery, {
         indices,
         hitsPerPage: 20,
         signal,
-        cursor: useSearchStore.getState().cursor,
+        cursor: rawCursor,
+        cursorByIndex: isFallbackCursor ? searchService.takeFallbackCursor(rawCursor) : null,
+        page: isFallbackCursor ? 0 : (Number(rawCursor) || 0),
         filters,
         sortBy: filters?.sortBy,
         facetFilters: buildFacetFilters(filters),
@@ -288,6 +297,7 @@ export function useSearch() {
     selectedTab,
     isSearching,
     showSuggestions,
+    searchError,
     
     // Actions
     search,

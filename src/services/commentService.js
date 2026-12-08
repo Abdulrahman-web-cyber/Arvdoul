@@ -1193,6 +1193,7 @@ class UltimateCommentService {
         this._notifyReply({
           commentId: result.commentId,
           parentCommentId,
+          replyToId: parentComment.comment.userId,
           replyAuthorId: userId,
           replyAuthorName: resolveActorName([options.userName], userId),
           postId: parentComment.comment.postId,

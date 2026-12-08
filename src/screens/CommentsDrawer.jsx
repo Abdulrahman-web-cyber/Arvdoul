@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
 import { enUS } from 'date-fns/locale';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { MessageCircle, X, Send, Loader2, Flag, Reply, Edit3, Trash2, Pin, Heart, MoreHorizontal, AlertTriangle, Search, ChevronDown, ChevronUp, Mic, StopCircle, ChevronsDown, RefreshCw, Link, Lock } from "lucide-react";
+import { MessageCircle, X, Send, Loader2, Flag, Reply, Edit3, Trash2, Pin, Heart, ThumbsDown, MoreHorizontal, AlertTriangle, Search, ChevronDown, ChevronUp, Mic, StopCircle, ChevronsDown, RefreshCw, Link, Lock } from "lucide-react";
 import { useTheme } from '../context/ThemeContext';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import commentService from '../services/commentService.js';
@@ -998,6 +998,7 @@ const CommentItem = memo(({
   onReport,
   onPin,
   onLike,
+  onDislike,
   onReact,
   onLoadReplies,
   onToggleHistory,
@@ -1088,6 +1089,10 @@ const CommentItem = memo(({
   const isCommentLiked = comment.userLiked !== undefined
     ? Boolean(comment.userLiked)
     : likedByArray.includes(currentUser?.uid);
+  const dislikedByArray = comment.dislikesBy ?? [];
+  const isCommentDisliked = comment.userDisliked !== undefined
+    ? Boolean(comment.userDisliked)
+    : dislikedByArray.includes(currentUser?.uid);
 
   const handleSaveEdit = async () => { await onEdit(commentId, editContent); setIsEditing(false); };
   const handleTouchStart = (e) => { touchStartX.current = e.touches[0].clientX; };
@@ -1208,6 +1213,10 @@ const CommentItem = memo(({
               <Heart className={`w-3.5 h-3.5 ${isCommentLiked ? 'fill-red-500 text-red-500' : ''}`} />
               <span>{formatCount(comment.likes)}</span>
             </button>
+            <button type="button" onClick={() => onDislike(commentId)} className="min-h-[44px] px-2 flex items-center gap-1 text-gray-500 hover:text-amber-500 transition-colors" aria-label="Dislike comment" aria-pressed={isCommentDisliked}>
+              <ThumbsDown className={`w-3.5 h-3.5 ${isCommentDisliked ? 'fill-amber-500 text-amber-500' : ''}`} />
+              <span>{formatCount(comment.dislikes)}</span>
+            </button>
             <button type="button" onClick={() => onReply(comment)} className="min-h-[44px] px-2 flex items-center gap-1 text-gray-500 hover:text-purple-500 transition-colors"><Reply className="w-3.5 h-3.5" /> Reply</button>
             <button type="button" onClick={() => setShowActionSheet(!showActionSheet)} aria-label="More comment actions" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 hover:text-purple-500 transition-colors"><MoreHorizontal className="w-3.5 h-3.5" /></button>
             {isAuthor && (
@@ -1259,6 +1268,7 @@ const CommentItem = memo(({
                   onReport={onReport}
                   onPin={onPin}
                   onLike={onLike}
+                  onDislike={onDislike}
                   onReact={onReact}
                   onLoadReplies={onLoadReplies}
                   onToggleHistory={onToggleHistory}
@@ -1940,6 +1950,55 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     }
   }, [currentUser, postId, updateComment]);
 
+  const handleDislike = useCallback(async (commentId) => {
+    if (!currentUser) return;
+    if (pendingLikes.current.has(commentId)) return;
+    pendingLikes.current.add(commentId);
+    const comment = useCommentsStore.getState().getPostState(postId).byId[commentId];
+    if (!comment) { pendingLikes.current.delete(commentId); return; }
+    const wasDisliked = comment.userDisliked !== undefined
+      ? Boolean(comment.userDisliked)
+      : (comment.dislikesBy ?? []).includes(currentUser.uid);
+    const wasLiked = comment.userLiked !== undefined
+      ? Boolean(comment.userLiked)
+      : (comment.likesBy ?? []).includes(currentUser.uid);
+    const currentDislikes = typeof comment.dislikes === 'number' ? comment.dislikes : 0;
+    const currentLikes = typeof comment.likes === 'number' ? comment.likes : 0;
+    const nextDislikes = wasDisliked ? Math.max(0, currentDislikes - 1) : currentDislikes + 1;
+    const nextDislikesBy = wasDisliked
+      ? (comment.dislikesBy ?? []).filter(id => id !== currentUser.uid)
+      : [...new Set([...(comment.dislikesBy ?? []), currentUser.uid])];
+    const nextLikes = wasLiked && !wasDisliked ? Math.max(0, currentLikes - 1) : currentLikes;
+    const nextLikesBy = wasLiked && !wasDisliked
+      ? (comment.likesBy ?? []).filter(id => id !== currentUser.uid)
+      : (comment.likesBy ?? []);
+    updateComment(postId, commentId, {
+      dislikes: nextDislikes,
+      dislikesBy: nextDislikesBy,
+      userDisliked: !wasDisliked,
+      likes: nextLikes,
+      likesBy: nextLikesBy,
+      userLiked: wasLiked && !wasDisliked ? false : comment.userLiked,
+    });
+    try {
+      if (!wasDisliked) await commentService.dislikeComment(commentId, currentUser.uid);
+      else await commentService.removeLikeDislike(commentId, currentUser.uid);
+      toast.success(wasDisliked ? 'Removed comment dislike' : 'Disliked comment', { id: `comment_dislike_${commentId}` });
+    } catch (err) {
+      toast.error(err?.message || 'Failed to update comment dislike', { id: `comment_dislike_${commentId}` });
+      updateComment(postId, commentId, {
+        dislikes: comment.dislikes,
+        dislikesBy: comment.dislikesBy,
+        userDisliked: comment.userDisliked,
+        likes: comment.likes,
+        likesBy: comment.likesBy,
+        userLiked: comment.userLiked,
+      });
+    } finally {
+      pendingLikes.current.delete(commentId);
+    }
+  }, [currentUser, postId, updateComment]);
+
   const handleReact = useCallback(async (commentId, emoji) => {
     if (!currentUser) return;
     const key = `${commentId}_${emoji}`;
@@ -2321,6 +2380,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                               onReport={setReportingComment}
                               onPin={handlePin}
                               onLike={handleLike}
+                              onDislike={handleDislike}
                               onReact={handleReact}
                               onLoadReplies={loadReplies}
                               onToggleHistory={(c) => setHistoryComment(c)}

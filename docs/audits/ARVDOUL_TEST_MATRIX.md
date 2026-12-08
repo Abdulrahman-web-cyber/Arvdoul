@@ -137,3 +137,38 @@ Baseline `origin/main` @ `7260b284`; branch `audit/create-post-performance`.
 
 Blocked as before: Java 21+ emulator suites, two-account device journeys,
 Storage emulator, and any production verification.
+
+---
+
+# Batch 6 — comments, live, stories, alerts, menu, search (2026-12-03)
+
+Branch `audit/create-post-performance`.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| ESLint (errors only) | `npm run lint -- --quiet` | exit 0 |
+| Production build | `npm run build` | exit 0 |
+| Functions syntax | `node --check` on every changed `functions/*.js` | pass |
+| Rules compile (static half) | `npx jest src/__tests__/firestoreRulesCompile.test.js` | 2/2 |
+| Service contract | `npx jest src/__tests__/serviceContract.test.js` | 48/48 |
+| Hook/context contracts | `hookContract`, `contextContract` | pass |
+| Firebase cost guard | `firebaseCostGuard` | pass |
+| Deploy integrity | `deployIntegrity` | pass |
+| Live guards | `liveWiringGuard`, `liveMonetizationGuard`, `livePresenceAndHealthPrivacyRules` | pass |
+| Comment guards | `commentBlockFiltering`, `commentAndMediaLifecycleGuards`, `commentPaginationWiring` | pass |
+| Creator economy | `creatorEconomyAndPayouts` | pass |
+| Search block filter | `searchBlockFiltering` | pass |
+| Post visibility | `postVisibilityEnforcement` | 9/9 |
+| Read-scope privacy | `readScopePrivacyRules` | pass (static half) |
+| Full Jest | `NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false` | **295/295 suites, 3003 passed, 5 skipped, 0 failed** |
+
+## Blocked verification
+
+- Emulator-backed rules checks (Java 21+ unavailable locally).
+- Two-account messaging/blocking journeys.
+- Storage emulator.
+- Algolia index rebuild and production search verification.
+- Live-stream fan-out runtime verification (requires deployed function).
+- Production journeys 1-12.
+
+No production verification is claimed.

@@ -89,12 +89,16 @@ export default function NotificationsScreen() {
     const params = new URLSearchParams(location.search);
     return params.get('tab') === 'network' ? 'network' : 'alerts';
   });
-  const [networkTab, setNetworkTab] = useState('requests');
+  const [networkTab, setNetworkTab] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return params.get('networkTab') === 'follow_requests' ? 'followRequests' : 'requests';
+  });
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.get('tab') === 'network') {
       setMainTab('network');
+      if (params.get('networkTab') === 'follow_requests') setNetworkTab('followRequests');
     }
   }, [location.search]);
 
@@ -1070,9 +1074,15 @@ export default function NotificationsScreen() {
       return;
     }
     if (notif.type === 'follow_request') {
-      // Approve/decline lives on the network tab; the requester's profile only
-      // offers Follow, so routing there left the request unactionable.
-      navigate(notif.actionUrl || '/notifications?tab=network');
+      // Approve/decline lives on the follow-requests sub-tab; the requester's
+      // profile only offers Follow, so routing there left it unactionable.
+      navigate(notif.actionUrl || '/notifications?tab=network&networkTab=follow_requests');
+      return;
+    }
+    if (notif.type === 'friend_request') {
+      // A friend request must land on the requests queue, not the sender's
+      // profile (which cannot accept it).
+      navigate(notif.actionUrl || '/notifications?tab=network&networkTab=requests');
       return;
     }
     if (notif.type === 'message' || notif.type === 'group_message' || notif.type === 'story_reply' || notif.type === 'vibe_reply' || notif.type === 'voice_call' || notif.type === 'video_call' || notif.type === 'incoming_call' || notif.type === 'missed_call') {
@@ -1084,7 +1094,10 @@ export default function NotificationsScreen() {
       return;
     }
     if (notif.videoId || notif.type?.includes('video') || notif.type?.includes('spark')) {
-      navigate(`/sparks/${notif.postId || notif.videoId || notif.id}`);
+      // A notification id is not a video id. Falling back to it sent the tap to
+      // `/sparks/<notificationId>`, a route that always 404s.
+      const videoTarget = notif.postId || notif.videoId;
+      navigate(videoTarget ? `/sparks/${videoTarget}` : '/sparks');
       return;
     }
     if (notif.postId) {
@@ -1111,8 +1124,9 @@ export default function NotificationsScreen() {
       navigate(notif.actionUrl || '/titles');
       return;
     }
-    if (notif.type === 'follow' || notif.type === 'follow_request' || notif.type === 'friend_request' || notif.type === 'friend_accepted' || notif.type === 'follow_accepted') {
-      if (notif.user?.id) navigate(`/profile/${notif.user.id}`);
+    if (notif.type === 'follow' || notif.type === 'friend_accepted' || notif.type === 'follow_accepted') {
+      const actorId = notif.user?.id || notif.senderId;
+      if (actorId) navigate(`/profile/${actorId}`);
       return;
     }
     if (notif.communityId || notif.type?.startsWith('community_')) {

@@ -5,6 +5,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Eye, Heart, MessageCircle, Share2, TrendingUp, BarChart3, Bookmark, Sparkles, Gift, Clock, Film, Megaphone, Coins, ExternalLink } from "lucide-react";
 import { Loader2, AlertTriangle } from 'lucide-react';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
+import { useAuth } from '../context/AuthContext';
 import { formatWatchTime } from '../utils/videoUtils';
 import { LazyImage } from '../components/Shared/LazyImage';
 import postAnalyticsService from '../services/postAnalyticsService.js';
@@ -14,6 +15,7 @@ export default function PostAnalyticsScreen() {
   const { postId } = useParams();
   const navigate = useNavigate();
   const { hasTopAppBar } = useLayoutChrome();
+  const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [post, setPost] = useState(null);
@@ -33,8 +35,9 @@ export default function PostAnalyticsScreen() {
   useEffect(() => {
     let active = true;
     const fetchPostData = async () => {
-      if (!postId) return;
+      if (!postId || !user?.uid) return;
       setLoading(true);
+      setLoadError(null);
       try {
         const [{ default: postService }, sepRes] = await Promise.all([
           import('../services/postService.js'),
@@ -50,6 +53,12 @@ export default function PostAnalyticsScreen() {
         }
         if (!postDoc) {
           setLoadError('This post could not be found, or you do not have access to its analytics.');
+          return;
+        }
+        if (!user?.uid || postDoc.authorId !== user.uid) {
+          // The sharded engagement counters are not owner-scoped, so the screen
+          // must not render another author's analytics.
+          setLoadError('Only the author can view analytics for this post.');
           return;
         }
         if (postDoc) {
@@ -96,7 +105,7 @@ export default function PostAnalyticsScreen() {
     return () => {
       active = false;
     };
-  }, [postId]);
+  }, [postId, user?.uid]);
 
   const show = (value, suffix = '') => (value == null ? '—' : `${value.toLocaleString()}${suffix}`);
   const isVideoPost = Boolean(

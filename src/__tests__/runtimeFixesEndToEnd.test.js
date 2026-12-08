@@ -32,8 +32,6 @@ describe('Notifications completeness & routing', () => {
       'repost',
       'quote',
       'message_request',
-      'voice_call',
-      'video_call',
       'event_invite',
       'event_rsvp',
       'poll_ending',
@@ -45,6 +43,13 @@ describe('Notifications completeness & routing', () => {
     ]) {
       expect(fnNotifications).toContain(`'${type}'`);
     }
+    // Call notifications are server-produced from the call document. Allowing a
+    // client to mint `voice_call`/`video_call` let any account forge a call
+    // record into another inbox.
+    expect(fnNotifications).not.toContain("'voice_call'");
+    expect(fnNotifications).not.toContain("'video_call'");
+    expect(fnNotifications).not.toContain("'incoming_call'");
+    expect(fnNotifications).not.toContain("'missed_call'");
   });
 
   test('sendNotification passes and writeNotification persists senderAvatar, senderUsername, and senderVerified', () => {

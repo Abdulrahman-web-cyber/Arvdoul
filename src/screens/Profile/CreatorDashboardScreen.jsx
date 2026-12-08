@@ -45,14 +45,14 @@ export default function CreatorDashboardScreen() {
   // The canonical active-day count lives on the authenticated user's profile.
   const activeDaysCount = profileSupplement?.activeDaysCount ?? null;
   const userLevel = profileSupplement?.level ?? authUser?.level ?? null;
-  const isCreator = resolveCreatorFlag(profileSupplement || {}, authUser || {}, userLevel)
-    || (typeof userLevel === 'number' && userLevel >= 1);
+  const isCreator = resolveCreatorFlag(profileSupplement || {}, authUser || {}, userLevel);
+  const creatorKnown = isCreator !== null && isCreator !== undefined;
 
   useEffect(() => {
     if (!authInitialized) return;
     if (!currentUserId) navigate('/login', { replace: true });
-    else if (profileSupplement && !isCreator) navigate('/profile', { replace: true });
-  }, [authInitialized, currentUserId, profileSupplement, isCreator, navigate]);
+    else if (profileSupplement && creatorKnown && !isCreator) navigate('/profile', { replace: true });
+  }, [authInitialized, currentUserId, profileSupplement, isCreator, creatorKnown, navigate]);
   
   const analyticsState = useAnalyticsStore();
   const timeframe = analyticsState.timeframe;

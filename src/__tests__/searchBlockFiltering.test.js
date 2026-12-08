@@ -21,9 +21,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const listEdges = jest.fn();
+const getHiddenAuthorIds = jest.fn();
 jest.unstable_mockModule('../services/socialGraphService.js', () => ({
-  getSocialGraphService: () => ({ listEdges }),
-  socialGraphService: { listEdges },
+  getSocialGraphService: () => ({ listEdges, getHiddenAuthorIds }),
+  socialGraphService: { listEdges, getHiddenAuthorIds },
 }));
 
 // `searchService` imports the `offlineQueue` singleton, whose constructor opens
@@ -38,34 +39,29 @@ const { getSearchService } = await import('../services/searchService.js');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const searchSource = fs.readFileSync(path.join(root, 'src/services/searchService.js'), 'utf8');
 
-beforeEach(() => listEdges.mockReset());
+beforeEach(() => { listEdges.mockReset(); getHiddenAuthorIds.mockReset(); });
 
 describe('searchService block filtering', () => {
-  test('_getBlockedUserIds merges both block directions and caches the result', async () => {
-    listEdges.mockImplementation(async (_uid, kind) => ({
-      ids: kind === 'blocked' ? ['blocked-by-me'] : ['blocks-me'],
-      hasMore: false,
-      nextCursor: null,
-    }));
+  test('_getBlockedUserIds uses the shared hidden-author set (blocks both ways + mutes) and caches it', async () => {
+    getHiddenAuthorIds.mockResolvedValue(new Set(['blocked-by-me', 'blocks-me', 'muted-user']));
     const svc = getSearchService();
     svc.blockCache.clear();
 
     const ids = await svc._getBlockedUserIds('viewer-1');
-    expect([...ids].sort()).toEqual(['blocked-by-me', 'blocks-me']);
-    expect(listEdges).toHaveBeenCalledWith('viewer-1', 'blocked', expect.any(Object));
-    expect(listEdges).toHaveBeenCalledWith('viewer-1', 'blocked_by', expect.any(Object));
+    expect([...ids].sort()).toEqual(['blocked-by-me', 'blocks-me', 'muted-user']);
+    expect(getHiddenAuthorIds).toHaveBeenCalledWith('viewer-1');
 
     // Second call is served from the cache (no extra graph reads).
-    listEdges.mockClear();
+    getHiddenAuthorIds.mockClear();
     const again = await svc._getBlockedUserIds('viewer-1');
-    expect([...again].sort()).toEqual(['blocked-by-me', 'blocks-me']);
-    expect(listEdges).not.toHaveBeenCalled();
+    expect([...again].sort()).toEqual(['blocked-by-me', 'blocks-me', 'muted-user']);
+    expect(getHiddenAuthorIds).not.toHaveBeenCalled();
   });
 
   test('_getBlockedUserIds returns an empty set for an anonymous viewer', async () => {
     const svc = getSearchService();
     expect((await svc._getBlockedUserIds(null)).size).toBe(0);
-    expect(listEdges).not.toHaveBeenCalled();
+    expect(getHiddenAuthorIds).not.toHaveBeenCalled();
   });
 
   test('_filterBlockedHits drops blocked authors from posts/videos and blocked users', () => {

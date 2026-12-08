@@ -484,10 +484,11 @@ const ProfileCreatorDashboard = memo(({
   const level = positiveInteger(userLevel);
   const milestone = positiveInteger(LEVEL_GATES?.creatorProfile);
 
-  // Level 1+ accounts and profile owners have direct access to Creator Dashboard insights.
+  // Creator standing is the canonical capability (explicit flag, approved
+  // status, creator tier, or the creator level gate) — not "level 1".
   const resolved = resolveCreatorFlag({ isCreator }, {}, level);
   const eligibilityKnown = resolved !== null && resolved !== undefined;
-  const isEligibleCreator = Boolean(resolved) || Boolean(isOwner) || (level !== null && level >= 1);
+  const isEligibleCreator = Boolean(resolved) || Boolean(isOwner);
 
   // A supported parent value controls; otherwise a local default is used. While the parent controls,
   // the local copy follows it during render, so dropping control never resurrects a stale selection.

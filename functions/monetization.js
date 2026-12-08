@@ -479,11 +479,24 @@ exports.transferCoins = functions.https.onCall(async (data, context) => {
     const isFreshCommit = Boolean(result?._freshCommit);
     if (isFreshCommit) {
       delete result._freshCommit;
-      enqueuePush(toUserId, {
-        title: 'Coins received',
-        body: `You received ${amount} coins from ${senderUid}`,
+      const transferNotice = {
         type: 'coin_transfer',
-        data: { from: senderUid, amount },
+        senderId: senderUid,
+        title: 'Coins received',
+        message: `You received ${amount} coins from another citizen.`,
+        actionUrl: '/wallet',
+        metadata: { amount, actionUrl: '/wallet' },
+      };
+      // The in-app inbox record is the durable notice; the push is best-effort.
+      writeNotification(toUserId, transferNotice)
+        .catch((e) => logger.warn('Coin transfer inbox notification failed', { error: e.message }));
+      enqueuePush(toUserId, {
+        title: transferNotice.title,
+        body: transferNotice.message,
+        type: transferNotice.type,
+        senderId: senderUid,
+        actionUrl: transferNotice.actionUrl,
+        data: { from: senderUid, amount, actionUrl: transferNotice.actionUrl },
       }).catch((e) => logger.warn('Coin transfer notification failed', { error: e.message }));
     }
 
@@ -2047,6 +2060,7 @@ exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
     const uid = getUserIdFromContext(context);
     const { countryCode = 'US', returnUrl } = data || {};
     await checkRateLimit(uid, 'createPayoutAccount', 5, 60000);
+    await assertCreatorStanding(uid);
     const stripe = getStripe();
     if (!stripe) throw new functions.https.HttpsError('failed-precondition', 'Payouts are not configured yet.');
 
@@ -3093,6 +3107,26 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
   } catch (err) { throw handleError(err); }
 });
 
+// Creator-only commercial surfaces (payout onboarding, affiliate links, promo
+// codes) are not available to every signed-in account. The client gate is a
+// convenience; this server check is the authorization boundary. Standing is
+// the same decision as `resolveCreatorFlag` on the client: explicit flag,
+// approved status, a non-standard tier, or the canonical creator level gate.
+function hasCreatorStanding(userData) {
+  if (!userData) return false;
+  const caps = getCreatorCapabilities(userData);
+  const level = Number(userData.level);
+  return Boolean(caps.isCreator) || (Number.isFinite(level) && level >= LEVEL_GATES.creatorProfile);
+}
+
+async function assertCreatorStanding(uid) {
+  const snap = await admin.firestore().collection('users').doc(uid).get();
+  if (!snap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
+  if (!hasCreatorStanding(snap.data())) {
+    throw new functions.https.HttpsError('failed-precondition', 'Creator standing is required for this feature.');
+  }
+}
+
 // ----------------------------------------------------------------------
 // 17. Affiliate Links & Promo Codes — tracked creator commercial attribution
 // ----------------------------------------------------------------------
@@ -3100,6 +3134,7 @@ exports.createAffiliateLink = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'createAffiliateLink', 20, 60000);
+    await assertCreatorStanding(uid);
 
     const { postId = null, label = '', destinationUrl, commissionRatePct = 10 } = data || {};
     if (typeof destinationUrl !== 'string' || !/^https?:\/\//i.test(destinationUrl.trim())) {
@@ -3126,6 +3161,7 @@ exports.createPromoCode = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'createPromoCode', 20, 60000);
+    await assertCreatorStanding(uid);
 
     const { code, discountText = '', expiresAt = null } = data || {};
     const cleanCode = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 48);

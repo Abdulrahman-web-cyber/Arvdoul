@@ -1369,9 +1369,11 @@ export default function AppRoutes() {
       
       {/* Offline Status Screen */}
       <Route path="/offline" element={
-        <Suspense fallback={<RouteFallback />}>
-          <OfflineStatusScreen />
-        </Suspense>
+        <ProtectedRoute>
+          <Suspense fallback={<RouteFallback />}>
+            <OfflineStatusScreen />
+          </Suspense>
+        </ProtectedRoute>
       } />
 
       {/* Sync Conflict Resolution */}

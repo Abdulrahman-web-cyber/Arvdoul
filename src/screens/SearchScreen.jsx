@@ -22,6 +22,7 @@ import CreatorCarousel from '../components/search/CreatorCarousel';
 import SearchFilters from '../components/search/SearchFilters';
 import SponsoredPostCard from '../components/Ads/SponsoredPostCard';
 import { BRAND_GRADIENT, tokens, brandRgba} from '../design-system/tokens.js';
+import ErrorState from '../design-system/ErrorState.jsx';
 
 /**
  * ARVDOUL Design Tokens — the brand gradient comes from the design system so
@@ -88,6 +89,7 @@ const SearchScreen = memo(() => {
     hasMore,
     selectedTab,
     showSuggestions,
+    searchError,
     search,
     loadMore,
     updateQuery,
@@ -447,6 +449,15 @@ const SearchScreen = memo(() => {
   // Show search results or home content
   const renderContent = () => {
     if (hasSearched && (query.trim() || selectedTab !== 'all')) {
+      if (searchError) {
+        return (
+          <ErrorState
+            title="Search unavailable"
+            message={searchError}
+            onRetry={() => search(query, { immediate: true })}
+          />
+        );
+      }
       return (
         <SearchResults
           results={results}

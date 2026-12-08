@@ -276,3 +276,47 @@ diff review below.
 Not run. Java 21+ is unavailable locally, so rules, two-account and shard
 forgery suites remain blocked. No deploy, migration or production data change
 was performed.
+
+---
+
+# Batch 6 — 2026-12-03 (comments, live, stories, alerts, menu, search)
+
+Branch `audit/create-post-performance`, baseline from the previous batch
+(`6f2729dd`). Repairs were kept to the six requested subsystems and their
+direct read models. No deploy, migration or production data change was
+performed.
+
+| Finding | Files | Root cause | Repair | Tests | Remaining risk |
+| --- | --- | --- | --- | --- | --- |
+| N705 | `firestore.rules`, `src/__tests__/readScopePrivacyRules.test.js` | `comments` was readable by any signed-in user, so comments on a followers-only/private post leaked | `commentParentReadable()` resolves the parent post through `postDataReadable()` | `readScopePrivacyRules` | rules `get()` costs one parent read per candidate comment |
+| N706 | `firestore.rules` | live chat comments were readable by any signed-in user | `live_comments` read now calls `liveStreamVisible()` | `firestoreRulesCompile` | same per-document parent read cost |
+| N707 | `src/screens/LiveScreen.jsx`, `src/services/liveService.js` | `/live?stream=` deep links were dropped; streamers had no delete-comment action | query-param auto-open + `deleteLiveComment` + moderator delete control | build + lint | two-account emulator run not available |
+| N708 | `functions/live.js`, `firestore.indexes.json` | no `live_started` fan-out and no sweep for streams whose broadcaster disappeared | follower fan-out through `writeNotification`/`enqueuePush`, `(status,startTime)` index, 10-minute stale sweep | functions syntax | fan-out bounded to 200 followers |
+| N709 | `firestore.indexes.json` | Vibe feed query mixed equality + `expiresAt` inequality + `createdAt` order without a matching composite | added `(userId,isDeleted,expiresAt,createdAt DESC)` | index coverage guard | index must be deployed before the query |
+| N710 | `functions/stories.js` | story delete/expiry left `users/*/feeds/{storyId}` rows behind | bounded collection-group cleanup on delete and cleanup job | `integrationWiring` | up to 20 pages of 400 per story |
+| N711 | `src/services/userService.js` | block/mute invalidated the post feed but not the story or search caches | call `storyService._invalidateFeedCache` and `searchService.clearCache` from the single graph-mutation funnel | `commentAndMediaLifecycleGuards` | none |
+| N712 | `functions/pushQueue.js` | push was gated on preferences but not on a block | resolve `senderId` and skip when `isBlockedPair` | functions syntax | fails open on a graph read error by design |
+| N713 | `functions/notifications.js`, `src/__tests__/runtimeFixesEndToEnd.test.js` | client could mint `voice_call`/`video_call`/`incoming_call`/`missed_call`/`creator_request`/`royal_announcement` | removed trusted types from the client allowlist; calls are server-produced | `runtimeFixesEndToEnd` | server producers must keep using `writeNotification` |
+| N714 | `functions/monetization.js` | coin transfer sent only a push, no durable inbox row | `writeNotification` with `/wallet` destination + push | functions syntax | none |
+| N715 | `src/screens/NotificationsScreen.jsx` | `follow_request`/`friend_request` taps opened a profile that cannot approve; network sub-tab ignored the URL | route to `?tab=network&networkTab=follow_requests` / `requests`; URL drives `networkTab` | build + lint | none |
+| N716 | `src/screens/NotificationsScreen.jsx` | video notification fell back to the notification id, a guaranteed 404 | use `postId`/`videoId`, otherwise `/sparks` | build + lint | none |
+| N717 | `src/services/searchService.js`, `src/hooks/useSearch.js`, `functions/search.js` | fallback pagination re-sliced page 0, mute was not filtered, video index omitted privacy/author fields, profile-info scope was republished | absolute-offset fix, resumable fallback cursor, `getHiddenAuthorIds`, video `authorIsPrivate` gate + author fields, scoped bio/location masking | `searchBlockFiltering` | Algolia index must be rebuilt to drop previously indexed private videos |
+| N718 | `src/screens/Profile/CreatorDashboardScreen.jsx`, `src/components/profile/ProfileCreatorDashboard.jsx`, `src/screens/CreatorPayoutScreen.jsx`, `src/screens/PostAnalyticsScreen.jsx`, `functions/monetization.js` | creator surfaces unlocked at level 1; payout screen was reachable by any signed-in account; post analytics were readable for any post; withdrawal UI used total rather than spendable balance | canonical `resolveCreatorFlag`, auth/creator gate + server `assertCreatorStanding`, author-only analytics, `getAvailableBalance` (coins − locked) | `creatorEconomyAndPayouts`, `googleAuthProfileUiFixes` | Stripe onboarding still requires production credentials |
+| N719 | `src/routes/AppRoutes.jsx` | `/offline` rendered without authentication | wrapped in `ProtectedRoute` | build | none |
+| N720 | `src/hooks/useSearch.js`, `src/screens/SearchScreen.jsx` | search failure rendered an empty result with no explanation | `searchError` state + `ErrorState` retry | build + lint | none |
+
+## Verification
+
+- `npm run build` → exit 0.
+- `npx eslint <changed files>` → 0 errors.
+- Targeted suites (`firestoreRulesCompile`, `serviceContract`, `hookContract`,
+  `contextContract`, `firebaseCostGuard`, `deployIntegrity`, live, comment,
+  creator-economy) → green.
+- Full Jest suite → see `ARVDOUL_TEST_MATRIX.md` (final run recorded there).
+- `node --check` on every changed `functions/*.js` → pass.
+
+## Emulator / production
+
+Not run. Java 21+ is unavailable locally, so emulator-backed rules,
+two-account messaging/blocking and Storage checks remain blocked. No deploy was
+performed.

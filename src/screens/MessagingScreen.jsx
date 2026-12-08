@@ -2,7 +2,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/MessagingScreen.jsx
 
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -277,7 +277,17 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   const hasWarmConversations = Boolean(
     Array.isArray(initialWarmInbox?.conversations) && initialWarmInbox.conversations.length > 0
   );
-  const [activeFilter, setActiveFilter] = useState('all');
+  const [searchParams] = useSearchParams();
+  const [activeFilter, setActiveFilter] = useState(() => {
+    const tab = searchParams.get('tab');
+    return ['requests', 'calls', 'unread', 'groups', 'personal', 'channels', 'archived'].includes(tab) ? tab : 'all';
+  });
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (['requests', 'calls', 'unread', 'groups', 'personal', 'channels', 'archived'].includes(tab)) {
+      setActiveFilter(tab);
+    }
+  }, [searchParams]);
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [conversations, setConversations] = useState(() => (

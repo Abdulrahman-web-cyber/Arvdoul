@@ -133,6 +133,17 @@ class ProfessionalUserService {
       import('./feedService.js')
         .then(({ getFeedService }) => getFeedService?.().invalidateViewerFeed?.(userId))
         .catch(logIgnored('src/services/userService.js:117'));
+      // Story/Vibe feeds cache the hidden-author-filtered group list under a
+      // viewer-scoped key. A block/mute must drop it in the same turn, or the
+      // muted author's Vibes stay on screen for the cache TTL.
+      import('./storyService.js')
+        .then(({ getStoryService }) => getStoryService?.()._invalidateFeedCache?.(userId))
+        .catch(logIgnored('src/services/userService.js:121'));
+      // Search caches fused result pages and the blocked/muted set. Drop both
+      // so a new block is reflected immediately.
+      import('./searchService.js')
+        .then(({ getSearchService }) => getSearchService?.().clearCache?.())
+        .catch(logIgnored('src/services/userService.js:126'));
     }
     if (emitConnectionsMutated) {
       if (!options?.preserveWarmConnections) {

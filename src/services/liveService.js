@@ -563,6 +563,15 @@ class UltimateLiveService {
         ...doc.data(),
         startTime: doc.data().startTime?.toDate?.()?.toISOString(),
       }));
+      // `viewerCount` on the stream doc is a seeded owner-writable field; the
+      // live number is the sharded counter. Overlay it before rendering the
+      // discovery cards, or every card reads a fabricated 0.
+      await countersManager.applyAll({
+        items: streams,
+        collection: 'live_streams',
+        fields: ['viewerCount'],
+        scope: 'top',
+      });
       // A blocked/blocked-by/muted host's stream must not surface in the
       // discovery list (same rule as the video feed and the other discovery
       // surfaces). Only applied when a viewer is supplied.
@@ -825,6 +834,19 @@ class UltimateLiveService {
     }
   }
 
+  async deleteLiveComment(streamId, commentId, userId) {
+    try {
+      await this._ensureInitialized();
+      const { doc, deleteDoc } = await import('firebase/firestore');
+      if (!streamId || !commentId || !userId) throw new Error('streamId, commentId and userId are required');
+      await deleteDoc(doc(this.firestore, 'live_comments', commentId));
+      return { success: true, commentId };
+    } catch (error) {
+      logger.error('Delete live comment failed', { error: error.message, streamId, commentId });
+      throw enhanceError(error, 'Failed to delete comment');
+    }
+  }
+
   /**
    * Authors whose live comments must not surface for the viewer: blocked,
    * blocked-by and muted. Delegates to the graph spine (bounded, fails open).
@@ -977,12 +999,17 @@ class UltimateLiveService {
         throw new Error('You can only view your own earnings');
       }
       
+      const viewerCount = await countersManager.get({
+        docPath: `live_streams/${streamId}`,
+        field: 'viewerCount',
+        fallback: data.viewerCount || 0,
+      });
       return {
         streamId,
         totalGifts: data.stats?.totalGifts || 0,
         totalTips: data.stats?.totalTips || 0,
         coinsEarned: data.stats?.coinsEarned || 0,
-        viewerCount: data.viewerCount || 0,
+        viewerCount,
         duration: data.duration || 0,
       };
     } catch (error) {
@@ -1143,6 +1170,7 @@ export const sendLiveComment = (streamId, userId, comment) => getLiveService().s
 export const getLiveComments = (streamId, options) => getLiveService().getLiveComments(streamId, options);
 export const sendLiveGift = (streamId, senderId, recipientId, giftType) => getLiveService().sendLiveGift(streamId, senderId, recipientId, giftType);
 export const sendLiveTip = (streamId, senderId, amount) => getLiveService().sendLiveTip(streamId, senderId, amount);
+export const deleteLiveComment = (streamId, commentId, userId) => getLiveService().deleteLiveComment(streamId, commentId, userId);
 export const getLiveEarnings = (streamId, userId) => getLiveService().getLiveEarnings(streamId, userId);
 export const getLiveAnalytics = (streamId) => getLiveService().getLiveAnalytics(streamId);
 export const getUserLiveAnalytics = (userId, days) => getLiveService().getUserLiveAnalytics(userId, days);

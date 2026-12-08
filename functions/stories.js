@@ -792,6 +792,7 @@ exports.cleanupExpiredStories = functions.pubsub
           }
         }
 
+        await deleteStoryFanoutEntries(storyId);
         await doc.ref.delete();
         totalDeleted++;
       }
@@ -803,6 +804,26 @@ exports.cleanupExpiredStories = functions.pubsub
     log('info', 'Expired story cleanup completed', { totalDeleted });
     return null;
   });
+
+// Fan-out entries live at users/{followerId}/feeds/{storyId}. Deleting the
+// story without them left a dead row in every follower's strip, so the feed
+// kept paging over entries whose story no longer exists.
+async function deleteStoryFanoutEntries(storyId) {
+  if (!storyId) return;
+  let safety = 0;
+  while (safety++ < 20) {
+    const snap = await db.collectionGroup('feeds')
+      .where('storyId', '==', storyId)
+      .limit(400)
+      .get();
+    if (snap.empty) break;
+    const batch = db.batch();
+    snap.docs.forEach((doc) => batch.delete(doc.ref));
+    await commitBatchWithRetry(batch);
+    if (snap.size < 400) break;
+  }
+}
+
 
 // ----------------------------------------------------------------------
 //  7. retryFailedFanoutTasks – retry recent failed tasks
@@ -1432,6 +1453,8 @@ exports.deleteVibe = functions.https.onCall(async (data, context) => {
     deletedAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   });
+
+  await deleteStoryFanoutEntries(storyId);
 
   // Delete media only if NOT preserved inside creator's archive
   const archiveSnap = await db.collection('archived_stories').doc(storyId).get().catch(() => null);

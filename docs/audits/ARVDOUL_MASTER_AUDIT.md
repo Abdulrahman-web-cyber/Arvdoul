@@ -214,3 +214,20 @@ It separates implemented capability (§2) from proposed work.
 - N704: DOMPurify patched to 3.5.1, gRPC and websocket-driver overridden to
   their fixed lines, and the lockfile resynchronised; React Router 7 and the
   ESM-only cross-spawn 8 remain a dedicated follow-up.
+
+---
+
+## Batch 6 status — comments, live, stories, alerts, menu, search (2026-12-03)
+
+- Repository baseline: `audit/create-post-performance` @ `6f2729dd` before this batch.
+- Confirmed defects closed in this batch: N705–N720 (see defect register and repair log).
+- Repairs: comment/live read visibility, live deep-link + delete + start fan-out +
+  stale sweep, story feed index + fan-out cleanup, block/mute cache invalidation,
+  push block gate, notification allowlist hardening, request/video routing,
+  coin-transfer inbox record, search pagination/mute/privacy/error state,
+  creator/payout/analytics authorization, offline route protection.
+- Verification: full Jest **295/295 suites, 3003 passed, 5 skipped, 0 failed**;
+  build and lint pass; functions syntax pass.
+- Still blocked: emulator-backed rules/two-account/Storage suites, Algolia index
+  rebuild, live fan-out runtime check, production verification.
+- No deploy, migration or production data change was performed.

@@ -149,7 +149,15 @@ function buildPostRecord(postId, data) {
 }
 
 function isVideoIndexable(data) {
-  return Boolean(data && data.status === 'ready' && data.visibility === 'public' && data.isDeleted !== true);
+  // A private account's Sparks are readable only by approved followers. The
+  // video record previously omitted the flag, so search served them to anyone.
+  return Boolean(
+    data
+    && data.status === 'ready'
+    && data.visibility === 'public'
+    && data.isDeleted !== true
+    && data.authorIsPrivate !== true
+  );
 }
 
 function buildVideoRecord(videoId, data) {
@@ -157,8 +165,12 @@ function buildVideoRecord(videoId, data) {
   const likes = data.stats?.likes || 0;
   return {
     objectID: videoId,
+    type: 'video',
     title: data.title || 'Untitled',
     description: data.description || '',
+    authorId: data.userId || data.authorId || data.creatorId || null,
+    authorName: data.authorName || data.creatorName || data.creatorDisplayName || '',
+    authorIsPrivate: data.authorIsPrivate === true,
     tags: data.tags || [],
     category: data.tags?.[0] || data.category || 'General',
     duration: data.duration || 0,
@@ -173,16 +185,22 @@ function buildVideoRecord(videoId, data) {
 }
 
 function buildUserRecord(userId, data) {
+  // `profileInfo` is a real scope for the descriptive identity card. The
+  // world-readable users doc still carries bio/location, but the search index
+  // must not republish a FOLLOWERS/ONLY_ME value to anonymous search clients.
+  const infoScope = data?.privacy?.profileInfo || data?.profile?.privacy?.profileInfo || 'EVERYONE';
+  const infoPublic = infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
   return {
     objectID: userId,
     username: data.username || '',
     displayName: data.displayName || '',
-    bio: data.bio || '',
+    bio: infoPublic ? (data.bio || '') : '',
     photoURL: data.photoURL || null,
     followerCount: data.followerCount || 0,
     isVerified: !!data.isVerified,
     isCreator: !!data.isCreator,
-    location: data.location || '',
+    isPrivate: data.isPrivate === true,
+    location: infoPublic ? (data.location || '') : '',
     createdAt: toUnixTimestamp(data.createdAt),
     updatedAt: toUnixTimestamp(data.updatedAt || data.createdAt),
   };

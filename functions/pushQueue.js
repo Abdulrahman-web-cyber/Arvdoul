@@ -17,7 +17,7 @@
 const { CloudTasksClient } = require('@google-cloud/tasks');
 const admin = require('firebase-admin');
 const { logger } = require('./logger');
-const { shouldDeliver } = require('./notificationWriter');
+const { shouldDeliver, isBlockedPair } = require('./notificationWriter');
 
 const PUSH_QUEUE_COLLECTION = 'push_queue';
 
@@ -60,6 +60,18 @@ async function persistPushTask(userId, payload) {
  */
 async function enqueuePush(userId, payload) {
   if (!userId) throw new Error('enqueuePush requires a userId');
+
+  // A block must cut the push channel too. The in-app writer checked this, but
+  // every other producer (gifts, comments, follows, calls) enqueued push
+  // directly, so a blocked sender's notification still reached the phone.
+  const senderId = payload?.senderId
+    || payload?.data?.senderId
+    || payload?.data?.from
+    || payload?.data?.fromUserId;
+  if (senderId) {
+    const blocked = await isBlockedPair(admin.firestore(), senderId, userId);
+    if (blocked) return { queued: 'skipped', reason: 'blocked' };
+  }
 
   // The recipient's category / DND settings gate push too, not just the in-app
   // record: a gift push that ignored `giftNotifications` reached the phone of a

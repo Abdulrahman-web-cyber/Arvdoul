@@ -937,3 +937,26 @@ Blocked, Unresolved.
 | Regression test | `npm ci --dry-run`; full suite; production build |
 | Verification | `npm ci --dry-run` passes; build and tests pass |
 | Remaining risk | React Router 7 is semver-major and cross-spawn 8 is ESM-only (`node >=22.13`) while `@modelcontextprotocol/sdk` consumes it as CJS; both need a dedicated compatibility batch. Firebase 13 is not required to clear the gRPC advisory after the override. |
+
+---
+
+## Batch 6 — comments, live, stories, alerts, menu, search (N705–N720)
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair | Regression test | Verification |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| N705 | Comments / privacy | High | Fixed, static guard green | Comments on a private/followers-only post were readable by any signed-in user | `comments` read was `isSignedIn()` only | parent-post visibility helper in rules | `readScopePrivacyRules` | rules compile + guard |
+| N706 | Live / privacy | High | Fixed | Live chat on a private stream was readable by any signed-in user | same signed-in-only read | `liveStreamVisible()` gate | rules compile | guard |
+| N707 | Live / UX | Medium | Fixed | `live_started` taps did not open the stream; no comment deletion | no query-param handling / service method | deep link + `deleteLiveComment` | build + lint | automated only |
+| N708 | Live / alerts | High | Fixed | Followers never learned a stream started; abandoned streams stayed live forever | no fan-out or sweep | trigger + pubsub sweep + index | functions syntax | needs deploy |
+| N709 | Stories / data | High | Fixed | Vibe feed query failed with a missing composite index | no `(userId,isDeleted,expiresAt,createdAt)` index | index added | index coverage | needs deploy |
+| N710 | Stories / data | Medium | Fixed | Deleted/expired Vibes left dead feed rows | fan-out rows were never removed | bounded cleanup | `integrationWiring` | automated |
+| N711 | Social graph / caches | Medium | Fixed | A block/mute left the author's Vibes/search results cached | only the post feed was invalidated | invalidate story + search caches | lifecycle guard | automated |
+| N712 | Alerts / safety | High | Fixed | A blocked sender's push still reached the phone | push gate skipped block check | `isBlockedPair` in `enqueuePush` | functions syntax | automated |
+| N713 | Alerts / security | High | Fixed | Any client could forge call/creator/royal notices | trusted types were in the client allowlist | removed from allowlist | `runtimeFixesEndToEnd` | automated |
+| N714 | Economy / alerts | Medium | Fixed | Coin recipient got a push but no inbox record | no `writeNotification` call | durable notice + destination | functions syntax | automated |
+| N715 | Alerts / navigation | High | Fixed | Request notifications opened a profile with no approve action | router ignored request queue | queue deep link | build | automated |
+| N716 | Alerts / navigation | Medium | Fixed | Video notification tapped to a 404 | notification id used as video id | real id or `/sparks` | build | automated |
+| N717 | Search | High | Fixed | Page 2 repeated page 1; muted authors appeared; private Sparks indexed | offset/cursor/mute/index gaps | offset + cursor token + hidden set + privacy gate | `searchBlockFiltering` | index rebuild required |
+| N718 | Creator economy / analytics | High | Fixed | Level-1 accounts saw creator payouts; analytics exposed to any viewer | level >= 1 client gate; no server gate; no author check | canonical standing, server gate, author-only analytics, spendable balance | `creatorEconomyAndPayouts`, `googleAuthProfileUiFixes` | automated |
+| N719 | Menu / routing | Medium | Fixed | `/offline` was reachable signed out | route omitted `ProtectedRoute` | wrapped | build | automated |
+| N720 | Search / UX | Low | Fixed | Failed search looked like "no results" | no error state | `searchError` + retry | build | automated |
