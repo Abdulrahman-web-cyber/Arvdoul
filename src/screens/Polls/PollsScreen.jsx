@@ -31,14 +31,43 @@ function formatEndsIn(endsAt) {
   return `${Math.floor(diffHrs / 24)}d left`;
 }
 
+const POLLS_WARM_PREFIX = 'arvdoul_polls_warm_';
+const POLLS_WARM_TTL_MS = 10 * 60 * 1000;
+
+function readWarmPolls(category, userId) {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(`${POLLS_WARM_PREFIX}${userId || 'anon'}_${category}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.items)) return null;
+    if (Date.now() - (Number(parsed.ts) || 0) > POLLS_WARM_TTL_MS) return null;
+    return parsed.items;
+  } catch {
+    return null;
+  }
+}
+
+function writeWarmPolls(category, userId, items) {
+  if (typeof window === 'undefined' || !window.localStorage || !Array.isArray(items)) return;
+  try {
+    window.localStorage.setItem(
+      `${POLLS_WARM_PREFIX}${userId || 'anon'}_${category}`,
+      JSON.stringify({ ts: Date.now(), items: items.slice(0, 30) })
+    );
+  } catch {
+    /* best-effort cache */
+  }
+}
+
 export default function PollsScreen() {
   const { theme } = useTheme();
   const { user } = useAuth();
   const isDark = theme === 'dark';
 
-  const [polls, setPolls] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [loading, setLoading] = useState(true);
+  const [polls, setPolls] = useState(() => readWarmPolls('All', user?.uid) || []);
+  const [loading, setLoading] = useState(() => !(readWarmPolls('All', user?.uid)?.length > 0));
   const [loadError, setLoadError] = useState(null);
   const [votingPollId, setVotingPollId] = useState(null);
 
@@ -49,15 +78,25 @@ export default function PollsScreen() {
   const [newCategory, setNewCategory] = useState('Tech & Trends');
   const [optionsList, setOptionsList] = useState(['', '']);
 
-  const loadPolls = useCallback(async () => {
-    setLoading(true);
+  const loadPolls = useCallback(async ({ silent = false } = {}) => {
+    const warm = readWarmPolls(selectedCategory, user?.uid);
+    if (warm && warm.length > 0) {
+      setPolls(warm);
+      setLoading(false);
+      silent = true;
+    } else if (!silent) {
+      setLoading(true);
+    }
     setLoadError(null);
     try {
       const data = await pollService.getPolls(selectedCategory, user?.uid);
       setPolls(data);
+      writeWarmPolls(selectedCategory, user?.uid, data);
     } catch (err) {
-      setLoadError(err?.message || 'Failed to load polls');
-      toast.error('Failed to load polls');
+      if (!warm || warm.length === 0) {
+        setLoadError(err?.message || 'Failed to load polls');
+        toast.error('Failed to load polls');
+      }
     } finally {
       setLoading(false);
     }
@@ -77,17 +116,21 @@ export default function PollsScreen() {
 
     try {
       const updated = await pollService.votePoll(poll.id, optionId, 0, 0, user);
-      setPolls((prev) =>
-        prev.map((p) =>
+      setPolls((prev) => {
+        const next = prev.map((p) =>
           p.id === poll.id ? { ...p, ...updated, hasVoted: updated?.hasVoted || optionId } : p
-        )
-      );
+        );
+        writeWarmPolls(selectedCategory, user?.uid, next);
+        return next;
+      });
       toast.success('Your vote has been recorded!');
     } catch (err) {
       if (String(err?.message || '').toLowerCase().includes('already voted')) {
-        setPolls((prev) =>
-          prev.map((p) => (p.id === poll.id && !p.hasVoted ? { ...p, hasVoted: optionId } : p))
-        );
+        setPolls((prev) => {
+          const next = prev.map((p) => (p.id === poll.id && !p.hasVoted ? { ...p, hasVoted: optionId } : p));
+          writeWarmPolls(selectedCategory, user?.uid, next);
+          return next;
+        });
       }
       toast.error(err?.message || 'Could not submit your vote');
     } finally {

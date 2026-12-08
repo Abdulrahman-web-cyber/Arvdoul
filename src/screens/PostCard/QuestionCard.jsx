@@ -393,7 +393,7 @@ const QuestionCard = React.memo(({
 
   // Neon purple styling (works in both light and dark themes)
   const neonGradient = BRAND_GRADIENT;
-  const buttonGlow = `0 0 8px rgba(236, 72, 153, 0.4)`;
+  const buttonGlow = '0 0 12px rgba(68, 49, 247, 0.32)';
   const cardShadow = tokens.shadowDirectional || '0 8px 24px -6px rgba(0,0,0,0.4), 0 4px 12px rgba(0,0,0,0.1)';
 
   const reputationLevel = getReputationLevel(unknownNumber(userReputation));

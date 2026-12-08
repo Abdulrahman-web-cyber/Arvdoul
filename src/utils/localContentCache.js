@@ -35,6 +35,8 @@ export const LOCAL_GRAPH_WARM_PREFIX = 'arvdoul_graph_warm_';
 export const LOCAL_ANALYTICS_WARM_PREFIX = 'arvdoul_analytics_warm_';
 export const LOCAL_NAV_BADGES_WARM_PREFIX = 'arvdoul_nav_badges_warm_';
 export const LOCAL_PUBLIC_PROFILE_WARM_PREFIX = 'arvdoul_pub_profile_warm_';
+export const LOCAL_PROFILE_POSTS_WARM_PREFIX = 'arvdoul_profile_posts_warm_';
+export const LOCAL_COMMENTS_WARM_PREFIX = 'arvdoul_comments_warm_';
 
 const CREATE_POST_DB_NAME = 'arvdoul_create_post_v6';
 const CREATE_POST_DB_VERSION = 5;
@@ -159,7 +161,9 @@ export function sweepStaleWarmCaches({
       key.startsWith(LOCAL_ADMIN_WARM_PREFIX) ||
       key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ||
       key.startsWith(LOCAL_NAV_BADGES_WARM_PREFIX) ||
-      key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX);
+      key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX) ||
+      key.startsWith(LOCAL_PROFILE_POSTS_WARM_PREFIX) ||
+      key.startsWith(LOCAL_COMMENTS_WARM_PREFIX);
 
     if (!isWarm) continue;
 
@@ -176,9 +180,12 @@ export function sweepStaleWarmCaches({
         key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) ||
         key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ||
         key.startsWith(LOCAL_NAV_BADGES_WARM_PREFIX) ||
-        key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX)) &&
+        key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX) ||
+        key.startsWith(LOCAL_PROFILE_POSTS_WARM_PREFIX) ||
+        key.startsWith(LOCAL_COMMENTS_WARM_PREFIX)) &&
       !key.includes(`_${currentUid}`) &&
-      !key.startsWith(`${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${currentUid}_`)
+      !key.startsWith(`${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${currentUid}_`) &&
+      !key.startsWith(`${LOCAL_PROFILE_POSTS_WARM_PREFIX}${currentUid}_`)
     ) {
       storage.removeItem(key);
       removed += 1;
@@ -233,7 +240,9 @@ export function sweepStaleWarmCaches({
         entry.key.startsWith(LOCAL_CONNECTIONS_WARM_PREFIX) ||
         entry.key.startsWith(LOCAL_NOTIFS_WARM_PREFIX) ||
         entry.key.startsWith(LOCAL_ANALYTICS_WARM_PREFIX) ||
-        entry.key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX)
+        entry.key.startsWith(LOCAL_PUBLIC_PROFILE_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_PROFILE_POSTS_WARM_PREFIX) ||
+        entry.key.startsWith(LOCAL_COMMENTS_WARM_PREFIX)
       ) {
         storage.removeItem(entry.key);
         entry.dropped = true;
@@ -429,6 +438,91 @@ export function invalidateWarmPublicProfilesForTarget(targetUid, viewerUid = nul
       storage.removeItem(key);
     }
   }
+}
+
+const PROFILE_POSTS_WARM_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Synchronous, viewer-scoped warm profile post grid cache (`viewerUid_targetUid`)
+ * so both My Profile and Public Profiles paint posts on Frame 1 while Firestore
+ * revalidates silently in the background.
+ */
+export function readWarmProfilePosts(viewerUid, targetUid) {
+  if (!targetUid) return null;
+  const vKey = viewerUid || 'anon';
+  const tKey = String(targetUid).trim();
+  if (!tKey) return null;
+  return readWarmJson(`${LOCAL_PROFILE_POSTS_WARM_PREFIX}${vKey}_${tKey}`, PROFILE_POSTS_WARM_TTL_MS);
+}
+
+export function writeWarmProfilePosts(viewerUid, targetUid, data) {
+  if (!targetUid || !data || typeof data !== 'object') return;
+  const vKey = viewerUid || 'anon';
+  const tKey = String(targetUid).trim();
+  if (!tKey) return;
+  const compactPosts = (Array.isArray(data.posts) ? data.posts : [])
+    .filter((p) => p && p.id && !p.isDeleted && p.status !== 'deleted' && p.status !== 'scheduled')
+    .slice(0, 12)
+    .map(compactWarmFeedPost);
+  writeWarmJson(`${LOCAL_PROFILE_POSTS_WARM_PREFIX}${vKey}_${tKey}`, {
+    posts: compactPosts,
+    postsCount: typeof data.postsCount === 'number' ? data.postsCount : null,
+    postsLikesCount: typeof data.postsLikesCount === 'number' ? data.postsLikesCount : null,
+    hasMore: Boolean(data.hasMore),
+    nextCursor: data.nextCursor || null,
+  });
+}
+
+const COMMENTS_WARM_TTL_MS = 15 * 60 * 1000;
+
+/**
+ * Synchronous warm comments cache keyed by `(postId, viewerUid)` so opening
+ * CommentsDrawer renders cached comments immediately without a loading flash.
+ */
+export function readWarmComments(postId, viewerUid = null) {
+  if (!postId) return null;
+  const vKey = viewerUid || 'anon';
+  return readWarmJson(`${LOCAL_COMMENTS_WARM_PREFIX}${postId}_${vKey}`, COMMENTS_WARM_TTL_MS);
+}
+
+export function writeWarmComments(postId, viewerUid = null, data) {
+  if (!postId || !data || typeof data !== 'object') return;
+  const vKey = viewerUid || 'anon';
+  const compactComment = (c) => ({
+    id: c.id,
+    postId: c.postId || postId,
+    authorId: c.authorId,
+    authorName: c.authorName || null,
+    authorUsername: c.authorUsername || null,
+    authorPhoto: c.authorPhoto || null,
+    authorVerified: Boolean(c.authorVerified),
+    authorCreator: Boolean(c.authorCreator),
+    content: typeof c.content === 'string' ? c.content.slice(0, 1500) : '',
+    media: Array.isArray(c.media) ? c.media.slice(0, 2) : null,
+    voiceNote: c.voiceNote || null,
+    parentId: c.parentId || null,
+    likes: Number(c.likes ?? c.likesCount) || 0,
+    dislikes: Number(c.dislikes ?? c.dislikesCount) || 0,
+    repliesCount: Number(c.repliesCount ?? c.replies?.length) || 0,
+    reactions: c.reactions || null,
+    isLiked: Boolean(c.isLiked),
+    isDisliked: Boolean(c.isDisliked),
+    userReaction: c.userReaction || null,
+    pinned: Boolean(c.pinned),
+    isEdited: Boolean(c.isEdited),
+    replies: Array.isArray(c.replies) ? c.replies.slice(0, 5).map(compactComment) : undefined,
+    createdAt: c.createdAt instanceof Date ? c.createdAt.toISOString() : (c.createdAt || null),
+  });
+  const compactList = (Array.isArray(data.comments) ? data.comments : [])
+    .filter((c) => c && c.id && !c.isDeleted && !c.isHidden)
+    .slice(0, 30)
+    .map(compactComment);
+  writeWarmJson(`${LOCAL_COMMENTS_WARM_PREFIX}${postId}_${vKey}`, {
+    comments: compactList,
+    hasMore: Boolean(data.hasMore),
+    pinnedId: data.pinnedId || null,
+    ranking: data.ranking || 'relevance',
+  });
 }
 
 function compactWarmFeedPost(p) {
@@ -1269,6 +1363,9 @@ const WARM_PREFIXES_TO_PURGE = [
   LOCAL_ANALYTICS_WARM_PREFIX,
   LOCAL_NAV_BADGES_WARM_PREFIX,
   LOCAL_PUBLIC_PROFILE_WARM_PREFIX,
+  LOCAL_PROFILE_POSTS_WARM_PREFIX,
+  LOCAL_COMMENTS_WARM_PREFIX,
+  'arvdoul_polls_warm_',
   COMMENT_DRAFT_PREFIX,
   'arvdoul_coins_',
 ];
@@ -1348,6 +1445,8 @@ export default {
   LOCAL_ANALYTICS_WARM_PREFIX,
   LOCAL_NAV_BADGES_WARM_PREFIX,
   LOCAL_PUBLIC_PROFILE_WARM_PREFIX,
+  LOCAL_PROFILE_POSTS_WARM_PREFIX,
+  LOCAL_COMMENTS_WARM_PREFIX,
   readWarmAnalytics,
   writeWarmAnalytics,
   readWarmNavBadges,
@@ -1358,6 +1457,10 @@ export default {
   readWarmPublicProfile,
   writeWarmPublicProfile,
   invalidateWarmPublicProfilesForTarget,
+  readWarmProfilePosts,
+  writeWarmProfilePosts,
+  readWarmComments,
+  writeWarmComments,
   readWarmFeed,
   writeWarmFeed,
   patchWarmFeedPost,

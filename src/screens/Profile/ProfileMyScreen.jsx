@@ -1271,6 +1271,11 @@ export default function ProfileMyScreen() {
     const onOpenOptions = () => eventHandlersRef.current.options?.();
     const onOpenLocation = () => eventHandlersRef.current.location?.();
     const onToggleViewsBanner = () => eventHandlersRef.current.viewsBanner?.();
+    const onVibesUpdated = () => {
+      const uid = uidRef.current;
+      if (!uid || viewAsRef.current !== 'owner') return;
+      settleAction(() => useProfileStore.getState().loadStories(uid));
+    };
 
     window.addEventListener('arvdoul:open_qr_code', onOpenQrCode);
     window.addEventListener('arvdoul:open_perspective_modal', onOpenPerspective);
@@ -1278,6 +1283,7 @@ export default function ProfileMyScreen() {
     window.addEventListener('arvdoul:open_profile_options', onOpenOptions);
     window.addEventListener('arvdoul:open_location_setup', onOpenLocation);
     window.addEventListener('arvdoul:toggle_profile_views_banner', onToggleViewsBanner);
+    window.addEventListener('arvdoul:vibes_updated', onVibesUpdated);
 
     return () => {
       window.removeEventListener('arvdoul:open_qr_code', onOpenQrCode);
@@ -1286,6 +1292,7 @@ export default function ProfileMyScreen() {
       window.removeEventListener('arvdoul:open_profile_options', onOpenOptions);
       window.removeEventListener('arvdoul:open_location_setup', onOpenLocation);
       window.removeEventListener('arvdoul:toggle_profile_views_banner', onToggleViewsBanner);
+      window.removeEventListener('arvdoul:vibes_updated', onVibesUpdated);
     };
   }, []);
 
@@ -1546,6 +1553,9 @@ export default function ProfileMyScreen() {
               capabilities={capabilities}
               vibes={storiesReady ? safeStories : null}
               vibesLoading={isOwnerView && sliceMap.stories === 'loading'}
+              onOpenVibes={() => {
+                if (currentUserId) navigate(`/stories?user=${encodeURIComponent(currentUserId)}`);
+              }}
             />
           </SectionGuard>
         </section>

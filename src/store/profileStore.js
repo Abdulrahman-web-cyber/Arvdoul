@@ -21,8 +21,10 @@ import {
   patchWarmProfile,
   readWarmConnections,
   readWarmProfile,
+  readWarmProfilePosts,
   readWarmPublicProfile,
   writeWarmProfile,
+  writeWarmProfilePosts,
   writeWarmPublicProfile,
 } from '../utils/localContentCache.js';
 import { immer } from 'zustand/middleware/immer';
@@ -52,8 +54,9 @@ function isApprovedFollowerView(get, userId, options) {
   const profile = options.profile || state.profile;
   if (!profile || (profile.id !== userId && profile.uid !== userId)) return false;
   if (profile.isPrivate !== true) return false;
-  const viewerUid = state.viewerUid || useAppStore.getState().currentUser?.uid || null;
+  const viewerUid = options.viewerId || state.viewerUid || useAppStore.getState().currentUser?.uid || null;
   if (!viewerUid || viewerUid === userId) return false;
+  if (typeof options.isFollowing === 'boolean') return options.isFollowing;
   return state.followStatus?.isFollowing === true;
 }
 
@@ -1120,25 +1123,46 @@ export const useProfileStore = create(
         return _secondaryInflight.get(inflightKey);
       }
 
+      const warmKeyViewer = viewerId || 'anon';
+      const warmPostsSnapshot = !options.force && !options.viewAs
+        ? readWarmProfilePosts(warmKeyViewer, userId)
+        : null;
+      const hasWarmPosts = Boolean(warmPostsSnapshot && Array.isArray(warmPostsSnapshot.posts));
+
       const __seq = get()._startLoad('posts');
       set((state) => {
-        state.postsLoading = true;
+        if (hasWarmPosts && (!Array.isArray(state.posts) || state.posts.length === 0)) {
+          state.posts = warmPostsSnapshot.posts;
+          if (warmPostsSnapshot.postsCount !== null && warmPostsSnapshot.postsCount !== undefined) {
+            state.postsCount = warmPostsSnapshot.postsCount;
+          }
+          if (warmPostsSnapshot.postsLikesCount !== null && warmPostsSnapshot.postsLikesCount !== undefined) {
+            state.postsLikesCount = warmPostsSnapshot.postsLikesCount;
+          }
+          state.postsHasMore = Boolean(warmPostsSnapshot.hasMore);
+          state.postsCursor = warmPostsSnapshot.nextCursor || null;
+          state.postsLoading = false;
+        } else {
+          state.postsLoading = true;
+        }
         state.postsError = null;
       });
 
       const task = (async () => {
         try {
-          const constrainAuthorIsPrivate = !isApprovedFollowerView(get, userId, options);
+          const constrainAuthorIsPrivate = typeof options.constrainAuthorIsPrivate === 'boolean'
+            ? options.constrainAuthorIsPrivate
+            : !isApprovedFollowerView(get, userId, options);
           const queryOpts = {
             limit: options.limit || 12,
             viewerId,
-            constrainAuthorIsPrivate,
             ...options,
+            constrainAuthorIsPrivate,
             ...(options.force ? { cacheFirst: false, forceRefresh: true } : {}),
           };
           const result = await withStoreTimeout(
             firestoreService.getPostsByUser(userId, queryOpts),
-            8000,
+            12000,
             'posts'
           );
 
@@ -1235,6 +1259,15 @@ export const useProfileStore = create(
             postsHasMore: result?.hasMore || false,
             postsCursor: result?.nextCursor || null,
           });
+          if (!options.viewAs) {
+            writeWarmProfilePosts(warmKeyViewer, userId, {
+              posts: userPosts,
+              postsCount: nextPostsCount,
+              postsLikesCount: nextLikesCount,
+              hasMore: result?.hasMore || false,
+              nextCursor: result?.nextCursor || null,
+            });
+          }
           if (viewerId && userId === viewerId && (!options.viewAs || options.viewAs === 'owner')) {
             const warmCountPatch = {};
             if (nextPostsCount !== null) {
@@ -1254,7 +1287,9 @@ export const useProfileStore = create(
           if (!get()._isLoadCurrent('posts', __seq)) return;
           set((state) => {
             state.postsLoading = false;
-            state.postsError = error.message || 'Failed to load posts';
+            if (!Array.isArray(state.posts) || state.posts.length === 0) {
+              state.postsError = error.message || 'Failed to load posts';
+            }
           });
         } finally {
           if (_secondaryInflight.get(inflightKey) === task) {

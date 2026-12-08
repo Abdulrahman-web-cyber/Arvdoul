@@ -109,7 +109,7 @@ export default function ComposerAnalyticsSection() {
         </div>
       </div>
 
-      <InsightsPanel defaultOpen={false} />
+      <InsightsPanel defaultOpen={true} />
     </section>
   );
 }

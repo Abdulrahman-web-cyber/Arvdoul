@@ -33,6 +33,8 @@ import {
   getLocalComments,
   saveLocalComment,
   removeLocalComment,
+  readWarmComments,
+  writeWarmComments,
 } from '../utils/localContentCache.js';
 import { getSocialGraphService } from '../services/socialGraphService.js';
 import RichText from '../components/Shared/RichText.jsx';
@@ -1511,8 +1513,17 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       });
       if (!mountedRef.current || loadSeqRef.current !== reqSeq) return;
       if (result.success) {
-        if (reset) setComments(postId, result.comments, effectiveRanking, preservedPinnedId, result.hasMore, result.nextCursor);
-        else appendComments(postId, result.comments, result.hasMore, result.nextCursor);
+        if (reset) {
+          setComments(postId, result.comments, effectiveRanking, preservedPinnedId, result.hasMore, result.nextCursor);
+          writeWarmComments(postId, currentUser?.uid, {
+            comments: result.comments,
+            hasMore: result.hasMore,
+            pinnedId: preservedPinnedId,
+            ranking: effectiveRanking,
+          });
+        } else {
+          appendComments(postId, result.comments, result.hasMore, result.nextCursor);
+        }
         setLoadMoreError(false);
         setInitialLoadError(false);
       } else {
@@ -1573,6 +1584,25 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   useEffect(() => {
     if (!isOpen || !postId || postState.loadingInitial) return;
     if (postState.ids.length === 0 && !initialLoadLockRef.current) {
+      const warm = readWarmComments(postId, currentUser?.uid);
+      const localComments = getLocalComments(postId, currentUser?.uid);
+      const cachedList = Array.isArray(warm?.comments) && warm.comments.length > 0
+        ? warm.comments
+        : (Array.isArray(localComments) && localComments.length > 0 ? localComments : null);
+      if (cachedList && cachedList.length > 0) {
+        setComments(
+          postId,
+          cachedList,
+          warm?.ranking || ranking,
+          post?.pinnedCommentId ?? warm?.pinnedId ?? null,
+          Boolean(warm?.hasMore),
+          null
+        );
+        initialLoadLockRef.current = true;
+        revalidatedOnOpenRef.current = true;
+        loadComments(true, { silent: true });
+        return;
+      }
       initialLoadLockRef.current = true;
       revalidatedOnOpenRef.current = true;
       loadComments(true);
@@ -1580,7 +1610,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       revalidatedOnOpenRef.current = true;
       loadComments(true, { silent: true });
     }
-  }, [isOpen, postId, postState.loadingInitial, postState.ids.length, loadComments]);
+  }, [isOpen, postId, postState.loadingInitial, postState.ids.length, loadComments, currentUser?.uid, post?.pinnedCommentId, ranking, setComments]);
 
   // Restore the server-persisted pin (`posts/{id}.pinnedCommentId`) so a pinned
   // comment stays pinned across reloads instead of only within the session.
@@ -1800,6 +1830,13 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
         _justPostedAt: Date.now(),
       };
       replaceTempComment(postId, tempId, real);
+      const snapAfterSubmit = useCommentsStore.getState().getPostState(postId);
+      writeWarmComments(postId, activeUser.uid, {
+        comments: snapAfterSubmit.ids.map((id) => snapAfterSubmit.byId[id]).filter(Boolean),
+        hasMore: snapAfterSubmit.hasMore,
+        pinnedId: snapAfterSubmit.pinnedId,
+        ranking: snapAfterSubmit.ranking,
+      });
       toast.success(parentId ? 'Reply posted' : 'Comment posted', { id: `comment_${postId}` });
       if (
         parentId &&
@@ -2290,7 +2327,13 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                 <div>
                   <h3 className="font-bold text-lg text-slate-900 dark:text-white">Comments</h3>
                   <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {post?.stats?.comments == null ? '—' : post.stats.comments} total
+                    {(() => {
+                      const rawStat = post?.stats?.comments;
+                      const loadedLen = rootIds.length;
+                      if (rawStat == null && loadedLen === 0) return '— total';
+                      const effectiveTotal = Math.max(Number(rawStat) || 0, loadedLen);
+                      return `${formatCount ? formatCount(effectiveTotal) : effectiveTotal} total`;
+                    })()}
                   </p>
                 </div>
               </div>

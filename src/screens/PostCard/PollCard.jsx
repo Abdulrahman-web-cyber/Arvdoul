@@ -259,10 +259,10 @@ const PollCard = React.memo(({
       postId, onAnalytics, isVoting]);
 
   const neonGradient = BRAND_GRADIENT;
-  const buttonGlow = `0 0 4px rgba(236, 72, 153, 0.3)`; // reduced from 8px to 4px, lower opacity
+  const buttonGlow = '0 0 8px rgba(139, 30, 243, 0.25)';
   const cardShadow = t.shadowDirectional || '0 8px 20px -6px rgba(0,0,0,0.3), 0 4px 12px rgba(0,0,0,0.1)';
   const hoverShadow = '0 12px 28px -8px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.2)';
-  const selectedGlow = '0 0 0 2px rgba(168,85,247,0.4), 0 0 12px rgba(168,85,247,0.2)';
+  const selectedGlow = '0 0 0 2px rgba(139,30,243,0.45), 0 0 14px rgba(68,49,247,0.25)';
 
   const hasVotes = optimisticTotal > 0;
 
@@ -338,7 +338,7 @@ const PollCard = React.memo(({
               className={cn(
                 "w-full rounded-xl p-3 text-left transition-all relative overflow-hidden",
                 optionDisabled && "opacity-80 cursor-not-allowed",
-                isSelected && "ring-2 ring-pink-500 shadow-xl"
+                isSelected && "ring-2 ring-arvdoul-purple shadow-xl"
               )}
               style={{
                 background: neonGradient,

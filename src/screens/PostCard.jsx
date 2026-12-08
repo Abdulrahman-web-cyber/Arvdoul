@@ -14,7 +14,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer } from 'react';
 import { createPortal } from 'react-dom';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
-import { readLocalLikes, setLocalLike } from '../utils/localContentCache.js';
+import { patchWarmFeedPost, readLocalLikes, setLocalLike } from '../utils/localContentCache.js';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useTheme } from '../context/ThemeContext';
@@ -1260,6 +1260,8 @@ function PostCardContent({
   // vote) arrive as window events. The card previously ignored them, so its
   // counts stayed stale until remount. Like/share are deliberately excluded:
   // this card already applies those optimistically and the service re-emits them.
+  const refreshQuestionRef = useRef(null);
+
   useEffect(() => {
     if (!postId || typeof window === 'undefined') return undefined;
     const handlePostMutated = (event) => {
@@ -1270,6 +1272,7 @@ function PostCardContent({
         const nextCount = current == null ? null : current + 1;
         if (nextCount != null) {
           lastCommittedCommentRef.current = { count: nextCount, mode: 'min', at: Date.now() };
+          if (uid) patchWarmFeedPost(uid, postId, (p) => ({ ...p, stats: { ...(p.stats || {}), comments: nextCount } }));
         }
         dispatchGuardedStats({ comments: nextCount });
       } else if (detail.type === 'comment_deleted') {
@@ -1277,15 +1280,28 @@ function PostCardContent({
         const nextCount = current == null ? null : Math.max(0, current - 1);
         if (nextCount != null) {
           lastCommittedCommentRef.current = { count: nextCount, mode: 'max', at: Date.now() };
+          if (uid) patchWarmFeedPost(uid, postId, (p) => ({ ...p, stats: { ...(p.stats || {}), comments: nextCount } }));
         }
         dispatchGuardedStats({ comments: nextCount });
       } else if (detail.type === 'updated' && detail.updates?.stats) {
         dispatchGuardedStats(detail.updates.stats);
+      } else if (detail.type === 'poll_voted' && detail.poll) {
+        setLivePoll((prev) => ({
+          ...(prev || post.poll || {}),
+          ...(Array.isArray(detail.poll.options) ? { options: detail.poll.options } : {}),
+          ...(typeof detail.poll.totalVotes === 'number' ? { totalVotes: detail.poll.totalVotes } : {}),
+        }));
+      } else if (detail.type === 'question_updated') {
+        if (detail.question) {
+          setLiveQuestion(detail.question);
+        } else {
+          refreshQuestionRef.current?.();
+        }
       }
     };
     window.addEventListener('arvdoul:post_mutated', handlePostMutated);
     return () => window.removeEventListener('arvdoul:post_mutated', handlePostMutated);
-  }, [postId, dispatchGuardedStats]);
+  }, [postId, uid, post.poll, dispatchGuardedStats]);
 
   // View impression: once per mounted card, never for the author; a failure re-arms for a later retry.
   const viewRecordedRef = useRef(false);
@@ -1451,6 +1467,7 @@ function PostCardContent({
       logIgnored('src/screens/PostCard.jsx:refreshQuestionFromServer')(err);
     }
   }, [postId, normalizePostQuestion]);
+  refreshQuestionRef.current = refreshQuestionFromServer;
 
   const [answerVotes, setAnswerVotes] = useState({});
   useEffect(() => {
@@ -1472,10 +1489,32 @@ function PostCardContent({
 
   const handleAddAnswer = useCallback(async (answerText, idempotencyKey) => {
     if (!uid) throw new Error('Sign in to answer');
-    try { await callService(firestoreService.addAnswer, postId, answerText, idempotencyKey); }
+    let res;
+    try { res = await callService(firestoreService.addAnswer, postId, answerText, idempotencyKey); }
     catch (err) { throw new Error(userMessage(err, 'Could not post your answer')); }
+    if (mountedRef.current) {
+      const createdAnswer = {
+        id: res?.answerId || idempotencyKey || `ans_${Date.now()}`,
+        userId: uid,
+        userName: currentUser?.displayName || authUserProfile?.displayName || null,
+        userPhoto: currentUser?.photoURL || authUserProfile?.photoURL || null,
+        answer: answerText,
+        upvotes: 0,
+        downvotes: 0,
+        isBest: false,
+        createdAt: new Date().toISOString(),
+      };
+      setLiveQuestion((prev) => {
+        const base = prev || normalizePostQuestion(post.question) || { text: '', bounty: 0, closed: false, answers: [] };
+        const existing = Array.isArray(base.answers) ? base.answers : [];
+        if (existing.some((a) => a.id === createdAnswer.id)) return base;
+        const nextQuestion = { ...base, answers: [createdAnswer, ...existing] };
+        patchWarmFeedPost(uid, postId, { question: nextQuestion });
+        return nextQuestion;
+      });
+    }
     await refreshQuestionFromServer();
-  }, [uid, postId, refreshQuestionFromServer]);
+  }, [uid, postId, currentUser, authUserProfile, post.question, normalizePostQuestion, refreshQuestionFromServer]);
 
   const handleAnswerVote = useCallback(async (answerId, direction) => {
     if (!uid) throw new Error('Sign in to vote');
@@ -1492,7 +1531,9 @@ function PostCardContent({
       setLiveQuestion((prev) => {
         const base = prev || post.question;
         if (!base || !Array.isArray(base.answers)) return base;
-        return { ...base, answers: base.answers.map((a) => (a.id === answerId ? { ...a, ...res.answer } : a)) };
+        const nextQuestion = { ...base, answers: base.answers.map((a) => (a.id === answerId ? { ...a, ...res.answer } : a)) };
+        patchWarmFeedPost(uid, postId, { question: nextQuestion });
+        return nextQuestion;
       });
     }
   }, [uid, postId, post.question]);
@@ -1501,22 +1542,60 @@ function PostCardContent({
     if (!uid) throw new Error('Sign in to edit answers');
     try { await callService(firestoreService.editAnswer, postId, answerId, answerText); }
     catch (err) { throw new Error(userMessage(err, 'Could not edit your answer')); }
+    if (mountedRef.current) {
+      setLiveQuestion((prev) => {
+        const base = prev || post.question;
+        if (!base || !Array.isArray(base.answers)) return base;
+        const nextQuestion = {
+          ...base,
+          answers: base.answers.map((a) => (a.id === answerId ? { ...a, answer: answerText, editedAt: new Date().toISOString() } : a)),
+        };
+        patchWarmFeedPost(uid, postId, { question: nextQuestion });
+        return nextQuestion;
+      });
+    }
     await refreshQuestionFromServer();
-  }, [uid, postId, refreshQuestionFromServer]);
+  }, [uid, postId, post.question, refreshQuestionFromServer]);
 
   const handleDeleteAnswer = useCallback(async (answerId) => {
     if (!uid) throw new Error('Sign in to delete answers');
     try { await callService(firestoreService.deleteAnswer, postId, answerId); }
     catch (err) { throw new Error(userMessage(err, 'Could not delete the answer')); }
+    if (mountedRef.current) {
+      setLiveQuestion((prev) => {
+        const base = prev || post.question;
+        if (!base || !Array.isArray(base.answers)) return base;
+        const nextQuestion = {
+          ...base,
+          answers: base.answers.filter((a) => a.id !== answerId),
+        };
+        patchWarmFeedPost(uid, postId, { question: nextQuestion });
+        return nextQuestion;
+      });
+    }
     await refreshQuestionFromServer();
-  }, [uid, postId, refreshQuestionFromServer]);
+  }, [uid, postId, post.question, refreshQuestionFromServer]);
 
   const handleMarkBest = useCallback(async (answerId) => {
     if (!uid) throw new Error('Sign in to mark best answer');
     try { await callService(firestoreService.acceptAnswer, postId, answerId); }
     catch (err) { throw new Error(userMessage(err, 'Could not mark the best answer')); }
+    if (mountedRef.current) {
+      setLiveQuestion((prev) => {
+        const base = prev || post.question;
+        if (!base || !Array.isArray(base.answers)) return base;
+        const nextQuestion = {
+          ...base,
+          closed: true,
+          acceptedAnswerId: answerId,
+          answers: base.answers.map((a) => ({ ...a, isBest: a.id === answerId })),
+        };
+        patchWarmFeedPost(uid, postId, { question: nextQuestion });
+        return nextQuestion;
+      });
+    }
     await refreshQuestionFromServer();
-  }, [uid, postId, refreshQuestionFromServer]);
+  }, [uid, postId, post.question, refreshQuestionFromServer]);
 
   // Reports go through the canonical rate-limited, de-duplicated server path.
   const handleReportPost = useCallback(async (reason = 'Inappropriate content', details = '') => {
@@ -1643,6 +1722,13 @@ function PostCardContent({
             recentViewerActionRef.current.likedAt = Date.now();
             recentViewerActionRef.current.liked = targetLiked;
             if (!res?.alreadyLiked && !res?.localOnly && baseline && baseline.liked !== targetLiked) {
+              patchWarmFeedPost(uid, postId, (p) => ({
+                ...p,
+                stats: {
+                  ...(p.stats || {}),
+                  likes: Math.max(0, (Number(p?.stats?.likes) || 0) + (targetLiked ? 1 : -1)),
+                },
+              }));
               import('../store/profileStore.js')
                 .then(({ useProfileStore }) => {
                   useProfileStore.getState().adjustPostLikes?.(postId, targetLiked ? 1 : -1);
@@ -1769,11 +1855,15 @@ function PostCardContent({
       catch (err) { throw new Error(userMessage(err, 'Could not record your vote')); }
       if (res && res.success === false) throw new Error('Could not record your vote');
       if (mountedRef.current && (Array.isArray(res?.options) || typeof res?.totalVotes === 'number')) {
-        setLivePoll((prev) => ({
-          ...(prev || post.poll || {}),
-          ...(Array.isArray(res?.options) ? { options: res.options } : {}),
-          ...(typeof res?.totalVotes === 'number' ? { totalVotes: res.totalVotes } : {}),
-        }));
+        setLivePoll((prev) => {
+          const nextPoll = {
+            ...(prev || post.poll || {}),
+            ...(Array.isArray(res?.options) ? { options: res.options } : {}),
+            ...(typeof res?.totalVotes === 'number' ? { totalVotes: res.totalVotes } : {}),
+          };
+          patchWarmFeedPost(uid, votePostId, { poll: nextPoll });
+          return nextPoll;
+        });
       }
       if (res?.alreadyVoted) {
         const reconciledIds = Array.isArray(res?.existingOptionIds) && res.existingOptionIds.length > 0 ? res.existingOptionIds : null;

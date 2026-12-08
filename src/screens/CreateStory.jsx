@@ -1414,10 +1414,10 @@ export default function CreateStory() {
 
   return (
     <div className={cn(
-      'min-h-screen select-none relative overflow-x-hidden transition-colors duration-300',
-      isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+      'fixed inset-0 lg:static z-40 lg:min-h-screen select-none overflow-hidden lg:overflow-x-hidden transition-colors duration-300',
+      isDark ? 'bg-[#03071B] text-white' : 'bg-[#060918] lg:bg-[#F6F8FC] text-white lg:text-slate-900'
     )}>
-      <div className="max-w-7xl mx-auto min-h-screen flex flex-col lg:flex-row items-center justify-between p-3 sm:p-4 lg:p-8 gap-5 lg:gap-8 relative z-10">
+      <div className="max-w-7xl mx-auto h-full lg:min-h-screen flex flex-col lg:flex-row items-center justify-between p-0 lg:p-6 gap-0 lg:gap-8 relative z-10">
 
         {/* Left Column: Studio Header & Creative Tools (Desktop) */}
         <div className="hidden lg:flex flex-col justify-between h-[780px] w-72 py-2">
@@ -1526,7 +1526,7 @@ export default function CreateStory() {
               void processPickedMediaFile(dropped);
             }
           }}
-          className="relative w-full max-w-[430px] h-[calc(100dvh-1.5rem)] max-h-[840px] min-h-[520px] rounded-3xl bg-[#060918] border border-white/15 shadow-2xl overflow-hidden flex flex-col justify-between text-white"
+          className="relative w-full h-[100dvh] rounded-none border-0 lg:max-w-[440px] lg:h-[calc(100dvh-2rem)] lg:max-h-[860px] lg:rounded-3xl bg-[#060918] lg:border lg:border-white/15 shadow-2xl overflow-hidden flex flex-col justify-between text-white"
         >
 
           {/* Media / Canvas Stage */}
@@ -2418,7 +2418,7 @@ export default function CreateStory() {
           </div>
 
           {/* Top Studio Bar */}
-          <div className="relative z-20 pt-3.5 px-3.5 flex items-center justify-between">
+          <div className="relative z-20 pt-[max(0.875rem,env(safe-area-inset-top))] px-3.5 flex items-center justify-between">
             <button
               type="button"
               onClick={() => navigate(-1)}
@@ -2521,7 +2521,7 @@ export default function CreateStory() {
           )}
 
           {/* Bottom Controls */}
-          <div className="relative z-20 pb-4 px-3.5 space-y-2.5">
+          <div className="relative z-20 pb-[max(1rem,env(safe-area-inset-bottom))] px-3.5 space-y-2.5">
             {/* Rich Text / Audio / Event Theme Controls */}
             {(isTextMode || isEventMode || mediaType === 'audio') && (
               <div className="space-y-2 bg-black/45 backdrop-blur-md p-2.5 rounded-2xl border border-white/10">

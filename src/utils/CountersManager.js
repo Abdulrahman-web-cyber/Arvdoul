@@ -425,6 +425,25 @@ class CountersManager {
                 cachedHits.set(`${localIdx}\u0000${field}`, entry);
                 return;
               }
+              const l2 = this._readL2(docKey);
+              if (l2) {
+                const entry = { found: l2.found, value: l2.value, ts: l2.ts };
+                this._sumCache.set(docKey, entry);
+                cacheManager.set('counters', docKey, l2.value, SUM_CACHE_TTL_MS);
+                cachedHits.set(`${localIdx}\u0000${field}`, entry);
+                // Revalidate stale-while-revalidate entries quietly without blocking frame
+                if (now - (l2.ts || 0) >= SUM_CACHE_TTL_MS && !this._inflightApply.has(docKey)) {
+                  const bgKey = docKey;
+                  const bgPath = `${collection}/${id}`;
+                  const bgFallback = l2.value;
+                  Promise.resolve().then(() => {
+                    this._sumCache.delete(bgKey);
+                    cacheManager.delete('counters', bgKey);
+                    return this.get({ docPath: bgPath, field, fallback: bgFallback });
+                  }).catch(() => {});
+                }
+                return;
+              }
             }
             const inflight = this._inflightApply.get(docKey);
             if (inflight) {

@@ -765,11 +765,17 @@ class EnterpriseFirestoreService {
         conditions.push(where('isDeleted', '==', false));
         conditions.push(where('visibility', '==', 'public'));
       }
-      const preloadedLikes = Number(options.profileMetrics?.likesCount);
-      if (Number.isFinite(preloadedLikes) && preloadedLikes >= 0) { this.cache.set(cacheKey, preloadedLikes); return preloadedLikes; }
+      const preloadedLikes = Number(options.profileMetrics?.likesCount ?? options.profileMetrics?.totalLikes);
+      if (!options.forceRefresh && Number.isFinite(preloadedLikes) && preloadedLikes > 0) {
+        this.cache.set(cacheKey, preloadedLikes);
+        return preloadedLikes;
+      }
       const profileSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
-      const serverTotal = Number(profileSnap?.exists?.() ? profileSnap.data()?.metrics?.likesCount : NaN);
-      if (Number.isFinite(serverTotal) && serverTotal >= 0) { this.cache.set(cacheKey, serverTotal); return serverTotal; }
+      const serverTotal = Number(profileSnap?.exists?.() ? (profileSnap.data()?.metrics?.likesCount ?? profileSnap.data()?.metrics?.totalLikes) : NaN);
+      if (!options.forceRefresh && Number.isFinite(serverTotal) && serverTotal > 0) {
+        this.cache.set(cacheKey, serverTotal);
+        return serverTotal;
+      }
 
       const effectiveLimit = Math.min(250, Math.max(1, Number(options.limit) || 250));
       const snap = await getDocs(query(postsRef, ...conditions, limit(effectiveLimit)));
@@ -778,14 +784,15 @@ class EnterpriseFirestoreService {
         .filter((p) => p && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled');
 
       if (posts.length === 0) {
-        this.cache.set(cacheKey, 0);
-        return 0;
+        const resolvedZero = Number.isFinite(serverTotal) && serverTotal >= 0 ? serverTotal : 0;
+        this.cache.set(cacheKey, resolvedZero);
+        return resolvedZero;
       }
 
       await countersManager.applyAll({
         items: posts,
         collection: 'posts',
-        fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
+        fields: ['likes'],
       });
 
       let totalLikes = 0;
@@ -796,15 +803,24 @@ class EnterpriseFirestoreService {
         }
       }
 
+      const safeMetric = Number.isFinite(serverTotal) && serverTotal > 0
+        ? serverTotal
+        : (Number.isFinite(preloadedLikes) && preloadedLikes > 0 ? preloadedLikes : 0);
+
       // A truncated sample is not a total. Reporting it as one undercounted
-      // every prolific author's lifetime likes (the historical bug this method
-      // was supposed to fix), so an unknown total stays unknown.
+      // every prolific author's lifetime likes, so use serverTotal if available else unknown.
       if (snap.size >= effectiveLimit) {
+        if (Number.isFinite(serverTotal) && serverTotal >= 0) {
+          const best = Math.max(serverTotal, totalLikes);
+          this.cache.set(cacheKey, best);
+          return best;
+        }
         logger.debug('getUserTotalPostLikes: sample truncated, total unavailable', { userId });
         return null;
       }
-      this.cache.set(cacheKey, totalLikes);
-      return totalLikes;
+      const finalLikes = Math.max(totalLikes, safeMetric);
+      this.cache.set(cacheKey, finalLikes);
+      return finalLikes;
     } catch (error) {
       logger.debug('getUserTotalPostLikes fallback to null', { userId, error: error?.message });
       return null;
@@ -1923,8 +1939,9 @@ class EnterpriseFirestoreService {
       });
       return { success: true, alreadyVoted: false, options: data?.options, totalVotes: data?.totalVotes };
     } catch (error) {
-      const code = error?.code || '';
-      if (String(code).includes('already-exists')) {
+      const code = String(error?.code || '').toLowerCase();
+      const msg = String(error?.message || '').toLowerCase();
+      if (code.includes('already-exists') || msg.includes('already voted') || msg.includes('already-exists')) {
         this.cache.delete(postId);
         try {
           const freshPostRes = await this.getPost(postId, { cacheFirst: false });

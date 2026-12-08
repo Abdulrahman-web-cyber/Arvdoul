@@ -2,6 +2,23 @@
 import { logger as __log } from '../../utils/Logger.js';
 import { getStorageService } from '../../services/storageService.js';
 
+const _inFlightUploads = new Map();
+
+export function registerInFlightMediaUpload(id, promise) {
+  if (!id || !promise || typeof promise.then !== 'function') return promise;
+  const wrapped = Promise.resolve(promise).finally(() => {
+    if (_inFlightUploads.get(id) === wrapped) {
+      _inFlightUploads.delete(id);
+    }
+  });
+  _inFlightUploads.set(id, wrapped);
+  return wrapped;
+}
+
+export function getInFlightMediaUpload(id) {
+  return id ? _inFlightUploads.get(id) || null : null;
+}
+
 export async function mediaUrlToFile(url, filename = `audio_${Date.now()}.wav`, fallbackMime = 'audio/wav') {
   const res = await fetch(url);
   if (!res.ok) throw new Error('Failed to read local media buffer');
@@ -199,11 +216,30 @@ export async function uploadComposerMedia(
   const processItem = async (item, index) => {
     if (signal?.aborted) throw new Error('Upload cancelled');
     try {
-      const existingUrl =
+      let existingUrl =
         typeof item.url === 'string' &&
         (item.url.startsWith('https://') || item.url.startsWith('http://'))
           ? item.url
           : null;
+      let existingStoragePath = item.storagePath || null;
+
+      if (!existingUrl && item.id) {
+        const activeUpload = getInFlightMediaUpload(item.id);
+        if (activeUpload) {
+          try {
+            const settledUpload = await activeUpload;
+            if (
+              settledUpload?.url &&
+              (settledUpload.url.startsWith('https://') || settledUpload.url.startsWith('http://'))
+            ) {
+              existingUrl = settledUpload.url;
+              existingStoragePath = settledUpload.storagePath || existingStoragePath;
+            }
+          } catch {
+            // Fall through so publish retries upload cleanly if the background upload failed
+          }
+        }
+      }
 
       let fileToUpload = item.file || null;
       if (!fileToUpload && !existingUrl) {
@@ -262,7 +298,7 @@ export async function uploadComposerMedia(
         }
         results[index] = {
           url: existingUrl,
-          storagePath: item.storagePath || extractStoragePathFromUrl(existingUrl),
+          storagePath: existingStoragePath || extractStoragePathFromUrl(existingUrl),
           thumbnail: thumbUrl,
           type: item.type || 'image',
           name: item.name || '',

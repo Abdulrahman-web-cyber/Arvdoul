@@ -989,15 +989,7 @@ class UltimateStoryService {
         : Promise.resolve(new Set());
       const maxRows = Math.min(60, Math.max(pageSize, 20));
       const storiesCol = this.fs.collection(this.firestore, 'stories');
-      const primaryQuery = this.fs.query(
-        storiesCol,
-        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
-        this.fs.where('isDeleted', '==', false),
-        this.fs.where('expiresAt', '>', new Date()),
-        this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(maxRows)
-      );
-      const secondaryQuery = this.fs.query(
+      const publicQuery = this.fs.query(
         storiesCol,
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
@@ -1005,7 +997,7 @@ class UltimateStoryService {
         this.fs.limit(maxRows)
       );
       const [snap, hiddenAuthors] = await Promise.all([
-        this.fs.getDocs(primaryQuery).catch(() => this.fs.getDocs(secondaryQuery)),
+        this.fs.getDocs(publicQuery),
         hiddenPromise,
       ]);
       const hidden = hiddenAuthors instanceof Set ? hiddenAuthors : new Set(hiddenAuthors || []);
@@ -2807,21 +2799,37 @@ class UltimateStoryService {
     if (this.sponsoredStoriesCache.stories.length && now - this.sponsoredStoriesCache.lastFetched < STORY_CONFIG.CACHE.SPONSORED_STORIES_REFRESH_MS) {
       return this.sponsoredStoriesCache.stories;
     }
-    const snap = await this.fs.getDocs(
-      this.fs.query(this.fs.collection(this.firestore, 'stories'),
-        this.fs.where('isSponsored', '==', true),
-        this.fs.where('expiresAt', '>=', new Date()),
-        this.fs.where('isDeleted', '==', false),
-        this.fs.where('moderationStatus', '==', 'approved'),
-        this.fs.limit(STORY_CONFIG.CACHE.SPONSORED_STORIES_POOL_SIZE))
-    );
-    const stories = snap.docs.map(d => ({ id: d.id, ...d.data(), isAd: true }));
-    this.sponsoredStoriesCache = { stories, lastFetched: now };
-    return stories;
+    try {
+      const snap = await this.fs.getDocs(
+        this.fs.query(
+          this.fs.collection(this.firestore, 'stories'),
+          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+          this.fs.where('isDeleted', '==', false),
+          this.fs.where('isSponsored', '==', true),
+          this.fs.where('moderationStatus', '==', 'approved'),
+          this.fs.limit(STORY_CONFIG.CACHE.SPONSORED_STORIES_POOL_SIZE)
+        )
+      );
+      const stories = snap.docs
+        .map(d => ({ id: d.id, ...d.data(), isAd: true }))
+        .filter((s) => !this._isStoryExpired(s));
+      this.sponsoredStoriesCache = { stories, lastFetched: now };
+      return stories;
+    } catch (err) {
+      logger.warn('[Story] sponsored story pool unavailable; continuing organic feed', { error: err?.message });
+      this.sponsoredStoriesCache = { stories: [], lastFetched: now };
+      return [];
+    }
   }
 
   async _insertSponsoredStories(stories, userId) {
-    const sponsoredPool = await this._fetchSponsoredStoryPool();
+    let sponsoredPool = [];
+    try {
+      sponsoredPool = await this._fetchSponsoredStoryPool();
+    } catch (err) {
+      logger.warn('[Story] sponsored insertion skipped', { error: err?.message });
+      return stories;
+    }
     if (sponsoredPool.length === 0) return stories;
 
     const lastAdKey = `lastAdImpression_${userId}`;

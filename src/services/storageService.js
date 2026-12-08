@@ -719,6 +719,9 @@ class StorageSecurityService {
         fileName: file.name,
         error: error.message
       });
+      if (file.size > maxSize) {
+        throw new Error(error?.message || 'This image is too large and could not be compressed in your browser.');
+      }
       return file;
     }
   }
@@ -769,14 +772,18 @@ class StorageSecurityService {
       });
     } catch (decodeErr) {
       if (typeof createImageBitmap === 'function') {
-        img = await createImageBitmap(file);
-        isBitmap = true;
-        if (!img?.width || !img?.height) {
-          img?.close?.();
-          throw new Error('Image has zero dimensions');
+        try {
+          img = await createImageBitmap(file);
+          isBitmap = true;
+          if (!img?.width || !img?.height) {
+            img?.close?.();
+            throw new Error('Image has zero dimensions');
+          }
+        } catch {
+          throw new Error('This image format cannot be decoded on this browser. Please try JPG, PNG, or WebP.');
         }
       } else {
-        throw decodeErr;
+        throw new Error(decodeErr?.message || 'This image format cannot be decoded on this browser. Please try JPG, PNG, or WebP.');
       }
     }
 
@@ -1007,6 +1014,12 @@ class EnterpriseStorageService {
         const authErr = new Error('Please sign in again to upload files.');
         authErr.code = 'storage/unauthenticated';
         throw authErr;
+      }
+      if (typeof authInstance.currentUser.getIdToken === 'function') {
+        await Promise.race([
+          authInstance.currentUser.getIdToken(false).catch(() => null),
+          new Promise((resolve) => setTimeout(resolve, 2000)),
+        ]);
       }
     } catch (err) {
       if (err?.code === 'storage/unauthenticated') {

@@ -61,7 +61,7 @@ export default function SchedulingLifecycleSection() {
         </span>
       </div>
 
-      <SchedulingPanel defaultOpen={Boolean(state.scheduledTime)} />
+      <SchedulingPanel defaultOpen={true} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>

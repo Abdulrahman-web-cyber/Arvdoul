@@ -273,7 +273,7 @@ export default function ComposerControlCenter() {
             <LivePostPreviewCard state={state} user={userProfile || user} />
           </div>
           <ReviewSummary />
-          <ModerationStatus defaultOpen={false} />
+          <ModerationStatus defaultOpen={true} />
         </aside>
       </div>
     </div>

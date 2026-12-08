@@ -239,6 +239,14 @@ export default function ProfilePublicScreen() {
           return;
         }
         const rel = relSettled[0].value;
+        useProfileStore.setState((state) => {
+          state.followStatus = {
+            isFollowing: Boolean(rel.isFollowing),
+            isFollower: Boolean(rel.isFollower),
+            requestStatus: rel.requestStatus || null,
+          };
+          state.followStatusTargetId = resolvedUid;
+        });
         if (isMountedRef.current) {
           setRelationship(rel);
           setRelationshipResolved(true);
@@ -254,6 +262,14 @@ export default function ProfilePublicScreen() {
           target: currentProfile || { uid: resolvedUid },
           relationship: rel || {},
         });
+        const postLoadOpts = {
+          limit: 12,
+          profile: currentProfile,
+          viewerId: currentUserId,
+          isFollowing: Boolean(rel.isFollowing),
+          constrainAuthorIsPrivate: currentProfile?.isPrivate ? !rel.isFollowing : true,
+          ...(refresh ? { force: true } : {}),
+        };
         const loadSharedCommunities = () => {
           if (!loadCaps.canViewCommunities) return;
           import('../../services/communityService.js')
@@ -269,7 +285,7 @@ export default function ProfilePublicScreen() {
           loadSharedCommunities();
           if (loadCaps.canViewContent) {
             void Promise.allSettled([
-              store.loadPosts(resolvedUid, { limit: 12 }),
+              store.loadPosts(resolvedUid, postLoadOpts),
               store.loadHighlights(resolvedUid),
               store.loadStories(resolvedUid),
             ]);
@@ -281,7 +297,7 @@ export default function ProfilePublicScreen() {
           ];
           if (loadCaps.canViewContent) {
             secondaryTasksList.push(
-              store.loadPosts(resolvedUid, { limit: 12 }),
+              store.loadPosts(resolvedUid, postLoadOpts),
               store.loadHighlights(resolvedUid),
               store.loadStories(resolvedUid),
             );
@@ -318,7 +334,13 @@ export default function ProfilePublicScreen() {
         });
         if (guestOrSelfCaps.canViewContent) {
           void Promise.allSettled([
-            store.loadPosts(resolvedUid, { limit: 12 }),
+            store.loadPosts(resolvedUid, {
+              limit: 12,
+              profile: currentProfile,
+              viewerId: currentUserId,
+              constrainAuthorIsPrivate: isSelfOwner ? false : true,
+              ...(refresh ? { force: true } : {}),
+            }),
             store.loadHighlights(resolvedUid),
             store.loadStories(resolvedUid),
           ]);

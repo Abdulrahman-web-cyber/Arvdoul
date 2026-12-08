@@ -14,11 +14,14 @@ import { unknownNumber } from '../lib/unknownNumber.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { MIN_WITHDRAWAL_COINS, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, SUBSCRIPTION_TIERS as SUBSCRIPTION_TIERS_CANONICAL, AD_REWARD_COINS as AD_REWARD_COINS_CANONICAL } from '../shared/levelConfig.cjs';
 
-import { Coins, Crown, Zap, Rocket, Star, CheckCircle, Shield, Gift, TrendingUp, Play, History, Banknote, Loader2, Sparkles } from "lucide-react";
+import { Coins, Crown, Zap, Rocket, Star, CheckCircle, Shield, Gift, TrendingUp, Play, History, Banknote, Loader2, Sparkles, Send, Search, X, Check } from "lucide-react";
 import PaymentModal from '../components/Shared/PaymentModal';
 import CoinStackIcon from '../components/Shared/CoinStackIcon';
+import { LazyImage } from '../components/Shared/LazyImage';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { adMobService } from '../services/adMobService.js';
+import { searchUsers } from '../services/userService.js';
+import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { logger } from '../utils/Logger.js';
 // Presentation-only icon/accent, keyed by the canonical package id. Amounts and
 // prices come from COIN_PACKAGES in the shared levelConfig (same table the
@@ -67,6 +70,16 @@ export default function CoinsScreen() {
   const [paymentPkg, setPaymentPkg] = useState(null); // coin package being bought
   const [subTier, setSubTier] = useState(null); // subscription tier being bought
   const [currentSub, setCurrentSub] = useState(null);
+
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [recipientQuery, setRecipientQuery] = useState('');
+  const [recipientResults, setRecipientResults] = useState([]);
+  const [recipientSearching, setRecipientSearching] = useState(false);
+  const [selectedRecipient, setSelectedRecipient] = useState(null);
+  const [shareAmount, setShareAmount] = useState('50');
+  const [shareNote, setShareNote] = useState('');
+  const [sharingCoins, setSharingCoins] = useState(false);
+  const shareSearchSeqRef = useRef(0);
 
   // Amounts/prices come from the shared SUBSCRIPTION_TIERS; only names and
   // popularity are presentation. The monthly coin line is derived from the
@@ -342,6 +355,103 @@ export default function CoinsScreen() {
     }
   };
 
+  // Recipient lookup for Share / Send Coins modal
+  useEffect(() => {
+    if (!shareModalOpen) return undefined;
+    const q = recipientQuery.trim();
+    if (q.length < 2) {
+      setRecipientResults([]);
+      setRecipientSearching(false);
+      return undefined;
+    }
+    const seq = ++shareSearchSeqRef.current;
+    setRecipientSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await searchUsers(q, { limit: 6 });
+        if (shareSearchSeqRef.current !== seq) return;
+        const list = Array.isArray(res) ? res : res?.users || [];
+        setRecipientResults(
+          list.filter((u) => {
+            const uid = u?.uid || u?.id;
+            return uid && uid !== user?.uid;
+          })
+        );
+      } catch (err) {
+        if (shareSearchSeqRef.current === seq) {
+          logger.warn('[Coins] Recipient search failed', { error: err?.message });
+          setRecipientResults([]);
+        }
+      } finally {
+        if (shareSearchSeqRef.current === seq) setRecipientSearching(false);
+      }
+    }, 240);
+    return () => clearTimeout(timer);
+  }, [shareModalOpen, recipientQuery, user?.uid]);
+
+  const openShareModal = () => {
+    if (!user?.uid) {
+      toast.info('Sign in to share coins.');
+      return;
+    }
+    setShareModalOpen(true);
+  };
+
+  const closeShareModal = () => {
+    if (sharingCoins) return;
+    setShareModalOpen(false);
+    setRecipientQuery('');
+    setRecipientResults([]);
+    setSelectedRecipient(null);
+    setShareAmount('50');
+    setShareNote('');
+  };
+
+  const handleTransferCoins = async (e) => {
+    e?.preventDefault?.();
+    if (!user?.uid || sharingCoins) return;
+    const recipientUid = selectedRecipient?.uid || selectedRecipient?.id;
+    if (!recipientUid || recipientUid === user.uid) {
+      toast.error('Please select another member to send coins to.');
+      return;
+    }
+    const parsedAmount = Math.floor(Number(shareAmount));
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 1) {
+      toast.error('Enter at least 1 coin to send.');
+      return;
+    }
+    if (typeof balance === 'number' && parsedAmount > balance) {
+      toast.error('Insufficient coin balance for this transfer.');
+      return;
+    }
+
+    setSharingCoins(true);
+    try {
+      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+      const recipientName =
+        selectedRecipient.displayName || selectedRecipient.username || 'creator';
+      await svc.transferCoins(
+        user.uid,
+        recipientUid,
+        parsedAmount,
+        'coin_transfer',
+        {
+          note: shareNote.trim().slice(0, 120),
+          recipientUsername: selectedRecipient.username || '',
+          recipientName,
+        }
+      );
+      toast.success(`Sent ${parsedAmount.toLocaleString()} coins to ${recipientName}`);
+      window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
+      closeShareModal();
+      await Promise.all([loadBalance(), loadTransactions()]);
+    } catch (err) {
+      toast.error(err?.message || 'Could not send coins. Please try again.');
+    } finally {
+      setSharingCoins(false);
+    }
+  };
+
 
   return (
     <div className={cn("min-h-screen pb-24 transition-colors", colors.bg, colors.text)}>
@@ -371,15 +481,26 @@ export default function CoinsScreen() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 w-full md:w-auto">
-              <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
-                <div className="text-xl sm:text-2xl font-extrabold text-emerald-500 tabular-nums">{AD_REWARD_COINS} / 30s</div>
-                <div className={cn("text-xs mt-0.5", colors.secondary)}>Coins per ad</div>
+            <div className="flex flex-col gap-3 w-full md:w-auto">
+              <div className="grid grid-cols-2 gap-3 w-full md:w-auto">
+                <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
+                  <div className="text-xl sm:text-2xl font-extrabold text-emerald-500 tabular-nums">{AD_REWARD_COINS} / 30s</div>
+                  <div className={cn("text-xs mt-0.5", colors.secondary)}>Coins per ad</div>
+                </div>
+                <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
+                  <div className="text-xl sm:text-2xl font-extrabold text-purple-500 dark:text-purple-400 tabular-nums">{MIN_WITHDRAWAL_COINS.toLocaleString()}+</div>
+                  <div className={cn("text-xs mt-0.5", colors.secondary)}>Withdrawal minimum</div>
+                </div>
               </div>
-              <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
-                <div className="text-xl sm:text-2xl font-extrabold text-purple-500 dark:text-purple-400 tabular-nums">{MIN_WITHDRAWAL_COINS.toLocaleString()}+</div>
-                <div className={cn("text-xs mt-0.5", colors.secondary)}>Withdrawal minimum</div>
-              </div>
+              <button
+                type="button"
+                onClick={openShareModal}
+                className="w-full min-h-[44px] px-5 py-2.5 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-2 shadow-md hover:opacity-95 transition-opacity cursor-pointer"
+                style={{ background: BRAND_GRADIENT }}
+              >
+                <Send className="w-4 h-4 shrink-0" />
+                <span>Share / Send Coins</span>
+              </button>
             </div>
           </div>
         </motion.div>
@@ -714,6 +835,243 @@ export default function CoinsScreen() {
         onConfirm={confirmSubscription}
         onClose={() => setSubTier(null)}
       />
+
+      {/* Share / Send Coins Modal */}
+      {shareModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="share-coins-modal-title"
+          onClick={closeShareModal}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={cn(
+              "w-full max-w-md rounded-3xl border p-5 sm:p-6 shadow-2xl space-y-4",
+              isDark ? "bg-[#080F2E] border-white/12 text-white" : "bg-white border-slate-200 text-slate-900"
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  <Send className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 id="share-coins-modal-title" className="text-base font-extrabold">
+                    Share Coins
+                  </h3>
+                  <p className={cn("text-xs tabular-nums", colors.secondary)}>
+                    Available: {typeof balance === 'number' ? balance.toLocaleString() : '—'} coins
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeShareModal}
+                disabled={sharingCoins}
+                aria-label="Close share coins modal"
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleTransferCoins} className="space-y-4">
+              {/* Recipient Search / Selection */}
+              <div className="space-y-2">
+                <label htmlFor="share-coins-recipient" className="block text-xs font-semibold">
+                  Recipient
+                </label>
+                {selectedRecipient ? (
+                  <div className={cn(
+                    "flex items-center justify-between gap-3 p-3 rounded-2xl border",
+                    isDark ? "bg-white/[0.04] border-white/15" : "bg-slate-50 border-slate-200"
+                  )}>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <LazyImage
+                        src={getSafeAvatarUrl(selectedRecipient.photoURL, selectedRecipient.displayName || selectedRecipient.username, selectedRecipient.uid || selectedRecipient.id)}
+                        alt={selectedRecipient.displayName || selectedRecipient.username || 'Recipient'}
+                        className="w-9 h-9 rounded-full object-cover shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold truncate">
+                          {selectedRecipient.displayName || selectedRecipient.username || 'Citizen'}
+                        </p>
+                        {selectedRecipient.username && (
+                          <p className={cn("text-xs truncate", colors.secondary)}>
+                            @{String(selectedRecipient.username).replace(/^@+/, '')}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRecipient(null)}
+                      className="min-h-[36px] px-3 rounded-xl text-xs font-semibold text-purple-600 dark:text-purple-400 hover:bg-purple-500/10 cursor-pointer"
+                    >
+                      Change
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <Search className={cn("w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none", colors.secondary)} />
+                      <input
+                        id="share-coins-recipient"
+                        type="text"
+                        value={recipientQuery}
+                        onChange={(e) => setRecipientQuery(e.target.value)}
+                        placeholder="Search by name or @username..."
+                        className={cn(
+                          "w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-arvdoul-purple",
+                          isDark ? "bg-white/[0.04] border-white/12 text-white placeholder:text-slate-500" : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
+                        )}
+                      />
+                    </div>
+                    {recipientSearching && (
+                      <div className="flex items-center gap-2 text-xs px-1 py-1 text-slate-400">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Searching members...</span>
+                      </div>
+                    )}
+                    {!recipientSearching && recipientQuery.trim().length >= 2 && recipientResults.length === 0 && (
+                      <p className={cn("text-xs px-1", colors.secondary)}>No matching members found.</p>
+                    )}
+                    {recipientResults.length > 0 && (
+                      <div className={cn(
+                        "max-h-44 overflow-y-auto rounded-2xl border divide-y",
+                        isDark ? "border-white/10 divide-white/10 bg-white/[0.03]" : "border-slate-200 divide-slate-100 bg-slate-50/70"
+                      )}>
+                        {recipientResults.map((candidate) => {
+                          const cid = candidate.uid || candidate.id;
+                          const label = candidate.displayName || candidate.username || 'Citizen';
+                          return (
+                            <button
+                              key={cid}
+                              type="button"
+                              onClick={() => {
+                                setSelectedRecipient(candidate);
+                                setRecipientQuery('');
+                                setRecipientResults([]);
+                              }}
+                              className="w-full min-h-[44px] px-3 py-2 flex items-center gap-2.5 text-left hover:bg-purple-500/10 transition-colors cursor-pointer"
+                            >
+                              <LazyImage
+                                src={getSafeAvatarUrl(candidate.photoURL, label, cid)}
+                                alt={label}
+                                className="w-8 h-8 rounded-full object-cover shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-bold truncate">{label}</p>
+                                {candidate.username && (
+                                  <p className={cn("text-[11px] truncate", colors.secondary)}>
+                                    @{String(candidate.username).replace(/^@+/, '')}
+                                  </p>
+                                )}
+                              </div>
+                              <Check className="w-4 h-4 opacity-40 shrink-0" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Amount */}
+              <div className="space-y-2">
+                <label htmlFor="share-coins-amount" className="block text-xs font-semibold">
+                  Amount (Coins)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[25, 50, 100, 250, 500].map((preset) => {
+                    const active = Number(shareAmount) === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setShareAmount(String(preset))}
+                        className={cn(
+                          "min-h-[36px] px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer tabular-nums",
+                          active
+                            ? "text-white border-transparent shadow-sm"
+                            : isDark
+                            ? "bg-white/[0.04] border-white/10 text-slate-200 hover:bg-white/10"
+                            : "bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200"
+                        )}
+                        style={active ? { background: BRAND_GRADIENT } : undefined}
+                      >
+                        {preset.toLocaleString()}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  id="share-coins-amount"
+                  type="number"
+                  min={1}
+                  max={typeof balance === 'number' && balance > 0 ? balance : undefined}
+                  step={1}
+                  value={shareAmount}
+                  onChange={(e) => setShareAmount(e.target.value)}
+                  className={cn(
+                    "w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-sm font-bold tabular-nums outline-none focus:ring-2 focus:ring-arvdoul-purple",
+                    isDark ? "bg-white/[0.04] border-white/12 text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                  )}
+                />
+              </div>
+
+              {/* Optional Note */}
+              <div className="space-y-1.5">
+                <label htmlFor="share-coins-note" className="block text-xs font-semibold">
+                  Note (optional)
+                </label>
+                <input
+                  id="share-coins-note"
+                  type="text"
+                  maxLength={120}
+                  value={shareNote}
+                  onChange={(e) => setShareNote(e.target.value)}
+                  placeholder="Thanks for the great work!"
+                  className={cn(
+                    "w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-arvdoul-purple",
+                    isDark ? "bg-white/[0.04] border-white/12 text-white placeholder:text-slate-500" : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
+                  )}
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={closeShareModal}
+                  disabled={sharingCoins}
+                  className={cn(
+                    "min-h-[44px] flex-1 rounded-xl border text-xs font-bold transition-colors cursor-pointer",
+                    colors.border,
+                    colors.text
+                  )}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={sharingCoins || !selectedRecipient || !Number.isFinite(Number(shareAmount)) || Number(shareAmount) < 1}
+                  className="min-h-[44px] flex-1 rounded-xl text-xs font-bold text-white shadow-md hover:opacity-95 transition-opacity disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  {sharingCoins ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  <span>{sharingCoins ? 'Sending…' : 'Send Coins'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

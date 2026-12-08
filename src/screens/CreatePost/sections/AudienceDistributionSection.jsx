@@ -283,7 +283,7 @@ export default function AudienceDistributionSection() {
         </div>
       </div>
 
-      <LocationPanel defaultOpen={false} />
+      <LocationPanel defaultOpen={true} />
     </section>
   );
 }

@@ -14,7 +14,7 @@ import React, {
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
-import { AlertCircle, ArrowLeft, ArrowRight, BarChart2, Calendar, CheckCircle2, ChevronDown, LayoutTemplate, RotateCcw, Save, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, BarChart2, Calendar, CheckCircle2, ChevronDown, LayoutTemplate, Megaphone, RotateCcw, Save, Sparkles, X } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
@@ -1075,6 +1075,31 @@ function CreatePostProvider({ children }) {
     [navigate]
   );
 
+  const startAdPost = useCallback(
+    (typeId = 'image') => {
+      if (stateRef.current.isDirty && stateRef.current.postType) {
+        selectPostType(typeId);
+        return;
+      }
+      preloadEditor(typeId);
+      dispatch({ type: 'RESET' });
+      dispatch({ type: 'SET_POST_TYPE', payload: typeId });
+      dispatch({
+        type: 'SET_COMMERCIAL_SETTINGS',
+        payload: { disclosureType: 'sponsored_ad' },
+      });
+      dispatch({
+        type: 'SET_PROMOTION_INTENT',
+        payload: {
+          enabled: true,
+          promotionKind: typeId === 'video' ? 'spark_video' : 'post',
+        },
+      });
+      dispatch({ type: 'SET_STEP', payload: 2 });
+    },
+    [selectPostType]
+  );
+
   const confirmDiscard = useCallback(() => {
     setShowUnsavedModal(false);
     if (unsavedAction === 'back') {
@@ -1347,6 +1372,7 @@ function CreatePostProvider({ children }) {
       publishPost,
       uploadMedia,
       selectPostType,
+      startAdPost,
       resumeLatestDraft,
       goBackToLauncher,
       getPredictions,
@@ -1380,6 +1406,7 @@ function CreatePostProvider({ children }) {
       publishPost,
       uploadMedia,
       selectPostType,
+      startAdPost,
       resumeLatestDraft,
       goBackToLauncher,
       getPredictions,
@@ -1652,6 +1679,7 @@ const LauncherGrid = React.memo(() => {
   const { hasTopAppBar } = useLayoutChrome();
   const {
     selectPostType,
+    startAdPost,
     resumeLatestDraft,
     offlineQueueItems,
     retryOfflineItem,
@@ -1678,9 +1706,9 @@ const LauncherGrid = React.memo(() => {
     [draftsList]
   );
 
-  const [draftsOpen, setDraftsOpen] = useState(false);
-  const [queueOpen, setQueueOpen] = useState(false);
-  const [activeSidePanel, setActiveSidePanel] = useState(null); // 'analytics' | 'schedule' | null
+  const [draftsOpen, setDraftsOpen] = useState(true);
+  const [queueOpen, setQueueOpen] = useState(true);
+  const [activeSidePanel, setActiveSidePanel] = useState('analytics'); // 'analytics' | 'schedule' | null
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-6">
@@ -1791,6 +1819,52 @@ const LauncherGrid = React.memo(() => {
                 </button>
               );
             })}
+          </div>
+
+          {/* Promoted / Sponsored Campaign Quick-Launch */}
+          <div className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 relative overflow-hidden`}>
+            <div className="absolute top-0 inset-x-0 h-[2px]" style={{ background: BRAND_GRADIENT }} />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <span
+                  className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  <Megaphone className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Sponsored &amp; Promoted Post
+                    </h2>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-arvdoul-purple">
+                      <Sparkles className="w-3 h-3" aria-hidden="true" />
+                      <span>Ads Studio</span>
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Launch a tracked commercial post with audience targeting, CTA button, and live ad budget controls.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {[
+                  { id: 'image', label: 'Photo Ad' },
+                  { id: 'video', label: 'Video Ad' },
+                  { id: 'text', label: 'Text Ad' },
+                ].map((adFormat) => (
+                  <button
+                    key={adFormat.id}
+                    type="button"
+                    onClick={() => startAdPost(adFormat.id)}
+                    onPointerEnter={() => preloadEditor(adFormat.id)}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white/85 dark:bg-white/[0.06] hover:border-arvdoul-purple/60 text-xs font-semibold text-slate-800 dark:text-white transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    {adFormat.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Resume Latest Draft */}

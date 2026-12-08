@@ -32,6 +32,7 @@ import {
 import {
   deleteUploadedStorageAsset,
   extractStoragePathFromUrl,
+  registerInFlightMediaUpload,
 } from './postMediaPipeline.js';
 import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
@@ -169,12 +170,15 @@ class UploadManager {
         throw new DOMException('Upload cancelled', 'AbortError');
       }
 
-      this._updateState(item.id, UPLOAD_STATES.PREPARING, 0);
-      this._updateState(item.id, UPLOAD_STATES.UPLOADING, 2);
+      this._updateState(item.id, UPLOAD_STATES.PREPARING, 2);
+      this._updateState(item.id, UPLOAD_STATES.UPLOADING, 6);
 
       fallbackTimeout = setTimeout(() => {
         if (!controller.signal.aborted && !this._destroyed) {
-          this._updateState(item.id, UPLOAD_STATES.UPLOADING, -1);
+          const cur = this.active.get(item.id)?._lastProgress ?? 0;
+          if (cur < 10) {
+            this._updateState(item.id, UPLOAD_STATES.UPLOADING, 10);
+          }
         }
       }, 900);
 
@@ -193,7 +197,7 @@ class UploadManager {
         onProgress: (progressData) => {
           if (controller.signal.aborted || this._destroyed) return;
           const pct = Math.round(progressData?.progress ?? progressData?.percent ?? 0);
-          const mapped = Math.min(95, pct);
+          const mapped = Math.min(95, Math.max(6, pct));
           clearTimeout(fallbackTimeout);
           const current = this.active.get(item.id)?._lastProgress ?? 0;
           if (mapped > current || mapped === 100) {
@@ -206,7 +210,21 @@ class UploadManager {
         metadata: { source: 'CreateImage' },
       });
 
-      const result = await Promise.race([storagePromise, timeoutPromise]);
+      const dedupedPromise = registerInFlightMediaUpload(
+        item.id,
+        storagePromise.then((res) => ({
+          url: res?.downloadURL || '',
+          storagePath: res?.path || path,
+        }))
+      );
+
+      const result = await Promise.race([
+        storagePromise.then(async (res) => {
+          await dedupedPromise.catch(() => null);
+          return res;
+        }),
+        timeoutPromise,
+      ]);
 
       if (controller.signal.aborted || this._destroyed) {
         throw new DOMException('Upload cancelled', 'AbortError');
