@@ -63,6 +63,7 @@ const FilterThumbnail = memo(({
   isFavorite,
   onSelect,
   onToggleFavorite,
+  previewUrl,
 }) => {
     const { isDark } = useTheme();
   return (
@@ -88,13 +89,23 @@ const FilterThumbnail = memo(({
         aria-pressed={isActive}
       >
         {/* Filter preview */}
-        <div
-          className="absolute inset-0 w-full h-full object-cover"
-          style={{
-            filter: filter.value,
-            backgroundColor: '#1a1a2e',
-          }}
-        />
+        {previewUrl ? (
+          <img
+            src={previewUrl}
+            alt=""
+            loading="lazy"
+            className="absolute inset-0 w-full h-full object-cover"
+            style={{ filter: filter.value }}
+          />
+        ) : (
+          <div
+            className="absolute inset-0 w-full h-full"
+            style={{
+              filter: filter.value,
+              backgroundImage: 'radial-gradient(circle at 28% 28%, rgba(254,240,138,0.85) 0%, transparent 45%), linear-gradient(135deg, #f97316 0%, #ec4899 38%, #6366f1 72%, #0ea5e9 100%)',
+            }}
+          />
+        )}
         
         {/* Gradient overlay for text readability */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
@@ -150,6 +161,7 @@ FilterThumbnail.propTypes = {
   isFavorite: PropTypes.bool.isRequired,
   onSelect: PropTypes.func.isRequired,
   onToggleFavorite: PropTypes.func.isRequired,
+  previewUrl: PropTypes.string,
 };
 
 /**
@@ -162,6 +174,7 @@ const FilterTool = memo(({
   setFilterIntensity,
   favorites: externalFavorites = [],
   setFavorites,
+  previewUrl,
 }) => {
     const { isDark } = useTheme();
   const [searchQuery, setSearchQuery] = useState('');
@@ -305,6 +318,7 @@ const FilterTool = memo(({
                 isFavorite={true}
                 onSelect={() => handleSelect(filterItem)}
                 onToggleFavorite={handleToggleFavorite}
+                previewUrl={previewUrl}
               />
             ))}
           </div>
@@ -331,6 +345,7 @@ const FilterTool = memo(({
               isFavorite={isFavorite(filterItem.id)}
               onSelect={() => handleSelect(filterItem)}
               onToggleFavorite={handleToggleFavorite}
+              previewUrl={previewUrl}
             />
           ))}
         </div>
@@ -415,6 +430,8 @@ FilterTool.propTypes = {
   favorites: PropTypes.arrayOf(PropTypes.string),
   /** Function to set favorites (external) */
   setFavorites: PropTypes.func,
+  /** Optional photo URL for live filter thumbnail previews */
+  previewUrl: PropTypes.string,
 };
 
 export default FilterTool;

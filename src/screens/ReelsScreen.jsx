@@ -51,7 +51,7 @@ export default function ReelsScreen() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const targetReelId = searchParams.get('reelId');
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
   const { isDark } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
@@ -144,7 +144,8 @@ export default function ReelsScreen() {
   });
 
   const loadReels = useCallback(async (tab) => {
-    if (!user?.uid) {
+    if (tab === 'following' && authLoading) return;
+    if (tab === 'following' && !user?.uid) {
       setReels([]);
       setFeedError(null);
       setFeedLoading(false);
@@ -152,19 +153,15 @@ export default function ReelsScreen() {
     }
     const targetType = tab === 'following' ? 'following' : 'for_you';
     const res = await loadFeed(targetType, { replace: true });
-    if (res?.items) {
+    if (res?.items && !res?.aborted) {
       setCurrentReelIndex(res.initialIndex || 0);
     }
-  }, [user?.uid, loadFeed, setReels, setFeedError, setFeedLoading]);
-
-  useEffect(() => {
-    if (feedNonce === 0) return;
-    loadReels(activeTab);
-  }, [feedNonce, activeTab, loadReels]);
+  }, [authLoading, user?.uid, loadFeed, setReels, setFeedError, setFeedLoading]);
 
   // Append the next page of reels so the feed does not stop at 10 videos.
   const loadMoreReels = useCallback(async () => {
-    if (loadingMore || !cursorRef.current || !user?.uid) return;
+    if (loadingMore || !cursorRef.current) return;
+    if (activeTab === 'following' && !user?.uid) return;
     await loadMore({
       overrideFeedType: activeTab === 'following' ? 'following' : 'for_you',
       cursor: cursorRef.current,
@@ -173,7 +170,7 @@ export default function ReelsScreen() {
 
   useEffect(() => {
     loadReels(activeTab);
-  }, [activeTab, loadReels]);
+  }, [activeTab, feedNonce, loadReels]);
 
   // Prefetch the next page when the viewer nears the end of the loaded list.
   useEffect(() => {
@@ -337,9 +334,20 @@ export default function ReelsScreen() {
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
-    if (isPlaying) el.play().catch(() => { /* ignore autoplay lock until user gesture */ });
-    else el.pause();
-  }, [isPlaying, currentReelIndex]);
+    if (isPlaying) {
+      el.play().catch(() => {
+        if (!el.muted) {
+          el.muted = true;
+          setIsMuted(true);
+          el.play().catch(() => setIsPlaying(false));
+        } else {
+          setIsPlaying(false);
+        }
+      });
+    } else {
+      el.pause();
+    }
+  }, [isPlaying, currentReelIndex, hls.src]);
 
   // Record a real, server-deduplicated view for each reel as the viewer leaves
   // it or backgrounds/closes the page, passing watchDuration.
@@ -559,6 +567,8 @@ export default function ReelsScreen() {
               loop
               muted={isMuted}
               playsInline
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => setIsPlaying(false)}
               onTimeUpdate={(e) => {
                 const el = e.currentTarget;
                 const duration = el.duration || currentReel.duration || 0;

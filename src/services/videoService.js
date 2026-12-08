@@ -1114,7 +1114,7 @@ class UltimateVideoService {
           return tb - ta;
         });
 
-        const pageItems = combined.slice(0, pageLimit).filter((v) => v && v.videoUrl);
+        const pageItems = combined.slice(0, pageLimit).filter((v) => v && (v.videoUrl || v.muxPlaybackId));
         if (pageItems.length > 0) {
           await countersManager.applyAll({
             items: pageItems,

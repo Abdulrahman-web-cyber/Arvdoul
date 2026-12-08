@@ -29,72 +29,154 @@ export function createOffscreenCanvas(width, height) {
  * Load an image from various sources (URL, File, Blob, ImageBitmap)
  * @returns {Promise<HTMLImageElement>}
  */
-export function loadImage(source) {
-  return new Promise((resolve, reject) => {
-    if (source instanceof HTMLImageElement) {
-      if (source.complete && source.naturalWidth > 0) {
-        resolve(source);
-      } else {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = reject;
-        img.src = source.src;
-      }
-      return;
+export function loadImage(source, options = {}) {
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000;
+  const allowTaintedFallback = options.allowTaintedFallback !== false;
+
+  const appendCacheBuster = (rawUrl) => {
+    try {
+      const u = new URL(rawUrl, typeof window !== 'undefined' ? window.location.href : undefined);
+      u.searchParams.set('_arv_cb', String(Date.now()));
+      return u.toString();
+    } catch {
+      const sep = rawUrl.includes('?') ? '&' : '?';
+      return `${rawUrl}${sep}_arv_cb=${Date.now()}`;
+    }
+  };
+
+  const loadViaImg = (src, { crossOrigin = false } = {}) =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      if (crossOrigin) img.crossOrigin = 'anonymous';
+      let settled = false;
+      const cleanup = () => {
+        img.onload = null;
+        img.onerror = null;
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error('Image load timed out'));
+      }, timeoutMs);
+
+      img.onload = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        if ((img.naturalWidth || img.width) > 0) {
+          resolve(img);
+        } else {
+          reject(new Error('Decoded image has zero dimensions'));
+        }
+      };
+      img.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        reject(new Error('Failed to load image'));
+      };
+      img.src = src;
+    });
+
+  const loadHttpWithRetries = async (trimmed) => {
+    try {
+      return await loadViaImg(trimmed, { crossOrigin: true });
+    } catch {
+      /* fall through to CORS fetch retries */
     }
 
-    if (source instanceof ImageBitmap) {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = reject;
+    for (const candidateUrl of [trimmed, appendCacheBuster(trimmed)]) {
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        try {
+          const res = await fetch(candidateUrl, {
+            mode: 'cors',
+            cache: 'no-store',
+            signal: controller?.signal,
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const blob = await res.blob();
+          if (!blob || blob.size === 0) throw new Error('Empty image blob');
+          return await loadImage(blob, options);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      } catch {
+        /* try next strategy */
+      }
+    }
+
+    if (allowTaintedFallback) {
+      const fallbackImg = await loadViaImg(trimmed, { crossOrigin: false });
+      fallbackImg._corsBlocked = true;
+      return fallbackImg;
+    }
+    throw new Error('Failed to load image');
+  };
+
+  if (source instanceof HTMLImageElement) {
+    if (source.complete && source.naturalWidth > 0) {
+      return Promise.resolve(source);
+    }
+    if (!source.src) {
+      return Promise.reject(new Error('Image element has no source'));
+    }
+    return loadImage(source.src, options);
+  }
+
+  if (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) {
+    try {
       const canvas = createCanvas(source.width, source.height);
       const ctx = canvas.getContext('2d');
       ctx.drawImage(source, 0, 0);
-      img.src = canvas.toDataURL();
-      return;
+      return loadViaImg(canvas.toDataURL('image/png'));
+    } catch (err) {
+      return Promise.reject(err);
     }
+  }
 
-    if (source instanceof File || source instanceof Blob) {
-      const img = new Image();
-      const objectUrl = URL.createObjectURL(source);
-      img.onload = () => resolve(img);
-      img.onerror = () => {
-        URL.revokeObjectURL(objectUrl);
-        reject(new Error('Failed to load image'));
-      };
-      img.src = objectUrl;
-      return;
+  if (source instanceof File || source instanceof Blob) {
+    if (source.size === 0) {
+      return Promise.reject(new Error('Selected image file is empty'));
     }
-
-    if (typeof source === 'string') {
-      const trimmed = source.trim();
-      const isHttp = /^https?:/i.test(trimmed);
-      const img = new Image();
-      if (isHttp) {
-        img.crossOrigin = 'anonymous';
-      }
-      img.onload = () => resolve(img);
-      img.onerror = async () => {
-        if (isHttp) {
+    const objectUrl = URL.createObjectURL(source);
+    return loadViaImg(objectUrl, { crossOrigin: false }).catch(async (err) => {
+      try { URL.revokeObjectURL(objectUrl); } catch { /* noop */ }
+      if (typeof createImageBitmap === 'function') {
+        try {
+          const bitmap = await createImageBitmap(source);
           try {
-            const res = await fetch(trimmed, { mode: 'cors', cache: 'reload' });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const blob = await res.blob();
-            const fallbackImg = await loadImage(blob);
-            resolve(fallbackImg);
-            return;
-          } catch {
-            /* fall through */
+            const canvas = createCanvas(bitmap.width, bitmap.height);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(bitmap, 0, 0);
+            return await loadViaImg(canvas.toDataURL('image/png'));
+          } finally {
+            bitmap.close?.();
           }
+        } catch {
+          /* fall through */
         }
-        reject(new Error('Failed to load image'));
-      };
-      img.src = trimmed;
-      return;
-    }
+      }
+      throw err;
+    });
+  }
 
-    reject(new Error('Invalid image source'));
-  });
+  if (typeof source === 'string') {
+    const trimmed = source.trim();
+    if (!trimmed) {
+      return Promise.reject(new Error('Empty image URL'));
+    }
+    if (/^https?:/i.test(trimmed)) {
+      return loadHttpWithRetries(trimmed);
+    }
+    return loadViaImg(trimmed, { crossOrigin: false });
+  }
+
+  return Promise.reject(new Error('Invalid image source'));
 }
 
 /**
@@ -924,9 +1006,29 @@ export async function getImageDimensions(source) {
   }
 
   return new Promise((resolve, reject) => {
+    if (typeof source !== 'string' || !source.trim()) {
+      reject(new Error('Invalid image URL'));
+      return;
+    }
     const img = new Image();
-    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-    img.onerror = reject;
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('Timed out reading image dimensions'));
+    }, 10000);
+    img.onload = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    };
+    img.onerror = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    };
     img.src = source;
   });
 }

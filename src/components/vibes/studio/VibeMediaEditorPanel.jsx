@@ -40,9 +40,20 @@ export async function bakeEditedImageFile(sourceFile, sourceUrl, edits = {}) {
   if (!hasPixelEdits) return sourceFile;
 
   return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
+    let settled = false;
+    let tempObjectUrl = null;
+    const finish = (fileOut) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (tempObjectUrl) {
+        try { URL.revokeObjectURL(tempObjectUrl); } catch { /* noop */ }
+      }
+      resolve(fileOut);
+    };
+    const timer = setTimeout(() => finish(sourceFile), 12000);
+
+    const drawAndExport = (img) => {
       try {
         const rad = (rotation * Math.PI) / 180;
         const rot90 = Math.abs(rotation) === 90 || Math.abs(rotation) === 270;
@@ -70,7 +81,7 @@ export async function bakeEditedImageFile(sourceFile, sourceUrl, edits = {}) {
         canvas.height = outH;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(sourceFile);
+          finish(sourceFile);
           return;
         }
 
@@ -112,19 +123,48 @@ export async function bakeEditedImageFile(sourceFile, sourceUrl, edits = {}) {
         canvas.toBlob(
           (blob) => {
             if (!blob) {
-              resolve(sourceFile);
+              finish(sourceFile);
               return;
             }
-            resolve(new File([blob], sourceFile.name || `vibe-${Date.now()}.jpg`, { type: 'image/jpeg' }));
+            finish(new File([blob], sourceFile.name || `vibe-${Date.now()}.jpg`, { type: 'image/jpeg' }));
           },
           'image/jpeg',
           0.92
         );
       } catch {
-        resolve(sourceFile);
+        finish(sourceFile);
       }
     };
-    img.onerror = () => resolve(sourceFile);
+
+    const img = new Image();
+    const isHttp = /^https?:/i.test(String(sourceUrl));
+    if (isHttp) img.crossOrigin = 'anonymous';
+    img.onload = () => drawAndExport(img);
+    img.onerror = async () => {
+      if (sourceFile instanceof File || sourceFile instanceof Blob) {
+        tempObjectUrl = URL.createObjectURL(sourceFile);
+        const fileImg = new Image();
+        fileImg.onload = () => drawAndExport(fileImg);
+        fileImg.onerror = () => finish(sourceFile);
+        fileImg.src = tempObjectUrl;
+        return;
+      }
+      if (isHttp) {
+        try {
+          const res = await fetch(sourceUrl, { mode: 'cors', cache: 'no-store' });
+          if (res.ok) {
+            const blob = await res.blob();
+            tempObjectUrl = URL.createObjectURL(blob);
+            const fetchImg = new Image();
+            fetchImg.onload = () => drawAndExport(fetchImg);
+            fetchImg.onerror = () => finish(sourceFile);
+            fetchImg.src = tempObjectUrl;
+            return;
+          }
+        } catch { /* fall through */ }
+      }
+      finish(sourceFile);
+    };
     img.src = sourceUrl;
   });
 }

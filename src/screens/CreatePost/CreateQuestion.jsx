@@ -140,14 +140,28 @@ export default function CreateQuestion() {
     ],
     content: state.contentJSON || state.content || '',
     onUpdate: ({ editor: activeEditor }) => {
+      const immediateText = activeEditor.getText();
+      dispatch({ type: 'SET_CONTENT_READY', payload: immediateText.trim().length > 0 });
       clearTimeout(syncTimerRef.current);
       syncTimerRef.current = setTimeout(() => {
+        syncTimerRef.current = null;
         const json = activeEditor.getJSON();
         const text = activeEditor.getText();
         dispatch({ type: 'SET_CONTENT_JSON', payload: json });
         dispatch({ type: 'SET_CONTENT', payload: text });
         dispatch({ type: 'SET_CONTENT_READY', payload: text.trim().length > 0 });
       }, STATE_SYNC_DEBOUNCE);
+    },
+    onBlur: ({ editor: activeEditor }) => {
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      const json = activeEditor.getJSON();
+      const text = activeEditor.getText();
+      dispatch({ type: 'SET_CONTENT_JSON', payload: json });
+      dispatch({ type: 'SET_CONTENT', payload: text });
+      dispatch({ type: 'SET_CONTENT_READY', payload: text.trim().length > 0 });
     },
     editorProps: {
       attributes: {
@@ -159,8 +173,19 @@ export default function CreateQuestion() {
   });
 
   useEffect(() => {
-    return () => clearTimeout(syncTimerRef.current);
-  }, []);
+    return () => {
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+        if (editor && !editor.isDestroyed) {
+          const text = editor.getText();
+          dispatch({ type: 'SET_CONTENT_JSON', payload: editor.getJSON() });
+          dispatch({ type: 'SET_CONTENT', payload: text });
+          dispatch({ type: 'SET_CONTENT_READY', payload: text.trim().length > 0 });
+        }
+      }
+    };
+  }, [editor, dispatch]);
 
   useEffect(() => {
     if (!editor) return;

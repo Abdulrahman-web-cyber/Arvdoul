@@ -306,15 +306,27 @@ const FOCUSABLE_SELECTOR = 'a[href],button:not([disabled]),[tabindex]:not([tabin
 
 /** User-facing message for a failed operation. Raw service / Firebase text is never shown. */
 function userMessage(err, fallback) {
-  const code = String(err?.code || '');
+  const code = String(err?.code || '').toLowerCase();
   const text = String(err?.message || '');
   if (/already voted/i.test(text) || /already-exists/i.test(code)) return 'You have already voted in this poll.';
   if (/poll.*closed|poll.*ended/i.test(text)) return 'This poll has closed.';
   if (/option not found|no poll/i.test(text)) return 'This poll option is no longer available.';
+  if (/question is closed/i.test(text)) return 'This question is closed for new answers.';
+  if (/answer cannot be empty/i.test(text)) return 'Please write an answer before posting.';
+  if (/post has no question/i.test(text)) return 'This post cannot accept Q&A answers.';
+  if (/post not found/i.test(text) || /^not-found$/i.test(code)) return 'This post is no longer available.';
+  if (/answer not found/i.test(text)) return 'That answer is no longer available.';
   if (/insufficient/i.test(text) || /insufficient/i.test(code)) return 'Not enough coins.';
-  if (/permission-denied|unauthenticated/i.test(code) || /permission|unauthori[sz]ed/i.test(text)) return 'You do not have permission to do that.';
-  if (/unavailable|network|offline|timeout|deadline/i.test(code + text)) return 'Connection problem. Please try again.';
+  if (/permission-denied|unauthenticated/i.test(code) || /permission|unauthori[sz]ed|only the question author|only edit your own/i.test(text)) {
+    return 'You do not have permission to do that.';
+  }
   if (/rate|too-many|resource-exhausted/i.test(code + text)) return 'You are doing that too quickly. Please wait a moment.';
+  if (/unavailable|network|offline|timeout|deadline|failed to fetch|load failed/i.test(code + text)) {
+    return 'Connection problem. Please try again.';
+  }
+  if (/functions\/internal|functions\/not-found|^internal$/i.test(code) || /^internal\b/i.test(text.trim())) {
+    return 'Service temporarily unavailable. Please try again.';
+  }
   return fallback;
 }
 
@@ -1464,10 +1476,15 @@ function PostCardContent({
 
   // Questions & answers
   const normalizePostQuestion = useCallback((raw) => {
-    if (!raw) return null;
+    if (!raw) {
+      if (post.type === 'question' && post.content) {
+        return { text: post.content, bounty: 0, closed: false, answers: [] };
+      }
+      return null;
+    }
     if (typeof raw === 'string') return { text: raw, bounty: 0, closed: false, answers: [] };
     return raw;
-  }, []);
+  }, [post.type, post.content]);
   const [liveQuestion, setLiveQuestion] = useState(() => normalizePostQuestion(post.question));
   useEffect(() => {
     const normalized = normalizePostQuestion(post.question);
@@ -1484,7 +1501,7 @@ function PostCardContent({
     if (!postId) return;
     try {
       const fresh = await callService(firestoreService.getPost, postId, { cacheFirst: false });
-      const updatedQuestion = fresh?.post?.question || fresh?.question;
+      const updatedQuestion = fresh?.post?.question || (fresh?.post?.type === 'question' ? fresh?.post?.content : null) || fresh?.question;
       if (updatedQuestion && mountedRef.current) setLiveQuestion(normalizePostQuestion(updatedQuestion));
     } catch (err) {
       logIgnored('src/screens/PostCard.jsx:refreshQuestionFromServer')(err);
@@ -1504,11 +1521,11 @@ function PostCardContent({
   }, [post.type, postId, uid]);
 
   const questionWithVotes = useMemo(() => {
-    const q = liveQuestion || post.question;
+    const q = liveQuestion || normalizePostQuestion(post.question);
     if (!q || typeof q !== 'object') return q;
     const answers = Array.isArray(q.answers) ? q.answers.map((a) => ({ ...a, userVote: answerVotes[a.id] ?? null })) : q.answers;
     return { ...q, answers };
-  }, [liveQuestion, post.question, answerVotes]);
+  }, [liveQuestion, post.question, normalizePostQuestion, answerVotes]);
 
   const handleAddAnswer = useCallback(async (answerText, idempotencyKey) => {
     if (!uid) throw new Error('Sign in to answer');
@@ -2093,7 +2110,7 @@ function PostCardContent({
   const isVideo = post.type === 'video';
   const isAudio = post.type === 'audio';
   const isPoll = post.type === 'poll' && post.poll;
-  const isQuestion = post.type === 'question' && post.question;
+  const isQuestion = post.type === 'question' && Boolean(post.question || post.content);
   const isEvent = post.type === 'event' && post.event;
   const isLink = post.type === 'link' && post.link;
   const isRepost = post.type === 'repost' && Boolean(post.originalPostId);

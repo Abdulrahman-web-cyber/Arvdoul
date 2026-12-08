@@ -1872,47 +1872,113 @@ class EnterpriseFirestoreService {
   }
 
   async addAnswer(postId, answer, idempotencyKey) {
+    const cleanPostId = typeof postId === 'string' ? postId.trim() : '';
+    const cleanAnswer = typeof answer === 'string' ? answer.trim() : '';
+    if (!cleanPostId) {
+      const err = new Error('Post not found');
+      err.code = 'invalid-argument';
+      throw err;
+    }
+    if (!cleanAnswer) {
+      const err = new Error('Answer cannot be empty');
+      err.code = 'invalid-argument';
+      throw err;
+    }
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
-    const result = await callFunction(FUNCTIONS.ADD_ANSWER, { postId, answer, idempotencyKey });
-    this.cache.delete(postId);
+    const result = await callFunction(FUNCTIONS.ADD_ANSWER, {
+      postId: cleanPostId,
+      answer: cleanAnswer,
+      idempotencyKey,
+    });
+    if (result && result.success === false) {
+      const err = new Error(result.error || result.message || 'Could not post your answer');
+      err.code = result.code || 'failed-precondition';
+      throw err;
+    }
+    this.cache.delete(cleanPostId);
     this.invalidateCachePattern('user_posts_*');
-    this._emitPostMutation({ type: 'question_updated', postId });
+    this._emitPostMutation({ type: 'question_updated', postId: cleanPostId });
     return { success: true, answerId: result?.answerId ?? null };
   }
 
   async editAnswer(postId, answerId, answer) {
+    const cleanPostId = typeof postId === 'string' ? postId.trim() : '';
+    const cleanAnswer = typeof answer === 'string' ? answer.trim() : '';
+    if (!cleanPostId || !answerId || !cleanAnswer) {
+      const err = new Error('Invalid answer update');
+      err.code = 'invalid-argument';
+      throw err;
+    }
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
-    await callFunction(FUNCTIONS.EDIT_ANSWER, { postId, answerId, answer });
-    this.cache.delete(postId);
+    const result = await callFunction(FUNCTIONS.EDIT_ANSWER, { postId: cleanPostId, answerId, answer: cleanAnswer });
+    if (result && result.success === false) {
+      const err = new Error(result.error || 'Could not edit your answer');
+      err.code = result.code || 'failed-precondition';
+      throw err;
+    }
+    this.cache.delete(cleanPostId);
     this.invalidateCachePattern('user_posts_*');
-    this._emitPostMutation({ type: 'question_updated', postId });
+    this._emitPostMutation({ type: 'question_updated', postId: cleanPostId });
     return { success: true };
   }
 
   async deleteAnswer(postId, answerId) {
+    const cleanPostId = typeof postId === 'string' ? postId.trim() : '';
+    if (!cleanPostId || !answerId) {
+      const err = new Error('Invalid answer reference');
+      err.code = 'invalid-argument';
+      throw err;
+    }
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
-    await callFunction(FUNCTIONS.DELETE_ANSWER, { postId, answerId });
-    this.cache.delete(postId);
+    const result = await callFunction(FUNCTIONS.DELETE_ANSWER, { postId: cleanPostId, answerId });
+    if (result && result.success === false) {
+      const err = new Error(result.error || 'Could not delete the answer');
+      err.code = result.code || 'failed-precondition';
+      throw err;
+    }
+    this.cache.delete(cleanPostId);
     this.invalidateCachePattern('user_posts_*');
-    this._emitPostMutation({ type: 'question_updated', postId });
+    this._emitPostMutation({ type: 'question_updated', postId: cleanPostId });
     return { success: true };
   }
 
   async voteAnswer(postId, answerId, direction) {
+    const cleanPostId = typeof postId === 'string' ? postId.trim() : '';
+    if (!cleanPostId || !answerId) {
+      const err = new Error('Invalid vote target');
+      err.code = 'invalid-argument';
+      throw err;
+    }
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
-    const result = await callFunction(FUNCTIONS.CAST_ANSWER_VOTE, { postId, answerId, direction });
-    this.cache.delete(postId);
+    const result = await callFunction(FUNCTIONS.CAST_ANSWER_VOTE, { postId: cleanPostId, answerId, direction });
+    if (result && result.success === false) {
+      const err = new Error(result.error || 'Could not record your vote');
+      err.code = result.code || 'failed-precondition';
+      throw err;
+    }
+    this.cache.delete(cleanPostId);
     this.invalidateCachePattern('user_posts_*');
-    this._emitPostMutation({ type: 'question_updated', postId });
+    this._emitPostMutation({ type: 'question_updated', postId: cleanPostId });
     return { success: true, answer: result?.answer ?? null, vote: result?.vote ?? null };
   }
 
   async acceptAnswer(postId, answerId) {
+    const cleanPostId = typeof postId === 'string' ? postId.trim() : '';
+    if (!cleanPostId || !answerId) {
+      const err = new Error('Invalid answer selection');
+      err.code = 'invalid-argument';
+      throw err;
+    }
     const { callFunction, FUNCTIONS } = await import('./callableService.js');
-    await callFunction(FUNCTIONS.ACCEPT_ANSWER, { postId, answerId });
-    this.cache.delete(postId);
+    const result = await callFunction(FUNCTIONS.ACCEPT_ANSWER, { postId: cleanPostId, answerId });
+    if (result && result.success === false) {
+      const err = new Error(result.error || 'Could not mark the best answer');
+      err.code = result.code || 'failed-precondition';
+      throw err;
+    }
+    this.cache.delete(cleanPostId);
     this.invalidateCachePattern('user_posts_*');
-    this._emitPostMutation({ type: 'question_updated', postId });
+    this._emitPostMutation({ type: 'question_updated', postId: cleanPostId });
     return { success: true };
   }
 

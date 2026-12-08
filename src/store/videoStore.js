@@ -87,9 +87,13 @@ const useVideoStore = create(
       // Feed actions
       setVideos: (videos) => set({ videos, error: null }),
       
-      appendVideos: (newVideos) => set((state) => ({
-        videos: [...state.videos, ...newVideos],
-      })),
+      appendVideos: (newVideos) => set((state) => {
+        const seen = new Set(state.videos.map((v) => v?.id).filter(Boolean));
+        const uniqueNew = (Array.isArray(newVideos) ? newVideos : []).filter((v) => v?.id && !seen.has(v.id));
+        return {
+          videos: [...state.videos, ...uniqueNew],
+        };
+      }),
 
       prependVideo: (video) => set((state) => ({
         videos: [video, ...state.videos],

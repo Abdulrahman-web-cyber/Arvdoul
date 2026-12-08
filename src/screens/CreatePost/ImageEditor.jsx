@@ -659,58 +659,79 @@ function renderProcessed(img, adj, filterId, intensity, outW, outH) {
   const fn = getFilterFn(filterId);
   const mix = clamp(intensity ?? 1, 0, 1);
 
-  if (b !== 0 || c !== 1 || s !== 1 || hue !== 0 || temp !== 0 || vig > 0 || (fn && mix > 0)) {
-    const image = ctx.getImageData(0, 0, W, H);
-    const d = image.data;
+  const hasAdjustments = b !== 0 || c !== 1 || s !== 1 || hue !== 0 || temp !== 0 || vig > 0 || (fn && mix > 0);
+  if (hasAdjustments) {
+    try {
+      const image = ctx.getImageData(0, 0, W, H);
+      const d = image.data;
 
-    let m00 = 1, m01 = 0, m02 = 0, m10 = 0, m11 = 1, m12 = 0, m20 = 0, m21 = 0, m22 = 1;
-    if (hue !== 0) {
-      const rad = (hue * Math.PI) / 180;
-      const cs = Math.cos(rad);
-      const sn = Math.sin(rad);
-      m00 = 0.213 + cs * 0.787 - sn * 0.213; m01 = 0.715 - cs * 0.715 - sn * 0.715; m02 = 0.072 - cs * 0.072 + sn * 0.928;
-      m10 = 0.213 - cs * 0.213 + sn * 0.143; m11 = 0.715 + cs * 0.285 + sn * 0.140; m12 = 0.072 - cs * 0.072 - sn * 0.283;
-      m20 = 0.213 - cs * 0.213 - sn * 0.787; m21 = 0.715 - cs * 0.715 + sn * 0.715; m22 = 0.072 + cs * 0.928 + sn * 0.072;
-    }
-    const out = [0, 0, 0];
-    const cx = W / 2;
-    const cy = H / 2;
-    const maxD = Math.hypot(cx, cy) || 1;
-    const brightOffset = 255 * b;
-    const tempShift = temp * 0.4;
-
-    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-      let r = d[i];
-      let g = d[i + 1];
-      let bl = d[i + 2];
-      if (b !== 0) { r += brightOffset; g += brightOffset; bl += brightOffset; }
-      if (c !== 1) { r = (r - 128) * c + 128; g = (g - 128) * c + 128; bl = (bl - 128) * c + 128; }
-      if (s !== 1) {
-        const y = 0.299 * r + 0.587 * g + 0.114 * bl;
-        r = y + (r - y) * s; g = y + (g - y) * s; bl = y + (bl - y) * s;
-      }
+      let m00 = 1, m01 = 0, m02 = 0, m10 = 0, m11 = 1, m12 = 0, m20 = 0, m21 = 0, m22 = 1;
       if (hue !== 0) {
-        const nr = r * m00 + g * m01 + bl * m02;
-        const ng = r * m10 + g * m11 + bl * m12;
-        const nb = r * m20 + g * m21 + bl * m22;
-        r = nr; g = ng; bl = nb;
+        const rad = (hue * Math.PI) / 180;
+        const cs = Math.cos(rad);
+        const sn = Math.sin(rad);
+        m00 = 0.213 + cs * 0.787 - sn * 0.213; m01 = 0.715 - cs * 0.715 - sn * 0.715; m02 = 0.072 - cs * 0.072 + sn * 0.928;
+        m10 = 0.213 - cs * 0.213 + sn * 0.143; m11 = 0.715 + cs * 0.285 + sn * 0.140; m12 = 0.072 - cs * 0.072 - sn * 0.283;
+        m20 = 0.213 - cs * 0.213 - sn * 0.787; m21 = 0.715 - cs * 0.715 + sn * 0.715; m22 = 0.072 + cs * 0.928 + sn * 0.072;
       }
-      if (temp !== 0) { r += tempShift; bl -= tempShift; }
-      if (fn) {
-        fn(r, g, bl, out);
-        r += (out[0] - r) * mix; g += (out[1] - g) * mix; bl += (out[2] - bl) * mix;
+      const out = [0, 0, 0];
+      const cx = W / 2;
+      const cy = H / 2;
+      const maxD = Math.hypot(cx, cy) || 1;
+      const brightOffset = 255 * b;
+      const tempShift = temp * 0.4;
+
+      for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+        let r = d[i];
+        let g = d[i + 1];
+        let bl = d[i + 2];
+        if (b !== 0) { r += brightOffset; g += brightOffset; bl += brightOffset; }
+        if (c !== 1) { r = (r - 128) * c + 128; g = (g - 128) * c + 128; bl = (bl - 128) * c + 128; }
+        if (s !== 1) {
+          const y = 0.299 * r + 0.587 * g + 0.114 * bl;
+          r = y + (r - y) * s; g = y + (g - y) * s; bl = y + (bl - y) * s;
+        }
+        if (hue !== 0) {
+          const nr = r * m00 + g * m01 + bl * m02;
+          const ng = r * m10 + g * m11 + bl * m12;
+          const nb = r * m20 + g * m21 + bl * m22;
+          r = nr; g = ng; bl = nb;
+        }
+        if (temp !== 0) { r += tempShift; bl -= tempShift; }
+        if (fn) {
+          fn(r, g, bl, out);
+          r += (out[0] - r) * mix; g += (out[1] - g) * mix; bl += (out[2] - bl) * mix;
+        }
+        if (vig > 0) {
+          const x = p % W;
+          const y = (p / W) | 0;
+          const dd = Math.hypot(x - cx, y - cy) / maxD;
+          const t = dd < 0.35 ? 0 : (dd - 0.35) / 0.65;
+          const f = 1 - vig * t * t * 0.95;
+          r *= f; g *= f; bl *= f;
+        }
+        d[i] = r; d[i + 1] = g; d[i + 2] = bl; // Uint8ClampedArray clamps + rounds
       }
-      if (vig > 0) {
-        const x = p % W;
-        const y = (p / W) | 0;
-        const dd = Math.hypot(x - cx, y - cy) / maxD;
-        const t = dd < 0.35 ? 0 : (dd - 0.35) / 0.65;
-        const f = 1 - vig * t * t * 0.95;
-        r *= f; g *= f; bl *= f;
+      ctx.putImageData(image, 0, 0);
+    } catch (err) {
+      if (err?.name !== 'SecurityError') throw err;
+      // Fallback for cross-origin tainted images: approximate look using non-pixel-read CSS filter
+      if ('filter' in ctx) {
+        const parts = [];
+        if (b !== 0) parts.push(`brightness(${Math.max(10, Math.round((1 + b) * 100))}%)`);
+        if (c !== 1) parts.push(`contrast(${Math.max(10, Math.round(c * 100))}%)`);
+        if (s !== 1) parts.push(`saturate(${Math.max(0, Math.round(s * 100))}%)`);
+        if (hue !== 0) parts.push(`hue-rotate(${hue}deg)`);
+        const mappedToolFilter = DOC_FILTER_TO_TOOL_VALUE[normalizeFilterId(filterId)];
+        if (mappedToolFilter && mappedToolFilter !== 'none') parts.push(mappedToolFilter);
+        if (parts.length > 0) {
+          ctx.clearRect(0, 0, W, H);
+          ctx.filter = parts.join(' ');
+          ctx.drawImage(img, 0, 0, W, H);
+          ctx.filter = 'none';
+        }
       }
-      d[i] = r; d[i + 1] = g; d[i + 2] = bl; // Uint8ClampedArray clamps + rounds
     }
-    ctx.putImageData(image, 0, 0);
   }
 
   const blurPx = (adj.blur || 0) * (W / natW(img));
@@ -719,21 +740,26 @@ function renderProcessed(img, adj, filterId, intensity, outW, outH) {
 }
 
 function buildHistogram(canvas) {
-  const S = 96;
-  const k = S / Math.max(canvas.width, canvas.height);
-  const w = Math.max(1, Math.round(canvas.width * k));
-  const h = Math.max(1, Math.round(canvas.height * k));
-  const small = createCanvas(w, h);
-  const ctx = small.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(canvas, 0, 0, w, h);
-  const d = ctx.getImageData(0, 0, w, h).data;
-  const bins = [new Uint32Array(64), new Uint32Array(64), new Uint32Array(64)];
-  for (let i = 0; i < d.length; i += 4) {
-    bins[0][d[i] >> 2]++; bins[1][d[i + 1] >> 2]++; bins[2][d[i + 2] >> 2]++;
+  try {
+    const S = 96;
+    const k = S / Math.max(canvas.width, canvas.height);
+    const w = Math.max(1, Math.round(canvas.width * k));
+    const h = Math.max(1, Math.round(canvas.height * k));
+    const small = createCanvas(w, h);
+    const ctx = small.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(canvas, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    const bins = [new Uint32Array(64), new Uint32Array(64), new Uint32Array(64)];
+    for (let i = 0; i < d.length; i += 4) {
+      bins[0][d[i] >> 2]++; bins[1][d[i + 1] >> 2]++; bins[2][d[i + 2] >> 2]++;
+    }
+    let max = 1;
+    bins.forEach((bin) => bin.forEach((v) => { if (v > max) max = v; }));
+    return { bins, max };
+  } catch (err) {
+    if (err?.name === 'SecurityError') return null;
+    return null;
   }
-  let max = 1;
-  bins.forEach((bin) => bin.forEach((v) => { if (v > max) max = v; }));
-  return { bins, max };
 }
 
 function analyzeForAutoEnhance(img) {
@@ -744,7 +770,15 @@ function analyzeForAutoEnhance(img) {
   const c = createCanvas(w, h);
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(img, 0, 0, w, h);
-  const d = ctx.getImageData(0, 0, w, h).data;
+  let d;
+  try {
+    d = ctx.getImageData(0, 0, w, h).data;
+  } catch (err) {
+    if (err?.name === 'SecurityError') {
+      throw new Error('Auto-enhance is unavailable for cross-origin images without CORS access');
+    }
+    throw err;
+  }
   const hist = new Uint32Array(256);
   let sum = 0;
   let satSum = 0;
@@ -1432,6 +1466,8 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
   const lastAddRef = useRef(0);
   const objectUrlsRef = useRef([]);
   const imagesRef = useRef([]);
+  const loadedMediaKeyRef = useRef(null);
+  const mediaCandidatesRef = useRef([]);
   const viewRef = useRef({});
   const latest = useRef({});
   const docRef = useRef(doc);
@@ -1531,41 +1567,107 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
     imagesRef.current.forEach((i) => { try { cleanupImage(i); } catch { /* noop */ } });
   }, []);
 
+  // Resolve ordered image source candidates so an expired blob preview or empty file stub falls back cleanly,
+  // and background upload updates to the same media item never wipe in-progress edits.
+  const mediaKey = useMemo(() => {
+    if (!media) return null;
+    if (typeof media === 'string') return `str:${media}`;
+    if (media instanceof File || media instanceof Blob) return `blob:${media.name || ''}:${media.size}:${media.lastModified || 0}`;
+    if (media.id) return `id:${media.id}`;
+    return `src:${media.preview || media.url || media.thumbnail || media.src || 'unknown'}`;
+  }, [media]);
+
+  const mediaCandidates = useMemo(() => {
+    if (!media) return [];
+    if (typeof media === 'string' || media instanceof File || media instanceof Blob) return [media];
+    const list = [];
+    const seen = new Set();
+    const pushIfValid = (val) => {
+      if (!val) return;
+      if (val instanceof File || val instanceof Blob) {
+        if (val.size > 0 && !seen.has(val)) {
+          seen.add(val);
+          list.push(val);
+        }
+        return;
+      }
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (trimmed && !seen.has(trimmed)) {
+          seen.add(trimmed);
+          list.push(trimmed);
+        }
+      }
+    };
+    pushIfValid(media.file);
+    pushIfValid(media.preview);
+    pushIfValid(media.url);
+    pushIfValid(media.thumbnail);
+    pushIfValid(media.src);
+    return list;
+  }, [media]);
+  mediaCandidatesRef.current = mediaCandidates;
+
   // Load primary image
-  const mediaSrc = media?.file || media?.url || media?.preview || null;
   useEffect(() => {
     if (!media) return undefined;
-    if (!mediaSrc) { setLoadError(true); return undefined; }
+    const loadKey = `${mediaKey || '__single__'}::${reloadToken}`;
+    if (loadedMediaKeyRef.current === loadKey && docRef.current.originalImage) {
+      return undefined;
+    }
+    const candidates = mediaCandidatesRef.current;
+    if (!candidates.length) {
+      setLoadError(true);
+      return undefined;
+    }
     let cancelled = false;
     setLoadError(false);
     (async () => {
-      try {
-        const img = await loadImage(mediaSrc);
+      let loadedImg = null;
+      let lastErr = null;
+      for (const candidate of candidates) {
         if (cancelled) return;
-        imagesRef.current.push(img);
-        dispatchDoc({
-          type: 'INIT_DOCUMENT',
-          payload: { imageSrc: img.src, originalImage: img, width: natW(img), height: natH(img) },
-        });
-      } catch {
-        if (cancelled) return;
+        try {
+          loadedImg = await loadImage(candidate, { timeoutMs: 14000, allowTaintedFallback: true });
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (cancelled) return;
+      if (!loadedImg) {
+        __log.warn('ImageEditor failed to load all candidates', lastErr);
         setLoadError(true);
         toast.error('Failed to load image');
+        return;
       }
+      loadedMediaKeyRef.current = loadKey;
+      imagesRef.current.push(loadedImg);
+      dispatchDoc({
+        type: 'INIT_DOCUMENT',
+        payload: { imageSrc: loadedImg.src, originalImage: loadedImg, width: natW(loadedImg), height: natH(loadedImg) },
+      });
     })();
     return () => { cancelled = true; };
-  }, [mediaSrc, media, reloadToken, dispatchDoc]);
+  }, [media, mediaKey, reloadToken, dispatchDoc]);
 
   // Measure the workspace (callback ref → works even though it mounts after load)
   const setWs = useCallback((el) => { workspaceRef.current = el; setWorkspaceEl(el); }, []);
   useEffect(() => {
     if (!workspaceEl) return undefined;
     const measure = (w, h) => setContainerSize((p) => (Math.abs(p.width - w) < 0.5 && Math.abs(p.height - h) < 0.5 ? p : { width: w, height: h }));
-    const r = workspaceEl.getBoundingClientRect();
-    measure(r.width, r.height);
+    const syncMeasure = () => {
+      const r = workspaceEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) measure(r.width, r.height);
+    };
+    syncMeasure();
+    const rafId = requestAnimationFrame(syncMeasure);
     const ro = new ResizeObserver(([entry]) => measure(entry.contentRect.width, entry.contentRect.height));
     ro.observe(workspaceEl);
-    return () => ro.disconnect();
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, [workspaceEl]);
 
   // Re-fit when the canvas size changes (crop)
@@ -1850,7 +1952,24 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
       ctx.rotate(rad);
       ctx.drawImage(src, -sw / 2, -sh / 2, sw, sh);
 
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.94) || canvas.toBlob(resolve, 'image/png'));
+      let blob;
+      try {
+        blob = await new Promise((resolve, reject) => {
+          try {
+            const done = (b) => resolve(b);
+            if (!canvas.toBlob(done, 'image/webp', 0.94)) {
+              canvas.toBlob(done, 'image/png');
+            }
+          } catch (e) {
+            reject(e);
+          }
+        });
+      } catch (e) {
+        if (e?.name === 'SecurityError') {
+          throw new Error('Crop export is blocked for this cross-origin image');
+        }
+        throw e;
+      }
       if (!blob) throw new Error('Could not encode crop');
       const url = URL.createObjectURL(blob);
       objectUrlsRef.current.push(url);
@@ -1884,7 +2003,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
       toast.success('Crop applied');
     } catch (err) {
       __log.error(err);
-      toast.error('Crop failed');
+      toast.error(err?.message || 'Crop failed');
     } finally {
       setBusy(null);
     }
@@ -1902,8 +2021,8 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
       }
       dispatchDoc({ type: 'SET_ADJUSTMENTS', payload: { values }, meta: { label: 'Auto enhance' } });
       toast.success('Auto-enhance applied');
-    } catch {
-      toast.error('Auto-enhance failed');
+    } catch (err) {
+      toast.error(err?.message || 'Auto-enhance failed');
     }
   }, [dispatchDoc]);
 
@@ -1950,7 +2069,21 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
       let targetFormat = format;
       let targetMime = mime;
       let targetQuality = quality;
-      let blob = await new Promise((resolve) => canvas.toBlob(resolve, targetMime, targetQuality));
+      let blob;
+      try {
+        blob = await new Promise((resolve, reject) => {
+          try {
+            canvas.toBlob(resolve, targetMime, targetQuality);
+          } catch (err) {
+            reject(err);
+          }
+        });
+      } catch (err) {
+        if (err?.name === 'SecurityError') {
+          throw new Error('This remote image blocks cross-origin canvas export');
+        }
+        throw err;
+      }
       if (!blob) throw new Error('Encoding failed');
 
       const maxPostBytes = Number(opts.maxBytes || 9.5 * 1024 * 1024);
@@ -2021,7 +2154,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
       setShowExport(false);
     } catch (err) {
       __log.error(err);
-      toast.error('Export failed');
+      toast.error(err?.message || 'Export failed');
     } finally {
       setBusy(null);
     }
@@ -2039,7 +2172,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
       return true;
     } catch (err) {
       __log.error(err);
-      toast.error('Save failed');
+      toast.error(err?.message || 'Save failed');
       return false;
     } finally {
       setBusy(null);
@@ -2493,12 +2626,6 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
                   resetAdjustments={() => dispatchDoc({ type: 'RESET_ADJUSTMENTS' })}
                 />
               </div>
-              <div className="ie-divider" />
-              <span className="ie-label" style={{ margin: 0 }}>Fine tune</span>
-              <Range id="ie-adj-temp" label="Temperature" value={adj.temperature} min={-100} max={100} onChange={setAdj('temperature')} />
-              <Range id="ie-adj-hue" label="Hue" value={adj.hue} min={-180} max={180} onChange={setAdj('hue')} format={(v) => `${v}°`} />
-              <Range id="ie-adj-vig" label="Vignette" value={adj.vignette} min={0} max={100} onChange={setAdj('vignette')} />
-              <Range id="ie-adj-blur" label="Blur" value={adj.blur} min={0} max={20} step={0.5} onChange={setAdj('blur')} />
             </div>
           </PanelShell>
         );
@@ -2543,6 +2670,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
                   setFilter={(v) => dispatchDoc({ type: 'SET_FILTER', payload: { filter: normalizeFilterId(v) } })}
                   filterIntensity={Math.round((doc.filterIntensity ?? 1) * 100)}
                   setFilterIntensity={(v) => dispatchDoc({ type: 'SET_FILTER_INTENSITY', payload: { intensity: clamp(v / 100, 0, 1) } })}
+                  previewUrl={doc.imageSrc}
                 />
               </div>
             </div>
@@ -3108,7 +3236,11 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
             onPointerUp={onWsPointerUp}
             onPointerCancel={onWsPointerUp}
           >
-            {ready && (
+            {!ready ? (
+              <div className="ie-center" style={{ position: 'absolute', inset: 0 }}>
+                <LoadingSpinner size={36} />
+              </div>
+            ) : (
               <div className="ie-stagewrap">
                 <Stage
                   ref={stageRef}

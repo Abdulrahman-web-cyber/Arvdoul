@@ -712,9 +712,11 @@ class UltimateSearchService {
 
       finalHits = finalHits.filter((item) => isSafeFeedItem(item.raw || item));
       const start = page * hitsPerPage;
-      // `finalHits` holds the window starting at `windowPage`, not at 0. Slicing
-      // by the absolute offset skipped the first window of every page > 0.
-      const sliceOffset = Math.max(0, start - windowPage * windowSize);
+      const effectiveWindowStartPage = Number.isFinite(options.windowStartPage)
+        ? options.windowStartPage
+        : windowPage * windowPages;
+      // `finalHits` holds the window starting at `effectiveWindowStartPage`, not at 0.
+      const sliceOffset = Math.max(0, (page - effectiveWindowStartPage) * hitsPerPage);
       const paginated = finalHits.slice(sliceOffset, sliceOffset + hitsPerPage);
       // The fused window holds up to `windowSize` ranked hits. The provider's
       // own hit count (`nbHits`) is the real total when Algolia answered;
@@ -725,29 +727,44 @@ class UltimateSearchService {
         return Number.isFinite(nb) ? sum + nb : sum;
       }, 0);
       const total = source === 'algolia' && providerNbHits > 0 ? providerNbHits : windowTotal;
-      // More pages exist when the window overflows, the provider reported more
-      // hits than the window already contains, or the window is full (a further
-      // window may exist — the client confirms with the next query).
-      // A full window is not proof of another page: once the provider window is
-      // exhausted the next request returned an empty page but hasMore stayed
-      // true forever. Only a full served page plus a known remaining hit counts.
       const pageFull = paginated.length === hitsPerPage;
+      const hasRemainingInWindow = finalHits.length > sliceOffset + paginated.length;
+      const providerHasMore = indices.some((idx) => Boolean(resultsByType[`_${idx}_metadata`]?.hasMore));
       const hasMore = pageFull && (
-        finalHits.length > start + paginated.length
+        hasRemainingInWindow
         || (source === 'algolia' && providerNbHits > start + paginated.length)
+        || (source === 'firestore' && providerHasMore && Boolean(nextCursorByIndex && Object.keys(nextCursorByIndex).length > 0))
       );
       const totalPages = hitsPerPage > 0 ? Math.ceil(total / hitsPerPage) : 1;
 
       let nextCursor = null;
       if (hasMore) {
-        if (source === 'firestore' && nextCursorByIndex) {
-          const token = `fc_${++this.fallbackCursorSeq}`;
-          this.fallbackCursorCache.set(token, nextCursorByIndex);
-          while (this.fallbackCursorCache.size > 50) {
-            const oldest = this.fallbackCursorCache.keys().next().value;
-            this.fallbackCursorCache.delete(oldest);
+        if (source === 'firestore') {
+          if (hasRemainingInWindow) {
+            const token = `fc_${++this.fallbackCursorSeq}`;
+            this.fallbackCursorCache.set(token, {
+              cursorByIndex: cursorByIndex || null,
+              windowStartPage: effectiveWindowStartPage,
+              nextPage: page + 1,
+            });
+            while (this.fallbackCursorCache.size > 50) {
+              const oldest = this.fallbackCursorCache.keys().next().value;
+              this.fallbackCursorCache.delete(oldest);
+            }
+            nextCursor = token;
+          } else if (nextCursorByIndex && Object.keys(nextCursorByIndex).length > 0) {
+            const token = `fc_${++this.fallbackCursorSeq}`;
+            this.fallbackCursorCache.set(token, {
+              cursorByIndex: nextCursorByIndex,
+              windowStartPage: page + 1,
+              nextPage: page + 1,
+            });
+            while (this.fallbackCursorCache.size > 50) {
+              const oldest = this.fallbackCursorCache.keys().next().value;
+              this.fallbackCursorCache.delete(oldest);
+            }
+            nextCursor = token;
           }
-          nextCursor = token;
         } else {
           nextCursor = String(page + 1);
         }

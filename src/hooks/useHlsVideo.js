@@ -188,6 +188,7 @@ export function useHlsVideo({
     }
 
     if (isHlsSource(src) && Hls.isSupported()) {
+      let destroyed = false;
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
@@ -197,6 +198,7 @@ export function useHlsVideo({
       hlsRef.current = hls;
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+        if (destroyed || hlsRef.current !== hls) return;
         const levels = Array.isArray(data?.levels)
           ? data.levels.map((lvl, index) => ({
             index,
@@ -211,21 +213,23 @@ export function useHlsVideo({
       });
 
       hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => {
+        if (destroyed || hlsRef.current !== hls) return;
         if (typeof data?.level === 'number') {
           setCurrentLevel(data.level);
         }
       });
 
       hls.on(Hls.Events.ERROR, async (_evt, data) => {
-        if (!data?.fatal) return;
+        if (destroyed || hlsRef.current !== hls || !data?.fatal) return;
 
         const status = data?.response?.code;
         if ((status === 401 || status === 403) && autoRefresh && refreshAttemptsRef.current < 1) {
           refreshAttemptsRef.current += 1;
           const refreshed = await resolvePlaybackSource({ forceRefresh: true });
-          if (refreshed && hlsRef.current) {
-            hlsRef.current.loadSource(refreshed);
-            hlsRef.current.startLoad();
+          if (destroyed || hlsRef.current !== hls) return;
+          if (refreshed) {
+            hls.loadSource(refreshed);
+            hls.startLoad();
             return;
           }
         }
@@ -250,6 +254,7 @@ export function useHlsVideo({
       hls.attachMedia(videoEl);
 
       return () => {
+        destroyed = true;
         try {
           hls.destroy();
         } catch {

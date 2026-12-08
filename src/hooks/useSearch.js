@@ -9,6 +9,8 @@ import { debounce, normalizeQuery, isValidQuery, parseCategory } from '../lib/se
 export function useSearch() {
   const abortControllerRef = useRef(null);
   const requestSeqRef = useRef(0);
+  const suggestionsSeqRef = useRef(0);
+  const blurTimerRef = useRef(null);
   const [searchError, setSearchError] = useState(null);
   
   const {
@@ -47,6 +49,7 @@ export function useSearch() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce returns a stable wrapper; the setter is its only dependency
   const debouncedSearchSuggestions = useCallback(
     debounce(async (searchQuery) => {
+      const seq = ++suggestionsSeqRef.current;
       if (!isValidQuery(searchQuery)) {
         setSuggestions([]);
         return;
@@ -55,7 +58,8 @@ export function useSearch() {
       try {
         const normalized = normalizeQuery(searchQuery);
         const response = await searchService.getSuggestions(normalized);
-        
+        if (seq !== suggestionsSeqRef.current) return;
+
         if (response.success) {
           setSuggestions(
             response.suggestions.map((text, index) => ({
@@ -66,6 +70,7 @@ export function useSearch() {
           );
         }
       } catch (error) {
+        if (seq !== suggestionsSeqRef.current) return;
         __log.error('[useSearch] Suggestions error:', error);
         setSuggestions([]);
       }
@@ -167,13 +172,21 @@ export function useSearch() {
 
       const rawCursor = useSearchStore.getState().cursor;
       const isFallbackCursor = typeof rawCursor === 'string' && rawCursor.startsWith('fc_');
+      const fallbackMeta = isFallbackCursor ? searchService.takeFallbackCursor(rawCursor) : null;
+      const resolvedCursorByIndex = fallbackMeta && 'cursorByIndex' in fallbackMeta
+        ? fallbackMeta.cursorByIndex
+        : fallbackMeta;
+      const resolvedPage = isFallbackCursor
+        ? (Number.isFinite(fallbackMeta?.nextPage) ? fallbackMeta.nextPage : 0)
+        : (Number(rawCursor) || 0);
       const response = await searchService.search(normalizedQuery, {
         indices,
         hitsPerPage: 20,
         signal,
         cursor: rawCursor,
-        cursorByIndex: isFallbackCursor ? searchService.takeFallbackCursor(rawCursor) : null,
-        page: isFallbackCursor ? 0 : (Number(rawCursor) || 0),
+        cursorByIndex: resolvedCursorByIndex || null,
+        windowStartPage: Number.isFinite(fallbackMeta?.windowStartPage) ? fallbackMeta.windowStartPage : undefined,
+        page: resolvedPage,
         filters,
         sortBy: filters?.sortBy,
         facetFilters: buildFacetFilters(filters),
@@ -248,12 +261,17 @@ export function useSearch() {
 
   // Clear search
   const clearSearch = useCallback(() => {
+    suggestionsSeqRef.current += 1;
     reset();
     setSuggestions([]);
   }, [reset, setSuggestions]);
 
   // Handle focus
   const handleFocus = useCallback(() => {
+    if (blurTimerRef.current) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
     setIsFocused(true);
     if (query.length > 0) {
       setShowSuggestions(true);
@@ -263,14 +281,25 @@ export function useSearch() {
   // Handle blur
   const handleBlur = useCallback(() => {
     setIsFocused(false);
+    if (blurTimerRef.current) {
+      clearTimeout(blurTimerRef.current);
+    }
     // Delay hiding suggestions to allow clicks
-    setTimeout(() => setShowSuggestions(false), 200);
+    blurTimerRef.current = setTimeout(() => {
+      blurTimerRef.current = null;
+      setShowSuggestions(false);
+    }, 200);
   }, [setIsFocused, setShowSuggestions]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
       requestSeqRef.current += 1;
+      suggestionsSeqRef.current += 1;
+      if (blurTimerRef.current) {
+        clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = null;
+      }
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }

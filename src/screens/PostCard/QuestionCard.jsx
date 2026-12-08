@@ -5,7 +5,7 @@ import { useConfirm } from '../../components/Shared/ConfirmProvider.jsx';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { unknownNumber } from '../../lib/unknownNumber.js';
-import { HelpCircle, Star, ThumbsUp, ThumbsDown, Flag, Edit3, Trash2, Coins, Send, MessageCircle, X, Save, ChevronDown, ChevronUp, Lock, Sparkles, CheckCircle, Eye, EyeOff } from "lucide-react";
+import { HelpCircle, Star, ThumbsUp, ThumbsDown, Flag, Edit3, Trash2, Coins, Send, MessageCircle, X, Save, ChevronDown, ChevronUp, Lock, Sparkles, CheckCircle, Eye, EyeOff, AlertTriangle } from "lucide-react";
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { getReputationBand } from '../../services/levelSystemService.js';
 import { resolveActorName } from '../../services/profileReadModel.js';
@@ -371,7 +371,7 @@ const QuestionCard = React.memo(({
       setShowAnswers(true);
       toast.success('Answer posted!');
     } catch (err) {
-      toast.error(err.message || 'Failed to post answer');
+      toast.error(err?.message || 'Failed to post answer');
     } finally {
       submitLock.current = false;
       setIsSubmitting(false);
@@ -401,8 +401,9 @@ const QuestionCard = React.memo(({
   // Guard after hooks
   if (!question) {
     return (
-      <div className="px-4 py-3 rounded-2xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm">
-        ⚠️ Question data unavailable
+      <div className="px-4 py-3 rounded-2xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm flex items-center gap-2">
+        <AlertTriangle className="w-4 h-4 shrink-0" />
+        <span>Question data unavailable</span>
       </div>
     );
   }

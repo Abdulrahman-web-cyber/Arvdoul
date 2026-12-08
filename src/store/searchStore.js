@@ -35,9 +35,19 @@ export const useSearchStore = create(
       
       setResults: (results) => set({ results }),
       
-      appendResults: (newResults) => set((state) => ({
-        results: [...state.results, ...newResults]
-      })),
+      appendResults: (newResults) => set((state) => {
+        const seen = new Set(
+          state.results.map((r) => `${r?.type || 'item'}:${r?.id || r?.objectID || ''}`)
+        );
+        const unique = (Array.isArray(newResults) ? newResults : []).filter((r) => {
+          const key = `${r?.type || 'item'}:${r?.id || r?.objectID || ''}`;
+          if (!r?.id && !r?.objectID) return true;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        return { results: [...state.results, ...unique] };
+      }),
       
       setSuggestions: (suggestions) => set({ suggestions }),
       

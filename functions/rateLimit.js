@@ -7,11 +7,16 @@ const NUM_RATE_SHARDS = 10;
 const RATE_LIMIT_TTL_MS = 60 * 60 * 1000; // 1h — docs expire naturally via window check
 
 async function checkRateLimit(userId, action, maxOps, windowMs = 60000) {
+  if (!userId || typeof userId !== 'string') {
+    throw new functions.https.HttpsError('unauthenticated', 'Authentication required');
+  }
   const now = Date.now();
   const windowStart = now - windowMs;
+  const safeUserId = String(userId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+  const safeAction = String(action || 'op').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
 
   await admin.firestore().runTransaction(async (t) => {
-    const parentRef = admin.firestore().collection('rate_limits').doc(`${userId}_${action}`);
+    const parentRef = admin.firestore().collection('rate_limits').doc(`${safeUserId}_${safeAction}`);
     const shardRefs = Array.from({ length: NUM_RATE_SHARDS }, (_, i) =>
       parentRef.collection('shards').doc(String(i))
     );

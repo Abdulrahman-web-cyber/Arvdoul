@@ -162,3 +162,129 @@ button, [role="button"] {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * FROSTED GLASSMORPHIC TOAST BANNER (Sonner)
+ * Translucent blur-backed surface positioned below header chrome so likes,
+ * confirmations, and error alerts feel native without obscuring actions.
+ * ------------------------------------------------------------------------- */
+[data-sonner-toaster] {
+  z-index: 90 !important;
+  --width: min(372px, calc(100vw - 28px));
+}
+
+[data-sonner-toast].arvdoul-toast {
+  position: relative;
+  border-radius: 16px !important;
+  padding: 11px 14px !important;
+  gap: 10px !important;
+  font-family: var(--arv-font-sans);
+  backdrop-filter: blur(22px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(185%) !important;
+  overflow: hidden;
+  transition: transform 200ms ease, opacity 200ms ease, box-shadow 200ms ease !important;
+}
+
+[data-sonner-toast].arvdoul-toast::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--arv-brand-gradient);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+[data-sonner-toast].arvdoul-toast-dark {
+  background: rgba(8, 15, 46, 0.72) !important;
+  color: rgba(255, 255, 255, 0.96) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 14px 36px -10px rgba(2, 4, 18, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+[data-sonner-toast].arvdoul-toast-light {
+  background: rgba(246, 248, 252, 0.78) !important;
+  color: rgba(17, 24, 39, 0.95) !important;
+  border: 1px solid rgba(15, 23, 42, 0.10) !important;
+  box-shadow: 0 14px 34px -12px rgba(15, 23, 42, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.65) !important;
+}
+
+[data-sonner-toast].arvdoul-toast-success::before {
+  background: linear-gradient(90deg, var(--arv-success), rgba(16, 185, 129, 0.25));
+}
+[data-sonner-toast].arvdoul-toast-error::before {
+  background: linear-gradient(90deg, var(--arv-error), rgba(239, 68, 68, 0.25));
+  opacity: 0.95;
+}
+[data-sonner-toast].arvdoul-toast-warning::before {
+  background: linear-gradient(90deg, var(--arv-warning), rgba(245, 158, 11, 0.25));
+  opacity: 0.9;
+}
+
+.arvdoul-toast-icon {
+  width: 26px !important;
+  height: 26px !important;
+  border-radius: 9999px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  flex-shrink: 0;
+  color: var(--arv-brand-cyan);
+  background: rgba(5, 91, 251, 0.14);
+}
+.arvdoul-toast-success .arvdoul-toast-icon {
+  color: var(--arv-success);
+  background: rgba(16, 185, 129, 0.16);
+}
+.arvdoul-toast-error .arvdoul-toast-icon {
+  color: var(--arv-error);
+  background: rgba(239, 68, 68, 0.16);
+}
+.arvdoul-toast-warning .arvdoul-toast-icon {
+  color: var(--arv-warning);
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.arvdoul-toast-title {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+  letter-spacing: -0.01em;
+}
+.arvdoul-toast-desc {
+  font-size: 12px !important;
+  line-height: 1.35 !important;
+  opacity: 0.78 !important;
+}
+
+[data-sonner-toast].arvdoul-toast .arvdoul-toast-close {
+  position: static !important;
+  transform: none !important;
+  margin-left: auto !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 9999px !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: inherit !important;
+  opacity: 0.58;
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+[data-sonner-toast].arvdoul-toast .arvdoul-toast-close:hover {
+  opacity: 1;
+  background: rgba(148, 163, 184, 0.18) !important;
+}
+
+.arvdoul-toast-action {
+  border-radius: 9999px !important;
+  min-height: 30px !important;
+  padding: 0 12px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  background: var(--arv-brand-gradient) !important;
+  color: #ffffff !important;
+}
+

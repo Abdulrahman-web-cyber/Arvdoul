@@ -2,10 +2,10 @@
 //
 // Futuristic TikTok & Reels style immersive video ecosystem
 
-import React, { useState, useEffect, useCallback, memo } from "react";
+import React, { useState, useEffect, useCallback, useRef, memo } from "react";
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Video, Play, Smartphone, Flame, Search, Camera, Sparkles } from "lucide-react";
+import { Video, Play, Smartphone, Flame, Search, Camera, Sparkles, Loader2 } from "lucide-react";
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
@@ -26,7 +26,8 @@ import { LazyImage } from '../components/Shared/LazyImage';
 const VideosScreen = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab') || 'sparks';
+  const urlTabParam = searchParams.get('tab');
+  const initialTab = urlTabParam || 'sparks';
 
   const { isDark } = useTheme();
   const { user } = useAuth();
@@ -37,6 +38,8 @@ const VideosScreen = () => {
   } = useVideoStore();
 
   const [viewMode, setViewMode] = useState('feed'); // 'feed' | 'grid'
+  const prevUrlTabRef = useRef(null);
+  const prevUidRef = useRef(user?.uid ?? null);
 
   const fetchSparksFeed = useCallback(
     (_uid, opts) => videoService.getVideoFeed(user?.uid ?? null, { ...opts }),
@@ -61,13 +64,6 @@ const VideosScreen = () => {
     mode: 'store',
     fetchFeedFn: fetchSparksFeed,
   });
-
-  // Sync the feed type from the URL. The tab bar highlights `feedType`, so a
-  // visit to /videos with no `tab` used to load the "sparks" feed while
-  // highlighting the store's stale "for_you" tab.
-  useEffect(() => {
-    if (initialTab !== feedType) setFeedType(initialTab);
-  }, [initialTab, setFeedType, feedType]);
 
   const loadVideos = useCallback(
     (type = feedType, opts = {}) => loadFeed(type, opts),
@@ -96,11 +92,29 @@ const VideosScreen = () => {
     loadVideos(feedType, { replace: false });
   }, [loadVideos, feedType]);
 
-  // Initial load & URL tab sync (background refresh even when warm-cached)
+  // Sync the feed type ONLY when the URL `tab` param changes (or on first mount),
+  // without depending on `feedType` so clicking another tab never snaps back.
   useEffect(() => {
-    loadVideos(initialTab || feedType, { replace: initialTab !== feedType });
+    if (prevUrlTabRef.current === initialTab) return;
+    prevUrlTabRef.current = initialTab;
+    const isMismatch = initialTab !== feedType;
+    if (isMismatch) {
+      setFeedType(initialTab);
+    }
+    loadVideos(initialTab, { replace: isMismatch });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab]);
+
+  // Re-fetch when authentication finishes hydrating after initial mount so
+  // Following / Friends feeds and viewer like/save state load accurately.
+  useEffect(() => {
+    const currentUid = user?.uid ?? null;
+    if (prevUidRef.current === currentUid) return;
+    prevUidRef.current = currentUid;
+    if (currentUid) {
+      loadVideos(feedType, { replace: feedType === 'following' || feedType === 'friends' });
+    }
+  }, [user?.uid, feedType, loadVideos]);
 
   // Keep canonical TopAppBar synchronized with active Sparks channel & view mode
   useEffect(() => {
@@ -166,8 +180,11 @@ const VideosScreen = () => {
         <GridView
           videos={videos}
           loading={loading}
+          loadingMore={loadingMore}
+          hasMore={hasMore}
           error={error}
           onRefresh={handleRefresh}
+          onLoadMore={loadMoreVideos}
           feedType={feedType}
           onFeedTypeChange={handleTabChange}
           onSwitchToFeed={() => setViewMode('feed')}
@@ -190,8 +207,11 @@ const VideosScreen = () => {
 const GridView = memo(({
   videos = [],
   loading = false,
+  loadingMore = false,
+  hasMore = false,
   error = null,
   onRefresh,
+  onLoadMore,
   feedType,
   onFeedTypeChange,
   onSwitchToFeed,
@@ -404,6 +424,24 @@ const GridView = memo(({
               </div>
             </motion.button>
           ))}
+        </div>
+      )}
+
+      {hasMore && videos.length > 0 && (
+        <div className="mt-8 flex justify-center">
+          <button
+            type="button"
+            onClick={onLoadMore}
+            disabled={loadingMore}
+            className={`min-h-[44px] px-6 py-2.5 rounded-2xl text-sm font-bold border transition-all flex items-center gap-2 disabled:opacity-60 cursor-pointer ${
+              isDark
+                ? 'bg-[#080E27] border-white/15 text-white hover:bg-white/10'
+                : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50 shadow-sm'
+            }`}
+          >
+            {loadingMore && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+            <span>{loadingMore ? 'Loading more…' : 'Load more Sparks'}</span>
+          </button>
         </div>
       )}
     </div>

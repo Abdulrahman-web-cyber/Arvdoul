@@ -138,6 +138,7 @@ export function useSparksFeed({
   const [backgroundRefreshing, setBackgroundRefreshing] = useState(false);
 
   const cursorRef = useRef(null);
+  const loadSeqRef = useRef(0);
 
   const rawItems = mode === 'store' ? store.videos : localItems;
   const loading = mode === 'store' ? store.loading : localLoading;
@@ -225,6 +226,8 @@ export function useSparksFeed({
   useEffect(() => { itemsRef.current = items; }, [items]);
 
   const loadFeed = useCallback(async (overrideFeedType = feedType, { replace = false } = {}) => {
+    const seq = ++loadSeqRef.current;
+    setLoadingMore(false);
     const hasItems = itemsRef.current.length > 0;
     const warmReplacement = !targetId ? readWarmSparks(viewerUid, overrideFeedType) : null;
     const warmNormalized = Array.isArray(warmReplacement) && warmReplacement.length > 0
@@ -261,6 +264,9 @@ export function useSparksFeed({
         limit,
         type: 'video',
       });
+      if (seq !== loadSeqRef.current) {
+        return { success: false, items: [], initialIndex: 0, aborted: true };
+      }
       const mapped = (res?.feed || res?.videos || []).map(normalize).filter(Boolean);
       let resolvedIndex = 0;
 
@@ -271,6 +277,9 @@ export function useSparksFeed({
         } else {
           try {
             const fetched = await videoService.getVideo(targetId);
+            if (seq !== loadSeqRef.current) {
+              return { success: false, items: [], initialIndex: 0, aborted: true };
+            }
             if (fetched?.video) {
               const single = normalize(fetched.video);
               if (single && !mapped.some((m) => m.id === single.id)) {
@@ -284,6 +293,9 @@ export function useSparksFeed({
         }
       }
 
+      if (seq !== loadSeqRef.current) {
+        return { success: false, items: [], initialIndex: 0, aborted: true };
+      }
       if (mode === 'store') {
         store.setVideos(mapped);
       } else {
@@ -296,6 +308,9 @@ export function useSparksFeed({
       setNextCursor(res?.nextCursor || null);
       return { success: true, items: mapped, initialIndex: resolvedIndex };
     } catch (err) {
+      if (seq !== loadSeqRef.current) {
+        return { success: false, items: [], initialIndex: 0, aborted: true };
+      }
       const msg = err?.message || 'Could not load Sparks.';
       if ((replace && !warmNormalized?.length) || !hasItems) {
         setError(msg);
@@ -304,16 +319,19 @@ export function useSparksFeed({
       setNextCursor(null);
       return { success: false, items: [], initialIndex: 0, error: msg };
     } finally {
-      setLoading(false);
-      setBackgroundRefreshing(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+        setBackgroundRefreshing(false);
+      }
     }
-  }, [feedType, viewerUid, limit, targetId, mode, store, fetchFeedFn, normalize, setLoading, setHasMore, setNextCursor]);
+  }, [feedType, viewerUid, limit, targetId, mode, store, fetchFeedFn, normalize, setLoading, setLoadingMore, setHasMore, setNextCursor]);
 
   const loadMore = useCallback(async ({ overrideFeedType = feedType, cursor, cursorOverride } = {}) => {
     const activeCursor = cursorOverride !== undefined
       ? cursorOverride
       : (cursor !== undefined ? cursor : (cursorRef.current || currentCursor));
     if (loadingMore || !hasMore || !activeCursor) return [];
+    const seq = loadSeqRef.current;
     setLoadingMore(true);
     try {
       const fetcher = typeof fetchFeedFn === 'function'
@@ -325,6 +343,7 @@ export function useSparksFeed({
         type: 'video',
         cursor: activeCursor,
       });
+      if (seq !== loadSeqRef.current) return [];
       const mapped = (res?.feed || res?.videos || []).map(normalize).filter(Boolean);
       if (mapped.length > 0) {
         if (mode === 'store') {
@@ -340,10 +359,13 @@ export function useSparksFeed({
       setNextCursor(res?.nextCursor || null);
       return mapped;
     } catch (err) {
+      if (seq !== loadSeqRef.current) return [];
       __log.warn('[SparksFeed] loadMore failed:', err?.message);
       return [];
     } finally {
-      setLoadingMore(false);
+      if (seq === loadSeqRef.current) {
+        setLoadingMore(false);
+      }
     }
   }, [feedType, currentCursor, loadingMore, hasMore, viewerUid, limit, mode, store, fetchFeedFn, normalize, setLoadingMore, setHasMore, setNextCursor]);
 

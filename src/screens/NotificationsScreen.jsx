@@ -897,10 +897,16 @@ export default function NotificationsScreen() {
     if (!missingSenderIds.length) return;
     missingSenderIds.forEach((id) => hydratedSenderProfilesRef.current.add(id));
     let cancelled = false;
+    let settled = false;
     socialGraphService
       .hydrateProfiles(missingSenderIds, { viewerId: user.uid })
       .then((profiles) => {
-        if (cancelled || !Array.isArray(profiles) || !profiles.length) return;
+        settled = true;
+        if (cancelled) {
+          missingSenderIds.forEach((id) => hydratedSenderProfilesRef.current.delete(id));
+          return;
+        }
+        if (!Array.isArray(profiles) || !profiles.length) return;
         const byId = new Map(profiles.map((p) => [p.uid || p.id, p]));
         setNotifications((prev) => prev.map((n) => {
           const senderId = n.user?.id;
@@ -922,10 +928,15 @@ export default function NotificationsScreen() {
         }));
       })
       .catch((err) => {
+        settled = true;
+        missingSenderIds.forEach((id) => hydratedSenderProfilesRef.current.delete(id));
         logger.warn('[Notifications] sender profile hydration skipped', { error: err?.message });
       });
     return () => {
       cancelled = true;
+      if (!settled) {
+        missingSenderIds.forEach((id) => hydratedSenderProfilesRef.current.delete(id));
+      }
     };
   }, [user?.uid, notifications]);
 

@@ -4,7 +4,7 @@
 // undo/clear. Controlled component — integrates with the ImageEditor canvas
 // drawing engine (drawColor / drawBrushSize / tool mode).
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Brush, Eraser, Undo2, Trash2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -34,6 +34,10 @@ export default function DrawingTool({
   };
   const [size, setSize] = useState(brushSize);
 
+  useEffect(() => {
+    setSize(brushSize);
+  }, [brushSize]);
+
   const applySize = (v) => {
     setSize(v);
     onBrushSizeChange?.(v);
@@ -51,7 +55,7 @@ export default function DrawingTool({
           onClick={() => { setMode('draw'); onBrushSizeChange?.(size); }}
           className={cn(
             'flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition',
-            mode === 'draw' ? 'bg-purple-500 text-white' : dark ? 'bg-white/10 text-gray-300' : 'bg-gray-100 text-gray-600'
+            mode === 'draw' ? 'bg-arvdoul-gradient text-white shadow-sm' : dark ? 'bg-white/10 text-gray-300' : 'bg-gray-100 text-gray-600'
           )}
         >
           <Brush className="w-3.5 h-3.5" /> Draw
@@ -78,7 +82,7 @@ export default function DrawingTool({
             aria-label={`Brush color ${c}`}
             className={cn(
               'w-7 h-7 rounded-full transition-transform hover:scale-110',
-              color === c && 'ring-2 ring-offset-1 ring-purple-500 ring-offset-black'
+              color === c && (dark ? 'ring-2 ring-offset-1 ring-arvdoul-purple ring-offset-black' : 'ring-2 ring-offset-1 ring-arvdoul-purple ring-offset-white')
             )}
             style={{ backgroundColor: c }}
           />
@@ -93,7 +97,7 @@ export default function DrawingTool({
           max={40}
           value={size}
           onChange={(e) => applySize(+e.target.value)}
-          className="flex-1 accent-purple-500"
+          className="flex-1 accent-arvdoul-purple"
           aria-label="Brush size"
         />
         <span className={cn('text-xs font-semibold w-9 text-right', dark ? 'text-gray-300' : 'text-gray-600')}>

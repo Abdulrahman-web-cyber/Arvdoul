@@ -42,12 +42,24 @@ export default function Collage({
   onClose,
   isDark = true,
 }) {
+  const ownedUrlsRef = useRef([]);
   const [selectedImages, setSelectedImages] = useState(() => {
-    return images.slice(0, 6).map((img, idx) => ({
-      id: img.id || `img-${idx}`,
-      url: typeof img === 'string' ? img : img.url || img.preview || '',
-      file: img.file || null,
-    })).filter(i => i.url);
+    return (images || []).slice(0, 6).map((img, idx) => {
+      if (typeof img === 'string') {
+        return { id: `img-${idx}`, url: img, file: null };
+      }
+      const fileObj = (img?.file instanceof File || img?.file instanceof Blob) ? img.file : null;
+      let url = img?.url || img?.preview || img?.thumbnail || '';
+      if (!url && fileObj && fileObj.size > 0) {
+        url = URL.createObjectURL(fileObj);
+        ownedUrlsRef.current.push(url);
+      }
+      return {
+        id: img?.id || `img-${idx}`,
+        url,
+        file: fileObj,
+      };
+    }).filter((i) => i.url);
   });
 
   const [activeLayout, setActiveLayout] = useState('grid-4');
@@ -58,7 +70,6 @@ export default function Collage({
   const [isExporting, setIsExporting] = useState(false);
   const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
-  const ownedUrlsRef = useRef([]);
 
   useEffect(() => {
     return () => {
@@ -184,19 +195,31 @@ export default function Collage({
       if (direct) return direct;
 
       if (isHttp) {
-        try {
-          const res = await fetch(rawUrl, { mode: 'cors', cache: 'reload' });
-          if (res.ok) {
-            const blob = await res.blob();
-            const fallbackUrl = URL.createObjectURL(blob);
-            try {
-              return await decodeUrl(fallbackUrl, false);
-            } finally {
-              try { URL.revokeObjectURL(fallbackUrl); } catch { /* noop */ }
-            }
+        const bustedUrl = (() => {
+          try {
+            const u = new URL(rawUrl, window.location.href);
+            u.searchParams.set('_arv_cb', String(Date.now()));
+            return u.toString();
+          } catch {
+            return `${rawUrl}${rawUrl.includes('?') ? '&' : '?'}_arv_cb=${Date.now()}`;
           }
-        } catch {
-          /* fall through */
+        })();
+        for (const fetchUrl of [rawUrl, bustedUrl]) {
+          try {
+            const res = await fetch(fetchUrl, { mode: 'cors', cache: 'no-store' });
+            if (res.ok) {
+              const blob = await res.blob();
+              const fallbackUrl = URL.createObjectURL(blob);
+              try {
+                const decoded = await decodeUrl(fallbackUrl, false);
+                if (decoded) return decoded;
+              } finally {
+                try { URL.revokeObjectURL(fallbackUrl); } catch { /* noop */ }
+              }
+            }
+          } catch {
+            /* try next candidate */
+          }
         }
       }
       return null;
@@ -347,7 +370,7 @@ export default function Collage({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-xl">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-xl">
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -364,7 +387,7 @@ export default function Collage({
         <div className={cn('flex items-center justify-between px-6 py-4 border-b shrink-0', isDark ? 'border-white/10' : 'border-slate-200')}>
           <div className="flex items-center gap-2.5">
             <div
-              className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-purple-600/30"
+              className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg"
               style={{ background: BRAND_GRADIENT }}
             >
               <Grid className="w-5 h-5" />

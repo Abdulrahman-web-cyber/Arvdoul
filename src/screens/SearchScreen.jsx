@@ -73,11 +73,6 @@ const SearchScreen = memo(() => {
   const { user } = useAuth();
   const { hasTopAppBar } = useLayoutChrome();
   
-  const [showFilters, setShowFilters] = useState(false);
-  const [hasSearched, setHasSearched] = useState(false);
-  const [isListening, setIsListening] = useState(false);
-  const [followBusyIds, setFollowBusyIds] = useState(() => new Set());
-
   const {
     query,
     results,
@@ -96,6 +91,7 @@ const SearchScreen = memo(() => {
     updateQuery,
     setFilters,
     resetFilters,
+    clearSearch,
     setTab,
     clearRecent,
     removeRecent,
@@ -103,6 +99,13 @@ const SearchScreen = memo(() => {
     handleBlur,
     voiceSearch,
   } = useSearch();
+
+  const [showFilters, setShowFilters] = useState(false);
+  const [hasSearched, setHasSearched] = useState(() =>
+    Boolean((searchParams.get('q') || '').trim() || (results?.length > 0 && (query?.trim() || selectedTab !== 'all')))
+  );
+  const [isListening, setIsListening] = useState(false);
+  const [followBusyIds, setFollowBusyIds] = useState(() => new Set());
 
   // Execute search automatically when arriving via /search?q=... (e.g. clicking a #hashtag)
   const urlQueryParam = (searchParams.get('q') || '').trim();
@@ -573,7 +576,7 @@ const SearchScreen = memo(() => {
                 <button
                   type="button"
                   onClick={() => {
-                    updateQuery('');
+                    clearSearch();
                     setHasSearched(false);
                     window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: '' }));
                   }}

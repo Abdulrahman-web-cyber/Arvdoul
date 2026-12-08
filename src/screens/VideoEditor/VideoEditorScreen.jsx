@@ -111,15 +111,20 @@ function captureVideoFrame(url) {
     const video = document.createElement('video');
     video.muted = true;
     video.playsInline = true;
-    video.crossOrigin = 'anonymous';
+    if (/^https?:/i.test(String(url))) {
+      video.crossOrigin = 'anonymous';
+    }
     video.preload = 'metadata';
     let settled = false;
+    let timer = null;
     const done = (val) => {
       if (settled) return;
       settled = true;
+      if (timer) clearTimeout(timer);
       resolve(val);
       try { video.removeAttribute('src'); video.load(); } catch { /* noop */ }
     };
+    timer = setTimeout(() => done(''), 5000);
     const onMeta = () => {
       try {
         const t = Math.min(0.5, Math.max(0, (video.duration || 1) - 0.05));
@@ -128,6 +133,7 @@ function captureVideoFrame(url) {
     };
     const onSeeked = () => {
       try {
+        if (!video.videoWidth || !video.videoHeight) return done('');
         const w = 320;
         const scale = w / video.videoWidth;
         const h = Math.max(1, Math.round(video.videoHeight * scale));

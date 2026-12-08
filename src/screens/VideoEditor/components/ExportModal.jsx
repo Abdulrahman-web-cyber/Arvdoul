@@ -313,12 +313,26 @@ export default function ExportModal({
     }
 
     let stream;
+    const cleanupResources = () => {
+      try {
+        if (stream) stream.getTracks().forEach((tr) => tr.stop());
+      } catch { /* noop */ }
+      Object.values(clipEls).forEach((v) => {
+        try { v.pause(); v.removeAttribute('src'); v.load(); } catch { /* noop */ }
+      });
+      audioEntries.forEach(({ el }) => {
+        try { el.pause(); el.removeAttribute('src'); el.load(); } catch { /* noop */ }
+      });
+      if (audioCtx) audioCtx.close().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:422'));
+    };
+
     try {
       stream = canvas.captureStream(fps);
       if (audioDest) {
         audioDest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
       }
     } catch (err) {
+      cleanupResources();
       setIsExporting(false);
       setExportError('Could not start the recording stream: ' + err.message);
       return;
@@ -332,111 +346,124 @@ export default function ExportModal({
     try {
       recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
     } catch {
-      recorder = new MediaRecorder(stream, { videoBitsPerSecond: bitrate });
+      try {
+        recorder = new MediaRecorder(stream, { videoBitsPerSecond: bitrate });
+      } catch (recErr) {
+        cleanupResources();
+        setIsExporting(false);
+        setExportError(recErr?.message || 'Could not initialize video recorder.');
+        return;
+      }
     }
-
-    const chunks = [];
-    recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-    const recorded = new Promise((resolve) => {
-      recorder.onstop = () => resolve(new Blob(chunks, { type: mime }));
-    });
-    recorder.start(200);
 
     try {
-      await Promise.race([
-        Promise.all(Object.values(clipEls).slice(0, 1).map((v) =>
-          new Promise((res, rej) => {
-            if (v.readyState >= 2) return res();
-            v.addEventListener('loadedmetadata', res, { once: true });
-            v.addEventListener('error', rej, { once: true });
-          })
-        )),
-        sleep(8000),
-      ]);
-    } catch { /* fallback if clip fails metadata */ }
+      const chunks = [];
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      const recorded = new Promise((resolve) => {
+        recorder.onstop = () => resolve(new Blob(chunks, { type: mime }));
+      });
+      recorder.start(200);
 
-    const totalFrames = Math.max(1, Math.round(total * fps));
-    const step = 1 / fps;
-    if (audioCtx) await audioCtx.resume().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:357'));
+      try {
+        await Promise.race([
+          Promise.all(Object.values(clipEls).slice(0, 1).map((v) =>
+            new Promise((res, rej) => {
+              if (v.readyState >= 2) return res();
+              v.addEventListener('loadedmetadata', res, { once: true });
+              v.addEventListener('error', rej, { once: true });
+            })
+          )),
+          sleep(8000),
+        ]);
+      } catch { /* fallback if clip fails metadata */ }
 
-    for (let frame = 0; frame < totalFrames; frame++) {
-      if (cancelRef.current) break;
-      const t = frame * step;
+      const totalFrames = Math.max(1, Math.round(total * fps));
+      const step = 1 / fps;
+      if (audioCtx) await audioCtx.resume().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:357'));
 
-      // Keep active clip audio synced & gated per timeline window
-      for (const entry of audioEntries) {
-        const c = entry.clip;
-        const speed = Number(c.speed) > 0 ? Number(c.speed) : 1;
-        const active = t >= c.startTime && t <= c.startTime + (c.duration || 0);
-        if (active) {
-          const clipGain = Math.max(0, Math.min(1, volume * ((c.volume ?? 100) / 100)));
-          entry.gain.gain.setValueAtTime(clipGain, audioCtx.currentTime);
-          const targetAudioTime = Math.max(0, (t - (c.startTime || 0)) * speed + (c.trimStart || 0));
-          if (Math.abs(entry.el.currentTime - targetAudioTime) > 0.25) {
-            try { entry.el.currentTime = targetAudioTime; } catch { /* noop */ }
-          }
-          if (entry.el.paused) entry.el.play().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:375'));
-        } else {
-          entry.gain.gain.setValueAtTime(0, audioCtx.currentTime);
-          if (!entry.el.paused) entry.el.pause();
-        }
-      }
+      for (let frame = 0; frame < totalFrames; frame++) {
+        if (cancelRef.current) break;
+        const t = frame * step;
 
-      const active = videoClips.find((c) => t >= c.startTime && t <= c.startTime + (c.duration || 0));
-      if (active) {
-        const v = clipEls[active.id];
-        const speed = Number(active.speed) > 0 ? Number(active.speed) : 1;
-        if (v) {
-          const target = Math.max(
-            0,
-            Math.min(
-              Math.max(0, (v.duration || 0) - 0.05),
-              (t - active.startTime) * speed + (active.trimStart || 0)
-            )
-          );
-          try {
-            if (Math.abs(v.currentTime - target) > 0.03) {
-              v.currentTime = target;
-              await new Promise((res) => {
-                const onSeek = () => { v.removeEventListener('seeked', onSeek); res(); };
-                v.addEventListener('seeked', onSeek);
-                setTimeout(res, 400);
-              });
+        for (const entry of audioEntries) {
+          const c = entry.clip;
+          const speed = Number(c.speed) > 0 ? Number(c.speed) : 1;
+          const active = t >= c.startTime && t <= c.startTime + (c.duration || 0);
+          if (active) {
+            const clipGain = Math.max(0, Math.min(1, volume * ((c.volume ?? 100) / 100)));
+            entry.gain.gain.setValueAtTime(clipGain, audioCtx.currentTime);
+            const targetAudioTime = Math.max(0, (t - (c.startTime || 0)) * speed + (c.trimStart || 0));
+            if (Math.abs(entry.el.currentTime - targetAudioTime) > 0.25) {
+              try { entry.el.currentTime = targetAudioTime; } catch { /* noop */ }
             }
-          } catch { /* frame skipped */ }
+            if (entry.el.paused) entry.el.play().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:375'));
+          } else {
+            entry.gain.gain.setValueAtTime(0, audioCtx.currentTime);
+            if (!entry.el.paused) entry.el.pause();
+          }
         }
+
+        const active = videoClips.find((c) => t >= c.startTime && t <= c.startTime + (c.duration || 0));
+        if (active) {
+          const v = clipEls[active.id];
+          const speed = Number(active.speed) > 0 ? Number(active.speed) : 1;
+          if (v) {
+            const target = Math.max(
+              0,
+              Math.min(
+                Math.max(0, (v.duration || 0) - 0.05),
+                (t - active.startTime) * speed + (active.trimStart || 0)
+              )
+            );
+            try {
+              if (Math.abs(v.currentTime - target) > 0.03) {
+                v.currentTime = target;
+                await new Promise((res) => {
+                  const onSeek = () => { v.removeEventListener('seeked', onSeek); res(); };
+                  v.addEventListener('seeked', onSeek);
+                  setTimeout(res, 400);
+                });
+              }
+            } catch { /* frame skipped */ }
+          }
+        }
+
+        drawFrame(ctx, W, H, t);
+        setExportProgress(Math.min(100, Math.round((frame / totalFrames) * 100)));
+        await sleep(0);
       }
 
-      drawFrame(ctx, W, H, t);
-      setExportProgress(Math.min(100, Math.round((frame / totalFrames) * 100)));
-      await sleep(0);
-    }
+      if (recorder.state !== 'inactive') {
+        recorder.stop();
+      }
+      const blob = await recorded;
 
-    if (recorder.state !== 'inactive') {
-      recorder.stop();
-    }
-    const blob = await recorded;
-    Object.values(clipEls).forEach((v) => {
-      try { v.removeAttribute('src'); v.load(); } catch { /* noop */ }
-    });
-    audioEntries.forEach(({ el }) => {
-      try { el.pause(); el.removeAttribute('src'); el.load(); } catch { /* noop */ }
-    });
-    if (audioCtx) audioCtx.close().catch(logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:422'));
+      if (cancelRef.current || blob.size === 0) {
+        setIsExporting(false);
+        setExportError(cancelRef.current ? 'Export cancelled.' : 'Recording produced an empty file.');
+        return;
+      }
 
-    if (cancelRef.current || blob.size === 0) {
+      const url = URL.createObjectURL(blob);
+      ownedUrlsRef.current.push(url);
+      setExportedUrl(url);
+      setExportedBlob(blob);
+      setExportProgress(100);
       setIsExporting(false);
-      setExportError(cancelRef.current ? 'Export cancelled.' : 'Recording produced an empty file.');
-      return;
+      setExportComplete(true);
+    } catch (err) {
+      try {
+        if (recorder && recorder.state !== 'inactive') recorder.stop();
+      } catch { /* noop */ }
+      setIsExporting(false);
+      setExportError(
+        err?.name === 'SecurityError'
+          ? 'Export failed: a remote clip is blocked by cross-origin (CORS) restrictions.'
+          : (err?.message || 'Failed to export video.')
+      );
+    } finally {
+      cleanupResources();
     }
-
-    const url = URL.createObjectURL(blob);
-    ownedUrlsRef.current.push(url);
-    setExportedUrl(url);
-    setExportedBlob(blob);
-    setExportProgress(100);
-    setIsExporting(false);
-    setExportComplete(true);
   };
 
   const handleDownload = () => {

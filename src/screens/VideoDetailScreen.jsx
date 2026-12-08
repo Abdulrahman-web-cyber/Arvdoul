@@ -57,6 +57,7 @@ export default function VideoDetailScreen() {
   const [deleting, setDeleting] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [watchNext, setWatchNext] = useState({ loading: false, items: [], error: null });
+  const [retryNonce, setRetryNonce] = useState(0);
   const videoRef = useRef(null);
 
   const canonicalId = video?.canonicalPostId || video?.id;
@@ -71,20 +72,26 @@ export default function VideoDetailScreen() {
   });
 
   useEffect(() => {
+    let cancelled = false;
     const urlParam = searchParams.get('url');
     (async () => {
       setLoading(true);
       setError(null);
+      setPaywall(null);
+      setVideo(null);
+      setCreator(null);
       try {
         let data = null;
         if (videoId) {
           const res = await videoService.getVideo(videoId);
+          if (cancelled) return;
           if (res?.success && res.video) data = res.video;
         }
         if (!data && urlParam) {
           data = { id: videoId || 'external', url: urlParam, title: 'Spark', userId: null };
         }
         if (!data) throw new Error('Spark not found');
+        if (cancelled) return;
         setVideo(data);
         setLikeCount(typeof data.stats?.likes === 'number' ? data.stats.likes : (typeof data.likes === 'number' ? data.likes : null));
 
@@ -93,6 +100,7 @@ export default function VideoDetailScreen() {
           try {
             const { getUserService } = await import('../services/userService.js');
             const profile = await getUserService().getUserProfile(resolvedOwnerId);
+            if (cancelled) return;
             if (profile) {
               setCreator({
                 id: profile.id || resolvedOwnerId,
@@ -112,6 +120,7 @@ export default function VideoDetailScreen() {
           try {
             const { getUserService } = await import('../services/userService.js');
             const rel = await getUserService().getFollowStatus(user.uid, resolvedOwnerId);
+            if (cancelled) return;
             setFollowState({
               isFollowing: Boolean(rel?.isFollowing),
               requestStatus: rel?.requestStatus ?? null,
@@ -126,18 +135,24 @@ export default function VideoDetailScreen() {
         if (user?.uid && data.id) {
           try {
             const state = await videoService.getViewerVideoState(data.id, user.uid);
+            if (cancelled) return;
             setLiked(state.liked);
             setSaved(state.saved);
           } catch (e) {
             __log.warn('Viewer video state read failed', e?.message);
           }
+        } else {
+          setLiked(false);
+          setSaved(false);
         }
       } catch (err) {
+        if (cancelled) return;
         if (err?.code === 'video/access-denied' && videoId) {
           // A paid Spark is refused by `getVideo` until it is unlocked; show the
           // real price and a purchase control instead of a dead-end error.
           try {
             const info = await videoService.getVideoPaywallInfo(videoId);
+            if (cancelled) return;
             if (info) {
               setPaywall(info);
               setError(null);
@@ -145,16 +160,19 @@ export default function VideoDetailScreen() {
               setError(err?.message || 'Could not load this Spark.');
             }
           } catch {
-            setError(err?.message || 'Could not load this Spark.');
+            if (!cancelled) setError(err?.message || 'Could not load this Spark.');
           }
         } else {
           setError(err?.message || 'Could not load this Spark.');
         }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
-  }, [videoId, searchParams, user?.uid]);
+    return () => {
+      cancelled = true;
+    };
+  }, [videoId, searchParams, user?.uid, retryNonce]);
 
   // Flush real elapsed watch duration when leaving or hiding the page
   useSparkViewTracking(
@@ -308,6 +326,24 @@ export default function VideoDetailScreen() {
     }
   };
 
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !video) return;
+    if (isPlaying) {
+      el.play().catch(() => {
+        if (!el.muted) {
+          el.muted = true;
+          setMuted(true);
+          el.play().catch(() => setIsPlaying(false));
+        } else {
+          setIsPlaying(false);
+        }
+      });
+    } else {
+      el.pause();
+    }
+  }, [isPlaying, hls.src, video]);
+
   const togglePlay = () => {
     const el = videoRef.current;
     if (!el) return;
@@ -397,14 +433,26 @@ export default function VideoDetailScreen() {
         ) : error ? (
           <div className="text-center py-24">
             <p className={cn('font-semibold mb-4', colors.text)}>{error}</p>
-            <button
-              type="button"
-              onClick={() => navigate('/sparks')}
-              className="px-5 py-2.5 min-h-[44px] rounded-xl text-white font-semibold"
-              style={{ background: BRAND_GRADIENT }}
-            >
-              Browse Sparks
-            </button>
+            <div className="flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setRetryNonce((n) => n + 1)}
+                className={cn(
+                  'px-5 py-2.5 min-h-[44px] rounded-xl border font-semibold transition-colors',
+                  isDark ? 'border-white/15 bg-white/10 text-white hover:bg-white/15' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                )}
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/sparks')}
+                className="px-5 py-2.5 min-h-[44px] rounded-xl text-white font-semibold"
+                style={{ background: BRAND_GRADIENT }}
+              >
+                Browse Sparks
+              </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-5">

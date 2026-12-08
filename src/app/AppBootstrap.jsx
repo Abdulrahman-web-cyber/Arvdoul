@@ -6,7 +6,8 @@ import { Suspense, useEffect } from "react";
 import { BrowserRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { MotionConfig } from 'framer-motion';
-import { ThemeProvider } from '../context/ThemeContext.jsx';
+import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
+import { ThemeProvider, useTheme } from '../context/ThemeContext.jsx';
 import { AuthProvider } from '../context/AuthContext.jsx';
 import { Toaster } from 'sonner';
 import GlobalErrorBoundary from './GlobalErrorBoundary.jsx';
@@ -173,6 +174,46 @@ const SystemInitializer = ({ onReady = () => {} }) => {
   return null;
 };
 
+const ThemedToaster = () => {
+  const { isDark } = useTheme();
+
+  return (
+    <Toaster
+      theme={isDark ? 'dark' : 'light'}
+      position="top-center"
+      offset={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
+      mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 58px)', left: 14, right: 14 }}
+      visibleToasts={3}
+      gap={8}
+      duration={3400}
+      swipeDirections={['top', 'right', 'left']}
+      closeButton
+      icons={{
+        success: <CheckCircle2 className="w-4 h-4 shrink-0" />,
+        error: <AlertCircle className="w-4 h-4 shrink-0" />,
+        warning: <AlertTriangle className="w-4 h-4 shrink-0" />,
+        info: <Info className="w-4 h-4 shrink-0" />,
+        close: <X className="w-3.5 h-3.5" />,
+      }}
+      toastOptions={{
+        classNames: {
+          toast: `arvdoul-toast ${isDark ? 'arvdoul-toast-dark' : 'arvdoul-toast-light'}`,
+          title: 'arvdoul-toast-title',
+          description: 'arvdoul-toast-desc',
+          icon: 'arvdoul-toast-icon',
+          closeButton: 'arvdoul-toast-close',
+          actionButton: 'arvdoul-toast-action',
+          cancelButton: 'arvdoul-toast-cancel',
+          success: 'arvdoul-toast-success',
+          error: 'arvdoul-toast-error',
+          warning: 'arvdoul-toast-warning',
+          info: 'arvdoul-toast-info',
+        },
+      }}
+    />
+  );
+};
+
 /**
  * Main App Bootstrap Component
  */
@@ -211,22 +252,8 @@ export default function AppBootstrap() {
               <PWAInstallBanner />
               <SWUpdateBanner />
               
-              {/* Toast notifications */}
-              <Toaster 
-                position="top-right"
-                toastOptions={{
-                  className: 'font-sans backdrop-blur-sm',
-                  duration: 4000,
-                  style: {
-                    background: 'rgba(255, 255, 255, 0.95)',
-                    backdropFilter: 'blur(10px)',
-                    border: '1px solid rgba(0, 0, 0, 0.1)',
-                  }
-                }}
-                richColors
-                closeButton
-                expand
-              />
+              {/* Frosted glassmorphic, theme-adaptive toast notifications */}
+              <ThemedToaster />
               </ConfirmProvider>
             </AuthProvider>
           </BrowserRouter>
