@@ -97,7 +97,7 @@ export default function ProgressScreen() {
     if (rawDays != null && Number.isFinite(Number(rawDays)) && Number(rawDays) >= 0) {
       setActiveDaysCount(Number(rawDays));
     }
-  }, [authProfile?.activeStreak, authProfile?.activeDaysCount, authProfile?.activeDays]);
+  }, [authProfile, authProfile?.activeStreak, authProfile?.activeDaysCount, authProfile?.activeDays]);
 
   useEffect(() => {
     if (!currentUid) return;

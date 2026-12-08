@@ -3,7 +3,7 @@
 // Digital presets, sample packs, creator merchandise, 1-click coin checkout, and digital delivery
 
 import { logger as __log } from '../../utils/Logger.js';
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShoppingBag, Coins, Star, Download, Check, Plus, X, Sparkles } from "lucide-react";
 import { toast } from 'sonner';
@@ -38,11 +38,7 @@ export default function MarketplaceScreen() {
   const [newPriceCoins, setNewPriceCoins] = useState(1200);
   const [newDescription, setNewDescription] = useState('');
 
-  useEffect(() => {
-    loadProducts();
-  }, [selectedCategory, user?.uid]);
-
-  const loadProducts = async () => {
+  const loadProducts = useCallback(async () => {
     setLoading(true);
     try {
       const data = await marketplaceService.getProducts(selectedCategory, user?.uid);
@@ -52,7 +48,11 @@ export default function MarketplaceScreen() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedCategory, user?.uid]);
+
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
 
   const [buyingId, setBuyingId] = useState(null);
 

@@ -501,6 +501,7 @@ const VideoCard = React.memo(({
       window.removeEventListener('online', onlineHandler);
       if (analyticsTimer.current) clearTimeout(analyticsTimer.current);
       if (controlsTimer.current) clearTimeout(controlsTimer.current);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- teardown must clear the timer that is live now
       if (stallTimer.current) clearTimeout(stallTimer.current);
       if (qualitySwitchTimeoutId.current) clearTimeout(qualitySwitchTimeoutId.current);
       if (seekRaf.current) cancelAnimationFrame(seekRaf.current);
@@ -777,6 +778,13 @@ const VideoCard = React.memo(({
     haptic(5);
   }, [playbackSpeed, postId, pushAnalytics]);
 
+  // Controls visibility
+  const revealControls = useCallback(() => {
+    setShowControls(true);
+    clearTimeout(controlsTimer.current);
+    controlsTimer.current = setTimeout(() => setShowControls(false), 2000);
+  }, []);
+
   // Double‑tap like (custom detection)
   const lastTap = useRef(0);
   const handleContainerClick = useCallback((e) => {
@@ -793,14 +801,7 @@ const VideoCard = React.memo(({
     }
     lastTap.current = now;
     revealControls();
-  }, [onDoubleTap, pushAnalytics, postId]);
-
-  // Controls visibility
-  const revealControls = useCallback(() => {
-    setShowControls(true);
-    clearTimeout(controlsTimer.current);
-    controlsTimer.current = setTimeout(() => setShowControls(false), 2000);
-  }, []);
+  }, [onDoubleTap, pushAnalytics, postId, revealControls]);
 
   // Render
   const progress = isDraggingSeek ? dragProgress * 100 : (duration ? (currentTime / duration) * 100 : 0);

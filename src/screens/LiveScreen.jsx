@@ -248,14 +248,14 @@ export default function LiveScreen() {
     };
   }, [user?.uid]);
 
-  const handleWatch = async (stream) => {
+  const handleWatch = useCallback(async (stream) => {
     if (!user?.uid) { toast.error('Sign in to watch.'); return; }
     setWatching(stream);
     setWatchViewers(stream?.viewerCount ?? stream?.stats?.totalViewers ?? null);
     setComments([]);
     setRemoteVideoReady(false);
     joinedRef.current = false;
-  };
+  }, [user?.uid]);
 
   // A live_started notification deep-links to `/live?stream={id}`. Open that
   // stream once the discovery page has loaded it, instead of dropping the
@@ -336,7 +336,7 @@ export default function LiveScreen() {
         joinedRef.current = false;
       }
     };
-  }, [watching?.id, user?.uid, user?.displayName, user?.username]);
+  }, [watching, user?.uid, user?.displayName, user?.username]);
 
   const handleSendComment = async () => {
     const text = commentText.trim();

@@ -22,16 +22,12 @@ const { checkRateLimit } = require('./rateLimit');
 const { awardXp, awardXpSafe } = require('./xpAward');
 const { computeUserMetrics } = require('./userMetrics');
 const {
-  LEVELS,
   XP_RULES,
   LEVEL_GATES,
   ACHIEVEMENTS_CATALOG,
   TITLES_CATALOG,
-  ROYAL_ELIGIBILITY,
   getLevelInfo: computeLevelInfo,
-  getLevelUpReward,
   getRoyalEligibility,
-  getCreatorCapabilities,
 } = require('./levelConfig.cjs');
 
 const db = admin.firestore();

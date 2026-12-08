@@ -854,7 +854,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     return () => {
       isMounted = false;
     };
-  }, [targetUserId, currentUserId, routeIsOwner, refreshNonce, authInitialized, fetchTabSlice, hydrateFollowStates, persistWarmPatch, syncOwnerFriendCount]);
+  }, [targetUserId, currentUserId, routeIsOwner, refreshNonce, authInitialized, fetchTabSlice, hydrateFollowStates, persistWarmPatch, syncOwnerFriendCount, isCreatorOrAdvanced, ownerProfile]);
 
   // Secondary tabs hydrate immediately from warm cache and lazy-load via Firestore
   // only when the user actually selects a tab below, avoiding a 4-tab query fan-out on mount.
@@ -999,6 +999,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     fetchTabSlice,
     hydrateFollowStates,
     persistWarmPatch,
+    syncOwnerFriendCount,
   ]);
 
   const loadMoreSeqRef = useRef(0);

@@ -5,7 +5,7 @@ import { logIgnored } from '../../utils/logIgnored.js';
 // Real-time audio stages, speaker hand raising, voice activity metering,
 // WebSocket multi-peer reactions/presence, and super coin tipping.
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Radio, Mic, MicOff, Hand, Users, Coins, Plus, X, Crown, CheckCircle, Headphones } from 'lucide-react';
 import { toast } from 'sonner';
@@ -54,24 +54,22 @@ export default function SpacesScreen() {
   const [newSpaceCategory, setNewSpaceCategory] = useState('Tech & AI');
   const [isRecordingEnabled, setIsRecordingEnabled] = useState(true);
 
-  useEffect(() => {
-    loadSpaces();
-  }, [selectedCategory, user?.uid]);
-
-  const loadSpaces = async () => {
+  const loadSpaces = useCallback(async () => {
     setLoading(true);
     try {
       const data = await spacesService.getActiveSpaces(selectedCategory, user?.uid);
       setSpaces(data);
-      if (!activeSpace && data.length > 0) {
-        setActiveSpace(data[0]);
-      }
+      setActiveSpace((prev) => prev || data[0] || null);
     } catch {
       toast.error('Failed to load spaces');
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedCategory, user?.uid]);
+
+  useEffect(() => {
+    loadSpaces();
+  }, [loadSpaces]);
 
   // Connect WebSocket signaling room for live reactions, voice activity, and remote P2P audio
   useEffect(() => {

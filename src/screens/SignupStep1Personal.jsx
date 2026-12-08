@@ -1259,9 +1259,10 @@ const GlassSelect = React.memo(function GlassSelect({
   }, [open, close]);
 
   useEffect(() => {
+    const type = typeRef.current;
     return () => {
-      if (typeRef.current.timer) {
-        window.clearTimeout(typeRef.current.timer);
+      if (type.timer) {
+        window.clearTimeout(type.timer);
       }
     };
   }, []);

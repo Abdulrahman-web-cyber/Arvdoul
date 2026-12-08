@@ -360,7 +360,7 @@ export default function ProfilePublicScreen() {
   }, [storeProfile, routeUserId]);
 
   const profileData = isMatchingTarget ? storeProfile : null;
-  const posts = isMatchingTarget ? storePosts : [];
+  const posts = useMemo(() => (isMatchingTarget ? storePosts : []), [isMatchingTarget, storePosts]);
   const postsCountForTarget = isMatchingTarget ? storePostsCount : null;
   const likesCountForTarget = isMatchingTarget ? storePostsLikesCount : null;
   const friendCountForTarget = isMatchingTarget ? storeFriendCount : null;

@@ -351,6 +351,9 @@ export default function VideoEditorScreen() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
+    // Handlers are intentionally excluded: every mutation that changes their
+    // behaviour also changes selectedClipId/historyIndex, which rebinds this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPlaying, selectedClipId, historyIndex, totalDuration]);
 
   // Track & Clip Actions
@@ -607,6 +610,8 @@ export default function VideoEditorScreen() {
         toast.success(`Loaded ${scriptClips.length} script cues onto Text Track.`);
       }
     }
+    // One-shot import guarded by initialMediaLoaded; handlers must not rebind it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state]);
 
   // AI Copilot Actions (real Web Audio + Gemini API pipeline)

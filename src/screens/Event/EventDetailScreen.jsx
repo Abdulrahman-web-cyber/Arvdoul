@@ -202,7 +202,7 @@ const EventDetailScreen = () => {
     } finally {
       setCancelling(false);
     }
-  }, [eventId, user?.uid, eventService, loadEvent]);
+  }, [eventId, user?.uid, eventService, loadEvent, confirm]);
 
   // Organizer: check an attendee in (server-authoritative, organizer-only).
   const handleCheckIn = useCallback(async (attendeeId) => {
@@ -302,7 +302,7 @@ const EventDetailScreen = () => {
     } finally {
       setNotifying(false);
     }
-  }, [eventId, notifyTitle, notifyMessage]);
+  }, [eventId, notifyTitle, notifyMessage, eventService]);
 
   const isOrganizer = event?.organizerId === user?.uid;
 

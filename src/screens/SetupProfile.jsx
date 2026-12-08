@@ -985,9 +985,9 @@ export default function SetupProfile() {
     }
   }, []);
 
-  const stateData = location.state?.userData || {};
+  const stateData = useMemo(() => location.state?.userData || {}, [location.state?.userData]);
   const stateMethod = location.state?.method || null;
-  const step1FromState = location.state?.step1Data || {};
+  const step1FromState = useMemo(() => location.state?.step1Data || {}, [location.state?.step1Data]);
 
   const resolvedTheme =
     theme === "system"
@@ -1069,7 +1069,7 @@ export default function SetupProfile() {
         setBio(signupData.bio || stateData.bio || user?.bio || "");
       }
     }
-  }, [user?.uid, signupData, stateData, getInitials, bio, displayName, username, avatarUrl]);
+  }, [user?.uid, user?.bio, signupData, stateData, getInitials, bio, displayName, username, avatarUrl]);
 
   const handleAvatarUpload = (url) => setAvatarUrl(url);
 

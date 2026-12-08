@@ -45,7 +45,6 @@ const { enqueuePush } = require('./pushQueue');
 const { writeNotification } = require('./notificationWriter');
 const { incrementShardedCounter } = require('./analytics');
 const {
-  MIN_DURATION_SEC,
   MAX_DURATION_SEC,
   SPARK_PROCESSING_STATES,
   canTransitionProcessingState,
@@ -583,12 +582,6 @@ exports.createMuxUpload = onCall({
 // ======================================================================
 //  2. getMuxPlaybackUrl (canonical access + PPV + fail-closed JWT signing)
 // ======================================================================
-async function canViewVideo(targetId, uid, isAdmin) {
-  const resolved = await resolveSparkTarget(targetId);
-  const access = await evaluateSparkAccess(resolved, uid, isAdmin, { checkPurchase: true });
-  return access.allowed;
-}
-
 exports.getMuxPlaybackUrl = onCall(async (data, context) => {
   const uid = validateAuth(context);
   const { playbackId: requestedPlaybackId, videoId, postId, watermarked = false, download = false } = data || {};

@@ -641,6 +641,13 @@ const UltimatePhoneInput = React.memo(({
   const inputRef = useRef(null);
   const countryButtonRef = useRef(null);
 
+  const validatePhoneNumber = useCallback((fullNumber) => {
+    const cleaned = fullNumber.replace(/\D/g, '');
+    const isValid = cleaned.length >= 10 && cleaned.length <= 15;
+    onValidationChange(isValid);
+    return isValid;
+  }, [onValidationChange]);
+
   useEffect(() => {
     if (value) {
       const matchedCountry = countryCodes.find(country =>
@@ -654,14 +661,9 @@ const UltimatePhoneInput = React.memo(({
       setPhoneNumber('');
       onValidationChange(false);
     }
+    // onValidationChange is a parent callback; including it would re-run on every parent render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, selectedCountry]);
-
-  const validatePhoneNumber = (fullNumber) => {
-    const cleaned = fullNumber.replace(/\D/g, '');
-    const isValid = cleaned.length >= 10 && cleaned.length <= 15;
-    onValidationChange(isValid);
-    return isValid;
-  };
 
   const handlePhoneChange = (e) => {
     const input = e.target.value;
@@ -1134,7 +1136,7 @@ const UltimateGoogleAuth = React.memo(({ onSuccess, onError, loading = false }) 
 
   useEffect(() => {
     auth.prewarmGoogleAuth?.();
-  }, [auth.prewarmGoogleAuth]);
+  }, [auth, auth.prewarmGoogleAuth]);
 
   const handleGoogleSignIn = async () => {
     if (loading || isAuthenticating) return;

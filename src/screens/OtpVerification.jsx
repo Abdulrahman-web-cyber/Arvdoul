@@ -731,6 +731,7 @@ export default function OTPVerification() {
         if (d && idx < DIGIT_COUNT - 1) setTimeout(() => inputRefs.current[idx + 1]?.focus(), 0);
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restore once; rerunning on otp would overwrite typing
   }, []);
   useEffect(() => {
     sessionStorage.setItem("otp_draft", otp.join(""));
@@ -847,6 +848,7 @@ export default function OTPVerification() {
     return () => {
       if (autoSubmitTimerRef.current) clearTimeout(autoSubmitTimerRef.current);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- adding handleVerify would restart the auto-submit timer on every render
   }, [otp, loading, isVerifying, dataLoaded, showSuccess]);
 
   useEffect(() => {
@@ -1046,7 +1048,7 @@ export default function OTPVerification() {
         setIsVerifying(false);
       }
     },
-    [dataLoaded, verificationId, otp, loading, isVerifying, attempts, auth, navigate, step1Data, isSignup]
+    [dataLoaded, verificationId, otp, loading, isVerifying, attempts, auth, navigate, step1Data, isSignup, location.state?.fromLogin, location.state?.isLogin, phoneNumber]
   );
 
   const handleResend = useCallback(async () => {

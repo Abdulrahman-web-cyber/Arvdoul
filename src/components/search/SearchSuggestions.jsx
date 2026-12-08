@@ -43,7 +43,7 @@ const SearchSuggestions = memo(({
       case 'Enter':
         e.preventDefault();
         if (selectedIndexRef.current >= 0) {
-                  const item = allItems[selectedIndexRef.current];
+                  const item = [...recentSearches, ...suggestions][selectedIndexRef.current];
           if (item) {
             onSelect(item.text || item);
           }
@@ -81,7 +81,6 @@ const SearchSuggestions = memo(({
 
   if (!visible) return null;
 
-  const allItems = [...recentSearches, ...suggestions];
   let currentIndex = -1;
 
   return (

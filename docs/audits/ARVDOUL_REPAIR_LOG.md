@@ -335,14 +335,14 @@ migration or production data change was performed.
 | N723 | `src/services/messagesService.js`, `src/screens/MessagingScreen.jsx` | the inbox had no way to mark a conversation unread | owner-scoped transaction sets one unread shard only when the conversation total is zero and bumps the total counter | `platformReliabilityBatch` | a conversation already unread is a no-op by design |
 | N724 | `src/screens/NotificationsScreen.jsx` | incoming-call notifications did not open the call screen; destination ids were dropped | route `incoming_call` to `/call/:conversationId`, forward video/story/conversation/call/actionUrl metadata | `platformReliabilityBatch`, `notificationRoutingWiringGuard` | none |
 | N725 | `functions/xpAward.js`, `functions/levelSystem.js`, `functions/civicStanding.js`, `functions/progressionTriggers.js` | persisted posts/comments/stories/follows could miss XP when the client callable failed; reputation/influence/contribution had no writer | server trigger safety net keyed by the same `action:source` idempotency key, and server-derived civic standing written from real aggregates | `platformReliabilityBatch`, `auditPassRegressionGuards`, `deployIntegrity` | functions must be deployed for the trigger to run |
-| N726 | multiple `src/**` files | dead locals, unused props, `console.*`, and a dead LRU class accumulated; source-string guards still expected the old `console.warn` shape | removed dead code/props, adopted `__log`/`logIgnored`, updated the guards to the structured logger alias without weakening their assertions | full Jest suite, ESLint | 55 advisory `react-hooks/exhaustive-deps` warnings remain |
+| N726 | multiple `src/**` files | dead locals, unused props, `console.*`, and a dead LRU class accumulated; source-string guards still expected the old `console.warn` shape; 66 hook-dependency warnings hid real stale-closure risks | removed dead code/props, adopted `__log`/`logIgnored`, stabilised loaders with `useCallback`/`useMemo`, captured refs in teardown, used refs where a dependency would re-init a widget, and documented the few intentional exclusions; guard assertions updated without weakening them | full Jest suite, ESLint | none known |
 
 ## Verification
 
 - `npm run build` → exit 0 (5.61 s).
-- `npx eslint src --ext .js,.jsx` → 0 errors, 55 `react-hooks/exhaustive-deps` warnings.
+- `npm run lint` (`src/` + `functions/`) → 0 errors, 0 warnings.
 - `NODE_OPTIONS=--experimental-vm-modules npm test -- --watchAll=false` →
-  **296/296 suites, 3021 passed, 5 skipped, 0 failed** (35.7 s), plus the new
+  **296/296 suites, 3023 passed, 5 skipped, 0 failed** (35.4 s), plus the new
   batch tests (19/19 in `platformReliabilityBatch`).
 - `node --check` on changed/new `functions/*.js` → pass.
 

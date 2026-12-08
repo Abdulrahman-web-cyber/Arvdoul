@@ -408,7 +408,7 @@ async function processScheduledMessage(docRef) {
 
 exports.scheduledMessageDispatcher = functions.pubsub
   .schedule('every 1 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     const now = new Date();
     const BATCH_LIMIT = 100;
     try {
@@ -441,7 +441,7 @@ exports.scheduledMessageDispatcher = functions.pubsub
 // ======================================================================
 exports.recoverStuckScheduledDispatch = functions.pubsub
   .schedule('every 15 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     const stuckTimeout = new Date(Date.now() - 5 * 60 * 1000);
     const stuckSnap = await db.collection('scheduled_messages')
       .where('status', '==', 'processing')
@@ -578,7 +578,7 @@ async function deleteSignalsSubcollection(callRef, pageSize = 500) {
 
 exports.cleanupOldCalls = functions.pubsub
   .schedule('every 24 hours')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
     // Drain the whole backlog: re-query a bounded page until nothing matches.
     // Each page is deleted before the next read, so no cursor is needed and a

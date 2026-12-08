@@ -102,7 +102,7 @@ const EventDiscoveryScreen = () => {
   useEffect(() => {
     loadEvents(true);
     loadMyEvents();
-  }, [sortBy, type, filter]);
+  }, [sortBy, type, filter, loadEvents, loadMyEvents]);
 
   // Search debounce
   useEffect(() => {
@@ -110,7 +110,7 @@ const EventDiscoveryScreen = () => {
       loadEvents(true);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, loadEvents]);
 
   // Load more
   const handleLoadMore = useCallback(() => {

@@ -14,7 +14,7 @@ const { log } = require('./logger');
 const { checkRateLimit } = require('./rateLimit');
 const { assertAdmin, isAdmin, getUserIdFromContext } = require('./auth');
 const { settleWithdrawal } = require('./withdrawalSettlement');
-const { COINS_PER_DOLLAR, getRankTitle, coinsToUsd } = require('./levelConfig.cjs');
+const { COINS_PER_DOLLAR, coinsToUsd } = require('./levelConfig.cjs');
 const { getMonetizationStripe } = require('./monetization');
 
 const db = admin.firestore();
@@ -379,11 +379,6 @@ const configuredOwnerEmails = () =>
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-
-async function adminCount() {
-  const snap = await db.collection('admins').limit(2).get();
-  return snap.size;
-}
 
 /** Idempotent grant. Returns { created: false } when the grant already existed. */
 async function grantAdmin(actorUid, targetUid, reason) {

@@ -20,7 +20,6 @@ const admin = require('firebase-admin');
 const functions = require('firebase-functions');
 const { checkRateLimit } = require('./rateLimit');
 const { getUserIdFromContext } = require('./auth');
-const { writeAudit } = require('./admin');
 const { awardXpSafe } = require('./xpAward');
 const { writeNotification } = require('./notificationWriter');
 const { log } = require('./logger');

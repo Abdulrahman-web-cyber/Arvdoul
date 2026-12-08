@@ -641,6 +641,41 @@ export default function EmailVerification() {
   const isMounted = useRef(true);
   const checkVerificationRef = useRef();
 
+  const triggerSuccess = useCallback(() => {
+    if (typeof navigator !== "undefined" && navigator.deviceMemory >= 4) setShowConfetti(true);
+    const uid = userId || user?.uid;
+    const mode = new URLSearchParams(location.search).get("mode");
+    const isProfileComplete = user?.isProfileComplete === true && !user?.requiresProfileCompletion;
+    const isNew = location.state?.fromSignup === true || location.state?.isNewUser === true || mode === "signup" || !!getOnboardingSession(uid);
+    const goToSetup = !isProfileComplete || isNew;
+    if (!goToSetup) {
+      clearOnboardingRequired();
+    }
+    toast.success(goToSetup ? "Email verified! Let's finish your profile." : "Email verified! Welcome back.");
+    const step1Data = location.state?.step1Data || JSON.parse(sessionStorage.getItem('signup_step1') || localStorage.getItem('signup_data') || '{}');
+    setTimeout(() => {
+      if (goToSetup) {
+        navigate("/setup-profile", {
+          state: {
+            email: email || user?.email,
+            userId: uid,
+            method: "email",
+            isNewUser: true,
+            step1Data,
+          },
+          replace: true,
+        });
+        return;
+      }
+      navigate("/home", { replace: true, state: { welcomeMessage: true } });
+    }, 1200);
+  }, [email, userId, user, location.state, location.search, navigate]);
+
+  const triggerSuccessRef = useRef(null);
+  useEffect(() => {
+    triggerSuccessRef.current = triggerSuccess;
+  }, [triggerSuccess]);
+
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const urlUserId = params.get("userId");
@@ -662,7 +697,7 @@ export default function EmailVerification() {
           if (isMounted.current) {
             setVerificationStatus("verified");
             toast.success("Email successfully verified!");
-            triggerSuccess();
+            triggerSuccessRef.current?.();
           }
         } catch (oobError) {
           __log.warn("oobCode verification note:", oobError.message);
@@ -676,7 +711,7 @@ export default function EmailVerification() {
   useEffect(() => {
     // If user is already verified, navigate immediately
     if (user?.emailVerified) {
-      triggerSuccess();
+      triggerSuccessRef.current?.();
       return;
     }
 
@@ -690,7 +725,7 @@ export default function EmailVerification() {
         await checkVerificationRef.current();
       } else {
         const verified = await checkVerification();
-        if (verified && isMounted.current) triggerSuccess();
+        if (verified && isMounted.current) triggerSuccessRef.current?.();
       }
     };
     performCheck();
@@ -728,7 +763,7 @@ export default function EmailVerification() {
       if (result.verified) {
         if (intervalRef.current) clearInterval(intervalRef.current);
         setVerificationStatus("verified");
-        triggerSuccess();
+        triggerSuccessRef.current?.();
         return true;
       } else {
         setVerificationStatus(prev => prev === "verified" ? "verified" : "sent");
@@ -747,35 +782,6 @@ export default function EmailVerification() {
     checkVerificationRef.current = checkVerification;
   }, [checkVerification]);
 
-  const triggerSuccess = useCallback(() => {
-    if (typeof navigator !== "undefined" && navigator.deviceMemory >= 4) setShowConfetti(true);
-    const uid = userId || user?.uid;
-    const mode = new URLSearchParams(location.search).get("mode");
-    const isProfileComplete = user?.isProfileComplete === true && !user?.requiresProfileCompletion;
-    const isNew = location.state?.fromSignup === true || location.state?.isNewUser === true || mode === "signup" || !!getOnboardingSession(uid);
-    const goToSetup = !isProfileComplete || isNew;
-    if (!goToSetup) {
-      clearOnboardingRequired();
-    }
-    toast.success(goToSetup ? "Email verified! Let's finish your profile." : "Email verified! Welcome back.");
-    const step1Data = location.state?.step1Data || JSON.parse(sessionStorage.getItem('signup_step1') || localStorage.getItem('signup_data') || '{}');
-    setTimeout(() => {
-      if (goToSetup) {
-        navigate("/setup-profile", {
-          state: {
-            email: email || user?.email,
-            userId: uid,
-            method: "email",
-            isNewUser: true,
-            step1Data,
-          },
-          replace: true,
-        });
-        return;
-      }
-      navigate("/home", { replace: true, state: { welcomeMessage: true } });
-    }, 1200);
-  }, [email, userId, user, location.state, navigate]);
 
   const handleResendEmail = async () => {
     if (!canResend || loading) return;

@@ -143,6 +143,8 @@ const ProfileFeedGrid = memo(({
       })
       .catch(logIgnored('src/components/profile/ProfileFeedGrid.jsx:141'));
     return () => { cancelled = true; };
+    // The arrays are new identities every render; seedSignature is their id snapshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUserId, seedSignature]);
 
   useEffect(() => {
@@ -188,6 +190,8 @@ const ProfileFeedGrid = memo(({
       }
       return changed ? next : prev;
     });
+    // The arrays are new identities every render; seedSignature is their id snapshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedSignature, serverLikedIds, serverSavedIds]);
 
 

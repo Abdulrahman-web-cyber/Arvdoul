@@ -410,7 +410,7 @@ exports.processVideo = functions.storage.object().onFinalize(async (object) => {
 
 // Update video ranking scores (every hour)
 // Cleanup soft‑deleted videos (daily)
-exports.cleanupSoftDeletedVideos = functions.pubsub.schedule('every 24 hours').onRun(async (context) => {
+exports.cleanupSoftDeletedVideos = functions.pubsub.schedule('every 24 hours').onRun(async (_context) => {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - VIDEO_CONFIG.CLEANUP.SOFT_DELETE_RETENTION_DAYS);
   const videosRef = db.collection('videos');
@@ -451,7 +451,7 @@ exports.cleanupSoftDeletedVideos = functions.pubsub.schedule('every 24 hours').o
 // never matched the shared limiter's docs — the collection grew unbounded. It
 // was also an unbounded `.get()` with a single >500-op batch. Query both field
 // names (single-field indexes are automatic) and page with a bounded batch.
-exports.cleanupRateLimits = functions.pubsub.schedule('every 24 hours').onRun(async (context) => {
+exports.cleanupRateLimits = functions.pubsub.schedule('every 24 hours').onRun(async (_context) => {
   const now = admin.firestore.Timestamp.now();
   const rateLimitsRef = db.collection('rate_limits');
   let deleted = 0;

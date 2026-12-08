@@ -1192,6 +1192,7 @@ function PostCardContent({
       .then((state) => { if (!cancelled && state) apply(state); })
       .catch(() => { /* viewer state stays at its local defaults */ });
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the four fields above are the only viewerState reads
   }, [uid, postId, viewerState?.hydrated, viewerState?.liked, viewerState?.saved, viewerState?.reaction, initialLocalReaction]);
 
   const [ui, setUi] = useState({
@@ -1335,7 +1336,7 @@ function PostCardContent({
       })
       .catch(() => { if (!cancelled) setUserPollVotes([]); });
     return () => { cancelled = true; };
-  }, [post.type, postId, post.poll?.allowMultiple, post.poll?.options?.length, uid]);
+  }, [post.type, postId, post.poll?.allowMultiple, post.poll?.options, uid]);
 
   const [livePoll, setLivePoll] = useState(post.poll || null);
   useEffect(() => {
@@ -1918,7 +1919,7 @@ function PostCardContent({
       giftBusyRef.current = false;
       if (mountedRef.current) setUi((prev) => ({ ...prev, giftLoading: false }));
     }
-  }, [canGift, uid, postId, toastIfMounted]);
+  }, [canGift, uid, postId, toastIfMounted, dispatchGuardedStats]);
 
   // Double tap on the card body likes the post; taps on controls and text selections never count.
   const handleContainerClick = useCallback((e) => {

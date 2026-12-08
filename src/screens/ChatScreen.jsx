@@ -647,7 +647,7 @@ export default function ChatScreen() {
 
   useEffect(() => {
     return scheduleMarkAsRead();
-  }, [conversationId, uid, newestMessageId]);
+  }, [conversationId, uid, newestMessageId, scheduleMarkAsRead]);
 
   useEffect(() => {
     return scheduleMarkAsRead();

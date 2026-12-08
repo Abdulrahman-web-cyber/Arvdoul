@@ -40,7 +40,6 @@ const MIN_WITHDRAWAL_COINS = Number(getRuntimeConfig('MIN_WITHDRAWAL_COINS', 'mo
 // available for an operator to change the rate without a code deploy.
 const BOOST_DAILY_RATE = Number(getRuntimeConfig('BOOST_DAILY_RATE', 'app.boost_daily_rate')) ||
   require('./levelConfig.cjs').BOOST_DAILY_RATE_COINS;
-const NUM_RATE_SHARDS = 10; // increased from 3 for higher throughput
 
 // ----------------------------------------------------------------------
 // HELPERS
@@ -1355,7 +1354,7 @@ exports.reportAd = functions.https.onCall(async (data, context) => {
 exports.getSponsoredSearchResult = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
-    const { query, context: searchContext } = data;
+    const { query } = data;
     if (!query || typeof query !== 'string') throw new functions.https.HttpsError('invalid-argument', 'query must be a string.');
 
     let userProfile = {};
@@ -1585,7 +1584,7 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
 // ----------------------------------------------------------------------
 // 11. SCHEDULED FUNCTIONS – coin audit using incremental counters (O(1))
 // ----------------------------------------------------------------------
-exports.auditCoins = functions.pubsub.schedule('every 24 hours').onRun(async (context) => {
+exports.auditCoins = functions.pubsub.schedule('every 24 hours').onRun(async (_context) => {
   try {
     const supplyDoc = await admin.firestore().collection('system').doc('coin_supply').get();
     const supplyTotal = supplyDoc.exists ? (supplyDoc.data().totalCoins || 0) : 0;
@@ -1627,7 +1626,7 @@ exports.auditCoins = functions.pubsub.schedule('every 24 hours').onRun(async (co
   }
 });
 
-exports.recoverStuckWithdrawals = functions.pubsub.schedule('every 5 minutes').onRun(async (context) => {
+exports.recoverStuckWithdrawals = functions.pubsub.schedule('every 5 minutes').onRun(async (_context) => {
   try {
     const now = new Date();
     // Drain the whole stuck backlog in bounded pages so a large backlog is
@@ -1863,7 +1862,7 @@ exports.getSubscriptionStatus = functions.https.onCall(async (data, context) => 
 exports.createSubscription = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
-    const { tier, paymentMethodId, deviceMetadata = {} } = data;
+    const { tier, paymentMethodId } = data;
     const tierCfg = SUBSCRIPTION_TIERS[tier];
     if (!tierCfg) throw new functions.https.HttpsError('invalid-argument', 'Invalid subscription tier.');
     // No free subscriptions: a real payment method + Stripe are required.
@@ -2166,7 +2165,7 @@ exports.getAd = functions.https.onCall(async (data, context) => {
 exports.watchAd = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
-    const { placement, adId, watchDurationSeconds, deviceMetadata = {} } = data;
+    const { placement, adId, watchDurationSeconds } = data;
     if (!adId || !placement) throw new functions.https.HttpsError('invalid-argument', 'adId and placement are required.');
     if (!watchDurationSeconds || watchDurationSeconds < 5) {
       throw new functions.https.HttpsError('invalid-argument', 'watchDurationSeconds must be >= 5.');

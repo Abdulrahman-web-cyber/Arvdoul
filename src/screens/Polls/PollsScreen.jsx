@@ -4,7 +4,7 @@
 // Prediction-market wagering is intentionally absent — there is no settlement
 // engine to pay out or refund a pool, so no wager control is rendered.
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Plus, Vote, Clock, Sparkles, Users, X } from "lucide-react";
 import { toast } from 'sonner';
@@ -49,11 +49,7 @@ export default function PollsScreen() {
   const [newCategory, setNewCategory] = useState('Tech & Trends');
   const [optionsList, setOptionsList] = useState(['', '']);
 
-  useEffect(() => {
-    loadPolls();
-  }, [selectedCategory, user?.uid]);
-
-  const loadPolls = async () => {
+  const loadPolls = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
@@ -65,7 +61,11 @@ export default function PollsScreen() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedCategory, user?.uid]);
+
+  useEffect(() => {
+    loadPolls();
+  }, [loadPolls]);
 
   const handleVoteDirect = async (poll, optionId) => {
     if (!user?.uid) {

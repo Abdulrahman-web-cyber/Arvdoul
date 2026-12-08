@@ -253,7 +253,7 @@ export default function SettingsScreen() {
     return () => {
       mounted = false;
     };
-  }, [uid, reloadKey]);
+  }, [uid, reloadKey, storeProfile, userProfile]);
 
   // Read the real DND state once so the toggle reflects the server's view.
   useEffect(() => {

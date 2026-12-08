@@ -56,7 +56,6 @@ const FANOUT_THRESHOLD = 10000;
 const MAX_BATCH_WRITE = 500;
 const FOLLOWER_PAGE_SIZE = 1000;
 const STORY_SCORE_UPDATE_LIMIT = 200;
-const STALE_TASK_AGE_MS = 24 * 60 * 60_000;
 const FAILED_TASK_RETRY_AGE_MS = 60 * 60_000;
 const STUCK_TASK_TIMEOUT_MS = 10 * 60_000;
 const MODERATION_VIDEO_TIMEOUT_MS = 8 * 60 * 1000;
@@ -613,7 +612,7 @@ exports.processVideoModeration = functions.https.onRequest(async (req, res) => {
 // ----------------------------------------------------------------------
 exports.aggregateStoryStats = functions.pubsub
   .schedule('every 30 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     log('info', 'Starting story stats aggregation');
     const batchSize = STORY_SCORE_UPDATE_LIMIT;
     const storiesRef = db.collection('stories');
@@ -738,7 +737,7 @@ async function deleteSubcollection(subRef, pageSize = 500) {
 
 exports.cleanupExpiredStories = functions.pubsub
   .schedule('every 60 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     log('info', 'Starting expired story cleanup');
     const now = new Date();
     const storiesRef = db.collection('stories');
@@ -830,7 +829,7 @@ async function deleteStoryFanoutEntries(storyId) {
 // ----------------------------------------------------------------------
 exports.retryFailedFanoutTasks = functions.pubsub
   .schedule('every 15 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     const cutoff = new Date(Date.now() - FAILED_TASK_RETRY_AGE_MS);
     const failedSnap = await db.collection('fanout_tasks')
       .where('status', '==', 'failed')
@@ -861,7 +860,7 @@ exports.retryFailedFanoutTasks = functions.pubsub
 // ----------------------------------------------------------------------
 exports.recoverStuckModerations = functions.pubsub
   .schedule('every 15 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     const stuckTimeout = new Date(Date.now() - STUCK_TASK_TIMEOUT_MS);
     const stuckSnap = await db.collection('stories')
       .where('moderationStatus', '==', 'processing')

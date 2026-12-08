@@ -317,7 +317,7 @@ async function reindexCollection(collectionName, index, buildRecord, shouldIndex
 
 exports.batchReindex = functions.pubsub
   .schedule('every 24 hours')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     if (!client) return;
 
     log('info', 'Starting scheduled reindex');

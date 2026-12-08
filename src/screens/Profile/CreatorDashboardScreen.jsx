@@ -4,7 +4,7 @@
  * @component
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -60,7 +60,10 @@ export default function CreatorDashboardScreen() {
   const analytics = isAnalyticsForCurrentUser ? analyticsState.analytics : null;
   const loading = analyticsState.loading;
   const error = isAnalyticsForCurrentUser ? analyticsState.error : null;
-  const dailyStats = isAnalyticsForCurrentUser ? analyticsState.dailyStats : [];
+  const dailyStats = useMemo(
+    () => (isAnalyticsForCurrentUser ? analyticsState.dailyStats : []),
+    [isAnalyticsForCurrentUser, analyticsState.dailyStats]
+  );
   const ranking = isAnalyticsForCurrentUser ? analyticsState.ranking : null;
   const demographics = isAnalyticsForCurrentUser ? analyticsState.demographics : null;
   const loadAnalytics = analyticsState.loadAnalytics;

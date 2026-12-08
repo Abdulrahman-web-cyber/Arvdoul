@@ -854,7 +854,7 @@ export default function HomeScreen() {
     const len = feedState.order.length;
     if (len === 0) return;
     feedRuntimeRef.current.seenIds = new Set(feedState.order);
-  }, [feedState.order.length]);
+  }, [feedState.order]);
 
   const [status, setStatus] = useState(() => (feedState.order.length > 0 ? STATUS.SUCCESS : STATUS.LOADING));
   const [error, setError] = useState(null);
@@ -1132,10 +1132,11 @@ export default function HomeScreen() {
       __log.warn('getBlockedUserIds failed:', e?.message);
       return new Set();
     }
-  }, [user?.uid]);
+  }, [user?.uid, BLOCKED_CACHE_TTL]);
 
   // Cleanup & Smart Auto-Cache Sweep
   useEffect(() => {
+    const mediaPreloader = mediaPreloaderRef.current;
     mountedRef.current = true;
     telemetryRef.current.startFeedLoad();
     loadOptimisticQueue();
@@ -1161,12 +1162,12 @@ export default function HomeScreen() {
       if (idleCallbackIdRef.current) cancelIdleTask(idleCallbackIdRef.current);
       if (onlineRefreshDebounceRef.current) clearTimeout(onlineRefreshDebounceRef.current);
       if (cacheWriteDebounceRef.current) clearTimeout(cacheWriteDebounceRef.current);
-      mediaPreloaderRef.current.clear();
+      mediaPreloader?.clear();
       if (user?.uid && scrollerRef.current) {
         saveScrollPosition(user.uid, scrollerRef.current.scrollTop);
       }
     };
-  }, [user?.uid, scrollerReady]);
+  }, [user?.uid, scrollerReady, initialCacheUid]);
 
   // Cache shell (non-blocking, shows IDB cached posts immediately on cold localStorage)
   const idbHydratedUidRef = useRef(null);

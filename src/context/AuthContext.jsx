@@ -528,6 +528,7 @@ export function AuthProvider({ children }) {
     isMounted.current = true;
     return () => {
       isMounted.current = false;
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- bump the live generation so late profile reads are ignored
       profileListenerGenerationRef.current++;
       if (unsubscribeAuthRef.current) unsubscribeAuthRef.current();
       if (unsubscribeIdTokenRef.current) unsubscribeIdTokenRef.current();
@@ -1370,7 +1371,7 @@ export function AuthProvider({ children }) {
       listenerSetUp.current = false;
     };
     // `user` is NOT in dependencies – prevents re‑subscription on every profile change
-  }, [authService, navigate, setupRealtimeProfile]);
+  }, [authService, navigate, setupRealtimeProfile, clearSessionStores]);
 
   const signUpWithEmailPassword = useCallback(async (email, password, profileData = {}) => {
     return runOnce(`signup_${email}`, async () => {

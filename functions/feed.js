@@ -157,8 +157,7 @@ async function fanoutPostToFollowersStrict(postId, authorId, snapshot) {
 // ----------------------------------------------------------------------
 exports.fanoutPostOnCreate = functions.firestore
   .document('fanout_tasks/{taskId}')
-  .onCreate(async (snap, context) => {
-    const taskId = context.params.taskId;
+  .onCreate(async (snap) => {
     const taskData = snap.data();
     const taskRef = snap.ref;
 
@@ -240,7 +239,7 @@ exports.fanoutPostOnCreate = functions.firestore
 // ----------------------------------------------------------------------
 exports.recoverStuckFanoutTasks = functions.pubsub
   .schedule('every 5 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     const stuckTimeout = new Date(Date.now() - STUCK_TASK_TIMEOUT_MS);
     const stuckSnap = await db.collection('fanout_tasks')
       .where('status', '==', 'processing')
@@ -267,7 +266,7 @@ exports.recoverStuckFanoutTasks = functions.pubsub
 // ----------------------------------------------------------------------
 exports.cleanupAndRetryFanoutTasks = functions.pubsub
   .schedule('every 15 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     const cutoff = new Date(Date.now() - STALE_TASK_AGE_MS);
     // Drain the whole stale backlog in bounded pages (the old version read every
     // completed/failed task into one batch, which throws >500 ops and then

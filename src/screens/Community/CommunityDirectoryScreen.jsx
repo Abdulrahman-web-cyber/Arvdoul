@@ -82,7 +82,7 @@ const CommunityDirectoryScreen = () => {
   useEffect(() => {
     loadCommunities(true);
     loadMyCommunities();
-  }, [sortBy, filter]);
+  }, [sortBy, filter, loadCommunities, loadMyCommunities]);
 
   // Search debounce
   useEffect(() => {
@@ -90,7 +90,7 @@ const CommunityDirectoryScreen = () => {
       loadCommunities(true);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, loadCommunities]);
 
   // Load more
   const handleLoadMore = useCallback(() => {

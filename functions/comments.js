@@ -329,7 +329,7 @@ exports.processMentions = functions.firestore
 // ----------------------------------------------------------------------
 exports.cleanupOldCommentData = functions.pubsub
   .schedule('every 24 hours')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     const historyCutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const reactionCutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
     const BATCH_COMMENTS = 200;
@@ -394,7 +394,7 @@ exports.cleanupOldCommentData = functions.pubsub
 // shards behind exactly as the job was meant to prevent.
 exports.deleteOldRateLimitShards = functions.pubsub
   .schedule('every 12 hours')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     const cutoff = new Date(Date.now() - 48 * 60 * 60 * 1000); // keep last 2 days
     const PAGE = 500;
     const group = db.collectionGroup('shards');

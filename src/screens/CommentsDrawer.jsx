@@ -592,14 +592,15 @@ const VoiceRecorder = memo(({ onRecordingComplete, onCancel }) => {
   const mountedRef = useRef(true);
 
   useEffect(() => {
+    const button = buttonRef.current;
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       if (mediaRecorderRef.current && recording) mediaRecorderRef.current.stop();
       if (streamRef.current) streamRef.current.getTracks().forEach(track => track.stop());
       if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
-      if (pointerIdRef.current !== null && buttonRef.current) {
-        try { buttonRef.current.releasePointerCapture(pointerIdRef.current); } catch (e) {
+      if (pointerIdRef.current !== null && button) {
+        try { button.releasePointerCapture(pointerIdRef.current); } catch (e) {
           __log.warn('Pointer capture release failed', e?.message);
         }
       }

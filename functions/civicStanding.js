@@ -11,7 +11,7 @@
 // missing metric is treated as zero for that dimension only; the level and
 // active-day terms still produce a real, earned score.
 
-const { getReputationBand, getInfluenceBand, getContributionBand } = require('./levelConfig.cjs');
+const { getReputationBand } = require('./levelConfig.cjs');
 
 const clamp = (value) => Math.max(0, Math.min(100, Math.round(value)));
 

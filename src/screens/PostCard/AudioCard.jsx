@@ -648,10 +648,12 @@ const AudioCard = React.memo(({
 
   // Cleanup on unmount
   useEffect(() => {
+    const audioElAtMount = audioRef.current;
+    const cardIdAtMount = cardIdRef.current;
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      const audioEl = audioRef.current;
+      const audioEl = audioElAtMount;
       if (audioEl) {
         audioEl.pause();
         audioEl.src = '';
@@ -659,7 +661,7 @@ const AudioCard = React.memo(({
       }
       if (abortControllerRef.current) abortControllerRef.current.abort();
       if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
-      if (globalAudioManager.getCurrentCardId() === cardIdRef.current) {
+      if (globalAudioManager.getCurrentCardId() === cardIdAtMount) {
         globalAudioManager.resetOnEnd();
       }
     };

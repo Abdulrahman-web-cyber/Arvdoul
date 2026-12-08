@@ -44,6 +44,7 @@ export function useSearch() {
   } = useSearchStore();
 
   // Debounced search for suggestions
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce returns a stable wrapper; the setter is its only dependency
   const debouncedSearchSuggestions = useCallback(
     debounce(async (searchQuery) => {
       if (!isValidQuery(searchQuery)) {
