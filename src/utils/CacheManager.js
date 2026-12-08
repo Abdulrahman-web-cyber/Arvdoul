@@ -36,7 +36,9 @@ export class CacheManager {
     this.maxSize = maxSize;
     this.defaultTtlMs = defaultTtlMs;
     this._store = new Map(); // key -> { value, expiresAt }
-    this._stats = { hits: 0, misses: 0, sets: 0, evictions: 0 };
+    this._inflight = new Map(); // key -> Promise (request coalescing)
+    this._generation = 0; // bumped by clear() so an in-flight fetch cannot repopulate a cleared cache
+    this._stats = { hits: 0, misses: 0, sets: 0, evictions: 0, coalesced: 0 };
   }
 
   /** Raw access to the underlying store (internal iteration). */
@@ -118,9 +120,28 @@ export class CacheManager {
   async getOrFetch(namespace, key, fetcher, ttlMs) {
     const cached = this.get(namespace, key);
     if (cached !== null && cached !== undefined) return cached;
-    const value = await fetcher();
-    if (value !== null && value !== undefined) this.set(namespace, key, value, ttlMs);
-    return value;
+
+    const storeKey = this._makeKey(namespace, key);
+    const pending = this._inflight.get(storeKey);
+    if (pending) {
+      this._stats.coalesced++;
+      return pending;
+    }
+
+    const generation = this._generation;
+    const promise = Promise.resolve()
+      .then(fetcher)
+      .then((value) => {
+        if (generation === this._generation && value !== null && value !== undefined) {
+          this.set(namespace, key, value, ttlMs);
+        }
+        return value;
+      })
+      .finally(() => {
+        if (this._inflight.get(storeKey) === promise) this._inflight.delete(storeKey);
+      });
+    this._inflight.set(storeKey, promise);
+    return promise;
   }
 
   set(namespace, key, value, ttlMs = this.defaultTtlMs) {
@@ -173,7 +194,11 @@ export class CacheManager {
     }
   }
 
-  clear() { this._store.clear(); }
+  clear() {
+    this._generation++;
+    this._store.clear();
+    this._inflight.clear();
+  }
 
   get size() { return this._store.size; }
 
