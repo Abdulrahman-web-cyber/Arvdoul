@@ -1641,6 +1641,7 @@ class ProfessionalUserService {
     if (!rl.allowed) {
       throw errorHandler.enhance(new Error('Too many follows. Please slow down.'), { code: 5001, defaultMessage: 'Too many follows. Please slow down.' });
     }
+    void socialGraphService.warmSessionSafetyGraph?.(followerId);
 
     // Offline-first: queue the op and resolve optimistically when the device is offline.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -1793,8 +1794,8 @@ class ProfessionalUserService {
 
     this.cache.delete(`follow_${followerId}_${followingId}`);
     if (!result.alreadyFollowing) {
-      countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount' });
-      countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount' });
+      countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true, delta: 1 });
+      countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true, delta: 1 });
       auditLogger.log('social.follow', { userId: followerId, meta: { followingId } });
       this._recordFollowerSnapshotIfDue(followingId).catch((e) =>
         logger.warn('Follower snapshot failed', { followingId, error: e?.message }));
@@ -1855,9 +1856,11 @@ class ProfessionalUserService {
     }
     const { doc, deleteDoc, runTransaction } = await import('firebase/firestore');
     const followRef = doc(this.firestore, 'follows', `${followerId}_${followingId}`);
+    let didUnfollow = false;
     const result = await runTransaction(this.firestore, async (transaction) => {
       const snap = await transaction.get(followRef);
       if (!snap.exists()) return { success: true, alreadyNotFollowing: true };
+      didUnfollow = true;
       transaction.delete(followRef);
       // Sharded counter decrements - no hot user-doc writes.
       await countersManager.incrementInTransaction(transaction, { docPath: `users/${followingId}`, field: 'followerCount', amount: -1 });
@@ -1867,8 +1870,8 @@ class ProfessionalUserService {
     // Best-effort cleanup of any stale follow_requests edge so subsequent re-follow
     // requests against a private account start cleanly.
     deleteDoc(doc(this.firestore, 'follow_requests', `${followerId}_${followingId}`)).catch(() => null);
-    countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount' });
-    countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount' });
+    countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true, delta: didUnfollow ? -1 : 0 });
+    countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true, delta: didUnfollow ? -1 : 0 });
     auditLogger.log('social.unfollow', { userId: followerId, meta: { followingId } });
     this._recordFollowerSnapshotIfDue(followingId).catch((e) =>
       logger.warn('Follower snapshot failed', { followingId, error: e?.message }));

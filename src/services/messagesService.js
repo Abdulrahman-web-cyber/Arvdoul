@@ -1354,6 +1354,13 @@ class UltimateMessagingService {
       this.messageKeysByConversation.get('user_convs').add(cacheKey);
       this.messagesCache.set(cacheKey, result);
       return result;
+    }).catch((err) => {
+      const code = String(err?.code || '').toLowerCase();
+      const msg = String(err?.message || '').toLowerCase();
+      if (code.includes('failed-precondition') || msg.includes('requires an index') || msg.includes('index')) {
+        throw new Error(this._sanitizeStreamError(err, 'Messages are syncing. Tap Retry to refresh.'));
+      }
+      throw err;
     });
   }
 
@@ -2525,6 +2532,7 @@ class UltimateMessagingService {
           callback({
             success: true,
             state: 'live',
+            fromCache: Boolean(snap.metadata?.fromCache),
             conversations: enriched,
             hasMore: snap.docs.length > pageSize,
             nextCursor: enriched.length ? enriched[enriched.length - 1].id : null,

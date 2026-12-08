@@ -29,8 +29,8 @@ import { logger as __log } from '../../utils/Logger.js';
 import {
   Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Suspense, lazy,
 } from "react";
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Lock, RefreshCw, Coins, ChevronRight, AlertCircle, UserPlus } from "lucide-react";
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { Lock, RefreshCw, Coins, ChevronRight, AlertCircle, UserPlus, Eye, X } from "lucide-react";
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useProfileStore } from '../../store/profileStore';
@@ -531,6 +531,7 @@ function LazyModal({ onFail, children }) {
 
 export default function ProfileMyScreen() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const [searchParams] = useSearchParams();
@@ -566,6 +567,7 @@ export default function ProfileMyScreen() {
   const [refreshState, setRefreshState] = useState({ uid: null, op: 0 });
   const [avatarOverride, setAvatarOverride] = useState({ uid: null, url: null });
   const [pendingRequestsState, setPendingRequestsState] = useState({ uid: null, friend: 0, follow: 0 });
+  const [viewsBannerState, setViewsBannerState] = useState({ uid: null, open: false });
 
   const viewAs = viewAsState.uid === currentUserId && PERSPECTIVES.includes(viewAsState.mode) ? viewAsState.mode : 'owner';
   const isOwnerView = viewAs === 'owner';
@@ -631,6 +633,7 @@ export default function ProfileMyScreen() {
   const balance = useProfileStore((state) => state.balance);
 
   const analytics = useAnalyticsStore((state) => (state.analyticsUserId === currentUserId && state.analyticsTimeframe === state.timeframe ? state.analytics : null));
+  const analyticsLoading = useAnalyticsStore((state) => state.loading);
   const timeframe = useAnalyticsStore((state) => state.timeframe);
   const ranking = useAnalyticsStore((state) => (state.analyticsUserId === currentUserId && state.analyticsTimeframe === state.timeframe ? state.ranking : null));
   const setTimeframe = useAnalyticsStore((state) => state.setTimeframe);
@@ -1226,6 +1229,27 @@ export default function ProfileMyScreen() {
     }
   }, [shareableProfile]);
 
+  useEffect(() => {
+    if (!currentUserId || !location.state?.showViewsBanner) return;
+    setViewsBannerState({ uid: currentUserId, open: true });
+    const tf = timeframeRef.current || '30d';
+    settleAction(() => useAnalyticsStore.getState().loadAnalytics(currentUserId, tf, { forceRefresh: false }));
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [currentUserId, location.state, location.pathname, location.search, navigate]);
+
+  const toggleViewsBanner = useCallback(() => {
+    const uid = uidRef.current;
+    if (!uid || viewAsRef.current !== 'owner') return;
+    setViewsBannerState((prev) => {
+      const nextOpen = !(prev.uid === uid && prev.open);
+      if (nextOpen) {
+        const tf = timeframeRef.current || '30d';
+        settleAction(() => useAnalyticsStore.getState().loadAnalytics(uid, tf, { forceRefresh: false }));
+      }
+      return { uid, open: nextOpen };
+    });
+  }, []);
+
   // Cross-component events from the app shell. Listeners are registered once and always call the
   // latest handlers through a ref, so none are duplicated or stale.
   const eventHandlersRef = useRef({});
@@ -1236,6 +1260,7 @@ export default function ProfileMyScreen() {
       share: handleShare,
       options: openOptions,
       location: openLocationSetup,
+      viewsBanner: toggleViewsBanner,
     };
   });
   useEffect(() => {
@@ -1244,12 +1269,14 @@ export default function ProfileMyScreen() {
     const onShareProfile = () => eventHandlersRef.current.share?.();
     const onOpenOptions = () => eventHandlersRef.current.options?.();
     const onOpenLocation = () => eventHandlersRef.current.location?.();
+    const onToggleViewsBanner = () => eventHandlersRef.current.viewsBanner?.();
 
     window.addEventListener('arvdoul:open_qr_code', onOpenQrCode);
     window.addEventListener('arvdoul:open_perspective_modal', onOpenPerspective);
     window.addEventListener('arvdoul:share_profile', onShareProfile);
     window.addEventListener('arvdoul:open_profile_options', onOpenOptions);
     window.addEventListener('arvdoul:open_location_setup', onOpenLocation);
+    window.addEventListener('arvdoul:toggle_profile_views_banner', onToggleViewsBanner);
 
     return () => {
       window.removeEventListener('arvdoul:open_qr_code', onOpenQrCode);
@@ -1257,6 +1284,7 @@ export default function ProfileMyScreen() {
       window.removeEventListener('arvdoul:share_profile', onShareProfile);
       window.removeEventListener('arvdoul:open_profile_options', onOpenOptions);
       window.removeEventListener('arvdoul:open_location_setup', onOpenLocation);
+      window.removeEventListener('arvdoul:toggle_profile_views_banner', onToggleViewsBanner);
     };
   }, []);
 
@@ -1520,6 +1548,93 @@ export default function ProfileMyScreen() {
             />
           </SectionGuard>
         </section>
+
+        {/* Smart Inline Profile Views Banner (owner only, toggled from TopAppBar Eye icon) */}
+        {isOwnerView && viewsBannerState.uid === currentUserId && viewsBannerState.open && (
+          <section
+            aria-label="Profile Views summary"
+            className="pms-glass pms-rise px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+            data-tier="subtle"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span
+                className="w-10 h-10 rounded-2xl text-white grid place-items-center shrink-0"
+                style={{ background: BRAND_GRADIENT }}
+                aria-hidden="true"
+              >
+                <Eye className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-extrabold tracking-tight" style={{ color: 'var(--tx)' }}>
+                    Profile Views
+                  </h3>
+                  <span
+                    className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md"
+                    style={{ background: 'var(--chip)', border: '1px solid var(--chip-rim)', color: 'var(--tx2)' }}
+                  >
+                    {timeframe || '30d'}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-baseline gap-4 flex-wrap text-xs sm:text-sm" style={{ color: 'var(--tx2)' }}>
+                  <span className="inline-flex items-baseline gap-1.5">
+                    <strong className="text-base sm:text-lg font-black tabular-nums" style={{ color: 'var(--tx)' }}>
+                      {analyticsLoading && !analytics
+                        ? '…'
+                        : typeof analytics?.totalViews === 'number'
+                          ? formatAmount(analytics.totalViews)
+                          : '—'}
+                    </strong>
+                    <span>views</span>
+                    {typeof analytics?.changes?.views === 'number' && (
+                      <span className="text-[11px] font-bold tabular-nums opacity-85">
+                        ({analytics.changes.views >= 0 ? '+' : ''}{Math.round(analytics.changes.views)}%)
+                      </span>
+                    )}
+                  </span>
+                  <span className="inline-flex items-baseline gap-1.5">
+                    <strong className="text-base sm:text-lg font-black tabular-nums" style={{ color: 'var(--tx)' }}>
+                      {analyticsLoading && !analytics
+                        ? '…'
+                        : typeof analytics?.totalReach === 'number'
+                          ? formatAmount(analytics.totalReach)
+                          : '—'}
+                    </strong>
+                    <span>reach</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+              <button
+                type="button"
+                onClick={() => settleAction(() => useAnalyticsStore.getState().loadAnalytics(currentUserId, timeframeRef.current || '30d', { forceRefresh: true }))}
+                disabled={analyticsLoading}
+                aria-label="Refresh profile views"
+                className="pms-btn pms-glass min-h-[44px] min-w-[44px] !px-0"
+              >
+                <RefreshCw className={cn('w-4 h-4', analyticsLoading && 'animate-spin')} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/profile/analytics')}
+                className="pms-btn min-h-[44px] !px-4 text-xs sm:text-sm"
+              >
+                <span>Full Analytics</span>
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewsBannerState({ uid: currentUserId, open: false })}
+                aria-label="Dismiss profile views banner"
+                className="pms-btn pms-glass min-h-[44px] min-w-[44px] !px-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* Incoming Friend & Follow Requests Banner (owner only) */}
         {isOwnerView && pendingRequestsState.uid === currentUserId && (pendingRequestsState.friend + pendingRequestsState.follow) > 0 && (

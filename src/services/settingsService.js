@@ -295,10 +295,17 @@ class SettingsService {
       logger.warn('[Settings] IndexedDB clear failed:', { error: err.message });
     }
 
-    // 3. In-memory caches
+    // 3. In-memory and counter caches
     try {
       cacheManager.clear();
       cleared.push('memory:cacheManager');
+    } catch {
+      /* noop */
+    }
+    try {
+      const { countersManager } = await import('../utils/CountersManager.js');
+      countersManager.clearCache?.();
+      cleared.push('memory:countersManager');
     } catch {
       /* noop */
     }

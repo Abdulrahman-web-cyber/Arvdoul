@@ -1744,8 +1744,16 @@ export const TopAppBar = ({
                       icon={Eye}
                       label="Profile Views"
                       theme={theme}
-                      prefetchPath="/profile/analytics"
-                      onClick={() => navigate("/profile/analytics")}
+                      onClick={() => {
+                        const isOwnProfilePath = location.pathname === "/profile" || location.pathname === "/profile/me";
+                        if (isOwnProfilePath) {
+                          window.dispatchEvent(new CustomEvent("arvdoul:toggle_profile_views_banner", {
+                            detail: { source: "top_app_bar" },
+                          }));
+                        } else {
+                          navigate("/profile", { state: { showViewsBanner: true } });
+                        }
+                      }}
                     />
                     <CircularButton
                       icon={Search}

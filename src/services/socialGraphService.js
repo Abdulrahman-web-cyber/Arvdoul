@@ -540,6 +540,9 @@ class SocialGraphService {
     if (!cachedActorSet && warmField) {
       this._seedWarmSafetyIntoL1(viewerId);
       cachedActorSet = this._readCache(this.actorEdgeSetCache, actorCacheKey, EDGE_CACHE_TTL_MS);
+      if (!cachedActorSet && viewerId === this._viewerScope()) {
+        void this.warmSessionSafetyGraph(viewerId);
+      }
     }
     if (cachedActorSet) {
       for (const other of unique) {
@@ -555,8 +558,8 @@ class SocialGraphService {
       return new Set(await existingInflight);
     }
 
-    const QUERY_TIMEOUT_MS = 2400;
-    const FALLBACK_TIMEOUT_MS = 2800;
+    const QUERY_TIMEOUT_MS = 4000;
+    const FALLBACK_TIMEOUT_MS = 4500;
 
     const runWithTimeout = async (promise, timeoutMs = QUERY_TIMEOUT_MS) => {
       let timerId;
@@ -826,8 +829,49 @@ class SocialGraphService {
           const code = String(firstErr?.code || '').toLowerCase();
           const isTransient = msg.includes('timeout') || code === 'unavailable' || code === 'deadline-exceeded';
           if (!isTransient) throw firstErr;
-          await new Promise((r) => setTimeout(r, 300));
-          results = await fetchAllEdges();
+          await new Promise((r) => setTimeout(r, 250));
+          try {
+            results = await fetchAllEdges();
+          } catch (retryErr) {
+            const retryMsg = String(retryErr?.message || '').toLowerCase();
+            const retryCode = String(retryErr?.code || '').toLowerCase();
+            const stillTransient = retryMsg.includes('timeout') || retryCode === 'unavailable' || retryCode === 'deadline-exceeded';
+            const warmSafety = viewerId === this._viewerScope() ? readWarmSafetyGraph(viewerId) : null;
+            if (
+              stillTransient &&
+              warmSafety &&
+              Array.isArray(warmSafety.blockedIds) &&
+              Array.isArray(warmSafety.blockedByIds)
+            ) {
+              const { doc, getDoc } = await import('firebase/firestore');
+              const [fOutSnap, fInSnap, reqSnap] = await Promise.all([
+                getDoc(doc(this.firestore, 'follows', `${viewerId}_${targetId}`)).catch(() => null),
+                getDoc(doc(this.firestore, 'follows', `${targetId}_${viewerId}`)).catch(() => null),
+                canReadViewerPrivate
+                  ? getDoc(doc(this.firestore, 'follow_requests', `${viewerId}_${targetId}`)).catch(() => null)
+                  : Promise.resolve(null),
+              ]);
+              const isFollowing = Boolean(fOutSnap?.exists?.());
+              const isFollower = Boolean(fInSnap?.exists?.());
+              const isBlocking = new Set(warmSafety.blockedIds).has(targetId);
+              const isBlockedBy = new Set(warmSafety.blockedByIds).has(targetId);
+              const edge = {
+                uid: targetId,
+                isFollowing,
+                isFollower,
+                isMutualFriend: isFollowing && isFollower,
+                isBlocking,
+                isBlockedBy,
+                isBlocked: isBlocking || isBlockedBy,
+                isMuted: new Set(warmSafety.mutedIds || []).has(targetId),
+                isRestricted: new Set(warmSafety.restrictedIds || []).has(targetId),
+                requestStatus: reqSnap?.exists?.() && reqSnap.data()?.status === 'pending' ? 'pending' : null,
+              };
+              this._writeCache(this.edgeCache, cacheKey, edge);
+              return edge;
+            }
+            throw retryErr;
+          }
         }
         const [followOut, followIn, blockOut, blockIn, muteOut, restrictOut, pendingOut] = results;
         const isFollowing = followOut.has(`${viewerId}_${targetId}`);

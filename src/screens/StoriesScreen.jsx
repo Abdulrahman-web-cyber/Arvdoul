@@ -662,18 +662,45 @@ export default function StoriesScreen() {
     return () => { cancelled = true; };
   }, [deepLinkVibeId, storiesLoading, initialFeedSettled, filteredStories, user?.uid, hydrateCreatorGroups, searchParams, setSearchParams]);
 
-  // Deep link from Home Vibes strip or Notifications: jump directly to a creator's Vibe sequence
+  // Deep link from Home Vibes strip, Profile Vibes ring (?user=), or Notifications: jump directly to a creator's Vibe sequence
+  const deepLinkUserId = location.state?.vibeUserId || searchParams.get('user');
+  const resolvedDeepLinkUserRef = useRef(null);
   useEffect(() => {
-    const targetUserId = location.state?.vibeUserId;
-    if (!targetUserId || filteredStories.length === 0) return;
-    const idx = filteredStories.findIndex((s) => s.user?.id === targetUserId);
+    if (!deepLinkUserId) {
+      resolvedDeepLinkUserRef.current = null;
+      return undefined;
+    }
+    const idx = filteredStories.findIndex((s) => s.user?.id === deepLinkUserId);
     if (idx >= 0) {
+      resolvedDeepLinkUserRef.current = deepLinkUserId;
       setActiveStoryIndex(idx);
       setActiveItemIndex(0);
       setStoryProgress(0);
       setIsPaused(false);
+      return undefined;
     }
-  }, [location.state?.vibeUserId, filteredStories]);
+    if (!initialFeedSettled || storiesLoading) return undefined;
+    if (resolvedDeepLinkUserRef.current === deepLinkUserId) return undefined;
+    resolvedDeepLinkUserRef.current = deepLinkUserId;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await getStoryService().getUserStories(deepLinkUserId, { viewerId: user?.uid || null });
+        if (cancelled || !Array.isArray(list) || list.length === 0) return;
+        const mapped = await hydrateCreatorGroups([{ userId: deepLinkUserId, stories: list }]);
+        if (cancelled || !mapped.length) return;
+        setDeepLinkGroup(mapped[0]);
+        setActiveStoryIndex(0);
+        setActiveItemIndex(0);
+        setStoryProgress(0);
+        setIsPaused(false);
+      } catch {
+        /* ignore deep-link user fetch failures */
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [deepLinkUserId, filteredStories, initialFeedSettled, storiesLoading, user?.uid, hydrateCreatorGroups]);
 
   const handleOpenStory = (index) => {
     setArchivedPreviewGroup(null);

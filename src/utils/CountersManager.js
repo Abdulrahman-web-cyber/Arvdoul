@@ -21,6 +21,10 @@ import { Logger } from './Logger.js';
 
 const COUNTER_SHARDS_COLLECTION = 'counter_shards';
 const SUM_CACHE_TTL_MS = 45 * 1000; // 45s cache for summed counters
+const PENDING_DELTA_TTL_MS = 12 * 1000; // Protect just-committed writes from read lag
+const L2_STORAGE_KEY = 'arvdoul_counter_swr_v1';
+const L2_TTL_MS = 10 * 60 * 1000;
+const L2_MAX_ENTRIES = 300;
 const APPLY_CHUNK_CONCURRENCY = 8;
 
 function hashString(str) {
@@ -36,16 +40,129 @@ class CountersManager {
    * @param {Object} opts
    * @param {number} [opts.shards=10]
    * @param {string} [opts.collection='counter_shards']
+   * @param {boolean} [opts.persist=false]
    */
-  constructor({ shards = 10, collection = COUNTER_SHARDS_COLLECTION } = {}) {
+  constructor({ shards = 10, collection = COUNTER_SHARDS_COLLECTION, persist = false } = {}) {
     this.shards = shards;
     this.collection = collection;
+    this._persist = Boolean(persist);
     this.logger = new Logger({ name: 'counters' });
     this._firestore = null;
     this._methods = null;
     this._ensurePromise = null;
     this._sumCache = new Map();
     this._inflightApply = new Map();
+    this._pendingDeltas = new Map();
+  }
+
+  _docKey(docPath, field) {
+    return `${docPath}:${field}`;
+  }
+
+  _readL2Map() {
+    if (!this._persist || typeof window === 'undefined' || !window.localStorage) return {};
+    try {
+      const raw = window.localStorage.getItem(L2_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  _writeL2Map(map) {
+    if (!this._persist || typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      const entries = Object.entries(map);
+      if (entries.length > L2_MAX_ENTRIES) {
+        entries.sort((a, b) => (a[1]?.ts || 0) - (b[1]?.ts || 0));
+        map = Object.fromEntries(entries.slice(entries.length - L2_MAX_ENTRIES));
+      }
+      window.localStorage.setItem(L2_STORAGE_KEY, JSON.stringify(map));
+    } catch {
+      /* localStorage quota / private browsing best-effort */
+    }
+  }
+
+  _readL2(docKey) {
+    const map = this._readL2Map();
+    const entry = map[docKey];
+    if (!entry || typeof entry.value !== 'number') return null;
+    if (Date.now() - (entry.ts || 0) > L2_TTL_MS) return null;
+    return entry;
+  }
+
+  _writeL2(docKey, value, found = true) {
+    if (!this._persist || !Number.isFinite(Number(value))) return;
+    const map = this._readL2Map();
+    map[docKey] = { value: Math.max(0, Number(value)), found: Boolean(found), ts: Date.now() };
+    this._writeL2Map(map);
+  }
+
+  _deleteL2(docKey) {
+    if (!this._persist) return;
+    const map = this._readL2Map();
+    if (docKey in map) {
+      delete map[docKey];
+      this._writeL2Map(map);
+    }
+  }
+
+  _getPendingDelta(docKey) {
+    const pending = this._pendingDeltas.get(docKey);
+    if (!pending) return null;
+    if (Date.now() - pending.ts > PENDING_DELTA_TTL_MS) {
+      this._pendingDeltas.delete(docKey);
+      return null;
+    }
+    return pending;
+  }
+
+  /**
+   * Shift cached counter totals immediately after a committed write so rapid
+   * subsequent reads reflect the new value without snapping back to stale shards.
+   */
+  recordOptimisticDelta({ docPath, field, delta = 0, seedHint = null }) {
+    if (!docPath || !field) return;
+    const docKey = this._docKey(docPath, field);
+    const numericDelta = Number(delta) || 0;
+    const now = Date.now();
+    const cachedL1 = this._persist ? cacheManager.get('counters', docKey) : null;
+    const cachedSum = this._sumCache.get(docKey);
+    const cachedL2 = this._readL2(docKey);
+    const pending = this._getPendingDelta(docKey);
+
+    let currentBase = null;
+    if (pending && Number.isFinite(pending.expectedValue)) {
+      currentBase = pending.expectedValue;
+    } else if (cachedL1 !== null && cachedL1 !== undefined && Number.isFinite(Number(cachedL1))) {
+      currentBase = Number(cachedL1);
+    } else if (cachedSum && (now - (cachedSum.ts || 0) < SUM_CACHE_TTL_MS) && Number.isFinite(cachedSum.value)) {
+      currentBase = cachedSum.value;
+    } else if (cachedL2 && Number.isFinite(cachedL2.value)) {
+      currentBase = cachedL2.value;
+    } else if (seedHint !== null && seedHint !== undefined && Number.isFinite(Number(seedHint))) {
+      currentBase = Number(seedHint);
+    }
+
+    if (currentBase !== null) {
+      const nextValue = Math.max(0, currentBase + numericDelta);
+      if (this._persist) cacheManager.set('counters', docKey, nextValue, SUM_CACHE_TTL_MS);
+      this._sumCache.set(docKey, { found: true, value: nextValue, ts: now });
+      this._writeL2(docKey, nextValue, true);
+      this._pendingDeltas.set(docKey, {
+        delta: (pending?.delta || 0) + numericDelta,
+        expectedValue: nextValue,
+        ts: now,
+      });
+    } else {
+      this._pendingDeltas.set(docKey, {
+        delta: (pending?.delta || 0) + numericDelta,
+        expectedValue: null,
+        ts: now,
+      });
+    }
   }
 
   async _ensure() {
@@ -88,13 +205,12 @@ class CountersManager {
    * @param {number} [opts.amount=1]
    * @returns {Promise<void>}
    */
-  async increment({ docPath, field, amount = 1 }) {
+  async increment({ docPath, field, amount = 1, seedHint = null }) {
     const { firestore, m } = await this._ensure();
     const shardIndex = Math.floor(Math.random() * this.shards);
     const ref = this._shardRef(firestore, docPath, field, shardIndex);
     await m.setDoc(ref, { value: m.increment(amount) }, { merge: true });
-    cacheManager.delete('counters', `${docPath}:${field}`);
-    this._sumCache.delete(`${docPath}:${field}`);
+    this.recordOptimisticDelta({ docPath, field, delta: amount, seedHint });
   }
 
   /**
@@ -108,8 +224,6 @@ class CountersManager {
     const shardIndex = Math.floor(Math.random() * this.shards);
     const ref = this._shardRef(firestore, docPath, field, shardIndex);
     transaction.set(ref, { value: m.increment(amount) }, { merge: true });
-    cacheManager.delete('counters', `${docPath}:${field}`);
-    this._sumCache.delete(`${docPath}:${field}`);
   }
 
   async _withTimeout(promise, ms, onTimeout) {
@@ -135,8 +249,24 @@ class CountersManager {
    * @returns {Promise<number>}
    */
   async get({ docPath, field, fallback = 0 }) {
-    const cached = cacheManager.get('counters', `${docPath}:${field}`);
-    if (cached !== null && cached !== undefined) return cached;
+    const docKey = this._docKey(docPath, field);
+    const pending = this._getPendingDelta(docKey);
+    if (pending && Number.isFinite(pending.expectedValue)) {
+      return pending.expectedValue;
+    }
+
+    if (this._persist) {
+      const cached = cacheManager.get('counters', docKey);
+      if (cached !== null && cached !== undefined) return cached;
+    }
+
+    const sumCached = this._sumCache.get(docKey);
+    if (sumCached && Date.now() - (sumCached.ts || 0) < SUM_CACHE_TTL_MS && sumCached.found) {
+      if (this._persist) cacheManager.set('counters', docKey, sumCached.value, SUM_CACHE_TTL_MS);
+      return sumCached.value;
+    }
+
+    const l2 = this._readL2(docKey);
 
     try {
       const { firestore, m } = await this._withTimeout(
@@ -144,7 +274,9 @@ class CountersManager {
         3000,
         () => ({ timedOut: true })
       );
-      if (!firestore || !m) return fallback;
+      if (!firestore || !m) {
+        return l2 ? l2.value : fallback;
+      }
 
       const refs = [];
       for (let i = 0; i < this.shards; i++) refs.push(this._shardRef(firestore, docPath, field, i));
@@ -159,7 +291,9 @@ class CountersManager {
           return null;
         }
       );
-      if (timedOut || !Array.isArray(reads)) return fallback;
+      if (timedOut || !Array.isArray(reads)) {
+        return l2 ? l2.value : fallback;
+      }
 
       let total = 0;
       let found = 0;
@@ -168,11 +302,14 @@ class CountersManager {
       });
 
       if (found === 0 && fallback) total = fallback;
-      cacheManager.set('counters', `${docPath}:${field}`, total, SUM_CACHE_TTL_MS);
-      return total;
+      const resolved = Math.max(0, total);
+      if (this._persist) cacheManager.set('counters', docKey, resolved, SUM_CACHE_TTL_MS);
+      this._sumCache.set(docKey, { found: found > 0, value: resolved, ts: Date.now() });
+      this._writeL2(docKey, resolved, found > 0 || resolved > 0);
+      return resolved;
     } catch (e) {
       this.logger.warn('Counter shard read failed; falling back to legacy count', { docPath, field, error: e?.message });
-      return fallback;
+      return l2 ? l2.value : fallback;
     }
   }
 
@@ -201,10 +338,20 @@ class CountersManager {
     return data;
   }
 
-  /** Drop the cached sum (call after writes if you need immediate reads). */
-  invalidate({ docPath, field }) {
-    cacheManager.delete('counters', `${docPath}:${field}`);
-    this._sumCache.delete(`${docPath}:${field}`);
+  /** Drop or shift cached counter sums after writes. */
+  invalidate({ docPath, field, preserveOptimistic = false, delta = 0, seedHint = null }) {
+    if (!docPath || !field) return;
+    const docKey = this._docKey(docPath, field);
+    if (preserveOptimistic) {
+      if (delta) {
+        this.recordOptimisticDelta({ docPath, field, delta, seedHint });
+      }
+      return;
+    }
+    if (this._persist) cacheManager.delete('counters', docKey);
+    this._sumCache.delete(docKey);
+    this._pendingDeltas.delete(docKey);
+    this._deleteL2(docKey);
   }
 
   /**
@@ -260,10 +407,24 @@ class CountersManager {
           if (!id) return;
           fields.forEach((field) => {
             const docKey = `${collection}/${id}:${field}`;
+            const pending = this._getPendingDelta(docKey);
+            if (pending && Number.isFinite(pending.expectedValue)) {
+              cachedHits.set(`${localIdx}\u0000${field}`, { found: true, value: pending.expectedValue, ts: pending.ts });
+              return;
+            }
             const cached = this._sumCache.get(docKey);
             if (cached && now - cached.ts < SUM_CACHE_TTL_MS) {
               cachedHits.set(`${localIdx}\u0000${field}`, cached);
               return;
+            }
+            if (this._persist) {
+              const l1Cached = cacheManager.get('counters', docKey);
+              if (l1Cached !== null && l1Cached !== undefined && Number.isFinite(Number(l1Cached))) {
+                const entry = { found: true, value: Math.max(0, Number(l1Cached)), ts: now };
+                this._sumCache.set(docKey, entry);
+                cachedHits.set(`${localIdx}\u0000${field}`, entry);
+                return;
+              }
             }
             const inflight = this._inflightApply.get(docKey);
             if (inflight) {
@@ -287,7 +448,7 @@ class CountersManager {
             // Web SDK v12 has no getAll(); read bounded chunk refs concurrently via getDoc.
             const snaps = await this._withTimeout(
               Promise.all(refs.map((r) => m.getDoc(r))),
-              1800,
+              2500,
               () => null
             );
             if (Array.isArray(snaps)) {
@@ -300,16 +461,31 @@ class CountersManager {
               const writeTs = Date.now();
               uncachedPairs.forEach(({ localIdx, field, docKey, resolvePair }) => {
                 const key = `${localIdx}\u0000${field}`;
+                const pending = this._getPendingDelta(docKey);
+                const resolvedValue = (pending && Number.isFinite(pending.expectedValue))
+                  ? pending.expectedValue
+                  : (sums.get(key) ?? 0);
+                const found = sums.has(key) || Boolean(pending && Number.isFinite(pending.expectedValue));
                 const entry = {
-                  found: sums.has(key),
-                  value: sums.get(key) ?? 0,
+                  found,
+                  value: resolvedValue,
                   ts: writeTs,
                 };
                 this._sumCache.set(docKey, entry);
+                if (found) {
+                  if (this._persist) cacheManager.set('counters', docKey, resolvedValue, SUM_CACHE_TTL_MS);
+                  this._writeL2(docKey, resolvedValue, true);
+                }
                 resolvePair(entry);
               });
             } else {
-              uncachedPairs.forEach(({ resolvePair }) => resolvePair(null));
+              uncachedPairs.forEach(({ localIdx, field, docKey, resolvePair }) => {
+                const l2 = this._readL2(docKey);
+                if (l2) {
+                  cachedHits.set(`${localIdx}\u0000${field}`, { found: l2.found, value: l2.value, ts: l2.ts });
+                }
+                resolvePair(null);
+              });
             }
           } finally {
             uncachedPairs.forEach(({ docKey, resolvePair }) => {
@@ -341,6 +517,10 @@ class CountersManager {
               value = cached.found ? cached.value : legacy;
             } else if (sums.has(key)) {
               value = sums.get(key);
+            } else if (this._persist) {
+              const id = item && item[idField];
+              const l2 = id ? this._readL2(`${collection}/${id}:${field}`) : null;
+              if (l2 && l2.found) value = l2.value;
             }
             if (scope === 'stats') {
               item.stats = item.stats || {};
@@ -360,8 +540,21 @@ class CountersManager {
     }
     return items;
   }
+
+  clearCache() {
+    this._sumCache.clear();
+    this._pendingDeltas.clear();
+    this._inflightApply.clear();
+    if (this._persist && typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.removeItem(L2_STORAGE_KEY);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
 }
 
 export { CountersManager };
-export const countersManager = new CountersManager();
+export const countersManager = new CountersManager({ persist: true });
 export default countersManager;

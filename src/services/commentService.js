@@ -841,6 +841,7 @@ class UltimateCommentService {
       const likeRef = doc(this.firestore, 'comments', commentId, 'likes', userId);
       const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);
 
+      let removedDislike = false;
       await runTransaction(this.firestore, async (transaction) => {
         const [commentSnap, likeSnap, dislikeSnap] = await Promise.all([
           transaction.get(commentRef),
@@ -856,6 +857,7 @@ class UltimateCommentService {
         }
 
         const hadDislike = dislikeSnap.exists();
+        removedDislike = hadDislike;
         const updates = {
           likesBy: arrayUnion(userId),
           updatedAt: serverTimestamp(),
@@ -881,8 +883,8 @@ class UltimateCommentService {
 
       this.viewerStateCache.delete(`${commentId}:${userId}`);
       this._invalidateCommentCache(commentId);
-      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'likes' });
-      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'dislikes' });
+      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'likes', preserveOptimistic: true, delta: 1 });
+      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'dislikes', preserveOptimistic: true, delta: removedDislike ? -1 : 0 });
 
       return { success: true, commentId, action: 'liked' };
 
@@ -907,6 +909,7 @@ class UltimateCommentService {
       const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);
       const likeRef = doc(this.firestore, 'comments', commentId, 'likes', userId);
 
+      let removedLike = false;
       await runTransaction(this.firestore, async (transaction) => {
         const [commentSnap, dislikeSnap, likeSnap] = await Promise.all([
           transaction.get(commentRef),
@@ -922,6 +925,7 @@ class UltimateCommentService {
         }
 
         const hadLike = likeSnap.exists();
+        removedLike = hadLike;
         const updates = {
           dislikesBy: arrayUnion(userId),
           updatedAt: serverTimestamp(),
@@ -947,8 +951,8 @@ class UltimateCommentService {
 
       this.viewerStateCache.delete(`${commentId}:${userId}`);
       this._invalidateCommentCache(commentId);
-      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'likes' });
-      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'dislikes' });
+      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'likes', preserveOptimistic: true, delta: removedLike ? -1 : 0 });
+      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'dislikes', preserveOptimistic: true, delta: 1 });
 
       return { success: true, commentId, action: 'disliked' };
 
@@ -969,6 +973,8 @@ class UltimateCommentService {
       const dislikeRef = doc(this.firestore, 'comments', commentId, 'dislikes', userId);
 
       let hadReaction = false;
+      let removedLike = false;
+      let removedDislike = false;
       await runTransaction(this.firestore, async (transaction) => {
         const [commentSnap, likeSnap, dislikeSnap] = await Promise.all([
           transaction.get(commentRef),
@@ -982,6 +988,8 @@ class UltimateCommentService {
           return;
         }
         hadReaction = true;
+        removedLike = hadLike;
+        removedDislike = hadDislike;
 
         const updates = {
           updatedAt: serverTimestamp(),
@@ -1009,8 +1017,8 @@ class UltimateCommentService {
 
       this.viewerStateCache.delete(`${commentId}:${userId}`);
       this._invalidateCommentCache(commentId);
-      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'likes' });
-      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'dislikes' });
+      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'likes', preserveOptimistic: true, delta: removedLike ? -1 : 0 });
+      countersManager.invalidate({ docPath: `comments/${commentId}`, field: 'dislikes', preserveOptimistic: true, delta: removedDislike ? -1 : 0 });
 
       return { success: true, commentId, action: 'removed' };
 

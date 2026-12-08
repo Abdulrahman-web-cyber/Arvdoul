@@ -1015,6 +1015,14 @@ export default function ProfilePublicScreen() {
             onDeclineFriendRequest={handleDeclineFriendRequest}
             onOpenTipModal={() => setShowTipModal(true)}
             capabilities={capabilities}
+            vibes={storiesForTarget}
+            vibesLoading={storeStoriesLoading}
+            onOpenVibes={() => {
+              const targetProfileUid = effectiveProfile?.id || effectiveProfile?.uid || routeUserId;
+              if (targetProfileUid) {
+                navigate(`/stories?user=${encodeURIComponent(targetProfileUid)}`);
+              }
+            }}
           />
 
           {/* 2. Social Context Bar (Mutual Friends, Shared Communities, Follows You) */}

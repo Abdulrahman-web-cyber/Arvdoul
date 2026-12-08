@@ -449,6 +449,10 @@ export const useProfileStore = create(
           'followerCount',
           'followingCount',
           'friendCount',
+          'postCount',
+          'postsCount',
+          'likesReceived',
+          'postsLikesCount',
           'level',
           'experience',
           'xp',
@@ -482,10 +486,18 @@ export const useProfileStore = create(
           return true;
         }
         const rawHydratedXp = authProfile.experience ?? authProfile.xp;
+        const rawHydratedPosts = authProfile.postCount ?? authProfile.postsCount;
+        const rawHydratedLikes = authProfile.likesReceived ?? authProfile.postsLikesCount ?? authProfile.metrics?.totalLikes;
         set((state) => {
           state.profile = { ...state.profile, ...authProfile, id: userId, uid: userId };
           if (typeof authProfile.friendCount === 'number' && Number.isFinite(authProfile.friendCount)) {
             state.friendCount = authProfile.friendCount;
+          }
+          if (rawHydratedPosts !== undefined && rawHydratedPosts !== null && Number.isFinite(Number(rawHydratedPosts))) {
+            state.postsCount = state.postsCount != null ? Math.max(state.postsCount, Number(rawHydratedPosts)) : Number(rawHydratedPosts);
+          }
+          if (rawHydratedLikes !== undefined && rawHydratedLikes !== null && Number.isFinite(Number(rawHydratedLikes))) {
+            state.postsLikesCount = state.postsLikesCount != null ? Math.max(state.postsLikesCount, Number(rawHydratedLikes)) : Number(rawHydratedLikes);
           }
           if (typeof authProfile.level === 'number' && Number.isFinite(authProfile.level)) {
             state.level = authProfile.level;
@@ -497,21 +509,33 @@ export const useProfileStore = create(
         });
         return true;
       }
-      const rawInitXp = authProfile.experience ?? authProfile.xp;
+      const warmOwner = readWarmProfile(userId);
+      const rawInitXp = authProfile.experience ?? authProfile.xp ?? warmOwner?.experience ?? warmOwner?.xp;
+      const rawInitPosts = authProfile.postCount ?? authProfile.postsCount ?? warmOwner?.postCount ?? warmOwner?.postsCount;
+      const rawInitLikes = authProfile.likesReceived ?? authProfile.postsLikesCount ?? authProfile.metrics?.totalLikes ?? warmOwner?.likesReceived ?? warmOwner?.postsLikesCount;
+      const rawInitFriends = authProfile.friendCount ?? authProfile.friendsCount ?? warmOwner?.friendCount;
       set((state) => {
-        state.profile = { ...authProfile, id: userId, uid: userId };
+        state.profile = { ...(warmOwner || {}), ...authProfile, id: userId, uid: userId };
         state.viewerUid = userId;
         state.isOwner = true;
         state.loading = false;
         state.error = null;
         if (typeof authProfile.level === 'number' && Number.isFinite(authProfile.level)) {
           state.level = authProfile.level;
+        } else if (typeof warmOwner?.level === 'number' && Number.isFinite(warmOwner.level)) {
+          state.level = warmOwner.level;
         }
         if (rawInitXp !== undefined && rawInitXp !== null && Number.isFinite(Number(rawInitXp))) {
           state.experience = Number(rawInitXp);
         }
-        if (typeof authProfile.friendCount === 'number' && Number.isFinite(authProfile.friendCount)) {
-          state.friendCount = authProfile.friendCount;
+        if (typeof rawInitFriends === 'number' && Number.isFinite(rawInitFriends)) {
+          state.friendCount = rawInitFriends;
+        }
+        if (rawInitPosts !== undefined && rawInitPosts !== null && Number.isFinite(Number(rawInitPosts))) {
+          state.postsCount = Number(rawInitPosts);
+        }
+        if (rawInitLikes !== undefined && rawInitLikes !== null && Number.isFinite(Number(rawInitLikes))) {
+          state.postsLikesCount = Number(rawInitLikes);
         }
       });
       return true;
@@ -541,6 +565,26 @@ export const useProfileStore = create(
           return;
         }
         swrHit = readSwrEntry(dedupeKey);
+        if (!swrHit?.entry?.profile && !options?.viewAs && currentUserId && userId === currentUserId) {
+          const warmOwner = readWarmProfile(currentUserId);
+          if (warmOwner) {
+            const rawPosts = warmOwner.postCount ?? warmOwner.postsCount;
+            const rawLikes = warmOwner.likesReceived ?? warmOwner.postsLikesCount ?? warmOwner.metrics?.totalLikes;
+            swrHit = {
+              entry: {
+                profile: warmOwner,
+                followStatus: null,
+                followStatusTargetId: warmOwner.uid || warmOwner.id || currentUserId,
+                friendCount: typeof warmOwner.friendCount === 'number' ? warmOwner.friendCount : null,
+                postsCount: rawPosts != null && Number.isFinite(Number(rawPosts)) ? Number(rawPosts) : null,
+                postsLikesCount: rawLikes != null && Number.isFinite(Number(rawLikes)) ? Number(rawLikes) : null,
+                level: warmOwner.level ?? null,
+                experience: warmOwner.experience ?? warmOwner.xp ?? null,
+              },
+              isFresh: false,
+            };
+          }
+        }
         if (!swrHit?.entry?.profile && !options?.viewAs && (!currentUserId || userId !== currentUserId)) {
           const warmPub = readWarmPublicProfile(currentUserId, userId);
           if (warmPub && !warmPub.isBlocked) {

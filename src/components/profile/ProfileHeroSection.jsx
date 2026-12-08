@@ -73,6 +73,7 @@ import {
   X,
   RefreshCw,
   Info,
+  Camera,
 } from "lucide-react";
 import { cn } from '../../lib/utils';
 import * as LevelModule from '../../services/levelSystemService';
@@ -505,6 +506,12 @@ button.phs-photo:active{transform:scale(.98)}
 .phs-dot{position:absolute;left:5%;bottom:7%;width:15px;height:15px;border-radius:50%;background:var(--online);box-shadow:0 0 0 3px var(--edge)}
 .phs-vbadge{position:absolute;right:3%;bottom:3%;display:grid;place-items:center;width:25px;height:25px;border-radius:50%;background:var(--arv-brand-blue);color:#fff;box-shadow:0 0 0 3px var(--edge),0 4px 10px -3px rgba(5,91,251,.6)}
 .phs-vbadge svg{width:14px;height:14px}
+.phs-avatar-edit{position:absolute;top:-6px;right:-6px;z-index:4;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:transparent;cursor:pointer;border-radius:50%}
+.phs-avatar-edit-orb{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--g-title);border:1px solid rgba(255,255,255,.32);background:var(--lg-layers),var(--lg-solid);box-shadow:0 4px 12px -2px rgba(0,0,0,.35),0 0 0 2px var(--edge);transition:transform .15s}
+.phs[data-theme="light"] .phs-avatar-edit-orb{border-color:rgba(20,30,80,.16);background:linear-gradient(180deg,#FFFFFF,#F1F5FF);color:#121A3A;box-shadow:0 4px 12px -2px rgba(30,40,110,.22),0 0 0 2px var(--edge)}
+.phs-avatar-edit:hover .phs-avatar-edit-orb{transform:scale(1.06)}
+.phs-avatar-edit:active .phs-avatar-edit-orb{transform:scale(.95)}
+.phs-avatar-edit-orb svg{width:14px;height:14px}
 
 /* ── identity (tight vertical rhythm) ──────────────────────── */
 .phs-name{margin:8px 0 0;max-width:100%;font-size:clamp(22px,calc(16px + 1.6vw),28px);line-height:1.12;font-weight:800;letter-spacing:-.025em;color:var(--g-title);overflow-wrap:anywhere;text-wrap:balance}
@@ -872,6 +879,7 @@ export const ProfileHeroSection = memo(({
   isRefreshing = false,
   vibes = null,
   vibesLoading = false,
+  onOpenVibes,
 }) => {
   const navigate = useNavigate();
   const { hasTopAppBar } = useLayoutChrome();
@@ -1385,12 +1393,35 @@ export const ProfileHeroSection = memo(({
               <span className="phs-sr">Has active Vibes</span>
             </>
           )}
-          {canOpenAvatar ? (
+          {ringState && typeof onOpenVibes === 'function' ? (
+            <button
+              type="button"
+              onClick={onOpenVibes}
+              aria-label={isOwner ? 'View your active Vibes' : `View ${displayName}'s Vibes`}
+              className="phs-photo"
+              style={photoStyle}
+            >
+              {portraitFace}
+            </button>
+          ) : canOpenAvatar ? (
             <button type="button" onClick={onAvatarClick} aria-label="Update profile avatar" className="phs-photo" style={photoStyle}>
               {portraitFace}
             </button>
           ) : (
             <div className="phs-photo" style={photoStyle}>{portraitFace}</div>
+          )}
+          {canOpenAvatar && ringState && typeof onOpenVibes === 'function' && (
+            <button
+              type="button"
+              onClick={onAvatarClick}
+              aria-label="Update profile avatar"
+              title="Update profile avatar"
+              className="phs-avatar-edit"
+            >
+              <span className="phs-avatar-edit-orb" aria-hidden="true">
+                <Camera />
+              </span>
+            </button>
           )}
           {isOnline && <span role="img" aria-label="Online" className="phs-dot" />}
           {isVerified && <span aria-hidden="true" className="phs-vbadge"><BadgeCheck style={{ fill: 'none' }} /></span>}

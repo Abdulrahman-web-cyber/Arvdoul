@@ -369,12 +369,15 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         setLoadingConversations(true);
       }
     }
-    const applyServerConversations = (rawList, { hasMore: nextHasMore, nextCursor: cursor, merge = false } = {}) => {
+    const applyServerConversations = (rawList, { hasMore: nextHasMore, nextCursor: cursor, merge = false, fromCache = false } = {}) => {
       if (cancelled || !user?.uid) return;
-      initialSnapshotReceived = true;
-      if (fallbackTimer) {
-        clearTimeout(fallbackTimer);
-        fallbackTimer = null;
+      const incomingEmptyCache = Boolean(fromCache && (!rawList || rawList.length === 0));
+      if (!incomingEmptyCache) {
+        initialSnapshotReceived = true;
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
       }
       const mapped = (rawList || []).map((c) => {
         const item = mapServiceConversation(c, user.uid);
@@ -392,6 +395,14 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       if (preservePagination) {
         const firstPageIds = new Set(mapped.map((c) => c.id));
         nextList = [...mapped, ...existing.filter((c) => !firstPageIds.has(c.id))];
+      }
+      if (incomingEmptyCache && existing.length > 0) {
+        // Keep warm cached rows while waiting for authoritative server snapshot
+        return;
+      }
+      if (incomingEmptyCache) {
+        // Do not flash "No conversations yet" on an empty local cache snapshot while server sync is in flight
+        return;
       }
       conversationsRef.current = nextList;
       setConversations(nextList);
@@ -544,6 +555,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   hasMore: payload.hasMore,
                   nextCursor: payload.nextCursor,
                   merge: true,
+                  fromCache: Boolean(payload.fromCache),
                 });
               },
               { limit: 50 }

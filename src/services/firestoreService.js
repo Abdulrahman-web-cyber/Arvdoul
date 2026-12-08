@@ -374,7 +374,27 @@ class EnterpriseFirestoreService {
         ...(postData.type === 'poll' && {
           poll: {
             question: String(postData.poll?.question || postData.content || '').slice(0, 500),
-            options: Array.isArray(postData.poll?.options) ? postData.poll.options : [],
+            options: Array.isArray(postData.poll?.options)
+              ? postData.poll.options
+                  .map((opt, idx) => {
+                    if (typeof opt === 'string') {
+                      const text = opt.trim();
+                      return text ? { id: `opt_${idx}`, text, votes: 0 } : null;
+                    }
+                    if (opt && typeof opt === 'object') {
+                      const text = String(opt.text || opt.label || '').trim();
+                      if (!text) return null;
+                      return {
+                        ...opt,
+                        id: opt.id || `opt_${idx}`,
+                        text,
+                        votes: Number(opt.votes) || 0,
+                      };
+                    }
+                    return null;
+                  })
+                  .filter(Boolean)
+              : [],
             totalVotes: 0,
             allowMultiple: !!postData.poll?.allowMultiple,
             closesAt: postData.poll?.closesAt || null,
@@ -1214,7 +1234,12 @@ class EnterpriseFirestoreService {
       this._rememberLocalLike(postId, userId, true);
       this.cache.delete(postId);
       this.invalidateCachePattern('user_posts_*');
-      countersManager.invalidate({ docPath: `posts/${postId}`, field: 'likes' });
+      countersManager.invalidate({
+        docPath: `posts/${postId}`,
+        field: 'likes',
+        preserveOptimistic: true,
+        delta: alreadyLiked ? 0 : 1,
+      });
       auditLogger.log('content.like', { userId, meta: { postId, alreadyLiked } });
 
       if (!alreadyLiked && authorId && authorId !== userId) {
@@ -1327,6 +1352,7 @@ class EnterpriseFirestoreService {
 
       // No inner catch: a failed transaction surfaces as success:false so the
       // optimistic UI can restore the like instead of pretending it persisted.
+      let didRemove = false;
       await runTransaction(this.firestore, async (transaction) => {
         const [likeSnap, postLikeSnap] = await Promise.all([
           transaction.get(userLikeRef),
@@ -1335,6 +1361,7 @@ class EnterpriseFirestoreService {
         const userExists = Boolean(likeSnap?.exists?.());
         const postLikeExists = Boolean(postLikeSnap?.exists?.());
         if (!userExists && !postLikeExists) return;
+        didRemove = true;
         await countersManager.incrementInTransaction(transaction, { docPath: `posts/${postId}`, field: 'likes', amount: -1 });
         if (userExists) transaction.delete(userLikeRef);
         if (postLikeExists) transaction.delete(postLikeRef);
@@ -1343,7 +1370,12 @@ class EnterpriseFirestoreService {
       this._rememberLocalLike(postId, userId, false);
       this.cache.delete(postId);
       this.invalidateCachePattern('user_posts_*');
-      countersManager.invalidate({ docPath: `posts/${postId}`, field: 'likes' });
+      countersManager.invalidate({
+        docPath: `posts/${postId}`,
+        field: 'likes',
+        preserveOptimistic: true,
+        delta: didRemove ? -1 : 0,
+      });
       auditLogger.log('content.unlike', { userId, meta: { postId } });
       this._emitPostMutation({ type: 'unliked', postId, viewerId: userId });
       return { success: true };
@@ -1728,7 +1760,7 @@ class EnterpriseFirestoreService {
       // the sharded value is what `countersManager.apply` overlays on read.
       await countersManager.increment({ docPath: `posts/${postId}`, field: 'comments', amount: delta });
       this.cache.delete(postId);
-      countersManager.invalidate({ docPath: `posts/${postId}`, field: 'comments' });
+      countersManager.invalidate({ docPath: `posts/${postId}`, field: 'comments', preserveOptimistic: true });
       return { success: true };
     } catch (error) { throw enhanceError(error, 'Failed to increment comment count'); }
   }

@@ -969,20 +969,38 @@ class UltimateStoryService {
    */
   async _fetchPublicVibesFallback(userId, pageSize) {
     try {
-      const snap = await this.fs.getDocs(
-        this.fs.query(
-          this.fs.collection(this.firestore, 'stories'),
-          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
-          this.fs.where('isDeleted', '==', false),
-          this.fs.where('expiresAt', '>', new Date()),
-          this.fs.orderBy('createdAt', 'desc'),
-          this.fs.limit(Math.min(60, Math.max(pageSize, 20)))
-        )
+      const hiddenPromise = userId
+        ? import('./socialGraphService.js')
+            .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(userId))
+            .catch(() => new Set())
+        : Promise.resolve(new Set());
+      const maxRows = Math.min(60, Math.max(pageSize, 20));
+      const storiesCol = this.fs.collection(this.firestore, 'stories');
+      const primaryQuery = this.fs.query(
+        storiesCol,
+        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+        this.fs.where('isDeleted', '==', false),
+        this.fs.where('expiresAt', '>', new Date()),
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(maxRows)
       );
+      const secondaryQuery = this.fs.query(
+        storiesCol,
+        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+        this.fs.where('isDeleted', '==', false),
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(maxRows)
+      );
+      const [snap, hiddenAuthors] = await Promise.all([
+        this.fs.getDocs(primaryQuery).catch(() => this.fs.getDocs(secondaryQuery)),
+        hiddenPromise,
+      ]);
+      const hidden = hiddenAuthors instanceof Set ? hiddenAuthors : new Set(hiddenAuthors || []);
       return snap.docs
         .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
         .filter((story) => {
           if (!story || story.userId === userId) return false;
+          if (hidden.has(story.userId)) return false;
           if (story.status === 'expired' || story.status === 'removed') return false;
           if (story.moderationStatus === 'rejected' || story.moderationStatus === 'removed') return false;
           return !this._isStoryExpired(story);
@@ -2111,31 +2129,86 @@ class UltimateStoryService {
     await this.ensureInitialized();
     try {
       const viewerUid = options.viewerId || this.auth?.currentUser?.uid || null;
+      const limitCount = Math.min(50, Math.max(1, Number(options.limit) || 30));
       if (viewerUid && viewerUid !== userId) {
+        const hiddenPromise = import('./socialGraphService.js')
+          .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(viewerUid))
+          .catch(() => new Set());
         const feedQ = this.fs.query(
           this.fs.collection(this.firestore, 'users', viewerUid, 'feeds'),
           this.fs.where('ownerId', '==', userId),
-          this.fs.limit(options.limit || 30)
+          this.fs.limit(limitCount)
         );
-        const feedSnap = await this.fs.getDocs(feedQ);
-        const storyIds = feedSnap.docs
-          .map((d) => d.data()?.storyId || d.id)
-          .filter(Boolean);
-        if (!storyIds.length) return [];
-        const visible = await this._fetchStoriesBatch(storyIds, viewerUid);
-        return visible.filter((s) => !this._isStoryExpired(s));
+        const publicQ = this.fs.query(
+          this.fs.collection(this.firestore, 'stories'),
+          this.fs.where('userId', '==', userId),
+          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+          this.fs.where('isDeleted', '==', false),
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(limitCount)
+        );
+
+        const [feedRes, publicRes, hiddenSet] = await Promise.allSettled([
+          this.fs.getDocs(feedQ),
+          this.fs.getDocs(publicQ),
+          hiddenPromise,
+        ]);
+        const hidden = hiddenSet.status === 'fulfilled' && hiddenSet.value instanceof Set
+          ? hiddenSet.value
+          : new Set();
+        if (hidden.has(userId)) return [];
+
+        const byId = new Map();
+        if (publicRes.status === 'fulfilled' && publicRes.value) {
+          publicRes.value.docs.forEach((d) => {
+            byId.set(d.id, { id: d.id, ...d.data() });
+          });
+        }
+        if (feedRes.status === 'fulfilled' && feedRes.value) {
+          const feedStoryIds = feedRes.value.docs
+            .map((d) => d.data()?.storyId || d.id)
+            .filter((sid) => sid && !byId.has(sid));
+          if (feedStoryIds.length > 0) {
+            const fetched = await this._fetchStoriesBatch(feedStoryIds, viewerUid).catch(() => []);
+            fetched.forEach((s) => {
+              if (s?.id && !byId.has(s.id)) byId.set(s.id, s);
+            });
+          }
+        }
+        return Array.from(byId.values())
+          .filter((s) => (
+            s &&
+            s.isDeleted !== true &&
+            s.status !== 'expired' &&
+            s.status !== 'removed' &&
+            s.moderationStatus !== 'rejected' &&
+            s.moderationStatus !== 'removed' &&
+            !this._isStoryExpired(s)
+          ))
+          .sort((a, b) => {
+            const ta = a.createdAt?.toMillis?.() ?? new Date(a.createdAt || 0).getTime();
+            const tb = b.createdAt?.toMillis?.() ?? new Date(b.createdAt || 0).getTime();
+            return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+          });
       }
 
       const q = this.fs.query(
         this.fs.collection(this.firestore, 'stories'),
         this.fs.where('userId', '==', userId),
         this.fs.where('isDeleted', '==', false),
-        this.fs.limit(options.limit || 30)
+        this.fs.limit(limitCount)
       );
       const snap = await this.fs.getDocs(q);
       return snap.docs
         .map(d => ({ id: d.id, ...d.data() }))
-        .filter(s => !this._isStoryExpired(s));
+        .filter(s => (
+          s &&
+          s.status !== 'expired' &&
+          s.status !== 'removed' &&
+          s.moderationStatus !== 'rejected' &&
+          s.moderationStatus !== 'removed' &&
+          !this._isStoryExpired(s)
+        ));
     } catch (err) {
       logger.warn('[StoryService] getUserStories error', err);
       return [];

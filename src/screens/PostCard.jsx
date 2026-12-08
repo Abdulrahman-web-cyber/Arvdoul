@@ -13,6 +13,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer } from 'react';
 import { createPortal } from 'react-dom';
+import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { readLocalLikes, setLocalLike } from '../utils/localContentCache.js';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -1325,7 +1326,7 @@ function PostCardContent({
       .then(() => callService(firestoreService.getUserPollVote, postId, uid, {
         allowMultiple: post.poll?.allowMultiple === true,
         optionCount: Array.isArray(post.poll?.options) ? post.poll.options.length : 10,
-        optionIds: Array.isArray(post.poll?.options) ? post.poll.options.map((opt) => opt?.id).filter(Boolean) : [],
+        optionIds: Array.isArray(post.poll?.options) ? post.poll.options.map((opt, idx) => opt?.id ?? `opt_${idx}`).filter(Boolean) : [],
       }))
       .then((res) => {
         if (cancelled) return;
@@ -2580,18 +2581,30 @@ export const PostCardSkeleton = ({ theme = 'dark' }) => (
   </div>
 );
 
+function PostCardRouterBridge(props) {
+  const routerNavigate = useNavigate();
+  const effectiveNavigate = typeof props.navigate === 'function' ? props.navigate : routerNavigate;
+  return <PostCardContent {...props} navigate={effectiveNavigate} />;
+}
+
 /**
  * Default export. The content is keyed by post and viewer, so a card that is recycled for another post or
  * another account starts from a clean slate (see the lifecycle contract at the top of this file).
  */
 export default function PostCard(props) {
   const { theme } = useTheme();
+  const inRouter = useInRouterContext();
   const { post, currentUser } = props;
   if (!post || !post.id) return null;
   const identityKey = `${post.id}:${currentUser?.uid || 'anon'}`;
+  const useBridge = inRouter && typeof props.navigate !== 'function';
   return (
     <PostErrorBoundary key={identityKey} onRetry={props.onRetry} theme={theme === 'dark' ? 'dark' : 'light'}>
-      <PostCardContent key={identityKey} {...props} />
+      {useBridge ? (
+        <PostCardRouterBridge key={identityKey} {...props} />
+      ) : (
+        <PostCardContent key={identityKey} {...props} />
+      )}
     </PostErrorBoundary>
   );
 }

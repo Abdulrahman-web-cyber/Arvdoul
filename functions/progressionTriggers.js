@@ -64,3 +64,17 @@ exports.onFollowProgression = functions.firestore
     if (!follower || !following || follower === following) return null;
     return awardXpSafe(following, 'follow_received', { source: follower });
   });
+
+exports.onLikeProgression = functions.firestore
+  .document('posts/{postId}/likes/{userId}')
+  .onCreate(async (snap, context) => {
+    const { postId, userId } = context.params || {};
+    if (!postId || !userId) return null;
+    const postSnap = await admin.firestore().doc(`posts/${postId}`).get().catch(() => null);
+    if (!postSnap || !postSnap.exists) return null;
+    const post = postSnap.data() || {};
+    const authorId = post.authorId;
+    if (!authorId || authorId === userId || post.isDeleted === true) return null;
+    return awardXpSafe(authorId, 'like_received', { source: `${postId}_${userId}` });
+  });
+

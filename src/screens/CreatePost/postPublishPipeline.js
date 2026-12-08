@@ -902,7 +902,14 @@ export async function executePostPublish({
           effectiveType === 'poll'
             ? {
                 question: effectiveText,
-                options: (current.typeData?.poll?.options || []).filter((o) => o && o.trim()),
+                options: (current.typeData?.poll?.options || [])
+                  .filter((o) => o && String(o.text ?? o).trim())
+                  .map((o, idx) =>
+                    typeof o === 'string'
+                      ? { id: `opt_${idx}`, text: o.trim(), votes: 0 }
+                      : { id: o.id || `opt_${idx}`, text: String(o.text || o.label || '').trim(), votes: Number(o.votes) || 0 }
+                  ),
+                totalVotes: 0,
                 allowMultiple: !!current.typeData?.poll?.allowMultiple,
                 closesAt: current.pollClosesAt || null,
               }

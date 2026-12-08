@@ -723,6 +723,7 @@ const PostWithTracking = React.memo(({
   onOpenComments,
   onOpenOptions,
   onRetry,
+  navigate,
   authorStanding,
   viewerState,
   initialFollowState,
@@ -775,6 +776,7 @@ const PostWithTracking = React.memo(({
           onOpenComments={onOpenComments}
           onOpenOptions={onOpenOptions}
           onRetry={onRetry}
+          navigate={navigate}
           isVisible={isVisible}
           authorStanding={authorStanding}
           viewerState={viewerState}
@@ -2045,6 +2047,7 @@ export default function HomeScreen() {
                       onOpenComments={openComments}
                       onOpenOptions={openOptions}
                       onRetry={handleRetry}
+                      navigate={navigate}
                       authorStanding={authorStanding[post.authorId]}
                       viewerState={viewerStatesByPostId[post.id]}
                       initialFollowState={followStateByAuthorId[post.authorId]}

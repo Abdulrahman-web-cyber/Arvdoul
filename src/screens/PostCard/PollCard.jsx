@@ -269,14 +269,20 @@ const PollCard = React.memo(({
   if (!poll) {
     return (
       <div className="px-4 py-3 rounded-2xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm">
-        ⚠️ Poll data unavailable
+        <span className="inline-flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>Poll data unavailable</span>
+        </span>
       </div>
     );
   }
   if (normalisedOptions.length === 0) {
     return (
       <div className="px-4 py-3 rounded-2xl border border-yellow-500/30 bg-yellow-500/10 text-yellow-400 text-sm">
-        ⚠️ No options available
+        <span className="inline-flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>No options available</span>
+        </span>
       </div>
     );
   }
