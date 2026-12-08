@@ -842,15 +842,16 @@ service cloud.firestore {
     }
     function commentParentReadable() {
       let d = resource.data;
-      let targetType = d.get('targetType', '');
       // Legacy Spark/Vibe comments stored only `videoId`/`storyId`. Infer the
       // target from that field, but never let a videoId override an explicit
-      // post target when both are present.
-      if (targetType == '') {
-        targetType = (d.get('videoId', null) != null && d.get('postId', null) == null)
+      // post target when both are present. Rules `let` bindings are immutable,
+      // so resolve the type in one expression.
+      let explicitType = d.get('targetType', '');
+      let targetType = explicitType != ''
+        ? explicitType
+        : ((d.get('videoId', null) != null && d.get('postId', null) == null)
           ? 'video'
-          : ((d.get('storyId', null) != null && d.get('postId', null) == null) ? 'story' : 'post');
-      }
+          : ((d.get('storyId', null) != null && d.get('postId', null) == null) ? 'story' : 'post'));
       let targetId = d.get('targetId', d.get('postId', d.get('videoId', d.get('storyId', null))));
       return isSignedIn() && targetId != null && (
         (targetType == 'post' &&
