@@ -273,6 +273,10 @@ describe('read-scope privacy (emulator)', () => {
       await env.clearFirestore();
       await env.withSecurityRulesDisabled(async (ctx) => {
         const db = ctx.firestore();
+        // A comment is readable only through a readable parent post; a fixture
+        // without one made the signed-in assertion depend on a missing-doc
+        // evaluation error instead of the comment visibility rule.
+        await setDoc(doc(db, 'posts/p1'), { authorId: 'alice', isDeleted: false, status: 'published', visibility: 'public', authorIsPrivate: false });
         await setDoc(doc(db, 'comments/c1'), { userId: 'alice', postId: 'p1', content: 'hi' });
         await setDoc(doc(db, 'events/e1'), { organizerId: 'alice', title: 'x' });
         await setDoc(doc(db, 'highlights/h1'), { userId: 'alice' });
