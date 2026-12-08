@@ -8,6 +8,7 @@ import { rateLimiter } from '../utils/RateLimiter.js';
 import { openDB } from 'idb';
 import QuickLRU from 'quick-lru';
 import { raceWithTimeout } from '../utils/raceWithTimeout.js';
+import { playUiSound } from '../hooks/useSound.js';
 
 // SAFE BROWSER GLOBALS
 const hasWindow = typeof window !== 'undefined';
@@ -950,6 +951,7 @@ class UltimateNotificationsService {
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
           window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
         }
+        playUiSound('notification');
       }
     });
   }
@@ -1114,6 +1116,7 @@ class UltimateNotificationsService {
             if (hasWindow && typeof window.dispatchEvent === 'function') {
               window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
             }
+            playUiSound('notification');
           }
           // Never hold the batch behind the graph read: use the cached set when it is
           // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.

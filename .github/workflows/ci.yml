@@ -318,6 +318,7 @@ jobs:
           src/__tests__/directoryPaginationService.test.js
           src/__tests__/conversationPaginationService.test.js
           src/__tests__/lifecycleIntegrityGuards.test.js
+          src/__tests__/platformReliabilityBatch.test.js
           src/__tests__/commentAndMediaLifecycleGuards.test.js
           src/__tests__/messagingInboxBlockFiltering.test.js
           src/__tests__/messagingThreadBlockGate.test.js

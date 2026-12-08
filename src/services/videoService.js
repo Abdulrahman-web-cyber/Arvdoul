@@ -296,6 +296,29 @@ class OfflineVideoQueue {
   }
 }
 
+const VIDEO_CURSOR_PREFIX = 'vc:';
+
+// The feed merges canonical `posts` with un-migrated legacy `videos`, so one
+// document id is not enough to resume both queries. The token is opaque to the
+// caller and carries the last served document per collection.
+function encodeVideoCursor(postId, videoId) {
+  if (!postId && !videoId) return null;
+  if (postId && !videoId) return postId;
+  if (!postId && videoId) return videoId;
+  return `${VIDEO_CURSOR_PREFIX}${JSON.stringify({ p: postId, v: videoId })}`;
+}
+
+function decodeVideoCursor(cursor) {
+  if (typeof cursor !== 'string' || !cursor.startsWith(VIDEO_CURSOR_PREFIX)) return null;
+  try {
+    const parsed = JSON.parse(cursor.slice(VIDEO_CURSOR_PREFIX.length));
+    return { postId: parsed?.p || null, videoId: parsed?.v || null };
+  } catch (err) {
+    logIgnored('src/services/videoService.js:decodeVideoCursor')(err);
+    return null;
+  }
+}
+
 class UltimateVideoService {
   constructor() {
     this.firestore = null;
@@ -985,16 +1008,31 @@ class UltimateVideoService {
     await this.ensureInitialized();
     const { feedType = 'sparks', limit: pageLimit = 20, type = null, signal, cursor } = options;
     let { lastDocSnapshot } = options;
+    let videoCursorSnapshot = null;
     const safeUserId = userId || 'anonymous_user';
 
-    if (!lastDocSnapshot && cursor) {
+    const decodedCursor = decodeVideoCursor(cursor);
+    if (decodedCursor) {
+      try {
+        if (decodedCursor.postId) {
+          const postCursorSnap = await getDoc(doc(this.firestore, 'posts', decodedCursor.postId));
+          if (postCursorSnap.exists()) lastDocSnapshot = postCursorSnap;
+        }
+        if (decodedCursor.videoId) {
+          const videoCursorSnap = await getDoc(doc(this.firestore, 'videos', decodedCursor.videoId));
+          if (videoCursorSnap.exists()) videoCursorSnapshot = videoCursorSnap;
+        }
+      } catch (err) {
+        logger.warn('[Video] Could not resolve composite feed cursor:', err?.message);
+      }
+    } else if (!lastDocSnapshot && cursor) {
       try {
         const postCursorSnap = await getDoc(doc(this.firestore, 'posts', String(cursor)));
         if (postCursorSnap.exists()) {
           lastDocSnapshot = postCursorSnap;
         } else {
           const videoCursorSnap = await getDoc(doc(this.firestore, 'videos', String(cursor)));
-          if (videoCursorSnap.exists()) lastDocSnapshot = videoCursorSnap;
+          if (videoCursorSnap.exists()) videoCursorSnapshot = videoCursorSnap;
         }
       } catch (err) {
         logger.warn('[Video] Could not resolve feed cursor:', err?.message);
@@ -1106,6 +1144,10 @@ class UltimateVideoService {
       const postsRef = collection(this.firestore, 'posts');
       const fetchCap = pageLimit * VIDEO_CONFIG.PERFORMANCE.FEED_FETCH_MULTIPLIER;
 
+      // Query chronologically, then rank the page in memory. Ordering on
+      // `rankingScore` drops every video whose writer did not stamp it (posts
+      // created from a pre-hosted URL, legacy rows), so a Spark could publish
+      // successfully and never appear in the feed.
       let postQ = feedType === 'trending' || feedType === 'for_you' || feedType === 'sparks'
         ? query(
             postsRef,
@@ -1114,7 +1156,6 @@ class UltimateVideoService {
             where('visibility', '==', 'public'),
             where('isDeleted', '==', false),
             where('type', '==', 'video'),
-            orderBy('rankingScore', 'desc'),
             orderBy('createdAt', 'desc'),
             limit(fetchCap)
           )
@@ -1166,6 +1207,7 @@ class UltimateVideoService {
       });
 
       // Merge any un-migrated legacy `videos` if needed to fill the page
+      let legacyDocs = [];
       if (rawItems.length < pageLimit) {
         const videosRef = collection(this.firestore, 'videos');
         let legacyQ = query(
@@ -1173,14 +1215,17 @@ class UltimateVideoService {
           where('isDeleted', '==', false),
           where('status', '==', VIDEO_CONFIG.STATUS.READY),
           where('visibility', '==', VIDEO_CONFIG.VISIBILITY.PUBLIC),
-          orderBy('rankingScore', 'desc'),
+          orderBy('createdAt', 'desc'),
           limit(fetchCap)
         );
         if (type) legacyQ = query(legacyQ, where('type', '==', type));
         if (lastDocSnapshot && lastDocSnapshot.ref?.parent?.id === 'videos') {
           legacyQ = query(legacyQ, startAfter(lastDocSnapshot));
+        } else if (videoCursorSnapshot) {
+          legacyQ = query(legacyQ, startAfter(videoCursorSnapshot));
         }
         const legacySnap = await getDocs(query(legacyQ, limit(fetchCap))).catch(() => ({ docs: [] }));
+        legacyDocs = legacySnap.docs;
         legacySnap.docs.forEach((d) => {
           const data = d.data() || {};
           const linkedCanonical = data.canonicalPostId || data.postId || d.id;
@@ -1222,7 +1267,7 @@ class UltimateVideoService {
       // multi-signal quality (saves/shares > comments > likes > views), freshness decay,
       // and consecutive-creator spacing — keeping cursor anchor on chronological/fetch order.
       let rankedList = formattedList;
-      if ((feedType === 'sparks' || feedType === 'for_you') && safeUserId !== 'anonymous_user' && formattedList.length > 1) {
+      if ((feedType === 'sparks' || feedType === 'for_you' || feedType === 'trending') && safeUserId !== 'anonymous_user' && formattedList.length > 1) {
         try {
           const { getFeedService } = await import('./feedService.js');
           const interestVector = await getFeedService().getUserInterestVector(safeUserId).catch(() => ({}));
@@ -1263,16 +1308,20 @@ class UltimateVideoService {
 
       const pageItems = rankedList.slice(0, pageLimit);
       const hydrated = await this._hydrateViewerVideoState(pageItems, safeUserId);
-      // The cursor must be the last doc actually SERVED: the fetch window is
-      // pageLimit * FEED_FETCH_MULTIPLIER, so anchoring on the last fetched doc
-      // skipped the unserved half of every page.
-      const servedDocs = postDocs.slice(0, pageItems.length);
-      const lastServedDoc = servedDocs[servedDocs.length - 1];
-      const nextCursor = lastServedDoc ? lastServedDoc.id : (hydrated.length ? hydrated[hydrated.length - 1].id : null);
+      // The cursor must anchor on the last document actually SERVED in fetch
+      // order. Ranking reorders `pageItems`, so slicing `postDocs` by count
+      // pointed at documents that were fetched but never shown and skipped the
+      // unserved half of the page. A merged feed needs one cursor per source.
+      const servedIds = new Set(pageItems.map((item) => item.id));
+      const servedPostDocs = postDocs.filter((d) => servedIds.has(d.id));
+      const servedVideoDocs = legacyDocs.filter((d) => servedIds.has(d.id));
+      const lastServedPostDoc = servedPostDocs[servedPostDocs.length - 1] || null;
+      const lastServedVideoDoc = servedVideoDocs[servedVideoDocs.length - 1] || null;
+      const nextCursor = encodeVideoCursor(lastServedPostDoc?.id, lastServedVideoDoc?.id);
       return {
         success: true,
         feed: hydrated,
-        hasMore: rankedList.length > pageLimit || postDocs.length >= fetchCap,
+        hasMore: rankedList.length > pageLimit || postDocs.length >= fetchCap || legacyDocs.length >= fetchCap,
         nextCursor,
       };
     } catch (err) {

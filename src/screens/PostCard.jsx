@@ -2007,7 +2007,14 @@ function PostCardContent({
   }, [post.hashtags]);
 
   const authorName = post.authorName || 'Arvdoul member';
-  const openAuthor = useCallback(() => { if (post.authorId) go(`/profile/${encodeURIComponent(post.authorId)}`); }, [go, post.authorId]);
+  const openAuthor = useCallback(() => {
+    const authorId = post.authorId || post.userId || post.author?.id || post.creatorId || null;
+    if (authorId) go(`/profile/${encodeURIComponent(authorId)}`);
+  }, [go, post.authorId, post.userId, post.author?.id, post.creatorId]);
+  const handleAuthorClick = useCallback((event) => {
+    event?.stopPropagation?.();
+    openAuthor();
+  }, [openAuthor]);
   const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}${isVideo ? `/sparks/${encodeURIComponent(post.canonicalPostId || postId)}` : `/post/${encodeURIComponent(postId)}`}`;
 
   const hasSummary = [engagement.likeCount, engagement.commentCount, engagement.shareCount, engagement.giftCount].some((n) => typeof n === 'number' && n > 0);
@@ -2031,12 +2038,12 @@ function PostCardContent({
     >
       {/* AUTHOR */}
       <header className="pc-head">
-        <button type="button" className="pc-avatar-btn" onClick={openAuthor} aria-label={`Visit ${authorName}'s profile`}>
-          <LazyImage src={userService.getAvatarUrl(post.authorId, post.authorName, post.authorPhoto)} alt="" className="pc-avatar" />
+        <button type="button" className="pc-avatar-btn" onClick={handleAuthorClick} aria-label={`Visit ${authorName}'s profile`}>
+          <LazyImage src={userService.getAvatarUrl(targetAuthorId, post.authorName, post.authorPhoto)} alt="" className="pc-avatar" />
         </button>
         <div className="pc-id">
           <div className="pc-name-row">
-            <button type="button" className="pc-name" onClick={openAuthor}>{authorName}</button>
+            <button type="button" className="pc-name" onClick={handleAuthorClick}>{authorName}</button>
             {isVerified && <CheckCircle className="pc-verified" role="img" aria-label="Verified" />}
             {isSponsored && <span className="pc-tag">Sponsored</span>}
           </div>

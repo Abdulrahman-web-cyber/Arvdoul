@@ -506,15 +506,20 @@ class UltimateSearchService {
     await this.ensureInitialized();
 
     const normalizedQuery = normalizeQuery(searchQuery);
-    const resolvedPage = options.cursor !== undefined && options.cursor !== null
-      ? Number(options.cursor)
+    const hasCursor = options.cursor !== undefined && options.cursor !== null;
+    const numericCursor = hasCursor ? Number(options.cursor) : NaN;
+    const resolvedPage = Number.isFinite(numericCursor)
+      ? numericCursor
       : (options.page || SEARCH_CONFIG.DEFAULT_PAGE);
     const isBackground = Boolean(options.background);
-    const isImmediate = Boolean(options.immediate || isBackground || options.cursor !== undefined);
+    const isImmediate = Boolean(options.immediate || isBackground || hasCursor);
     const cacheKeyObj = {
       q: normalizedQuery,
       i: (options.indices || Object.values(SEARCH_CONFIG.BASE_INDICES)).slice().sort(),
       p: resolvedPage,
+      // A Firestore fallback cursor (`fc_*`) is opaque, not a page number. It
+      // must be part of the key or page 2 of a fallback search replays page 1.
+      c: hasCursor ? String(options.cursor) : '',
       h: options.hitsPerPage || SEARCH_CONFIG.DEFAULT_HITS_PER_PAGE,
       f: options.filters || '',
       ff: this._normalizeFacetFilters(options.facetFilters),

@@ -87,3 +87,24 @@ test('the provider is asked for a window of pages, not just the requested page',
   const request = svc.client.multipleQueries.mock.calls[0][0][0];
   expect(request.params.hitsPerPage).toBe(20 * searchService.CONFIG.PAGINATION.FETCH_PAGES);
 });
+
+test('an opaque Firestore fallback cursor still serves its page', async () => {
+  const svc = readyService(100);
+  svc.client = null;
+  svc._firestoreFallbackSearch = jest.fn(async () => ({
+    resultsByType: { communities: makeHits(20, 20) },
+    nextCursorByIndex: { communities: 'snapshot-2' },
+  }));
+
+  const result = await svc.search('x', {
+    indices: ['communities'],
+    hitsPerPage: 20,
+    cursor: 'fc_1',
+    page: 0,
+    cache: false,
+  });
+
+  expect(result.items).toHaveLength(20);
+  expect(result.items[0].id).toBe('p20');
+  expect(result.page).toBe(0);
+});

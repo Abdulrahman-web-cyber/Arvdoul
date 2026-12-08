@@ -3,7 +3,7 @@
 import { memo, useMemo } from "react";
 import { motion } from 'framer-motion';
 import { useInView } from 'react-intersection-observer';
-import { User, Video, FileText, Image, Users, Radio, Calendar, BarChart2, HelpCircle, Hash, Search } from "lucide-react";
+import { User, Video, FileText, Image, Users, Radio, Calendar, BarChart2, HelpCircle, Hash, Search, Music, MapPin } from "lucide-react";
 import { useTheme } from '../../context/ThemeContext';
 import { cn, formatCount } from "../../lib/searchUtils";
 import ProfileAvatar from '../profile/ProfileAvatar';
@@ -26,6 +26,8 @@ const TABS = [
   { id: 'polls', label: 'Polls', icon: BarChart2 },
   { id: 'questions', label: 'Questions', icon: HelpCircle },
   { id: 'hashtags', label: 'Hashtags', icon: Hash },
+  { id: 'audio', label: 'Audio', icon: Music },
+  { id: 'places', label: 'Places', icon: MapPin },
 ];
 
 function unwrapResult(result) {
