@@ -360,5 +360,5 @@ performed.
 - **N734** — `src/screens/NotificationsScreen.jsx`: tip routing fallback.
 - **N737** — `src/screens/VideoEditor/VideoEditorScreen.jsx`: project media persisted to IndexedDB and rehydrated; honest warning when a clip cannot be stored.
 - **Regression suite** — `src/__tests__/platformReliabilityHardening.test.js` (14 assertions); strengthened `revenueLedgerGuard`, `firestoreRulesCompile`, `noFabricatedData`.
-- **Verification** — lint 0 errors/0 warnings; build exit 0; full Jest 3038 passed / 5 skipped / 3043 total (297 suites) after the guard updates.
+- **Verification** — lint 0 errors/0 warnings; build exit 0; full Jest 3039 passed / 5 skipped / 3044 total (297 suites) after the guard updates.
 - **Remaining risk** — production verification requires deploying the functions/rules and a Stripe test-mode invoice/proration replay. No production data or deployment was touched.

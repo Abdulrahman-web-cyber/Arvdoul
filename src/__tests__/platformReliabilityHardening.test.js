@@ -67,6 +67,15 @@ describe('monetization revenue safety', () => {
   });
 });
 
+describe('admin route zero-trust', () => {
+  test('the console is never authorized from a warm client cache', () => {
+    const routes = read('src/routes/AppRoutes.jsx');
+    expect(routes).toContain('const [allowed, setAllowed] = useState(null);');
+    expect(routes).toContain('if (cached === false && mounted) setAllowed(false);');
+    expect(routes).toContain('if (mounted) setAllowed(false);');
+  });
+});
+
 describe('admin moderation reliability', () => {
   const admin = read('functions/admin.js');
   const contentScreen = read('src/screens/Admin/AdminContentManagementScreen.jsx');
@@ -132,9 +141,11 @@ describe('editor durability', () => {
 });
 
 describe('notification routing fallbacks', () => {
-  test('a tip notification without actionUrl still lands on its Spark or wallet', () => {
+  test('a tip notification without actionUrl still lands on its Spark, post or wallet', () => {
     const screen = read('src/screens/NotificationsScreen.jsx');
     expect(screen).toContain("notif.type === 'tip' || notif.type === 'tip_received'");
-    expect(screen).toMatch(/\/wallet'/);
+    expect(screen).toContain('tipTarget = `/sparks/${notif.videoId}`');
+    expect(screen).toContain('tipTarget = `/post/${notif.postId}`');
+    expect(screen).toContain("navigate(tipTarget || '/wallet')");
   });
 });

@@ -1105,10 +1105,10 @@ export default function NotificationsScreen() {
       return;
     }
     if (notif.type === 'tip' || notif.type === 'tip_received') {
-      const tipTarget = notif.actionUrl && String(notif.actionUrl).startsWith('/')
-        ? notif.actionUrl
-        : (notif.videoId || notif.postId ? `/sparks/${notif.videoId || notif.postId}` : '/wallet');
-      navigate(tipTarget);
+      let tipTarget = notif.actionUrl && String(notif.actionUrl).startsWith('/') ? notif.actionUrl : null;
+      if (!tipTarget && notif.videoId) tipTarget = `/sparks/${notif.videoId}`;
+      if (!tipTarget && notif.postId) tipTarget = `/post/${notif.postId}`;
+      navigate(tipTarget || '/wallet');
       return;
     }
     if (notif.actionUrl && (String(notif.actionUrl).startsWith('/sparks/') || String(notif.actionUrl).startsWith('/video/'))) {

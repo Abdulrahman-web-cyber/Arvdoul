@@ -308,14 +308,16 @@ const MessagingLayout = ({ children }) => {
 // admins collection, so the roster cannot be enumerated.
 const AdminRoute = ({ children }) => {
   const { user } = useAuth();
-  const [allowed, setAllowed] = useState(() => readWarmAdminStatus(user?.uid));
+  const [allowed, setAllowed] = useState(null);
 
   useEffect(() => {
     let mounted = true;
     const check = async () => {
       if (!user?.uid) { if (mounted) setAllowed(false); return; }
+      // A cached `true` is never authorization: only the server can grant the
+      // console. A cached `false` may hide it while the check runs.
       const cached = readWarmAdminStatus(user.uid);
-      if (cached !== null && mounted) setAllowed(cached);
+      if (cached === false && mounted) setAllowed(false);
       try {
         const { fetchAdminStatus } = await import('../services/callableService.js');
         const isAdmin = await fetchAdminStatus();

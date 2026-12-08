@@ -186,7 +186,7 @@ No production verification is claimed.
 | Support ticket rules | `firestoreRulesCompile` | Static/emulator when available | Pass |
 | Tip notification routing | `platformReliabilityHardening` | Static | Pass |
 | Editor media durability | `platformReliabilityHardening`, `videoEditorWiring` | Static | Pass |
-| Full suite | Jest | All | 3038 passed, 5 skipped |
+| Full suite | Jest | All | 3039 passed, 5 skipped |
 | Build | `npm run build` | Static | Exit 0 |
 | Lint | `npm run lint` | Static | 0 errors, 0 warnings |
 | Stripe proration/payment-failure replay | manual, test mode | Production-like | Requires deploy + Stripe test mode |
