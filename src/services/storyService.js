@@ -1634,20 +1634,34 @@ class UltimateStoryService {
     await this.ensureInitialized();
     const currentUser = this.auth.currentUser;
     if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
+    const idx = Number(optionIndex);
+    if (!Number.isInteger(idx) || idx < 0) {
+      throw new Error('Invalid poll option');
+    }
     const pollRef = this.fs.doc(this.firestore, 'stories', storyId, 'polls', pollId);
     await this.fs.runTransaction(this.firestore, async (transaction) => {
       const snap = await transaction.get(pollRef);
       if (!snap.exists()) throw new Error('Poll not found');
-      const poll = snap.data();
-      if (poll.userVotes?.includes(currentUser.uid)) throw new Error('Already voted');
-      const newVotes = [...(poll.votes || [])];
-      newVotes[optionIndex] = (newVotes[optionIndex] || 0) + 1;
+      const poll = snap.data() || {};
+      const hasVotedInList = Array.isArray(poll.userVotes) && poll.userVotes.includes(currentUser.uid);
+      const hasVotedInChoices = Boolean(
+        poll.userChoices && Object.prototype.hasOwnProperty.call(poll.userChoices, currentUser.uid)
+      );
+      if (hasVotedInList || hasVotedInChoices) throw new Error('Already voted');
+      const existingVotes = Array.isArray(poll.votes) ? poll.votes : [];
+      const optionCount = Array.isArray(poll.options) ? poll.options.length : 0;
+      const targetLength = Math.max(existingVotes.length, optionCount, idx + 1);
+      const newVotes = Array.from({ length: targetLength }, (_, i) => Number(existingVotes[i]) || 0);
+      newVotes[idx] += 1;
+      const nextUserVotes = Array.from(
+        new Set([...(Array.isArray(poll.userVotes) ? poll.userVotes : []), currentUser.uid])
+      );
       transaction.update(pollRef, {
         votes: newVotes,
-        userVotes: [...(poll.userVotes || []), currentUser.uid],
+        userVotes: nextUserVotes,
         // Record *which* option so the viewer can show the result rather than
         // just "you voted".
-        [`userChoices.${currentUser.uid}`]: optionIndex,
+        [`userChoices.${currentUser.uid}`]: idx,
         updatedAt: serverTimestamp(),
       });
     });

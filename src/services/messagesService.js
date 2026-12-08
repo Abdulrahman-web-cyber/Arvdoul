@@ -1285,7 +1285,9 @@ class UltimateMessagingService {
       if (!snap.exists()) return { success: false, error: 'Conversation not found' };
 
       let conv = { id: snap.id, ...snap.data() };
-      if (!conv.participants.includes(currentUser.uid)) throw new Error('Not a participant');
+      if (!Array.isArray(conv.participants) || !conv.participants.includes(currentUser.uid)) {
+        throw new Error('Not a participant');
+      }
       if (conv.hiddenFor?.includes(currentUser.uid)) {
         return { success: false, error: 'Conversation hidden' };
       }
@@ -2343,12 +2345,16 @@ class UltimateMessagingService {
 
   async setConversationReadReceipts(conversationId, userId, disableReadReceipts) {
     await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
     const conv = await this.getConversation(conversationId);
     if (!conv.success) throw new Error('Conversation not found');
-    if (conv.conversation.admins?.includes(userId) || conv.conversation.createdBy === userId || conv.conversation.type === 'direct') {
+    const c = conv.conversation;
+    const isConvAdmin = c.admins?.includes(uid) || c.ownerId === uid || c.createdBy === uid || ['owner', 'admin'].includes(c.roles?.[uid]);
+    if (isConvAdmin || c.type === 'direct') {
       const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
       await this.fs.updateDoc(convRef, { disableReadReceipts, updatedAt: this.fs.serverTimestamp() });
       this.conversationsCache.delete(conversationId);
+      this._invalidateUserConversationsCache?.(uid);
       return { success: true };
     } else {
       throw new Error('Only admins can change read receipt settings');
@@ -2361,7 +2367,8 @@ class UltimateMessagingService {
     const conv = await this.getConversation(conversationId);
     if (!conv.success) throw new Error('Conversation not found');
     const c = conv.conversation;
-    const allowed = c.type === 'direct' || c.admins?.includes(uid) || c.createdBy === uid;
+    const isConvAdmin = c.admins?.includes(uid) || c.ownerId === uid || c.createdBy === uid || ['owner', 'admin'].includes(c.roles?.[uid]);
+    const allowed = c.type === 'direct' || isConvAdmin;
     if (!allowed) throw new Error('Only group admins can change disappearing message timers');
 
     const seconds = Number(secondsOrNull) > 0 ? Math.floor(Number(secondsOrNull)) : null;
@@ -2372,6 +2379,7 @@ class UltimateMessagingService {
       updatedAt: this.fs.serverTimestamp(),
     });
     this.conversationsCache.delete(conversationId);
+    this._invalidateUserConversationsCache?.(uid);
     return { success: true, ephemeral: Boolean(seconds), disappearAfter: seconds };
   }
 
@@ -3050,49 +3058,61 @@ class UltimateMessagingService {
 
   async muteConversation(conversationId, userId) {
     await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { mutedBy: arrayUnion(userId), updatedAt: this.fs.serverTimestamp() });
+    await this.fs.updateDoc(convRef, { mutedBy: arrayUnion(uid), updatedAt: this.fs.serverTimestamp() });
     this.conversationsCache.delete(conversationId);
+    this._invalidateUserConversationsCache?.(uid);
     return { success: true };
   }
 
   async unmuteConversation(conversationId, userId) {
     await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { mutedBy: arrayRemove(userId), updatedAt: this.fs.serverTimestamp() });
+    await this.fs.updateDoc(convRef, { mutedBy: arrayRemove(uid), updatedAt: this.fs.serverTimestamp() });
     this.conversationsCache.delete(conversationId);
+    this._invalidateUserConversationsCache?.(uid);
     return { success: true };
   }
 
   async archiveConversation(conversationId, userId) {
     await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { archivedBy: arrayUnion(userId), updatedAt: this.fs.serverTimestamp() });
+    await this.fs.updateDoc(convRef, { archivedBy: arrayUnion(uid), updatedAt: this.fs.serverTimestamp() });
     this.conversationsCache.delete(conversationId);
+    this._invalidateUserConversationsCache?.(uid);
     return { success: true };
   }
 
   async pinConversation(conversationId, userId) {
     await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { pinnedBy: arrayUnion(userId), updatedAt: this.fs.serverTimestamp() });
+    await this.fs.updateDoc(convRef, { pinnedBy: arrayUnion(uid), updatedAt: this.fs.serverTimestamp() });
     this.conversationsCache.delete(conversationId);
+    this._invalidateUserConversationsCache?.(uid);
     return { success: true };
   }
 
   async unpinConversation(conversationId, userId) {
     await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { pinnedBy: arrayRemove(userId), updatedAt: this.fs.serverTimestamp() });
+    await this.fs.updateDoc(convRef, { pinnedBy: arrayRemove(uid), updatedAt: this.fs.serverTimestamp() });
     this.conversationsCache.delete(conversationId);
+    this._invalidateUserConversationsCache?.(uid);
     return { success: true };
   }
 
   async unarchiveConversation(conversationId, userId) {
     await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { archivedBy: arrayRemove(userId), updatedAt: this.fs.serverTimestamp() });
+    await this.fs.updateDoc(convRef, { archivedBy: arrayRemove(uid), updatedAt: this.fs.serverTimestamp() });
     this.conversationsCache.delete(conversationId);
+    this._invalidateUserConversationsCache?.(uid);
     return { success: true };
   }
 
@@ -3208,228 +3228,167 @@ class UltimateMessagingService {
 
   async leaveGroup(conversationId, userId) {
     await this.ensureInitialized();
-    const conv = await this.getConversation(conversationId);
-    if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
-    if (!conv.conversation.participants.includes(userId)) throw new Error('Not a participant');
-
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-
-    if (conv.conversation.admins?.includes(userId) && conv.conversation.admins.length === 1) {
-      const otherParticipants = conv.conversation.participants.filter(p => p !== userId);
-      if (otherParticipants.length > 0) {
-        const newAdmin = otherParticipants[0];
-        await this.fs.updateDoc(convRef, {
-          admins: [newAdmin],
-          [`roles.${newAdmin}`]: 'admin',
-          updatedAt: this.fs.serverTimestamp()
-        });
-        await this._sendSystemMessage(conversationId, 'admin_transferred', {
-          from: userId,
-          to: newAdmin,
-          reason: 'Previous admin left the group',
-        });
-      } else {
-        await this.fs.updateDoc(convRef, { isActive: false, updatedAt: this.fs.serverTimestamp() });
-        return { success: true, groupClosed: true };
-      }
-    }
-
-    // Send the "left" notice BEFORE the membership update: the create rule
-    // requires the sender to still be a participant, and after the removal the
-    // departing member no longer is. (The admin-transfer notice above is
-    // likewise sent while the member is still present.)
-    await this._sendSystemMessage(conversationId, 'user_left', { userId });
-
-    await this.fs.updateDoc(convRef, {
-      participants: arrayRemove(userId),
-      participantCount: increment(-1),
-      hiddenFor: arrayUnion(userId),
-      updatedAt: this.fs.serverTimestamp(),
+    const uid = userId || this.auth?.currentUser?.uid;
+    const res = await this.manageGroupMember({
+      conversationId,
+      targetUserId: uid,
+      action: 'leave',
     });
     this.conversationsCache.delete(conversationId);
-    return { success: true };
+    this._invalidateConversationMessagesCache(conversationId);
+    if (uid) this._invalidateUserConversationsCache?.(uid);
+    return { success: true, ...res };
   }
 
   async addParticipants(conversationId, userIds, adminId) {
     await this.ensureInitialized();
-    const conv = await this.getConversation(conversationId);
-    if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
-    if (!conv.conversation.admins?.includes(adminId)) throw new Error('Only admins can add');
+    const ids = [...new Set((Array.isArray(userIds) ? userIds : [userIds]).filter(Boolean))];
+    if (ids.length === 0) return { success: true, added: 0 };
 
-    const newUsers = userIds.filter(id => !conv.conversation.participants.includes(id));
-    if (newUsers.length === 0) return { success: true, added: 0 };
-
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, {
-      participants: arrayUnion(...newUsers),
-      participantCount: increment(newUsers.length),
-      updatedAt: this.fs.serverTimestamp(),
-    });
-
-    await this._sendSystemMessage(conversationId, 'participants_added', {
-      addedBy: adminId,
-      addedUsers: newUsers,
-    });
-
+    let added = 0;
+    let lastError = null;
+    for (const targetUserId of ids) {
+      try {
+        await this.manageGroupMember({
+          conversationId,
+          targetUserId,
+          action: 'add',
+        });
+        added += 1;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    if (added === 0 && lastError) {
+      throw lastError;
+    }
     this.conversationsCache.delete(conversationId);
-    return { success: true, added: newUsers.length };
+    this._invalidateConversationMessagesCache(conversationId);
+    if (adminId || this.auth?.currentUser?.uid) {
+      this._invalidateUserConversationsCache?.(adminId || this.auth.currentUser.uid);
+    }
+    return { success: true, added };
   }
 
   async removeParticipants(conversationId, userIds, adminId) {
     await this.ensureInitialized();
-    const conv = await this.getConversation(conversationId);
-    if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
-    if (!conv.conversation.admins?.includes(adminId)) throw new Error('Only admins can remove');
+    const ids = [...new Set((Array.isArray(userIds) ? userIds : [userIds]).filter(Boolean))];
+    if (ids.length === 0) return { success: true, removed: 0 };
 
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, {
-      participants: arrayRemove(...userIds),
-      participantCount: increment(-userIds.length),
-      updatedAt: this.fs.serverTimestamp(),
-    });
-    for (const uid of userIds) {
-      await this.fs.updateDoc(convRef, { hiddenFor: arrayUnion(uid) });
+    let removed = 0;
+    let lastError = null;
+    for (const targetUserId of ids) {
+      try {
+        await this.manageGroupMember({
+          conversationId,
+          targetUserId,
+          action: 'remove',
+        });
+        removed += 1;
+      } catch (err) {
+        lastError = err;
+      }
     }
-
-    await this._sendSystemMessage(conversationId, 'participants_removed', {
-      removedBy: adminId,
-      removedUsers: userIds,
-    });
-
+    if (removed === 0 && lastError) {
+      throw lastError;
+    }
     this.conversationsCache.delete(conversationId);
-    return { success: true, removed: userIds.length };
+    this._invalidateConversationMessagesCache(conversationId);
+    if (adminId || this.auth?.currentUser?.uid) {
+      this._invalidateUserConversationsCache?.(adminId || this.auth.currentUser.uid);
+    }
+    return { success: true, removed };
   }
 
   async updateGroupInfo(conversationId, updates, adminId) {
     await this.ensureInitialized();
-    const conv = await this.getConversation(conversationId);
-    if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
-    if (!conv.conversation.admins?.includes(adminId)) throw new Error('Admin required');
-
-    const allowed = ['name', 'photoURL', 'description', 'rules', 'settings', 'groupSettings'];
-    const safeUpdates = Object.keys(updates).filter(k => allowed.includes(k)).reduce((obj, k) => ({ ...obj, [k]: updates[k] }), {});
-    // Group policy lives in `settings` (written by the create-group callable and
-    // read by every server check). Writing a parallel `groupSettings` map made
-    // the edit persist while changing nothing the server enforces.
-    const settingsPatch = updates.settings || updates.groupSettings;
-    if (settingsPatch && typeof settingsPatch === 'object') {
-      safeUpdates.settings = { ...(conv.conversation.settings || {}), ...settingsPatch };
-      delete safeUpdates.groupSettings;
+    if (!updates || typeof updates !== 'object') return { success: true, noChanges: true };
+    const payload = {};
+    if (typeof updates.name === 'string') payload.name = updates.name;
+    if (typeof updates.description === 'string') payload.description = updates.description;
+    if (typeof updates.photoURL === 'string') payload.photoURL = updates.photoURL;
+    const rawSettings = updates.settings || updates.groupSettings;
+    if (rawSettings && typeof rawSettings === 'object') {
+      const normalized = { ...rawSettings };
+      for (const k of ['whoCanSend', 'whoCanInvite', 'whoCanEditInfo', 'whoCanPin']) {
+        if (normalized[k] === 'all') normalized[k] = 'everyone';
+      }
+      payload.settings = normalized;
     }
-    if (Object.keys(safeUpdates).length === 0) return { success: true, noChanges: true };
+    if (Object.keys(payload).length === 0) return { success: true, noChanges: true };
 
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { ...safeUpdates, updatedAt: this.fs.serverTimestamp() });
-
-    if (updates.name || updates.photoURL) {
-      await this._sendSystemMessage(conversationId, 'group_info_updated', {
-        updatedBy: adminId,
-        changes: Object.keys(safeUpdates),
-      });
-    }
+    await this.updateGroupSettings(conversationId, payload);
     this.conversationsCache.delete(conversationId);
-    return { success: true, updated: safeUpdates };
+    if (adminId || this.auth?.currentUser?.uid) {
+      this._invalidateUserConversationsCache?.(adminId || this.auth.currentUser.uid);
+    }
+    return { success: true, updated: payload };
   }
 
   async setUserRole(conversationId, targetUserId, newRole, adminId) {
     await this.ensureInitialized();
     if (!MESSAGING_CONFIG.GROUP_ROLES.includes(newRole)) throw new Error('Invalid role');
-    const conv = await this.getConversation(conversationId);
-    if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
-    if (!conv.conversation.admins?.includes(adminId)) throw new Error('Admin required');
-
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { [`roles.${targetUserId}`]: newRole, updatedAt: this.fs.serverTimestamp() });
-
-    if (newRole === 'admin') {
-      if (!conv.conversation.admins.includes(targetUserId)) {
-        await this.fs.updateDoc(convRef, { admins: arrayUnion(targetUserId) });
-      }
-      await this.fs.updateDoc(convRef, { moderators: arrayRemove(targetUserId) });
-    } else if (newRole === 'moderator') {
-      if (!conv.conversation.moderators.includes(targetUserId)) {
-        await this.fs.updateDoc(convRef, { moderators: arrayUnion(targetUserId) });
-      }
-      await this.fs.updateDoc(convRef, { admins: arrayRemove(targetUserId) });
-    } else {
-      await this.fs.updateDoc(convRef, { admins: arrayRemove(targetUserId), moderators: arrayRemove(targetUserId) });
-    }
-
-    await this._sendSystemMessage(conversationId, 'role_changed', {
-      changedBy: adminId,
-      targetUser: targetUserId,
-      newRole,
+    await this.manageGroupMember({
+      conversationId,
+      targetUserId,
+      action: 'assignRole',
+      role: newRole,
     });
     this.conversationsCache.delete(conversationId);
+    if (adminId || this.auth?.currentUser?.uid) {
+      this._invalidateUserConversationsCache?.(adminId || this.auth.currentUser.uid);
+    }
     return { success: true };
   }
 
   async addModerator(conversationId, userId, adminId) { return this.setUserRole(conversationId, userId, 'moderator', adminId); }
 
   async removeModerator(conversationId, userId, adminId) {
-    const conv = await this.getConversation(conversationId);
-    if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
-    if (!conv.conversation.admins?.includes(adminId)) throw new Error('Admin required');
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, {
-      moderators: arrayRemove(userId),
-      [`roles.${userId}`]: 'member',
-      updatedAt: this.fs.serverTimestamp(),
-    });
-    await this._sendSystemMessage(conversationId, 'moderator_removed', { removedBy: adminId, targetUser: userId });
-    this.conversationsCache.delete(conversationId);
-    return { success: true };
+    return this.setUserRole(conversationId, userId, 'member', adminId);
   }
 
   async transferAdmin(conversationId, newAdminId, currentAdminId) {
     await this.ensureInitialized();
-    const conv = await this.getConversation(conversationId);
-    if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
-    if (!conv.conversation.admins?.includes(currentAdminId)) throw new Error('Only admins can transfer ownership');
-
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.runTransaction(this.firestore, async (transaction) => {
-      transaction.update(convRef, {
-        admins: arrayRemove(currentAdminId),
-        [`roles.${currentAdminId}`]: 'member',
-      });
-      transaction.update(convRef, {
-        admins: arrayUnion(newAdminId),
-        [`roles.${newAdminId}`]: 'admin',
-        updatedAt: this.fs.serverTimestamp(),
-      });
+    await this.manageGroupMember({
+      conversationId,
+      targetUserId: newAdminId,
+      action: 'assignRole',
+      role: 'owner',
     });
-    await this._sendSystemMessage(conversationId, 'admin_transferred', { from: currentAdminId, to: newAdminId });
     this.conversationsCache.delete(conversationId);
+    if (currentAdminId || this.auth?.currentUser?.uid) {
+      this._invalidateUserConversationsCache?.(currentAdminId || this.auth.currentUser.uid);
+    }
     return { success: true };
   }
 
   async muteMember(conversationId, targetUserId, byUserId) {
     await this.ensureInitialized();
-    const conv = await this.getConversation(conversationId);
-    if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
-    const isAdmin = conv.conversation.admins?.includes(byUserId);
-    const isMod = conv.conversation.moderators?.includes(byUserId);
-    if (!isAdmin && !isMod) throw new Error('Only admins or moderators can mute members');
-    if (conv.conversation.admins?.includes(targetUserId)) throw new Error('Cannot mute an admin');
-
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { silencedBy: arrayUnion(targetUserId), updatedAt: this.fs.serverTimestamp() });
+    await this.manageGroupMember({
+      conversationId,
+      targetUserId,
+      action: 'toggleMuteMember',
+      muted: true,
+    });
     this.conversationsCache.delete(conversationId);
+    if (byUserId || this.auth?.currentUser?.uid) {
+      this._invalidateUserConversationsCache?.(byUserId || this.auth.currentUser.uid);
+    }
     return { success: true };
   }
 
   async unmuteMember(conversationId, targetUserId, byUserId) {
     await this.ensureInitialized();
-    const conv = await this.getConversation(conversationId);
-    if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
-    const isAdmin = conv.conversation.admins?.includes(byUserId);
-    const isMod = conv.conversation.moderators?.includes(byUserId);
-    if (!isAdmin && !isMod) throw new Error('Only admins or moderators can unmute members');
-
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { silencedBy: arrayRemove(targetUserId), updatedAt: this.fs.serverTimestamp() });
+    await this.manageGroupMember({
+      conversationId,
+      targetUserId,
+      action: 'toggleMuteMember',
+      muted: false,
+    });
     this.conversationsCache.delete(conversationId);
+    if (byUserId || this.auth?.currentUser?.uid) {
+      this._invalidateUserConversationsCache?.(byUserId || this.auth.currentUser.uid);
+    }
     return { success: true };
   }
 
@@ -3492,6 +3451,9 @@ class UltimateMessagingService {
       ...(payload || {}),
     });
     this.conversationsCache.delete(conversationId);
+    if (this.auth?.currentUser?.uid) {
+      this._invalidateUserConversationsCache(this.auth.currentUser.uid);
+    }
     return res;
   }
 
@@ -3569,7 +3531,15 @@ class UltimateMessagingService {
     await this.ensureInitialized();
     const conv = await this.getConversation(conversationId);
     if (!conv.success || conv.conversation.type !== 'group') throw new Error('Not a group');
-    if (!conv.conversation.admins?.includes(adminId)) throw new Error('Admin required');
+    const c = conv.conversation;
+    const isReviewer = Boolean(
+      c.admins?.includes(adminId) ||
+      c.ownerId === adminId ||
+      c.createdBy === adminId ||
+      c.moderators?.includes(adminId) ||
+      ['owner', 'admin', 'moderator'].includes(c.roles?.[adminId])
+    );
+    if (!isReviewer) throw new Error('Admin or moderator required');
 
     const invitesRef = this.fs.collection(this.firestore, 'group_invites');
     const q = this.fs.query(invitesRef, this.fs.where('conversationId', '==', conversationId), this.fs.limit(50));

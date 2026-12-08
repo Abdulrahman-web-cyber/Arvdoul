@@ -552,7 +552,15 @@ class EnterpriseFirestoreService {
     await this.ensureInitialized();
     if (options.cacheFirst !== false) {
       const cached = this.cache.get(postId);
-      if (cached) return { success: true, post: cached, cached: true };
+      if (cached) {
+        countersManager.hydrateFromCache({
+          items: [cached],
+          collection: 'posts',
+          fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+          scope: 'stats',
+        });
+        return { success: true, post: cached, cached: true };
+      }
     }
     try {
       const { doc, getDoc } = this.firestoreMethods;
@@ -1300,45 +1308,55 @@ class EnterpriseFirestoreService {
         uid = this.auth?.currentUser?.uid || localStorage.getItem('arvdoul_uid') || localStorage.getItem('uid') || null;
       } catch { /* ignore */ }
     }
+    let warmPatched = false;
     try {
       if (detail.type === 'deleted' || detail.type === 'hidden') {
         removeWarmFeedPost(uid, detail.postId);
+        warmPatched = true;
       } else if (detail.type === 'updated' && detail.updates) {
         patchWarmFeedPost(uid, detail.postId, detail.updates);
+        warmPatched = true;
       } else if (detail.type === 'poll_voted' && detail.poll) {
         patchWarmFeedPost(uid, detail.postId, (p) => ({
           ...p,
           poll: { ...(p.poll || {}), ...detail.poll },
         }));
+        warmPatched = true;
       } else if (detail.type === 'question_updated' && detail.question) {
         patchWarmFeedPost(uid, detail.postId, { question: detail.question });
+        warmPatched = true;
       } else if (detail.type === 'liked') {
         patchWarmFeedPost(uid, detail.postId, (p) => ({
           ...p,
           stats: { ...(p.stats || {}), likes: (p.stats?.likes ?? 0) + 1 },
         }));
+        warmPatched = true;
       } else if (detail.type === 'unliked') {
         patchWarmFeedPost(uid, detail.postId, (p) => ({
           ...p,
           stats: { ...(p.stats || {}), likes: Math.max(0, (p.stats?.likes ?? 1) - 1) },
         }));
+        warmPatched = true;
       } else if (detail.type === 'comment_added') {
         patchWarmFeedPost(uid, detail.postId, (p) => ({
           ...p,
           stats: { ...(p.stats || {}), comments: (p.stats?.comments ?? 0) + 1 },
         }));
+        warmPatched = true;
       } else if (detail.type === 'comment_deleted') {
         patchWarmFeedPost(uid, detail.postId, (p) => ({
           ...p,
           stats: { ...(p.stats || {}), comments: Math.max(0, (p.stats?.comments ?? 1) - 1) },
         }));
+        warmPatched = true;
       } else if (detail.type === 'shared') {
         patchWarmFeedPost(uid, detail.postId, (p) => ({
           ...p,
           stats: { ...(p.stats || {}), shares: (p.stats?.shares ?? 0) + 1 },
         }));
+        warmPatched = true;
       }
-      window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', { detail }));
+      window.dispatchEvent(new CustomEvent('arvdoul:post_mutated', { detail: { ...detail, _warmPatched: warmPatched } }));
     } catch { /* ignore */ }
   }
 
@@ -1791,7 +1809,10 @@ class EnterpriseFirestoreService {
       const explicitIds = Array.isArray(options?.optionIds) ? options.optionIds.filter(Boolean).slice(0, 10) : [];
       const candidateIds = explicitIds.length > 0
         ? explicitIds
-        : Array.from({ length: optionCount }, (_, idx) => `opt_${idx}`);
+        : Array.from(new Set([
+            ...Array.from({ length: optionCount }, (_, idx) => `opt_${idx}`),
+            ...Array.from({ length: optionCount }, (_, idx) => `opt-${idx}`),
+          ]));
       const snaps = await Promise.all(
         candidateIds.map((candidateOptId) =>
           getDoc(doc(this.firestore, 'posts', postId, 'poll_votes', `${userId}_${candidateOptId}`)).catch(() => null)
@@ -1971,6 +1992,12 @@ class EnterpriseFirestoreService {
         } catch {
           return { success: true, alreadyVoted: true };
         }
+      }
+      if (error?.message && (code.includes('failed-precondition') || code.includes('not-found') || code.includes('invalid-argument'))) {
+        const preserved = new Error(error.message);
+        preserved.code = error.code || 'unknown';
+        preserved.originalError = error;
+        throw preserved;
       }
       throw enhanceError(error, 'Failed to vote on poll');
     }

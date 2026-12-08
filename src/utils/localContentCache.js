@@ -549,7 +549,18 @@ function compactWarmFeedPost(p) {
     visibility: p.visibility || 'public',
     isVerified: Boolean(p.isVerified),
     isCreator: Boolean(p.isCreator),
-    stats: p.stats ? { likes: p.stats.likes, comments: p.stats.comments, shares: p.stats.shares, saves: p.stats.saves } : {},
+    stats: p.stats
+      ? {
+          likes: p.stats.likes,
+          comments: p.stats.comments,
+          shares: p.stats.shares,
+          saves: p.stats.saves,
+          gifts: p.stats.gifts,
+          giftValue: p.stats.giftValue,
+          views: p.stats.views,
+          pollVotes: p.stats.pollVotes,
+        }
+      : {},
     poll: p.poll || null,
     question: p.question || null,
     repostData: p.repostData || null,

@@ -380,7 +380,7 @@ class CountersManager {
     try {
       const { firestore, m } = await this._withTimeout(
         this._ensure(),
-        2000,
+        3000,
         () => ({ timedOut: true })
       );
       if (!firestore || !m) return items;
@@ -467,7 +467,7 @@ class CountersManager {
             // Web SDK v12 has no getAll(); read bounded chunk refs concurrently via getDoc.
             const snaps = await this._withTimeout(
               Promise.all(refs.map((r) => m.getDoc(r))),
-              2500,
+              5000,
               () => null
             );
             if (Array.isArray(snaps)) {
@@ -558,6 +558,82 @@ class CountersManager {
       this.logger.warn('applyAll shard read skipped; keeping legacy counts', { collection, error: e?.message });
     }
     return items;
+  }
+
+  /**
+   * Synchronously overlay cached/optimistic counter values (0 network reads)
+   * onto warm/IDB-hydrated items so cached posts retain real engagement counts.
+   */
+  hydrateFromCache({ items, collection, idField = 'id', fields, scope = 'stats', fieldAliases = {} }) {
+    if (!Array.isArray(items) || items.length === 0 || !Array.isArray(fields) || fields.length === 0) {
+      return items;
+    }
+    items.forEach((item) => {
+      const id = item && item[idField];
+      if (!id) return;
+      fields.forEach((field) => {
+        const docKey = `${collection}/${id}:${field}`;
+        let cachedValue = null;
+        let hasCached = false;
+
+        const pending = this._getPendingDelta(docKey);
+        if (pending && Number.isFinite(pending.expectedValue)) {
+          cachedValue = Math.max(0, pending.expectedValue);
+          hasCached = true;
+        }
+        if (!hasCached) {
+          const sumEntry = this._sumCache.get(docKey);
+          if (sumEntry && sumEntry.found && Number.isFinite(sumEntry.value)) {
+            cachedValue = Math.max(0, sumEntry.value);
+            hasCached = true;
+          }
+        }
+        if (!hasCached && this._persist) {
+          const l1 = cacheManager.get('counters', docKey);
+          if (l1 !== null && l1 !== undefined && Number.isFinite(Number(l1))) {
+            cachedValue = Math.max(0, Number(l1));
+            hasCached = true;
+          } else {
+            const l2 = this._readL2(docKey);
+            if (l2 && l2.found && Number.isFinite(l2.value)) {
+              cachedValue = Math.max(0, l2.value);
+              hasCached = true;
+            }
+          }
+        }
+
+        if (!hasCached) return;
+        if (scope === 'stats') {
+          item.stats = item.stats || {};
+          item.stats[field] = cachedValue;
+        } else {
+          item[fieldAliases[field] || field] = cachedValue;
+        }
+      });
+    });
+    return items;
+  }
+
+  /**
+   * Seed L1/L2 SWR counter caches from authoritative live stats (e.g. subscribeToPostStats)
+   * without overriding any active optimistic delta.
+   */
+  seedCachedCounts({ docPath, stats }) {
+    if (!docPath || !stats || typeof stats !== 'object') return;
+    const now = Date.now();
+    Object.entries(stats).forEach(([field, raw]) => {
+      if (raw === null || raw === undefined) return;
+      const numeric = Number(raw);
+      if (!Number.isFinite(numeric) || numeric < 0) return;
+      const docKey = this._docKey(docPath, field);
+      if (this._getPendingDelta(docKey)) return;
+      const value = Math.max(0, numeric);
+      this._sumCache.set(docKey, { found: true, value, ts: now });
+      if (this._persist) {
+        cacheManager.set('counters', docKey, value, SUM_CACHE_TTL_MS);
+      }
+      this._writeL2(docKey, value, true);
+    });
   }
 
   clearCache() {

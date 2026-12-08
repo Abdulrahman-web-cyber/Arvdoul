@@ -1665,6 +1665,7 @@ class UltimateFeedService {
         const excludeOnPage = lastDoc ? scrollSeenIds : new Set();
         const newPosts = mlFeed.feed.filter(p => !seenPostIds.has(p.id) && !excludeOnPage.has(p.id));
         const finalFeed = this._finalizeFeedOptimized(newPosts, userId, options);
+        await this._overlayFeedCounters({ ml: finalFeed });
         finalFeed.forEach((p) => { if (p?.id) scrollSeenIds.add(p.id); });
         const nextCursor = mlFeed.nextCursor || this._encodeCursorFromFeed(finalFeed);
         this._recordSeenPosts(seenKey, finalFeed);
@@ -1909,7 +1910,7 @@ class UltimateFeedService {
       await countersManager.applyAll({
         items: Array.from(uniqueById.values()),
         collection: 'posts',
-        fields: ['likes', 'comments', 'shares', 'saves', 'views'],
+        fields: ['likes', 'comments', 'shares', 'saves', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
       });
       allRefs.forEach((p) => {
@@ -2504,7 +2505,17 @@ class UltimateFeedService {
     const cursorKey = this._serializeCursorKey(cursor);
     const key = `feed_page_${userId}_${feedType}_${limit}_${cursorKey}`;
     const cached = this.cache.get(key);
-    if (cached && Date.now() - cached.timestamp < FEED_CONFIG.PERFORMANCE.PAGE_CACHE_TTL) return cached.data;
+    if (cached && Date.now() - cached.timestamp < FEED_CONFIG.PERFORMANCE.PAGE_CACHE_TTL) {
+      if (Array.isArray(cached.data?.feed)) {
+        countersManager.hydrateFromCache({
+          items: cached.data.feed,
+          collection: 'posts',
+          fields: ['likes', 'comments', 'shares', 'saves', 'gifts', 'giftValue', 'views'],
+          scope: 'stats',
+        });
+      }
+      return cached.data;
+    }
     return null;
   }
 

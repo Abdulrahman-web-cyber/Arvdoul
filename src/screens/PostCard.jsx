@@ -15,6 +15,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMe
 import { createPortal } from 'react-dom';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { patchWarmFeedPost, readLocalLikes, setLocalLike } from '../utils/localContentCache.js';
+import { countersManager } from '../utils/CountersManager.js';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useTheme } from '../context/ThemeContext';
@@ -307,6 +308,9 @@ const FOCUSABLE_SELECTOR = 'a[href],button:not([disabled]),[tabindex]:not([tabin
 function userMessage(err, fallback) {
   const code = String(err?.code || '');
   const text = String(err?.message || '');
+  if (/already voted/i.test(text) || /already-exists/i.test(code)) return 'You have already voted in this poll.';
+  if (/poll.*closed|poll.*ended/i.test(text)) return 'This poll has closed.';
+  if (/option not found|no poll/i.test(text)) return 'This poll option is no longer available.';
   if (/insufficient/i.test(text) || /insufficient/i.test(code)) return 'Not enough coins.';
   if (/permission-denied|unauthenticated/i.test(code) || /permission|unauthori[sz]ed/i.test(text)) return 'You do not have permission to do that.';
   if (/unavailable|network|offline|timeout|deadline/i.test(code + text)) return 'Connection problem. Please try again.';
@@ -1244,11 +1248,30 @@ function PostCardContent({
   }, [ui.showGiftPicker, uid]);
 
   // Live stats only while the card is on screen.
+  const lastSyncedStatsRef = useRef({});
   useEffect(() => {
     if (!postId || !isVisible || typeof firestoreService.subscribeToPostStats !== 'function') return undefined;
     let active = true;
     const unsub = firestoreService.subscribeToPostStats(postId, (stats) => {
-      if (active) dispatchGuardedStats(stats);
+      if (!active) return;
+      dispatchGuardedStats(stats);
+      if (stats && typeof stats === 'object') {
+        countersManager.seedCachedCounts({ docPath: `posts/${postId}`, stats });
+        const prev = lastSyncedStatsRef.current || {};
+        let changed = false;
+        for (const field of ['likes', 'comments', 'shares', 'saves', 'gifts', 'giftValue', 'views']) {
+          if (typeof stats[field] === 'number' && Number.isFinite(stats[field]) && prev[field] !== stats[field]) {
+            changed = true;
+            break;
+          }
+        }
+        if (changed) {
+          lastSyncedStatsRef.current = { ...prev, ...stats };
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('arvdoul:post_stats_synced', { detail: { postId, stats } }));
+          }
+        }
+      }
     });
     return () => {
       active = false;
@@ -1722,13 +1745,6 @@ function PostCardContent({
             recentViewerActionRef.current.likedAt = Date.now();
             recentViewerActionRef.current.liked = targetLiked;
             if (!res?.alreadyLiked && !res?.localOnly && baseline && baseline.liked !== targetLiked) {
-              patchWarmFeedPost(uid, postId, (p) => ({
-                ...p,
-                stats: {
-                  ...(p.stats || {}),
-                  likes: Math.max(0, (Number(p?.stats?.likes) || 0) + (targetLiked ? 1 : -1)),
-                },
-              }));
               import('../store/profileStore.js')
                 .then(({ useProfileStore }) => {
                   useProfileStore.getState().adjustPostLikes?.(postId, targetLiked ? 1 : -1);

@@ -12,11 +12,13 @@ async function checkRateLimit(userId, action, maxOps, windowMs = 60000) {
 
   await admin.firestore().runTransaction(async (t) => {
     const parentRef = admin.firestore().collection('rate_limits').doc(`${userId}_${action}`);
-    const shards = [];
-    for (let i = 0; i < NUM_RATE_SHARDS; i++) {
-      const shardSnap = await t.get(parentRef.collection('shards').doc(String(i)));
-      shards.push(shardSnap.exists ? shardSnap.data() : { count: 0, windowStart: 0 });
-    }
+    const shardRefs = Array.from({ length: NUM_RATE_SHARDS }, (_, i) =>
+      parentRef.collection('shards').doc(String(i))
+    );
+    const shardSnaps = await Promise.all(shardRefs.map((ref) => t.get(ref)));
+    const shards = shardSnaps.map((shardSnap) =>
+      shardSnap.exists ? shardSnap.data() : { count: 0, windowStart: 0 }
+    );
 
     const total = shards.reduce((sum, d) => (d.windowStart >= windowStart ? sum + d.count : sum), 0);
     if (total >= maxOps) {

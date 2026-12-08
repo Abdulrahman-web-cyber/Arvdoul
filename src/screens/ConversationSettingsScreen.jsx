@@ -18,7 +18,7 @@ export default function ConversationSettingsScreen() {
   const confirm = useConfirm();
   const navigate = useNavigate();
   const { conversationId } = useParams();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const { hasTopAppBar } = useLayoutChrome();
@@ -41,18 +41,31 @@ export default function ConversationSettingsScreen() {
   };
 
   const load = useCallback(async () => {
-    if (!conversationId) return;
+    if (!conversationId) {
+      setLoading(false);
+      setLoadError('Conversation not specified.');
+      return;
+    }
+    if (authLoading) {
+      setLoading(true);
+      return;
+    }
+    if (!user?.uid) {
+      setLoading(false);
+      setLoadError('Please sign in to view conversation settings.');
+      return;
+    }
     setLoading(true);
     setLoadError(null);
     try {
-      const messagingService = (await import('../services/messagesService.js')).default || (await import('../services/messagesService.js'));
-      const service = messagingService.getMessagingService ? messagingService.getMessagingService() : messagingService.default?.getMessagingService?.() || messagingService;
+      const mod = await import('../services/messagesService.js');
+      const service = mod.getMessagingService ? mod.getMessagingService() : mod.default?.getMessagingService?.() || mod.default;
       const res = await service.getConversation(conversationId, { cacheFirst: false });
       if (res?.success && res.conversation) {
         setConv(res.conversation);
-        setMuted(res.conversation.mutedBy?.includes(user?.uid) || false);
-        setPinned(res.conversation.pinnedBy?.includes(user?.uid) || false);
-        setArchived(res.conversation.archivedBy?.includes(user?.uid) || false);
+        setMuted(res.conversation.mutedBy?.includes(user.uid) || false);
+        setPinned(res.conversation.pinnedBy?.includes(user.uid) || false);
+        setArchived(res.conversation.archivedBy?.includes(user.uid) || false);
         setDisappearAfter(res.conversation.ephemeral ? Number(res.conversation.disappearAfter || 0) : 0);
         setDisableReceipts(Boolean(res.conversation.disableReadReceipts));
       } else {
@@ -63,7 +76,7 @@ export default function ConversationSettingsScreen() {
     } finally {
       setLoading(false);
     }
-  }, [conversationId, user?.uid]);
+  }, [conversationId, user?.uid, authLoading]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -172,7 +185,24 @@ export default function ConversationSettingsScreen() {
   };
 
   const memberCount = unknownNumber(conv?.participants?.length);
-  const memberNames = (conv?.participantDetails || []).map((p) => p.displayName || p.username).filter(Boolean).join(', ');
+  const rawDetails = conv?.participantDetails;
+  const detailsList = Array.isArray(rawDetails)
+    ? rawDetails
+    : rawDetails && typeof rawDetails === 'object'
+      ? Object.values(rawDetails)
+      : [];
+  const memberNames = detailsList
+    .filter((p) => p && typeof p === 'object')
+    .map((p) => p.displayName || p.name || p.username)
+    .filter(Boolean)
+    .join(', ');
+  const canManageGroupPrefs = Boolean(
+    conv?.type !== 'group' ||
+    conv?.admins?.includes(user?.uid) ||
+    conv?.ownerId === user?.uid ||
+    conv?.createdBy === user?.uid ||
+    ['owner', 'admin'].includes(conv?.roles?.[user?.uid])
+  );
 
   return (
     <div className={cn("flex-1 min-h-0 h-full overflow-y-auto", colors.bg)}>
@@ -276,7 +306,11 @@ export default function ConversationSettingsScreen() {
                 </div>
                 <div className="flex-1 text-left">
                   <p className={cn("font-medium text-sm", colors.text)}>Disappearing Messages</p>
-                  <p className={cn("text-xs", colors.secondary)}>New messages expire automatically after the selected window</p>
+                  <p className={cn("text-xs", colors.secondary)}>
+                    {canManageGroupPrefs
+                      ? 'New messages expire automatically after the selected window'
+                      : 'Only group admins can change disappearing message timers'}
+                  </p>
                 </div>
               </div>
               <div className="grid grid-cols-5 gap-1.5 pt-1">
@@ -290,10 +324,10 @@ export default function ConversationSettingsScreen() {
                   <button
                     key={opt.value}
                     type="button"
-                    disabled={acting}
+                    disabled={acting || !canManageGroupPrefs}
                     onClick={() => handleDisappearChange(opt.value)}
                     className={cn(
-                      "min-h-[38px] rounded-lg text-xs font-semibold transition-colors",
+                      "min-h-[38px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-50",
                       disappearAfter === opt.value
                         ? "bg-arvdoul-purple text-white"
                         : isDark
@@ -310,8 +344,8 @@ export default function ConversationSettingsScreen() {
             <button
               type="button"
               onClick={toggleReadReceipts}
-              disabled={acting}
-              className={cn("w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90", colors.card)}
+              disabled={acting || !canManageGroupPrefs}
+              className={cn("w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90 disabled:opacity-60", colors.card)}
             >
               <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
                 {disableReceipts ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
@@ -321,7 +355,11 @@ export default function ConversationSettingsScreen() {
                   {disableReceipts ? 'Read Receipts Off' : 'Read Receipts On'}
                 </p>
                 <p className={cn("text-xs", colors.secondary)}>
-                  {disableReceipts ? 'Others cannot see when you read their messages' : 'Show read status to participants'}
+                  {!canManageGroupPrefs
+                    ? 'Only group admins can change read receipt settings'
+                    : disableReceipts
+                      ? 'Others cannot see when you read their messages'
+                      : 'Show read status to participants'}
                 </p>
               </div>
             </button>

@@ -137,10 +137,36 @@ const ATTACHMENT_LABEL = {
   vibe_share: 'Shared Vibe',
 };
 
+const CALLS_LAST_SEEN_PREFIX = 'arvdoul_calls_last_seen_';
+
+function readCallsLastSeenMs(uid) {
+  if (!uid || typeof window === 'undefined' || !window.localStorage) return 0;
+  try {
+    const raw = window.localStorage.getItem(`${CALLS_LAST_SEEN_PREFIX}${uid}`);
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeCallsLastSeenMs(uid, ms) {
+  if (!uid || typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const safeMs = Number(ms);
+    if (Number.isFinite(safeMs) && safeMs > 0) {
+      window.localStorage.setItem(`${CALLS_LAST_SEEN_PREFIX}${uid}`, String(safeMs));
+    }
+  } catch { /* ignore */ }
+}
+
 function mapServiceConversation(c, uid) {
+  const detailsList = Array.isArray(c.participantDetails)
+    ? c.participantDetails
+    : Object.values(c.participantDetails || {});
   const isAd = Boolean(c.isAd || c.type === 'ad');
   if (isAd) {
-    const adAuthor = c.participantDetails?.[0];
+    const adAuthor = detailsList[0];
     return {
       id: c.id,
       isAd: true,
@@ -150,6 +176,7 @@ function mapServiceConversation(c, uid) {
       verified: false,
       preview: typeof c.lastMessage?.text === 'string' ? c.lastMessage.text : '',
       attachmentType: null,
+      isMissedCall: false,
       time: '',
       unread: Number(c.unreadCount) || 0,
       muted: false,
@@ -160,7 +187,7 @@ function mapServiceConversation(c, uid) {
     };
   }
 
-  const other = (c.participantDetails || []).find((p) => p && (p.id || p.uid) !== uid);
+  const other = detailsList.find((p) => p && (p.id || p.uid) !== uid);
   const lastMsg = c.lastMessage || {};
   const isGroup = c.type === 'group';
   const isChannel = c.type === 'channel';
@@ -220,6 +247,16 @@ function mapServiceConversation(c, uid) {
     lastRawMs > myLastReadMs + 1500 &&
     Date.now() - lastRawMs < 120000;
 
+  const resolvedAttachmentType =
+    lastMsg.attachment?.type === 'vibe'
+      ? (lastMsg.metadata?.type === 'vibe_reply' ? 'vibe_reply' : 'vibe')
+      : (lastMsg.type && lastMsg.type !== 'text' ? lastMsg.type : null);
+  const callMetaStatus = String(lastMsg.metadata?.status || '').toLowerCase();
+  const isMissedCall = Boolean(
+    (lastMsg.type === 'call' || lastMsg.attachment?.type === 'call') &&
+    (['missed', 'timed_out'].includes(callMetaStatus) || /missed/i.test(String(lastMsg.text || '')))
+  );
+
   return {
     id: c.id,
     isAd: false,
@@ -235,10 +272,8 @@ function mapServiceConversation(c, uid) {
     ),
     verified: Boolean(other?.isVerified),
     preview: typeof lastMsg.text === 'string' ? lastMsg.text : '',
-    attachmentType:
-      lastMsg.attachment?.type === 'vibe'
-        ? (lastMsg.metadata?.type === 'vibe_reply' ? 'vibe_reply' : 'vibe')
-        : (lastMsg.type && lastMsg.type !== 'text' ? lastMsg.type : null),
+    attachmentType: resolvedAttachmentType,
+    isMissedCall,
     isOwnLastMessage,
     lastMessageRead,
     lastMessageDelivered,
@@ -312,7 +347,10 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   const [callHistory, setCallHistory] = useState([]);
   const [loadingCalls, setLoadingCalls] = useState(false);
   const [callsError, setCallsError] = useState(null);
+  const [callsNonce, setCallsNonce] = useState(0);
+  const [callsLastSeenMs, setCallsLastSeenMs] = useState(() => (uidSeed ? readCallsLastSeenMs(uidSeed) : 0));
   const [callsProfileMap, setCallsProfileMap] = useState({});
+  const callsPrefetchedUidRef = useRef(null);
   const [globalResults, setGlobalResults] = useState([]);
   const [searchingGlobal, setSearchingGlobal] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
@@ -1066,6 +1104,38 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     }
   }, [user?.uid, markingAllRead]);
 
+  useEffect(() => {
+    setCallsLastSeenMs(user?.uid ? readCallsLastSeenMs(user.uid) : 0);
+  }, [user?.uid]);
+
+  const unseenMissedCallsCount = useMemo(() => {
+    if (!user?.uid || activeFilter === 'calls') return 0;
+    return callHistory.filter((call) => {
+      if (!call || call.callerId === user.uid) return false;
+      const st = String(call.status || '').toLowerCase();
+      if (st !== 'missed' && st !== 'timed_out') return false;
+      const ts = toEpochMs(call.endedAt || call.createdAt || call.initiatedAt);
+      return ts > callsLastSeenMs;
+    }).length;
+  }, [callHistory, user?.uid, activeFilter, callsLastSeenMs]);
+
+  // Background check on mount so unseen missed-call badge populates before opening Calls tab
+  useEffect(() => {
+    if (!user?.uid || activeFilter === 'calls') return undefined;
+    if (callsPrefetchedUidRef.current === user.uid) return undefined;
+    callsPrefetchedUidRef.current = user.uid;
+    let cancelled = false;
+    import('../services/callService.js')
+      .then(({ getCallService }) => getCallService().getCallHistory(20))
+      .then((res) => {
+        if (cancelled) return;
+        const calls = Array.isArray(res?.calls) ? res.calls : [];
+        if (calls.length > 0) setCallHistory(calls);
+      })
+      .catch(() => { /* best-effort indicator */ });
+    return () => { cancelled = true; };
+  }, [user?.uid, activeFilter]);
+
   // Load Call History when Calls tab is selected
   useEffect(() => {
     if (activeFilter !== 'calls' || !user?.uid) return undefined;
@@ -1082,6 +1152,11 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         if (cancelled) return;
         const calls = Array.isArray(res?.calls) ? res.calls : [];
         setCallHistory(calls);
+        const maxCallMs = calls.reduce((acc, c) => (
+          Math.max(acc, toEpochMs(c?.endedAt || c?.createdAt || c?.initiatedAt))
+        ), Date.now());
+        writeCallsLastSeenMs(user.uid, maxCallMs);
+        setCallsLastSeenMs(maxCallMs);
         const peerIds = [...new Set(
           calls.flatMap((c) => [c.callerId, ...(Array.isArray(c.calleeIds) ? c.calleeIds : [])])
             .filter((id) => id && id !== user.uid)
@@ -1105,7 +1180,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           setCallsError(
             lowerErr.includes('requires an index') || lowerErr.includes('failed-precondition')
               ? 'Call history is syncing. Tap Retry in a moment.'
-              : (rawErr || 'Could not load call history')
+              : (lowerErr === 'internal' || lowerErr.includes('internal'))
+                ? 'Could not load call history right now. Tap Retry to refresh.'
+                : (rawErr || 'Could not load call history')
           );
         }
       } finally {
@@ -1113,7 +1190,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       }
     })();
     return () => { cancelled = true; };
-  }, [activeFilter, user?.uid]);
+  }, [activeFilter, user?.uid, callsNonce]);
 
   // Global cross-conversation message search (bounded parallel scan over top 8 active threads)
   useEffect(() => {
@@ -1523,6 +1600,17 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                       {totalUnread}
                     </span>
                   )}
+                  {tab.id === 'calls' && unseenMissedCallsCount > 0 && (
+                    <span
+                      aria-label={`${unseenMissedCallsCount} missed call${unseenMissedCallsCount === 1 ? '' : 's'}`}
+                      className={cn(
+                        'min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold tabular-nums inline-flex items-center justify-center',
+                        isActive ? 'bg-white/25 text-white' : 'bg-rose-500 text-white'
+                      )}
+                    >
+                      {unseenMissedCallsCount}
+                    </span>
+                  )}
                   {tab.id === 'requests' && messageRequests.length > 0 && (
                     <span
                       className={cn(
@@ -1854,7 +1942,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
               {loadingCalls ? (
                 <ConversationsSkeleton isDark={isDark} count={5} />
               ) : callsError ? (
-                <ErrorState title="Could not load call history" message={callsError} onRetry={() => setActiveFilter('calls')} />
+                <ErrorState title="Could not load call history" message={callsError} onRetry={() => setCallsNonce((n) => n + 1)} />
               ) : callHistory.length === 0 ? (
                 <div className={cn('text-center py-12 px-4 text-sm', isDark ? 'text-slate-400' : 'text-slate-500')}>
                   <Phone className="w-8 h-8 mx-auto mb-2.5 opacity-40" aria-hidden="true" />
@@ -2164,13 +2252,23 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             </span>
                           )}
                           {item.attachmentType && (
-                            <span className="inline-flex items-center gap-1 shrink-0 text-purple-500 dark:text-purple-300">
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1 shrink-0',
+                                item.isMissedCall ? 'text-rose-500 font-medium' : 'text-purple-500 dark:text-purple-300'
+                              )}
+                            >
                               {item.attachmentType === 'image' && <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />}
                               {item.attachmentType === 'video' && <Video className="w-3.5 h-3.5" aria-hidden="true" />}
                               {item.attachmentType === 'audio' && <Music className="w-3.5 h-3.5" aria-hidden="true" />}
                               {item.attachmentType === 'voice' && <Mic className="w-3.5 h-3.5" aria-hidden="true" />}
                               {item.attachmentType === 'view_once' && <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />}
                               {item.attachmentType === 'link' && <Link2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                              {item.attachmentType === 'call' && (
+                                item.isMissedCall
+                                  ? <PhoneMissed className="w-3.5 h-3.5 text-rose-500" aria-hidden="true" />
+                                  : <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
                               {(item.attachmentType === 'vibe' ||
                                 item.attachmentType === 'vibe_reply' ||
                                 item.attachmentType === 'vibe_share') && (
@@ -2184,13 +2282,15 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                                 item.attachmentType === 'shared_content') && (
                                 <Paperclip className="w-3.5 h-3.5" aria-hidden="true" />
                               )}
-                              <span>{ATTACHMENT_LABEL[item.attachmentType] || item.attachmentType}</span>
-                              {item.preview && <span aria-hidden="true">·</span>}
+                              <span>
+                                {item.isMissedCall ? 'Missed call' : (ATTACHMENT_LABEL[item.attachmentType] || item.attachmentType)}
+                              </span>
+                              {item.preview && !item.isMissedCall && <span aria-hidden="true">·</span>}
                             </span>
                           )}
                           <p className="truncate">
                             {item.preview
-                              ? renderHighlightedText(item.preview, searchQuery, isDark)
+                              ? renderHighlightedText(item.isMissedCall && /missed/i.test(item.preview) ? '' : item.preview, searchQuery, isDark)
                               : (item.attachmentType ? '' : 'No messages yet')}
                           </p>
                         </div>

@@ -118,7 +118,15 @@ export default function PollsScreen() {
       const updated = await pollService.votePoll(poll.id, optionId, 0, 0, user);
       setPolls((prev) => {
         const next = prev.map((p) =>
-          p.id === poll.id ? { ...p, ...updated, hasVoted: updated?.hasVoted || optionId } : p
+          p.id === poll.id
+            ? {
+                ...p,
+                ...updated,
+                options: Array.isArray(updated?.options) ? updated.options : p.options,
+                totalVotes: Number.isFinite(Number(updated?.totalVotes)) ? Number(updated.totalVotes) : p.totalVotes,
+                hasVoted: updated?.hasVoted || optionId,
+              }
+            : p
         );
         writeWarmPolls(selectedCategory, user?.uid, next);
         return next;
@@ -251,7 +259,7 @@ export default function PollsScreen() {
           <p className="text-sm font-semibold">{loadError}</p>
           <button
             type="button"
-            onClick={loadPolls}
+            onClick={() => loadPolls()}
             className="min-h-[44px] px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
           >
             Retry

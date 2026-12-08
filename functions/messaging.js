@@ -967,6 +967,11 @@ async function canAddTargetToGroup(actorUid, targetUid) {
   return true;
 }
 
+function normalizeGroupPolicy(val, allowed, fallback) {
+  const mapped = val === 'all' ? 'everyone' : val;
+  return allowed.includes(mapped) ? mapped : fallback;
+}
+
 exports.createGroupConversation = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createGroupConversation', 10, 60000);
@@ -993,11 +998,11 @@ exports.createGroupConversation = functions.https.onCall(async (data, context) =
 
   const convRef = db.collection('conversations').doc();
   const safeSettings = {
-    whoCanSend: ['everyone', 'moderators', 'admins'].includes(settings?.whoCanSend) ? settings.whoCanSend : 'everyone',
-    whoCanInvite: ['everyone', 'moderators', 'admins'].includes(settings?.whoCanInvite) ? settings.whoCanInvite : 'moderators',
-    whoCanEditInfo: ['everyone', 'moderators', 'admins'].includes(settings?.whoCanEditInfo) ? settings.whoCanEditInfo : 'admins',
-    whoCanModerate: ['moderators', 'admins'].includes(settings?.whoCanModerate) ? settings.whoCanModerate : 'moderators',
-    whoCanPin: ['everyone', 'moderators', 'admins'].includes(settings?.whoCanPin) ? settings.whoCanPin : 'moderators',
+    whoCanSend: normalizeGroupPolicy(settings?.whoCanSend, ['everyone', 'moderators', 'admins'], 'everyone'),
+    whoCanInvite: normalizeGroupPolicy(settings?.whoCanInvite, ['everyone', 'moderators', 'admins'], 'moderators'),
+    whoCanEditInfo: normalizeGroupPolicy(settings?.whoCanEditInfo, ['everyone', 'moderators', 'admins'], 'admins'),
+    whoCanModerate: normalizeGroupPolicy(settings?.whoCanModerate, ['moderators', 'admins'], 'moderators'),
+    whoCanPin: normalizeGroupPolicy(settings?.whoCanPin, ['everyone', 'moderators', 'admins'], 'moderators'),
     approvalRequired: settings?.approvalRequired === true,
   };
 
@@ -1099,8 +1104,10 @@ exports.manageGroupMember = functions.https.onCall(async (data, context) => {
     const targetRole = resolveGroupRole(conv, targetUid);
     const targetRank = GROUP_ROLE_RANK[targetRole] || 0;
 
+    let systemEvent = null;
+
     if (action === 'add') {
-      const invitePolicy = conv.settings?.whoCanInvite || 'moderators';
+      const invitePolicy = normalizeGroupPolicy(conv.settings?.whoCanInvite, ['everyone', 'moderators', 'admins'], 'moderators');
       const minRank = invitePolicy === 'everyone' ? 1 : invitePolicy === 'admins' ? 3 : 2;
       if (actorRank < minRank) {
         throw new functions.https.HttpsError('permission-denied', 'You do not have permission to invite members.');
@@ -1110,27 +1117,47 @@ exports.manageGroupMember = functions.https.onCall(async (data, context) => {
       if (!ok) {
         throw new functions.https.HttpsError('permission-denied', 'Recipient privacy settings or a block prevent adding them.');
       }
-      tx.update(convRef, {
+      const addPatch = {
         participants: FieldValue.arrayUnion(targetUid),
+        hiddenFor: FieldValue.arrayRemove(targetUid),
         [`roles.${targetUid}`]: 'member',
         participantCount: FieldValue.increment(1),
         updatedAt: FieldValue.serverTimestamp(),
-      });
-    } else if (action === 'leave') {
-      if (actorRole === 'owner') {
-        const remaining = (conv.participants || []).filter((p) => p !== uid);
-        if (remaining.length > 0) {
-          throw new functions.https.HttpsError('failed-precondition', 'Transfer ownership to another member before leaving.');
-        }
+      };
+      if (conv.joinRequests && conv.joinRequests[targetUid]) {
+        addPatch[`joinRequests.${targetUid}`] = FieldValue.delete();
       }
-      tx.update(convRef, {
+      tx.update(convRef, addPatch);
+      systemEvent = {
+        eventType: 'participants_added',
+        content: 'Member added to group',
+        eventData: { addedBy: uid, addedUsers: [targetUid] },
+      };
+    } else if (action === 'leave') {
+      const remaining = (conv.participants || []).filter((p) => p !== uid);
+      if (actorRole === 'owner' && remaining.length > 0) {
+        throw new functions.https.HttpsError('failed-precondition', 'Transfer ownership to another member before leaving.');
+      }
+      const leavePatch = {
         participants: FieldValue.arrayRemove(uid),
         admins: FieldValue.arrayRemove(uid),
         moderators: FieldValue.arrayRemove(uid),
+        mutedMembers: FieldValue.arrayRemove(uid),
+        silencedBy: FieldValue.arrayRemove(uid),
+        hiddenFor: FieldValue.arrayUnion(uid),
         [`roles.${uid}`]: FieldValue.delete(),
         participantCount: FieldValue.increment(-1),
         updatedAt: FieldValue.serverTimestamp(),
-      });
+      };
+      if (remaining.length === 0) {
+        leavePatch.isActive = false;
+      }
+      tx.update(convRef, leavePatch);
+      systemEvent = {
+        eventType: 'user_left',
+        content: 'A member left the group',
+        eventData: { userId: uid },
+      };
     } else if (action === 'remove') {
       if (actorRank < 2 || targetUid === uid || actorRank <= targetRank) {
         throw new functions.https.HttpsError('permission-denied', 'Cannot remove a member of equal or higher rank.');
@@ -1140,10 +1167,17 @@ exports.manageGroupMember = functions.https.onCall(async (data, context) => {
         admins: FieldValue.arrayRemove(targetUid),
         moderators: FieldValue.arrayRemove(targetUid),
         mutedMembers: FieldValue.arrayRemove(targetUid),
+        silencedBy: FieldValue.arrayRemove(targetUid),
+        hiddenFor: FieldValue.arrayUnion(targetUid),
         [`roles.${targetUid}`]: FieldValue.delete(),
         participantCount: FieldValue.increment(-1),
         updatedAt: FieldValue.serverTimestamp(),
       });
+      systemEvent = {
+        eventType: 'participants_removed',
+        content: 'Member removed from group',
+        eventData: { removedBy: uid, removedUsers: [targetUid] },
+      };
     } else if (action === 'assignRole') {
       if (!['owner', 'admin', 'moderator', 'member'].includes(role)) {
         throw new functions.https.HttpsError('invalid-argument', 'Valid role required.');
@@ -1172,14 +1206,43 @@ exports.manageGroupMember = functions.https.onCall(async (data, context) => {
         patch.moderators = FieldValue.arrayRemove(targetUid);
       }
       tx.update(convRef, patch);
+      systemEvent = {
+        eventType: role === 'owner' ? 'admin_transferred' : 'role_changed',
+        content: role === 'owner' ? 'Group ownership transferred' : `Member role updated to ${role}`,
+        eventData: role === 'owner'
+          ? { from: uid, to: targetUid }
+          : { changedBy: uid, targetUser: targetUid, newRole: role },
+      };
     } else if (action === 'toggleMuteMember') {
       if (actorRank < 2 || actorRank <= targetRank) {
         throw new functions.https.HttpsError('permission-denied', 'Insufficient rank to mute/unmute this member.');
       }
-      const shouldMute = muted !== null ? Boolean(muted) : !(conv.mutedMembers || []).includes(targetUid);
+      const currentlyMuted = (conv.mutedMembers || []).includes(targetUid) || (conv.silencedBy || []).includes(targetUid);
+      const shouldMute = muted !== null ? Boolean(muted) : !currentlyMuted;
       tx.update(convRef, {
         mutedMembers: shouldMute ? FieldValue.arrayUnion(targetUid) : FieldValue.arrayRemove(targetUid),
+        silencedBy: shouldMute ? FieldValue.arrayUnion(targetUid) : FieldValue.arrayRemove(targetUid),
         updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    if (systemEvent) {
+      const sysRef = convRef.collection('messages').doc();
+      tx.set(sysRef, {
+        id: sysRef.id,
+        conversationId,
+        type: 'system',
+        senderId: 'system',
+        senderName: 'System',
+        content: systemEvent.content,
+        eventType: systemEvent.eventType,
+        eventData: systemEvent.eventData,
+        isSystem: true,
+        isDeleted: false,
+        deletedFor: [],
+        readBy: [],
+        deliveredTo: [],
+        createdAt: FieldValue.serverTimestamp(),
       });
     }
   });
@@ -1201,17 +1264,28 @@ exports.updateGroupSettings = functions.https.onCall(async (data, context) => {
 
   const role = resolveGroupRole(conv, uid);
   const rank = GROUP_ROLE_RANK[role] || 0;
-  const editPolicy = conv.settings?.whoCanEditInfo || 'admins';
+  const editPolicy = normalizeGroupPolicy(conv.settings?.whoCanEditInfo, ['everyone', 'moderators', 'admins'], 'admins');
   const minEditRank = editPolicy === 'everyone' ? 1 : editPolicy === 'moderators' ? 2 : 3;
 
-  if (rank < minEditRank && !settings) {
+  const hasInfoChange = typeof name === 'string' || typeof description === 'string' || typeof photoURL === 'string';
+  if (hasInfoChange && rank < minEditRank) {
     throw new functions.https.HttpsError('permission-denied', 'Insufficient permissions to edit group info.');
   }
 
   const patch = { updatedAt: FieldValue.serverTimestamp() };
-  if (typeof name === 'string' && name.trim()) patch.name = name.trim().slice(0, 80);
-  if (typeof description === 'string') patch.description = description.trim().slice(0, 500);
-  if (typeof photoURL === 'string') patch.photoURL = photoURL.trim().slice(0, 500) || null;
+  const changedFields = [];
+  if (typeof name === 'string' && name.trim()) {
+    patch.name = name.trim().slice(0, 80);
+    changedFields.push('name');
+  }
+  if (typeof description === 'string') {
+    patch.description = description.trim().slice(0, 500);
+    changedFields.push('description');
+  }
+  if (typeof photoURL === 'string') {
+    patch.photoURL = photoURL.trim().slice(0, 500) || null;
+    changedFields.push('photoURL');
+  }
 
   if (settings && typeof settings === 'object') {
     if (rank < 3) {
@@ -1219,16 +1293,35 @@ exports.updateGroupSettings = functions.https.onCall(async (data, context) => {
     }
     const existing = conv.settings || {};
     patch.settings = {
-      whoCanSend: ['everyone', 'moderators', 'admins'].includes(settings.whoCanSend) ? settings.whoCanSend : (existing.whoCanSend || 'everyone'),
-      whoCanInvite: ['everyone', 'moderators', 'admins'].includes(settings.whoCanInvite) ? settings.whoCanInvite : (existing.whoCanInvite || 'moderators'),
-      whoCanEditInfo: ['everyone', 'moderators', 'admins'].includes(settings.whoCanEditInfo) ? settings.whoCanEditInfo : (existing.whoCanEditInfo || 'admins'),
-      whoCanModerate: ['moderators', 'admins'].includes(settings.whoCanModerate) ? settings.whoCanModerate : (existing.whoCanModerate || 'moderators'),
-      whoCanPin: ['everyone', 'moderators', 'admins'].includes(settings.whoCanPin) ? settings.whoCanPin : (existing.whoCanPin || 'moderators'),
+      whoCanSend: normalizeGroupPolicy(settings.whoCanSend, ['everyone', 'moderators', 'admins'], existing.whoCanSend || 'everyone'),
+      whoCanInvite: normalizeGroupPolicy(settings.whoCanInvite, ['everyone', 'moderators', 'admins'], existing.whoCanInvite || 'moderators'),
+      whoCanEditInfo: normalizeGroupPolicy(settings.whoCanEditInfo, ['everyone', 'moderators', 'admins'], existing.whoCanEditInfo || 'admins'),
+      whoCanModerate: normalizeGroupPolicy(settings.whoCanModerate, ['moderators', 'admins'], existing.whoCanModerate || 'moderators'),
+      whoCanPin: normalizeGroupPolicy(settings.whoCanPin, ['everyone', 'moderators', 'admins'], existing.whoCanPin || 'moderators'),
       approvalRequired: typeof settings.approvalRequired === 'boolean' ? settings.approvalRequired : Boolean(existing.approvalRequired),
     };
   }
 
   await convRef.update(patch);
+  if (changedFields.includes('name') || changedFields.includes('photoURL')) {
+    const sysRef = convRef.collection('messages').doc();
+    await sysRef.set({
+      id: sysRef.id,
+      conversationId,
+      type: 'system',
+      senderId: 'system',
+      senderName: 'System',
+      content: 'Group info updated',
+      eventType: 'group_info_updated',
+      eventData: { updatedBy: uid, changes: changedFields },
+      isSystem: true,
+      isDeleted: false,
+      deletedFor: [],
+      readBy: [],
+      deliveredTo: [],
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  }
   return { success: true, conversationId };
 });
 

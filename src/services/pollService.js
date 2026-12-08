@@ -203,8 +203,22 @@ class PollService {
         }
         throw new Error('You have already voted on this poll');
       }
-      if (msg.includes('votePoll') || msg.includes('INTERNAL') || msg.includes('UNAVAILABLE') || msg.includes('NOT_FOUND')) {
-        throw new Error(`Voting requires the votePoll Cloud Function to be deployed. (${msg})`);
+      const lowerMsg = msg.toLowerCase();
+      const lowerCode = code.toLowerCase();
+      if (lowerCode.includes('not-found') && (lowerMsg.includes('votepoll') || !lowerMsg.includes('poll not found'))) {
+        throw new Error('Voting requires the votePoll Cloud Function to be deployed.');
+      }
+      if (lowerCode.includes('resource-exhausted') || lowerMsg.includes('rate_limit')) {
+        throw new Error('You are voting too quickly. Please wait a moment.');
+      }
+      if (lowerCode.includes('failed-precondition') && lowerMsg.includes('closed')) {
+        throw new Error('This poll has closed.');
+      }
+      if (lowerCode.includes('unavailable') || lowerMsg.includes('network') || lowerMsg.includes('failed to fetch')) {
+        throw new Error('Voting service is temporarily unavailable. Please try again.');
+      }
+      if (lowerCode.includes('internal') || lowerMsg === 'internal') {
+        throw new Error('Could not record your vote right now. Please try again.');
       }
       throw new Error(msg);
     }

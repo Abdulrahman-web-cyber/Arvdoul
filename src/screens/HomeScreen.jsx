@@ -11,6 +11,7 @@ import {
   removeWarmFeedPost,
   invalidateWarmFeedsForAuthor,
 } from '../utils/localContentCache.js';
+import { countersManager } from '../utils/CountersManager.js';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -162,6 +163,10 @@ function trimPostForCache(post) {
       comments: post.stats?.comments,
       shares: post.stats?.shares,
       saves: post.stats?.saves,
+      gifts: post.stats?.gifts,
+      giftValue: post.stats?.giftValue,
+      views: post.stats?.views,
+      pollVotes: post.stats?.pollVotes,
     },
     poll: post.poll || null,
     question: post.question || null,
@@ -491,7 +496,7 @@ function hydratePost(post) {
   // omits the `@handle` rather than showing a synthetic `user_<uid>`.
   const authorName = pickDisplayName([post.authorName, post.authorUsername]);
   const authorId = post.authorId || post.userId || '';
-  return {
+  const hydrated = {
     ...post,
     authorName,
     authorUsername: deriveHandle(post.authorUsername) || '',
@@ -500,7 +505,7 @@ function hydratePost(post) {
     media: post.media || [],
     // Absent stats stay absent (the card renders '—'), never a fabricated
     // measured { likes: 0, comments: 0, shares: 0 }.
-    stats: post.stats || {},
+    stats: post.stats ? { ...post.stats } : {},
     // A post with no createdAt has an unknown posting time; leave it null so the
     // card omits the label rather than defaulting to "now" (a fabricated "just
     // now" on every post that lost its timestamp).
@@ -509,6 +514,13 @@ function hydratePost(post) {
     // absent ranking is left absent.
     rankingMetadata: post.rankingMetadata ?? null,
   };
+  countersManager.hydrateFromCache({
+    items: [hydrated],
+    collection: 'posts',
+    fields: ['likes', 'comments', 'shares', 'saves', 'gifts', 'giftValue', 'views'],
+    scope: 'stats',
+  });
+  return hydrated;
 }
 
 function isPostVisibleForFeed(post, viewerUid, hiddenIds = null) {
@@ -1645,6 +1657,9 @@ export default function HomeScreen() {
       const applyPatch = (post) => {
         if (!post) return post;
         const stats = { ...(post.stats || {}) };
+        if (detail.action === 'gift' && detail.stats && typeof detail.stats === 'object') {
+          return { ...post, stats: { ...stats, ...detail.stats } };
+        }
         if (type === 'updated' && detail.updates) {
           return { ...post, ...detail.updates };
         }
@@ -1681,7 +1696,13 @@ export default function HomeScreen() {
         activePostRef.current?.id === postId;
 
       if (!isDrawerHandlingComments) {
-        if (type === 'updated' && detail.updates) {
+        if (detail.action === 'gift' && detail.stats && typeof detail.stats === 'object') {
+          const existing = feedRef.current.find((p) => p.id === postId);
+          dispatchFeed({
+            type: 'UPDATE_POST',
+            payload: { postId, updates: { stats: { ...(existing?.stats || {}), ...detail.stats } } },
+          });
+        } else if (type === 'updated' && detail.updates) {
           dispatchFeed({ type: 'UPDATE_POST', payload: { postId, updates: detail.updates } });
         } else if (type === 'pinned_comment') {
           dispatchFeed({ type: 'UPDATE_POST', payload: { postId, updates: { pinnedCommentId: detail.pinnedCommentId ?? null } } });
@@ -1702,10 +1723,37 @@ export default function HomeScreen() {
         setActivePost((prev) => (prev && prev.id === postId ? applyPatch(prev) : prev));
       }
 
-      patchWarmFeedPost(cacheUid, postId, applyPatch);
+      if (!detail._warmPatched) {
+        patchWarmFeedPost(cacheUid, postId, applyPatch);
+      }
       feedService.patchCachedPost?.(postId, applyPatch);
       const patchedList = feedRef.current.map((p) => (p?.id === postId ? applyPatch(p) : p));
       persistFeedCaches(patchedList);
+    };
+
+    const handlePostStatsSynced = (e) => {
+      const { postId, stats } = e?.detail || {};
+      if (!postId || !stats || typeof stats !== 'object') return;
+      const existing = feedRef.current.find((p) => p?.id === postId);
+      if (!existing) return;
+      const prevStats = existing.stats || {};
+      const nextStats = { ...prevStats };
+      let changed = false;
+      for (const field of ['likes', 'comments', 'shares', 'saves', 'gifts', 'giftValue', 'views']) {
+        const val = stats[field];
+        if (typeof val === 'number' && Number.isFinite(val) && val >= 0 && prevStats[field] !== val) {
+          nextStats[field] = val;
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      dispatchFeed({ type: 'UPDATE_POST', payload: { postId, updates: { stats: nextStats } } });
+      feedService.patchCachedPost?.(postId, (p) => ({
+        ...p,
+        stats: { ...(p.stats || {}), ...nextStats },
+      }));
+      const updatedList = feedRef.current.map((p) => (p?.id === postId ? { ...p, stats: nextStats } : p));
+      persistFeedCaches(updatedList);
     };
 
     const handleAuthorHidden = (e) => {
@@ -1730,9 +1778,11 @@ export default function HomeScreen() {
     };
 
     window.addEventListener('arvdoul:post_mutated', handlePostMutated);
+    window.addEventListener('arvdoul:post_stats_synced', handlePostStatsSynced);
     window.addEventListener('arvdoul:author_hidden', handleAuthorHidden);
     return () => {
       window.removeEventListener('arvdoul:post_mutated', handlePostMutated);
+      window.removeEventListener('arvdoul:post_stats_synced', handlePostStatsSynced);
       window.removeEventListener('arvdoul:author_hidden', handleAuthorHidden);
     };
   }, [user?.uid, initialCacheUid, persistFeedCaches]);

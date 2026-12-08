@@ -52,6 +52,8 @@ export default function GroupInfoScreen() {
   const [actingMemberId, setActingMemberId] = useState(null);
   const [savingSettings, setSavingSettings] = useState(false);
 
+  const [canInviteMembers, setCanInviteMembers] = useState(false);
+
   // Load conversation details directly from service
   const loadGroupDetails = useCallback(async () => {
     if (!conversationId || !user?.uid) return;
@@ -67,17 +69,29 @@ export default function GroupInfoScreen() {
         const pList = Array.isArray(conv.participants) ? conv.participants : [];
         setParticipants(pList);
 
+        const userRole = conv.roles?.[user.uid] || null;
         const isUserAdmin = Boolean(
           conv.admins?.includes(user.uid) ||
+          conv.ownerId === user.uid ||
           conv.createdBy === user.uid ||
-          conv.owner === user.uid
+          conv.owner === user.uid ||
+          userRole === 'owner' ||
+          userRole === 'admin'
         );
-        setIsAdmin(isUserAdmin);
-        setCanReviewJoins(Boolean(
+        const isUserMod = Boolean(
           isUserAdmin ||
           conv.moderators?.includes(user.uid) ||
-          conv.ownerId === user.uid
-        ));
+          userRole === 'moderator'
+        );
+        const invitePolicy = conv.settings?.whoCanInvite === 'all' ? 'everyone' : (conv.settings?.whoCanInvite || 'moderators');
+        const userCanInvite = Boolean(
+          isUserAdmin ||
+          (invitePolicy === 'everyone' && pList.includes(user.uid)) ||
+          (invitePolicy === 'moderators' && isUserMod)
+        );
+        setIsAdmin(isUserAdmin);
+        setCanReviewJoins(isUserMod);
+        setCanInviteMembers(userCanInvite);
         const pending = conv.joinRequests && typeof conv.joinRequests === 'object'
           ? Object.values(conv.joinRequests).filter((r) => r && (r.status || 'pending') === 'pending')
           : [];
@@ -97,13 +111,19 @@ export default function GroupInfoScreen() {
         }
         setJoinRequests(pending);
 
-        // Build details map from participantDetails or fetch
+        // Build details map from participantDetails (array or object map) or fetch
         const detailsMap = {};
         if (Array.isArray(conv.participantDetails)) {
           conv.participantDetails.forEach((p) => {
             if (p) {
               const pid = p.id || p.uid;
               if (pid) detailsMap[pid] = p;
+            }
+          });
+        } else if (conv.participantDetails && typeof conv.participantDetails === 'object') {
+          Object.entries(conv.participantDetails).forEach(([pid, p]) => {
+            if (p && typeof p === 'object') {
+              detailsMap[pid] = { id: pid, ...p };
             }
           });
         }
@@ -118,7 +138,7 @@ export default function GroupInfoScreen() {
           });
         }
         setParticipantDetails(detailsMap);
-        if (isUserAdmin && typeof svc.listInviteLinks === 'function') {
+        if (isUserMod && typeof svc.listInviteLinks === 'function') {
           svc.listInviteLinks(conversationId, user.uid)
             .then((invRes) => {
               const items = (invRes?.invites || []).filter((inv) => inv && !inv.revoked);
@@ -191,8 +211,8 @@ export default function GroupInfoScreen() {
 
   // Generate an invite link
   const handleCreateInviteLink = async () => {
-    if (!isAdmin) {
-      toast.error('Only group admins can create invite links');
+    if (!canInviteMembers) {
+      toast.error('You do not have permission to create invite links');
       return;
     }
     setCreatingInvite(true);
@@ -289,11 +309,23 @@ export default function GroupInfoScreen() {
     if (!isAdmin || savingSettings) return;
     setSavingSettings(true);
     try {
-      await getMessagingService().updateGroupSettings(conversationId, patch);
+      const normalizedPatch = { ...patch };
+      for (const key of ['whoCanSend', 'whoCanInvite', 'whoCanEditInfo', 'whoCanPin']) {
+        if (normalizedPatch[key] === 'all') normalizedPatch[key] = 'everyone';
+      }
+      await getMessagingService().updateGroupSettings(conversationId, { settings: normalizedPatch });
       setConversation((prev) => ({
         ...prev,
-        settings: { ...(prev?.settings || {}), ...patch },
+        settings: { ...(prev?.settings || {}), ...normalizedPatch },
       }));
+      if (normalizedPatch.whoCanInvite) {
+        const nextPolicy = normalizedPatch.whoCanInvite;
+        setCanInviteMembers(Boolean(
+          isAdmin ||
+          nextPolicy === 'everyone' ||
+          (nextPolicy === 'moderators' && canReviewJoins)
+        ));
+      }
       toast.success('Group permission updated');
     } catch (error) {
       toast.error(error?.message || 'Could not update group permission');
@@ -617,7 +649,7 @@ export default function GroupInfoScreen() {
         )}
 
         {/* Quick Actions (Invite link & Share) */}
-        {isAdmin && (
+        {canInviteMembers && (
           <div className={cn(
             'p-4 rounded-2xl border space-y-3',
             isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-white border-slate-200'
@@ -700,11 +732,12 @@ export default function GroupInfoScreen() {
             </div>
             <div className="space-y-3">
               {[
-                { key: 'whoCanSend', label: 'Who can send messages', options: [{ v: 'all', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }] },
-                { key: 'whoCanInvite', label: 'Who can invite members', options: [{ v: 'all', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }] },
-                { key: 'whoCanPin', label: 'Who can pin messages', options: [{ v: 'all', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }] },
+                { key: 'whoCanSend', label: 'Who can send messages', options: [{ v: 'everyone', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }], fallback: 'everyone' },
+                { key: 'whoCanInvite', label: 'Who can invite members', options: [{ v: 'everyone', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }], fallback: 'moderators' },
+                { key: 'whoCanPin', label: 'Who can pin messages', options: [{ v: 'everyone', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }], fallback: 'moderators' },
               ].map((perm) => {
-                const currentVal = conversation?.settings?.[perm.key] || 'all';
+                const rawVal = conversation?.settings?.[perm.key] || perm.fallback;
+                const currentVal = rawVal === 'all' ? 'everyone' : rawVal;
                 return (
                   <div key={perm.key} className="space-y-1.5">
                     <p className="text-xs font-semibold opacity-80">{perm.label}</p>
@@ -767,7 +800,7 @@ export default function GroupInfoScreen() {
               </p>
             </div>
 
-            {isAdmin && (
+            {canInviteMembers && (
               <button
                 type="button"
                 onClick={() => setShowAddMembers((v) => !v)}
@@ -871,13 +904,22 @@ export default function GroupInfoScreen() {
           <div className="space-y-2">
             {participants.map((pid) => {
               const info = participantDetails[pid] || {};
+              const memberRole = conversation?.roles?.[pid] || null;
               const isParticipantAdmin = Boolean(
                 conversation?.admins?.includes(pid) ||
+                conversation?.ownerId === pid ||
                 conversation?.createdBy === pid ||
-                conversation?.owner === pid
+                conversation?.owner === pid ||
+                memberRole === 'owner' ||
+                memberRole === 'admin'
               );
-              const isParticipantMod = Boolean(conversation?.moderators?.includes(pid));
-              const isSilenced = Boolean(conversation?.silencedBy?.includes(pid));
+              const isParticipantMod = Boolean(
+                !isParticipantAdmin && (conversation?.moderators?.includes(pid) || memberRole === 'moderator')
+              );
+              const isSilenced = Boolean(
+                conversation?.mutedMembers?.includes(pid) ||
+                conversation?.silencedBy?.includes(pid)
+              );
               const isCurrentUser = pid === user?.uid;
               const name = info.displayName || info.name || (isCurrentUser ? (user?.displayName || 'You') : 'Participant');
               const avatar = getSafeAvatarUrl(info.photoURL || info.avatar, name, pid);

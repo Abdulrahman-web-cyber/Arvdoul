@@ -249,6 +249,7 @@ export default function ChatScreen() {
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const dragDepthRef = useRef(0);
   const highlightConsumedRef = useRef(null);
+  const chatContainerRef = useRef(null);
   const mainRef = useRef(null);
 
   const messagesEndRef = useRef(null);
@@ -613,12 +614,49 @@ export default function ChatScreen() {
     setNewSinceScroll(0);
   }, [messages.length, atBottom]);
 
+  // Mobile virtual keyboard viewport adaptation (prevents iOS/Android composer clipping)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return undefined;
+    const vv = window.visualViewport;
+    const containerEl = chatContainerRef.current;
+    let rafId = null;
+    const syncViewport = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const container = chatContainerRef.current;
+        if (!container) return;
+        const keyboardLikelyOpen = vv.height < window.innerHeight - 80;
+        if (keyboardLikelyOpen) {
+          const rect = container.getBoundingClientRect();
+          const available = Math.max(240, Math.round(vv.height + vv.offsetTop - Math.max(0, rect.top)));
+          container.style.setProperty('--chat-vvh', `${available}px`);
+          if (atBottomRef.current) {
+            try {
+              messagesEndRef.current?.scrollIntoView?.({ behavior: 'auto', block: 'end' });
+            } catch { /* noop */ }
+          }
+        } else {
+          container.style.removeProperty('--chat-vvh');
+        }
+      });
+    };
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+      containerEl?.style?.removeProperty('--chat-vvh');
+    };
+  }, []);
+
   const bottomCountRef = useRef(0);
   const handleScroll = useCallback(() => {
     const el = mainRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nowAtBottom = distanceFromBottom < 120;
+    atBottomRef.current = nowAtBottom;
     setAtBottom(nowAtBottom);
     if (nowAtBottom) {
       bottomCountRef.current = messagesRef.current?.length || 0;
@@ -2445,7 +2483,8 @@ export default function ChatScreen() {
 
   return (
     <div
-      className={cn('relative flex flex-col flex-1 min-h-0 h-full w-full', isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')}
+      ref={chatContainerRef}
+      className={cn('relative flex flex-col flex-1 min-h-0 h-[var(--chat-vvh,100%)] max-h-[var(--chat-vvh,100%)] w-full', isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}

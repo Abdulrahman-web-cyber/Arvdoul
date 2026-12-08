@@ -45,11 +45,18 @@ exports.votePoll = functions.https.onCall(async (data, context) => {
         }
       }
       const options = Array.isArray(poll.options)
-        ? poll.options.map((o, idx) => (
-            typeof o === 'string'
-              ? { id: `opt-${idx}`, text: o, votes: 0 }
-              : { ...o, id: o?.id ?? `opt-${idx}` }
-          ))
+        ? poll.options.map((o, idx) => {
+            if (typeof o === 'string') {
+              return { id: `opt-${idx}`, text: o, votes: 0 };
+            }
+            const safeObj = o && typeof o === 'object' ? o : {};
+            return {
+              ...safeObj,
+              id: safeObj.id ?? `opt-${idx}`,
+              text: safeObj.text ?? safeObj.label ?? '',
+              votes: Number.isFinite(Number(safeObj.votes)) ? Number(safeObj.votes) : 0,
+            };
+          })
         : [];
       const targetIndex = options.findIndex((o, idx) => {
         const oid = String(o?.id ?? `opt-${idx}`);
@@ -86,10 +93,13 @@ exports.votePoll = functions.https.onCall(async (data, context) => {
       }
 
       // Vote counters.
-      target.votes = (target.votes || 0) + 1;
-      const newTotal = (poll.totalVotes || 0) + 1;
+      const baseTotal = Number.isFinite(Number(poll.totalVotes))
+        ? Number(poll.totalVotes)
+        : options.reduce((sum, o) => sum + (Number(o.votes) || 0), 0);
+      target.votes = (Number(target.votes) || 0) + 1;
+      const newTotal = baseTotal + 1;
       options.forEach((o) => {
-        o.percentage = Math.round(((o.votes || 0) / newTotal) * 100);
+        o.percentage = newTotal > 0 ? Math.round(((Number(o.votes) || 0) / newTotal) * 100) : 0;
       });
 
       t.update(pollRef, { options, totalVotes: newTotal });
@@ -118,7 +128,8 @@ exports.votePoll = functions.https.onCall(async (data, context) => {
     return { success: true, poll: result };
   } catch (err) {
     if (err instanceof functions.https.HttpsError) throw err;
-    throw new functions.https.HttpsError('internal', err.message);
+    console.error('[polls] votePoll unexpected failure:', err);
+    throw new functions.https.HttpsError('internal', err?.message || 'Failed to record poll vote');
   }
 });
 
@@ -171,11 +182,18 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
       // Normalise the composer's string options to `{ id, text, votes }` so the
       // vote is keyed on a stable id (the old code keyed on the raw index and
       // silently incremented nothing when options were plain strings).
-      const options = poll.options.map((o, idx) => (
-        typeof o === 'string'
-          ? { id: `opt_${idx}`, text: o, votes: 0 }
-          : { id: o.id ?? `opt_${idx}`, text: o.text ?? '', votes: o.votes || 0 }
-      ));
+      const options = poll.options.map((o, idx) => {
+        if (typeof o === 'string') {
+          return { id: `opt_${idx}`, text: o, votes: 0 };
+        }
+        const safeObj = o && typeof o === 'object' ? o : {};
+        return {
+          ...safeObj,
+          id: safeObj.id ?? `opt_${idx}`,
+          text: safeObj.text ?? safeObj.label ?? '',
+          votes: Number.isFinite(Number(safeObj.votes)) ? Number(safeObj.votes) : 0,
+        };
+      });
       const targetIndex = options.findIndex((o) => {
         const oid = String(o.id);
         return (
@@ -200,16 +218,26 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
         throw new functions.https.HttpsError('already-exists', 'You have already voted on this poll');
       }
 
-      target.votes += 1;
-      const totalVotes = (poll.totalVotes || 0) + 1;
-      options.forEach((o) => { o.percentage = Math.round((o.votes / totalVotes) * 100); });
+      const baseTotal = Number.isFinite(Number(poll.totalVotes))
+        ? Number(poll.totalVotes)
+        : options.reduce((sum, o) => sum + (Number(o.votes) || 0), 0);
+      target.votes = (Number(target.votes) || 0) + 1;
+      const totalVotes = baseTotal + 1;
+      options.forEach((o) => {
+        o.percentage = totalVotes > 0 ? Math.round(((Number(o.votes) || 0) / totalVotes) * 100) : 0;
+      });
 
-      t.update(postRef, {
+      const postUpdate = {
         'poll.options': options,
         'poll.totalVotes': totalVotes,
-        'stats.pollVotes': admin.firestore.FieldValue.increment(1),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
+      };
+      if (post.stats !== undefined && (post.stats === null || typeof post.stats !== 'object' || Array.isArray(post.stats))) {
+        postUpdate.stats = { pollVotes: 1 };
+      } else {
+        postUpdate['stats.pollVotes'] = admin.firestore.FieldValue.increment(1);
+      }
+      t.update(postRef, postUpdate);
       t.set(voteRef, {
         userId: uid,
         optionId: matchedOptionId,
@@ -234,7 +262,8 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
     return { success: true, options: result.options, totalVotes: result.totalVotes };
   } catch (err) {
     if (err instanceof functions.https.HttpsError) throw err;
-    throw new functions.https.HttpsError('internal', err.message);
+    console.error('[polls] votePostPoll unexpected failure:', err);
+    throw new functions.https.HttpsError('internal', err?.message || 'Failed to record poll vote');
   }
 });
 

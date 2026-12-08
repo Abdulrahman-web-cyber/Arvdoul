@@ -281,8 +281,24 @@ export async function callFunction(functionName, data = {}) {
     const { httpsCallable } = await import('firebase/functions');
     const functions = await getFunctionsInstance();
     const callable = httpsCallable(functions, functionName);
-    const result = await callable(data);
-    return result?.data;
+    try {
+      const result = await callable(data);
+      return result?.data;
+    } catch (firstErr) {
+      const code = String(firstErr?.code || '').toLowerCase();
+      if (code === 'functions/unauthenticated' || code === 'unauthenticated') {
+        try {
+          const { getAuthInstance } = await import('../firebase/firebase.js');
+          const auth = await getAuthInstance().catch(() => null);
+          if (auth?.currentUser?.getIdToken) {
+            await auth.currentUser.getIdToken(true);
+            const retryResult = await callable(data);
+            return retryResult?.data;
+          }
+        } catch { /* fall through and surface the failure */ }
+      }
+      throw firstErr;
+    }
   } catch (error) {
     if (isCallableUnavailableError(error)) {
       logger.warn(`[callableService] Function ${functionName} unavailable`, {

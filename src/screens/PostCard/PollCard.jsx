@@ -43,11 +43,11 @@ function normaliseOptions(rawOptions) {
       return { id: `opt_${idx}`, text: opt, votes: 0 };
     }
     return {
-      id: opt.id ?? `opt_${idx}`,
+      id: opt?.id ?? `opt_${idx}`,
       // A malformed option (no label) renders a neutral blank rather than the
       // fabricated word 'Option' as if it were the voter's real choice.
-      text: opt.text ?? '—',
-      votes: typeof opt.votes === 'number' ? opt.votes : 0,
+      text: opt?.text ?? opt?.label ?? '—',
+      votes: Number.isFinite(Number(opt?.votes)) ? Number(opt.votes) : 0,
     };
   });
 }

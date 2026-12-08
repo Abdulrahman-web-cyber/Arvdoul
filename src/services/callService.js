@@ -12,7 +12,7 @@
 
 import { logger } from '../utils/Logger.js';
 import { pickDisplayName } from './profileReadModel.js';
-import { callFunction, FUNCTIONS } from './callableService.js';
+import { callFunction, FUNCTIONS, isCallableUnavailableError } from './callableService.js';
 import { CALL_STATES, CALL_TERMINAL_STATES } from '../config/messagingContracts.js';
 
 const RING_TIMEOUT_MS = 45000;
@@ -359,12 +359,99 @@ class CallService {
   }
 
   async getCallHistory(limitCount = 25) {
-    const res = await callFunction(FUNCTIONS.GET_CALL_HISTORY, { limit: limitCount });
-    return {
-      calls: Array.isArray(res?.calls) ? res.calls : [],
-      turnConfigured: Boolean(res?.turnConfigured),
-      sfuConfigured: Boolean(res?.sfuConfigured),
-    };
+    const safeLimit = Math.max(1, Math.min(Number(limitCount) || 25, 50));
+    try {
+      const res = await callFunction(FUNCTIONS.GET_CALL_HISTORY, { limit: safeLimit });
+      return {
+        calls: Array.isArray(res?.calls) ? res.calls : [],
+        turnConfigured: Boolean(res?.turnConfigured),
+        sfuConfigured: Boolean(res?.sfuConfigured),
+      };
+    } catch (err) {
+      const code = String(err?.code || '').toLowerCase();
+      const msg = String(err?.message || '').toLowerCase();
+      const shouldFallback =
+        isCallableUnavailableError(err) ||
+        code.includes('internal') ||
+        msg.includes('internal') ||
+        msg.includes('cors');
+      if (!shouldFallback) throw err;
+
+      logger.warn('[callService] getCallHistory callable unavailable; falling back to participant query', {
+        code: err?.code,
+        error: err?.message,
+      });
+
+      const { getAuthInstance } = await import('../firebase/firebase.js');
+      const auth = await getAuthInstance();
+      const selfUid = auth?.currentUser?.uid || null;
+      if (!selfUid) throw err;
+
+      const db = await this._firestore();
+      const { collection, query, where, orderBy, limit, getDocs } = await this._fs();
+      const toMs = (val) => {
+        if (!val) return 0;
+        if (typeof val.toMillis === 'function') return val.toMillis();
+        if (typeof val.seconds === 'number') return val.seconds * 1000;
+        const parsed = new Date(val).getTime();
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      const toIso = (val) => {
+        const ms = toMs(val);
+        return ms > 0 ? new Date(ms).toISOString() : null;
+      };
+
+      let docs = [];
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'calls'),
+            where('participants', 'array-contains', selfUid),
+            orderBy('createdAt', 'desc'),
+            limit(safeLimit),
+          )
+        );
+        docs = snap.docs;
+      } catch {
+        const fallbackSnap = await getDocs(
+          query(
+            collection(db, 'calls'),
+            where('participants', 'array-contains', selfUid),
+            limit(Math.min(safeLimit * 3, 100)),
+          )
+        );
+        docs = [...fallbackSnap.docs].sort((a, b) => {
+          const da = a.data() || {};
+          const dbData = b.data() || {};
+          return (
+            toMs(dbData.createdAt || dbData.initiatedAt || dbData.updatedAt) -
+            toMs(da.createdAt || da.initiatedAt || da.updatedAt)
+          );
+        }).slice(0, safeLimit);
+      }
+
+      const calls = docs.map((d) => {
+        const data = d.data() || {};
+        return {
+          id: d.id,
+          ...data,
+          createdAt: toIso(data.createdAt || data.initiatedAt),
+          initiatedAt: toIso(data.initiatedAt || data.createdAt),
+          startedAt: toIso(data.startedAt),
+          acceptedAt: toIso(data.acceptedAt),
+          connectedAt: toIso(data.connectedAt),
+          endedAt: toIso(data.endedAt),
+          expiresAt: toIso(data.expiresAt),
+          updatedAt: toIso(data.updatedAt),
+        };
+      });
+      const ice = this.getIceConfiguration();
+      return {
+        calls,
+        turnConfigured: Boolean(ice.turnConfigured),
+        sfuConfigured: Boolean(ice.sfuConfigured),
+      };
+    }
   }
 
   async reportCall(callId, reason, details = '') {

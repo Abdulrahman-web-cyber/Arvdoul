@@ -634,60 +634,99 @@ exports.updateCallSessionState = functions.https.onCall(async (data, context) =>
   return { success: true, callId, status: result.status, durationSeconds: result.durationSeconds };
 });
 
-exports.getCallHistory = functions.https.onCall(async (data, context) => {
-  const uid = getUserIdFromContext(context);
-  await checkRateLimit(uid, 'getCallHistory', 30, 60000);
-
-  const requestedLimit = Math.min(Math.max(1, Number(data?.limit) || 25), 50);
-  let docs = [];
-  let usedFallback = false;
+function toIsoSafe(ts) {
+  if (!ts) return null;
   try {
-    const snap = await db.collection('calls')
-      .where('participants', 'array-contains', uid)
-      .orderBy('createdAt', 'desc')
-      .limit(requestedLimit)
-      .get();
-    docs = snap.docs;
-  } catch (err) {
-    const msg = String(err?.message || '').toLowerCase();
-    const code = String(err?.code || '').toLowerCase();
-    if (!code.includes('failed-precondition') && err?.code !== 9 && !msg.includes('index')) {
-      throw err;
+    if (typeof ts.toDate === 'function') {
+      const d = ts.toDate();
+      return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null;
     }
-    usedFallback = true;
-    const fbSnap = await db.collection('calls')
-      .where('participants', 'array-contains', uid)
-      .limit(Math.min(requestedLimit * 3, 100))
-      .get();
-    docs = fbSnap.docs;
+    if (typeof ts === 'object' && typeof ts.seconds === 'number') {
+      return new Date(ts.seconds * 1000).toISOString();
+    }
+    if (typeof ts === 'number' || typeof ts === 'string') {
+      const d = new Date(ts);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    }
+  } catch { /* ignore invalid timestamps */ }
+  return null;
+}
+
+function toMillisSafe(ts) {
+  if (!ts) return 0;
+  try {
+    if (typeof ts.toMillis === 'function') return ts.toMillis();
+    if (typeof ts.toDate === 'function') return ts.toDate().getTime();
+    if (typeof ts === 'object' && typeof ts.seconds === 'number') return ts.seconds * 1000;
+    if (typeof ts === 'number' && Number.isFinite(ts)) return ts;
+    if (typeof ts === 'string') {
+      const ms = new Date(ts).getTime();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+  } catch { /* ignore */ }
+  return 0;
+}
+
+exports.getCallHistory = functions.https.onCall(async (data, context) => {
+  try {
+    const uid = getUserIdFromContext(context);
+    await checkRateLimit(uid, 'getCallHistory', 30, 60000);
+
+    const requestedLimit = Math.min(Math.max(1, Number(data?.limit) || 25), 50);
+    let docs = [];
+    let usedFallback = false;
+    try {
+      const snap = await db.collection('calls')
+        .where('participants', 'array-contains', uid)
+        .orderBy('createdAt', 'desc')
+        .limit(requestedLimit)
+        .get();
+      docs = snap.docs;
+    } catch (err) {
+      const msg = String(err?.message || '').toLowerCase();
+      const code = String(err?.code || '').toLowerCase();
+      if (!code.includes('failed-precondition') && err?.code !== 9 && !msg.includes('index')) {
+        throw err;
+      }
+      usedFallback = true;
+      const fbSnap = await db.collection('calls')
+        .where('participants', 'array-contains', uid)
+        .limit(Math.min(requestedLimit * 3, 100))
+        .get();
+      docs = fbSnap.docs;
+    }
+
+    let calls = docs.map((docSnap) => {
+      const d = docSnap.data() || {};
+      return {
+        id: docSnap.id,
+        conversationId: d.conversationId || null,
+        callerId: d.callerId || null,
+        callerName: d.callerName || null,
+        callerPhoto: d.callerPhoto || null,
+        calleeIds: Array.isArray(d.calleeIds) ? d.calleeIds : [],
+        participants: Array.isArray(d.participants) ? d.participants : [],
+        callType: d.callType || 'audio',
+        isGroup: Boolean(d.isGroup),
+        status: d.status || 'ended',
+        durationSeconds: Number(d.durationSeconds || 0),
+        initiatedAt: toIsoSafe(d.initiatedAt),
+        endedAt: toIsoSafe(d.endedAt),
+        createdAt: toIsoSafe(d.createdAt),
+        _sortMs: toMillisSafe(d.createdAt) || toMillisSafe(d.initiatedAt) || 0,
+      };
+    });
+
+    if (usedFallback) {
+      calls.sort((a, b) => (b._sortMs || 0) - (a._sortMs || 0));
+      if (calls.length > requestedLimit) calls = calls.slice(0, requestedLimit);
+    }
+    calls = calls.map(({ _sortMs, ...rest }) => rest);
+
+    return { success: true, calls, ...getIceConfiguration() };
+  } catch (err) {
+    if (err instanceof functions.https.HttpsError) throw err;
+    console.error('[calls] getCallHistory failed:', err);
+    throw httpError('internal', err?.message || 'Unable to retrieve call history');
   }
-
-  let calls = docs.map((docSnap) => {
-    const d = docSnap.data();
-    return {
-      id: docSnap.id,
-      conversationId: d.conversationId || null,
-      callerId: d.callerId || null,
-      callerName: d.callerName || null,
-      callerPhoto: d.callerPhoto || null,
-      calleeIds: Array.isArray(d.calleeIds) ? d.calleeIds : [],
-      participants: Array.isArray(d.participants) ? d.participants : [],
-      callType: d.callType || 'audio',
-      isGroup: Boolean(d.isGroup),
-      status: d.status || 'ended',
-      durationSeconds: Number(d.durationSeconds || 0),
-      initiatedAt: d.initiatedAt?.toDate?.()?.toISOString?.() || null,
-      endedAt: d.endedAt?.toDate?.()?.toISOString?.() || null,
-      createdAt: d.createdAt?.toDate?.()?.toISOString?.() || null,
-      _sortMs: d.createdAt?.toMillis?.() || d.initiatedAt?.toMillis?.() || 0,
-    };
-  });
-
-  if (usedFallback) {
-    calls.sort((a, b) => (b._sortMs || 0) - (a._sortMs || 0));
-    if (calls.length > requestedLimit) calls = calls.slice(0, requestedLimit);
-  }
-  calls = calls.map(({ _sortMs, ...rest }) => rest);
-
-  return { success: true, calls, ...getIceConfiguration() };
 });

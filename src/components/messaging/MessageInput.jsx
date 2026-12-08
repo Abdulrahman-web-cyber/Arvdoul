@@ -602,7 +602,7 @@ const MessageInput = React.memo(
     return (
       <div
         className={cn(
-          'border-t px-3 sm:px-4 py-2.5 space-y-2.5 backdrop-blur-2xl',
+          'border-t px-3 sm:px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] space-y-2.5 backdrop-blur-2xl',
           isDark ? 'border-white/[0.08] bg-[#03071B]/95' : 'border-slate-200/80 bg-[#F6F8FC]/95'
         )}
       >
@@ -1028,6 +1028,7 @@ const MessageInput = React.memo(
             <textarea
               aria-label={editingMessage ? 'Edit message' : 'Message'}
               dir="auto"
+              enterKeyHint="send"
               maxLength={MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH}
               ref={textInputRef}
               value={text}
@@ -1039,7 +1040,10 @@ const MessageInput = React.memo(
                   onCancelEdit?.();
                   return;
                 }
-                if (e.key === 'Enter' && !e.shiftKey) {
+                const isTouchDevice =
+                  typeof window !== 'undefined' &&
+                  Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+                if (e.key === 'Enter' && !e.shiftKey && (!isTouchDevice || e.metaKey || e.ctrlKey)) {
                   e.preventDefault();
                   handleSendMessage();
                 }
@@ -1047,7 +1051,7 @@ const MessageInput = React.memo(
               placeholder={editingMessage ? 'Edit your message...' : placeholder}
               disabled={disabled || isVoiceMode}
               className={cn(
-                'flex-1 bg-transparent pl-4 pr-2 py-2.5 resize-none focus:outline-none text-sm max-h-[120px] disabled:opacity-50 disabled:cursor-not-allowed min-w-0',
+                'flex-1 bg-transparent pl-4 pr-2 py-2.5 resize-none focus:outline-none text-base sm:text-sm max-h-[120px] disabled:opacity-50 disabled:cursor-not-allowed min-w-0',
                 isDark
                   ? 'text-white placeholder-slate-500'
                   : 'text-slate-900 placeholder-slate-400'
