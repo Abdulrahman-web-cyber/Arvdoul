@@ -505,8 +505,15 @@ class EnterpriseFirestoreService {
                 duration: Date.now() - startTime
               };
             }
+            // A deterministic id that belongs to someone else must never be
+            // overwritten by this client. The rules should deny it too, but a
+            // local check keeps the intent explicit and the error actionable.
+            const conflict = new Error('This post id is already in use by another account.');
+            conflict.code = 'post-id-conflict';
+            throw conflict;
           }
         } catch (precheckErr) {
+          if (precheckErr?.code === 'post-id-conflict') throw precheckErr;
           // Non-existing doc reads on private shapes may reject with permission-denied
           // before creation; proceed to deterministic create write.
           logger.debug('Pre-create existence check skipped', { postId, error: precheckErr?.code });

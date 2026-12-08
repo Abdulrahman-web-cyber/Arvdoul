@@ -503,7 +503,24 @@ exports.createCommunityPost = functions.https.onCall(async (data, context) => {
     ? [...new Set(post.hashtags.map((t) => cleanText(String(t || '').replace(/^#+/, '').toLowerCase(), 50)).filter(Boolean))].slice(0, 30)
     : [];
 
-  const postRef = db.collection('posts').doc();
+  const requestedPostId = cleanText(post?.clientPostId || post?.id, 160);
+  const postRef = requestedPostId && !requestedPostId.includes('/')
+    ? db.collection('posts').doc(requestedPostId)
+    : db.collection('posts').doc();
+  if (requestedPostId) {
+    const existing = await postRef.get();
+    if (existing.exists) {
+      const existingData = existing.data() || {};
+      if (existingData.authorId !== uid) {
+        throw httpError('permission-denied', 'This post id is already in use.');
+      }
+      return {
+        success: true,
+        idempotentHit: true,
+        post: { ...existingData, id: postRef.id },
+      };
+    }
+  }
   const newPost = {
     id: postRef.id,
     authorId: uid,

@@ -2418,7 +2418,12 @@ service cloud.firestore {
 
     // ==================== DRAFTS ====================
     match /drafts/{draftId} {
-      allow read, update, delete: if isSignedIn() && resource.data.userId == uid();
+      allow read, delete: if isSignedIn() && resource.data.userId == uid();
+      // An update must keep the draft owned by the caller. The old rule only
+      // checked the existing document, so an owner could rewrite `userId` and
+      // inject a draft into another account's draft list.
+      allow update: if isSignedIn() && resource.data.userId == uid() &&
+        request.resource.data.userId == uid();
       allow create: if isSignedIn() && request.resource.data.userId == uid();
     }
 
