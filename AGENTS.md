@@ -1388,3 +1388,34 @@ the optional-call form.
   returning a URL the profile never stored.
 - **Every realtime listener takes an error callback**, including the RTDB typing
   subscription, or a rules denial leaves stale UI forever.
+
+## Revenue, admin and editor invariants (N721–N737)
+- **Subscription coins are earned, not minted by an invoice event.** Grant only
+  on a paid `subscription_cycle`/`manual` invoice; a proration
+  (`subscription_update`) is a delta, not a month. `invoice.payment_failed` must
+  move the subscription to `past_due`, and `customer.subscription.updated` /
+  `account.application.deauthorized` must persist cancellation and payout
+  revocation.
+- **Withdrawal state lives on `users_private`.** Read
+  `privateData.lastWithdrawalCompletedAt`; the public `users/{uid}` field was
+  removed, so reading it silently disabled the cooldown. Manual review uses
+  `amount >= MANUAL_REVIEW_THRESHOLD` (the request cap equals the threshold).
+- **Every gift path records the same split.** `sendGift`, `sendMessageGift`,
+  `sendLiveGift` and gift `transferCoins` write the platform commission to
+  `platform_revenue` and the creator's net to `creator_earnings_ledger` in the
+  same transaction. A gift that only moves coins leaves revenue unrecorded.
+- **A moderation "remove" is a content write.** `resolveUserReport` must set
+  `isDeleted`/`moderationStatus` on the reported post/comment/video/story and
+  audit `content_removed`; a report label alone is not a takedown. Report
+  documents are spread first so `id`/`type`/`status` cannot be spoofed.
+- **Admin authority is the `admins/{uid}` document, checked server-side.**
+  `AdminRoute` never authorizes from a warm client cache; a failed check denies.
+  `support_tickets` is server-only, and the dashboard pending count comes from
+  `adminReportSummary` over every report collection.
+- **A tip destination follows the content type.** Post tips open
+  `/post/{postId}`, video tips `/sparks/{videoId}`, and only a tip with no target
+  falls back to `/wallet`.
+- **Saved editor projects must not store session URLs.** Video-editor clip
+  bytes go to IndexedDB and the snapshot stores an `idb://` handle; `blob:`/
+  `data:` URLs are rehydrated on load. Persisting a raw `blob:` URL creates a
+  project that is dead on reload.
