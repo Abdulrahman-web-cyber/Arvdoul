@@ -140,6 +140,15 @@ describe('editor durability', () => {
   });
 });
 
+describe('legacy comment targets', () => {
+  test('rules infer video/story targets from legacy id fields', () => {
+    const rules = read('firestore.rules');
+    expect(rules).toContain("d.get('videoId', null) != null && d.get('postId', null) == null");
+    expect(rules).toContain("d.get('storyId', null) != null && d.get('postId', null) == null");
+    expect(rules).toContain("d.get('targetId', d.get('postId', d.get('videoId', d.get('storyId', null))))");
+  });
+});
+
 describe('notification routing fallbacks', () => {
   test('a tip notification without actionUrl still lands on its Spark, post or wallet', () => {
     const screen = read('src/screens/NotificationsScreen.jsx');

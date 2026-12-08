@@ -359,6 +359,7 @@ performed.
 - **N730–N733** — `firestore.rules`, `functions/auth.js`, `src/routes/AppRoutes.jsx`, `src/components/Admin/AdminNavHeader.jsx`: support tickets server-only, fail-closed admin route, doc-only admin authority, Access tab.
 - **N734** — `src/screens/NotificationsScreen.jsx`: tip routing fallback.
 - **N737** — `src/screens/VideoEditor/VideoEditorScreen.jsx`: project media persisted to IndexedDB and rehydrated; honest warning when a clip cannot be stored.
+- **N738** — `firestore.rules`: legacy Spark/Vibe comments with only `videoId`/`storyId` resolve to the right parent instead of being denied as post comments. Also corrected the emulator comment fixture to create its parent post.
 - **Regression suite** — `src/__tests__/platformReliabilityHardening.test.js` (14 assertions); strengthened `revenueLedgerGuard`, `firestoreRulesCompile`, `noFabricatedData`.
-- **Verification** — lint 0 errors/0 warnings; build exit 0; full Jest 3039 passed / 5 skipped / 3044 total (297 suites) after the guard updates.
+- **Verification** — lint 0 errors/0 warnings; build exit 0; full Jest 3040 passed / 5 skipped / 3045 total (297 suites) after the guard updates.
 - **Remaining risk** — production verification requires deploying the functions/rules and a Stripe test-mode invoice/proration replay. No production data or deployment was touched.

@@ -984,6 +984,7 @@ Blocked, Unresolved.
 | N735 | Admin / content list | Low | Fixed, automated tests pass | Content bylines showed raw uids | no author hydration | batched `getAll(users)` hydration | static | automated |
 | N736 | Admin / moderation | Medium | Fixed, automated tests pass | A report document could overwrite `id`/`type`/`status` via spread order | `{ id, type, status, ...doc }` | spread first, canonical fields last | `platformReliabilityHardening` | static |
 | N737 | Editors / video project | High | Fixed, automated tests pass | A saved project reloaded with dead `blob:` clip URLs, so playback failed after any reload | project snapshots serialized session-scoped URLs into localStorage | clip bytes stored in IndexedDB, `idb://` handle persisted, hydrated on load, dropped projects clean their media | `platformReliabilityHardening`, `videoEditorWiring` | static |
+| N738 | Comments / rules | High | Fixed, emulator guard green | Legacy Spark/Vibe comments stored only `videoId`/`storyId`, so the read rule inferred a post target and denied every viewer but the author | `commentParentReadable` defaulted `targetType` to post and only read `postId`/`targetId` | infer video/story targets from legacy id fields without overriding an explicit post target | `platformReliabilityHardening`, `firestoreRulesCompile`, `platformSystemsJourneys` | emulator |
 
 ### Audited with no new confirmed defect
 
