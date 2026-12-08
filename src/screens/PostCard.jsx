@@ -1197,7 +1197,7 @@ function PostCardContent({
       .then((state) => { if (!cancelled && state) apply(state); })
       .catch(() => { /* viewer state stays at its local defaults */ });
     return () => { cancelled = true; };
-  }, [uid, postId, viewerState?.hydrated, viewerState?.liked, viewerState?.saved, initialLocalReaction]);
+  }, [uid, postId, viewerState?.hydrated, viewerState?.liked, viewerState?.saved, viewerState?.reaction, initialLocalReaction]);
 
   const [ui, setUi] = useState({
     showAnalytics: false,

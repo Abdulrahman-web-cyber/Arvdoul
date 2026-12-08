@@ -1072,7 +1072,7 @@ export default function ProfileMyScreen() {
       refreshingRef.current.delete(uid);
       if (mountedRef.current) setRefreshState((prev) => (prev.op === op ? { uid: null, op } : prev));
     }
-  }, [loadContext]);
+  }, [loadContext, loadTagged, taggedState.uid, taggedState.status]);
 
   const reloadOwnerProfile = useCallback(() => {
     const uid = uidRef.current;

@@ -3315,7 +3315,14 @@ class UltimateMessagingService {
     }
     cacheManager.invalidateUser(userId);
     auditLogger.log('messaging.group_joined', { userId, meta: { inviteId } });
-    return { success: true, conversationId, alreadyMember: res?.alreadyMember === true };
+    return {
+      success: true,
+      conversationId,
+      alreadyMember: res?.alreadyMember === true,
+      // Approval-required invites record a pending request; dropping this flag
+      // made JoinGroupScreen navigate into a group the caller cannot read.
+      pendingApproval: res?.pendingApproval === true,
+    };
   }
 
   async pinMessage(conversationId, messageId, userId) {

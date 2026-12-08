@@ -1673,7 +1673,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       setLoadingMore(postId, false);
       fetchLockRef.current = false;
     }
-  }, [postId, ranking, postState.hasMore, postState.loadingMore, postState.nextCursor, appendComments, setLoadingMore]);
+  }, [postId, ranking, postState.hasMore, postState.loadingMore, postState.nextCursor, appendComments, setLoadingMore, currentUser?.uid]);
 
   // ── Submit comment (optimistic) ─────────────────────
   const handleSubmitComment = useCallback(async (content, parentId = null, type = 'text', blob = null) => {

@@ -44,6 +44,7 @@ import {
 } from 'firebase/firestore';
 import { getAuth as _fbGetAuth, setPersistence as _fbSetPersistence, browserLocalPersistence as _fbBrowserLocalPersistence, browserSessionPersistence as _fbBrowserSessionPersistence } from 'firebase/auth';
 import { getStorage as _fbGetStorage } from 'firebase/storage';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 const _fbApp = _fbGetApps().length ? _fbGetApp() : _fbInitializeApp(FIREBASE_CONFIG);
 
@@ -344,12 +345,11 @@ class UltimateFirebaseManager {
       return this._initPromise.then(() => true);
     }
     
-    return Promise.race([
+    return raceWithTimeout(
       this.initialize().then(() => true),
-      new Promise((_, reject) => 
-        setTimeout(() => reject(new Error('Firebase initialization timeout')), timeout)
-      )
-    ]);
+      timeout,
+      { timeoutError: 'Firebase initialization timeout' },
+    );
   }
 
   isReady() {

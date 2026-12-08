@@ -10,6 +10,9 @@ import { rateLimiter } from '../utils/RateLimiter.js';
 import { firestoreService } from './firestoreService.js';
 import { featureFlagService } from './featureFlagService.js';
 import { isSafeFeedItem } from '../utils/contentSafety.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
+
+export { raceWithTimeout };
 
 const FEED_CONFIG = {
   FEED_TYPES: {
@@ -214,10 +217,7 @@ class UltimateFeedService {
 
   async _initWithTimeout() {
     try {
-      await Promise.race([
-        this._init(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Init timeout')), 5000))
-      ]);
+      await raceWithTimeout(this._init(), 5000, { timeoutError: 'Init timeout' });
     } catch (err) {
       logger.error('❌ Feed service init failed, entering offline mode:', err.message);
       this.offlineMode = true;
@@ -1473,10 +1473,11 @@ class UltimateFeedService {
     try {
       rateLimiter.checkAndHit(`feed:req:${userId}`, { max: 60, windowMs: 60000 });
 
-      const result = await Promise.race([
+      const result = await raceWithTimeout(
         this._generateFeed(userId, options, startTime, operationId, limit, lastDoc, forceRefresh, feedType),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 15000))
-      ]);
+        15000,
+        { timeoutError: 'Timeout' }
+      );
 
       const auditRl = rateLimiter.checkAndHit(`feed:audit:${userId}`, { max: 1, windowMs: 60000 });
       if (auditRl.allowed) {
@@ -1827,7 +1828,7 @@ class UltimateFeedService {
 
     const timedPromises = sourcePromises.map((entry) => {
       const timeoutMs = entry.secondary ? SECONDARY_TIMEOUT : PRIMARY_TIMEOUT;
-      return Promise.race([entry.promise, new Promise((resolve) => setTimeout(() => resolve(), timeoutMs))]);
+      return raceWithTimeout(entry.promise, timeoutMs, { fallback: undefined });
     });
     await Promise.allSettled(timedPromises);
 
@@ -2239,11 +2240,7 @@ class UltimateFeedService {
   }
 
   async _getAdOptimized(userId, adIndex) {
-    const fastTimeout = (promise, ms = 450) =>
-      Promise.race([
-        promise,
-        new Promise((resolve) => setTimeout(() => resolve(null), ms)),
-      ]);
+    const fastTimeout = (promise, ms = 450) => raceWithTimeout(promise, ms, { fallback: null });
 
     const advPromise = (async () => {
       try {
