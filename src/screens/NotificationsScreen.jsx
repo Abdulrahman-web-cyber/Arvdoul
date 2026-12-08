@@ -1104,6 +1104,13 @@ export default function NotificationsScreen() {
       navigate(notif.conversationId ? `/messages/${notif.conversationId}` : (notif.actionUrl || '/messages'));
       return;
     }
+    if (notif.type === 'tip' || notif.type === 'tip_received') {
+      const tipTarget = notif.actionUrl && String(notif.actionUrl).startsWith('/')
+        ? notif.actionUrl
+        : (notif.videoId || notif.postId ? `/sparks/${notif.videoId || notif.postId}` : '/wallet');
+      navigate(tipTarget);
+      return;
+    }
     if (notif.actionUrl && (String(notif.actionUrl).startsWith('/sparks/') || String(notif.actionUrl).startsWith('/video/'))) {
       navigate(notif.actionUrl);
       return;

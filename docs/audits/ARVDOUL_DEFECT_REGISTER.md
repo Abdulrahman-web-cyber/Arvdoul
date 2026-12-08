@@ -960,3 +960,32 @@ Blocked, Unresolved.
 | N718 | Creator economy / analytics | High | Fixed | Level-1 accounts saw creator payouts; analytics exposed to any viewer | level >= 1 client gate; no server gate; no author check | canonical standing, server gate, author-only analytics, spendable balance | `creatorEconomyAndPayouts`, `googleAuthProfileUiFixes` | automated |
 | N719 | Menu / routing | Medium | Fixed | `/offline` was reachable signed out | route omitted `ProtectedRoute` | wrapped | build | automated |
 | N720 | Search / UX | Low | Fixed | Failed search looked like "no results" | no error state | `searchError` + retry | build | automated |
+
+---
+
+## Batch 9 — revenue integrity, admin authority, notifications (N721–N736)
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair | Regression test | Verification |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| N721 | Monetization / subscriptions | Critical | Fixed, automated tests pass | A proration or unpaid renewal invoice minted a full month of withdrawable coins | every `invoice.paid` granted `coinsPerMonth`; no `invoice.payment_failed` handler | grant only on `subscription_cycle`/`manual` **and** a paid invoice; payment failure → `past_due`; subscription updates persist cancellation | `platformReliabilityHardening` | static + unit |
+| N722 | Monetization / withdrawals | Critical | Fixed, automated tests pass | The 24h withdrawal cooldown never applied | cooldown read `users/{uid}.lockedCoins`, which N324 removed; the field is now on `users_private` | read `privateData.lastWithdrawalCompletedAt` | `platformReliabilityHardening` | static |
+| N723 | Monetization / withdrawals | High | Fixed, automated tests pass | Manual review could never trigger | `requiresReview` was `amount > MAX_WITHDRAWAL_COINS`, but the amount is capped at that maximum | `amount >= MANUAL_REVIEW_THRESHOLD` | `platformReliabilityHardening` | static |
+| N724 | Monetization / gifts | High | Fixed, automated tests pass | Gift commission was charged but never recorded as revenue or creator earnings | commission was only a coin-ledger entry; `sendGift`/`sendMessageGift`/`sendLiveGift` wrote no `platform_revenue`/`creator_earnings_ledger` | commission doc + creator-earnings doc inside each gift transaction | `platformReliabilityHardening`, `revenueLedgerGuard` | static |
+| N725 | Monetization / ads | High | Fixed, automated tests pass | A 30s rewarded ad paid ~$0.25, far above ad revenue | `AD_REWARD_COINS` was 50 at 200 coins/$1 | reward set to 1 coin ($0.005) and capped at 10/day | `platformReliabilityHardening` | static |
+| N726 | Admin / moderation | Critical | Fixed, automated tests pass | “Remove” marked the report resolved while the post/video/comment/story stayed live and the audit claimed a takedown | `resolveUserReport` only updated the report; report type was also overwritable from report data | `CONTENT_TARGETS` map, real `isDeleted`/`moderationStatus` write, `content_removed` audit, refuse non-content reports | `platformReliabilityHardening` | static |
+| N727 | Admin / content screen | High | Fixed, build passes | Remove/Hide buttons called actions the server does not accept; dates rendered `Invalid Date` | screen sent `hide`/`delete`; formatted a Firestore Timestamp with `new Date(value)` | send `remove`/`restore`, toggle by `isDeleted`, timestamp formatter | `platformReliabilityHardening` | static |
+| N728 | Admin / user directory | High | Fixed, automated tests pass | Accounts after the first 100 were unreachable | `listUsers` hard `limit(100)` and the screen had no cursor | bounded cursor pagination + Load more | `platformReliabilityHardening` | static |
+| N729 | Admin / dashboard | Medium | Fixed, automated tests pass | Pending KPI counted 3 of 12 report queues | three client counts | `adminReportSummary` server callable counts every `REPORT_COLLECTIONS` entry | `platformReliabilityHardening` | static |
+| N730 | Admin / support tickets | High | Fixed, rules compile | An admin client write bypassed the audit trail | rule allowed direct admin update/delete | server-only (`allow update, delete: if false`) | `firestoreRulesCompile` | static |
+| N731 | Admin / authorization | High | Fixed, automated tests pass | A revoked admin with a warm cache kept the console when the server check failed | failure branch only cleared when cache was null | fail closed on every check failure | `platformReliabilityHardening` | static |
+| N732 | Admin / navigation | Low | Fixed, build passes | `/admin/access` had no nav entry | tab list omitted it | Access tab added | build | automated |
+| N733 | Admin / authorization | High | Fixed, automated tests pass | A stale custom claim could outlive a revoked `admins/{uid}` grant | `checkIsAdmin` trusted `token.admin` before the doc | doc is the only authority; claim path removed | `platformReliabilityHardening` | static |
+| N734 | Notifications / routing | Medium | Fixed, automated tests pass | A tip notification without `actionUrl` marked read and navigated nowhere | no `tip`/`tip_received` branch | route to Spark or wallet fallback | `platformReliabilityHardening` | static |
+| N735 | Admin / content list | Low | Fixed, automated tests pass | Content bylines showed raw uids | no author hydration | batched `getAll(users)` hydration | static | automated |
+| N736 | Admin / moderation | Medium | Fixed, automated tests pass | A report document could overwrite `id`/`type`/`status` via spread order | `{ id, type, status, ...doc }` | spread first, canonical fields last | `platformReliabilityHardening` | static |
+| N737 | Editors / video project | High | Fixed, automated tests pass | A saved project reloaded with dead `blob:` clip URLs, so playback failed after any reload | project snapshots serialized session-scoped URLs into localStorage | clip bytes stored in IndexedDB, `idb://` handle persisted, hydrated on load, dropped projects clean their media | `platformReliabilityHardening`, `videoEditorWiring` | static |
+
+### Audited with no new confirmed defect
+
+- **Stories/Vibes**: expiry cleanup, per-viewer `viewers/{uid}` claim, view shard transaction, fan-out hidden-author filter and pull-model merge were already correct. The dead client `cleanupExpiredStories` copy is superseded by the scheduled `functions/stories.js` job.
+- **Editors**: ImageEditor exports real blobs (`canvas.toBlob`) and VideoEditor persists project state; local `blob:` media remains session-scoped by design and is documented as such, not presented as durable.

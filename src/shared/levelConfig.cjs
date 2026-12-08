@@ -991,13 +991,24 @@ const COIN_PACKAGES_BY_ID = Object.freeze(
  * the Stripe unit amount created at subscribe time.
  */
 const SUBSCRIPTION_TIERS = Object.freeze({
-  basic: Object.freeze({ priceUsdCents: 499, coinsPerMonth: 500 }),
-  pro: Object.freeze({ priceUsdCents: 999, coinsPerMonth: 2000 }),
-  premium: Object.freeze({ priceUsdCents: 1999, coinsPerMonth: 5000 }),
+  // Grants are deliberately worth less than the cash price at the payout
+  // rate (COINS_PER_DOLLAR). Otherwise a subscriber can withdraw more than
+  // they paid, which is an unbounded arbitrage rather than revenue.
+  basic: Object.freeze({ priceUsdCents: 499, coinsPerMonth: 400 }),
+  pro: Object.freeze({ priceUsdCents: 999, coinsPerMonth: 1200 }),
+  premium: Object.freeze({ priceUsdCents: 1999, coinsPerMonth: 3000 }),
 });
 
+/**
+ * Platform commission retained from each virtual gift. The creator receives
+ * `gross - floor(gross * rate)`; the remainder is recorded in
+ * `platform_revenue` and the ledger. 20% keeps gifts sustainable without
+ * making the creator experience feel punitive.
+ */
+const GIFT_PLATFORM_FEE_RATE = 0.2;
+
 /** Coins credited for watching a 30s rewarded ad (server AD_REWARD_PER_30S). */
-const AD_REWARD_COINS = 2;
+const AD_REWARD_COINS = 1;
 
 /**
  * Coins charged per day of a paid post promotion (`boostPost`). The server
@@ -1012,7 +1023,7 @@ const BOOST_DAILY_RATE_COINS = 10;
  * `adTotal` daily counter) so a client cannot mint coins by looping the
  * rewarded-ad callable. The client reads the same value only for display.
  */
-const MAX_ADS_PER_USER_PER_DAY = 20;
+const MAX_ADS_PER_USER_PER_DAY = 10;
 
 /**
  * Coin -> USD conversion. Integer coins are the only unit that is ever stored or
@@ -1085,6 +1096,7 @@ module.exports = {
   COIN_PACKAGES_BY_ID,
   SUBSCRIPTION_TIERS,
   AD_REWARD_COINS,
+  GIFT_PLATFORM_FEE_RATE,
   BOOST_DAILY_RATE_COINS,
   MAX_ADS_PER_USER_PER_DAY,
   coinsToUsd,

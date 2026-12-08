@@ -231,3 +231,9 @@ It separates implemented capability (§2) from proposed work.
 - Still blocked: emulator-backed rules/two-account/Storage suites, Algolia index
   rebuild, live fan-out runtime check, production verification.
 - No deploy, migration or production data change was performed.
+
+## Batch 9 checkpoint — revenue, admin and notifications
+
+Confirmed and repaired: 17 defects (N721–N737), including four Critical (proration coin mint, dead withdrawal cooldown, fake moderation takedown, stale admin claim). The largest revenue leak was the combination of N721 (cash-negative subscription grants), N724 (unrecorded gift commission) and N725 (rewarded-ad payout above ad revenue). Admin mutations now have a single authority (`admins/{uid}`), a server-only support-ticket path, real content removal and a complete pending-report KPI. Stories/Vibes and editors were re-audited; no new confirmed defect was found there beyond the already-fixed batch-6 items.
+
+Status: fixed and automated-test verified. Production verification is still required for Stripe webhooks and the deployed rules/functions.

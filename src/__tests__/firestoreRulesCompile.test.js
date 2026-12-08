@@ -218,13 +218,13 @@ describe('firestore.rules content-moderation ownership (regression guards)', () 
     expect(body).not.toMatch(/allow update: if isSignedIn\(\) && vibeIsActive\(vibeData\(\)\) && vibeVisibleToViewer\(vibeData\(\), uid\(\)\);\s*$/m);
   });
 
-  test('support tickets are updated by admins only, never the owner (N203)', () => {
+  test('support tickets are server-authoritative, never client-updated (N203)', () => {
     const body = blockBody('support_tickets');
     expect(body).toBeTruthy();
-    // No client path updates a ticket; the old owner carve-out only let a user
-    // self-resolve their ticket or inject fake agent replies into `messages[]`.
-    expect(body).toMatch(/allow update: if isAdmin\(\);/);
-    expect(body).not.toMatch(/allow update: if isAdmin\(\) \|\| \(isSignedIn\(\)/);
+    // No client path updates a ticket, not even an admin session: the callable
+    // `adminResolveSupportTicket` is the only writer and records the audit row.
+    expect(body).toMatch(/allow update, delete: if false;/);
+    expect(body).not.toMatch(/allow update: if isAdmin\(\);/);
     expect(body).toMatch(/allow create: if isSignedIn\(\) && request\.resource\.data\.userId == uid\(\)/);
   });
 });

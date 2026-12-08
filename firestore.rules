@@ -2771,8 +2771,9 @@ service cloud.firestore {
       // user to self-resolve their ticket or inject fake `agent` messages into
       // `messages[]`. Status/replies are written server-side by
       // `adminResolveSupportTicket` (admin callable, audit-logged).
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
+      // Admin mutations run through `adminResolveSupportTicket` (audit-logged).
+      // A direct admin update/delete would bypass that audit entry.
+      allow update, delete: if false;
     }
 
     // ==================== AUDIT LOGS (immutable security trail) ====================

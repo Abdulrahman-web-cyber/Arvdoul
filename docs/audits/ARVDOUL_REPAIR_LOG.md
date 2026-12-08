@@ -351,3 +351,14 @@ migration or production data change was performed.
 Not run. Java 21+ is unavailable locally, so emulator-backed rules,
 two-account messaging/blocking and Storage checks remain blocked. No deploy was
 performed.
+
+## Batch 9 — revenue integrity, admin authority, notifications
+
+- **N721–N725** — `functions/monetization.js`, `src/shared/levelConfig.cjs`, `functions/levelConfig.cjs`: paid-cycle-only subscription grants, `past_due` on failed renewal, subscription-update/deauthorization handlers, private-doc withdrawal cooldown, reachable review threshold, gift commission revenue/earnings docs, 1-coin capped ad reward.
+- **N726–N729, N735–N736** — `functions/admin.js`, `src/screens/Admin/*`, `src/services/adminService.js`: real content takedown, valid action vocabulary, restore toggle, cursor-paged user directory, all-queue report summary, author hydration, canonical report fields.
+- **N730–N733** — `firestore.rules`, `functions/auth.js`, `src/routes/AppRoutes.jsx`, `src/components/Admin/AdminNavHeader.jsx`: support tickets server-only, fail-closed admin route, doc-only admin authority, Access tab.
+- **N734** — `src/screens/NotificationsScreen.jsx`: tip routing fallback.
+- **N737** — `src/screens/VideoEditor/VideoEditorScreen.jsx`: project media persisted to IndexedDB and rehydrated; honest warning when a clip cannot be stored.
+- **Regression suite** — `src/__tests__/platformReliabilityHardening.test.js` (14 assertions); strengthened `revenueLedgerGuard`, `firestoreRulesCompile`, `noFabricatedData`.
+- **Verification** — lint 0 errors/0 warnings; build exit 0; full Jest 3038 passed / 5 skipped / 3043 total (297 suites) after the guard updates.
+- **Remaining risk** — production verification requires deploying the functions/rules and a Stripe test-mode invoice/proration replay. No production data or deployment was touched.

@@ -8,6 +8,8 @@
 // This service does NOT decide authorization: every caller still gates on
 // `fetchAdminStatus()` and the firestore.rules admin branch is the real boundary.
 
+import { logIgnored } from '../utils/logIgnored.js';
+
 class AdminService {
   async _firestore() {
     const { getFirestoreInstance } = await import('../firebase/firebase.js');
@@ -68,8 +70,28 @@ class AdminService {
     return this._readCollection('moderation_logs', { max });
   }
 
-  listContent(max = 100) {
-    return this._readCollection('posts', { max });
+  async listContent(max = 100) {
+    const rows = await this._readCollection('posts', { max });
+    const authorIds = [...new Set(rows.map((row) => row.authorId).filter(Boolean))];
+    if (!authorIds.length) return rows;
+    const db = await this._firestore();
+    const { doc, getAll } = await import('firebase/firestore');
+    let authors = [];
+    try {
+      authors = await getAll(...authorIds.map((uid) => doc(db, 'users', uid)));
+    } catch (err) {
+      // The content list is still usable without bylines; do not fail the page.
+      logIgnored('src/services/adminService.js:listContent', err);
+      return rows;
+    }
+    const byId = new Map(authors.filter(Boolean).map((snap) => [snap.id, snap.data()]));
+    return rows.map((row) => {
+      const author = byId.get(row.authorId);
+      return {
+        ...row,
+        authorName: author?.displayName || author?.username || row.authorName || null,
+      };
+    });
   }
 
   listWithdrawalRequests(max = 100) {

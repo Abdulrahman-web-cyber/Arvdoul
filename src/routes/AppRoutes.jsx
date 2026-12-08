@@ -322,7 +322,9 @@ const AdminRoute = ({ children }) => {
         writeWarmAdminStatus(user.uid, Boolean(isAdmin));
         if (mounted) setAllowed(Boolean(isAdmin));
       } catch (err) {
-        if (mounted && cached === null) setAllowed(false);
+        // Fail closed: a revoked admin with a warm `true` cache must not keep
+        // the console shell when the server check cannot confirm the grant.
+        if (mounted) setAllowed(false);
       }
     };
     check();

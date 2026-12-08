@@ -20,10 +20,28 @@ describe('platform revenue ledger', () => {
   });
 
   test('revenue records are retained, never expired by a Firestore TTL', () => {
-    const occurrences = monetization.split('platform_revenue').slice(1);
-    expect(occurrences.length).toBeGreaterThanOrEqual(2);
-    for (const tail of occurrences) {
-      expect(tail.slice(0, 700)).not.toMatch(/expireAt/);
+    const marker = "collection('platform_revenue').doc(";
+    const blocks = [];
+    let from = 0;
+    while (true) {
+      const start = monetization.indexOf(marker, from);
+      if (start === -1) break;
+      const bodyStart = monetization.indexOf('{', start);
+      let depth = 0;
+      let end = bodyStart;
+      for (; end < monetization.length; end += 1) {
+        if (monetization[end] === '{') depth += 1;
+        else if (monetization[end] === '}') {
+          depth -= 1;
+          if (depth === 0) break;
+        }
+      }
+      blocks.push(monetization.slice(bodyStart, end + 1));
+      from = end + 1;
+    }
+    expect(blocks.length).toBeGreaterThanOrEqual(2);
+    for (const block of blocks) {
+      expect(block).not.toMatch(/expireAt/);
     }
   });
 

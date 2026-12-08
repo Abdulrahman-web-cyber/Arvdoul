@@ -57,6 +57,13 @@ async function resolvePayoutProvider(withdrawalData) {
   }
   const snap = await db.collection('payout_settings').doc(withdrawalData.userId).get();
   const settings = snap.exists ? snap.data() : null;
+  if (settings?.status === 'disconnected') {
+    return {
+      ok: false,
+      terminal: true,
+      reason: 'The connected Stripe account was disconnected. Reconnect it before withdrawing.',
+    };
+  }
   if (!settings || !settings.stripeAccountId || settings.status !== 'ready') {
     return {
       ok: false,

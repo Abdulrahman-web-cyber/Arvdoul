@@ -7,6 +7,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Layers as LayersIcon } from 'lucide-react';
 import { toast } from 'sonner';
+import localforage from 'localforage';
 import { useTheme } from '../../context/ThemeContext';
 import { INITIAL_TRACKS, RESOLUTION_PRESETS } from "./constants";
 
@@ -35,6 +36,65 @@ function readStoredProjects() {
   } catch {
     return [];
   }
+}
+
+const SESSION_MEDIA_RE = /^(blob:|data:)/;
+const INDEXED_MEDIA_PREFIX = 'idb://';
+const mediaKey = (projectId, clipId) => `video_project_media_${projectId}_${clipId}`;
+
+// Blob/data URLs only live for the tab that created them. Persisting them in
+// localStorage produced a "saved" project whose clips were dead on reload.
+// Store the bytes in IndexedDB and persist an idb:// handle instead.
+async function persistTracksMedia(tracks, projectId) {
+  let missing = 0;
+  const keys = [];
+  const next = await Promise.all((tracks || []).map(async (track) => ({
+    ...track,
+    clips: await Promise.all((track.clips || []).map(async (clip, index) => {
+      if (!clip?.url || !SESSION_MEDIA_RE.test(clip.url)) return clip;
+      const clipKey = clip.id || `${track.id || 'track'}_${index}`;
+      try {
+        const response = await fetch(clip.url);
+        const blob = await response.blob();
+        const key = mediaKey(projectId, clipKey);
+        await localforage.setItem(key, blob);
+        keys.push(key);
+        return { ...clip, url: `${INDEXED_MEDIA_PREFIX}${key}`, mediaMissing: false };
+      } catch (err) {
+        logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:persistTracksMedia', err);
+        missing += 1;
+        return { ...clip, url: null, mediaMissing: true };
+      }
+    })),
+  })));
+  return { tracks: next, missing, keys };
+}
+
+async function hydrateTracksMedia(tracks) {
+  let missing = 0;
+  const next = await Promise.all((tracks || []).map(async (track) => ({
+    ...track,
+    clips: await Promise.all((track.clips || []).map(async (clip) => {
+      const url = typeof clip?.url === 'string' ? clip.url : '';
+      if (url.startsWith(INDEXED_MEDIA_PREFIX)) {
+        try {
+          const blob = await localforage.getItem(url.slice(INDEXED_MEDIA_PREFIX.length));
+          if (!blob) throw new Error('Stored clip media not found');
+          return { ...clip, url: URL.createObjectURL(blob), mediaMissing: false };
+        } catch (err) {
+          logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:hydrateTracksMedia', err);
+          missing += 1;
+          return { ...clip, url: null, mediaMissing: true };
+        }
+      }
+      if (SESSION_MEDIA_RE.test(url)) {
+        missing += 1;
+        return { ...clip, url: null, mediaMissing: true };
+      }
+      return clip;
+    })),
+  })));
+  return { tracks: next, missing };
 }
 
 /**
@@ -863,27 +923,39 @@ export default function VideoEditorScreen() {
   // Persist the current project snapshot so it survives a reload. Clip media
   // that came from `URL.createObjectURL` is session-scoped, so a reloaded
   // project keeps its edit structure but may need its media re-added.
-  const handleSaveProject = () => {
+  const handleSaveProject = async () => {
+    const projectId = `project-${Date.now()}`;
+    const persisted = await persistTracksMedia(tracks, projectId);
     const snapshot = {
-      id: `project-${Date.now()}`,
+      id: projectId,
       name: projectName,
       resolution: selectedResolution,
-      tracks,
+      tracks: persisted.tracks,
+      mediaKeys: persisted.keys,
       // Real save time; the header derives the relative label. A stored
       // display string ("Just now") went stale on reload and claimed a
       // project saved days ago was just saved.
       updatedAt: new Date().toISOString(),
     };
-    setSavedProjects((prev) => {
-      const next = [snapshot, ...prev].slice(0, 10);
-      try {
-        localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(next));
-      } catch (e) {
-        // Quota exceeded / unavailable storage: the in-memory list still works.
-        __log.warn('Video project autosave failed', e?.message);
+    const next = [snapshot, ...savedProjects].slice(0, 10);
+    const dropped = savedProjects.slice(9);
+    setSavedProjects(next);
+    try {
+      localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(next));
+    } catch (e) {
+      // Quota exceeded / unavailable storage: the in-memory list still works.
+      __log.warn('Video project autosave failed', e?.message);
+    }
+    for (const project of dropped) {
+      for (const key of project.mediaKeys || []) {
+        localforage.removeItem(key).catch((err) => logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:dropProjectMedia', err));
       }
-      return next;
-    });
+    }
+    if (persisted.missing > 0) {
+      toast.warning(`Project saved, but ${persisted.missing} local clip${persisted.missing === 1 ? '' : 's'} could not be stored.`);
+    } else {
+      toast.success('Project saved.');
+    }
   };
 
   const handleNewProject = () => {
@@ -904,14 +976,18 @@ export default function VideoEditorScreen() {
     handleResetAdjustments();
   };
 
-  const handleLoadProject = (project) => {
+  const handleLoadProject = async (project) => {
     if (!project?.tracks) return;
+    const hydrated = await hydrateTracksMedia(project.tracks);
     setProjectName(project.name || 'Untitled Project');
-    setTracks(project.tracks);
-    setHistory([project.tracks]);
+    setTracks(hydrated.tracks);
+    setHistory([hydrated.tracks]);
     setHistoryIndex(0);
     setSelectedClipId(null);
     if (project.resolution) setSelectedResolution(project.resolution);
+    if (hydrated.missing > 0) {
+      toast.warning(`${hydrated.missing} clip${hydrated.missing === 1 ? '' : 's'} need their media re-added.`);
+    }
   };
 
   const handleResetAdjustments = () => {

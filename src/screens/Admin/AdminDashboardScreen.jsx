@@ -8,7 +8,7 @@ import {
   ShieldCheck, UserCheck, Zap, ArrowUpRight,
 } from "lucide-react";
 import { useAuth } from '../../context/AuthContext';
-import { fetchAdminStatus } from '../../services/callableService.js';
+import { fetchAdminStatus, callFunction, FUNCTIONS } from '../../services/callableService.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
 
@@ -76,31 +76,22 @@ const AdminDashboardScreen = () => {
           activeUsers,
           posts,
           reports,
-          pendingReports,
+          reportSummary,
           communities,
           events,
-          pendingUser,
-          pendingVideo,
           auditRows,
         ] = await Promise.all([
           count('users'),
           count('user_presence', [await where('lastActive', '>=', thirtyDaysAgo)]),
           count('posts'),
           count('comment_reports'),
-          count('comment_reports', [await where('status', '==', 'pending')]),
+          callFunction(FUNCTIONS.ADMIN_REPORT_SUMMARY).catch(() => null),
           count('communities'),
           count('events'),
-          count('user_reports', [await where('status', '==', 'pending')]),
-          count('video_reports', [await where('status', '==', 'pending')]),
           admin.listAuditLogs(8).catch(() => []),
         ]);
 
-        const pendingParts = [pendingReports, pendingUser, pendingVideo];
-        const pendingTotal = pendingParts.every((n) => n === null)
-          ? null
-          : pendingParts.some((n) => n === null)
-            ? null
-            : pendingParts.reduce((a, b) => a + b, 0);
+        const pendingTotal = reportSummary?.success ? reportSummary.total : null;
 
         setStats({
           totalUsers: users,

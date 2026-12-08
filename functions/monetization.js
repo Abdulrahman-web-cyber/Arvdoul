@@ -41,6 +41,15 @@ const MIN_WITHDRAWAL_COINS = Number(getRuntimeConfig('MIN_WITHDRAWAL_COINS', 'mo
 const BOOST_DAILY_RATE = Number(getRuntimeConfig('BOOST_DAILY_RATE', 'app.boost_daily_rate')) ||
   require('./levelConfig.cjs').BOOST_DAILY_RATE_COINS;
 
+// Platform commission on virtual gifts. Creators keep the rest; the split is
+// stored on the earnings record so a future rate change does not rewrite
+// history. A gift is revenue only if the platform retains a margin.
+const GIFT_PLATFORM_FEE_RATE = Number(require('./levelConfig.cjs').GIFT_PLATFORM_FEE_RATE) || 0;
+const splitGiftValue = (gross) => {
+  const fee = Math.max(0, Math.floor(gross * GIFT_PLATFORM_FEE_RATE));
+  return { fee, net: gross - fee };
+};
+
 // ----------------------------------------------------------------------
 // HELPERS
 // ----------------------------------------------------------------------
@@ -441,8 +450,12 @@ exports.transferCoins = functions.https.onCall(async (data, context) => {
       if (available < amount) throw new functions.https.HttpsError('failed-precondition', 'Insufficient available balance.');
 
       const receiverBal = await readCoinBalance(t, toUserId, { fallbackToPublic: true });
+      const isGift = reason === 'gift';
+      const { fee: platformFee, net: receiverCredit } = isGift
+        ? splitGiftValue(amount)
+        : { fee: 0, net: amount };
       const senderNewBalance = senderBal.coins - amount;
-      const receiverNewBalance = receiverBal.coins + amount;
+      const receiverNewBalance = receiverBal.coins + receiverCredit;
 
       writeCoinBalance(t, senderUid, { coins: senderNewBalance });
       writeCoinBalance(t, toUserId, { coins: receiverNewBalance });
@@ -455,9 +468,52 @@ exports.transferCoins = functions.https.onCall(async (data, context) => {
         expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       };
       t.set(senderTxRef, { userId: senderUid, type: 'debit', amount, balanceAfter: senderNewBalance, relatedUserId: toUserId, ...baseTx });
-      t.set(receiverTxRef, { userId: toUserId, type: 'credit', amount, balanceAfter: receiverNewBalance, relatedUserId: senderUid, ...baseTx });
+      t.set(receiverTxRef, { userId: toUserId, type: 'credit', amount: receiverCredit, balanceAfter: receiverNewBalance, relatedUserId: senderUid, ...baseTx });
 
-      createLedgerEntry(t, `users:${senderUid}`, `users:${toUserId}`, amount, { reason, transactionId: senderTxRef.id });
+      createLedgerEntry(t, `users:${senderUid}`, `users:${toUserId}`, receiverCredit, { reason, transactionId: senderTxRef.id });
+      if (platformFee > 0) {
+        createLedgerEntry(t, `users:${senderUid}`, 'platform:gift_commission', platformFee, {
+          reason: 'gift_commission', transactionId: senderTxRef.id,
+        });
+        t.set(admin.firestore().collection('platform_revenue').doc(`gift_${senderTxRef.id}`), {
+          type: 'gift_commission',
+          senderId: senderUid,
+          creatorId: toUserId,
+          grossCoins: amount,
+          feeCoins: platformFee,
+          creatorNetCoins: receiverCredit,
+          currency: 'coins',
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
+      if (isGift) {
+        const giftTxRef = admin.firestore().collection('gift_transactions').doc();
+        t.set(giftTxRef, {
+          senderId: senderUid,
+          receiverId: toUserId,
+          postId: null,
+          giftType: metadata?.giftType || 'gift',
+          value: amount,
+          creatorNetCoins: receiverCredit,
+          platformFeeCoins: platformFee,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          idempotencyKey: key,
+        });
+        t.set(admin.firestore().collection('creator_earnings_ledger').doc(), {
+          creatorId: toUserId,
+          sourceType: 'gift',
+          sourceId: giftTxRef.id,
+          grossCoins: amount,
+          platformFeeCoins: platformFee,
+          netCoins: receiverCredit,
+          currency: 'coins',
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        t.set(admin.firestore().collection('users').doc(toUserId), {
+          totalEarned: admin.firestore.FieldValue.increment(receiverCredit),
+          lifetimeCoinsEarned: admin.firestore.FieldValue.increment(receiverCredit),
+        }, { merge: true });
+      }
 
       if (spaceRef) {
         t.update(spaceRef, { tipsTotalCoins: admin.firestore.FieldValue.increment(amount) });
@@ -547,6 +603,7 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
     const giftConfig = { ...DEFAULT_GIFT_TYPES, ...parsedGiftTypes };
     const giftValue = giftConfig[giftType];
     if (!giftValue) throw new functions.https.HttpsError('invalid-argument', `Unknown gift type: ${giftType}`);
+    const { fee: giftPlatformFee, net: giftNet } = splitGiftValue(giftValue);
 
     await checkRateLimit(senderUid, 'sendGift', 10, 60000);
     await enforceDailyLimit(senderUid, giftValue, 'giftSent', 50000);
@@ -605,7 +662,7 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
       const authorBal = (authorUid !== senderUid) ? await readCoinBalance(t, authorUid, { fallbackToPublic: true }) : senderBal;
 
       const senderNewBalance = senderBal.coins - giftValue;
-      const authorNewBalance = authorBal.coins + giftValue;
+      const authorNewBalance = authorBal.coins + giftNet;
 
       writeCoinBalance(t, senderUid, { coins: senderNewBalance });
       if (authorUid !== senderUid) writeCoinBalance(t, authorUid, { coins: authorNewBalance });
@@ -652,7 +709,7 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
         t.set(authorTxRef, {
           userId: authorUid,
           type: 'credit',
-          amount: giftValue,
+          amount: giftNet,
           reason: 'gift_received',
           relatedUserId: senderUid,
           metadata: { postId, giftType },
@@ -663,19 +720,17 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
         });
 
         // `creator_earnings_ledger` is the creator-facing earnings record read
-        // by getCreatorEarningsLedger and the post analytics split. Nothing
-        // wrote it, so every creator's earnings screen was permanently empty
-        // even though gift coins had been credited. Gross equals net today
-        // (no platform commission is taken), and both fields are stored so a
-        // future commission does not require a schema migration.
+        // by getCreatorEarningsLedger and the post analytics split. Gross, the
+        // platform fee and net are stored together so the payout and revenue
+        // reports reconcile from the same record.
         t.set(admin.firestore().collection('creator_earnings_ledger').doc(), {
           creatorId: authorUid,
           sourceType: 'gift',
           sourceId: giftTxRef.id,
           postId,
           grossCoins: giftValue,
-          platformFeeCoins: 0,
-          netCoins: giftValue,
+          platformFeeCoins: giftPlatformFee,
+          netCoins: giftNet,
           currency: 'coins',
           createdAt: nowGiftTS,
           expireAt: giftExpireAt,
@@ -685,13 +740,29 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
         // `totalEarned` is intentionally not seeded at signup (an unknown is
         // not zero), so the first gift is what establishes it.
         t.set(admin.firestore().collection('users').doc(authorUid), {
-          totalEarned: admin.firestore.FieldValue.increment(giftValue),
-          lifetimeCoinsEarned: admin.firestore.FieldValue.increment(giftValue),
+          totalEarned: admin.firestore.FieldValue.increment(giftNet),
+          lifetimeCoinsEarned: admin.firestore.FieldValue.increment(giftNet),
           updatedAt: nowGiftTS,
         }, { merge: true });
       }
 
-      createLedgerEntry(t, `users:${senderUid}`, `users:${authorUid}`, giftValue, { reason: 'gift', postId, giftType, transactionId: giftTxRef.id });
+      createLedgerEntry(t, `users:${senderUid}`, `users:${authorUid}`, giftNet, { reason: 'gift', postId, giftType, transactionId: giftTxRef.id });
+      if (giftPlatformFee > 0) {
+        createLedgerEntry(t, `users:${senderUid}`, 'platform:gift_commission', giftPlatformFee, {
+          reason: 'gift_commission', postId, giftType, transactionId: giftTxRef.id,
+        });
+        t.set(admin.firestore().collection('platform_revenue').doc(`gift_${giftTxRef.id}`), {
+          type: 'gift_commission',
+          senderId: senderUid,
+          creatorId: authorUid,
+          postId,
+          grossCoins: giftValue,
+          feeCoins: giftPlatformFee,
+          creatorNetCoins: giftNet,
+          currency: 'coins',
+          createdAt: nowGiftTS,
+        });
+      }
 
       const resultData = { success: true, newBalance: senderNewBalance, giftTxId: giftTxRef.id, receiverId: authorUid };
       t.set(ledgerRef, {
@@ -774,6 +845,7 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
     if (!giftValue) {
       throw new functions.https.HttpsError('invalid-argument', `Unknown gift type: ${giftType}`);
     }
+    const { fee: giftPlatformFee, net: giftNet } = splitGiftValue(giftValue);
 
     await checkRateLimit(senderUid, 'sendMessageGift', 10, 60000);
     await enforceDailyLimit(senderUid, giftValue, 'giftSent', 50000);
@@ -828,7 +900,7 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
       const recipientBal = await readCoinBalance(t, recipientId, { fallbackToPublic: true });
 
       const senderNewBalance = senderBal.coins - giftValue;
-      const recipientNewBalance = recipientBal.coins + giftValue;
+      const recipientNewBalance = recipientBal.coins + giftNet;
       writeCoinBalance(t, senderUid, { coins: senderNewBalance });
       writeCoinBalance(t, recipientId, { coins: recipientNewBalance });
 
@@ -869,7 +941,7 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
       t.set(recipientTxRef, {
         userId: recipientId,
         type: 'credit',
-        amount: giftValue,
+        amount: giftNet,
         balanceAfter: recipientNewBalance,
         relatedUserId: senderUid,
         reason: 'chat_gift_received',
@@ -879,12 +951,31 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
         expireAt,
       });
 
-      createLedgerEntry(t, `users:${senderUid}`, `users:${recipientId}`, giftValue, {
+      createLedgerEntry(t, `users:${senderUid}`, `users:${recipientId}`, giftNet, {
         reason: 'chat_gift',
         conversationId,
         giftType,
         transactionId: giftTxRef.id,
       });
+      if (giftPlatformFee > 0) {
+        createLedgerEntry(t, `users:${senderUid}`, 'platform:gift_commission', giftPlatformFee, {
+          reason: 'gift_commission', conversationId, giftType, transactionId: giftTxRef.id,
+        });
+        t.set(admin.firestore().collection('platform_revenue').doc(`gift_${giftTxRef.id}`), {
+          type: 'gift_commission', senderId: senderUid, creatorId: recipientId,
+          conversationId, grossCoins: giftValue, feeCoins: giftPlatformFee,
+          creatorNetCoins: giftNet, currency: 'coins', createdAt: nowTS,
+        });
+      }
+      t.set(admin.firestore().collection('creator_earnings_ledger').doc(), {
+        creatorId: recipientId, sourceType: 'gift', sourceId: giftTxRef.id,
+        conversationId, grossCoins: giftValue, platformFeeCoins: giftPlatformFee,
+        netCoins: giftNet, currency: 'coins', createdAt: nowTS, expireAt,
+      });
+      t.set(admin.firestore().collection('users').doc(recipientId), {
+        totalEarned: admin.firestore.FieldValue.increment(giftNet),
+        lifetimeCoinsEarned: admin.firestore.FieldValue.increment(giftNet),
+      }, { merge: true });
 
       const msgRef = convRef.collection('messages').doc();
       const messageText = `Sent a ${giftType} gift (${giftValue} coins) to ${recipientName}`;
@@ -1141,7 +1232,10 @@ exports.requestWithdrawal = functions.https.onCall(async (data, context) => {
     );
     if (available < amount) throw new functions.https.HttpsError('failed-precondition', 'Insufficient available coins (some may be locked).');
 
-    const lastCompletedTs = userData.lastWithdrawalCompletedAt;
+    // Completion stamps the PRIVATE balance doc (withdrawalSettlement writes
+    // through coinBalance). Reading the public profile always saw `undefined`,
+    // so the cooldown never fired.
+    const lastCompletedTs = privateData.lastWithdrawalCompletedAt ?? userData.lastWithdrawalCompletedAt;
     const lastWithdrawalCompletedAt =
       typeof lastCompletedTs?.toMillis === 'function'
         ? lastCompletedTs.toMillis()
@@ -1167,7 +1261,9 @@ exports.requestWithdrawal = functions.https.onCall(async (data, context) => {
       throw new functions.https.HttpsError('internal', 'Could not verify daily withdrawal limit.');
     }
 
-    const requiresReview = amount > MANUAL_REVIEW_THRESHOLD;
+    // The request cap is exactly 5 * MAX_COIN_OPERATION, which equals the
+    // default review threshold; a strict `>` made review unreachable.
+    const requiresReview = amount >= MANUAL_REVIEW_THRESHOLD;
     const key = generateIdempotencyKey(idempotencyKey);
     const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
     const withdrawalRef = admin.firestore().collection('withdrawal_requests').doc();
@@ -1502,9 +1598,13 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
         // twice. Only renewal + manual invoices grant; prorations for an
         // upgrade must not hand out a full month.
         const billingReason = invoice.billing_reason || '';
-        const grantsCoins = billingReason === 'subscription_cycle'
-          || billingReason === 'subscription_update'
-          || billingReason === 'manual';
+        // Proration invoices (`subscription_update`) are credits/deltas, not a
+        // paid month. Granting a full month there let a user toggle plans and
+        // mint withdrawable coins. Also require the invoice to be genuinely
+        // paid: `payment_succeeded` fires for $0 invoices (coupons, trials).
+        const invoicePaid = invoice.paid === true || Number(invoice.amount_paid || 0) > 0;
+        const grantsCoins = invoicePaid
+          && (billingReason === 'subscription_cycle' || billingReason === 'manual');
         // Dedupe on the INVOICE, not the event id: Stripe redelivers the same
         // invoice with a different event id.
         const invoiceKey = `invoice_${invoice.id}`;
@@ -1532,6 +1632,62 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
               type: 'subscription_renewal',
             });
           }
+        }
+      }
+      break;
+    }
+
+    case 'invoice.payment_failed': {
+      // A failed renewal must revoke entitlement; otherwise premium features
+      // and the monthly coin grant continue without payment.
+      const invoice = event.data.object;
+      const failedQuery = await db.collection('users_private')
+        .where('stripeCustomerId', '==', invoice.customer).limit(1).get();
+      if (!failedQuery.empty) {
+        await db.collection('subscriptions').doc(failedQuery.docs[0].id).set({
+          status: 'past_due',
+          lastPaymentFailedAt: admin.firestore.FieldValue.serverTimestamp(),
+          lastFailedInvoice: invoice.id || null,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+      }
+      break;
+    }
+
+    case 'customer.subscription.updated': {
+      // `cancel_at_period_end`, pause, and past-due transitions only arrive
+      // here. Mirroring the Stripe status is what makes cancellation real.
+      const subscription = event.data.object;
+      const updatedQuery = await db.collection('users_private')
+        .where('stripeCustomerId', '==', subscription.customer).limit(1).get();
+      if (!updatedQuery.empty) {
+        const rawStatus = String(subscription.status || 'inactive');
+        const status = rawStatus === 'trialing' ? 'active' : rawStatus;
+        const periodEnd = Number(subscription.current_period_end || 0);
+        await db.collection('subscriptions').doc(updatedQuery.docs[0].id).set({
+          status,
+          cancelAtPeriodEnd: Boolean(subscription.cancel_at_period_end),
+          ...(periodEnd ? { currentPeriodEnd: admin.firestore.Timestamp.fromMillis(periodEnd * 1000) } : {}),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+      }
+      break;
+    }
+
+    case 'account.application.deauthorized': {
+      // A creator who disconnects the platform must stop looking payout-ready,
+      // or every withdrawal requeues forever against a dead account.
+      const account = event.data.object;
+      const accountId = account?.id || account?.account;
+      if (accountId) {
+        const settingsQuery = await db.collection('payout_settings')
+          .where('stripeAccountId', '==', accountId).limit(1).get();
+        if (!settingsQuery.empty) {
+          await settingsQuery.docs[0].ref.set({
+            status: 'disconnected',
+            payoutsEnabled: false,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          }, { merge: true });
         }
       }
       break;
@@ -2531,6 +2687,7 @@ exports.sendLiveGift = functions.https.onCall(async (data, context) => {
     if (!giftValue) {
       throw new functions.https.HttpsError('invalid-argument', `Unknown gift type: ${giftType}`);
     }
+    const { fee: giftPlatformFee, net: giftNet } = splitGiftValue(giftValue);
 
     await checkRateLimit(senderUid, 'sendLiveGift', 30, 60000);
     await enforceDailyLimit(senderUid, giftValue, 'giftSent', 50000);
@@ -2588,25 +2745,28 @@ exports.sendLiveGift = functions.https.onCall(async (data, context) => {
 
       const recipientBal = await readCoinBalance(t, recipientUid, { fallbackToPublic: true });
       const senderNewBalance = senderBal.coins - giftValue;
-      const recipientNewBalance = recipientBal.coins + giftValue;
+      const recipientNewBalance = recipientBal.coins + giftNet;
       writeCoinBalance(t, senderUid, { coins: senderNewBalance });
       writeCoinBalance(t, recipientUid, { coins: recipientNewBalance });
 
       t.update(streamRef, {
         'stats.totalGifts': admin.firestore.FieldValue.increment(1),
-        'stats.coinsEarned': admin.firestore.FieldValue.increment(giftValue),
+        'stats.coinsEarned': admin.firestore.FieldValue.increment(giftNet),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
 
       const giftRef = admin.firestore().collection('live_gifts').doc();
+      const liveGiftTS = admin.firestore.FieldValue.serverTimestamp();
       t.set(giftRef, {
         streamId,
         senderId: senderUid,
         recipientId: recipientUid,
         giftType,
         coinValue: giftValue,
+        creatorNetCoins: giftNet,
+        platformFeeCoins: giftPlatformFee,
         idempotencyKey: key,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: liveGiftTS,
       });
 
       const txRef = admin.firestore().collection('coin_transactions').doc();
@@ -2620,16 +2780,35 @@ exports.sendLiveGift = functions.https.onCall(async (data, context) => {
         expireAt: liveGiftExpireAt,
       });
       t.set(rxTxRef, {
-        userId: recipientUid, type: 'credit', amount: giftValue, reason: 'live_gift',
+        userId: recipientUid, type: 'credit', amount: giftNet, reason: 'live_gift',
         relatedUserId: senderUid, metadata: { streamId, giftType },
         idempotencyKey: `${key}_rx`, balanceAfter: recipientNewBalance,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
         expireAt: liveGiftExpireAt,
       });
 
-      createLedgerEntry(t, `users:${senderUid}`, `users:${recipientUid}`, giftValue, {
+      createLedgerEntry(t, `users:${senderUid}`, `users:${recipientUid}`, giftNet, {
         reason: 'live_gift', streamId, giftType, transactionId: giftRef.id,
       });
+      if (giftPlatformFee > 0) {
+        createLedgerEntry(t, `users:${senderUid}`, 'platform:gift_commission', giftPlatformFee, {
+          reason: 'gift_commission', streamId, giftType, transactionId: giftRef.id,
+        });
+        t.set(admin.firestore().collection('platform_revenue').doc(`gift_${giftRef.id}`), {
+          type: 'gift_commission', senderId: senderUid, creatorId: recipientUid,
+          streamId, grossCoins: giftValue, feeCoins: giftPlatformFee,
+          creatorNetCoins: giftNet, currency: 'coins', createdAt: liveGiftTS,
+        });
+      }
+      t.set(admin.firestore().collection('creator_earnings_ledger').doc(), {
+        creatorId: recipientUid, sourceType: 'gift', sourceId: giftRef.id,
+        streamId, grossCoins: giftValue, platformFeeCoins: giftPlatformFee,
+        netCoins: giftNet, currency: 'coins', createdAt: liveGiftTS,
+      });
+      t.set(admin.firestore().collection('users').doc(recipientUid), {
+        totalEarned: admin.firestore.FieldValue.increment(giftNet),
+        lifetimeCoinsEarned: admin.firestore.FieldValue.increment(giftNet),
+      }, { merge: true });
 
       const resultData = { success: true, newBalance: senderNewBalance, giftId: giftRef.id, recipientId: recipientUid, coinValue: giftValue };
       t.set(ledgerRef, {

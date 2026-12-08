@@ -753,7 +753,7 @@ describe('Admin - no fabricated stats', () => {
     expect(src).not.toContain('@arvdoul.admin');
     expect(src).not.toContain('+12% this week');
     expect(src).not.toContain('+24% this month');
-    expect(src).toContain("where('status', '==', 'pending')");
+    expect(src).toContain('FUNCTIONS.ADMIN_REPORT_SUMMARY');
   });
 
   test('rules allow admin moderation of users and posts', () => {

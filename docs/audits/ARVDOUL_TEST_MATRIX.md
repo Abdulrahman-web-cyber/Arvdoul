@@ -172,3 +172,21 @@ Branch `audit/create-post-performance`.
 - Production journeys 1-12.
 
 No production verification is claimed.
+
+## Batch 9
+
+| Area | Test | Type | Status |
+| --- | --- | --- | --- |
+| Subscription revenue | `platformReliabilityHardening` | Unit/static | Pass |
+| Gift commission + creator earnings | `platformReliabilityHardening`, `revenueLedgerGuard` | Static | Pass |
+| Withdrawal cooldown/review threshold | `platformReliabilityHardening` | Static | Pass |
+| Ad reward cap | `platformReliabilityHardening` | Static | Pass |
+| Admin takedown + report spoofing | `platformReliabilityHardening` | Static | Pass |
+| Admin user pagination + report summary | `platformReliabilityHardening` | Static | Pass |
+| Support ticket rules | `firestoreRulesCompile` | Static/emulator when available | Pass |
+| Tip notification routing | `platformReliabilityHardening` | Static | Pass |
+| Editor media durability | `platformReliabilityHardening`, `videoEditorWiring` | Static | Pass |
+| Full suite | Jest | All | 3038 passed, 5 skipped |
+| Build | `npm run build` | Static | Exit 0 |
+| Lint | `npm run lint` | Static | 0 errors, 0 warnings |
+| Stripe proration/payment-failure replay | manual, test mode | Production-like | Requires deploy + Stripe test mode |
