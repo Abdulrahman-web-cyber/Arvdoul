@@ -121,5 +121,9 @@
     "typescript": "^5.9.3",
     "vite": "^8.0.16",
     "vite-bundle-visualizer": "^1.2.1"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.14.7",
+    "websocket-driver": "^0.8.3"
   }
 }
