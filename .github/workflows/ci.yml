@@ -330,6 +330,8 @@ jobs:
           src/__tests__/withdrawalGate.test.js
           src/__tests__/withdrawalSettlementProvider.test.js
           src/__tests__/moneyPathIdempotencyKeyGuard.test.js
+          src/__tests__/createPostPerformanceGuard.test.js
+          src/__tests__/createPostPublishIntegrityGuard.test.js
           src/__tests__/commentBlockFiltering.test.js
           src/__tests__/settingsWiring.test.js
           src/__tests__/dmPermissionWiring.test.js

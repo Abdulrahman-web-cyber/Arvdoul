@@ -2,7 +2,7 @@
 import React, { useEffect, useCallback, useState, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
-import * as Icons from 'lucide-react';
+import { CheckCircle2, Edit3, Eye, Link2, Save } from 'lucide-react';
 import { callFunction, FUNCTIONS } from '../../services/callableService.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -239,7 +239,7 @@ export default function CreateLink() {
             aria-label={previewOpen ? 'Switch to link editor' : 'Preview link card'}
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
-            {previewOpen ? <Icons.Edit3 className="w-3.5 h-3.5" /> : <Icons.Eye className="w-3.5 h-3.5" />}
+            {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
           </button>
 
@@ -254,7 +254,7 @@ export default function CreateLink() {
             {autoSaveStatus === 'saving' ? (
               <LoadingSpinner size="xs" color="white" />
             ) : (
-              <Icons.Save className="w-3.5 h-3.5" />
+              <Save className="w-3.5 h-3.5" />
             )}
             <span>Save Draft</span>
           </button>
@@ -270,7 +270,7 @@ export default function CreateLink() {
             Web URL
           </label>
           <div className="relative">
-            <Icons.Link2 className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+            <Link2 className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
             <input
               id="link-url-input"
               type="url"
@@ -360,7 +360,7 @@ export default function CreateLink() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <span className="flex items-center gap-1.5">
-              <Icons.CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
               Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}

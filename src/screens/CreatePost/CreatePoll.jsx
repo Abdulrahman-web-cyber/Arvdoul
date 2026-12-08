@@ -3,7 +3,7 @@ import React, { useEffect, useCallback, useState, useRef, useMemo, lazy, Suspens
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
-import * as Icons from 'lucide-react';
+import { CheckCircle2, CheckSquare, Circle, Edit3, Eye, Plus, Save, X } from 'lucide-react';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useCreatePostState, useCreatePostServices } from './CreatePostContext.jsx';
@@ -46,9 +46,9 @@ const PollPreview = React.memo(({ question, options, allowMultiple, closesAt }) 
           className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-[#03071B]/60"
         >
           {allowMultiple ? (
-            <Icons.CheckSquare className="w-4 h-4 text-arvdoul-purple shrink-0" />
+            <CheckSquare className="w-4 h-4 text-arvdoul-purple shrink-0" />
           ) : (
-            <Icons.Circle className="w-4 h-4 text-arvdoul-purple shrink-0" />
+            <Circle className="w-4 h-4 text-arvdoul-purple shrink-0" />
           )}
           <span className="text-sm text-slate-800 dark:text-slate-200">
             {opt.value || `Option ${idx + 1}`}
@@ -190,7 +190,7 @@ export default function CreatePoll() {
             aria-label={previewOpen ? 'Switch to poll editor' : 'Preview poll'}
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
-            {previewOpen ? <Icons.Edit3 className="w-3.5 h-3.5" /> : <Icons.Eye className="w-3.5 h-3.5" />}
+            {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
           </button>
 
@@ -205,7 +205,7 @@ export default function CreatePoll() {
             {autoSaveStatus === 'saving' ? (
               <LoadingSpinner size="xs" color="white" />
             ) : (
-              <Icons.Save className="w-3.5 h-3.5" />
+              <Save className="w-3.5 h-3.5" />
             )}
             <span>Save Draft</span>
           </button>
@@ -269,7 +269,7 @@ export default function CreatePoll() {
                   aria-label={`Remove option ${idx + 1}`}
                   title={rawOptions.length <= MIN_OPTIONS ? 'At least 2 options required' : 'Remove option'}
                 >
-                  <Icons.X className="w-4 h-4" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             ))}
@@ -283,7 +283,7 @@ export default function CreatePoll() {
             style={{ background: BRAND_GRADIENT }}
             aria-label="Add poll option"
           >
-            <Icons.Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" />
             <span>Add option</span>
           </button>
         </div>
@@ -340,7 +340,7 @@ export default function CreatePoll() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <span className="flex items-center gap-1.5">
-              <Icons.CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
               Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}

@@ -1,6 +1,6 @@
 // src/screens/CreatePost/sections/PublishingIdentitySection.jsx
 import { useEffect, useState } from 'react';
-import * as Icons from 'lucide-react';
+import { X } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { useCreatePostServices, useCreatePostState } from '../CreatePostContext.jsx';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../createPostConstants.js';
@@ -269,7 +269,7 @@ export default function PublishingIdentitySection() {
                   aria-label={`Remove collaborator ${c.displayName}`}
                   className="p-0.5 rounded hover:bg-arvdoul-purple/20"
                 >
-                  <Icons.X className="w-3 h-3" />
+                  <X className="w-3 h-3" />
                 </button>
               </div>
             ))}

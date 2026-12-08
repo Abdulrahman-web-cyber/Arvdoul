@@ -1,7 +1,7 @@
 // src/screens/CreatePost/EditPostLoader.jsx
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import * as Icons from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { useCreatePostState } from './CreatePostContext.jsx';
 import { POST_TYPES } from './createPostConstants.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
@@ -449,7 +449,7 @@ export default function EditPostLoader() {
       {editError && (
         <div className="p-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 flex items-center justify-between gap-3 text-sm text-rose-700 dark:text-rose-200">
           <div className="flex items-center gap-2 min-w-0">
-            <Icons.AlertCircle className="w-4 h-4 shrink-0" />
+            <AlertCircle className="w-4 h-4 shrink-0" />
             <span className="truncate">{editError}</span>
           </div>
           <button

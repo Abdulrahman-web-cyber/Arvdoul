@@ -1,6 +1,6 @@
 // src/screens/CreatePost/sections/AudienceDistributionSection.jsx
 import { useState, useRef, useEffect } from 'react';
-import * as Icons from 'lucide-react';
+import { X } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { useCreatePostServices, useCreatePostState } from '../CreatePostContext.jsx';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS, VISIBILITY_OPTIONS } from '../createPostConstants.js';
@@ -274,7 +274,7 @@ export default function AudienceDistributionSection() {
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/10 text-xs text-slate-700 dark:text-slate-200"
                 >
                   <span>@{m}</span>
-                  <Icons.X className="w-3 h-3" />
+                  <X className="w-3 h-3" />
                 </button>
               ))}
             </div>

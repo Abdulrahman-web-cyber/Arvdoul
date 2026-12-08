@@ -9,7 +9,7 @@ import Placeholder from '@tiptap/extension-placeholder';
 import LinkExtension from '@tiptap/extension-link';
 import CharacterCount from '@tiptap/extension-character-count';
 import DOMPurify from 'dompurify';
-import * as Icons from 'lucide-react';
+import { Bold, CheckCircle2, Edit3, Eye, Heading1, Heading2, Italic, Link2, List, ListOrdered, Quote, Redo2, Save, Strikethrough, Underline as UnderlineIcon, Undo2, Volume2, VolumeX } from 'lucide-react';
 import 'tippy.js/dist/tippy.css';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -260,74 +260,74 @@ export default function CreateText() {
   const formattingButtons = useMemo(
     () => [
       {
-        icon: Icons.Bold,
+        icon: Bold,
         action: () => editor?.chain().focus().toggleBold().run(),
         isActive: () => editor?.isActive('bold'),
         label: 'Bold',
       },
       {
-        icon: Icons.Italic,
+        icon: Italic,
         action: () => editor?.chain().focus().toggleItalic().run(),
         isActive: () => editor?.isActive('italic'),
         label: 'Italic',
       },
       {
-        icon: Icons.Underline,
+        icon: UnderlineIcon,
         action: () => editor?.chain().focus().toggleUnderline().run(),
         isActive: () => editor?.isActive('underline'),
         label: 'Underline',
       },
       {
-        icon: Icons.Strikethrough,
+        icon: Strikethrough,
         action: () => editor?.chain().focus().toggleStrike().run(),
         isActive: () => editor?.isActive('strike'),
         label: 'Strikethrough',
       },
       {
-        icon: Icons.Link2,
+        icon: Link2,
         action: () => setShowLinkModal(true),
         isActive: () => editor?.isActive('link'),
         label: 'Insert link',
       },
       {
-        icon: Icons.List,
+        icon: List,
         action: () => editor?.chain().focus().toggleBulletList().run(),
         isActive: () => editor?.isActive('bulletList'),
         label: 'Bullet list',
       },
       {
-        icon: Icons.ListOrdered,
+        icon: ListOrdered,
         action: () => editor?.chain().focus().toggleOrderedList().run(),
         isActive: () => editor?.isActive('orderedList'),
         label: 'Numbered list',
       },
       {
-        icon: Icons.Heading1,
+        icon: Heading1,
         action: () => editor?.chain().focus().toggleHeading({ level: 1 }).run(),
         isActive: () => editor?.isActive('heading', { level: 1 }),
         label: 'Heading 1',
       },
       {
-        icon: Icons.Heading2,
+        icon: Heading2,
         action: () => editor?.chain().focus().toggleHeading({ level: 2 }).run(),
         isActive: () => editor?.isActive('heading', { level: 2 }),
         label: 'Heading 2',
       },
       {
-        icon: Icons.Quote,
+        icon: Quote,
         action: () => editor?.chain().focus().toggleBlockquote().run(),
         isActive: () => editor?.isActive('blockquote'),
         label: 'Blockquote',
       },
       {
-        icon: Icons.Undo2,
+        icon: Undo2,
         action: () => editor?.chain().focus().undo().run(),
         isActive: () => false,
         disabled: !editor?.can().undo(),
         label: 'Undo text change',
       },
       {
-        icon: Icons.Redo2,
+        icon: Redo2,
         action: () => editor?.chain().focus().redo().run(),
         isActive: () => false,
         disabled: !editor?.can().redo(),
@@ -364,9 +364,9 @@ export default function CreateText() {
             {ttsLoading ? (
               <LoadingSpinner size="xs" />
             ) : isSpeaking ? (
-              <Icons.VolumeX className="w-3.5 h-3.5 text-rose-500" />
+              <VolumeX className="w-3.5 h-3.5 text-rose-500" />
             ) : (
-              <Icons.Volume2 className="w-3.5 h-3.5 text-arvdoul-purple" />
+              <Volume2 className="w-3.5 h-3.5 text-arvdoul-purple" />
             )}
             <span>{isSpeaking ? 'Stop' : 'Listen'}</span>
           </button>
@@ -377,7 +377,7 @@ export default function CreateText() {
             aria-label={previewOpen ? 'Switch to edit view' : 'Preview formatted post'}
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
-            {previewOpen ? <Icons.Edit3 className="w-3.5 h-3.5" /> : <Icons.Eye className="w-3.5 h-3.5" />}
+            {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
           </button>
 
@@ -392,7 +392,7 @@ export default function CreateText() {
             {autoSaveStatus === 'saving' ? (
               <LoadingSpinner size="xs" color="white" />
             ) : (
-              <Icons.Save className="w-3.5 h-3.5" />
+              <Save className="w-3.5 h-3.5" />
             )}
             <span>Save Draft</span>
           </button>
@@ -457,7 +457,7 @@ export default function CreateText() {
             )}
             {autoSaveStatus === 'saved' && lastSavedAt && (
               <>
-                <Icons.CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                 <span>
                   Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>

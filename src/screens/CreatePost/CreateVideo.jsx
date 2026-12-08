@@ -7,7 +7,7 @@ import { SortableContext, useSortable, horizontalListSortingStrategy } from '@dn
 import { CSS } from '@dnd-kit/utilities';
 import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
-import * as Icons from 'lucide-react';
+import { AlertCircle, CheckCircle2, Edit3, GripVertical, Palette, Plus, Save, Scissors, Upload, Video, WifiOff, X } from 'lucide-react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -106,7 +106,7 @@ const SortableThumbnail = React.memo(
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center text-slate-400">
-              <Icons.Video className="w-7 h-7" />
+              <Video className="w-7 h-7" />
             </div>
           )}
         </button>
@@ -145,7 +145,7 @@ const SortableThumbnail = React.memo(
 
         {isError && (
           <div className="absolute inset-0 bg-rose-950/80 flex items-center justify-center pointer-events-none">
-            <Icons.AlertCircle className="w-6 h-6 text-white" />
+            <AlertCircle className="w-6 h-6 text-white" />
           </div>
         )}
 
@@ -166,7 +166,7 @@ const SortableThumbnail = React.memo(
             className="w-7 h-7 bg-black/70 hover:bg-arvdoul-purple rounded-full text-white flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Edit video"
           >
-            <Icons.Edit3 className="w-3.5 h-3.5" />
+            <Edit3 className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
@@ -174,7 +174,7 @@ const SortableThumbnail = React.memo(
             className="w-7 h-7 bg-black/70 hover:bg-rose-600 rounded-full text-white flex items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label="Remove video"
           >
-            <Icons.X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
@@ -185,7 +185,7 @@ const SortableThumbnail = React.memo(
           aria-label={`Reorder video ${index + 1}`}
           className="absolute bottom-1 right-1 w-6 h-6 bg-black/55 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
         >
-          <Icons.GripVertical className="w-3.5 h-3.5" />
+          <GripVertical className="w-3.5 h-3.5" />
         </button>
       </div>
     );
@@ -234,7 +234,7 @@ const Filmstrip = React.memo(({ items, selectedId, onSelect, onRemove, onEdit, o
               }`}
               aria-label="Add video"
             >
-              <Icons.Plus className="w-5 h-5 text-arvdoul-purple" />
+              <Plus className="w-5 h-5 text-arvdoul-purple" />
               <span className="text-[11px] font-medium">Add</span>
             </button>
           )}
@@ -251,7 +251,7 @@ const EmptyState = React.memo(({ onUpload }) => (
       className="w-20 h-20 rounded-3xl flex items-center justify-center border border-white/15"
       style={{ background: brandRgba(0.12) }}
     >
-      <Icons.Video className="w-9 h-9 text-arvdoul-purple" />
+      <Video className="w-9 h-9 text-arvdoul-purple" />
     </div>
     <div className="space-y-1">
       <h3 className="text-lg font-bold text-slate-900 dark:text-white">Add your video</h3>
@@ -265,7 +265,7 @@ const EmptyState = React.memo(({ onUpload }) => (
       className="min-h-[44px] px-7 py-2.5 rounded-2xl text-white font-semibold text-sm flex items-center gap-2 shadow-lg hover:opacity-95 active:scale-[0.99] transition-all focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
       style={{ background: BRAND_GRADIENT }}
     >
-      <Icons.Upload className="w-4 h-4" />
+      <Upload className="w-4 h-4" />
       <span>Browse Video</span>
     </button>
     <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -751,7 +751,7 @@ export default function CreateVideo() {
           {autoSaveStatus === 'saving' ? (
             <LoadingSpinner size="xs" color="white" />
           ) : (
-            <Icons.Save className="w-3.5 h-3.5" />
+            <Save className="w-3.5 h-3.5" />
           )}
           <span>Save Draft</span>
         </button>
@@ -759,7 +759,7 @@ export default function CreateVideo() {
 
       {isOffline && (
         <div className="rounded-xl px-3.5 py-2.5 border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs flex items-center gap-2">
-          <Icons.WifiOff className="w-4 h-4 shrink-0" />
+          <WifiOff className="w-4 h-4 shrink-0" />
           <span>You are offline. Video uploads require an active internet connection.</span>
         </div>
       )}
@@ -793,7 +793,7 @@ export default function CreateVideo() {
                 onClick={() => handleEdit(activeMedia)}
                 className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
-                <Icons.Scissors className="w-3.5 h-3.5 text-arvdoul-purple" />
+                <Scissors className="w-3.5 h-3.5 text-arvdoul-purple" />
                 <span>Open in Studio Editor</span>
               </button>
               <button
@@ -801,7 +801,7 @@ export default function CreateVideo() {
                 onClick={() => handleOpenThumbnailDesigner(activeMedia)}
                 className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
-                <Icons.Palette className="w-3.5 h-3.5 text-arvdoul-blue" />
+                <Palette className="w-3.5 h-3.5 text-arvdoul-blue" />
                 <span>Design Thumbnail</span>
               </button>
             </div>
@@ -911,7 +911,7 @@ export default function CreateVideo() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <>
-              <Icons.CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
               <span>
                 Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>

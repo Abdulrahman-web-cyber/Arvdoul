@@ -1,7 +1,7 @@
 // src/screens/CreatePost/CreatorInsightsDrawer.jsx
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as Icons from 'lucide-react';
+import { ArrowRight, BarChart3, Calendar, ChevronRight, Eye, Heart, MessageCircle, RefreshCw, TrendingUp, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
 import { getFirestoreService } from '../../services/firestoreService.js';
@@ -88,7 +88,7 @@ export default function CreatorInsightsDrawer({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <span className="w-8 h-8 rounded-xl bg-arvdoul-purple/12 text-arvdoul-purple flex items-center justify-center">
-              <Icons.Calendar className="w-4 h-4" />
+              <Calendar className="w-4 h-4" />
             </span>
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -106,7 +106,7 @@ export default function CreatorInsightsDrawer({
               aria-label="Close schedule panel"
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
             >
-              <Icons.X className="w-4 h-4" />
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -194,7 +194,7 @@ export default function CreatorInsightsDrawer({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span className="w-8 h-8 rounded-xl bg-arvdoul-purple/12 text-arvdoul-purple flex items-center justify-center">
-            <Icons.BarChart3 className="w-4 h-4" />
+            <BarChart3 className="w-4 h-4" />
           </span>
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -214,7 +214,7 @@ export default function CreatorInsightsDrawer({
             title="Refresh analytics"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-arvdoul-purple hover:bg-arvdoul-purple/10 transition-colors disabled:opacity-50"
           >
-            <Icons.RefreshCw className={`w-4 h-4 ${loadingAnalytics ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loadingAnalytics ? 'animate-spin' : ''}`} />
           </button>
           {onClose && (
             <button
@@ -223,7 +223,7 @@ export default function CreatorInsightsDrawer({
               aria-label="Close insights panel"
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
             >
-              <Icons.X className="w-4 h-4" />
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -269,7 +269,7 @@ export default function CreatorInsightsDrawer({
 
           <div className="px-3.5 py-2.5 rounded-xl bg-slate-100/70 dark:bg-white/[0.04] flex items-center justify-between text-xs tabular-nums">
             <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-              <Icons.TrendingUp className="w-4 h-4 text-arvdoul-purple" aria-hidden="true" />
+              <TrendingUp className="w-4 h-4 text-arvdoul-purple" aria-hidden="true" />
               <span>Engagement Change</span>
             </div>
             <span className="font-semibold text-slate-900 dark:text-white">
@@ -293,7 +293,7 @@ export default function CreatorInsightsDrawer({
                   className="text-xs font-semibold text-arvdoul-purple hover:underline flex items-center gap-1"
                 >
                   <span>Full Studio</span>
-                  <Icons.ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
               <div className="space-y-1.5">
@@ -309,24 +309,24 @@ export default function CreatorInsightsDrawer({
                     </span>
                     <div className="flex items-center gap-2.5 text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
                       <span className="inline-flex items-center gap-1">
-                        <Icons.Heart className="w-3 h-3" aria-hidden="true" />
+                        <Heart className="w-3 h-3" aria-hidden="true" />
                         {typeof (post.stats?.likes ?? post.likeCount) === 'number'
                           ? post.stats?.likes ?? post.likeCount
                           : '—'}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <Icons.MessageCircle className="w-3 h-3" aria-hidden="true" />
+                        <MessageCircle className="w-3 h-3" aria-hidden="true" />
                         {typeof (post.stats?.comments ?? post.commentCount) === 'number'
                           ? post.stats?.comments ?? post.commentCount
                           : '—'}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <Icons.Eye className="w-3 h-3" aria-hidden="true" />
+                        <Eye className="w-3 h-3" aria-hidden="true" />
                         {typeof (post.stats?.views ?? post.viewCount) === 'number'
                           ? post.stats?.views ?? post.viewCount
                           : '—'}
                       </span>
-                      <Icons.ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                     </div>
                   </button>
                 ))}

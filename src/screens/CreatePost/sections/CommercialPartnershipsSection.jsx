@@ -1,6 +1,6 @@
 // src/screens/CreatePost/sections/CommercialPartnershipsSection.jsx
 import { useEffect, useState } from 'react';
-import * as Icons from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCreatePostServices, useCreatePostState } from '../CreatePostContext.jsx';
 import { COMMERCIAL_TYPES, INPUT_CLASS, SURFACE_GLASS_CLASS } from '../createPostConstants.js';
@@ -233,7 +233,7 @@ export default function CommercialPartnershipsSection() {
                   {commercial.adAuthorizationCode}
                 </span>
               </div>
-              <Icons.ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
             </div>
           )}
         </div>
