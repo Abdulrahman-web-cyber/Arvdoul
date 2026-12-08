@@ -1,4 +1,3 @@
-import { logIgnored } from '../utils/logIgnored.js';
 /**
  * Silent write-failure guard.
  *

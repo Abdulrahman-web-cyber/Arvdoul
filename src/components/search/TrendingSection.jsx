@@ -18,7 +18,7 @@ const TrendingSection = memo(({
   loading = false,
   onItemClick,
 }) => {
-  const { isDark, glass, spring, colors } = useTheme();
+  const { isDark, spring } = useTheme();
 
   // Get icon based on type
   const getIcon = () => {

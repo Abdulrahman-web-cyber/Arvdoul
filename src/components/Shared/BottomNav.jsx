@@ -21,7 +21,6 @@ import { prefetchCreatePostAll, prefetchRoute } from "../../utils/routePrefetche
 const BRAND_LINE =
   `linear-gradient(90deg,${tokens.color.brand.pink} 0%,${tokens.color.brand.violet} 34%,${tokens.color.brand.indigo} 66%,${tokens.color.brand.cyan} 100%)`;
 const MAX_WIDTH = 1320;
-const NAV_HEIGHT = 82;
 const HANDLE_LONG_PRESS_MS = 560;
 const HANDLE_MOVE_THRESHOLD = 9;
 const NAVIGATION_LOCK_MS = 180;
@@ -355,7 +354,7 @@ const AlertsIcon = memo(function AlertsIcon() {
    VIBES / STORIES ICON – Custom Brand SVG with Dynamic Aura
    ========================================================================== */
 
-const VibesIcon = memo(function VibesIcon({ active, dark }) {
+const VibesIcon = memo(function VibesIcon({ active, _dark }) {
   const id = useId().replace(/:/g, "");
   const gradientId = `arvdoul-vibes-${id}`;
 
@@ -581,7 +580,7 @@ NavigationItem.propTypes = {
    CREATE CONTROL – perfectly centered, three layers, no movement
    ========================================================================== */
 
-const CreateControl = memo(function CreateControl({ dark, reducedMotion, onCreate }) {
+const CreateControl = memo(function CreateControl({ dark, _reducedMotion, onCreate }) {
   const buttonTop = 8;
   const buttonSize = 52;
   const ring1Size = 60;
@@ -667,8 +666,8 @@ CreateControl.propTypes = {
    ========================================================================== */
 
 const NavigationHandle = memo(function NavigationHandle({
-  dark,
-  reducedMotion,
+  _dark,
+  _reducedMotion,
   navigationVisible,
   onToggleNavigation,
   onOpenQuickAccess,
@@ -1317,7 +1316,7 @@ function BottomNav() {
                   <NavigationItem
                     item={NAV_ITEMS[6]}
                     active={activeId === "alerts"}
-                    badgeCount={badges.notifications}
+                    badgeCount={badges.notifications + badges.network}
                     coinBalance={coinBalance}
                     dark={dark}
                     reducedMotion={Boolean(reducedMotion)}

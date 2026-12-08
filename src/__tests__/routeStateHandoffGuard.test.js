@@ -58,15 +58,6 @@ const AUTH_FLOW_DEAD_KEYS = new Set([
   'passwordResetSuccess',
 ]);
 
-const AUTH_FLOW_FILES = [
-  'src/screens/IntroScreen.jsx', 'src/screens/SplashScreen.jsx',
-  'src/screens/OtpVerification.jsx', 'src/screens/LoginScreen.jsx',
-  'src/screens/ResetPassword.jsx', 'src/screens/ForgotPassword.jsx',
-  'src/screens/SignupStep1Personal.jsx', 'src/screens/SignupStep2VerifyContact.jsx',
-  'src/screens/SetupProfile.jsx', 'src/screens/VerifyEmailScreen.jsx',
-  'src/context/AuthContext.jsx',
-];
-
 describe('route-state handoff guard: producers and consumers agree', () => {
   test('SoundsScreen "Use in Reel" keys are consumed by CreatePost', () => {
     const producer = read('src/screens/Sounds/SoundsScreen.jsx');

@@ -1,4 +1,5 @@
 // src/screens/CreatePost/sections/PublishingIdentitySection.jsx
+import { logger as __log } from '../../../utils/Logger.js';
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
@@ -39,7 +40,7 @@ export default function PublishingIdentitySection() {
         if (active) setCommunities(Array.isArray(list) ? list.filter((c) => c && !c.isDeleted) : []);
       })
       .catch((err) => {
-        console.warn('[PublishingIdentitySection] Community list unavailable:', err?.message);
+        __log.warn('[PublishingIdentitySection] Community list unavailable:', err?.message);
       })
       .finally(() => {
         if (active) setLoadingCommunities(false);
@@ -65,7 +66,7 @@ export default function PublishingIdentitySection() {
         )
       );
     } catch (err) {
-      console.warn('[PublishingIdentitySection] Collaborator search failed:', err?.message);
+      __log.warn('[PublishingIdentitySection] Collaborator search failed:', err?.message);
       setCollabResults([]);
     } finally {
       setSearching(false);

@@ -1,4 +1,5 @@
 // src/screens/CreatePost/EditPostLoader.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
@@ -193,7 +194,7 @@ export default function EditPostLoader() {
               'audio/wav'
             );
           } catch (err) {
-            console.warn('[EditPostLoader] Could not decode audioDataUrl:', err?.message);
+            __log.warn('[EditPostLoader] Could not decode audioDataUrl:', err?.message);
           }
         }
         if (!active) return;
@@ -419,7 +420,7 @@ export default function EditPostLoader() {
         },
       });
     } catch (err) {
-      console.warn('[EditPostLoader] Failed loading post:', err?.message);
+      __log.warn('[EditPostLoader] Failed loading post:', err?.message);
       setEditError(err?.message || 'Failed to load post for editing.');
     } finally {
       setLoadingEdit(false);

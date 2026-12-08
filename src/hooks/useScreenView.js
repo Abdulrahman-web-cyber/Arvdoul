@@ -36,7 +36,6 @@ export function useScreenView() {
     lastTracked.current = name;
 
     let cancelled = false;
-    let timings = {};
 
     // Performance marks (best-effort)
     try {
@@ -61,7 +60,6 @@ export function useScreenView() {
         try {
           rumService.endRouteTiming(screenNameFromPath(location.pathname));
           rumService.startRouteTiming(name);
-          timings = { name };
         } catch { /* noop */ }
 
         try {

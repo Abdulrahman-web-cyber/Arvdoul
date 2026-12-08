@@ -1,5 +1,6 @@
 // src/screens/OtpVerification.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, { useState, useEffect, useRef, useCallback, useMemo, forwardRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
@@ -802,7 +803,7 @@ export default function OTPVerification() {
           setTimeout(() => navigate("/signup/step2", { replace: true }), 2000);
         }
       } catch (err) {
-        console.error("Failed to load verification data:", err);
+        __log.error("Failed to load verification data:", err);
         toast.error("Session error. Please start over.");
         setTimeout(() => navigate("/signup/step2", { replace: true }), 2000);
       }
@@ -1015,7 +1016,7 @@ export default function OTPVerification() {
           navigate("/home", { replace: true, state: { welcomeMessage: true, isLogin: true } });
         }
       } catch (err) {
-        console.error("OTP error:", err);
+        __log.error("OTP error:", err);
         triggerHaptic("error");
         if (err.code === 'auth/user-not-found' || err.message?.includes('No Arvdoul account found')) {
           toast.error("No account found with this phone number. Please sign up.");

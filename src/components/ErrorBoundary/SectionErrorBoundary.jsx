@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { Component } from "react";
 import { 
   AlertCircle, 
@@ -40,7 +41,7 @@ export class SectionErrorBoundary extends Component {
   }
 
   componentDidCatch(error, errorInfo) {
-    console.warn(`[SectionErrorBoundary:${this.props.sectionName || "Section"}] caught error:`, error, errorInfo);
+    __log.warn(`[SectionErrorBoundary:${this.props.sectionName || "Section"}] caught error:`, error, errorInfo);
     this.setState({ errorInfo });
   }
 
@@ -67,7 +68,7 @@ export class SectionErrorBoundary extends Component {
       try {
         this.props.onReset();
       } catch (err) {
-        console.warn('onReset callback note:', err);
+        __log.warn('onReset callback note:', err);
       }
     }
 
@@ -101,7 +102,7 @@ export class SectionErrorBoundary extends Component {
         this.setState({ copied: true });
         setTimeout(() => this.setState({ copied: false }), 2000);
       }).catch((e) => {
-        console.warn('Copy error details failed', e?.message);
+        __log.warn('Copy error details failed', e?.message);
       });
     }
   };

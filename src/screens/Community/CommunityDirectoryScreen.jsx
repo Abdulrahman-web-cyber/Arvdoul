@@ -1,5 +1,6 @@
 // src/screens/Community/CommunityDirectoryScreen.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -58,7 +59,7 @@ const CommunityDirectoryScreen = () => {
       setHasMore(Boolean(result.hasMore));
       setPage(currentPage + 1);
     } catch (error) {
-      console.error('Failed to load communities:', error);
+      __log.error('Failed to load communities:', error);
       toast.error('Failed to load communities');
     } finally {
       setLoading(false);
@@ -73,7 +74,7 @@ const CommunityDirectoryScreen = () => {
       const communities = await communityService.getUserCommunities(user.uid);
       setMyCommunities(communities);
     } catch (error) {
-      console.error('Failed to load my communities:', error);
+      __log.error('Failed to load my communities:', error);
     }
   }, [communityService, user?.uid]);
 

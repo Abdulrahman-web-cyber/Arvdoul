@@ -1,5 +1,6 @@
 // src/screens/VerifyEmailScreen.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence, MotionConfig, useReducedMotion } from "framer-motion";
@@ -664,7 +665,7 @@ export default function EmailVerification() {
             triggerSuccess();
           }
         } catch (oobError) {
-          console.warn("oobCode verification note:", oobError.message);
+          __log.warn("oobCode verification note:", oobError.message);
           // If code is already applied or expired, fall back to checking auth user status
         }
       };
@@ -750,7 +751,6 @@ export default function EmailVerification() {
     if (typeof navigator !== "undefined" && navigator.deviceMemory >= 4) setShowConfetti(true);
     const uid = userId || user?.uid;
     const mode = new URLSearchParams(location.search).get("mode");
-    const fromLogin = location.state?.fromLogin === true;
     const isProfileComplete = user?.isProfileComplete === true && !user?.requiresProfileCompletion;
     const isNew = location.state?.fromSignup === true || location.state?.isNewUser === true || mode === "signup" || !!getOnboardingSession(uid);
     const goToSetup = !isProfileComplete || isNew;
@@ -822,7 +822,7 @@ export default function EmailVerification() {
         // delete fails the old account still exists, so the failure must be
         // visible rather than pretending the account is gone.
         await getAuthService().deleteCurrentUser().catch((e) =>
-          console.warn('[VerifyEmail] account delete before re-signup failed', e?.message));
+          __log.warn('[VerifyEmail] account delete before re-signup failed', e?.message));
         await signOut();
       }
       try {

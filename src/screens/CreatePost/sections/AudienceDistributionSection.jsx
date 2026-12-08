@@ -1,4 +1,5 @@
 // src/screens/CreatePost/sections/AudienceDistributionSection.jsx
+import { logger as __log } from '../../../utils/Logger.js';
 import { useState, useRef, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
@@ -85,7 +86,7 @@ export default function AudienceDistributionSection() {
         setMentionSuggestions(filtered.slice(0, 6));
       } catch (err) {
         if (searchSeqRef.current === seq) {
-          console.warn('[AudienceDistributionSection] Mention search failed:', err?.message);
+          __log.warn('[AudienceDistributionSection] Mention search failed:', err?.message);
           setMentionSuggestions([]);
         }
       } finally {

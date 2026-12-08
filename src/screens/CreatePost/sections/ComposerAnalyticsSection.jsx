@@ -1,4 +1,5 @@
 // src/screens/CreatePost/sections/ComposerAnalyticsSection.jsx
+import { logger as __log } from '../../../utils/Logger.js';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BarChart3 } from 'lucide-react';
@@ -28,7 +29,7 @@ export default function ComposerAnalyticsSection() {
         if (active) setBaseline(res || null);
       })
       .catch((err) => {
-        console.warn('[ComposerAnalyticsSection] Baseline analytics load skipped:', err?.message);
+        __log.warn('[ComposerAnalyticsSection] Baseline analytics load skipped:', err?.message);
         if (active) setBaseline(null);
       })
       .finally(() => {

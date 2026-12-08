@@ -1,7 +1,8 @@
 // src/screens/ForgotPassword.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, { useState, useEffect, useCallback } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -141,7 +142,6 @@ const SuccessCard = React.memo(({ email, onBack }) => {
 });
 
 export default function ForgotPasswordScreen() {
-  const navigate = useNavigate();
   const { sendPasswordResetEmail } = useAuth();
   const { theme } = useTheme();
   const [email, setEmail] = useState("");
@@ -176,7 +176,7 @@ export default function ForgotPasswordScreen() {
         throw new Error(result.error || "Failed to send reset email");
       }
     } catch (err) {
-      console.error("Forgot password error:", err);
+      __log.error("Forgot password error:", err);
       let errorMsg = err.message || "Failed to send reset email";
       if (err.code === 'auth/user-not-found') {
         errorMsg = "No account found with this email address.";

@@ -1,4 +1,5 @@
 // src/screens/CreatePost/useLocationSearch.js
+import { logger as __log } from '../../utils/Logger.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const LOCATION_CACHE = new Map();
@@ -86,7 +87,7 @@ export function useLocationSearch(query, { debounceMs = 350, limit = 5, enabled 
           setError('Location lookup timed out or was cancelled');
           return;
         }
-        console.warn('[useLocationSearch] Lookup failed:', err?.message);
+        __log.warn('[useLocationSearch] Lookup failed:', err?.message);
         setSuggestions([]);
         setError(err?.message || 'Location lookup unavailable');
       } finally {

@@ -1,5 +1,6 @@
 // src/screens/Event/EventDetailScreen.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useCallback } from "react";
 import { useConfirm } from '../../components/Shared/ConfirmProvider.jsx';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -70,12 +71,12 @@ const EventDetailScreen = () => {
           const mine = await eventService.getMyEventFeedback(eventId, user.uid);
           if (mine) setMyRating(Number(mine.rating) || 0);
         } catch (fbErr) {
-          console.warn('Could not load your event feedback:', fbErr?.message);
+          __log.warn('Could not load your event feedback:', fbErr?.message);
         }
       }
 
     } catch (error) {
-      console.error('Failed to load event:', error);
+      __log.error('Failed to load event:', error);
       toast.error('Failed to load event');
     } finally {
       setLoading(false);
@@ -113,7 +114,7 @@ const EventDetailScreen = () => {
       } catch (err) {
         if (!cancelled) {
           setAttendeeRoster([]);
-          console.warn('Could not load attendee roster:', err?.message);
+          __log.warn('Could not load attendee roster:', err?.message);
         }
       } finally {
         if (!cancelled) setRosterLoading(false);
@@ -142,7 +143,7 @@ const EventDetailScreen = () => {
       
       loadEvent();
     } catch (error) {
-      console.error('Registration failed:', error);
+      __log.error('Registration failed:', error);
       toast.error(error.message || 'Failed to register');
     } finally {
       setRegistering(false);
@@ -156,7 +157,7 @@ const EventDetailScreen = () => {
       toast.success('RSVP updated');
       loadEvent();
     } catch (error) {
-      console.error('Cancellation failed:', error);
+      __log.error('Cancellation failed:', error);
       toast.error(error.message || 'Failed to cancel registration');
     }
   }, [eventId, user?.uid, eventService, loadEvent]);
@@ -178,7 +179,7 @@ const EventDetailScreen = () => {
       }
       loadEvent();
     } catch (error) {
-      console.error('Interested toggle failed:', error);
+      __log.error('Interested toggle failed:', error);
       toast.error(error.message || 'Could not update RSVP');
     } finally {
       setRegistering(false);
@@ -196,7 +197,7 @@ const EventDetailScreen = () => {
       toast.success('Event cancelled');
       loadEvent();
     } catch (error) {
-      console.error('Cancel event failed:', error);
+      __log.error('Cancel event failed:', error);
       toast.error(error.message || 'Failed to cancel event');
     } finally {
       setCancelling(false);
@@ -210,7 +211,7 @@ const EventDetailScreen = () => {
       toast.success('Attendee checked in');
       loadEvent();
     } catch (error) {
-      console.error('Check-in failed:', error);
+      __log.error('Check-in failed:', error);
       toast.error(error.message || 'Failed to check in attendee');
     }
   }, [eventId, user?.uid, eventService, loadEvent]);
@@ -224,7 +225,7 @@ const EventDetailScreen = () => {
       else toast.info('No one is on the waitlist');
       loadEvent();
     } catch (error) {
-      console.error('Promote waitlist failed:', error);
+      __log.error('Promote waitlist failed:', error);
       toast.error(error.message || 'Failed to promote waitlist');
     } finally {
       setPromoting(false);
@@ -244,7 +245,7 @@ const EventDetailScreen = () => {
       toast.success('Thanks for your feedback!');
       loadEvent();
     } catch (error) {
-      console.error('Feedback failed:', error);
+      __log.error('Feedback failed:', error);
       toast.error(error.message || 'Failed to submit feedback');
     } finally {
       setSubmittingFeedback(false);

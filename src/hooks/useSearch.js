@@ -1,5 +1,6 @@
 // src/hooks/useSearch.js
 
+import { logger as __log } from '../utils/Logger.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchStore } from '../store/searchStore';
 import searchService from '../services/searchService';
@@ -64,7 +65,7 @@ export function useSearch() {
           );
         }
       } catch (error) {
-        console.error('[useSearch] Suggestions error:', error);
+        __log.error('[useSearch] Suggestions error:', error);
         setSuggestions([]);
       }
     }, 300),
@@ -134,7 +135,7 @@ export function useSearch() {
     } catch (error) {
       if (controller.signal.aborted || reqSeq !== requestSeqRef.current) return;
       if (error.name !== 'AbortError') {
-        console.error('[useSearch] Search error:', error);
+        __log.error('[useSearch] Search error:', error);
         setResults([]);
         setSearchError(error?.message || 'Search failed. Please try again.');
       }
@@ -190,7 +191,7 @@ export function useSearch() {
     } catch (error) {
       if (signal?.aborted || reqSeq !== requestSeqRef.current) return;
       if (error.name !== 'AbortError') {
-        console.error('[useSearch] Load more error:', error);
+        __log.error('[useSearch] Load more error:', error);
       }
     } finally {
       if (reqSeq === requestSeqRef.current) {
@@ -233,7 +234,7 @@ export function useSearch() {
         creators: normalizedCreators,
       });
     } catch (error) {
-      console.error('[useSearch] Load trending error:', error);
+      __log.error('[useSearch] Load trending error:', error);
     }
   }, [setTrending]);
 

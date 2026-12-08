@@ -2,6 +2,7 @@
 //
 // High-performance offscreen canvas image processing
 
+import { logger as __log } from '../../utils/Logger.js';
 import { PERFORMANCE } from './editorConstants';
 
 /**
@@ -536,7 +537,7 @@ export function drawCurvedText(ctx, text, path, font = '16px sans-serif') {
   const textWidth = ctx.measureText(text).width;
   
   if (textWidth > length) {
-    console.warn('Text is longer than path');
+    __log.warn('Text is longer than path');
   }
   
   const startOffset = (length - textWidth) / 2;
@@ -881,7 +882,7 @@ export async function compressImage(file, options = {}) {
     const imageCompression = (await import('browser-image-compression')).default;
     return await imageCompression(file, { ...defaultOptions, ...options });
   } catch (error) {
-    console.error('Image compression failed:', error);
+    __log.error('Image compression failed:', error);
     return file;
   }
 }

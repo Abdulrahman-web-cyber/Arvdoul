@@ -1,4 +1,5 @@
 // src/screens/CreatePost/CreateLink.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import React, { useEffect, useCallback, useState, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -109,7 +110,7 @@ export default function CreateLink() {
         }
       } catch (err) {
         if (currentId === requestIdRef.current && urlRef.current === url) {
-          console.warn('[CreateLink] Preview scrape failed:', err?.message);
+          __log.warn('[CreateLink] Preview scrape failed:', err?.message);
           toast.error('Could not fetch link preview metadata');
         }
       } finally {

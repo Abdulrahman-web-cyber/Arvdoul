@@ -1,5 +1,6 @@
 // src/screens/LoginScreen.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
@@ -1059,7 +1060,7 @@ export default function LoginScreen() {
         });
         if (mounted) setRecaptchaVerifier(verifier);
       } catch (error) {
-        console.warn("reCAPTCHA pre-init notice:", error?.message);
+        __log.warn("reCAPTCHA pre-init notice:", error?.message);
       }
     };
 

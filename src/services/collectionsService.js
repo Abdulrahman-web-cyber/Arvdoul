@@ -181,9 +181,8 @@ class CollectionsService {
    */
 }
 
-async function getDocsLike(firestore, collectionId) {
+export async function getDocsLike(firestore, collectionId) {
   const { collection, getDocs, query, limit } = await import('firebase/firestore');
-  // Bounded read: a collection page never materializes more than 200 items.
   return getDocs(query(collection(firestore, 'collections', collectionId, 'items'), limit(200)));
 }
 

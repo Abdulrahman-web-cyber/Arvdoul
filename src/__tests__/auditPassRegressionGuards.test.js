@@ -191,7 +191,7 @@ describe('server aggregates are written and protected', () => {
     const body = fn.slice(start, start + 6500);
     expect(body).toMatch(/metricsUpdatedAt/);
     // The commit must not sit behind `newlyEarned.length > 0` alone.
-    expect(body).toMatch(/if \(newlyEarned\.length > 0 \|\| Object\.keys\(persistableMetrics\)\.length > 0(?:\s*\|\|\s*needsLevelHeal)?\)/);
+    expect(body).toMatch(/if \(newlyEarned\.length > 0 \|\| Object\.keys\(persistableMetrics\)\.length > 0(?:\s*\|\|\s*needsLevelHeal)?(?:\s*\|\|\s*Object\.keys\(standing\)\.length > 0)?\)/);
   });
 
   it('a truncated likes sample is reported as unknown, never as a total', () => {
@@ -222,9 +222,12 @@ describe('lifecycle writes are idempotent', () => {
   it('unsaving a video that was never saved does not decrement the counter', () => {
     const svc = read('src/services/videoService.js');
     const start = svc.indexOf('async unsaveVideo');
-    const body = svc.slice(start, start + 900);
-    expect(body).toMatch(/if \(!existing\.exists\(\)\)/);
-    expect(body).toMatch(/alreadyUnsaved: true/);
+    const body = svc.slice(start, start + 1600);
+    // Unsaving is server-authoritative: the callable is idempotent and owns
+    // the counter, so the client must not decrement a counter itself.
+    expect(body).toMatch(/toggleVideoSave\(\{ videoId, save: false \}\)/);
+    expect(body).toMatch(/alreadyUnsaved/);
+    expect(body).not.toMatch(/increment\([^)]*-1/);
   });
 
   it('a linked event that fails to publish is reported, not swallowed', () => {

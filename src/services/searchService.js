@@ -1585,7 +1585,7 @@ class UltimateSearchService {
     return { hits: withPlaces.slice(0, limitCount), lastSnapshot: null };
   }
 
-  async _vectorSearch(query, userId) {
+  async _vectorSearch(query, _userId) {
     if (!SEARCH_CONFIG.VECTOR_ENABLED) return { hits: [] };
 
     const tokens = String(query || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).slice(0, 8);
@@ -1655,7 +1655,7 @@ class UltimateSearchService {
     return { ...original, hits: merged };
   }
 
-  async _applyPersonalizationBoost(resultsByType, userProfile, query) {
+  async _applyPersonalizationBoost(resultsByType, _userProfile, _query) {
     const boosted = {};
     const typeBoost = SEARCH_CONFIG.PERSONALIZATION.TYPE_BOOST;
     const freshnessDays = SEARCH_CONFIG.PERSONALIZATION.FRESHNESS_DAYS;

@@ -1,7 +1,7 @@
 // src/screens/SignupStep2VerifyContact.jsx
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { toast } from "sonner";
 import { useAuth } from "@context/AuthContext.jsx";
@@ -827,7 +827,7 @@ UltimatePhoneInput.displayName = 'UltimatePhoneInput';
  * Invisible reCAPTCHA
  * ──────────────────────────────────────────────────────────────────────────── */
 
-const InvisibleRecaptcha = React.memo(({ onReady, onError, loading }) => {
+const InvisibleRecaptcha = React.memo(({ onReady, onError }) => {
   const resolvedTheme = useResolvedTheme();
   const { createRecaptchaVerifier, cleanupRecaptchaVerifier } = useAuth();
   const [status, setStatus] = useState('initializing');
@@ -1312,7 +1312,6 @@ UltimateMethodToggle.displayName = 'UltimateMethodToggle';
 
 export default function SignupStep2VerifyContact() {
   const navigate = useNavigate();
-  const location = useLocation();
   const auth = useAuth();
   const resolvedTheme = useResolvedTheme();
 
@@ -1627,7 +1626,7 @@ export default function SignupStep2VerifyContact() {
                   {method === "phone" && (
                     <motion.div key="phone" role="tabpanel" aria-labelledby="signup-method-phone" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="av2-panel">
                       <UltimatePhoneInput value={phoneNumber} onChange={setPhoneNumber} error={errors.phone} disabled={phoneLoading || auth.loading} onValidationChange={setIsPhoneValid} />
-                      <InvisibleRecaptcha onReady={handleRecaptchaReady} onError={handleRecaptchaError} loading={phoneLoading} />
+                      <InvisibleRecaptcha onReady={handleRecaptchaReady} onError={handleRecaptchaError} />
                       <motion.button
                         type="button"
                         whileTap={isFormValid && !phoneLoading ? { scale: 0.98 } : undefined}

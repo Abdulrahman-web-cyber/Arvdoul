@@ -1,4 +1,5 @@
 // src/screens/CreatePost/CreateAudio.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Image, Mic, Save, Sliders, Square, Trash2, Upload } from 'lucide-react';
@@ -288,7 +289,7 @@ export default function CreateAudio() {
         try {
           mediaRecorderRef.current.stop();
         } catch (err) {
-          console.warn('[CreateAudio] Recorder stop notice:', err?.message);
+          __log.warn('[CreateAudio] Recorder stop notice:', err?.message);
         }
       }
       if (activeStreamRef.current) {

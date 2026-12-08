@@ -1,5 +1,6 @@
 // src/screens/PostCard/LinkCard.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import React, { useState } from "react";
 import { motion } from 'framer-motion';
 import { ExternalLink, Play, Share2, X } from "lucide-react";
@@ -160,7 +161,7 @@ const LinkCard = React.memo(({
 class LinkCardErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { hasError: false }; }
   static getDerivedStateFromError() { return { hasError: true }; }
-  componentDidCatch(error) { console.error('LinkCard crashed:', error); }
+  componentDidCatch(error) { __log.error('LinkCard crashed:', error); }
   render() {
     if (this.state.hasError) {
       return <div className="rounded-xl bg-red-500/10 p-3 text-center text-red-400 text-sm">Link preview failed</div>;

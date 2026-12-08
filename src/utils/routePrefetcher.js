@@ -1,3 +1,4 @@
+import { logger as __log } from './Logger.js';
 import { logIgnored } from './logIgnored.js';
 // src/utils/routePrefetcher.js
 //
@@ -72,7 +73,7 @@ export const prefetchCreatePost = () => {
   if (!createPostPrefetchPromise) {
     createPostPrefetchPromise = import('../screens/CreatePost.jsx').catch((err) => {
       createPostPrefetchPromise = null;
-      console.warn('CreatePost prefetch failed', err?.message);
+      __log.warn('CreatePost prefetch failed', err?.message);
     });
   }
   return createPostPrefetchPromise;
@@ -106,7 +107,7 @@ export const prefetchRoute = (path) => {
     })
     .catch((err) => {
       routePrefetchPromises.delete(entry.key);
-      console.warn(`Route prefetch failed (${entry.key}):`, err?.message);
+      __log.warn(`Route prefetch failed (${entry.key}):`, err?.message);
     });
   routePrefetchPromises.set(entry.key, p);
   return p;

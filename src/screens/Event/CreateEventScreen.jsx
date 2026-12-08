@@ -1,5 +1,6 @@
 // src/screens/Event/CreateEventScreen.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -272,7 +273,7 @@ const CreateEventScreen = () => {
 
       navigate(`/event/${event.id}`);
     } catch (error) {
-      console.error('Failed to create event:', error);
+      __log.error('Failed to create event:', error);
       toast.error(error.message || 'Failed to create event');
     } finally {
       setLoading(false);

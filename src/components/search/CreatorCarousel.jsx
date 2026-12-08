@@ -19,7 +19,7 @@ const CreatorCarousel = memo(({
   title = 'Recommended Creators',
   followBusyIds = null,
 }) => {
-  const { isDark, glass, spring, colors } = useTheme();
+  const { isDark } = useTheme();
   const scrollRef = useRef(null);
 
   // Scroll handlers

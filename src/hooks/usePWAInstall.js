@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useCallback } from 'react';
 
 const DISMISS_KEY = 'arvdoul_pwa_install_dismissed';
@@ -81,7 +82,7 @@ export function usePWAInstall() {
       }
       return false;
     } catch (err) {
-      console.warn('PWA prompt failed:', err);
+      __log.warn('PWA prompt failed:', err);
       return false;
     }
   }, [deferredPrompt]);

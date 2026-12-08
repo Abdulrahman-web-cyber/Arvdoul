@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import appletConfig from '../../firebase-applet-config.json' with { type: 'json' };
 
 // Environment-overridable Firebase config. VITE_FIREBASE_* takes precedence
@@ -96,7 +97,7 @@ if (typeof window !== 'undefined' && APP_CHECK_SITE_KEY) {
       });
     })
     .catch((err) => {
-      console.error('App Check initialization failed:', err?.message);
+      __log.error('App Check initialization failed:', err?.message);
     });
 }
 
@@ -114,7 +115,7 @@ export const authPersistenceReady = (async () => {
       await _fbSetPersistence(auth, _fbBrowserSessionPersistence);
       return 'session';
     } catch (sessionError) {
-      console.warn('[FirebaseAuth] persistence unavailable', {
+      __log.warn('[FirebaseAuth] persistence unavailable', {
         local: localError?.code || localError?.message,
         session: sessionError?.code || sessionError?.message,
       });
@@ -160,7 +161,7 @@ export function handleFirestoreError(error, operationType, path) {
     operationType,
     path,
   };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
+  __log.error('Firestore Error:', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
 
@@ -184,7 +185,7 @@ export async function testConnection() {
     await getDocFromServer(doc(db, 'users', uid));
   } catch (error) {
     if (isProbeOfflineError(error)) {
-      console.error('Please check your Firebase configuration — Firestore client reported offline.');
+      __log.error('Please check your Firebase configuration — Firestore client reported offline.');
       reachable = false;
     }
   }
@@ -243,7 +244,7 @@ class UltimateFirebaseManager {
         return this._app;
       } catch (error) {
         this._initializing = false;
-        console.error('❌ Firebase initialization failed:', error);
+        __log.error('❌ Firebase initialization failed:', error);
         throw error;
       }
     })();
@@ -263,7 +264,7 @@ class UltimateFirebaseManager {
       this._auth = auth;
       return this._auth;
     } catch (error) {
-      console.error('❌ Failed to load Auth service:', error);
+      __log.error('❌ Failed to load Auth service:', error);
       throw error;
     }
   }
@@ -320,7 +321,7 @@ class UltimateFirebaseManager {
       return this._messaging;
 
     } catch (error) {
-      console.error('❌ Failed to load Messaging service:', error);
+      __log.error('❌ Failed to load Messaging service:', error);
       throw error;
     }
   }
@@ -333,7 +334,7 @@ class UltimateFirebaseManager {
       this._functions = getFunctions(this._app);
       return this._functions;
     } catch (error) {
-      console.error('❌ Failed to load Functions service:', error);
+      __log.error('❌ Failed to load Functions service:', error);
       throw error;
     }
   }

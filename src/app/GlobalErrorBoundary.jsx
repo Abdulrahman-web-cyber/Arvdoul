@@ -1,5 +1,6 @@
 // src/app/GlobalErrorBoundary.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import { Component, createRef } from "react";
 import { useTheme } from '../context/ThemeContext';
 import { ERROR_CODES } from "../utils/errorCodes";
@@ -58,7 +59,7 @@ class GlobalErrorBoundaryBase extends Component {
       /* reporting must never throw */
     }
 
-    console.error("💥 ARVDOUL CRASH:", error, errorInfo);
+    __log.error("💥 ARVDOUL CRASH:", error, errorInfo);
 
     // React render errors do not reach the window 'error' listener, so forward
     // them to the crash reporter explicitly. It is dynamically imported to keep
@@ -97,7 +98,7 @@ class GlobalErrorBoundaryBase extends Component {
         await Promise.all(registrations.map((reg) => reg.unregister()));
       }
     } catch (err) {
-      console.warn('SW unregister failed (continuing):', err.message);
+      __log.warn('SW unregister failed (continuing):', err.message);
     }
     try {
       if (window.caches && typeof window.caches.keys === 'function') {
@@ -105,7 +106,7 @@ class GlobalErrorBoundaryBase extends Component {
         await Promise.all(keys.map((k) => window.caches.delete(k)));
       }
     } catch (err) {
-      console.warn('Cache purge failed (continuing):', err.message);
+      __log.warn('Cache purge failed (continuing):', err.message);
     }
   }
 

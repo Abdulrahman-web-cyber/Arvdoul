@@ -1,4 +1,5 @@
 // src/screens/CreatePost/CreateQuestion.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useEditor, EditorContent } from '@tiptap/react';
@@ -58,7 +59,7 @@ const QuestionPreview = React.memo(({ htmlContent }) => {
       });
       return parsed.body.innerHTML;
     } catch (err) {
-      console.warn('[CreateQuestion] Preview parse fallback:', err?.message);
+      __log.warn('[CreateQuestion] Preview parse fallback:', err?.message);
       return sanitized;
     }
   }, [htmlContent]);

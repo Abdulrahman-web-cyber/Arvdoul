@@ -6,7 +6,6 @@
  * unread counter that can go negative, a notification a client can forge, a
  * private post that stays searchable, or a feed that silently resets.
  */
-import { jest } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

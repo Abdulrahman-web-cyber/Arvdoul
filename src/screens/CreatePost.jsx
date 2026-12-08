@@ -1,5 +1,6 @@
 // src/screens/CreatePost.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, {
   useReducer,
   useEffect,
@@ -96,7 +97,7 @@ const preloadEditor = (typeId) => {
   const loader = EDITOR_LOADERS[typeId];
   if (loader) {
     loader().catch((err) => {
-      console.warn(`[CreatePost] Editor preload note (${typeId}):`, err?.message);
+      __log.warn(`[CreatePost] Editor preload note (${typeId}):`, err?.message);
     });
   }
 };
@@ -236,7 +237,7 @@ function CreatePostProvider({ children }) {
       services.current.firestore = svc;
       return svc;
     } catch (e) {
-      console.warn('[CreatePost] Firestore init note:', e?.message);
+      __log.warn('[CreatePost] Firestore init note:', e?.message);
       return null;
     }
   }, []);
@@ -249,7 +250,7 @@ function CreatePostProvider({ children }) {
       services.current.storage = svc;
       return svc;
     } catch (e) {
-      console.warn('[CreatePost] Storage init note:', e?.message);
+      __log.warn('[CreatePost] Storage init note:', e?.message);
       return null;
     }
   }, []);
@@ -262,7 +263,7 @@ function CreatePostProvider({ children }) {
       services.current.search = svc;
       return svc;
     } catch (e) {
-      console.warn('[CreatePost] Search init note:', e?.message);
+      __log.warn('[CreatePost] Search init note:', e?.message);
       return null;
     }
   }, []);
@@ -312,7 +313,7 @@ function CreatePostProvider({ children }) {
         }
         if (mountedRef.current) setDbReady(true);
       } catch (err) {
-        console.warn('[CreatePost] Local storage init note:', err?.message);
+        __log.warn('[CreatePost] Local storage init note:', err?.message);
         if (mountedRef.current) setDbReady(true);
       } finally {
         dbInitDoneRef.current = true;
@@ -445,7 +446,7 @@ function CreatePostProvider({ children }) {
             await fsService.saveDraft(draftPayload.id, uid, draftPayload);
             if (!silent) toast.success('Draft saved and synced');
           } catch (cloudErr) {
-            console.warn('[CreatePost] Cloud draft sync note:', cloudErr?.message);
+            __log.warn('[CreatePost] Cloud draft sync note:', cloudErr?.message);
             if (!silent) toast.success('Draft saved on this device');
           }
         } else if (!silent) {
@@ -453,7 +454,7 @@ function CreatePostProvider({ children }) {
         }
         return draftPayload.id;
       } catch (err) {
-        console.warn('[CreatePost] Save draft failed:', err?.message);
+        __log.warn('[CreatePost] Save draft failed:', err?.message);
         setAutoSaveStatus('error');
         if (!silent) toast.error(err?.message || 'Failed to save draft');
         return false;
@@ -508,7 +509,7 @@ function CreatePostProvider({ children }) {
             draft = cloudDraft;
           }
         } catch (e) {
-          console.warn('[CreatePost] Cloud draft fetch failed:', e?.message);
+          __log.warn('[CreatePost] Cloud draft fetch failed:', e?.message);
         }
       }
       if (!draft) {
@@ -644,7 +645,7 @@ function CreatePostProvider({ children }) {
           },
         });
       } catch (handoffErr) {
-        console.warn('[CreatePost] Editor return hydration note:', handoffErr?.message);
+        __log.warn('[CreatePost] Editor return hydration note:', handoffErr?.message);
       }
     })();
 
@@ -667,7 +668,7 @@ function CreatePostProvider({ children }) {
         try {
           await fsService.deleteDraft(draftId);
         } catch (e) {
-          console.warn('[CreatePost] Cloud draft delete failed:', e?.message);
+          __log.warn('[CreatePost] Cloud draft delete failed:', e?.message);
         }
       }
       if (!silent) toast.success('Draft deleted');
@@ -868,7 +869,7 @@ function CreatePostProvider({ children }) {
         }
         return result;
       } catch (err) {
-        console.error('[CreatePost] Publish error:', err);
+        __log.error('[CreatePost] Publish error:', err);
         if (!isOfflineReplay) {
           dispatch({ type: 'SET_ERROR', payload: err?.message || 'Failed to publish post' });
           toast.error(err?.message || 'Failed to publish post');
@@ -903,7 +904,7 @@ function CreatePostProvider({ children }) {
           }
           await deleteOfflineQueueItem(dbRef.current, item.id, uid);
         } catch (err) {
-          console.warn('[CreatePost] Offline replay failed:', err?.message);
+          __log.warn('[CreatePost] Offline replay failed:', err?.message);
           await putOfflineQueueItem(
             dbRef.current,
             { ...item, retries: (item.retries || 0) + 1 },
@@ -979,7 +980,7 @@ function CreatePostProvider({ children }) {
       dispatch({ type: 'SET_MODERATION_STATUS', payload: result });
       return result;
     } catch (e) {
-      console.warn('[CreatePost] Moderation check unavailable:', e?.message);
+      __log.warn('[CreatePost] Moderation check unavailable:', e?.message);
       const unknown = {
         approved: false,
         unknown: true,
@@ -1003,7 +1004,7 @@ function CreatePostProvider({ children }) {
       });
       dispatch({ type: 'SET_INSIGHTS', payload: result });
     } catch (insightsErr) {
-      console.warn('[CreatePost] Post performance forecast unavailable:', insightsErr?.message);
+      __log.warn('[CreatePost] Post performance forecast unavailable:', insightsErr?.message);
     }
   }, []);
 
@@ -2137,10 +2138,10 @@ function CreatePostContent() {
   useEffect(() => {
     if (state.step === 2) {
       import('./CreatePost/sections/ComposerControlCenter.jsx').catch((err) => {
-        console.warn('[CreatePost] Control center preload note:', err?.message);
+        __log.warn('[CreatePost] Control center preload note:', err?.message);
       });
       import('./CreatePost/postPublishPipeline.js').catch((err) => {
-        console.warn('[CreatePost] Publish pipeline preload note:', err?.message);
+        __log.warn('[CreatePost] Publish pipeline preload note:', err?.message);
       });
     }
   }, [state.step]);

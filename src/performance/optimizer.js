@@ -2,6 +2,7 @@
  * Provides idle-time task scheduling, memory pressure garbage collection,
  * and adaptive rendering profiles.
  */
+import { logger as __log } from '../utils/Logger.js';
 
 import { getAdaptiveTuning, getDeviceCapabilities } from '../utils/deviceCapabilities';
 
@@ -63,8 +64,8 @@ export async function measurePerformance(label, fn) {
     return await fn();
   } finally {
     const duration = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - start;
-    if (duration > 50 && typeof console !== 'undefined' && console.debug) {
-      console.debug(`[Perf: ${label}] took ${duration.toFixed(2)}ms`);
+    if (duration > 50) {
+      __log.debug(`[Perf: ${label}] took ${duration.toFixed(2)}ms`);
     }
   }
 }

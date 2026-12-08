@@ -11,7 +11,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { jest } from '@jest/globals';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -54,11 +53,11 @@ describe('Audit fixes regression suite', () => {
             const shard = shardData.get(ref.id);
             return { exists: () => Boolean(shard), data: () => shard };
           },
-          set: (ref, data) => {
+          set: (ref, _data) => {
             wrote = true;
             order.push(`set:${ref.path}`);
           },
-          update: (ref, data) => {
+          update: (ref, _data) => {
             wrote = true;
             order.push(`update:${ref.path}`);
           },

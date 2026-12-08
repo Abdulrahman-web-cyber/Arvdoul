@@ -1,4 +1,5 @@
 // src/screens/CreatePost/sections/CreatorProgramsSection.jsx
+import { logger as __log } from '../../../utils/Logger.js';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Banknote, Coins, CreditCard } from 'lucide-react';
@@ -32,7 +33,7 @@ export default function CreatorProgramsSection() {
       })
       .catch((err) => {
         // Non-blocking: payout onboarding status falls back to unknown
-        console.warn('[CreatorProgramsSection] Payout status read note:', err?.message);
+        __log.warn('[CreatorProgramsSection] Payout status read note:', err?.message);
         if (active) setPayoutReady(false);
       });
     return () => {

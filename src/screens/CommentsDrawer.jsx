@@ -1,5 +1,6 @@
 // src/screens/CommentsDrawer.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useCallback, useRef, useMemo, memo } from "react";
 import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
@@ -92,7 +93,7 @@ const safeCopy = async (text) => {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    console.warn('Clipboard write failed');
+    __log.warn('Clipboard write failed');
     return false;
   }
 };
@@ -447,7 +448,7 @@ const formatCommentText = (text, navigate) => {
    PROFILE CACHE (simple Map with TTL)
    ═══════════════════════════════════════════════════════════ */
 const profileCache = new Map();
-async function getCachedProfile(userId) {
+async function _getCachedProfile(userId) {
   if (!userId) return null;
   if (profileCache.has(userId)) {
     const entry = profileCache.get(userId);
@@ -556,7 +557,7 @@ async function flushOfflineQueue(postId, userId, onSuccess) {
           await db.delete('voice_blobs', blobId);
         }
       } catch (err) {
-        console.warn('Offline flush failed', err);
+        __log.warn('Offline flush failed', err);
         if (!isTransientNetworkError(err) || item.retries >= 3) {
           await db.delete('queue', item.id);
           if (item.metadata?.tempId) {
@@ -599,7 +600,7 @@ const VoiceRecorder = memo(({ onRecordingComplete, onCancel }) => {
       if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
       if (pointerIdRef.current !== null && buttonRef.current) {
         try { buttonRef.current.releasePointerCapture(pointerIdRef.current); } catch (e) {
-          console.warn('Pointer capture release failed', e?.message);
+          __log.warn('Pointer capture release failed', e?.message);
         }
       }
     };
@@ -687,7 +688,7 @@ const VoiceRecorder = memo(({ onRecordingComplete, onCancel }) => {
     else stopRecording();
     if (pointerIdRef.current !== null && buttonRef.current) {
       try { buttonRef.current.releasePointerCapture(pointerIdRef.current); } catch (ex) {
-        console.warn('Pointer capture release failed', ex?.message);
+        __log.warn('Pointer capture release failed', ex?.message);
       }
       pointerIdRef.current = null;
     }
@@ -1305,7 +1306,6 @@ const CommentItem = memo(({
 });
 
 export default function CommentsDrawer({ isOpen, onClose, post, currentUser, theme, onCommentAdded = undefined, onCommentDeleted = undefined }) {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const confirm = useConfirm();
   const { theme: ctxTheme } = useTheme() || {};
@@ -1325,7 +1325,6 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   const setPinned = useCommentsStore(s => s.setPinned);
   const setLoadingInitial = useCommentsStore(s => s.setLoadingInitial);
   const setLoadingMore = useCommentsStore(s => s.setLoadingMore);
-  const setHasMoreAndCursor = useCommentsStore(s => s.setHasMoreAndCursor);
   const setRankingStore = useCommentsStore(s => s.setRanking);
 
   // ── Post state (stable selector) ─────────────────────
@@ -1466,7 +1465,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       } catch (err) {
         // Without the block list, blocked users' comments would render; log so
         // the degraded state is diagnosable.
-        console.warn('[Comments] blocked-users load failed', err);
+        __log.warn('[Comments] blocked-users load failed', err);
       }
     })();
     return () => { cancelled = true; };
@@ -1485,7 +1484,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     fetchLockTimeoutRef.current = setTimeout(() => {
       if (loadSeqRef.current === reqSeq) {
         fetchLockRef.current = false;
-        console.warn('Fetch lock released by timeout');
+        __log.warn('Fetch lock released by timeout');
       }
     }, FETCH_TIMEOUT);
 
@@ -1520,7 +1519,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       }
     } catch (err) {
       if (!mountedRef.current || loadSeqRef.current !== reqSeq) return;
-      console.warn('Comment load fallback to local store:', err);
+      __log.warn('Comment load fallback to local store:', err);
       let recoveredLocal = false;
       try {
         const localStored = getLocalComments(postId, currentUser?.uid);
@@ -1539,7 +1538,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           }
         }
       } catch (e) {
-        console.warn('Local comment cache read failed', e?.message);
+        __log.warn('Local comment cache read failed', e?.message);
       }
       if (!silent) {
         if (reset) setInitialLoadError(!recoveredLocal);
@@ -1810,15 +1809,15 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       ) {
         notificationsService.createCommentNotification?.(
           postId, currentUser.uid, post.authorId, real.id, 'reply'
-        ).catch((e) => console.warn('[Comments] comment notification failed', e?.message));
+        ).catch((e) => __log.warn('[Comments] comment notification failed', e?.message));
       }
       setReplyTarget(null);
     } catch (err) {
       if (!mountedRef.current) return;
       if (isTransientNetworkError(err)) {
-        console.warn('Comment post error, queued for sync:', err);
+        __log.warn('Comment post error, queued for sync:', err);
         const qMeta = { tempId, type, mediaUrl: type === 'voice' ? blob : null, userName: activeUser.displayName, userUsername: activeUser.username, userAvatar: activeUser.photoURL };
-        await addToOfflineQueue(postId, activeUser.uid, content || '', parentId, qMeta).catch((e) => console.warn('Queue failed', e?.message));
+        await addToOfflineQueue(postId, activeUser.uid, content || '', parentId, qMeta).catch((e) => __log.warn('Queue failed', e?.message));
         if (type !== 'voice') {
           saveLocalComment(postId, optimistic, activeUser.uid);
         }

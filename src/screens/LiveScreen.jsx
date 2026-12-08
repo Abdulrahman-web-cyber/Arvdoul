@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/LiveScreen.jsx
 //
@@ -109,7 +110,7 @@ export default function LiveScreen() {
     try {
       setGiftTypes(svc().getLiveConfig().GIFT_TYPES || []);
     } catch (e) {
-      console.warn('LiveScreen: failed to load gift types', e);
+      __log.warn('LiveScreen: failed to load gift types', e);
       setGiftTypes([]);
     }
   }, []);
@@ -187,7 +188,7 @@ export default function LiveScreen() {
           const stream = await svc().getLiveStream(streamId);
           setViewerCount(stream?.viewerCount ?? stream?.stats?.totalViewers ?? null);
         } catch (e) {
-          console.warn('[Live] viewer poll failed; keeping last count', e?.message);
+          __log.warn('[Live] viewer poll failed; keeping last count', e?.message);
         }
       }, POLL_MS);
     } catch (err) {
@@ -241,7 +242,7 @@ export default function LiveScreen() {
       }
       if (myStreamRef.current && user?.uid) {
         svc().endLiveStream(myStreamRef.current.id, user.uid).catch((e) => {
-          console.warn('[Live] end-stream on unmount failed', e?.message);
+          __log.warn('[Live] end-stream on unmount failed', e?.message);
         });
       }
     };
@@ -271,7 +272,7 @@ export default function LiveScreen() {
     if (!joinedRef.current) {
       joinedRef.current = true;
       svc().joinLiveStream(watching.id, user.uid).catch((e) => {
-        console.warn('[Live] join-stream failed; viewer may not be counted', e?.message);
+        __log.warn('[Live] join-stream failed; viewer may not be counted', e?.message);
       });
     }
 
@@ -299,7 +300,7 @@ export default function LiveScreen() {
         const list = await svc().getLiveComments(watching.id, { limit: 50, viewerId: user.uid });
         setComments(Array.isArray(list) ? list : []);
       } catch (e) {
-        console.warn('[Live] comment poll failed; keeping last list', e?.message);
+        __log.warn('[Live] comment poll failed; keeping last list', e?.message);
       }
     };
     loadComments();
@@ -319,7 +320,7 @@ export default function LiveScreen() {
           toast.info('Stream has ended.');
         }
       } catch (e) {
-        console.warn('[Live] stream poll failed; keeping last state', e?.message);
+        __log.warn('[Live] stream poll failed; keeping last state', e?.message);
       }
     }, POLL_MS);
 
@@ -330,7 +331,7 @@ export default function LiveScreen() {
       if (watchPollRef.current) clearInterval(watchPollRef.current);
       if (joinedRef.current) {
         svc().leaveLiveStream(watching.id, user.uid).catch((e) => {
-          console.warn('[Live] leave-stream failed; viewer count may linger', e?.message);
+          __log.warn('[Live] leave-stream failed; viewer count may linger', e?.message);
         });
         joinedRef.current = false;
       }

@@ -1,6 +1,7 @@
 // src/data/countryCodes.js
 
 // Enhanced flag emoji generator with fallback
+import { logger as __log } from '../utils/Logger.js';
 const getFlagEmoji = (iso) => {
   if (!iso || iso.length !== 2) return '🌐';
   
@@ -13,7 +14,7 @@ const getFlagEmoji = (iso) => {
     
     return String.fromCodePoint(...codePoints);
   } catch (error) {
-    console.warn(`Could not generate flag for ${iso}, using fallback`);
+    __log.warn(`Could not generate flag for ${iso}, using fallback`);
     return '🇺🇳'; // UN flag as fallback
   }
 };
@@ -291,7 +292,7 @@ export const sortedCountryCodes = [...countryCodes].sort((a, b) =>
 // ENHANCED Helper function to get country by ISO code
 export const getCountryByIso = (iso) => {
   if (!iso || typeof iso !== 'string') {
-    console.warn(`Invalid ISO code provided: ${iso}, defaulting to US`);
+    __log.warn(`Invalid ISO code provided: ${iso}, defaulting to US`);
     return countryCodes.find(country => country.iso === 'US');
   }
   
@@ -299,7 +300,7 @@ export const getCountryByIso = (iso) => {
   const country = countryCodes.find(country => country.iso === normalizedIso);
   
   if (!country) {
-    console.warn(`Country with ISO "${normalizedIso}" not found, defaulting to US`);
+    __log.warn(`Country with ISO "${normalizedIso}" not found, defaulting to US`);
     return countryCodes.find(country => country.iso === 'US');
   }
   
@@ -309,7 +310,7 @@ export const getCountryByIso = (iso) => {
 // ENHANCED Helper function to get country by phone code
 export const getCountryByCode = (code) => {
   if (!code || typeof code !== 'string') {
-    console.warn(`Invalid code provided: ${code}, defaulting to US`);
+    __log.warn(`Invalid code provided: ${code}, defaulting to US`);
     return countryCodes.find(country => country.iso === 'US');
   }
   
@@ -326,7 +327,7 @@ export const getCountryByCode = (code) => {
   }
   
   if (!country) {
-    console.warn(`Country with code "${normalizedCode}" not found, defaulting to US`);
+    __log.warn(`Country with code "${normalizedCode}" not found, defaulting to US`);
     return countryCodes.find(country => country.iso === 'US');
   }
   

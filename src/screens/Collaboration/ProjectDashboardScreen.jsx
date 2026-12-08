@@ -2,6 +2,7 @@
 //
 // Per Constitution v5.0 - Grid of collaboration projects
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { brandCanvasBackground, BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -104,7 +105,7 @@ export default function ProjectDashboardScreen() {
       const stats = await collaborationService.getStats(user.uid);
       setProjects(stats?.projects || []);
     } catch (err) {
-      console.error('Failed to load projects:', err);
+      __log.error('Failed to load projects:', err);
       setError(err.message);
     } finally {
       setLoading(false);
@@ -126,7 +127,7 @@ export default function ProjectDashboardScreen() {
         setAuthorizations(Array.isArray(aRes.value?.authorizations) ? aRes.value.authorizations : []);
       }
     } catch (err) {
-      console.warn('Failed to load brand partnerships:', err);
+      __log.warn('Failed to load brand partnerships:', err);
     } finally {
       setPartnershipsLoading(false);
     }
@@ -153,7 +154,7 @@ export default function ProjectDashboardScreen() {
       if (project?.id) navigate(`/collaboration/${project.id}`);
       else await loadProjects();
     } catch (err) {
-      console.error('Failed to create project:', err);
+      __log.error('Failed to create project:', err);
       setCreateError(err.message || 'Could not create the project.');
     } finally {
       setCreating(false);

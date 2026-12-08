@@ -99,7 +99,7 @@ class OfflineNotificationQueue {
   /** Drop every queued op owned by `uid` (account switch / sign-out). */
   async purgeOwner(uid) {
     if (!uid) return 0;
-    const db = await this.dbPromise;
+    await this.dbPromise;
     const all = await this.getAll();
     const owned = all.filter((item) => item.ownerUid === uid);
     for (const item of owned) await this.delete(item.id);

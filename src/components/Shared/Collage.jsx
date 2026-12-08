@@ -1,5 +1,6 @@
 // src/components/Shared/Collage.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useRef, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
 import { Grid, Columns, Layout, Download, X, Sparkles, Image as ImageIcon, Plus, ArrowLeftRight } from "lucide-react";
@@ -209,8 +210,6 @@ export default function Collage({
     const pad = Math.round((spacing / 100) * baseWidth * 0.1);
     const cornerRadius = Math.round((radius / 100) * baseWidth * 0.08);
 
-    // Calculate slots
-    const slots = [];
     const count = Math.min(selectedImages.length, 6);
 
     const drawRoundedImage = (img, x, y, w, h) => {
@@ -341,7 +340,7 @@ export default function Collage({
         }, 4000);
       }
     } catch (err) {
-      console.error('Collage export error:', err);
+      __log.error('Collage export error:', err);
       toast.error(err?.message || 'Error generating collage', { id: 'collage_export' });
       setIsExporting(false);
     }

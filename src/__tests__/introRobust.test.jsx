@@ -161,11 +161,6 @@ describe('Intro robustness - hostile environments', () => {
     const { default: IntroScreenWrapper } = require('../screens/IntroScreen.jsx');
     // The wrapper's boundary auto-recovers after 1.2s; simulate a crash by
     // rendering a throwing child inside the same boundary class directly.
-    const { IntroErrorBoundary } = (() => {
-      // Access the unexported class via the module's source is not possible;
-      // instead assert the i18n key exists and the button label resolves.
-      return { IntroErrorBoundary: null };
-    })();
     expect(i18n.t('intro.continueToApp')).toBe('Continue to App');
     expect(IntroScreenWrapper).toBeDefined();
   });

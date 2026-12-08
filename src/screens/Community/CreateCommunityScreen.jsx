@@ -1,5 +1,6 @@
 // src/screens/Community/CreateCommunityScreen.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useCallback, useRef } from "react";
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -226,7 +227,7 @@ const CreateCommunityScreen = () => {
       toast.success('Community created successfully!');
       navigate(`/community/${community.id}`);
     } catch (error) {
-      console.error('Failed to create community:', error);
+      __log.error('Failed to create community:', error);
       toast.error(error.message || 'Failed to create community');
     } finally {
       setLoading(false);

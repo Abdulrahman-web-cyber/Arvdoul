@@ -111,3 +111,52 @@ describe('Notification sounds are a real cue', () => {
     expect(notifications).toMatch(/!isFirstSnapshot && added\.some/);
   });
 });
+
+describe('Conversation unread marking is a real state change', () => {
+  const messaging = read('src/services/messagesService.js');
+  const screen = read('src/screens/MessagingScreen.jsx');
+
+  test('the service exposes an owner-scoped markConversationAsUnread', () => {
+    expect(messaging).toMatch(/async markConversationAsUnread\(/);
+    expect(messaging).toMatch(/lastRead/);
+  });
+
+  test('the inbox offers a per-conversation unread action', () => {
+    expect(screen).toContain('handleMarkSingleUnread');
+    expect(screen).toMatch(/markConversationAsUnread/);
+  });
+});
+
+describe('Saved videos resolve the canonical document id', () => {
+  const video = read('src/services/videoService.js');
+
+  test('save/unsave clean the legacy id and honour canonicalPostId', () => {
+    expect(video).toMatch(/canonicalPostId/);
+    expect(video).toMatch(/canonicalId !== videoId/);
+  });
+
+  test('isSaved checks every id a saved row can carry', () => {
+    expect(video).toMatch(/savedIds\.has\(v\.id\) \|\| savedIds\.has\(v\.canonicalPostId\) \|\| savedIds\.has\(v\.postId\)/);
+  });
+});
+
+describe('Saved posts are hydrated in bounded batches', () => {
+  const firestore = read('src/services/firestoreService.js');
+
+  test('getSavedPosts uses documentId in-query batches instead of per-item reads', () => {
+    expect(firestore).toMatch(/async getSavedPosts\(/);
+    expect(firestore).toMatch(/documentId\(\)/);
+    expect(firestore).toMatch(/where\(documentId\(\)/);
+  });
+});
+
+describe('Notification taps carry a destination', () => {
+  const screen = read('src/screens/NotificationsScreen.jsx');
+
+  test('incoming calls open the call screen and metadata ids are forwarded', () => {
+    expect(screen).toMatch(/incoming_call/);
+    expect(screen).toContain('callId');
+    expect(screen).toContain('conversationId');
+    expect(screen).toContain('actionUrl');
+  });
+});

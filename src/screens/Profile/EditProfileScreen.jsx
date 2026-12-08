@@ -1641,7 +1641,7 @@ const TREASURY_PREVIEW = (value) => {
   return 'Anyone who opens your profile can see your coin balance.';
 };
 
-const PrivacySection = memo(function PrivacySection({ baseId, isPrivate, privacy, onChange, onPrivacy, onFlag, errors }) {
+const PrivacySection = memo(function PrivacySection({ baseId, isPrivate, privacy, _onChange, onPrivacy, onFlag, errors }) {
   const limitedNote = (value) => (isPrivate && BROAD_SCOPES.has(value) ? 'Narrowed to approved friends while your account is private.' : null);
   const row = (key, icon, label, hint, opts = SCOPE_OPTIONS) => (
     <SettingRow
@@ -2051,7 +2051,7 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
       if (typeof updateUserProfile === 'function') {
         await updateUserProfile(updates, { silent: true });
       } else {
-        const { photoURL: storedByUpload, ...rest } = updates;
+        const { photoURL: _storedByUpload, ...rest } = updates;
         await userService.updateUserProfile(authUid, uploadedUrl ? rest : updates);
       }
 

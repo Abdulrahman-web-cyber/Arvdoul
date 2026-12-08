@@ -1,4 +1,5 @@
 // src/screens/CreatePost/CreateImage.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import React, {
   useCallback,
   useEffect,
@@ -976,7 +977,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, search
           setMentionMatches(Array.isArray(users) ? users.slice(0, 6) : []);
         }
       } catch (err) {
-        console.warn('[CreateImage] Mention lookup failed:', err?.message);
+        __log.warn('[CreateImage] Mention lookup failed:', err?.message);
         if (!cancelled) setMentionMatches([]);
       }
     }, 220);
@@ -1416,7 +1417,7 @@ export default function CreateImage() {
         await storage.initialize();
         if (!cancelled) setStorageReady(true);
       } catch (err) {
-        console.error('[CreateImage] Storage initialization failed:', err);
+        __log.error('[CreateImage] Storage initialization failed:', err);
         if (!cancelled) toast.error('Failed to initialize media storage.');
       }
     };
@@ -1436,7 +1437,7 @@ export default function CreateImage() {
       const items = await listMediaUploadsForOwner(dbRef.current, uid);
       setOfflineQueueCount(items.length);
     } catch (err) {
-      console.warn('[CreateImage] Offline media count check failed:', err?.message);
+      __log.warn('[CreateImage] Offline media count check failed:', err?.message);
     }
   }, [dbRef, resolveLiveUid]);
 
@@ -1470,7 +1471,7 @@ export default function CreateImage() {
           );
         } catch (err) {
           offlineQueuedIdsRef.current.delete(item.id);
-          console.error('[CreateImage] Offline media queue failed:', err);
+          __log.error('[CreateImage] Offline media queue failed:', err);
           toast.error('Could not save image for offline upload');
         }
       }
@@ -1552,7 +1553,7 @@ export default function CreateImage() {
           await updateOfflineQueueCount();
         }
       } catch (err) {
-        console.warn('[CreateImage] Offline media flush warning:', err?.message);
+        __log.warn('[CreateImage] Offline media flush warning:', err?.message);
       }
     };
 
@@ -1584,7 +1585,7 @@ export default function CreateImage() {
           await storage.initialize();
           setStorageReady(true);
         } catch (err) {
-          console.warn('[CreateImage] Storage init warning:', err?.message);
+          __log.warn('[CreateImage] Storage init warning:', err?.message);
         }
       }
 
@@ -1660,10 +1661,10 @@ export default function CreateImage() {
               item.height = bitmap.height;
               bitmap.close?.();
             } catch (bitmapErr) {
-              console.warn('[CreateImage] Dimension probe failed:', bitmapErr?.message || err?.message);
+              __log.warn('[CreateImage] Dimension probe failed:', bitmapErr?.message || err?.message);
             }
           } else {
-            console.warn('[CreateImage] Dimension probe failed:', err?.message);
+            __log.warn('[CreateImage] Dimension probe failed:', err?.message);
           }
         }
         newItems.push(item);
@@ -1700,7 +1701,7 @@ export default function CreateImage() {
       const uid = resolveLiveUid();
       if (dbRef?.current && uid) {
         await removeMediaUpload(dbRef.current, id, uid).catch((err) =>
-          console.warn('[CreateImage] Queue cleanup failed:', err?.message)
+          __log.warn('[CreateImage] Queue cleanup failed:', err?.message)
         );
       }
       offlineQueuedIdsRef.current.delete(id);

@@ -200,7 +200,7 @@ class EventService {
    * @param {string} userId - User ID
    * @returns {Promise<boolean>} Success status
    */
-  async cancelRegistration(eventId, userId) {
+  async cancelRegistration(eventId, _userId) {
     await this.initialize();
     await callFunction(FUNCTIONS.CANCEL_EVENT_REGISTRATION, { eventId });
     return true;
@@ -224,7 +224,7 @@ class EventService {
    * @param {string} organizerId - Organizer user ID
    * @returns {Promise<boolean>} Success status
    */
-  async checkInAttendee(eventId, attendeeId, organizerId) {
+  async checkInAttendee(eventId, attendeeId, _organizerId) {
     await this.initialize();
     await callFunction(FUNCTIONS.CHECK_IN_EVENT_ATTENDEE, { eventId, attendeeId });
     return true;
@@ -272,7 +272,6 @@ class EventService {
     const {
       page = 1,
       sortBy = 'upcoming',
-      filter = 'all',
       status = null,
       type = null,
       communityId = null,

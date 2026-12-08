@@ -3,15 +3,16 @@
  * 
  * @component
  */
+import { logger as __log } from '../../utils/Logger.js';
 
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { useAppStore } from '../../store/appStore';
 import { cn } from '../../lib/utils';
 import { Plus, MoreHorizontal, Trash2, Edit2, Loader2, Sparkles, X, Check } from "lucide-react";
 import { toast } from 'sonner';
-import { useAppStore } from '../../store/appStore';
 import { useProfileStore } from '../../store/profileStore';
 import ErrorState from '../../design-system/ErrorState.jsx';
 import { unknownNumber } from '../../lib/unknownNumber.js';
@@ -28,10 +29,10 @@ export default function HighlightsScreen() {
   const [searchParams] = useSearchParams();
   const { theme } = useTheme();
   const { user: authUser, authInitialized } = useAuth();
-  const storeUser = useAppStore(state => state.currentUser);
   const authUid = authUser?.uid || null;
+  const storeUser = useAppStore(state => state.currentUser);
   const currentUser = authUser || (authUid && storeUser?.uid === authUid ? storeUser : null);
-  const currentUserId = authUid || null;
+  const currentUserId = currentUser?.uid || null;
   
   const [highlights, setHighlights] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -75,7 +76,7 @@ export default function HighlightsScreen() {
         }
         if (isMounted) setUserStories(unique);
       } catch (e) {
-        console.warn('Failed to load stories for highlight creation:', e);
+        __log.warn('Failed to load stories for highlight creation:', e);
       } finally {
         if (isMounted) setLoadingStories(false);
       }
@@ -138,7 +139,7 @@ export default function HighlightsScreen() {
       setEditingHighlight(null);
       setEditTitle('');
     } catch (err) {
-      console.error('Failed to update highlight:', err);
+      __log.error('Failed to update highlight:', err);
       toast.error(err?.message || 'Failed to update highlight');
     } finally {
       setSavingEdit(false);

@@ -1,5 +1,6 @@
 // src/screens/PostOptionsDrawer.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useCallback, useEffect, useRef, useMemo, useReducer } from "react";
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { toast } from 'sonner';
@@ -388,7 +389,7 @@ export default function PostOptionsDrawer({
           },
         });
         await callWithRetry(() => firestoreService.sharePost(safePost.id, currentUser.uid)).catch((e) => {
-          console.warn('[PostOptions] share not recorded', e?.message);
+          __log.warn('[PostOptions] share not recorded', e?.message);
         });
         debouncedAnalytics('post_option_click', { action: 'share', postId: safePost.id });
       }

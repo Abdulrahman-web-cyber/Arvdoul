@@ -1,3 +1,4 @@
+import { logger as __log } from '../../../utils/Logger.js';
 import { logIgnored } from '../../../utils/logIgnored.js';
 // src/screens/VideoEditor/components/RecordVoiceModal.jsx
 
@@ -82,7 +83,7 @@ export default function RecordVoiceModal({
       audioCtxRef.current = ctx;
       analyserRef.current = analyser;
     } catch (err) {
-      console.warn('Audio analyser unavailable:', err);
+      __log.warn('Audio analyser unavailable:', err);
     }
   };
 
@@ -108,7 +109,7 @@ export default function RecordVoiceModal({
         attachAnalyser(stream);
       } catch (err) {
         if (!active) return;
-        console.warn('Camera/Mic permission access not granted:', err);
+        __log.warn('Camera/Mic permission access not granted:', err);
         setPermissionError('Camera or microphone access was not granted or is not available.');
       }
     };
@@ -198,7 +199,7 @@ export default function RecordVoiceModal({
         setRecordDuration((prev) => prev + 1);
       }, 1000);
     } catch (err) {
-      console.warn('MediaRecorder failed to start:', err);
+      __log.warn('MediaRecorder failed to start:', err);
       setPermissionError('Recording could not be started on this device/browser.');
     }
   };

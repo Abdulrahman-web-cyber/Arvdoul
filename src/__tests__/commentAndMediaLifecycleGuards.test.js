@@ -81,9 +81,12 @@ describe('comment and media lifecycle contracts (N550-N556)', () => {
   it('N559 saved/liked lists never render a tombstone entry', () => {
     const src = read('src/services/firestoreService.js');
     expect(src).toContain('_readViewerListPages');
-    // Both lists must map through a guard that drops a missing snapshot.
-    const guards = (src.match(/if \(!snapshot \|\| typeof snapshot !== 'object'\) return null;/g) || []).length;
-    expect(guards).toBe(2);
+    // Liked entries drop a missing snapshot; saved entries keep the id and
+    // hydrate from the live post, so neither list renders a tombstone.
+    const drops = (src.match(/if \(!snapshot \|\| typeof snapshot !== 'object'\) return null;/g) || []).length;
+    expect(drops).toBe(1);
+    expect(src).toContain('_needsHydration');
+    expect(src).toMatch(/live\.isDeleted === true/);
     // A tombstone-only page refills (bounded) instead of claiming an empty list.
     expect(src).toMatch(/if \(!hasMore \|\| posts\.length > 0\) break;/);
     expect(src).not.toMatch(/likedEntries = snap\.docs\.map\(d => d\.data\(\)\.snapshot\)/);

@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/Profile/ConnectionsScreen.jsx
 //
@@ -282,7 +283,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       try {
         followStates = await userService.getFollowStates(currentUserId, allIds);
       } catch (err) {
-        console.warn('Pagination follow-state hydration failed; preserving row states:', err?.message);
+        __log.warn('Pagination follow-state hydration failed; preserving row states:', err?.message);
       }
     }
     return (list) => list.map((u) => {
@@ -589,7 +590,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           if (profileRes.status === 'fulfilled') {
             profile = profileRes.value;
           } else {
-            console.warn('Owner profile fetch failed in ConnectionsScreen, using local owner fallback:', profileRes.reason?.message || profileRes.reason);
+            __log.warn('Owner profile fetch failed in ConnectionsScreen, using local owner fallback:', profileRes.reason?.message || profileRes.reason);
           }
           if (!profile) {
             profile = seedProfile;
@@ -820,7 +821,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           }
         }
       } catch (err) {
-        console.error('Failed to load connection graph:', err);
+        __log.error('Failed to load connection graph:', err);
         // Profile or safety-relationship failure must never be interpreted as
         // a public/empty graph and then used to enable social actions.
         if (isMounted) {

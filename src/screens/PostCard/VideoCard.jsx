@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/PostCard/VideoCard.jsx
 
@@ -156,7 +157,7 @@ class FeedScheduler {
       // already playing? avoid double play
     } else if (curr?.ref.current) {
       curr.ref.current.muted = this.globalMuted;
-      curr.ref.current.play().catch(e => console.warn(e));
+      curr.ref.current.play().catch(e => __log.warn(e));
     }
     this.activeId = postId;
     this.bus.emit('activeChanged', postId);
@@ -434,7 +435,7 @@ const VideoCard = React.memo(({
         setIsMuted(muted);
         setPlaybackSpeed(savedSpeed);
       } catch (e) {
-        console.warn('Video playback state restore failed', e?.message);
+        __log.warn('Video playback state restore failed', e?.message);
       }
     }
   }, [sessionKey]);
@@ -639,7 +640,7 @@ const VideoCard = React.memo(({
       // XP_RULES table on the server, never from this component.
       if (currentUser?.uid && postId) {
         levelSystemService.awardExperience({ userId: currentUser.uid, action: 'video_watched', source: postId })
-          .catch((err) => console.warn('[VideoCard] XP award deferred:', err?.message));
+          .catch((err) => __log.warn('[VideoCard] XP award deferred:', err?.message));
       }
     }
   }, [postId, pushAnalytics, currentUser]);
@@ -754,9 +755,9 @@ const VideoCard = React.memo(({
   const toggleFullscreen = useCallback(() => {
     if (!containerRef.current) return;
     if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().catch(console.warn);
+      containerRef.current.requestFullscreen().catch((err) => __log.warn('Fullscreen request failed', { error: err?.message }));
     } else {
-      document.exitFullscreen()?.catch(console.warn);
+      document.exitFullscreen()?.catch((err) => __log.warn('Exit fullscreen failed', { error: err?.message }));
     }
   }, []);
 

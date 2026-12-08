@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { useEffect, useState } from 'react';
 import { settingsService, mergeSettings } from '../services/settingsService.js';
 import { setSoundFxEnabled } from './useSound.js';
@@ -24,7 +25,7 @@ export function useUserSettings(uid) {
     let mounted = true;
     settingsService.getSettings(uid)
       .then((loaded) => { if (mounted) setSettings(loaded); })
-      .catch((err) => console.warn('[Settings] load failed; showing defaults', err?.message));
+      .catch((err) => __log.warn('[Settings] load failed; showing defaults', err?.message));
     return () => { mounted = false; };
   }, [uid]);
 

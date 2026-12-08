@@ -1,5 +1,6 @@
 // src/screens/Menu/MenuScreen.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -32,7 +33,7 @@ const itemVariants = {
 
 export default function MenuScreen() {
   const navigate = useNavigate();
-  const { theme, isDark } = useTheme();
+  const { isDark } = useTheme();
   const { user, signOut } = useAuth();
   const { currentUser } = useAppStore();
   const unreadCounts = useNavBadges();
@@ -164,7 +165,7 @@ export default function MenuScreen() {
       await signOut();
       navigate("/login");
     } catch (error) {
-      console.error("Logout error:", error);
+      __log.error("Logout error:", error);
     }
   }, [signOut, navigate]);
 

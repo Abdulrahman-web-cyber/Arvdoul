@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/NotificationsScreen.jsx
 
@@ -361,7 +362,7 @@ export default function NotificationsScreen() {
           setFollowStates(asObject);
         } catch (e) {
           if (seq === networkSeqRef.current) {
-            console.warn('[Notifications] follow-state hydration failed', e?.message);
+            __log.warn('[Notifications] follow-state hydration failed', e?.message);
           }
         }
       } else {
@@ -388,7 +389,7 @@ export default function NotificationsScreen() {
           setFollowRequests(rawFollowRequests.map((item) => ({ ...item, fromUser: byId.get(item.fromUserId) || null })));
         } catch (err) {
           if (seq === networkSeqRef.current) {
-            console.warn('[Notifications] follow-request profile hydration failed', err?.message);
+            __log.warn('[Notifications] follow-request profile hydration failed', err?.message);
           }
         }
       }
@@ -677,7 +678,7 @@ export default function NotificationsScreen() {
         toast.info("Push notification permission was not granted.");
       }
     } catch (err) {
-      console.error(err);
+      __log.error(err);
       toast.error("Could not enable push notifications: " + (err.message || "Unknown error"));
     } finally {
       setRequestingPush(false);
@@ -779,6 +780,7 @@ export default function NotificationsScreen() {
         storyId: fn.metadata?.storyId || fn.metadata?.vibeId || null,
         actionUrl: fn.actionUrl || fn.metadata?.actionUrl || null,
         conversationId: fn.metadata?.conversationId || null,
+        callId: fn.metadata?.callId || null,
         communityId: fn.metadata?.communityId || null,
         channelId: fn.metadata?.channelId || null,
         amount: fn.metadata?.cost ?? fn.metadata?.amount ?? null,
@@ -975,7 +977,7 @@ export default function NotificationsScreen() {
         await notificationsService.markAllAsRead(user.uid);
         toast.success('All notifications marked as read');
       } catch (err) {
-        console.warn(err);
+        __log.warn(err);
         toast.error('Could not sync read state');
       } finally {
         setMarkingAllRead(false);
@@ -1085,7 +1087,20 @@ export default function NotificationsScreen() {
       navigate(notif.actionUrl || '/notifications?tab=network&networkTab=requests');
       return;
     }
-    if (notif.type === 'message' || notif.type === 'group_message' || notif.type === 'story_reply' || notif.type === 'vibe_reply' || notif.type === 'voice_call' || notif.type === 'video_call' || notif.type === 'incoming_call' || notif.type === 'missed_call') {
+    if (notif.type === 'incoming_call') {
+      // A ringing call must open the call screen, not the chat thread: tapping
+      // the notification is the callee's answer affordance. The server stamps
+      // the exact `/call/...?...callId=` URL.
+      if (notif.actionUrl && String(notif.actionUrl).startsWith('/call/')) {
+        navigate(notif.actionUrl);
+      } else if (notif.conversationId) {
+        navigate(`/call/${notif.conversationId}?incoming=1${notif.callId ? `&callId=${encodeURIComponent(notif.callId)}` : ''}`);
+      } else {
+        navigate('/messages');
+      }
+      return;
+    }
+    if (notif.type === 'message' || notif.type === 'group_message' || notif.type === 'story_reply' || notif.type === 'vibe_reply' || notif.type === 'voice_call' || notif.type === 'video_call' || notif.type === 'missed_call') {
       navigate(notif.conversationId ? `/messages/${notif.conversationId}` : (notif.actionUrl || '/messages'));
       return;
     }

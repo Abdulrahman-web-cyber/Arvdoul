@@ -1,3 +1,4 @@
+import { logger as __log } from './Logger.js';
 import { logIgnored } from './logIgnored.js';
 /**
  * IndexedDB-backed operation queue with exponential backoff retry and
@@ -563,7 +564,7 @@ class OfflineQueue {
       const ownerUid = window._arvdoul_auth?.currentUser?.uid || null;
       if (!ownerUid) return;
       this.process(handler, { ownerUid }).catch((e) => {
-        console.warn('Offline queue process failed', e?.message);
+        __log.warn('Offline queue process failed', e?.message);
       });
     };
     this._onlineHandler = run;

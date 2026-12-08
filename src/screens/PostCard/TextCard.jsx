@@ -10,6 +10,7 @@
 //  - "Tone" is a conservative English keyword estimate and is hidden when evidence is weak.
 //  - Translation is performed by the external MyMemory service, only when the user asks.
 
+import { logger as __log } from '../../utils/Logger.js';
 import React, {
   useState,
   useEffect,
@@ -1051,7 +1052,7 @@ function useVoices(enabled) {
       try {
         setVoices(dedupeVoices(synth.getVoices()));
       } catch (err) {
-        console.debug('TextCard speech voice lookup skipped:', err?.message);
+        __log.debug('TextCard speech voice lookup skipped:', err?.message);
         setVoices([]);
       }
     };

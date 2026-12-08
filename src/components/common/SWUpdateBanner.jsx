@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
 import { RefreshCw, Sparkles } from 'lucide-react';
@@ -39,7 +40,7 @@ export function SWUpdateBanner() {
         });
       });
     }).catch((e) => {
-      console.warn('Service-worker update check failed', e?.message);
+      __log.warn('Service-worker update check failed', e?.message);
     });
 
     return () => {

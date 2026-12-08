@@ -2,6 +2,7 @@
 //
 // Server-validated, multidimensional criteria, Zero Pay-to-Legitimacy.
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -56,7 +57,7 @@ export default function TitlesScreen() {
       await useProfileStore.getState().refreshProfile(activeUid, activeUid);
     } catch (e) {
       /* best-effort refresh; the realtime listener will reconcile */
-      console.warn('Title badge profile refresh failed', e?.message);
+      __log.warn('Title badge profile refresh failed', e?.message);
     }
   }, []);
 

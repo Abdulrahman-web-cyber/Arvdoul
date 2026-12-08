@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/VideoEditor/VideoEditorScreen.jsx
 
@@ -874,7 +875,7 @@ export default function VideoEditorScreen() {
         localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(next));
       } catch (e) {
         // Quota exceeded / unavailable storage: the in-memory list still works.
-        console.warn('Video project autosave failed', e?.message);
+        __log.warn('Video project autosave failed', e?.message);
       }
       return next;
     });

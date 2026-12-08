@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/Spaces/SpacesScreen.jsx
 //
@@ -137,7 +138,7 @@ export default function SpacesScreen() {
     const previous = activeSpace;
     if (previous?.id && previous.id !== space.id && user?.uid) {
       spacesService.leaveSpace(previous.id, user.uid).catch((e) => {
-        console.warn('[Spaces] leave previous space failed', e?.message);
+        __log.warn('[Spaces] leave previous space failed', e?.message);
       });
     }
     setActiveSpace(space);
@@ -270,7 +271,7 @@ export default function SpacesScreen() {
           setAppState({ currentUser: { ...currentUser, coins: bal } });
         }
       } catch (e) {
-        console.warn('Space tip balance refresh failed', e?.message);
+        __log.warn('Space tip balance refresh failed', e?.message);
       }
       toast.success(`Sent ${tipAmount} Coins to ${tipModalSpeaker.name}`);
       setTipModalSpeaker(null);

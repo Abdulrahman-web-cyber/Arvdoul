@@ -1,4 +1,5 @@
 // src/screens/CreatePost/createPostStorage.js
+import { logger as __log } from '../../utils/Logger.js';
 import { openDB } from 'idb';
 import { v4 as uuidv4 } from 'uuid';
 import { purgeCreatePostStorageForOwner } from '../../utils/localContentCache.js';
@@ -250,7 +251,7 @@ export async function openCreatePostDB() {
         try {
           cachedDb.close();
         } catch (err) {
-          console.warn('[createPostStorage] IDB close on versionchange note:', err?.message);
+          __log.warn('[createPostStorage] IDB close on versionchange note:', err?.message);
         }
         cachedDb = null;
         cachedDbPromise = null;
@@ -265,7 +266,7 @@ export async function openCreatePostDB() {
   let timeoutId;
   const timeoutPromise = new Promise((resolve) => {
     timeoutId = setTimeout(() => {
-      console.warn('[createPostStorage] openCreatePostDB timed out; continuing without local IDB');
+      __log.warn('[createPostStorage] openCreatePostDB timed out; continuing without local IDB');
       resolve(null);
     }, 2000);
     if (typeof timeoutId?.unref === 'function') timeoutId.unref();
@@ -283,7 +284,7 @@ export async function openCreatePostDB() {
     })
     .catch((err) => {
       clearTimeout(timeoutId);
-      console.warn('[createPostStorage] openCreatePostDB unavailable:', err?.message);
+      __log.warn('[createPostStorage] openCreatePostDB unavailable:', err?.message);
       cachedDbPromise = null;
       return null;
     });

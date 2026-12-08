@@ -1,5 +1,6 @@
 // src/utils/haptics.js
 
+import { logger as __log } from './Logger.js';
 const canVibrate =
   typeof navigator !== "undefined" &&
   typeof navigator.vibrate === "function";
@@ -25,7 +26,7 @@ export const triggerHaptic = (type = "light") => {
 
     return true;
   } catch (error) {
-    console.warn("Haptic feedback failed:", error);
+    __log.warn("Haptic feedback failed:", error);
     return false;
   }
 };
@@ -35,7 +36,7 @@ export const stopHaptics = () => {
     if (!canVibrate) return;
     navigator.vibrate(0);
   } catch (error) {
-    console.warn("Failed to stop haptics:", error);
+    __log.warn("Failed to stop haptics:", error);
   }
 };
 

@@ -4,6 +4,7 @@
 // displays chapters, creator info, engagement rail, watch-next recommendations, and comments.
 // Routes: /sparks/:videoId and /video/:videoId.
 
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -103,7 +104,7 @@ export default function VideoDetailScreen() {
               });
             }
           } catch (e) {
-            console.warn('Video creator profile read failed', e?.message);
+            __log.warn('Video creator profile read failed', e?.message);
           }
         }
 
@@ -116,7 +117,7 @@ export default function VideoDetailScreen() {
               requestStatus: rel?.requestStatus ?? null,
             });
           } catch (e) {
-            console.warn('Video creator follow-state read failed', e?.message);
+            __log.warn('Video creator follow-state read failed', e?.message);
           }
         } else {
           setFollowState({ isFollowing: false, requestStatus: null });
@@ -128,7 +129,7 @@ export default function VideoDetailScreen() {
             setLiked(state.liked);
             setSaved(state.saved);
           } catch (e) {
-            console.warn('Viewer video state read failed', e?.message);
+            __log.warn('Viewer video state read failed', e?.message);
           }
         }
       } catch (err) {

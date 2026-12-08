@@ -1,4 +1,5 @@
 // src/screens/CreatePost/postPublishPipeline.js
+import { logger as __log } from '../../utils/Logger.js';
 import DOMPurify from 'dompurify';
 import { v4 as uuidv4 } from 'uuid';
 import { LOCAL_POSTS_KEY } from '../../utils/localContentCache.js';
@@ -156,7 +157,7 @@ async function resolvePostEntityFields({
         userService: services?.user,
       });
     } catch (err) {
-      console.warn('[postPublishPipeline] Mention handle resolution skipped:', err?.message);
+      __log.warn('[postPublishPipeline] Mention handle resolution skipped:', err?.message);
     }
   }
   const taggedUsers = mergeTaggedUsers(
@@ -211,12 +212,12 @@ async function notifyTaggedPostUsers({
             },
           })
           .catch((err) => {
-            console.warn('[postPublishPipeline] Mention notification failed:', err?.message);
+            __log.warn('[postPublishPipeline] Mention notification failed:', err?.message);
           })
       )
     );
   } catch (err) {
-    console.warn('[postPublishPipeline] Mention notification dispatch skipped:', err?.message);
+    __log.warn('[postPublishPipeline] Mention notification dispatch skipped:', err?.message);
   }
 }
 
@@ -344,7 +345,7 @@ export async function executePostPublish({
           .catch(() => null);
       }
     } catch (affErr) {
-      console.warn('[postPublishPipeline] Affiliate attribution setup skipped:', affErr?.message);
+      __log.warn('[postPublishPipeline] Affiliate attribution setup skipped:', affErr?.message);
     }
   }
   const effectiveCurrent = resolvedAffiliateLinkId && resolvedAffiliateLinkId !== current?.commercialSettings?.affiliateLinkId
@@ -478,7 +479,7 @@ export async function executePostPublish({
     await onEnqueueOffline?.({ ...current, clientPostId });
     if (current.draftId) {
       await onDeleteDraft?.(current.draftId).catch((e) => {
-        console.warn('[postPublishPipeline] Draft cleanup after queue failed:', e?.message);
+        __log.warn('[postPublishPipeline] Draft cleanup after queue failed:', e?.message);
       });
     }
     return { status: 'queued', postId: clientPostId, isScheduled: false, communityId };
@@ -561,7 +562,7 @@ export async function executePostPublish({
             userNow.uid
           );
         } catch (eventSyncErr) {
-          console.warn('[postPublishPipeline] Linked event sync skipped:', eventSyncErr?.message);
+          __log.warn('[postPublishPipeline] Linked event sync skipped:', eventSyncErr?.message);
         }
       }
       updatePayload.event = {
@@ -615,7 +616,7 @@ export async function executePostPublish({
     });
     if (current.draftId) {
       await onDeleteDraft?.(current.draftId).catch((e) => {
-        console.warn('[postPublishPipeline] Draft cleanup after edit failed:', e?.message);
+        __log.warn('[postPublishPipeline] Draft cleanup after edit failed:', e?.message);
       });
     }
     return { status: 'updated', postId: editPostId, isScheduled: editScheduled, communityId };
@@ -853,7 +854,7 @@ export async function executePostPublish({
           }
         } catch (eventCreateErr) {
           eventPublishError = eventCreateErr?.message || 'Could not create the linked event';
-          console.warn('[postPublishPipeline] Linked event creation failed:', eventCreateErr?.message);
+          __log.warn('[postPublishPipeline] Linked event creation failed:', eventCreateErr?.message);
         }
       }
 
@@ -1015,13 +1016,13 @@ export async function executePostPublish({
           new CustomEvent('arvdoul:new_post_published', { detail: confirmedPost })
         );
       } catch (cacheErr) {
-        console.warn('[postPublishPipeline] Local post cache write note:', cacheErr?.message);
+        __log.warn('[postPublishPipeline] Local post cache write note:', cacheErr?.message);
       }
     }
 
     if (current.draftId) {
       await onDeleteDraft?.(current.draftId).catch((e) => {
-        console.warn('[postPublishPipeline] Draft cleanup after publish failed:', e?.message);
+        __log.warn('[postPublishPipeline] Draft cleanup after publish failed:', e?.message);
       });
     }
 
@@ -1030,7 +1031,7 @@ export async function executePostPublish({
       const feedService = services?.feed || getFeedService();
       feedService.clearUserCache(userNow.uid);
     } catch (e) {
-      console.warn('[postPublishPipeline] Feed cache clear failed:', e?.message);
+      __log.warn('[postPublishPipeline] Feed cache clear failed:', e?.message);
     }
 
     let adAuthorizationCode = current.commercialSettings?.adAuthorizationCode || '';
@@ -1050,7 +1051,7 @@ export async function executePostPublish({
         });
         if (authRes?.authCode) adAuthorizationCode = authRes.authCode;
       } catch (authErr) {
-        console.warn('[postPublishPipeline] Post-publish ad authorization grant failed:', authErr?.message);
+        __log.warn('[postPublishPipeline] Post-publish ad authorization grant failed:', authErr?.message);
       }
     }
 
@@ -1112,7 +1113,7 @@ export async function executePostPublish({
         });
         linkedCampaignId = campaignRes?.campaignId || null;
       } catch (promoErr) {
-        console.warn('[postPublishPipeline] Linked campaign draft creation failed:', promoErr?.message);
+        __log.warn('[postPublishPipeline] Linked campaign draft creation failed:', promoErr?.message);
         promotionError = promoErr?.message || 'Could not create promotion campaign';
       }
     }
@@ -1143,7 +1144,7 @@ export async function executePostPublish({
         await onEnqueueOffline({ ...current, clientPostId });
         if (current.draftId) {
           await onDeleteDraft?.(current.draftId).catch((e) => {
-            console.warn('[postPublishPipeline] Draft cleanup after fallback queue failed:', e?.message);
+            __log.warn('[postPublishPipeline] Draft cleanup after fallback queue failed:', e?.message);
           });
         }
         return {
@@ -1153,7 +1154,7 @@ export async function executePostPublish({
           communityId,
         };
       } catch (queueErr) {
-        console.warn('[postPublishPipeline] Fallback offline enqueue failed:', queueErr?.message);
+        __log.warn('[postPublishPipeline] Fallback offline enqueue failed:', queueErr?.message);
       }
     }
     throw err;

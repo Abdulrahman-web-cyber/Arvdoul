@@ -1,5 +1,6 @@
 // src/screens/NewConversationScreen.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -544,7 +545,7 @@ const NewConversationScreen = () => {
       }
     } catch (error) {
       toast.error(error?.message || 'Error creating conversation');
-      console.error('Creation error:', error);
+      __log.error('Creation error:', error);
     } finally {
       setLoading(false);
     }

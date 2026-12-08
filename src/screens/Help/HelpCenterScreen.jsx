@@ -6,7 +6,7 @@
 // supportAutomationService. Admins answer from /admin/tickets.
 
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate, Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { HelpCircle, Search, ChevronDown, Send, LifeBuoy, Loader2, MessageCircle, BookOpen, Shield, Coins } from "lucide-react";
@@ -87,7 +87,6 @@ const FAQ_SECTIONS = [
 ];
 
 export default function HelpCenterScreen() {
-  const navigate = useNavigate();
   const { isDark } = useTheme();
   const { user } = useAuth();
 

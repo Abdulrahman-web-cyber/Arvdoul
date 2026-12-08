@@ -1,4 +1,5 @@
 // src/screens/CreatePost/CreateVideo.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDropzone } from 'react-dropzone';
@@ -442,7 +443,7 @@ export default function CreateVideo() {
               },
             });
           } catch (err) {
-            console.warn('[CreateVideo] Thumbnail extraction failed:', err?.message);
+            __log.warn('[CreateVideo] Thumbnail extraction failed:', err?.message);
           } finally {
             thumbInFlightRef.current.delete(media.id);
           }

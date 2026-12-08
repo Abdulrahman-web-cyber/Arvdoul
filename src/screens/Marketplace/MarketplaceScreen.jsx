@@ -2,8 +2,8 @@
 //
 // Digital presets, sample packs, creator merchandise, 1-click coin checkout, and digital delivery
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect } from "react";
-import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShoppingBag, Coins, Star, Download, Check, Plus, X, Sparkles } from "lucide-react";
 import { toast } from 'sonner';
@@ -19,7 +19,6 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 const CATEGORIES = ['All', 'Digital Assets', 'Audio & Sounds', 'Merch & Apparel', 'Mentorship & VIP'];
 
 export default function MarketplaceScreen() {
-  const navigate = useNavigate();
   const { theme } = useTheme();
   const { user } = useAuth();
   const { currentUser, setAppState } = useAppStore();
@@ -75,7 +74,7 @@ export default function MarketplaceScreen() {
         }
       } catch (e) {
         // The purchase succeeded; only the displayed balance is stale.
-        console.warn('[Marketplace] post-purchase balance refresh failed', e);
+        __log.warn('[Marketplace] post-purchase balance refresh failed', e);
       }
       toast.success(`Purchased "${product.title}" with ${product.priceCoins} Coins! 🎁`);
     } catch (err) {

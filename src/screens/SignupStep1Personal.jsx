@@ -1,5 +1,6 @@
 // src/screens/SignupStep1Personal.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, {
   useState,
   useRef,
@@ -1763,7 +1764,7 @@ export default function SignupStep1Personal() {
         window.sessionStorage.setItem(STORAGE_KEY, jsonStr);
         window.localStorage.setItem(STORAGE_KEY, jsonStr);
       } catch (storageError) {
-        console.warn("Could not persist signup step 1:", storageError);
+        __log.warn("Could not persist signup step 1:", storageError);
       }
 
       try {
@@ -1782,7 +1783,7 @@ export default function SignupStep1Personal() {
           setLoading(false);
         }, 2500);
       } catch (error) {
-        console.error("Signup step 1 error:", error);
+        __log.error("Signup step 1 error:", error);
         toast.error("Something went wrong. Please try again.", {
           id: TOAST_ID,
         });

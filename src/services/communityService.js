@@ -66,7 +66,7 @@ class CommunityService {
     return { id: snap.id, ...snap.data() };
   }
 
-  async updateCommunity(communityId, data, userId) {
+  async updateCommunity(communityId, data, _userId) {
     await this.initialize();
     // The community document is server-write-only; the callable re-checks the
     // caller's role from the members map.
@@ -75,7 +75,7 @@ class CommunityService {
     return true;
   }
 
-  async deleteCommunity(communityId, userId) {
+  async deleteCommunity(communityId, _userId) {
     await this.initialize();
     await callFunction(FUNCTIONS.DELETE_COMMUNITY, { communityId });
     this._myCommunitiesCache = null;
@@ -90,7 +90,6 @@ class CommunityService {
       sortBy = 'popular',
       filter = 'all',
       searchQuery = '',
-      category = null,
       startAfterId = null
     } = options;
 
@@ -199,7 +198,7 @@ class CommunityService {
       .slice(0, limitNum);
   }
 
-  async joinCommunity(communityId, userId) {
+  async joinCommunity(communityId, _userId) {
     await this.initialize();
     const result = await callFunction(FUNCTIONS.JOIN_COMMUNITY, { communityId });
     this._myCommunitiesCache = null;
@@ -216,31 +215,31 @@ class CommunityService {
     return true;
   }
 
-  async requestToJoin(communityId, userId) {
+  async requestToJoin(communityId, _userId) {
     await this.initialize();
     await callFunction(FUNCTIONS.REQUEST_TO_JOIN, { communityId });
     return true;
   }
 
-  async approveJoinRequest(communityId, requesterId, approverId) {
+  async approveJoinRequest(communityId, requesterId, _approverId) {
     await this.initialize();
     await callFunction(FUNCTIONS.APPROVE_JOIN_REQUEST, { communityId, requesterId });
     return true;
   }
 
-  async rejectJoinRequest(communityId, requesterId, rejecterId) {
+  async rejectJoinRequest(communityId, requesterId, _rejecterId) {
     await this.initialize();
     await callFunction(FUNCTIONS.REJECT_JOIN_REQUEST, { communityId, requesterId });
     return true;
   }
 
-  async assignRole(communityId, targetUserId, role, adminUserId) {
+  async assignRole(communityId, targetUserId, role, _adminUserId) {
     await this.initialize();
     await callFunction(FUNCTIONS.ASSIGN_COMMUNITY_ROLE, { communityId, targetUserId, role });
     return true;
   }
 
-  async updateMemberPermissions(communityId, targetUserId, permissions, adminUserId) {
+  async updateMemberPermissions(communityId, targetUserId, permissions, _adminUserId) {
     await this.initialize();
     await callFunction(FUNCTIONS.UPDATE_MEMBER_PERMISSIONS, { communityId, targetUserId, permissions });
     return true;
@@ -319,43 +318,43 @@ class CommunityService {
     return true;
   }
 
-  async unbanUser(communityId, targetUserId, moderatorId) {
+  async unbanUser(communityId, targetUserId, _moderatorId) {
     await this.initialize();
     await callFunction(FUNCTIONS.COMMUNITY_MODERATE, { communityId, action: 'unban', targetUserId });
     return true;
   }
 
-  async enableSlowMode(communityId, delay, moderatorId) {
+  async enableSlowMode(communityId, delay, _moderatorId) {
     await this.initialize();
     await callFunction(FUNCTIONS.COMMUNITY_MODERATE, { communityId, action: 'slow_mode', delay });
     return true;
   }
 
-  async disableSlowMode(communityId, moderatorId) {
+  async disableSlowMode(communityId, _moderatorId) {
     await this.initialize();
     await callFunction(FUNCTIONS.COMMUNITY_MODERATE, { communityId, action: 'slow_mode_off' });
     return true;
   }
 
-  async enableContentApproval(communityId, moderatorId) {
+  async enableContentApproval(communityId, _moderatorId) {
     await this.initialize();
     await callFunction(FUNCTIONS.COMMUNITY_MODERATE, { communityId, action: 'content_approval_on' });
     return true;
   }
 
-  async disableContentApproval(communityId, moderatorId) {
+  async disableContentApproval(communityId, _moderatorId) {
     await this.initialize();
     await callFunction(FUNCTIONS.COMMUNITY_MODERATE, { communityId, action: 'content_approval_off' });
     return true;
   }
 
-  async addSpace(communityId, space, userId) {
+  async addSpace(communityId, space, _userId) {
     await this.initialize();
     const result = await callFunction(FUNCTIONS.ADD_COMMUNITY_SPACE, { communityId, space });
     return result?.space;
   }
 
-  async removeSpace(communityId, spaceId, userId) {
+  async removeSpace(communityId, spaceId, _userId) {
     await this.initialize();
     await callFunction(FUNCTIONS.REMOVE_COMMUNITY_SPACE, { communityId, spaceId });
     return true;
@@ -391,7 +390,7 @@ class CommunityService {
   async getCommunityPosts(communityId, options = {}) {
     await this.initialize();
 
-    const { page = 1, sortBy = 'recent', status = 'published', viewerId = null } = options;
+    const { sortBy = 'recent', viewerId = null } = options;
     const hiddenAuthors = await this._getHiddenAuthors(viewerId);
     
     // The list rule proves a community feed only via
@@ -424,7 +423,7 @@ class CommunityService {
   // Moderation actions are audited server-side by the community callables
   // (functions/communities.js -> writeAudit -> moderation_logs). There is no
   // client-writable audit path; moderation_logs is server-write-only.
-  async logModerationAction(communityId, moderatorId, action, targetUserId = null, reason = '') {
+  async logModerationAction(communityId, moderatorId, action, _targetUserId = null, _reason = '') {
     return { success: false, reason: 'server_authoritative' };
   }
 

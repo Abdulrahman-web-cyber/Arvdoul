@@ -185,19 +185,19 @@ class CollaborationService {
     return { id: snap.id, ...snap.data() };
   }
 
-  async updateProject(projectId, updates, userId, userRole) {
+  async updateProject(projectId, updates, _userId, _userRole) {
     await this.ensureInitialized();
     await callFunction(FUNCTIONS.UPDATE_COLLAB_PROJECT, { projectId, updates });
     return this.getProject(projectId);
   }
 
-  async deleteProject(projectId, userId, userRole) {
+  async deleteProject(projectId, _userId, _userRole) {
     await this.ensureInitialized();
     await callFunction(FUNCTIONS.DELETE_COLLAB_PROJECT, { projectId });
     return true;
   }
 
-  async addTeamMember(projectId, userId, role, inviterId = null) {
+  async addTeamMember(projectId, userId, role, _inviterId = null) {
     await this.ensureInitialized();
     await callFunction(FUNCTIONS.ADD_COLLAB_TEAM_MEMBER, { projectId, userId, role });
     return this.getTeamMember(projectId, userId);
@@ -243,31 +243,31 @@ class CollaborationService {
     }
   }
 
-  async updateMemberRole(projectId, userId, newRole, adminId, adminRole) {
+  async updateMemberRole(projectId, userId, newRole, _adminId, _adminRole) {
     await this.ensureInitialized();
     await callFunction(FUNCTIONS.UPDATE_COLLAB_MEMBER_ROLE, { projectId, userId, newRole });
     return this.getTeamMember(projectId, userId);
   }
 
-  async removeTeamMember(projectId, userId, adminId, adminRole) {
+  async removeTeamMember(projectId, userId, _adminId, _adminRole) {
     await this.ensureInitialized();
     await callFunction(FUNCTIONS.REMOVE_COLLAB_TEAM_MEMBER, { projectId, userId });
     return true;
   }
 
-  async createInvite(projectId, email, role, inviterId) {
+  async createInvite(projectId, email, role, _inviterId) {
     await this.ensureInitialized();
     const result = await callFunction(FUNCTIONS.CREATE_COLLAB_INVITE, { projectId, email, role });
     return { id: result.inviteId, projectId, email, role, status: 'pending' };
   }
 
-  async acceptInvite(inviteId, userId, userEmail) {
+  async acceptInvite(inviteId, _userId, _userEmail) {
     await this.ensureInitialized();
     const result = await callFunction(FUNCTIONS.ACCEPT_COLLAB_INVITE, { inviteId });
     return this.getProject(result.projectId);
   }
 
-  async declineInvite(inviteId, userId) {
+  async declineInvite(inviteId, _userId) {
     await this.ensureInitialized();
     await callFunction(FUNCTIONS.DECLINE_COLLAB_INVITE, { inviteId });
     return true;
@@ -289,7 +289,7 @@ class CollaborationService {
     return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   }
 
-  async createContentVersion(projectId, contentData, userId, userRole) {
+  async createContentVersion(projectId, contentData, userId, _userRole) {
     await this.ensureInitialized();
     const result = await callFunction(FUNCTIONS.CREATE_COLLAB_CONTENT, {
       projectId,
@@ -315,13 +315,13 @@ class CollaborationService {
     return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   }
 
-  async submitForReview(projectId, versionId, userId, userRole) {
+  async submitForReview(projectId, versionId, _userId, _userRole) {
     await this.ensureInitialized();
     await callFunction(FUNCTIONS.SUBMIT_COLLAB_CONTENT, { projectId, versionId });
     return { id: versionId, state: COLLABORATION_CONFIG.REVIEW_STATES.PENDING_REVIEW };
   }
 
-  async reviewContent(projectId, versionId, decision, feedback, reviewerId, reviewerRole) {
+  async reviewContent(projectId, versionId, decision, feedback, _reviewerId, _reviewerRole) {
     await this.ensureInitialized();
     const result = await callFunction(FUNCTIONS.REVIEW_COLLAB_CONTENT, {
       projectId, versionId, decision, feedback,
@@ -329,7 +329,7 @@ class CollaborationService {
     return { id: versionId, state: result.state, feedback };
   }
 
-  async publishContent(projectId, versionId, publisherId, publisherRole) {
+  async publishContent(projectId, versionId, _publisherId, _publisherRole) {
     await this.ensureInitialized();
     await callFunction(FUNCTIONS.PUBLISH_COLLAB_CONTENT, { projectId, versionId });
     return { id: versionId, state: COLLABORATION_CONFIG.REVIEW_STATES.PUBLISHED };

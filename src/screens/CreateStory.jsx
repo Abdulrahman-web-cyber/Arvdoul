@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/CreateStory.jsx
 //
@@ -257,7 +258,7 @@ export default function CreateStory() {
           );
         }
       } catch (err) {
-        console.warn('[CreateStory] Mention lookup failed:', err?.message);
+        __log.warn('[CreateStory] Mention lookup failed:', err?.message);
         if (!cancelled) {
           setMentionSuggestions([]);
         }
@@ -314,7 +315,7 @@ export default function CreateStory() {
       const list = await vibeDraftService.listDrafts(user.uid);
       setSavedDrafts(list);
     } catch (err) {
-      console.warn('[CreateStory] failed to load saved drafts:', err?.message || err);
+      __log.warn('[CreateStory] failed to load saved drafts:', err?.message || err);
       toast.error('Could not load saved drafts from this device.');
       setSavedDrafts([]);
     }

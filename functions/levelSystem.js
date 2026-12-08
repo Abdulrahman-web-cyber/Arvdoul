@@ -265,6 +265,7 @@ exports.recordActiveDay = functions
         result.leveledUp = Boolean(dailyAward?.leveledUp || streakAward?.leveledUp);
         if (finalAward?.newLevel != null) result.newLevel = finalAward.newLevel;
         if (finalAward?.experience != null) result.experience = finalAward.experience;
+        if (finalAward?.standing) result.standing = finalAward.standing;
         result.coinReward = (dailyAward?.coinReward || 0) + (streakAward?.coinReward || 0);
 
         if (!result.alreadyRecordedToday && (result.activeDaysCount === 1 || (result.activeStreak > 0 && result.activeStreak % 7 === 0))) {
@@ -384,6 +385,13 @@ async function evaluateAchievementsForUser(uid) {
     }, { merge: true });
   }
 
+  const { computeCivicStanding } = require('./civicStanding');
+  const standing = computeCivicStanding(stats, computed);
+  batch.set(userRef, {
+    ...standing,
+    standingUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  }, { merge: true });
+
   const needsLevelHeal = expInfo.level > (Number(userData.level) || 0) ||
     (userData.experience !== undefined && userData.experienceToNextLevel === undefined);
   if (needsLevelHeal) {
@@ -401,7 +409,7 @@ async function evaluateAchievementsForUser(uid) {
     }, { merge: true });
   }
 
-  if (newlyEarned.length > 0 || Object.keys(persistableMetrics).length > 0 || needsLevelHeal) {
+  if (newlyEarned.length > 0 || Object.keys(persistableMetrics).length > 0 || needsLevelHeal || Object.keys(standing).length > 0) {
     await batch.commit();
   }
 

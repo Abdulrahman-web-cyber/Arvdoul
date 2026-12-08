@@ -57,7 +57,7 @@ function makeFakeFirestore() {
     arrayUnion: (v) => ({ __arrayUnion: v }),
     arrayRemove: (v) => ({ __arrayRemove: v }),
     Timestamp: { fromDate: (d) => ({ toDate: () => d }), now: () => ({ toDate: () => new Date() }) },
-    addDoc: async (colRef, data) => ({ id: `doc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` }),
+    addDoc: async (_colRef, _data) => ({ id: `doc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` }),
     getDoc: async (ref) => {
       const coll = stateFor(ref.collection);
       const doc = coll && coll.get(ref.id);
@@ -145,7 +145,7 @@ const mockNotifications = {
 };
 
 const mockLevelSystem = {
-  awardExperience: jest.fn(async (opts) => ({ success: true, xpAwarded: 1, leveledUp: false, newLevel: 1, coinReward: 0 })),
+  awardExperience: jest.fn(async (_opts) => ({ success: true, xpAwarded: 1, leveledUp: false, newLevel: 1, coinReward: 0 })),
 };
 
 jest.unstable_mockModule('../firebase/firebase.js', () => ({

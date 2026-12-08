@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/app/AppBootstrap.jsx
 
@@ -24,7 +25,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
   useEffect(() => {
     const initialize = async () => {
       try {
-        console.info('🚀 Starting Arvdoul system initialization...');
+        __log.info('🚀 Starting Arvdoul system initialization...');
         
         // Stage 1: Load essential configurations (non-blocking)
         
@@ -48,7 +49,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
             const { initializeFirebase } = await import('../firebase/firebase.js');
             await initializeFirebase();
           } catch (error) {
-            console.warn('⚠️ Background Firebase init:', error.message);
+            __log.warn('⚠️ Background Firebase init:', error.message);
             // Continue anyway - auth system will handle reconnection
           }
         };
@@ -68,7 +69,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
             const firestore = await getFirestoreInstance();
             await featureFlagService.attachFirestoreOverrides(firestore);
           } catch (error) {
-            console.warn('⚠️ Feature flags init failed (defaults active):', error.message);
+            __log.warn('⚠️ Feature flags init failed (defaults active):', error.message);
           }
         };
         featureFlagsInit();
@@ -80,7 +81,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
             const { rumService } = await import('../services/rumService.js');
             rumService.attachToMetrics();
           } catch (error) {
-            console.warn('⚠️ RUM init failed:', error.message);
+            __log.warn('⚠️ RUM init failed:', error.message);
           }
         };
         rumInit();
@@ -105,7 +106,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
               if (!uid) return;
               const { syncQueue } = await import('../offline/syncEngine.js');
               syncQueue({ ownerUid: uid }).catch((e) => {
-                console.warn('Startup queue drain failed', e?.message);
+                __log.warn('Startup queue drain failed', e?.message);
               });
             };
             if (authInst?.currentUser?.uid) {
@@ -122,7 +123,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
               });
             }
           } catch (err) {
-            console.warn('Offline drain wiring skipped:', err.message);
+            __log.warn('Offline drain wiring skipped:', err.message);
           }
         };
         wireOfflineDrain();
@@ -147,14 +148,14 @@ const SystemInitializer = ({ onReady = () => {} }) => {
         }
 
         // Stage 3: Complete
-        console.info('✅ System initialization complete');
+        __log.info('✅ System initialization complete');
         onReady();
         return () => {
           if (typeof unsubDrainAuth === 'function') unsubDrainAuth();
         };
         
       } catch (error) {
-        console.error('❌ System initialization error:', error);
+        __log.error('❌ System initialization error:', error);
         onReady(); // Continue anyway - error boundaries will handle
       }
     };

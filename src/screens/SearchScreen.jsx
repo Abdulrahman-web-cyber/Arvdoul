@@ -1,5 +1,6 @@
 // src/screens/SearchScreen.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import { memo, useCallback, useState, useEffect, useRef } from "react";
 import { motion } from 'framer-motion';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -68,7 +69,7 @@ const SearchScreen = memo(() => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const lastHandledUrlQueryRef = useRef(null);
-  const { isDark, spring } = useTheme();
+  const { isDark } = useTheme();
   const { user } = useAuth();
   const { hasTopAppBar } = useLayoutChrome();
   
@@ -204,7 +205,7 @@ const SearchScreen = memo(() => {
           };
         });
       } catch (err) {
-        console.warn('[SearchScreen] follow-state hydration failed', err?.message);
+        __log.warn('[SearchScreen] follow-state hydration failed', err?.message);
       }
     })();
     return () => { cancelled = true; };
@@ -648,7 +649,7 @@ const SearchScreen = memo(() => {
         </div>
 
         {/* Suggestions Dropdown */}
-        {query && !hasSearched && (
+        {query && showSuggestions && !hasSearched && (
           <div className="relative mt-2">
             <SearchSuggestions
               query={query}

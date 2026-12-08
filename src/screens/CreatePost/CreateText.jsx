@@ -1,4 +1,5 @@
 // src/screens/CreatePost/CreateText.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import React, { useEffect, useCallback, useState, useRef, useMemo } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -69,7 +70,7 @@ const LocalPostPreview = React.memo(({ htmlContent }) => {
       });
       return parsed.body.innerHTML;
     } catch (err) {
-      console.warn('[CreateText] Preview parse fallback:', err?.message);
+      __log.warn('[CreateText] Preview parse fallback:', err?.message);
       return clean;
     }
   }, [htmlContent]);

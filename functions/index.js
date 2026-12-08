@@ -60,6 +60,9 @@ merge(require('./ai.js'));
 merge(require('./saml.js'));
 // Level system (server-authoritative XP; client prefers this callable).
 merge(require('./levelSystem.js'));
+// Document-trigger safety net so persisted actions still award XP when the
+// client callable was interrupted (idempotent with the client call).
+merge(require('./progressionTriggers.js'));
 // Moderation, reporting, AI authoring and post-performance prediction.
 merge(require('./moderation.js'));
 // Server-authoritative feature-flag governance (platform-wide kill switches).

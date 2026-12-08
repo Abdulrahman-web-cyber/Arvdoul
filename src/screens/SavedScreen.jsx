@@ -3,7 +3,7 @@
  * multi-select batch actions, search, and rich media previews.
  */
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from 'react-router-dom';
 import { Bookmark, Trash2, Search, Grid, List, Share2, Play, CheckSquare, Square, Folder, Film, Image as ImageIcon, Music, FileText } from "lucide-react";
 import { toast } from 'sonner';
@@ -35,6 +35,43 @@ function formatSavedDate(value) {
   return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString();
 }
 
+function mapSavedPost(p, i) {
+  return {
+    id: p.id || `saved-${i}`,
+    source: 'post',
+    title: p.caption || p.content?.slice(0, 60) || 'Saved post',
+    author: {
+      name: pickDisplayName([p.authorName]),
+      username: deriveHandle(p.authorHandle) || deriveHandle(p.authorUsername) || '',
+      avatar: resolveAvatarUrl(p.authorPhoto, p.authorName, p.authorId),
+    },
+    type: p.type || 'text',
+    thumbnail: p.media?.[0]?.thumbnailUrl || p.media?.[0]?.url || p.mediaUrl || p.imageUrl || null,
+    savedAt: formatSavedDate(p.savedAt),
+    tags: p.hashtags || [],
+  };
+}
+
+function mapSavedVideo(v, i) {
+  return {
+    id: v.canonicalPostId || v.videoId || v.id || `saved-video-${i}`,
+    videoId: v.videoId || v.id || null,
+    canonicalPostId: v.canonicalPostId || v.postId || v.videoId || v.id || null,
+    source: 'video',
+    title: v.title || 'Saved video',
+    author: {
+      name: pickDisplayName([v.creator?.name]),
+      username: deriveHandle(v.creator?.username) || '',
+      avatar: resolveAvatarUrl(v.creator?.avatar, v.creator?.name, v.creator?.id),
+    },
+    type: 'video',
+    thumbnail: v.thumbnail || v.thumbnailUrl || null,
+    videoUrl: v.videoUrl || '',
+    savedAt: formatSavedDate(v.savedAt),
+    tags: [],
+  };
+}
+
 export default function SavedScreen() {
   const navigate = useNavigate();
   const { theme } = useTheme();
@@ -45,7 +82,32 @@ export default function SavedScreen() {
   const [savedLoading, setSavedLoading] = useState(true);
   const [savedError, setSavedError] = useState(null);
   const [savedNonce, setSavedNonce] = useState(0);
-  // Load saved posts from firestoreService
+  const [savedCursors, setSavedCursors] = useState({ posts: null, videos: null });
+  const [savedHasMore, setSavedHasMore] = useState(false);
+  const [savedLoadingMore, setSavedLoadingMore] = useState(false);
+
+  const appendSavedPage = useCallback(async (cursors) => {
+    const [{ getFirestoreService }, { getVideoService }] = await Promise.all([
+      import('../services/firestoreService.js'),
+      import('../services/videoService.js'),
+    ]);
+    const [postRes, videoRes] = await Promise.allSettled([
+      getFirestoreService().getSavedPosts(user.uid, { limit: 30, startAfter: cursors.posts || undefined }),
+      getVideoService().getSavedVideos(user.uid, { limit: 30, startAfter: cursors.videos || undefined }),
+    ]);
+    const postPage = postRes.status === 'fulfilled' ? postRes.value : { posts: [], hasMore: false, nextCursor: null };
+    const videoPage = videoRes.status === 'fulfilled'
+      ? (Array.isArray(videoRes.value) ? { items: videoRes.value, hasMore: false, nextCursor: null } : videoRes.value)
+      : { items: [], hasMore: false, nextCursor: null };
+    return {
+      postItems: (postPage.posts || []).map(mapSavedPost),
+      videoItems: (videoPage.items || []).map(mapSavedVideo),
+      cursors: { posts: postPage.nextCursor || null, videos: videoPage.nextCursor || null },
+      hasMore: Boolean(postPage.hasMore || videoPage.hasMore),
+    };
+  }, [user?.uid]);
+
+  // Load the first page of saved posts and saved videos.
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
@@ -53,47 +115,11 @@ export default function SavedScreen() {
       setSavedLoading(true);
       setSavedError(null);
       try {
-        const { getFirestoreService } = await import('../services/firestoreService.js');
-        const { getVideoService } = await import('../services/videoService.js');
-        const [postRes, videoRes] = await Promise.allSettled([
-          getFirestoreService().getSavedPosts(user.uid, { limit: 30 }),
-          getVideoService().getSavedVideos(user.uid, { limit: 30 }),
-        ]);
+        const page = await appendSavedPage({ posts: null, videos: null });
         if (cancelled) return;
-        const postItems = (postRes.status === 'fulfilled' ? (postRes.value?.posts || []) : []).map((p, i) => ({
-          id: p.id || `saved-${i}`,
-          source: 'post',
-          title: p.caption || p.content?.slice(0, 60) || 'Saved post',
-          author: {
-            name: pickDisplayName([p.authorName]),
-            username: deriveHandle(p.authorHandle) || deriveHandle(p.authorUsername) || '',
-            avatar: resolveAvatarUrl(p.authorPhoto, p.authorName, p.authorId),
-          },
-          type: p.type || 'text',
-          thumbnail: p.media?.[0]?.thumbnailUrl || p.media?.[0]?.url || p.mediaUrl || p.imageUrl || null,
-          savedAt: formatSavedDate(p.savedAt),
-          tags: p.hashtags || [],
-        }));
-        // Videos saved via `videoService.saveVideo` live in a separate
-        // collection (`users/{uid}/saved_videos`); without this they were
-        // written but never surfaced anywhere.
-        const videoItems = (videoRes.status === 'fulfilled' ? (videoRes.value || []) : []).map((v, i) => ({
-          id: v.videoId || v.id || `saved-video-${i}`,
-          canonicalPostId: v.canonicalPostId || v.postId || v.videoId || v.id || null,
-          source: 'video',
-          title: v.title || 'Saved video',
-          author: {
-            name: pickDisplayName([v.creator?.name]),
-            username: deriveHandle(v.creator?.username) || '',
-            avatar: resolveAvatarUrl(v.creator?.avatar, v.creator?.name, v.creator?.id),
-          },
-          type: 'video',
-          thumbnail: v.thumbnail || v.thumbnailUrl || null,
-          videoUrl: v.videoUrl || '',
-          savedAt: formatSavedDate(v.savedAt),
-          tags: [],
-        }));
-        setItems([...videoItems, ...postItems]);
+        setItems([...page.videoItems, ...page.postItems]);
+        setSavedCursors(page.cursors);
+        setSavedHasMore(page.hasMore);
       } catch (err) {
         // A failed read must not render as "no saved items" — surface a retry.
         if (!cancelled) setSavedError(err?.message || 'Could not load your saved items.');
@@ -104,7 +130,30 @@ export default function SavedScreen() {
     };
     load();
     return () => { cancelled = true; };
-  }, [user?.uid, savedNonce]);
+  }, [user?.uid, savedNonce, appendSavedPage]);
+
+  const handleLoadMoreSaved = async () => {
+    if (!user?.uid || savedLoadingMore || !savedHasMore) return;
+    setSavedLoadingMore(true);
+    try {
+      const page = await appendSavedPage(savedCursors);
+      setItems((prev) => {
+        const seen = new Set(prev.map((item) => `${item.source}:${item.id}`));
+        const next = [...prev];
+        [...page.videoItems, ...page.postItems].forEach((item) => {
+          const key = `${item.source}:${item.id}`;
+          if (!seen.has(key)) { seen.add(key); next.push(item); }
+        });
+        return next;
+      });
+      setSavedCursors(page.cursors);
+      setSavedHasMore(page.hasMore);
+    } catch (err) {
+      toast.error(err?.message || 'Could not load more saved items');
+    } finally {
+      setSavedLoadingMore(false);
+    }
+  };
 
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
@@ -560,6 +609,22 @@ export default function SavedScreen() {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {!savedLoading && !savedError && savedHasMore && (
+          <div className="flex justify-center py-5">
+            <button
+              type="button"
+              onClick={handleLoadMoreSaved}
+              disabled={savedLoadingMore}
+              className={cn(
+                "min-h-[44px] px-5 rounded-2xl text-xs font-semibold border transition-colors disabled:opacity-50",
+                isDark ? "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10" : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
+              )}
+            >
+              {savedLoadingMore ? 'Loading more…' : 'Load more saved items'}
+            </button>
           </div>
         )}
       </main>

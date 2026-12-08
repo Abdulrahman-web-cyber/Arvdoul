@@ -27,7 +27,7 @@ const GlassButton = memo(({
   type = 'button',
   ...props
 }) => {
-  const { isDark, glass, spring, colors, gradient } = useTheme();
+  const { isDark, glass, spring } = useTheme();
 
   // Size configurations
   const sizeConfig = useMemo(() => {

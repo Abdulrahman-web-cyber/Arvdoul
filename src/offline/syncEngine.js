@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 /**
  * Coordinates between IndexedDB (OfflineQueue), online network transitions,
@@ -25,7 +26,7 @@ function notifyListeners(state) {
     try {
       listener(state);
     } catch (err) {
-      console.warn('Sync listener error:', err);
+      __log.warn('Sync listener error:', err);
     }
   });
 }
@@ -312,7 +313,7 @@ export async function syncQueue({ ownerUid = undefined } = {}) {
       await offlineQueue.drain(async (op) => {
         const handler = operationHandlers.get(op.type);
         if (!handler) {
-          console.warn(`[SyncEngine] No handler registered for op type: "${op.type}". Marking resolved.`);
+          __log.warn(`[SyncEngine] No handler registered for op type: "${op.type}". Marking resolved.`);
           return { skipped: true, reason: 'no-handler' };
         }
 
@@ -321,7 +322,7 @@ export async function syncQueue({ ownerUid = undefined } = {}) {
           const ageMs = Date.now() - new Date(op.payload.clientTimestamp).getTime();
           const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
           if (ageMs > SEVEN_DAYS_MS) {
-            console.warn(`[SyncEngine] Op ${op.id} (${op.type}) expired due to conflict window. Dropping.`);
+            __log.warn(`[SyncEngine] Op ${op.id} (${op.type}) expired due to conflict window. Dropping.`);
             return { expired: true };
           }
         }
@@ -338,7 +339,7 @@ export async function syncQueue({ ownerUid = undefined } = {}) {
 
       lastSyncTime = Date.now();
     } catch (err) {
-      console.warn('[SyncEngine] Error during queue drain:', err);
+      __log.warn('[SyncEngine] Error during queue drain:', err);
     } finally {
       isSyncing = false;
       currentSyncPromise = null;
@@ -372,7 +373,7 @@ export async function enqueueAction({ type, payload = {}, priority = 'medium', i
   // queued op is never executed on behalf of a different session.
   if (typeof navigator !== 'undefined' && navigator.onLine) {
     syncQueue({ ownerUid: effectiveOwnerUid }).catch((e) => {
-      console.warn('Offline queue drain failed', e?.message);
+      __log.warn('Offline queue drain failed', e?.message);
     });
   }
 
@@ -386,12 +387,12 @@ if (typeof window !== 'undefined') {
     // Only drain the signed-in account's queue; never replay another
     // account's pending writes.
     if (!uid) return;
-    console.info('🌐 App went online. Draining offline mutation queue...');
+    __log.info('🌐 App went online. Draining offline mutation queue...');
     syncQueue({ ownerUid: uid });
   });
 
   window.addEventListener('offline', () => {
-    console.info('📴 App went offline. Operations will be queued in IndexedDB.');
+    __log.info('📴 App went offline. Operations will be queued in IndexedDB.');
     getQueueStatus({ ownerUid: sessionOwnerUid() }).then(notifyListeners);
   });
 }

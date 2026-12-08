@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 // src/components/Videos/VideoEditor.jsx
 //
@@ -116,7 +117,7 @@ const VideoEditor = memo(({
         }
         if (!cancelled) setCoverFrames(frames);
       } catch (err) {
-        console.warn('[VideoEditor] Failed to extract cover frames:', err?.message || err);
+        __log.warn('[VideoEditor] Failed to extract cover frames:', err?.message || err);
         if (!cancelled) setCoverFrames([]);
       } finally {
         try { probe.removeAttribute('src'); probe.load(); } catch { /* noop */ }

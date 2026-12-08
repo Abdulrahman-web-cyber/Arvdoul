@@ -237,7 +237,7 @@ class PassportService {
   _deriveVisaStamps({
     profile,
     level,
-    activeDaysCount,
+    _activeDaysCount,
     activeStreak,
     verifiedAchievements,
     earnedTitles,

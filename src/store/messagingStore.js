@@ -1,5 +1,6 @@
 // src/store/messagingStore.js
 
+import { logger as __log } from '../utils/Logger.js';
 import { create } from 'zustand';
 import { produce } from 'immer';
 import messagingService from '../services/messagesService';
@@ -85,7 +86,7 @@ export const useMessagingStore = create((set, get) => ({
     } catch (error) {
       if (get().conversationsRequestSeq !== reqSeq) return;
       set({ conversationsError: error });
-      console.error('Failed to load conversations:', error);
+      __log.error('Failed to load conversations:', error);
     } finally {
       if (get().conversationsRequestSeq === reqSeq) {
         set({ conversationsLoading: false });
@@ -170,7 +171,7 @@ export const useMessagingStore = create((set, get) => ({
           draft.messagesError[conversationId] = error;
         })
       );
-      console.error('Failed to load messages:', error);
+      __log.error('Failed to load messages:', error);
     } finally {
       if (get().messagesRequestSeq[conversationId] === reqSeq) {
         set(
@@ -183,7 +184,6 @@ export const useMessagingStore = create((set, get) => ({
   },
 
   sendMessage: async (conversationId, messageData, userId, displayName, photoURL, options = {}) => {
-    const state = get();
 
     // Generate optimistic message
     const optimisticId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
@@ -279,7 +279,7 @@ export const useMessagingStore = create((set, get) => ({
           }
         })
       );
-      console.error('Send message error:', error);
+      __log.error('Send message error:', error);
       throw error;
     }
   },
@@ -474,7 +474,7 @@ export const useMessagingStore = create((set, get) => ({
           })
         );
       }
-      console.error('Reaction error:', error);
+      __log.error('Reaction error:', error);
       throw error;
     }
   },
@@ -499,7 +499,7 @@ export const useMessagingStore = create((set, get) => ({
       await messagingService.deleteMessage(messageId, conversationId, userId, forEveryone);
     } catch (error) {
       await get().loadMessages(conversationId);
-      console.error('Delete message error:', error);
+      __log.error('Delete message error:', error);
       throw error;
     }
   },
@@ -521,7 +521,7 @@ export const useMessagingStore = create((set, get) => ({
       await messagingService.editMessage(messageId, conversationId, userId, newContent);
     } catch (error) {
       await get().loadMessages(conversationId);
-      console.error('Edit message error:', error);
+      __log.error('Edit message error:', error);
       throw error;
     }
   },
@@ -540,7 +540,7 @@ export const useMessagingStore = create((set, get) => ({
     try {
       await messagingService.markConversationAsRead(conversationId, resolvedUid);
     } catch (error) {
-      console.error('Mark read error:', error);
+      __log.error('Mark read error:', error);
     }
   },
 

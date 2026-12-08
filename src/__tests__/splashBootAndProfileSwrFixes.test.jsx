@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import React from 'react';
 import { render, screen, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 

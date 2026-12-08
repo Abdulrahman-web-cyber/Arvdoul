@@ -244,7 +244,7 @@ class OfflineVideoQueue {
   /** Drop every queued op owned by `uid` (sign-out / account switch). */
   async purgeOwner(uid) {
     if (!uid) return 0;
-    const db = await this.dbPromise;
+    await this.dbPromise;
     const items = await this.getAll();
     let removed = 0;
     for (const item of items) {
@@ -1520,19 +1520,27 @@ class UltimateVideoService {
   async saveVideo(videoId, userId) {
     await this.ensureInitialized();
     if (!userId) throw new Error('userId is required to save a video');
-    const savedRef = doc(this.firestore, 'users', userId, 'saved_videos', videoId);
     const resolved = await this._resolvePostOrVideoDoc(videoId);
     const data = resolved || {};
+    // The server writes `saved_videos/{primaryId}`, where primaryId is the
+    // canonical post id. Writing the client snapshot under the caller-supplied
+    // legacy video id produced a second, snapshotless row ("Saved video" with
+    // no thumbnail) and made remove-from-saved a no-op. Ask the server first
+    // and store the snapshot on the same document id it uses.
+    const serverResult = await this.fns.toggleVideoSave({ videoId, save: true });
+    const canonicalId = serverResult?.data?.postId || data.canonicalPostId || data.id || videoId;
+    const savedRef = doc(this.firestore, 'users', userId, 'saved_videos', canonicalId);
     const savedSnap = await getDoc(savedRef);
-    const alreadySaved = savedSnap.exists();
+    const alreadySaved = Boolean(savedSnap.exists() && savedSnap.data()?.snapshot);
     if (!alreadySaved) {
       await setDoc(savedRef, {
-        videoId,
-        postId: data.canonicalPostId || videoId,
+        videoId: canonicalId,
+        postId: canonicalId,
         savedAt: serverTimestamp(),
         snapshot: {
-          id: videoId,
-          canonicalPostId: data.canonicalPostId || videoId,
+          id: canonicalId,
+          videoId,
+          canonicalPostId: canonicalId,
           muxPlaybackId: data.muxPlaybackId || null,
           title: data.title || data.content?.slice(0, 50) || '',
           videoUrl: data.videoUrl || data.url || (Array.isArray(data.media) ? data.media.find(m => m.type === 'video')?.url : '') || '',
@@ -1547,35 +1555,34 @@ class UltimateVideoService {
           duration: data.duration || 0,
           createdAt: data.createdAt || null,
         },
-      });
-      try {
-        await this.fns.toggleVideoSave({ videoId, save: true });
-      } catch (err) {
-        logger.warn('[videoService] save counter update failed', err?.message);
-      }
+      }, { merge: true });
+    }
+    // Clean up the duplicate row older clients wrote under the raw video id.
+    if (canonicalId !== videoId) {
+      await deleteDoc(doc(this.firestore, 'users', userId, 'saved_videos', videoId)).catch(logIgnored('src/services/videoService.js:1562'));
     }
     this.cache.invalidateVideo(videoId);
+    this.cache.invalidateVideo(canonicalId);
     return { success: true, alreadySaved };
   }
 
   async unsaveVideo(videoId, userId) {
     await this.ensureInitialized();
     if (!userId) throw new Error('userId is required to unsave a video');
-    const savedRef = doc(this.firestore, 'users', userId, 'saved_videos', videoId);
-    // Only the *first* unsave may decrement: deleting an absent doc and calling
-    // the counter anyway drove `stats.saves` below the real number of saves.
-    const existing = await getDoc(savedRef);
-    if (!existing.exists()) {
-      return { success: true, alreadyUnsaved: true };
-    }
-    await deleteDoc(savedRef);
-    try {
-      await this.fns.toggleVideoSave({ videoId, save: false });
-    } catch (err) {
-      logger.warn('[videoService] save counter update failed', err?.message);
+    const resolved = await this._resolvePostOrVideoDoc(videoId).catch(() => null);
+    const canonicalId = resolved?.canonicalPostId || resolved?.id || videoId;
+    // The authoritative server path deletes `saved_videos/{primaryId}` and
+    // decrements the counter. Doing only a client delete under the legacy id
+    // left the server row (and the counter) intact, so the item returned on
+    // the next load.
+    const serverResult = await this.fns.toggleVideoSave({ videoId, save: false });
+    await deleteDoc(doc(this.firestore, 'users', userId, 'saved_videos', canonicalId)).catch(logIgnored('src/services/videoService.js:1579'));
+    if (canonicalId !== videoId) {
+      await deleteDoc(doc(this.firestore, 'users', userId, 'saved_videos', videoId)).catch(logIgnored('src/services/videoService.js:1581'));
     }
     this.cache.invalidateVideo(videoId);
-    return { success: true };
+    this.cache.invalidateVideo(canonicalId);
+    return { success: true, alreadyUnsaved: serverResult?.data?.action === 'noop' };
   }
 
   /**
@@ -1585,14 +1592,17 @@ class UltimateVideoService {
   async getViewerVideoState(videoId, userId) {
     if (!videoId || !userId) return { liked: false, saved: false };
     await this.ensureInitialized();
-    const [postLikeSnap, videoLikeSnap, savedSnap] = await Promise.all([
+    const resolved = await this._resolvePostOrVideoDoc(videoId).catch(() => null);
+    const canonicalId = resolved?.canonicalPostId || resolved?.id || videoId;
+    const savedIds = canonicalId === videoId ? [videoId] : [videoId, canonicalId];
+    const [postLikeSnap, videoLikeSnap, ...savedSnaps] = await Promise.all([
       getDoc(doc(this.firestore, 'posts', videoId, 'likes', userId)).catch(() => null),
       getDoc(doc(this.firestore, 'videos', videoId, 'likes', userId)).catch(() => null),
-      getDoc(doc(this.firestore, 'users', userId, 'saved_videos', videoId)).catch(() => null),
+      ...savedIds.map((id) => getDoc(doc(this.firestore, 'users', userId, 'saved_videos', id)).catch(() => null)),
     ]);
     return {
       liked: Boolean(postLikeSnap?.exists?.() || videoLikeSnap?.exists?.()),
-      saved: Boolean(savedSnap?.exists?.()),
+      saved: savedSnaps.some((snap) => Boolean(snap?.exists?.())),
     };
   }
 
@@ -1604,8 +1614,9 @@ class UltimateVideoService {
     const savedIds = new Set();
     try {
       const col = collection(this.firestore, 'users', userId, 'saved_videos');
-      for (let i = 0; i < ids.length; i += IN_CHUNK) {
-        const chunk = ids.slice(i, i + IN_CHUNK);
+      const savedLookupIds = Array.from(new Set(videos.flatMap((v) => [v?.id, v?.canonicalPostId, v?.postId]).filter(Boolean)));
+      for (let i = 0; i < savedLookupIds.length; i += IN_CHUNK) {
+        const chunk = savedLookupIds.slice(i, i + IN_CHUNK);
         const snap = await getDocs(query(col, where(documentId(), 'in', chunk), limit(chunk.length)));
         snap.forEach((d) => savedIds.add(d.id));
       }
@@ -1641,27 +1652,71 @@ class UltimateVideoService {
     }
 
     return videos.map((v) => (v?.id
-      ? { ...v, isLiked: likedIds.has(v.id), isSaved: savedIds.has(v.id) }
+      ? { ...v, isLiked: likedIds.has(v.id), isSaved: savedIds.has(v.id) || savedIds.has(v.canonicalPostId) || savedIds.has(v.postId) }
       : v));
   }
 
-  async getSavedVideos(userId, { limit: max = 50 } = {}) {
+  async getSavedVideos(userId, { limit: max = 50, startAfter: cursorId = null } = {}) {
     await this.ensureInitialized();
     try {
       const colRef = collection(this.firestore, 'users', userId, 'saved_videos');
-      const q = query(colRef, orderBy('savedAt', 'desc'), limit(max));
+      let q = query(colRef, orderBy('savedAt', 'desc'), limit(max + 1));
+      if (cursorId) {
+        const cursorSnap = await getDoc(doc(colRef, cursorId));
+        if (!cursorSnap.exists()) return { items: [], hasMore: false, nextCursor: null };
+        q = query(q, startAfter(cursorSnap));
+      }
       const snap = await getDocs(q);
-      const items = [];
-      snap.forEach((d) => {
+      const docs = snap.docs.slice(0, max);
+      const hasMore = snap.docs.length > max;
+      const nextCursor = hasMore ? docs[docs.length - 1].id : null;
+      const rows = docs.map((d) => {
         const data = d.data() || {};
-        items.push({
+        return {
           id: d.id,
           videoId: data.videoId || d.id,
+          canonicalPostId: data.postId || data.videoId || d.id,
           savedAt: data.savedAt?.toDate?.()?.toISOString() || data.savedAt || null,
           ...(data.snapshot || {}),
-        });
+        };
       });
-      return items;
+
+      // Server-side `toggleVideoSave` writes the saved row without a snapshot.
+      // Hydrate those rows from the canonical post/video so the list never
+      // renders a blank "Saved video" card.
+      const missing = rows.filter((row) => !row.title && !row.videoUrl && !row.thumbnail);
+      if (missing.length > 0) {
+        const ids = Array.from(new Set(missing.map((row) => row.canonicalPostId || row.id).filter(Boolean)));
+        const byId = new Map();
+        for (let i = 0; i < ids.length; i += IN_CHUNK) {
+          const chunk = ids.slice(i, i + IN_CHUNK);
+          const [postSnap, videoSnap] = await Promise.all([
+            getDocs(query(collection(this.firestore, 'posts'), where(documentId(), 'in', chunk), limit(chunk.length))).catch(() => null),
+            getDocs(query(collection(this.firestore, 'videos'), where(documentId(), 'in', chunk), limit(chunk.length))).catch(() => null),
+          ]);
+          postSnap?.forEach((d) => byId.set(d.id, { ...d.data(), _source: 'posts' }));
+          videoSnap?.forEach((d) => { if (!byId.has(d.id)) byId.set(d.id, { ...d.data(), _source: 'videos' }); });
+        }
+        rows.forEach((row) => {
+          if (row.title || row.videoUrl || row.thumbnail) return;
+          const source = byId.get(row.canonicalPostId) || byId.get(row.id);
+          if (!source) return;
+          const media = Array.isArray(source.media) ? source.media : [];
+          const videoMedia = media.find((m) => m.type === 'video') || media[0] || {};
+          row.title = source.title || source.content?.slice(0, 60) || '';
+          row.videoUrl = source.videoUrl || source.url || videoMedia.url || '';
+          row.thumbnail = source.thumbnail || source.thumbnailUrl || videoMedia.thumbnailUrl || videoMedia.preview || '';
+          row.creator = {
+            name: pickDisplayName([source.authorName]),
+            username: deriveHandle(source.authorUsername) || '',
+            avatar: getSafeAvatarUrl(source.authorPhoto, pickDisplayName([source.authorName]), source.authorId || source.userId),
+            id: source.authorId || source.userId || null,
+          };
+          row.authorId = source.authorId || source.userId || null;
+        });
+      }
+
+      return { items: rows, hasMore, nextCursor };
     } catch (err) {
       throw new Error(`Failed to load saved videos: ${err.message}`);
     }

@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/CreatePost/ImageEditor.jsx
 //
@@ -1610,7 +1611,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
         setProcessed(canvas);
         setHist(buildHistogram(canvas));
       } catch (err) {
-        console.error('Preview render failed', err);
+        __log.error('Preview render failed', err);
       }
     });
     return () => { cancelled = true; cancelAnimationFrame(raf); };
@@ -1882,7 +1883,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
       setTool('select');
       toast.success('Crop applied');
     } catch (err) {
-      console.error(err);
+      __log.error(err);
       toast.error('Crop failed');
     } finally {
       setBusy(null);
@@ -2019,7 +2020,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
       else await saveToPost(opts);
       setShowExport(false);
     } catch (err) {
-      console.error(err);
+      __log.error(err);
       toast.error('Export failed');
     } finally {
       setBusy(null);
@@ -2037,7 +2038,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
       onClose?.();
       return true;
     } catch (err) {
-      console.error(err);
+      __log.error(err);
       toast.error('Save failed');
       return false;
     } finally {

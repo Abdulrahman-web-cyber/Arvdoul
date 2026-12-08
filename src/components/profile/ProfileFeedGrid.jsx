@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 // src/components/profile/ProfileFeedGrid.jsx
 
@@ -339,7 +340,7 @@ const ProfileFeedGrid = memo(({
     if (currentUserId && postId) {
       import('../../services/firestoreService.js')
         .then(({ firestoreService }) => firestoreService.sharePost(postId, currentUserId))
-        .catch((e) => console.warn('[ProfileFeed] share not recorded', e?.message));
+        .catch((e) => __log.warn('[ProfileFeed] share not recorded', e?.message));
     }
     if (navigator.share) {
       navigator.share({

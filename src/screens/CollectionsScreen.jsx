@@ -2,6 +2,7 @@
  * Production-ready collections management with custom folders, cover art,
  * privacy controls, batch organization, and live item counts.
  */
+import { logger as __log } from '../utils/Logger.js';
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
@@ -104,7 +105,7 @@ export default function CollectionsScreen() {
         })));
       }
     } catch (err) {
-      console.error(err);
+      __log.error(err);
       toast.error(err.message || 'Failed to create collection');
     }
   };
@@ -124,7 +125,7 @@ export default function CollectionsScreen() {
       if (res?.success === false) throw new Error(res.error || 'Could not load folder contents.');
       setFolderItems(Array.isArray(res?.items) ? res.items : []);
     } catch (err) {
-      console.error(err);
+      __log.error(err);
       setFolderError(err.message || 'Could not load folder contents.');
     } finally {
       setFolderLoading(false);
@@ -144,7 +145,7 @@ export default function CollectionsScreen() {
           : c
       )));
     } catch (err) {
-      console.error(err);
+      __log.error(err);
       setFolderItems(previous);
       toast.error(err.message || 'Could not remove item');
     }
@@ -160,7 +161,7 @@ export default function CollectionsScreen() {
       setCollections((prev) => prev.filter((c) => c.id !== id));
       toast.success(`Deleted folder "${title}"`);
     } catch (err) {
-      console.error(err);
+      __log.error(err);
       toast.error(err.message || 'Failed to delete collection');
     }
   };

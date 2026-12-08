@@ -1,4 +1,5 @@
 // src/screens/CreatePost/tiptapShared.js
+import { logger as __log } from '../../utils/Logger.js';
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from 'prosemirror-state';
 import Mention from '@tiptap/extension-mention';
@@ -35,7 +36,7 @@ export function createCharLimitExtension(maxChars) {
               try {
                 node = step.apply(node).doc ?? node;
               } catch (e) {
-                console.warn('[tiptapShared] Step length check fallback:', e?.message);
+                __log.warn('[tiptapShared] Step length check fallback:', e?.message);
               }
             });
             return node?.textContent?.length ?? tr.doc.textContent.length;
@@ -99,7 +100,7 @@ export function createMentionSuggestion(searchUsers, { debounceMs = 300, limit =
           } catch (err) {
             if (!currentController.signal.aborted) {
               toast.error('User search failed');
-              console.warn('[tiptapShared] Mention lookup failed:', err?.message);
+              __log.warn('[tiptapShared] Mention lookup failed:', err?.message);
               resolve([]);
             }
           }

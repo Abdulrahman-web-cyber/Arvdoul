@@ -1,3 +1,4 @@
+import { logger as __log } from './Logger.js';
 import { logIgnored } from './logIgnored.js';
 import { isMessageExpired } from './messageExpiry.js';
 /**
@@ -1316,13 +1317,13 @@ export async function purgeCreatePostStorageForOwner(ownerUid) {
     }
     db.close();
   } catch (err) {
-    console.warn('[CreatePost] UID storage purge failed:', err?.message);
+    __log.warn('[CreatePost] UID storage purge failed:', err?.message);
   }
 
   try {
     await deleteDB(LEGACY_UPLOAD_QUEUE_DB);
   } catch (err) {
-    console.warn('[CreatePost] Legacy upload DB cleanup note:', err?.message);
+    __log.warn('[CreatePost] Legacy upload DB cleanup note:', err?.message);
   }
 }
 

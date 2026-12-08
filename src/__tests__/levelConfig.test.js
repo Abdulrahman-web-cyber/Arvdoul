@@ -150,7 +150,7 @@ describe('shared levelConfig - royal eligibility (level is not enough)', () => {
 
   test('good standing is required and fails closed when absent', () => {
     // A caller that forgets to pass a standing must NOT silently grant a title.
-    const { policyStanding, ...noStanding } = fullDuke;
+    const { policyStanding: _policyStanding, ...noStanding } = fullDuke;
     const r = getRoyalEligibility('duke', noStanding);
     expect(r.eligible).toBe(false);
     expect(r.missing).toContain('policyStanding');

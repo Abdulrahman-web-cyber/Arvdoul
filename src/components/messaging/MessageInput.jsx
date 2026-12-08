@@ -1,5 +1,6 @@
 // src/components/messaging/MessageInput.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import React, { useState, useRef, useEffect } from 'react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -320,7 +321,7 @@ const MessageInput = React.memo(
           setText(textSnapshot);
         }
         toast.error(error?.message || 'Failed to send message');
-        console.error('Send error:', error);
+        __log.error('Send error:', error);
       } finally {
         setIsSending(false);
       }
@@ -509,7 +510,7 @@ const MessageInput = React.memo(
         } else {
           setMicError(error?.message || 'Could not start voice recording.');
         }
-        console.error('Recording error:', error);
+        __log.error('Recording error:', error);
       }
     };
 

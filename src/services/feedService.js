@@ -144,7 +144,6 @@ let monetizationService = null;
 
 async function _lazyImportFirestore() {
   if (firestoreModule) return firestoreModule;
-  const fb = await import('../firebase/firebase.js');
   const fstore = await import('firebase/firestore');
   firestoreModule = fstore;
   return fstore;
@@ -919,7 +918,7 @@ class UltimateFeedService {
       await this._ensureInitialized();
       const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
       const { limit = 20 } = options;
-      const { collection, query, where, limit: firestoreLimit, getDocs, orderBy } = this.firestoreMethods || {};
+      const { collection, query, limit: firestoreLimit, getDocs, orderBy } = this.firestoreMethods || {};
       if (!collection) return [];
       const postsRef = collection(this.firestore, 'posts');
       let snapshot;
@@ -1746,7 +1745,7 @@ class UltimateFeedService {
     };
   }
 
-  _generateRankingReason(post, sources) {
+  _generateRankingReason(post, _sources) {
     if (post.isSponsored) return 'Sponsored content';
     if (post._source === 'following') return 'You follow this creator';
     if (post._source === 'trending') return 'Trending in your region';

@@ -1,4 +1,5 @@
 // src/screens/CreatePost/sections/CommercialPartnershipsSection.jsx
+import { logger as __log } from '../../../utils/Logger.js';
 import { useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -34,7 +35,7 @@ export default function CommercialPartnershipsSection() {
         setSavedCodes(Array.isArray(res?.promoCodes) ? res.promoCodes : []);
       })
       .catch((err) => {
-        console.warn('[CommercialPartnershipsSection] Affiliate assets load skipped:', err?.message);
+        __log.warn('[CommercialPartnershipsSection] Affiliate assets load skipped:', err?.message);
       });
     return () => {
       active = false;
@@ -51,7 +52,7 @@ export default function CommercialPartnershipsSection() {
       const users = await searchUsers(val.trim());
       setPartnerResults(users || []);
     } catch (err) {
-      console.warn('[CommercialPartnershipsSection] Partner search failed:', err?.message);
+      __log.warn('[CommercialPartnershipsSection] Partner search failed:', err?.message);
       setPartnerResults([]);
     }
   };

@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { useRef, useState, useCallback, useMemo, memo, useEffect, useContext } from "react";
 import { toast } from "sonner";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -764,7 +765,7 @@ const QuickAccessPanel = memo(({ isPanelOpen, closePanel, navigateToWithLoading 
       track("Profile_Link_Copied");
       toast.success("Profile link copied!");
     } catch (err) {
-      console.error("Failed to copy:", err);
+      __log.error("Failed to copy:", err);
       toast.error("Could not copy link");
     }
   }, [currentUser, track]);

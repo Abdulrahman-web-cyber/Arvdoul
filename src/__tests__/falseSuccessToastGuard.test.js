@@ -93,7 +93,7 @@ describe('false-success toast guard: a "saved locally" claim must persist', () =
   test('CommentsDrawer persists an optimistic comment when the server write fails', () => {
     const src = fs.readFileSync(path.join(SRC, 'screens/CommentsDrawer.jsx'), 'utf8');
     const cacheSrc = fs.readFileSync(path.join(SRC, 'utils/localContentCache.js'), 'utf8');
-    const catchIdx = src.lastIndexOf("console.warn('Comment post error");
+    const catchIdx = src.lastIndexOf("__log.warn('Comment post error");
     expect(catchIdx).toBeGreaterThan(-1);
     const block = src.slice(catchIdx, catchIdx + 900);
     expect(block).toMatch(/saveLocalComment\(postId,\s*optimistic,\s*activeUser\.uid\)/);

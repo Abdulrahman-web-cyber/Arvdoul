@@ -1,5 +1,6 @@
 // src/screens/HomeScreen.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, { useState, useEffect, useCallback, useRef, useReducer, useContext, createContext, useMemo } from 'react';
 import {
   LOCAL_POSTS_KEY,
@@ -200,7 +201,7 @@ async function pruneExpiredFeedCache() {
       }
     }
   } catch (e) {
-    console.warn('[Home] IDB auto-cache prune skipped:', e?.message);
+    __log.warn('[Home] IDB auto-cache prune skipped:', e?.message);
   }
 }
 
@@ -225,7 +226,7 @@ async function setCachedFeed(userId, data, maxItems = 100) {
       timestamp: Date.now(),
       data: trimmed,
     });
-  } catch (e) { console.warn('Cache write failed', e); }
+  } catch (e) { __log.warn('Cache write failed', e); }
 }
 
 async function saveFeedSnapshot(userId, feed) {
@@ -236,7 +237,7 @@ async function saveFeedSnapshot(userId, feed) {
       feed: feed.slice(0, 50).map(trimPostForCache),
       timestamp: Date.now(),
     });
-  } catch (e) { console.warn('Snapshot save failed', e); }
+  } catch (e) { __log.warn('Snapshot save failed', e); }
 }
 
 async function getFeedSnapshot(userId) {
@@ -253,7 +254,7 @@ async function saveScrollPosition(userId, scrollTop) {
     const db = await getCacheDB();
     await db.put('scrollPosition', { userId, scrollTop, timestamp: Date.now() });
   } catch (e) {
-    console.warn('[Home] scroll position persist failed', e);
+    __log.warn('[Home] scroll position persist failed', e);
   }
 }
 async function getScrollPosition(userId) {
@@ -277,7 +278,7 @@ async function loadOptimisticQueue() {
     const now = Date.now();
     optimisticQueue = all.filter(item => now - item.timestamp < OPTIMISTIC_QUEUE_TTL_MS).slice(0, MAX_OPTIMISTIC_QUEUE_SIZE);
     queueLoaded = true;
-  } catch (e) { console.warn('Failed to load optimistic queue', e); optimisticQueue = []; }
+  } catch (e) { __log.warn('Failed to load optimistic queue', e); optimisticQueue = []; }
 }
 
 async function persistOptimisticQueue() {
@@ -289,10 +290,10 @@ async function persistOptimisticQueue() {
       await tx.store.add(item);
     }
     await tx.done;
-  } catch (e) { console.warn('Failed to persist queue', e); }
+  } catch (e) { __log.warn('Failed to persist queue', e); }
 }
 
-async function addOptimisticAction(action, postId, userId, metadata = {}) {
+async function _addOptimisticAction(action, postId, userId, metadata = {}) {
   await loadOptimisticQueue();
   const item = {
     id: `${userId}_${action}_${postId}_${Date.now()}_${Math.random().toString(36)}`,
@@ -331,7 +332,7 @@ async function processOptimisticQueue(userId) {
     } catch (err) {
       // Kept in the queue for the next drain, but a permanently failing action
       // (e.g. a rules denial) would otherwise retry forever in silence.
-      console.warn('[Home] queued action replay failed; will retry', { action: item.action, postId: item.postId, error: err?.message });
+      __log.warn('[Home] queued action replay failed; will retry', { action: item.action, postId: item.postId, error: err?.message });
     }
   }
   if (changed) await persistOptimisticQueue();
@@ -766,7 +767,7 @@ const PostWithTracking = React.memo(({
     <div ref={ref} id={`post-${post.id}`}>
       <ErrorBoundary
         fallback={<div className="text-red-500 p-4 text-center">Failed to load post</div>}
-        onError={(error) => console.error('[FeedCrash]', { postId: post.id, error: error.message })}
+        onError={(error) => __log.error('[FeedCrash]', { postId: post.id, error: error.message })}
       >
         <MemoizedPostCard
           post={post}
@@ -967,7 +968,7 @@ export default function HomeScreen() {
         }
       } catch (err) {
         // Keep the last known balance, but record that it is stale.
-        console.warn('[Home] coin balance refresh failed; showing cached value', { error: err?.message });
+        __log.warn('[Home] coin balance refresh failed; showing cached value', { error: err?.message });
       }
     };
     const onBalanceUpdated = (evt) => {
@@ -1014,7 +1015,7 @@ export default function HomeScreen() {
         toast.info('No sponsored ads available right now.');
       }
     } catch (err) {
-      console.warn('HomeScreen: failed to fetch rewarded ad', err);
+      __log.warn('HomeScreen: failed to fetch rewarded ad', err);
       setRewardAd(null);
       setAdWatchSeconds(0);
     } finally {
@@ -1057,7 +1058,7 @@ export default function HomeScreen() {
       if (typeof result?.newBalance === 'number') {
         setUserCoins(result.newBalance);
         try { localStorage.setItem(`arvdoul_coins_${user.uid}`, String(result.newBalance)); } catch (e) {
-          console.warn('Coin balance cache write failed', e?.message);
+          __log.warn('Coin balance cache write failed', e?.message);
         }
       }
       triggerHaptic('success');
@@ -1072,7 +1073,7 @@ export default function HomeScreen() {
       setRewardAd(null);
     } catch (err) {
       toast.error('Could not credit the reward. Please try again.');
-      console.warn('[HomeScreen] ad reward failed:', err?.message);
+      __log.warn('[HomeScreen] ad reward failed:', err?.message);
     } finally {
       setIsClaimingCoins(false);
     }
@@ -1116,7 +1117,7 @@ export default function HomeScreen() {
           const { getSocialGraphService } = await import('../services/socialGraphService.js');
           ids = await getSocialGraphService().getHiddenAuthorIds(user.uid);
         } catch (graphErr) {
-          console.warn('socialGraphService hidden author read failed, falling back:', graphErr?.message);
+          __log.warn('socialGraphService hidden author read failed, falling back:', graphErr?.message);
           const blockedRes = await userService.getBlockedUserIds?.(user.uid).catch(() => ({ ids: [] }));
           ids = new Set(blockedRes?.ids || []);
         }
@@ -1128,7 +1129,7 @@ export default function HomeScreen() {
       feedRuntimeRef.current.blockedIds = ids;
       return ids;
     } catch (e) {
-      console.warn('getBlockedUserIds failed:', e?.message);
+      __log.warn('getBlockedUserIds failed:', e?.message);
       return new Set();
     }
   }, [user?.uid]);
@@ -1300,7 +1301,7 @@ export default function HomeScreen() {
                 const raw = localStorage.getItem(LOCAL_POSTS_KEY);
                 if (raw) localPosts = JSON.parse(raw);
               } catch (e) {
-                console.warn('Local post cache read failed', e?.message);
+                __log.warn('Local post cache read failed', e?.message);
               }
               if (Array.isArray(localPosts) && localPosts.length > 0) {
                 const existingIds = new Set(newPosts.map(p => p.id));
@@ -1323,7 +1324,7 @@ export default function HomeScreen() {
               }
               if (effectiveUserId !== 'guest_user') {
                 Promise.resolve(saveFeedSnapshot(effectiveUserId, newPosts)).catch((snapErr) => {
-                  console.warn('Feed IDB snapshot write failed:', snapErr?.message);
+                  __log.warn('Feed IDB snapshot write failed:', snapErr?.message);
                 });
               }
               setFallbackMode(false);
@@ -1414,7 +1415,7 @@ export default function HomeScreen() {
       activeRequestKeyRef.current = requestKey;
       return await wrappedPromise;
     },
-    [user?.uid, isOnline, authInitialized, getBlockedUserIds, tuning.feedPageSize, activeFeedTab]
+    [user?.uid, isOnline, getBlockedUserIds, tuning.feedPageSize, activeFeedTab]
   );
 
   const loadFeedRef = useRef(loadFeed);
@@ -1562,7 +1563,7 @@ export default function HomeScreen() {
     };
     window.addEventListener('arvdoul:new_post_published', handleNewPost);
     return () => window.removeEventListener('arvdoul:new_post_published', handleNewPost);
-  }, [hydratePost]);
+  }, []);
 
   // Smooth scroll-to-top when TopAppBar brand is tapped
   useEffect(() => {
@@ -1807,7 +1808,7 @@ export default function HomeScreen() {
         loadFeedRef.current?.(true, false, false, swappedWarm);
       }
     }
-  }, [activeFeedTab, user?.uid, initialCacheUid, authInitialized, hydratePost]);
+  }, [activeFeedTab, user?.uid, initialCacheUid, authInitialized]);
 
   // Initial load & account switch isolation: immediately clear prior account feed state on uid change
   const initialSyncUidRef = useRef(null);

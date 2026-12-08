@@ -22,7 +22,7 @@ const firestoreMock = {
   documentId: () => ({ __docId: true }),
   doc: (_db, coll, id) => ({ __doc: true, coll, id }),
   getDoc: async (ref) => ({ id: ref.id, exists: () => ref.id in (globalThis.__docs || {}) }),
-  getDocs: async (q) => {
+  getDocs: async (_q) => {
     const ids = (globalThis.__docs && Object.keys(globalThis.__docs)) || [];
     const docs = ids.map((id) => ({ id, data: () => globalThis.__docs[id] }));
     return { docs, size: docs.length, empty: docs.length === 0, forEach: (cb) => docs.forEach(cb) };

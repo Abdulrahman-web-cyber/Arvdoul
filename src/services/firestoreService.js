@@ -15,35 +15,6 @@ import { extractHashtags as parseHashtags, extractMentions as parseMentions } fr
 import { buildPostSearchTokens } from '../utils/searchTokens.js';
 import { logIgnored } from '../utils/logIgnored.js';
 
-class LRUCache {
-  constructor(maxSize = 100, ttl = 60000) {
-    this.maxSize = maxSize;
-    this.ttl = ttl;
-    this.cache = new Map();
-  }
-  get(key) {
-    const entry = this.cache.get(key);
-    if (!entry) return null;
-    if (Date.now() - entry.timestamp > this.ttl) { this.cache.delete(key); return null; }
-    this.cache.delete(key);
-    this.cache.set(key, entry);
-    return entry.value;
-  }
-  set(key, value) {
-    if (this.cache.size >= this.maxSize) {
-      const oldestKey = this.cache.keys().next().value;
-      this.cache.delete(oldestKey);
-    }
-    this.cache.set(key, { value, timestamp: Date.now() });
-  }
-  delete(key) { this.cache.delete(key); }
-  deletePattern(pattern) {
-    const regex = new RegExp('^' + pattern.replace(/\*/g, '.*') + '$');
-    for (const key of this.cache.keys()) { if (regex.test(key)) this.cache.delete(key); }
-  }
-  clear() { this.cache.clear(); }
-  get size() { return this.cache.size; }
-}
 
 const CONFIG = {
   ALLOWED_REACTIONS: ['👍', '❤️', '😂', '😮', '😢', '😡', '🔥', '🎉', '👎', '👏', '🚀', '💯'],
@@ -1024,6 +995,10 @@ class EnterpriseFirestoreService {
               authorId: postData.authorId,
               authorName: postData.authorName,
               authorPhoto: postData.authorPhoto,
+              authorHandle: postData.authorHandle || postData.authorUsername || '',
+              authorUsername: postData.authorUsername || postData.authorHandle || '',
+              hashtags: Array.isArray(postData.hashtags) ? postData.hashtags : [],
+              caption: postData.caption || '',
               createdAt: postData.createdAt
             }
           });
@@ -1045,7 +1020,6 @@ class EnterpriseFirestoreService {
     await this.ensureInitialized();
     try {
       const { doc, runTransaction } = this.firestoreMethods;
-      const postRef = doc(this.firestore, 'posts', postId);
       const userSavedRef = doc(this.firestore, 'users', userId, 'saved_posts', postId);
       await runTransaction(this.firestore, async (transaction) => {
         const savedSnap = await transaction.get(userSavedRef);
@@ -1099,8 +1073,8 @@ class EnterpriseFirestoreService {
 
   async getSavedPosts(userId, options = {}) {
     await this.ensureInitialized();
-    const { collection, doc } = this.firestoreMethods;
-    return this._readViewerListPages({
+    const { collection, doc, getDocs, query, where, documentId, limit } = this.firestoreMethods;
+    const result = await this._readViewerListPages({
       collectionRef: collection(this.firestore, 'users', userId, 'saved_posts'),
       orderField: 'savedAt',
       docRefFor: (id) => doc(this.firestore, 'users', userId, 'saved_posts', id),
@@ -1109,11 +1083,54 @@ class EnterpriseFirestoreService {
       mapEntry: (d) => {
         const entry = d.data() || {};
         const snapshot = entry.snapshot;
-        if (!snapshot || typeof snapshot !== 'object') return null;
+        if (!snapshot || typeof snapshot !== 'object') {
+          // Legacy/partial saves have no snapshot. Keep the row and hydrate it
+          // from the post document instead of silently dropping the item.
+          return { id: d.id, postId: d.id, savedAt: entry.savedAt || null, _needsHydration: true };
+        }
         return { ...snapshot, id: snapshot.id || d.id, savedAt: entry.savedAt || null };
       },
       options,
     });
+
+    const missing = (result.posts || []).filter((post) => post._needsHydration);
+    if (missing.length > 0) {
+      const byId = new Map();
+      const ids = Array.from(new Set(missing.map((post) => post.id)));
+      for (let i = 0; i < ids.length; i += 30) {
+        const chunk = ids.slice(i, i + 30);
+        const snap = await getDocs(query(
+          collection(this.firestore, 'posts'),
+          where(documentId(), 'in', chunk),
+          limit(chunk.length)
+        )).catch(logIgnored('src/services/firestoreService.js:1132'));
+        snap?.forEach((postDoc) => byId.set(postDoc.id, postDoc.data()));
+      }
+      result.posts = result.posts
+        .map((post) => {
+          if (!post._needsHydration) return post;
+          const live = byId.get(post.id);
+          if (!live || live.isDeleted === true) return null;
+          const { _needsHydration, ...rest } = post;
+          return {
+            ...live,
+            ...rest,
+            id: post.id,
+            content: live.content,
+            type: live.type,
+            media: live.media,
+            authorId: live.authorId,
+            authorName: live.authorName,
+            authorPhoto: live.authorPhoto,
+            authorHandle: live.authorHandle || live.authorUsername || '',
+            authorUsername: live.authorUsername || live.authorHandle || '',
+            hashtags: Array.isArray(live.hashtags) ? live.hashtags : [],
+            caption: live.caption || '',
+          };
+        })
+        .filter(Boolean);
+    }
+    return result;
   }
 
   async likePost(postId, userId) {
@@ -1539,10 +1556,9 @@ class EnterpriseFirestoreService {
       const { doc, runTransaction, increment, serverTimestamp } = this.firestoreMethods;
       const postRef = doc(this.firestore, 'posts', postId);
       const reactionDocRef = doc(this.firestore, 'posts', postId, CONFIG.REACTIONS_SUBCOLLECTION, userId);
-      let authorId, action, oldReaction;
+      let action, oldReaction;
       await runTransaction(this.firestore, async (transaction) => {
         const postSnap = await transaction.get(postRef);
-        authorId = postSnap.exists() ? postSnap.data().authorId : null;
         const reactionSnap = await transaction.get(reactionDocRef);
         const currentReaction = reactionSnap.exists() ? reactionSnap.data().type : null;
 
@@ -1911,7 +1927,7 @@ class EnterpriseFirestoreService {
     }
   }
 
-  async recordPostView(postId, userId) {
+  async recordPostView(postId, _userId) {
     await this.ensureInitialized();
     // Counting is server-authoritative: the per-(post,viewer,day) dedupe
     // transaction, the daily stat and the sharded total are written by the

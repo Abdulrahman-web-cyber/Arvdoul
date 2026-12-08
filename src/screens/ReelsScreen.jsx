@@ -1,5 +1,6 @@
 // src/screens/ReelsScreen.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -345,7 +346,7 @@ export default function ReelsScreen() {
   const activeReelId = reels[currentReelIndex]?.id;
   const recordReelView = useCallback((id, meta) => (
     videoService.recordVideoView(id, meta).catch((e) => {
-      console.warn('[Reels] view not recorded', e?.message);
+      __log.warn('[Reels] view not recorded', e?.message);
     })
   ), []);
   useSparkViewTracking(activeReelId, user?.uid, recordReelView, 'Reels');

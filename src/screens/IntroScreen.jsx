@@ -35,6 +35,7 @@
 //   6. Record required registration acceptance with the applicable document version and timestamp.
 //      Opening these documents is not consent.
 
+import { logger as __log } from '../utils/Logger.js';
 import { Component, Fragment, memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
@@ -1197,7 +1198,7 @@ function useAccountNavigation() {
       const to = ROUTES[key];
 
       if (!to) {
-        console.error(
+        __log.error(
           `[Arvdoul Intro] Unknown navigation target: ${String(key)}`
         );
         return;
@@ -1232,7 +1233,7 @@ function useAccountNavigation() {
           navigate(to);
         }
       } catch (error) {
-        console.error(
+        __log.error(
           "[Arvdoul Intro] Navigation failed:",
           error && error.message ? error.message : error
         );
@@ -2421,7 +2422,7 @@ class IntroErrorBoundary extends Component {
     };
   }
 
-  componentDidCatch(error, info) {
+  componentDidCatch(error, _info) {
     if (typeof process !== 'undefined' && process.stderr) {
       process.stderr.write(`[Arvdoul Intro Catch] ${error?.message}\n${error?.stack}\n`);
     }

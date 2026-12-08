@@ -1,5 +1,6 @@
 // src/screens/PostCard/EventCard.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -97,6 +98,7 @@ const EventCard = React.memo(({
   }, [startDate]);
 
   // Real‑time now for live/ended checks (updated via countdown ticks)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- countdown.text is the tick that refreshes now
   const now = useMemo(() => new Date(), [countdown.text]);
   const isLive = startDate && startDate <= now && (!endDate || now < endDate);
   const isEnded = endDate && now > endDate;
@@ -135,7 +137,7 @@ const EventCard = React.memo(({
       // Rollback
       setOptimisticStatus(previousStatus);
       toast.error('RSVP failed. Please try again.');
-      console.error('RSVP error:', err);
+      __log.error('RSVP error:', err);
     } finally {
       setIsLoading(false);
       rsvpLock.current = false;

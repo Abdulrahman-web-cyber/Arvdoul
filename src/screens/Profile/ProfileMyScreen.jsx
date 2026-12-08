@@ -25,6 +25,7 @@
  *
  * @component
  */
+import { logger as __log } from '../../utils/Logger.js';
 import {
   Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Suspense, lazy,
 } from "react";
@@ -173,7 +174,7 @@ const settleAction = async (action) => {
   try {
     return outcomeOk(await action());
   } catch (err) {
-    console.warn('[ProfileMyScreen] operation failed:', err?.code || err?.name || 'error');
+    __log.warn('[ProfileMyScreen] operation failed:', err?.code || err?.name || 'error');
     return false;
   }
 };
@@ -486,7 +487,7 @@ class SectionBoundary extends Component {
   }
 
   componentDidCatch(error) {
-    console.warn('[ProfileMyScreen] section failed:', error?.code || error?.name || 'error');
+    __log.warn('[ProfileMyScreen] section failed:', error?.code || error?.name || 'error');
     if (typeof this.props.onFail === 'function') this.props.onFail();
   }
 
@@ -741,7 +742,7 @@ export default function ProfileMyScreen() {
         : (Array.isArray(ownerFallback.links) ? ownerFallback.links : []),
     };
   }, [
-    ownedProfile, currentUser, currentUserId, isOwnerView, postsReady, profileReady, levelReady, balanceReady,
+    ownedProfile, currentUser, currentUserId, isOwnerView, postsReady, levelReady, balanceReady,
     postsCount, postsLikesCount, friendCount, level, experience, balance, avatarOverride,
   ]);
 
@@ -1113,7 +1114,7 @@ export default function ProfileMyScreen() {
           succeeded = true;
         }
       } catch (err) {
-        console.warn('[ProfileMyScreen] username generation failed:', err?.code || err?.name || 'error');
+        __log.warn('[ProfileMyScreen] username generation failed:', err?.code || err?.name || 'error');
       }
       const latest = usernameAttemptsRef.current.get(uid) || record;
       usernameAttemptsRef.current.set(uid, {
@@ -1296,7 +1297,7 @@ export default function ProfileMyScreen() {
       closeModal('avatar');
       reloadOwnerProfile();
     } catch (err) {
-      console.warn('[ProfileMyScreen] avatar upload failed:', err?.code || err?.name || 'error');
+      __log.warn('[ProfileMyScreen] avatar upload failed:', err?.code || err?.name || 'error');
       if (uidRef.current === uid) {
         if (!err?._toastShown) {
           toast.error('Failed to upload avatar. Please try again.', { id: toastId });
@@ -1328,7 +1329,7 @@ export default function ProfileMyScreen() {
       closeModal('avatar');
       reloadOwnerProfile();
     } catch (err) {
-      console.warn('[ProfileMyScreen] avatar removal failed:', err?.code || err?.name || 'error');
+      __log.warn('[ProfileMyScreen] avatar removal failed:', err?.code || err?.name || 'error');
       if (uidRef.current === uid) toast.error('Failed to remove avatar. Please try again.', { id: toastId });
       else toast.dismiss(toastId);
       if (err && typeof err === 'object') {

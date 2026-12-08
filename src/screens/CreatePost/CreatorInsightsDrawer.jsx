@@ -1,4 +1,5 @@
 // src/screens/CreatePost/CreatorInsightsDrawer.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, BarChart3, Calendar, ChevronRight, Eye, Heart, MessageCircle, RefreshCw, TrendingUp, X } from 'lucide-react';
@@ -41,7 +42,7 @@ export default function CreatorInsightsDrawer({
         const postsRes = await fsService
           .getUserPosts(user.uid, { limit: 4 })
           .catch((e) => {
-            console.warn('[CreatorInsightsDrawer] Recent posts fetch failed:', e?.message);
+            __log.warn('[CreatorInsightsDrawer] Recent posts fetch failed:', e?.message);
             return null;
           });
         if (postsRes?.posts) {
@@ -49,7 +50,7 @@ export default function CreatorInsightsDrawer({
         }
       }
     } catch (err) {
-      console.warn('[CreatorInsightsDrawer] Analytics unavailable:', err?.message);
+      __log.warn('[CreatorInsightsDrawer] Analytics unavailable:', err?.message);
     } finally {
       setLoadingAnalytics(false);
     }
@@ -67,7 +68,7 @@ export default function CreatorInsightsDrawer({
         }
       }
     } catch (err) {
-      console.warn('[CreatorInsightsDrawer] Scheduled posts fetch failed:', err?.message);
+      __log.warn('[CreatorInsightsDrawer] Scheduled posts fetch failed:', err?.message);
     } finally {
       setLoadingScheduled(false);
     }

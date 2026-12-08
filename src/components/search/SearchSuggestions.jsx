@@ -18,7 +18,7 @@ const SearchSuggestions = memo(({
   visible,
   loading,
 }) => {
-  const { isDark, glass, spring, colors } = useTheme();
+  const { isDark, spring } = useTheme();
   const containerRef = useRef(null);
   const selectedIndexRef = useRef(-1);
 
@@ -43,8 +43,7 @@ const SearchSuggestions = memo(({
       case 'Enter':
         e.preventDefault();
         if (selectedIndexRef.current >= 0) {
-          const allItems = [...recentSearches, ...suggestions];
-          const item = allItems[selectedIndexRef.current];
+                  const item = allItems[selectedIndexRef.current];
           if (item) {
             onSelect(item.text || item);
           }
@@ -114,7 +113,7 @@ const SearchSuggestions = memo(({
             </span>
           </div>
           <div className="space-y-1">
-            {recentSearches.map((item, idx) => {
+            {recentSearches.map((item, _idx) => {
               currentIndex++;
               const Icon = getSuggestionIcon(item.type || 'recent');
               return (
@@ -153,7 +152,7 @@ const SearchSuggestions = memo(({
             </div>
           )}
           <div className="space-y-1">
-            {suggestions.map((item, idx) => {
+            {suggestions.map((item, _idx) => {
               currentIndex++;
               const Icon = getSuggestionIcon(item.type);
               return (

@@ -3,6 +3,7 @@
 // Institutional digital-nation sovereign identity artifact.
 // Adheres strictly to Arvdoul liquid-glass DNA, Zero-Pill discipline, heraldic dignity, and verified state data.
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useParams, useNavigate } from 'react-router-dom';
@@ -128,11 +129,6 @@ export default function PassportScreen() {
   const passportRef = useRef(passport);
   passportRef.current = passport;
 
-  const ownerKey = userProfile?.uid || '';
-  const ownerLevel = userProfile?.level ?? null;
-  const ownerTitleId = userProfile?.activeTitle?.id || userProfile?.primaryTitle || '';
-  const ownerVerified = Boolean(userProfile?.isVerified || userProfile?.verified);
-
   const loadPassport = useCallback(async () => {
     if (!authInitialized) {
       if (!passportRef.current) setLoading(true);
@@ -175,7 +171,7 @@ export default function PassportScreen() {
     } finally {
       setLoading(false);
     }
-  }, [authInitialized, targetUserId, user?.uid, ownerKey, ownerLevel, ownerTitleId, ownerVerified]);
+  }, [authInitialized, targetUserId, user?.uid]);
 
   useEffect(() => {
     loadPassport();
@@ -197,7 +193,7 @@ export default function PassportScreen() {
         if (active) setQrDataUrl(url);
       })
       .catch((e) => {
-        console.warn('Passport QR generation failed', e?.message);
+        __log.warn('Passport QR generation failed', e?.message);
       });
     return () => {
       active = false;
