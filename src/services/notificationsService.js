@@ -818,6 +818,9 @@ class UltimateNotificationsService {
             { fallback: null },
           );
         }
+        if (!registration && typeof navigator.serviceWorker.register === 'function') {
+          registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => null);
+        }
       }
       const tokenOptions = {
         ...(vapidKey ? { vapidKey } : {}),
@@ -949,7 +952,16 @@ class UltimateNotificationsService {
         // The inbox is not mounted on most screens, so its snapshot listener
         // cannot announce a new unread. Refresh the nav badge here too.
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-          window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
+          const pushType = payload?.data?.type || '';
+          const convId = payload?.data?.conversationId || null;
+          window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming', {
+            detail: { delta: 1, type: pushType, conversationId: convId },
+          }));
+          if (['message', 'group_message', 'message_request', 'missed_call'].includes(pushType)) {
+            window.dispatchEvent(new CustomEvent('arvdoul:unread-messages-changed', {
+              detail: { type: pushType, conversationId: convId, source: 'push' },
+            }));
+          }
         }
         playUiSound('notification');
       }

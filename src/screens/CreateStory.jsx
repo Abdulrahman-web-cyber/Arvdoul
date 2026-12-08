@@ -1254,9 +1254,11 @@ export default function CreateStory() {
         : null;
 
       let uploadFile = isTextMode ? null : mediaFile;
+      let didBakeImage = false;
       let normalizedEdits = { ...mediaEdits };
       if ((targetType === 'image' || (targetType === 'event' && uploadFile)) && capturedPreview) {
         uploadFile = await bakeEditedImageFile(uploadFile, capturedPreview, mediaEdits);
+        didBakeImage = Boolean(uploadFile);
         normalizedEdits = {
           ...mediaEdits,
           rotation: 0,
@@ -1327,6 +1329,8 @@ export default function CreateStory() {
         taggedUsers: taggedUsers,
         mentions: extractedMentions,
         hashtags: extractedHashtags,
+        handlesResolved: true,
+        _alreadyBaked: didBakeImage,
         stickers: buildStickers(resolvedMention, false),
         visibility: audience,
         selectedUserIds: audienceCheck.selectedUserIds,

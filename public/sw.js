@@ -177,7 +177,25 @@ self.addEventListener('push', (event) => {
     renotify: !!data.renotify,
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    Promise.allSettled([
+      self.registration.showNotification(title, options),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        for (const client of clients) {
+          try {
+            client.postMessage({
+              type: 'PUSH_RECEIVED',
+              pushType: data.data?.type || data.type || 'notification',
+              conversationId: data.data?.conversationId || null,
+              data: data.data || {},
+            });
+          } catch {
+            /* client unavailable */
+          }
+        }
+      }),
+    ])
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

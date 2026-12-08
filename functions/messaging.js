@@ -641,13 +641,29 @@ function toMillis(value) {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-async function incrementUnreadForMessage(conversationId, senderId, messageId, createdAt) {
+async function incrementUnreadForMessage(conversationId, senderId, messageId, createdAt, options = {}) {
   try {
     const convSnap = await db.collection('conversations').doc(conversationId).get();
     if (!convSnap.exists) return;
     const conv = convSnap.data();
-    if (conv.type === 'channel') return;
     const participants = Array.isArray(conv.participants) ? conv.participants : [];
+
+    // Restore thread visibility for any recipient who previously deleted ("hiddenFor")
+    // this conversation when a genuine non-system message arrives.
+    const existingHidden = Array.isArray(conv.hiddenFor) ? conv.hiddenFor : [];
+    const recipientsToUnhide = options.messageType === 'system'
+      ? []
+      : existingHidden.filter((uid) => uid !== senderId && participants.includes(uid));
+
+    if (conv.type === 'channel') {
+      if (recipientsToUnhide.length > 0) {
+        await convSnap.ref.update({
+          hiddenFor: FieldValue.arrayRemove(...recipientsToUnhide),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+      return;
+    }
     if (participants.length > UNREAD_INCREMENT_MAX_PARTICIPANTS) return;
     if (participants.length <= 1) return;
 
@@ -666,6 +682,13 @@ async function incrementUnreadForMessage(conversationId, senderId, messageId, cr
     // recipient unread badge counters must still advance reliably.
     const batch = db.batch();
     let ops = 0;
+    if (recipientsToUnhide.length > 0) {
+      batch.update(convSnap.ref, {
+        hiddenFor: FieldValue.arrayRemove(...recipientsToUnhide),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      ops += 1;
+    }
     for (const userId of participants) {
       if (userId === senderId) continue;
       if (hasRead(userId)) continue;
@@ -688,7 +711,7 @@ async function incrementUnreadForMessage(conversationId, senderId, messageId, cr
       if (ops >= 400) break; // safety cap: 200 participants × 2
     }
     if (ops > 0) await batch.commit();
-    log('INFO', 'Unread counters incremented', { conversationId, senderId, messageId, recipients: participants.length - 1 });
+    log('INFO', 'Unread counters incremented', { conversationId, senderId, messageId, recipients: participants.length - 1, unhidden: recipientsToUnhide.length });
   } catch (err) {
     log('WARN', 'Unread counter increment failed', { conversationId, error: err.message });
   }
@@ -701,14 +724,14 @@ exports.onMessageCreated = functions.firestore
     // A shard-migration copy is an old message: it already counted once.
     if (data._migratedFromShard === true) return;
     const createdAt = data.createdAt || FieldValue.serverTimestamp();
-    await incrementUnreadForMessage(context.params.conversationId, data.senderId || 'system', context.params.messageId, createdAt);
+    await incrementUnreadForMessage(context.params.conversationId, data.senderId || 'system', context.params.messageId, createdAt, { messageType: data.type || 'text' });
   });
 
 exports.onShardedMessageCreated = functions.firestore
   .document('conversations/{conversationId}/messages_{year}_{month}/{messageId}')
   .onCreate(async (snap, context) => {
     const data = snap.data() || {};
-    await incrementUnreadForMessage(context.params.conversationId, data.senderId || 'system', context.params.messageId, data.createdAt || FieldValue.serverTimestamp());
+    await incrementUnreadForMessage(context.params.conversationId, data.senderId || 'system', context.params.messageId, data.createdAt || FieldValue.serverTimestamp(), { messageType: data.type || 'text' });
   });
 
 async function decrementUnreadForDeletedMessage(conversationId, messageData, messageId) {

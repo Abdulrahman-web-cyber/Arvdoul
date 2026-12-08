@@ -1405,14 +1405,15 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
   await batch.commit();
   log('info', 'Authoritative Vibe published', { storyId: requestedStoryId, uid, visibility, shouldAutoArchive });
 
-  // Server-authoritative XP & achievement progression for publishing a Vibe
-  await awardXpSafe(uid, 'story_created', { source: requestedStoryId });
-  try {
-    const { evaluateAchievementsForUser } = require('./levelSystem');
-    await evaluateAchievementsForUser(uid);
-  } catch (_) {
-    /* achievement evaluation is best-effort post-publish */
-  }
+  // Server-authoritative XP & achievement progression for publishing a Vibe (bounded so slow stats never stall publish)
+  const { evaluateAchievementsForUser } = require('./levelSystem');
+  await Promise.race([
+    Promise.allSettled([
+      awardXpSafe(uid, 'story_created', { source: requestedStoryId }),
+      evaluateAchievementsForUser(uid).catch(() => null),
+    ]),
+    new Promise((resolve) => setTimeout(resolve, 2500)),
+  ]);
 
   return {
     success: true,

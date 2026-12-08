@@ -320,7 +320,7 @@ export function writeWarmProfile(userId, profile) {
   const friendNum = rawFriends != null && Number.isFinite(Number(rawFriends)) ? Number(rawFriends) : null;
   const levelNum = profile.level != null && Number.isFinite(Number(profile.level)) ? Number(profile.level) : null;
 
-  const rawLikes = profile.likesReceived ?? profile.likesCount ?? profile.metrics?.totalLikes ?? profile.postsLikesCount;
+  const rawLikes = profile.likesReceived ?? profile.likesCount ?? profile.metrics?.likesCount ?? profile.metrics?.totalLikes ?? profile.postsLikesCount;
   const likesNum = rawLikes != null && Number.isFinite(Number(rawLikes)) ? Math.max(0, Number(rawLikes)) : null;
 
   const compact = {

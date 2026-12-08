@@ -129,6 +129,7 @@ const ATTACHMENT_LABEL = {
   location: 'Location',
   contact: 'Contact',
   poll: 'Poll',
+  call: 'Call',
   link: 'Link',
   shared_content: 'Shared',
   vibe: 'Vibe',
@@ -317,12 +318,23 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [typingMap, setTypingMap] = useState({});
+  const [deleteConvTarget, setDeleteConvTarget] = useState(null);
+  const [deletingConv, setDeletingConv] = useState(false);
   const conversationsRef = useRef(conversations);
   const requestsRef = useRef(messageRequests);
   const activeConvRef = useRef(activeConversationId);
   useEffect(() => { conversationsRef.current = conversations; }, [conversations]);
   useEffect(() => { requestsRef.current = messageRequests; }, [messageRequests]);
   useEffect(() => { activeConvRef.current = activeConversationId; }, [activeConversationId]);
+
+  const ownActiveVibe = useMemo(
+    () => (user?.uid ? activeVibeCreators.find((v) => v.userId === user.uid) || null : null),
+    [activeVibeCreators, user?.uid]
+  );
+  const otherVibeCreators = useMemo(
+    () => (user?.uid ? activeVibeCreators.filter((v) => v.userId !== user.uid) : activeVibeCreators),
+    [activeVibeCreators, user?.uid]
+  );
 
   const vibeAuthorIds = useMemo(
     () => new Set(activeVibeCreators.map((v) => v.userId)),
@@ -640,10 +652,21 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         setDraftVersion((v) => v + 1);
       }
     };
+    const handleConvDeleted = (event) => {
+      const deletedId = event?.detail?.conversationId;
+      if (!user?.uid || !deletedId) return;
+      setConversations((prev) => {
+        const next = prev.filter((c) => c.id !== deletedId);
+        conversationsRef.current = next;
+        writeWarmConversations(user.uid, { conversations: next, messageRequests: requestsRef.current });
+        return next;
+      });
+    };
     window.addEventListener('focus', handleFocus);
     window.addEventListener('arvdoul:messages-read', handleReadSync);
     window.addEventListener('arvdoul:message-sent', handleMessageSent);
     window.addEventListener('arvdoul:draft-changed', handleDraftChanged);
+    window.addEventListener('arvdoul:conversation_deleted', handleConvDeleted);
     document.addEventListener('visibilitychange', handleFocus);
     return () => {
       cancelled = true;
@@ -654,6 +677,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       window.removeEventListener('arvdoul:messages-read', handleReadSync);
       window.removeEventListener('arvdoul:message-sent', handleMessageSent);
       window.removeEventListener('arvdoul:draft-changed', handleDraftChanged);
+      window.removeEventListener('arvdoul:conversation_deleted', handleConvDeleted);
       document.removeEventListener('visibilitychange', handleFocus);
     };
   }, [user?.uid, authLoading, conversationsNonce]);
@@ -885,27 +909,45 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     [user?.uid]
   );
 
-  const handleHideConversation = useCallback(
-    async (conversationId) => {
-      if (!user?.uid || !conversationId) return;
+  const handleRequestDeleteConversation = useCallback(
+    (item) => {
+      if (!item?.id) return;
       setOpenMenuId(null);
+      setDeleteConvTarget(item);
+    },
+    []
+  );
+
+  const handleConfirmDeleteConversation = useCallback(
+    async () => {
+      const target = deleteConvTarget;
+      if (!user?.uid || !target?.id || deletingConv) return;
+      setDeletingConv(true);
       const prevSnapshot = conversationsRef.current;
       setConversations((prev) => {
-        const next = prev.filter((c) => c.id !== conversationId);
+        const next = prev.filter((c) => c.id !== target.id);
+        conversationsRef.current = next;
         writeWarmConversations(user.uid, { conversations: next, messageRequests: requestsRef.current });
         return next;
       });
       try {
         const { getMessagingService } = await import('../services/messagesService.js');
-        await getMessagingService().hideConversation?.(conversationId, user.uid);
-        toast.success('Conversation removed from inbox');
+        await getMessagingService().deleteConversation(target.id, user.uid);
+        toast.success('Chat deleted');
+        setDeleteConvTarget(null);
+        if (activeConvRef.current === target.id) {
+          navigate('/messages');
+        }
       } catch (err) {
+        conversationsRef.current = prevSnapshot;
         setConversations(prevSnapshot);
         writeWarmConversations(user.uid, { conversations: prevSnapshot, messageRequests: requestsRef.current });
-        toast.error(err?.message || 'Could not remove conversation');
+        toast.error(err?.message || 'Could not delete chat');
+      } finally {
+        setDeletingConv(false);
       }
     },
-    [user?.uid]
+    [deleteConvTarget, deletingConv, user?.uid, navigate]
   );
 
   const draftMap = useMemo(
@@ -1212,13 +1254,13 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       return undefined;
     }
     let cancelled = false;
-    (async () => {
+    const loadVibes = async ({ forceRefresh = false } = {}) => {
       try {
         const [{ storyService }, { getSocialGraphService }] = await Promise.all([
           import('../services/storyService.js'),
           import('../services/socialGraphService.js'),
         ]);
-        const res = await storyService.getStoriesFeed(user.uid, { cacheFirst: true, limit: 12 });
+        const res = await storyService.getStoriesFeed(user.uid, { cacheFirst: !forceRefresh, limit: 12 });
         if (cancelled) return;
         const groups = (res?.groups || []).filter(
           (g) => g?.userId && Array.isArray(g.stories) && g.stories.length > 0 && !g.stories.every((s) => s.isAd || s.type === 'ad')
@@ -1249,8 +1291,14 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         __log.warn('Failed to load active vibes in inbox:', err?.message || err);
         if (!cancelled) setActiveVibeCreators([]);
       }
-    })();
-    return () => { cancelled = true; };
+    };
+    loadVibes();
+    const onVibesUpdated = () => loadVibes({ forceRefresh: true });
+    window.addEventListener('arvdoul:vibes_updated', onVibesUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('arvdoul:vibes_updated', onVibesUpdated);
+    };
   }, [user?.uid, sidebarMode]);
 
   return (
@@ -1514,38 +1562,58 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 )}
               </div>
               <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
-                <button
-                  type="button"
-                  onClick={() => navigate('/create-story')}
-                  className="w-16 shrink-0 flex flex-col items-center text-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl py-0.5"
-                >
+                <div className="w-16 shrink-0 flex flex-col items-center text-center py-0.5">
                   <div className="relative mb-1">
-                    <div
-                      className={cn(
-                        'w-12 h-12 rounded-full p-[2px] border border-dashed',
-                        isDark ? 'border-purple-400/50 bg-[#090F2D]' : 'border-purple-400/60 bg-white'
-                      )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        ownActiveVibe
+                          ? navigate('/vibes', { state: { vibeUserId: user.uid } })
+                          : navigate('/create-story')
+                      }
+                      aria-label={ownActiveVibe ? 'View your active Vibe' : 'Create your Vibe'}
+                      className="block rounded-full group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
-                      <LazyImage
-                        src={getSafeAvatarUrl(user?.photoURL, user?.displayName, user?.uid)}
-                        alt="Your Vibe"
-                        className="w-full h-full rounded-full object-cover opacity-85 group-hover:opacity-100 transition-opacity"
-                      />
-                    </div>
-                    <span
+                      <div
+                        className={cn(
+                          'w-12 h-12 rounded-full p-[2px]',
+                          !ownActiveVibe
+                            ? cn('border border-dashed', isDark ? 'border-purple-400/50 bg-[#090F2D]' : 'border-purple-400/60 bg-white')
+                            : (!ownActiveVibe.hasUnseen && (isDark ? 'bg-white/25' : 'bg-slate-300'))
+                        )}
+                        style={ownActiveVibe?.hasUnseen ? { background: BRAND_GRADIENT } : undefined}
+                      >
+                        <LazyImage
+                          src={getSafeAvatarUrl(user?.photoURL, user?.displayName, user?.uid)}
+                          alt="Your Vibe"
+                          className={cn(
+                            'w-full h-full rounded-full object-cover transition-opacity',
+                            ownActiveVibe
+                              ? cn('border-2', isDark ? 'border-[#03071B]' : 'border-[#F8FAFC]')
+                              : 'opacity-85 group-hover:opacity-100'
+                          )}
+                        />
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/create-story')}
+                      aria-label="Add to your Vibe"
+                      title="Add Vibe"
                       className={cn(
-                        'absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-arvdoul-gradient text-white flex items-center justify-center border-2 shadow-sm',
+                        'absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-arvdoul-gradient text-white flex items-center justify-center border-2 shadow-sm hover:scale-105 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         isDark ? 'border-[#03071B]' : 'border-[#F8FAFC]'
                       )}
-                      aria-hidden="true"
                     >
-                      <Plus className="w-3 h-3" />
-                    </span>
+                      <Plus className="w-3 h-3" aria-hidden="true" />
+                    </button>
                   </div>
-                  <span className="text-[11px] font-medium truncate max-w-full">Your Vibe</span>
-                </button>
+                  <span className="text-[11px] font-medium truncate max-w-full">
+                    {ownActiveVibe ? 'Your Vibe' : 'Add Vibe'}
+                  </span>
+                </div>
 
-                {activeVibeCreators.map((creator) => (
+                {otherVibeCreators.map((creator) => (
                   <button
                     key={creator.userId}
                     type="button"
@@ -2337,14 +2405,14 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                         <button
                           type="button"
                           role="menuitem"
-                          onClick={() => handleHideConversation(item.id)}
+                          onClick={() => handleRequestDeleteConversation(item)}
                           className={cn(
                             'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors text-rose-500',
                             isDark ? 'hover:bg-rose-500/15' : 'hover:bg-rose-50'
                           )}
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Hide chat</span>
+                          <span>Delete chat</span>
                         </button>
                       </div>
                     </>
@@ -2466,6 +2534,52 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>New Conversation</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {deleteConvTarget && (
+        <div
+          className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete chat"
+          onClick={() => !deletingConv && setDeleteConvTarget(null)}
+        >
+          <div
+            className={cn(
+              'w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl border p-5 space-y-4',
+              isDark ? 'bg-[#080E27] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h2 className="text-base font-bold">Delete chat?</h2>
+              <p className={cn('text-xs leading-relaxed', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                This clears your chat history with <span className="font-semibold">{deleteConvTarget.name || 'this contact'}</span> and removes the conversation from your inbox. Future messages will start fresh.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={deletingConv}
+                onClick={() => setDeleteConvTarget(null)}
+                className={cn(
+                  'flex-1 min-h-[44px] rounded-2xl text-sm font-semibold transition-colors disabled:opacity-50',
+                  isDark ? 'bg-white/10 hover:bg-white/15 text-slate-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                )}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingConv}
+                onClick={handleConfirmDeleteConversation}
+                className="flex-1 min-h-[44px] rounded-2xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 transition-colors"
+              >
+                {deletingConv ? 'Deleting…' : 'Delete chat'}
+              </button>
+            </div>
           </div>
         </div>
       )}

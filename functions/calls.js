@@ -48,6 +48,119 @@ function httpError(code, message) {
   return new functions.https.HttpsError(code, message);
 }
 
+function formatCallDurationLabel(seconds) {
+  const secs = Math.max(0, Math.round(Number(seconds) || 0));
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+async function resolveCallConversationId(call) {
+  if (call?.conversationId && typeof call.conversationId === 'string') {
+    return call.conversationId;
+  }
+  const participants = Array.isArray(call?.participants) ? call.participants.filter(Boolean) : [];
+  if (participants.length === 2) {
+    const sorted = [...participants].sort();
+    const directId = `direct_${sorted[0]}_${sorted[1]}`;
+    const snap = await db.collection('conversations').doc(directId).get();
+    if (snap.exists) return directId;
+    const alt = await db.collection('conversations')
+      .where('type', '==', 'direct')
+      .where('participants', 'array-contains', participants[0])
+      .limit(20)
+      .get();
+    for (const d of alt.docs) {
+      const p = d.data()?.participants || [];
+      if (p.length === 2 && p.includes(participants[1])) return d.id;
+    }
+  }
+  return null;
+}
+
+async function recordCallLogMessage(callId, call, finalStatus, durationSeconds = 0) {
+  if (!callId || !call) return;
+  try {
+    const convId = await resolveCallConversationId(call);
+    if (!convId) return;
+
+    const callType = call.callType === 'video' ? 'video' : 'audio';
+    const typeLabel = callType === 'video' ? 'video call' : 'voice call';
+    const secs = Math.max(0, Math.round(Number(durationSeconds || call.durationSeconds || 0)));
+    let summaryText = `Missed ${typeLabel}`;
+    if (finalStatus === 'ended' && secs > 0) {
+      summaryText = `${callType === 'video' ? 'Video' : 'Voice'} call · ${formatCallDurationLabel(secs)}`;
+    } else if (finalStatus === 'ended') {
+      summaryText = `${callType === 'video' ? 'Video' : 'Voice'} call ended`;
+    } else if (finalStatus === 'rejected') {
+      summaryText = `Declined ${typeLabel}`;
+    } else if (finalStatus === 'cancelled') {
+      summaryText = `Cancelled ${typeLabel}`;
+    }
+
+    const msgId = `call_${callId}`;
+    const msgRef = db.collection('conversations').doc(convId).collection('messages').doc(msgId);
+    const callData = {
+      callId,
+      callType,
+      status: finalStatus,
+      durationSeconds: secs,
+      callerId: call.callerId || null,
+      calleeIds: Array.isArray(call.calleeIds) ? call.calleeIds : [],
+    };
+
+    const existing = await msgRef.get();
+    if (existing.exists) {
+      await msgRef.set({
+        content: summaryText,
+        callData,
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+      return;
+    }
+
+    const batch = db.batch();
+    batch.set(msgRef, {
+      id: msgId,
+      conversationId: convId,
+      senderId: call.callerId || 'system',
+      senderName: call.callerName || 'Citizen',
+      type: 'call',
+      content: summaryText,
+      callData,
+      readBy: call.callerId ? [call.callerId] : [],
+      deliveredTo: [],
+      isDeleted: false,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    batch.set(db.collection('last_messages').doc(convId), {
+      messageId: msgId,
+      text: summaryText,
+      senderId: call.callerId || 'system',
+      type: 'call',
+      callData,
+      timestamp: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    batch.set(db.collection('conversations').doc(convId), {
+      lastMessage: {
+        messageId: msgId,
+        text: summaryText,
+        senderId: call.callerId || 'system',
+        type: 'call',
+        callData,
+        timestamp: FieldValue.serverTimestamp(),
+      },
+      lastActivity: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    await batch.commit();
+  } catch (err) {
+    logger.warn('recordCallLogMessage failed', { callId, finalStatus, error: err.message });
+  }
+}
+
 function getIceConfiguration() {
   const turnUrlsRaw = getRuntimeConfig('TURN_URLS', 'webrtc.turn_urls');
   const turnUsername = getRuntimeConfig('TURN_USERNAME', 'webrtc.turn_username');
@@ -335,24 +448,44 @@ exports.respondToCall = functions.https.onCall(async (data, context) => {
     return { call, nextStatus };
   });
 
+  if (['rejected', 'missed', 'cancelled', 'timed_out'].includes(nextStatus)) {
+    await recordCallLogMessage(callId, outcome.call, nextStatus, outcome.call.durationSeconds || 0);
+  }
+
   if (nextStatus === 'missed' || nextStatus === 'timed_out') {
     const callees = Array.isArray(outcome.call.calleeIds) ? outcome.call.calleeIds : [];
+    const callTypeLabel = outcome.call.callType === 'video' ? 'video' : 'voice';
+    const callerLabel = outcome.call.callerName || 'Someone';
+    const targetConvId = outcome.call.conversationId || callId;
     await Promise.allSettled(
-      callees.map((calleeId) =>
+      callees.flatMap((calleeId) => [
         writeNotification(calleeId, {
           type: 'missed_call',
           title: 'Missed call',
-          message: `You missed a ${outcome.call.callType || 'voice'} call from ${outcome.call.callerName || 'a citizen'}`,
+          message: `You missed a ${callTypeLabel} call from ${callerLabel}`,
           senderId: outcome.call.callerId,
-          senderName: outcome.call.callerName || 'Citizen',
-          actionUrl: `/messages/${outcome.call.conversationId || callId}`,
+          senderName: callerLabel,
+          actionUrl: `/messages/${targetConvId}`,
           metadata: {
             callId,
-            conversationId: outcome.call.conversationId || callId,
+            conversationId: targetConvId,
             callType: outcome.call.callType || 'audio',
           },
-        }).catch((err) => logger.warn('missed_call notification failed', { calleeId, error: err.message }))
-      )
+        }).catch((err) => logger.warn('missed_call notification failed', { calleeId, error: err.message })),
+        enqueuePush(calleeId, {
+          title: 'Missed call',
+          body: `${callerLabel} tried to ${callTypeLabel === 'video' ? 'video call' : 'call'} you`,
+          type: 'missed_call',
+          priority: 'high',
+          conversationId: targetConvId,
+          clickAction: `/messages/${targetConvId}`,
+          data: {
+            callId,
+            conversationId: targetConvId,
+            callType: outcome.call.callType || 'audio',
+          },
+        }).catch((err) => logger.warn('missed_call push enqueue failed', { calleeId, error: err.message })),
+      ])
     );
   }
 
@@ -379,7 +512,6 @@ exports.expireStaleCalls = functions.pubsub.schedule('every 1 minutes').onRun(as
 
   let expired = 0;
   for (const docSnap of stale.docs) {
-    const call = docSnap.data();
     try {
       const transitioned = await db.runTransaction(async (tx) => {
         const fresh = await tx.get(docSnap.ref);
@@ -398,23 +530,41 @@ exports.expireStaleCalls = functions.pubsub.schedule('every 1 minutes').onRun(as
       if (!transitioned) continue;
       expired += 1;
 
-      const callees = Array.isArray(call.calleeIds) ? call.calleeIds : [];
+      await recordCallLogMessage(docSnap.id, transitioned, 'timed_out', 0);
+
+      const callees = Array.isArray(transitioned.calleeIds) ? transitioned.calleeIds : [];
+      const callTypeLabel = transitioned.callType === 'video' ? 'video' : 'voice';
+      const callerLabel = transitioned.callerName || 'Someone';
+      const targetConvId = transitioned.conversationId || docSnap.id;
       await Promise.allSettled(
-        callees.map((calleeId) =>
+        callees.flatMap((calleeId) => [
           writeNotification(calleeId, {
             type: 'missed_call',
             title: 'Missed call',
-            message: `You missed a ${call.callType || 'voice'} call from ${call.callerName || 'a citizen'}`,
-            senderId: call.callerId,
-            senderName: call.callerName || 'Citizen',
-            actionUrl: `/messages/${call.conversationId || docSnap.id}`,
+            message: `You missed a ${callTypeLabel} call from ${callerLabel}`,
+            senderId: transitioned.callerId,
+            senderName: callerLabel,
+            actionUrl: `/messages/${targetConvId}`,
             metadata: {
               callId: docSnap.id,
-              conversationId: call.conversationId || docSnap.id,
-              callType: call.callType || 'audio',
+              conversationId: targetConvId,
+              callType: transitioned.callType || 'audio',
             },
-          }).catch((err) => logger.warn('missed_call notification failed', { calleeId, error: err.message }))
-        )
+          }).catch((err) => logger.warn('missed_call notification failed', { calleeId, error: err.message })),
+          enqueuePush(calleeId, {
+            title: 'Missed call',
+            body: `${callerLabel} tried to ${callTypeLabel === 'video' ? 'video call' : 'call'} you`,
+            type: 'missed_call',
+            priority: 'high',
+            conversationId: targetConvId,
+            clickAction: `/messages/${targetConvId}`,
+            data: {
+              callId: docSnap.id,
+              conversationId: targetConvId,
+              callType: transitioned.callType || 'audio',
+            },
+          }).catch((err) => logger.warn('missed_call push enqueue failed', { calleeId, error: err.message })),
+        ])
       );
     } catch (err) {
       logger.warn('expireStaleCalls transition failed', { callId: docSnap.id, error: err.message });
@@ -470,10 +620,18 @@ exports.updateCallSessionState = functions.https.onCall(async (data, context) =>
       }
     }
     tx.update(callRef, patch);
-    return { status: state, durationSeconds: patch.durationSeconds ?? call.durationSeconds ?? 0 };
+    return {
+      status: state,
+      durationSeconds: patch.durationSeconds ?? call.durationSeconds ?? 0,
+      call,
+    };
   });
 
-  return { success: true, callId, ...result };
+  if (TERMINAL_STATES.has(result.status)) {
+    await recordCallLogMessage(callId, result.call, result.status, result.durationSeconds);
+  }
+
+  return { success: true, callId, status: result.status, durationSeconds: result.durationSeconds };
 });
 
 exports.getCallHistory = functions.https.onCall(async (data, context) => {

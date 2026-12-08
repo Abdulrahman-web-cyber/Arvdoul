@@ -131,6 +131,31 @@ function mergeAndSortMessages(prev, incoming, localToServerMap, viewerUid) {
   return next;
 }
 
+function mapQueuedRecordToMessage(record, fallbackUid) {
+  if (!record || !record.id) return null;
+  const payload = record.data || {};
+  const isSending = record.status === 'sending';
+  const localClientId = record.options?.clientId || record.id;
+  return {
+    id: localClientId,
+    clientId: localClientId,
+    conversationId: record.conversationId,
+    senderId: record.ownerUid || payload.senderId || fallbackUid,
+    type: payload.type || 'text',
+    content: payload.content || '',
+    media: payload.media || (record.mediaFile ? { fileName: record.mediaFile.name || 'Attachment', isVoice: payload.type === 'voice' } : undefined),
+    replyTo: payload.replyTo || null,
+    createdAt: new Date(record.queuedAt || record.timestamp || record.options?.sentAt || Date.now()),
+    _local: true,
+    _queued: !isSending,
+    _pending: isSending,
+    _failed: false,
+    _persisted: false,
+    _awaitingServerTimestamp: true,
+    deliveryState: isSending ? MESSAGE_DELIVERY_STATES.SENDING : MESSAGE_DELIVERY_STATES.QUEUED,
+  };
+}
+
 export default function ChatScreen() {
   const { conversationId } = useParams();
   const navigate = useNavigate();
@@ -217,6 +242,8 @@ export default function ChatScreen() {
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState({});
   const [infoTarget, setInfoTarget] = useState(null);
+  const [convActionModal, setConvActionModal] = useState(null); // 'clear' | 'delete' | null
+  const [runningConvAction, setRunningConvAction] = useState(false);
   const [lightboxMediaId, setLightboxMediaId] = useState(null);
   const [droppedFiles, setDroppedFiles] = useState(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -296,7 +323,15 @@ export default function ChatScreen() {
         const recent = Array.from(recentlySentRef.current.values())
           .map((entry) => entry.message)
           .filter((m) => m?.id && !serverIds.has(m.id) && !pendingIds.has(m.id));
-        const merged = [...serverMessages, ...recent, ...pending];
+        const queuedRecords = await (svc.offlineQueue?.getQueuedForConversation?.(conversationId, uid) || Promise.resolve([])).catch(() => []);
+        const queued = (Array.isArray(queuedRecords) ? queuedRecords : [])
+          .filter((rec) => {
+            const cid = rec?.options?.clientId || rec?.id;
+            return cid && !serverIds.has(cid) && !serverIds.has(rec?.id) && !pendingIds.has(cid);
+          })
+          .map((rec) => mapQueuedRecordToMessage(rec, uid))
+          .filter(Boolean);
+        const merged = [...serverMessages, ...recent, ...pending, ...queued];
         merged.sort((a, b) => toEpochMs(a.createdAt) - toEpochMs(b.createdAt));
         setMessages(merged);
         if (serverMessages.some((m) => m?.senderId && m.senderId !== uid)) {
@@ -483,6 +518,89 @@ export default function ChatScreen() {
     };
   }, [conversationId, uid, loadMessages, streamNonce]);
 
+  // Listen to OfflineMessageQueue transitions so queued ("Waiting for internet")
+  // messages automatically promote to Sent without manual retry prompts.
+  useEffect(() => {
+    if (!conversationId || !uid) return undefined;
+    const svc = getMessagingService();
+    if (!svc?.offlineQueue?.onStatus) return undefined;
+    return svc.offlineQueue.onStatus((event) => {
+      if (!event || event.conversationId !== conversationId) return;
+      const targetId = event.originalId || event.message?.options?.clientId || event.messageId || event.id;
+      const serverMessageId = event.status === 'sent' ? (event.messageId || targetId) : null;
+      const recordObj = event.message || event.record || null;
+
+      if (event.status === 'queued' || event.status === 'sending') {
+        const mapped = mapQueuedRecordToMessage(recordObj, uid);
+        setMessages((prev) => {
+          const exists = prev.some((m) => m.id === targetId || (event.messageId && m.id === event.messageId));
+          if (!exists) {
+            return mapped ? [...prev, mapped].sort((a, b) => toEpochMs(a.createdAt) - toEpochMs(b.createdAt)) : prev;
+          }
+          return prev.map((m) =>
+            m.id === targetId || (event.messageId && m.id === event.messageId)
+              ? {
+                  ...m,
+                  _queued: event.status === 'queued',
+                  _pending: event.status === 'sending',
+                  _failed: false,
+                  _persisted: false,
+                  deliveryState: event.status === 'sending' ? MESSAGE_DELIVERY_STATES.SENDING : MESSAGE_DELIVERY_STATES.QUEUED,
+                }
+              : m
+          );
+        });
+      } else if (event.status === 'sent') {
+        const finalId = serverMessageId || targetId;
+        if (serverMessageId && targetId && serverMessageId !== targetId) {
+          localToServerRef.current.set(targetId, serverMessageId);
+        }
+        pendingRef.current.delete(targetId);
+        setMessages((prev) => {
+          const alreadyHasServer = Boolean(
+            serverMessageId &&
+            targetId &&
+            serverMessageId !== targetId &&
+            prev.some((m) => m.id === serverMessageId)
+          );
+          return prev
+            .filter((m) => !(alreadyHasServer && m.id === targetId))
+            .map((m) =>
+              m.id === targetId || (serverMessageId && m.id === serverMessageId)
+                ? {
+                    ...m,
+                    id: finalId,
+                    _local: false,
+                    _queued: false,
+                    _pending: false,
+                    _failed: false,
+                    _persisted: true,
+                    _awaitingServerTimestamp: true,
+                    deliveryState: MESSAGE_DELIVERY_STATES.PERSISTED,
+                  }
+                : m
+            );
+        });
+      } else if (event.status === 'cancelled') {
+        setMessages((prev) => prev.filter((m) => m.id !== targetId && m.id !== event.messageId));
+      } else if (event.status === 'failed') {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === targetId || (event.messageId && m.id === event.messageId)
+              ? {
+                  ...m,
+                  _queued: false,
+                  _pending: false,
+                  _failed: true,
+                  _error: event.error || 'Could not send',
+                }
+              : m
+          )
+        );
+      }
+    });
+  }, [conversationId, uid]);
+
   // Scroll to bottom ONLY when the user is already at the bottom; otherwise
   // count the new messages and show a jump-to-latest pill (spec §51).
   useEffect(() => {
@@ -541,8 +659,13 @@ export default function ChatScreen() {
           const recent = Array.from(recentlySentRef.current.values())
             .map((entry) => entry.message)
             .filter((m) => m?.id && !serverIds.has(m.id));
-          const merged = [...serverMessages, ...recent].sort((a, b) => toEpochMs(a.createdAt) - toEpochMs(b.createdAt));
-          setMessages(merged);
+          setMessages((prev) => {
+            const stillQueued = prev.filter((m) => (m._queued || m.deliveryState === MESSAGE_DELIVERY_STATES.QUEUED) && !serverIds.has(m.id));
+            const seen = new Set([...serverIds, ...recent.map((m) => m.id)]);
+            const merged = [...serverMessages, ...recent, ...stillQueued.filter((m) => !seen.has(m.id))];
+            merged.sort((a, b) => toEpochMs(a.createdAt) - toEpochMs(b.createdAt));
+            return merged;
+          });
           setStreamState('live');
         }
       }).catch((e) => {
@@ -1191,6 +1314,42 @@ export default function ChatScreen() {
     pendingRef.current.delete(msg.id);
     setMessages((prev) => prev.filter((m) => m.id !== msg.id));
   }, []);
+
+  const handleConfirmConversationAction = useCallback(async () => {
+    if (!conversationId || !uid || !convActionModal || runningConvAction) return;
+    setRunningConvAction(true);
+    try {
+      const svc = getMessagingService();
+      if (convActionModal === 'clear') {
+        await svc.clearConversationHistory(conversationId, uid);
+        setMessages([]);
+        setPinnedIds([]);
+        setPinnedMessages([]);
+        setSharedMedia([]);
+        setSharedFiles([]);
+        setSharedLinks([]);
+        setSharedContentItems([]);
+        setSavedMessages([]);
+        setHasMoreOlder(false);
+        setConvActionModal(null);
+        setShowInfoPanel(false);
+        toastSuccess('Chat history cleared');
+      } else if (convActionModal === 'delete') {
+        await svc.deleteConversation(conversationId, uid);
+        setConvActionModal(null);
+        setShowInfoPanel(false);
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('arvdoul:conversation_deleted', { detail: { conversationId } }));
+        }
+        toastSuccess('Chat deleted');
+        navigate('/messages');
+      }
+    } catch (err) {
+      toastError(err?.message || 'Action failed');
+    } finally {
+      setRunningConvAction(false);
+    }
+  }, [conversationId, uid, convActionModal, runningConvAction, navigate]);
 
   const handleOpenViewOnce = useCallback(
     async (msg) => {
@@ -2671,6 +2830,7 @@ export default function ChatScreen() {
             <MessageBubble
               key={`${msg.id}-bubble`}
               message={msg}
+              conversationId={conversationId}
               isOwn={isOwn}
               currentUid={uid}
               peerLastReadAt={peerLastReadAt}
@@ -2893,6 +3053,31 @@ export default function ChatScreen() {
                   <span>Block</span>
                 </button>
               )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 mb-4">
+              <button
+                type="button"
+                onClick={() => setConvActionModal('clear')}
+                className={cn(
+                  'min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  isDark ? 'border-white/10 hover:bg-white/10 text-slate-200' : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                )}
+              >
+                <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Clear chat</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setConvActionModal('delete')}
+                className={cn(
+                  'min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors text-rose-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  isDark ? 'border-white/10 hover:bg-rose-500/15' : 'border-slate-200 bg-white hover:bg-rose-50'
+                )}
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Delete chat</span>
+              </button>
             </div>
 
             {/* Tabs */}
@@ -3905,6 +4090,60 @@ export default function ChatScreen() {
           <UploadCloud className="w-14 h-14 text-purple-400 mb-3 animate-bounce" aria-hidden="true" />
           <p className="text-lg font-bold text-white">Drop files to attach</p>
           <p className="text-xs text-slate-300 mt-1">Photos, videos, audio, or documents</p>
+        </div>
+      )}
+      {/* Clear / Delete chat confirmation modal */}
+      {convActionModal && (
+        <div
+          className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={convActionModal === 'clear' ? 'Clear chat history' : 'Delete chat'}
+          onClick={() => !runningConvAction && setConvActionModal(null)}
+        >
+          <div
+            className={cn(
+              'w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl border p-5 space-y-4',
+              isDark ? 'bg-[#080E27] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h3 className="text-base font-bold">
+                {convActionModal === 'clear' ? 'Clear chat history?' : 'Delete chat?'}
+              </h3>
+              <p className={cn('text-xs leading-relaxed', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                {convActionModal === 'clear'
+                  ? 'All messages before this moment will be cleared from your view while keeping this conversation in your inbox.'
+                  : 'This clears your chat history and removes this conversation from your inbox. Future messages will start fresh.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={runningConvAction}
+                onClick={() => setConvActionModal(null)}
+                className={cn(
+                  'flex-1 min-h-[44px] rounded-2xl text-sm font-semibold transition-colors disabled:opacity-50',
+                  isDark ? 'bg-white/10 hover:bg-white/15 text-slate-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                )}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={runningConvAction}
+                onClick={handleConfirmConversationAction}
+                className="flex-1 min-h-[44px] rounded-2xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 transition-colors"
+              >
+                {runningConvAction
+                  ? 'Working…'
+                  : convActionModal === 'clear'
+                    ? 'Clear chat'
+                    : 'Delete chat'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
       </div>

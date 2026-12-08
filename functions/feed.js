@@ -505,26 +505,61 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
     }
     experimentGroup = Math.abs(hash) % 3 === 0 ? 'weight_tuning' : 'exploration_boost';
 
-    let userTopics = new Set();
-    const recentLikesSnap = await db.collection('user_events')
-      .where('userId', '==', userId)
-      .where('type', '==', 'like')
-      .orderBy('timestamp', 'desc')
-      .limit(50)
-      .get();
-    recentLikesSnap.forEach(doc => {
-      (doc.data().topics || []).forEach(t => userTopics.add(t));
+    const [userSnap, followingSnap, eventsSnap] = await Promise.all([
+      db.collection('users').doc(userId).get().catch(() => null),
+      db.collection('follows').where('followerId', '==', userId).select('followingId').limit(150).get().catch(() => ({ docs: [] })),
+      db.collection('user_events')
+        .where('userId', '==', userId)
+        .orderBy('timestamp', 'desc')
+        .limit(60)
+        .get()
+        .catch(() => ({ forEach: () => {} })),
+    ]);
+
+    const topicWeights = new Map();
+    const authorAffinity = new Map();
+    const preferredTypes = new Map();
+    const followingSet = new Set((followingSnap?.docs || []).map((d) => d.data()?.followingId).filter(Boolean));
+    followingSet.forEach((aid) => authorAffinity.set(aid, 1.35));
+
+    if (userSnap?.exists) {
+      const uData = userSnap.data() || {};
+      const declared = [
+        ...(Array.isArray(uData.interests) ? uData.interests : []),
+        ...(Array.isArray(uData.favoriteTopics) ? uData.favoriteTopics : []),
+      ];
+      declared.forEach((raw) => {
+        const key = String(raw || '').trim().toLowerCase();
+        if (key) topicWeights.set(key, (topicWeights.get(key) || 0) + 1.5);
+      });
+    }
+
+    const eventTypeWeight = { share: 2.5, save: 2.2, comment: 2.0, like: 1.5, view: 0.6 };
+    eventsSnap.forEach((doc) => {
+      const ev = doc.data() || {};
+      const w = eventTypeWeight[ev.type] || 1.0;
+      (Array.isArray(ev.topics) ? ev.topics : []).forEach((raw) => {
+        const key = String(raw || '').trim().toLowerCase();
+        if (key) topicWeights.set(key, (topicWeights.get(key) || 0) + w);
+      });
+      if (ev.authorId) {
+        authorAffinity.set(ev.authorId, Math.min(1.65, (authorAffinity.get(ev.authorId) || 1.0) + w * 0.08));
+      }
+      if (ev.postType || ev.contentType) {
+        const pt = String(ev.postType || ev.contentType).toLowerCase();
+        preferredTypes.set(pt, (preferredTypes.get(pt) || 0) + w);
+      }
     });
 
     const blockedIds = await resolveHiddenAuthorIds(userId);
 
     // Friends feed resolves mutual follows (following intersect followers)
     if (feedType === 'friends') {
-      const [followingSnap, followersSnap] = await Promise.all([
-        db.collection('follows').where('followerId', '==', userId).select('followingId').limit(300).get(),
-        db.collection('follows').where('followingId', '==', userId).select('followerId').limit(300).get(),
-      ]);
-      const followingSet = new Set(followingSnap.docs.map((d) => d.data().followingId));
+      const followersSnap = await db.collection('follows')
+        .where('followingId', '==', userId)
+        .select('followerId')
+        .limit(300)
+        .get();
       const friendIds = followersSnap.docs
         .map((d) => d.data().followerId)
         .filter((fid) => followingSet.has(fid) && !blockedIds.has(fid));
@@ -569,9 +604,6 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
     if (allowedType) {
       query = query.where('type', '==', allowedType);
     }
-    // Chronological, ranked in memory: Firestore excludes documents that lack the
-    // sort field, and an ordinary post never stores `personalizationScore`, so
-    // ordering on it served only sparks.
     query = query.orderBy('createdAt', 'desc');
 
     if (lastPostId) {
@@ -582,8 +614,8 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
       query = query.startAfter(lastDoc);
     }
 
-    const limit = pageSize + 3;
-    const snapshot = await query.limit(limit).get();
+    const candidateLimit = Math.min(60, Math.max(pageSize * 3, 30));
+    const snapshot = await query.limit(candidateLimit).get();
     let posts = snapshot.docs
       .map(doc => ({ id: doc.id, ...doc.data() }))
       .filter(p => !blockedIds.has(p.authorId));
@@ -596,39 +628,57 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
       return Number.isNaN(parsed) ? null : parsed;
     };
 
-    posts = posts.map(p => {
-      if (p.personalizationScore == null) {
-        const s = p.stats || {};
-        const engagement = (s.likes || 0) + (s.comments || 0) * 2 + (s.shares || 0) * 3;
-        const createdMs = toMs(p.createdAt);
-        const ageHours = createdMs ? Math.max(0, (Date.now() - createdMs) / 3600000) : 0;
-        p.personalizationScore = engagement * Math.exp(-ageHours / 48);
-      }
-      if (userTopics.size > 0 && p.topics) {
-        const match = p.topics.some(t => userTopics.has(t));
-        if (match) p.personalizationScore *= 1.2;
-      }
-      return p;
-    });
+    const scorePost = (p) => {
+      const s = p.stats || {};
+      const engagement = (s.likes || 0)
+        + (s.comments || 0) * 2
+        + (s.shares || 0) * 3
+        + (s.saves || 0) * 2.5
+        + Math.log1p(Math.max(0, s.views || 0)) * 0.5
+        + 1;
+      const createdMs = toMs(p.createdAt);
+      const ageHours = createdMs ? Math.max(0, (Date.now() - createdMs) / 3600000) : 0;
+      const velocity = engagement / Math.pow(ageHours + 2, 1.25);
 
+      const postTopics = [
+        ...(Array.isArray(p.topics) ? p.topics : []),
+        ...(Array.isArray(p.hashtags) ? p.hashtags : []),
+      ].map((t) => String(t || '').replace(/^#/, '').trim().toLowerCase()).filter(Boolean);
+
+      let topicMultiplier = 1.0;
+      if (topicWeights.size > 0 && postTopics.length > 0) {
+        let matchScore = 0;
+        postTopics.forEach((t) => { matchScore += topicWeights.get(t) || 0; });
+        if (matchScore > 0) {
+          topicMultiplier = 1 + Math.min(0.65, matchScore * 0.12);
+        }
+      }
+
+      const authorMult = authorAffinity.get(p.authorId) || 1.0;
+      const postTypeKey = String(p.type || '').toLowerCase();
+      const typeBoost = preferredTypes.has(postTypeKey)
+        ? 1 + Math.min(0.25, (preferredTypes.get(postTypeKey) || 0) * 0.04)
+        : 1.0;
+
+      const base = (typeof p.personalizationScore === 'number' && p.personalizationScore > 0)
+        ? (p.personalizationScore * 0.4 + velocity * 0.6)
+        : velocity;
+      return base * topicMultiplier * authorMult * typeBoost;
+    };
+
+    posts = posts.map((p) => ({ ...p, personalizationScore: scorePost(p) }));
     posts.sort((a, b) => (b.personalizationScore || 0) - (a.personalizationScore || 0));
 
-    if (experimentGroup === 'exploration_boost') {
-      let exploreQ = db.collection('posts')
-        .where('status', '==', 'published')
-        .where('visibility', '==', 'public')
-        .where('isDeleted', '==', false);
-      if (allowedType) {
-        exploreQ = exploreQ.where('type', '==', allowedType);
-      }
-      const exploreSnap = await exploreQ
-        .orderBy('createdAt', 'desc')
-        .limit(5)
-        .get();
-      let candidates = exploreSnap.docs
-        .map(doc => ({ id: doc.id, ...doc.data() }))
-        .filter(p => !blockedIds.has(p.authorId) && !posts.some(existing => existing.id === p.id));
+    // Apply soft author-repetition penalty so one creator never dominates a page
+    const authorSeen = new Map();
+    posts = posts.map((p) => {
+      const count = authorSeen.get(p.authorId) || 0;
+      authorSeen.set(p.authorId, count + 1);
+      if (count === 0) return p;
+      return { ...p, personalizationScore: p.personalizationScore * Math.pow(0.65, count) };
+    });
 
+    if (experimentGroup === 'exploration_boost' && posts.length > 3) {
       function seededRandom(seed, salt) {
         const str = `${seed}_${salt}`;
         let h = 0;
@@ -638,22 +688,18 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
         }
         return (Math.abs(h) % 1000) / 1000;
       }
-      for (let i = candidates.length - 1; i > 0; i--) {
-        const j = Math.floor(seededRandom(userId, `${i}`) * (i + 1));
-        [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
-      }
-      const injected = candidates.slice(0, 3);
-      const seenIds = new Set(posts.map(p => p.id));
-      for (const p of injected) {
-        if (!seenIds.has(p.id)) {
-          posts.push(p);
-          seenIds.add(p.id);
+      const tailPool = posts.slice(Math.min(pageSize, posts.length));
+      if (tailPool.length > 0) {
+        const idx = Math.floor(seededRandom(userId, String(posts.length)) * tailPool.length);
+        const exploreCandidate = tailPool[idx];
+        if (exploreCandidate) {
+          exploreCandidate.personalizationScore *= 1.18;
         }
       }
     }
 
-    posts.sort((a, b) => b.personalizationScore - a.personalizationScore);
-    const hasMore = posts.length > pageSize || snapshot.docs.length === limit;
+    posts.sort((a, b) => (b.personalizationScore || 0) - (a.personalizationScore || 0));
+    const hasMore = snapshot.docs.length === candidateLimit;
     const feed = posts.slice(0, pageSize);
     const nextCursor = hasMore && snapshot.docs.length > 0
       ? snapshot.docs[snapshot.docs.length - 1].id
@@ -680,8 +726,8 @@ exports.getPersonalizedFeed = functions.https.onCall(async (data, context) => {
 // The client (feedService._getMLPersonalizedFeed) asks for this endpoint when
 // it selects the `ml_personalized` experiment arm. It returns the paginated
 // shape that service expects: { feed, nextCursor }. Scoring is deterministic
-// and derived from real signals (engagement + recency + topic affinity from
-// the caller's own user_events); no synthetic scores are invented.
+// and derived from real signals (engagement + recency + topic/author affinity
+// from the caller's own user_events, profile interests, and follows).
 // ----------------------------------------------------------------------
 exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => {
   if (!context.auth || !context.auth.uid) {
@@ -694,23 +740,48 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
   const lastPostId = data?.lastPostId || null;
 
   try {
-    // Topic affinity from the caller's own recent interactions.
-    const userTopics = new Set();
-    const recentEvents = await db.collection('user_events')
-      .where('userId', '==', userId)
-      .orderBy('timestamp', 'desc')
-      .limit(50)
-      .get();
+    const [userSnap, followingSnap, recentEvents] = await Promise.all([
+      db.collection('users').doc(userId).get().catch(() => null),
+      db.collection('follows').where('followerId', '==', userId).select('followingId').limit(150).get().catch(() => ({ docs: [] })),
+      db.collection('user_events')
+        .where('userId', '==', userId)
+        .orderBy('timestamp', 'desc')
+        .limit(60)
+        .get()
+        .catch(() => ({ forEach: () => {} })),
+    ]);
+
+    const topicWeights = new Map();
+    const authorAffinity = new Map();
+    (followingSnap?.docs || []).forEach((d) => {
+      const aid = d.data()?.followingId;
+      if (aid) authorAffinity.set(aid, 1.35);
+    });
+    if (userSnap?.exists) {
+      const uData = userSnap.data() || {};
+      [
+        ...(Array.isArray(uData.interests) ? uData.interests : []),
+        ...(Array.isArray(uData.favoriteTopics) ? uData.favoriteTopics : []),
+      ].forEach((raw) => {
+        const key = String(raw || '').trim().toLowerCase();
+        if (key) topicWeights.set(key, (topicWeights.get(key) || 0) + 1.5);
+      });
+    }
+    const eventTypeWeight = { share: 2.5, save: 2.2, comment: 2.0, like: 1.5, view: 0.6 };
     recentEvents.forEach((doc) => {
-      (doc.data().topics || []).forEach((t) => userTopics.add(t));
+      const ev = doc.data() || {};
+      const w = eventTypeWeight[ev.type] || 1.0;
+      (Array.isArray(ev.topics) ? ev.topics : []).forEach((t) => {
+        const key = String(t || '').trim().toLowerCase();
+        if (key) topicWeights.set(key, (topicWeights.get(key) || 0) + w);
+      });
+      if (ev.authorId) {
+        authorAffinity.set(ev.authorId, Math.min(1.65, (authorAffinity.get(ev.authorId) || 1.0) + w * 0.08));
+      }
     });
 
     const blockedIds = await resolveHiddenAuthorIds(userId);
 
-    // Ordered by createdAt, not personalizationScore: Firestore drops documents
-    // that lack the sort field, and an ordinary post never stores
-    // `personalizationScore` (only `createSpark` and the scorer cron do), so
-    // ordering on it served sparks only and hid every normal post.
     let query = db.collection('posts')
       .where('status', '==', 'published')
       .where('visibility', '==', 'public')
@@ -725,7 +796,8 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
       query = query.startAfter(lastDoc);
     }
 
-    const snapshot = await query.limit(pageSize).get();
+    const candidateLimit = Math.min(60, pageSize * 2);
+    const snapshot = await query.limit(candidateLimit).get();
     const toMs = (v) => {
       if (!v) return null;
       if (typeof v.toDate === 'function') return v.toDate().getTime();
@@ -733,30 +805,51 @@ exports.getPersonalizedFeedML = functions.https.onCall(async (data, context) => 
       const parsed = v instanceof Date ? v.getTime() : new Date(v).getTime();
       return Number.isNaN(parsed) ? null : parsed;
     };
-    const feed = snapshot.docs
+    const scored = snapshot.docs
       .map((doc) => {
         const p = { id: doc.id, ...doc.data() };
-        if (p.personalizationScore == null) {
-          // Engagement lives under `stats`; the top-level aliases are never
-          // written (same defect class as N433/N444).
-          const s = p.stats || {};
-          const engagement = (s.likes || 0) + (s.comments || 0) * 2 + (s.shares || 0) * 3;
-          const createdMs = toMs(p.createdAt);
-          const ageHours = createdMs ? Math.max(0, (Date.now() - createdMs) / 3600000) : 0;
-          p.personalizationScore = engagement * Math.exp(-ageHours / 48);
+        const s = p.stats || {};
+        const engagement = (s.likes || 0)
+          + (s.comments || 0) * 2
+          + (s.shares || 0) * 3
+          + (s.saves || 0) * 2.5
+          + Math.log1p(Math.max(0, s.views || 0)) * 0.5
+          + 1;
+        const createdMs = toMs(p.createdAt);
+        const ageHours = createdMs ? Math.max(0, (Date.now() - createdMs) / 3600000) : 0;
+        const velocity = engagement / Math.pow(ageHours + 2, 1.25);
+
+        let score = (typeof p.personalizationScore === 'number' && p.personalizationScore > 0)
+          ? (p.personalizationScore * 0.4 + velocity * 0.6)
+          : velocity;
+
+        const postTopics = [
+          ...(Array.isArray(p.topics) ? p.topics : []),
+          ...(Array.isArray(p.hashtags) ? p.hashtags : []),
+        ].map((t) => String(t || '').replace(/^#/, '').trim().toLowerCase()).filter(Boolean);
+        if (topicWeights.size > 0 && postTopics.length > 0) {
+          let matchScore = 0;
+          postTopics.forEach((t) => { matchScore += topicWeights.get(t) || 0; });
+          if (matchScore > 0) score *= 1 + Math.min(0.65, matchScore * 0.12);
         }
-        // Topic affinity boost, only when the caller has a real signal.
-        if (userTopics.size > 0 && Array.isArray(p.topics) && p.topics.some((t) => userTopics.has(t))) {
-          p.personalizationScore *= 1.2;
-        }
+        score *= authorAffinity.get(p.authorId) || 1.0;
+        p.personalizationScore = score;
         return p;
       })
       .filter((p) => !blockedIds.has(p.authorId));
 
-    // Rank the page in memory (the query is chronological so pagination stays
-    // sound) instead of relying on a stored score as the sort key.
-    const rankedFeed = [...feed].sort((a, b) => (b.personalizationScore || 0) - (a.personalizationScore || 0));
-    const hasMore = snapshot.docs.length === pageSize;
+    scored.sort((a, b) => (b.personalizationScore || 0) - (a.personalizationScore || 0));
+    const authorSeen = new Map();
+    const diversified = scored.map((p) => {
+      const count = authorSeen.get(p.authorId) || 0;
+      authorSeen.set(p.authorId, count + 1);
+      if (count === 0) return p;
+      return { ...p, personalizationScore: p.personalizationScore * Math.pow(0.65, count) };
+    });
+    diversified.sort((a, b) => (b.personalizationScore || 0) - (a.personalizationScore || 0));
+
+    const hasMore = snapshot.docs.length === candidateLimit;
+    const rankedFeed = diversified.slice(0, pageSize);
     const nextCursor = hasMore ? snapshot.docs[snapshot.docs.length - 1].id : null;
 
     return { feed: rankedFeed, nextCursor, hasMore, personalized: true, generatedAt: new Date().toISOString() };

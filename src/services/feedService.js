@@ -449,10 +449,33 @@ class UltimateFeedService {
     try {
       await this._ensureInitialized();
       const { doc, getDoc } = this.firestoreMethods;
-      const snap = await getDoc(doc(this.firestore, 'user_interest_vectors', userId));
-      if (snap.exists()) {
-        const data = snap.data() || {};
-        const pruned = this._pruneAndDecayVector(data.vector || {}, data.updatedAt || Date.now());
+      const [vecSnap, userSnap] = await Promise.all([
+        getDoc(doc(this.firestore, 'user_interest_vectors', userId)).catch(() => null),
+        getDoc(doc(this.firestore, 'users', userId)).catch(() => null),
+      ]);
+      const baseVec = {};
+      if (userSnap?.exists?.()) {
+        const uData = userSnap.data() || {};
+        [
+          ...(Array.isArray(uData.interests) ? uData.interests : []),
+          ...(Array.isArray(uData.favoriteTopics) ? uData.favoriteTopics : []),
+        ].forEach((raw) => {
+          const clean = String(raw || '').trim().replace(/^#/, '').toLowerCase();
+          if (clean && clean.length <= 48) {
+            baseVec[clean] = Math.max(baseVec[clean] || 0, 1.25);
+          }
+        });
+      }
+      if (vecSnap?.exists?.()) {
+        const data = vecSnap.data() || {};
+        const merged = { ...baseVec, ...(data.vector || {}) };
+        const pruned = this._pruneAndDecayVector(merged, data.updatedAt || Date.now());
+        this.interestVectorCache.set(userId, { vector: pruned, ts: Date.now() });
+        this._writeLocalInterestVector(userId, pruned, Date.now());
+        return pruned;
+      }
+      if (Object.keys(baseVec).length > 0) {
+        const pruned = this._pruneAndDecayVector(baseVec, Date.now());
         this.interestVectorCache.set(userId, { vector: pruned, ts: Date.now() });
         this._writeLocalInterestVector(userId, pruned, Date.now());
         return pruned;
@@ -887,7 +910,9 @@ class UltimateFeedService {
           id: doc.id,
           ...data,
           _source: 'for_you',
-          _score: data.personalizationScore ?? 0,
+          _score: (typeof data.personalizationScore === 'number' && data.personalizationScore > 0)
+            ? data.personalizationScore
+            : undefined,
           createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
           updatedAt: data.updatedAt?.toDate?.() || (data.updatedAt ? new Date(data.updatedAt) : new Date())
         });
@@ -896,9 +921,10 @@ class UltimateFeedService {
       if (posts.length === 0 && !cursorTs) {
         return this._getFallbackSimpleFeed(userId, options, 'for_you');
       }
-      const page = posts.slice(0, limit);
-      const hasMore = rawCount >= fetchLimit || posts.length > limit;
-      return this._attachChronologicalCursor(page, page, hasMore);
+      const candidateLimit = Math.min(posts.length, limit * 2);
+      const candidates = posts.slice(0, candidateLimit);
+      const hasMore = rawCount >= fetchLimit || posts.length > candidateLimit;
+      return this._attachChronologicalCursor(candidates, candidates, hasMore);
     } catch (error) {
       if (cursorTs) {
         logger.warn('ForYou paginated feed source failed', { userId, error: error?.message });
@@ -1103,15 +1129,18 @@ class UltimateFeedService {
           id: doc.id,
           ...data,
           _source: 'discover',
-          _score: 0.8,
+          _score: (typeof data.personalizationScore === 'number' && data.personalizationScore > 0)
+            ? data.personalizationScore
+            : undefined,
           createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
           updatedAt: data.updatedAt?.toDate?.() || (data.updatedAt ? new Date(data.updatedAt) : new Date())
         });
       });
       if (posts.length === 0 && !cursorTs) return this._getFallbackSimpleFeed(userId, options, 'discover');
-      const page = posts.slice(0, limit);
-      const hasMore = rawCount >= fetchLimit || posts.length > limit;
-      return this._attachChronologicalCursor(page, page, hasMore);
+      const candidateLimit = Math.min(posts.length, limit * 2);
+      const candidates = posts.slice(0, candidateLimit);
+      const hasMore = rawCount >= fetchLimit || posts.length > candidateLimit;
+      return this._attachChronologicalCursor(candidates, candidates, hasMore);
     } catch (error) {
       if (cursorTs) {
         logger.warn('Discover paginated feed source failed', { userId, error: error?.message });
@@ -1169,7 +1198,9 @@ class UltimateFeedService {
             id: doc.id,
             ...data,
             _source: 'videos',
-            _score: 1.0,
+            _score: (typeof data.personalizationScore === 'number' && data.personalizationScore > 0)
+              ? data.personalizationScore
+              : undefined,
             createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
             updatedAt: data.updatedAt?.toDate?.() || (data.updatedAt ? new Date(data.updatedAt) : new Date())
           });
@@ -1272,7 +1303,9 @@ class UltimateFeedService {
             id: doc.id,
             ...data,
             _source: 'media',
-            _score: 0.9,
+            _score: (typeof data.personalizationScore === 'number' && data.personalizationScore > 0)
+              ? data.personalizationScore
+              : undefined,
             createdAt,
             updatedAt: data.updatedAt?.toDate?.() || (data.updatedAt ? new Date(data.updatedAt) : new Date()),
           });

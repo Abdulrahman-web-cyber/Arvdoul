@@ -47,6 +47,12 @@ import {
   Info,
   Forward,
   Plus,
+  WifiOff,
+  Phone,
+  PhoneMissed,
+  PhoneIncoming,
+  PhoneOutgoing,
+  Video,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
@@ -109,6 +115,7 @@ function renderHighlightedSegments(text, query) {
 const MessageBubble = React.memo(
   ({
     message,
+    conversationId = null,
     isOwn,
     senderName,
     senderAvatar,
@@ -180,6 +187,7 @@ const MessageBubble = React.memo(
       isOwn &&
       onEdit &&
       !_pending &&
+      !_queued &&
       !_failed &&
       (type === 'text' || type === 'link') &&
       (!msgMs || (Date.now() - msgMs) <= MESSAGING_PART1_LIMITS.EDIT_WINDOW_MS)
@@ -196,7 +204,7 @@ const MessageBubble = React.memo(
         return <AlertCircle className="w-3.5 h-3.5 text-red-500" aria-label="Failed to send" />;
       }
       if (deliveryState === MESSAGE_DELIVERY_STATES.QUEUED) {
-        return <Clock className="w-3.5 h-3.5 text-amber-400" aria-label="Queued offline" />;
+        return <WifiOff className="w-3.5 h-3.5 text-amber-400" aria-label="Waiting for internet" />;
       }
       if (deliveryState === MESSAGE_DELIVERY_STATES.SENDING) {
         return <Clock className="w-3.5 h-3.5 text-slate-400" aria-label="Sending" />;
@@ -485,7 +493,7 @@ const MessageBubble = React.memo(
                 setShowQuickActions((prev) => !prev);
               }}
               onDoubleClick={(e) => {
-                if (selectionMode || !onReaction || _pending || _failed) return;
+                if (selectionMode || !onReaction || _pending || _queued || _failed || type === 'call') return;
                 if (e.target.closest('button, a, audio, video, input')) return;
                 onReaction(id, '❤️');
               }}
@@ -1131,6 +1139,77 @@ const MessageBubble = React.memo(
                 );
               })()}
 
+              {type === 'call' && (() => {
+                const callData = message.callData || {};
+                const callType = callData.callType === 'video' ? 'video' : 'audio';
+                const callStatus = String(callData.status || '').toLowerCase();
+                const isMissed = callStatus === 'missed' || callStatus === 'timed_out' || (!callStatus && /missed/i.test(content || ''));
+                const isDeclinedOrCancelled = callStatus === 'rejected' || callStatus === 'cancelled';
+                const callConvId = conversationId || message.conversationId;
+                const CallIcon = isMissed
+                  ? PhoneMissed
+                  : callType === 'video'
+                    ? Video
+                    : isOwn
+                      ? PhoneOutgoing
+                      : PhoneIncoming;
+                const defaultSummary = isMissed
+                  ? `Missed ${callType === 'video' ? 'video' : 'voice'} call`
+                  : callType === 'video'
+                    ? 'Video call'
+                    : 'Voice call';
+                return (
+                  <div className="flex items-center gap-3 min-w-[215px]">
+                    <div
+                      className={cn(
+                        'w-9 h-9 rounded-full flex items-center justify-center shrink-0',
+                        isMissed
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : isOwn
+                            ? 'bg-white/20 text-white'
+                            : isDark
+                              ? 'bg-purple-500/20 text-purple-300'
+                              : 'bg-purple-100 text-purple-700'
+                      )}
+                    >
+                      <CallIcon className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold truncate">{content || defaultSummary}</p>
+                      <p className="text-[11px] opacity-80 truncate">
+                        {isMissed
+                          ? 'Unanswered'
+                          : isDeclinedOrCancelled
+                            ? 'Not connected'
+                            : Number(callData.durationSeconds) > 0
+                              ? 'Connected call'
+                              : 'Call ended'}
+                      </p>
+                    </div>
+                    {callConvId && onNavigate && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onNavigate(`/call/${callConvId}?type=${callType}`);
+                        }}
+                        className={cn(
+                          'min-h-[36px] px-2.5 rounded-xl text-[11px] font-bold shrink-0 inline-flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white',
+                          isOwn
+                            ? 'bg-white/20 hover:bg-white/30 text-white'
+                            : isDark
+                              ? 'bg-white/10 hover:bg-white/15 text-white'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
+                        )}
+                      >
+                        <Phone className="w-3 h-3" aria-hidden="true" />
+                        <span>Call back</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+
               {isEdited && (
                 <button
                   type="button"
@@ -1192,7 +1271,9 @@ const MessageBubble = React.memo(
           >
             {message.encrypted && <Lock className="w-3 h-3 text-emerald-400" aria-label="End-to-end encrypted" />}
             {isPinned && <Pin className="w-3 h-3 text-purple-400 rotate-45" aria-label="Pinned" />}
-            {_queued && <span className="text-amber-400 font-medium">Queued offline</span>}
+            {(deliveryState === MESSAGE_DELIVERY_STATES.QUEUED || _queued) && (
+              <span className="text-amber-400 font-medium">Waiting for internet</span>
+            )}
             <span>{time}</span>
             {getStatusIcon()}
           </div>

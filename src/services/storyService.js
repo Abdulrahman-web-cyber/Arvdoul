@@ -454,7 +454,7 @@ class UltimateStoryService {
     if (!mediaInfo && storyData.mediaFile && ['image', 'video', 'audio'].includes(storyData.type)) {
       emitState(VIBE_UPLOAD_STATES.UPLOADING, { progress: 0 });
       let file = storyData.mediaFile;
-      if (storyData.type === 'image' && STORY_CONFIG.IMAGE_COMPRESSION.ENABLED) {
+      if (storyData.type === 'image' && STORY_CONFIG.IMAGE_COMPRESSION.ENABLED && !storyData._alreadyBaked) {
         file = await this._safeCompressImage(file);
       }
       mediaInfo = await this._uploadStoryMedia(file, currentUser.uid, storyData.type, options.onProgress, {
@@ -501,7 +501,10 @@ class UltimateStoryService {
     let userVibeSettings = { ...VIBE_DEFAULT_SETTINGS };
     try {
       const { settingsService } = await import('./settingsService.js');
-      const userSettings = await settingsService.getSettings(currentUser.uid);
+      const userSettings = await Promise.race([
+        settingsService.getSettings(currentUser.uid),
+        new Promise((resolve) => setTimeout(() => resolve(null), 400)),
+      ]);
       if (userSettings?.vibes) {
         userVibeSettings = { ...VIBE_DEFAULT_SETTINGS, ...userSettings.vibes };
       }
@@ -619,7 +622,7 @@ class UltimateStoryService {
       Array.isArray(storyData.mentions) ? storyData.mentions : []
     );
     let resolvedMentionUsers = [];
-    if (extractedMentions.length > 0) {
+    if (extractedMentions.length > 0 && !(storyData.handlesResolved && Array.isArray(storyData.taggedUsers))) {
       resolvedMentionUsers = await resolveHandlesToUsers(extractedMentions, {
         excludeUid: currentUser.uid,
       }).catch((err) => {
@@ -790,6 +793,16 @@ class UltimateStoryService {
       }
     }
 
+    const clientNow = new Date();
+    this.storyCache.set(story.id, {
+      data: {
+        ...story,
+        createdAt: clientNow,
+        updatedAt: clientNow,
+        expiresAt,
+      },
+      timestamp: Date.now(),
+    });
     this._invalidateFeedCache(currentUser.uid);
     this._notifyCrossTab('clearFeedCache', currentUser.uid);
     if (typeof window !== 'undefined') {
@@ -1113,7 +1126,14 @@ class UltimateStoryService {
         .map(d => ({ id: d.id, ...d.data() }))
         .filter(e => !hiddenAuthors.has(e.ownerId));
       const storyIds = feedEntries.map(e => e.storyId).filter(s => s);
-      const stories = await this._fetchStoriesBatch(storyIds, userId);
+      const [feedStories, ownStories] = await Promise.all([
+        this._fetchStoriesBatch(storyIds, userId),
+        this.getUserStories(userId, { limit: 20 }).catch(() => []),
+      ]);
+      const mergedById = new Map();
+      (ownStories || []).forEach((s) => { if (s?.id) mergedById.set(s.id, s); });
+      (feedStories || []).forEach((s) => { if (s?.id && !mergedById.has(s.id)) mergedById.set(s.id, s); });
+      const stories = Array.from(mergedById.values());
       if (!active || seq !== snapshotSeq) return;
       const scored = await this._applyFeedScoring(stories, userId);
       if (!active || seq !== snapshotSeq) return;
@@ -2192,13 +2212,26 @@ class UltimateStoryService {
           });
       }
 
-      const q = this.fs.query(
-        this.fs.collection(this.firestore, 'stories'),
-        this.fs.where('userId', '==', userId),
-        this.fs.where('isDeleted', '==', false),
-        this.fs.limit(limitCount)
-      );
-      const snap = await this.fs.getDocs(q);
+      const fetchLimit = Math.max(limitCount, 20);
+      let snap;
+      try {
+        const orderedQ = this.fs.query(
+          this.fs.collection(this.firestore, 'stories'),
+          this.fs.where('userId', '==', userId),
+          this.fs.where('isDeleted', '==', false),
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(fetchLimit)
+        );
+        snap = await this.fs.getDocs(orderedQ);
+      } catch {
+        const fallbackQ = this.fs.query(
+          this.fs.collection(this.firestore, 'stories'),
+          this.fs.where('userId', '==', userId),
+          this.fs.where('isDeleted', '==', false),
+          this.fs.limit(Math.max(fetchLimit, 50))
+        );
+        snap = await this.fs.getDocs(fallbackQ);
+      }
       return snap.docs
         .map(d => ({ id: d.id, ...d.data() }))
         .filter(s => (
@@ -2208,7 +2241,13 @@ class UltimateStoryService {
           s.moderationStatus !== 'rejected' &&
           s.moderationStatus !== 'removed' &&
           !this._isStoryExpired(s)
-        ));
+        ))
+        .sort((a, b) => {
+          const ta = a.createdAt?.toMillis?.() ?? new Date(a.createdAt || 0).getTime();
+          const tb = b.createdAt?.toMillis?.() ?? new Date(b.createdAt || 0).getTime();
+          return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+        })
+        .slice(0, limitCount);
     } catch (err) {
       logger.warn('[StoryService] getUserStories error', err);
       return [];

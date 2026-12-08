@@ -705,6 +705,7 @@ export default function ProfileMyScreen() {
       base.likesReceived,
       base.postsLikesCount,
       base.likesCount,
+      base.metrics?.likesCount,
       base.metrics?.totalLikes,
     ]);
     const warmConns = isOwnerView && currentUserId ? readWarmConnections(currentUserId, currentUserId) : null;

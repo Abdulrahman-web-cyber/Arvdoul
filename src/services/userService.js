@@ -827,8 +827,9 @@ class ProfessionalUserService {
       lastActive: lastActiveDate ? lastActiveDate.toISOString() : null
     };
 
-    if (full.likesReceived == null && typeof full.metrics?.totalLikes === 'number' && Number.isFinite(full.metrics.totalLikes)) {
-      full.likesReceived = Math.max(0, full.metrics.totalLikes);
+    const metricLikesVal = full.metrics?.likesCount ?? full.metrics?.totalLikes;
+    if (full.likesReceived == null && typeof metricLikesVal === 'number' && Number.isFinite(metricLikesVal)) {
+      full.likesReceived = Math.max(0, metricLikesVal);
     }
 
     const relationshipFlags = {};

@@ -1886,6 +1886,15 @@ export function AuthProvider({ children }) {
     };
   }, [user, userProfile, userService]);
 
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!uid) return undefined;
+    import('../services/notificationsService.js')
+      .then(({ getNotificationsService }) => getNotificationsService()?.ensureInitialized?.())
+      .catch((err) => __log.warn('[Auth] notifications bootstrap failed', err?.message));
+    return undefined;
+  }, [user?.uid]);
+
   const signOut = useCallback(async ({ redirectTo = '/' } = {}) => {
     if (!authService) throw new Error('Auth service not ready');
     navigationLock.current = true;

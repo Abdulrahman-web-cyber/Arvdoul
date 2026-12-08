@@ -579,16 +579,6 @@
       ]
     },
     {
-      "collectionGroup": "devices",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [
-        {
-          "fieldPath": "updatedAt",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
       "collectionGroup": "event_feedback",
       "queryScope": "COLLECTION",
       "fields": [
@@ -922,16 +912,6 @@
         },
         {
           "fieldPath": "createdAt",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "liked_posts",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [
-        {
-          "fieldPath": "likedAt",
           "order": "DESCENDING"
         }
       ]
@@ -1991,16 +1971,6 @@
       ]
     },
     {
-      "collectionGroup": "saved_posts",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [
-        {
-          "fieldPath": "savedAt",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
       "collectionGroup": "scheduled_messages",
       "queryScope": "COLLECTION",
       "fields": [
@@ -2024,16 +1994,6 @@
         },
         {
           "fieldPath": "scheduleAt",
-          "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "shards",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [
-        {
-          "fieldPath": "expireAt",
           "order": "ASCENDING"
         }
       ]

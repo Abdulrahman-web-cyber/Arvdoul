@@ -487,7 +487,7 @@ export const useProfileStore = create(
         }
         const rawHydratedXp = authProfile.experience ?? authProfile.xp;
         const rawHydratedPosts = authProfile.postCount ?? authProfile.postsCount;
-        const rawHydratedLikes = authProfile.likesReceived ?? authProfile.postsLikesCount ?? authProfile.metrics?.totalLikes;
+        const rawHydratedLikes = authProfile.likesReceived ?? authProfile.postsLikesCount ?? authProfile.metrics?.likesCount ?? authProfile.metrics?.totalLikes;
         set((state) => {
           state.profile = { ...state.profile, ...authProfile, id: userId, uid: userId };
           if (typeof authProfile.friendCount === 'number' && Number.isFinite(authProfile.friendCount)) {
@@ -512,7 +512,7 @@ export const useProfileStore = create(
       const warmOwner = readWarmProfile(userId);
       const rawInitXp = authProfile.experience ?? authProfile.xp ?? warmOwner?.experience ?? warmOwner?.xp;
       const rawInitPosts = authProfile.postCount ?? authProfile.postsCount ?? warmOwner?.postCount ?? warmOwner?.postsCount;
-      const rawInitLikes = authProfile.likesReceived ?? authProfile.postsLikesCount ?? authProfile.metrics?.totalLikes ?? warmOwner?.likesReceived ?? warmOwner?.postsLikesCount;
+      const rawInitLikes = authProfile.likesReceived ?? authProfile.postsLikesCount ?? authProfile.metrics?.likesCount ?? authProfile.metrics?.totalLikes ?? warmOwner?.likesReceived ?? warmOwner?.postsLikesCount ?? warmOwner?.metrics?.likesCount;
       const rawInitFriends = authProfile.friendCount ?? authProfile.friendsCount ?? warmOwner?.friendCount;
       set((state) => {
         state.profile = { ...(warmOwner || {}), ...authProfile, id: userId, uid: userId };
@@ -569,7 +569,7 @@ export const useProfileStore = create(
           const warmOwner = readWarmProfile(currentUserId);
           if (warmOwner) {
             const rawPosts = warmOwner.postCount ?? warmOwner.postsCount;
-            const rawLikes = warmOwner.likesReceived ?? warmOwner.postsLikesCount ?? warmOwner.metrics?.totalLikes;
+            const rawLikes = warmOwner.likesReceived ?? warmOwner.postsLikesCount ?? warmOwner.metrics?.likesCount ?? warmOwner.metrics?.totalLikes;
             swrHit = {
               entry: {
                 profile: warmOwner,
@@ -1185,20 +1185,24 @@ export const useProfileStore = create(
             const likes = Number(p?.likes ?? p?.stats?.likes ?? p?.likesCount ?? 0);
             return sum + (Number.isFinite(likes) && likes > 0 ? likes : 0);
           }, 0);
+          const activeProfile = get().profile;
+          const profileMetrics =
+            activeProfile && (activeProfile.id === userId || activeProfile.uid === userId)
+              ? activeProfile.metrics
+              : undefined;
+          const metricLikes = Number(profileMetrics?.likesCount ?? profileMetrics?.totalLikes ?? 0);
+          const safeMetricLikes = Number.isFinite(metricLikes) && metricLikes > 0 ? metricLikes : 0;
           let nextLikesCount = null;
           if (result && result.hasMore === false) {
-            nextLikesCount = loadedLikesTotal;
+            nextLikesCount = Math.max(loadedLikesTotal, safeMetricLikes);
           } else if (typeof firestoreService.getUserTotalPostLikes === 'function') {
-            const activeProfile = get().profile;
-            const profileMetrics =
-              activeProfile && (activeProfile.id === userId || activeProfile.uid === userId)
-                ? activeProfile.metrics
-                : undefined;
             const aggregatedLikes = await firestoreService
               .getUserTotalPostLikes(userId, { ...queryOpts, profileMetrics })
               .catch(() => null);
             if (typeof aggregatedLikes === 'number' && Number.isFinite(aggregatedLikes)) {
-              nextLikesCount = Math.max(aggregatedLikes, loadedLikesTotal);
+              nextLikesCount = Math.max(aggregatedLikes, loadedLikesTotal, safeMetricLikes);
+            } else if (safeMetricLikes > 0 || loadedLikesTotal > 0) {
+              nextLikesCount = Math.max(loadedLikesTotal, safeMetricLikes);
             }
           }
 

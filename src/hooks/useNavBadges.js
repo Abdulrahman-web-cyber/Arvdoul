@@ -204,28 +204,62 @@ export function useNavBadges() {
       }
     };
 
+    const onUnreadMessagesChanged = (e) => {
+      const detail = e?.detail || {};
+      const baseCounts = getSeedCounts(uid);
+      if (typeof detail.totalUnread === 'number' && Number.isFinite(detail.totalUnread)) {
+        const nextMsg = normalizeCount(detail.totalUnread);
+        if (baseCounts.messages !== nextMsg) {
+          publishCounts(uid, { ...baseCounts, messages: nextMsg });
+        }
+        return;
+      }
+      if (sharedState.uid === uid) {
+        sharedState = { ...sharedState, fetchedAt: 0 };
+      }
+      refresh(true);
+    };
+    const onSwMessage = (event) => {
+      if (event?.data?.type !== 'PUSH_RECEIVED') return;
+      const pushType = event.data?.pushType || '';
+      const baseCounts = getSeedCounts(uid);
+      if (['message', 'group_message', 'message_request'].includes(pushType)) {
+        publishCounts(uid, { ...baseCounts, messages: baseCounts.messages + 1 });
+      } else {
+        publishCounts(uid, { ...baseCounts, notifications: baseCounts.notifications + 1 });
+      }
+      if (sharedState.uid === uid) {
+        sharedState = { ...sharedState, fetchedAt: 0 };
+      }
+      refresh(true);
+    };
+
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('arvdoul:messages-read', onMessageEvent);
     window.addEventListener('arvdoul:message-sent', onMessageEvent);
+    window.addEventListener('arvdoul:unread-messages-changed', onUnreadMessagesChanged);
     window.addEventListener('arvdoul:notification-read', onMessageEvent);
     window.addEventListener('arvdoul:notification-incoming', onMessageEvent);
     window.addEventListener('arvdoul:notification-deleted', onMessageEvent);
     window.addEventListener('arvdoul:notifications_header_state', onNotificationsHeaderState);
     window.addEventListener('arvdoul:friend-request-changed', onMessageEvent);
     window.addEventListener('arvdoul:follow-request-changed', onMessageEvent);
+    navigator?.serviceWorker?.addEventListener?.('message', onSwMessage);
     return () => {
       badgeListeners.delete(listener);
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('arvdoul:messages-read', onMessageEvent);
       window.removeEventListener('arvdoul:message-sent', onMessageEvent);
+      window.removeEventListener('arvdoul:unread-messages-changed', onUnreadMessagesChanged);
       window.removeEventListener('arvdoul:notification-read', onMessageEvent);
       window.removeEventListener('arvdoul:notification-incoming', onMessageEvent);
       window.removeEventListener('arvdoul:notification-deleted', onMessageEvent);
       window.removeEventListener('arvdoul:notifications_header_state', onNotificationsHeaderState);
       window.removeEventListener('arvdoul:friend-request-changed', onMessageEvent);
       window.removeEventListener('arvdoul:follow-request-changed', onMessageEvent);
+      navigator?.serviceWorker?.removeEventListener?.('message', onSwMessage);
     };
   }, [uid, refresh]);
 

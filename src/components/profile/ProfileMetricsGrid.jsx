@@ -425,7 +425,7 @@ const ProfileMetricsGrid = memo(({
   const followers = showFollowers ? pickCount(profile?.followerCount, profile?.followersCount) : null;
   const following = showFollowing ? pickCount(profile?.followingCount) : null;
   const friends = canViewFriends ? pickCount(profile?.friendCount, profile?.friendsCount) : null;
-  const likes = pickCount(profile?.likesReceived, profile?.likesCount, profile?.postsLikesCount, profile?.metrics?.totalLikes);
+  const likes = pickCount(profile?.likesReceived, profile?.likesCount, profile?.postsLikesCount, profile?.metrics?.likesCount, profile?.metrics?.totalLikes);
   const coinsCount = showEconomic ? pickCount(profile?.coins, profile?.coinBalance, profile?.balance) : null;
 
   const followerTrend = showFollowers ? formatGrowth(analytics?.followerGrowth) : null;

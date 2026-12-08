@@ -13,6 +13,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { getCallService, CALL_STATUS, CALL_TERMINAL_STATES } from '../services/callService';
+import { CALL_LIMITS } from '../config/messagingContracts.js';
 import { cn } from '../lib/utils';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import {
@@ -65,6 +66,7 @@ export default function CallScreen() {
   const timerRef = useRef(null);
   const statsTimerRef = useRef(null);
   const ringTimerRef = useRef(null);
+  const ringDeadlineTimerRef = useRef(null);
   const audioCtxRef = useRef(null);
   const endedRef = useRef(false);
   const connectedRef = useRef(false);
@@ -74,6 +76,10 @@ export default function CallScreen() {
     if (ringTimerRef.current) {
       clearInterval(ringTimerRef.current);
       ringTimerRef.current = null;
+    }
+    if (ringDeadlineTimerRef.current) {
+      clearTimeout(ringDeadlineTimerRef.current);
+      ringDeadlineTimerRef.current = null;
     }
     if (audioCtxRef.current) {
       try { audioCtxRef.current.close(); } catch { /* noop */ }
@@ -150,7 +156,13 @@ export default function CallScreen() {
     endCallRef.current = endCall;
   }, [endCall]);
 
-  useEffect(() => () => { endCallRef.current?.(); }, []);
+  useEffect(() => () => {
+    if (ringDeadlineTimerRef.current) {
+      clearTimeout(ringDeadlineTimerRef.current);
+      ringDeadlineTimerRef.current = null;
+    }
+    endCallRef.current?.();
+  }, []);
 
   useEffect(() => {
     if (!user?.uid || !conversationId) return undefined;
@@ -213,7 +225,23 @@ export default function CallScreen() {
         if (cancelled) return;
         callIdRef.current = callId;
         setStatus(CALL_STATUS.RINGING);
-        if (isCaller) startRingTone();
+        if (isCaller) {
+          startRingTone();
+          if (ringDeadlineTimerRef.current) clearTimeout(ringDeadlineTimerRef.current);
+          ringDeadlineTimerRef.current = setTimeout(async () => {
+            ringDeadlineTimerRef.current = null;
+            if (endedRef.current || connectedRef.current || !callIdRef.current) return;
+            try {
+              await getCallService().respondToCall(callIdRef.current, 'timeout');
+            } catch (timeoutErr) {
+              __log.warn('[Call] Ring timeout transition skipped:', timeoutErr?.message);
+            }
+            if (!endedRef.current && !connectedRef.current) {
+              await endCallRef.current?.('No answer');
+              toast.info('No answer');
+            }
+          }, CALL_LIMITS.RING_TIMEOUT_MS || 45000);
+        }
 
         const iceConfig = svc.getIceConfiguration(serverIceConfig);
         const pc = new RTCPeerConnection({ iceServers: iceConfig.iceServers });

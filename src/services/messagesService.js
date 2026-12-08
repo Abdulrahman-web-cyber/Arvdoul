@@ -90,6 +90,7 @@ const MESSAGING_CONFIG = {
     REACTION: 'reaction',
     REPLY: 'reply',
     FORWARD: 'forward',
+    CALL: 'call',
     SYSTEM: 'system',
     AD: 'ad',
     VIEW_ONCE: 'view_once',
@@ -361,7 +362,54 @@ class OfflineMessageQueue {
     }
   }
 
-  /** Listen for per-message queue results: cb({ messageId, status: 'sent'|'failed', error }) */
+  _sanitizeRecordForIdb(message) {
+    const data = message?.data && typeof message.data === 'object' ? { ...message.data } : {};
+    if (data.media && typeof data.media === 'object') {
+      const nextMedia = { ...data.media };
+      const rawFile = nextMedia.file;
+      if (rawFile && typeof rawFile === 'object' && typeof Blob !== 'undefined' && rawFile instanceof Blob) {
+        nextMedia.__arvdoulBlob = {
+          blob: rawFile,
+          name: rawFile.name || nextMedia.name || 'attachment',
+          type: rawFile.type || nextMedia.type || 'application/octet-stream',
+          size: rawFile.size || nextMedia.size || 0,
+          lastModified: rawFile.lastModified || Date.now(),
+        };
+        delete nextMedia.file;
+      }
+      data.media = nextMedia;
+    }
+    const rawOpts = message?.options && typeof message.options === 'object' ? message.options : {};
+    const safeOptions = {
+      idempotencyKey: rawOpts.idempotencyKey || message?.id || null,
+      clientId: rawOpts.clientId || null,
+      sentAt: rawOpts.sentAt || Date.now(),
+      viewOnce: Boolean(rawOpts.viewOnce),
+    };
+    return {
+      id: message?.id || safeOptions.idempotencyKey || `offline_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      conversationId: message?.conversationId,
+      data,
+      options: safeOptions,
+    };
+  }
+
+  _hydrateRecordFromIdb(msg) {
+    if (!msg || typeof msg !== 'object') return msg;
+    const data = msg.data && typeof msg.data === 'object' ? { ...msg.data } : {};
+    if (data.media && typeof data.media === 'object' && data.media.__arvdoulBlob?.blob) {
+      const meta = data.media.__arvdoulBlob;
+      const reconstructed = typeof File === 'function'
+        ? new File([meta.blob], meta.name || 'attachment', { type: meta.type || 'application/octet-stream', lastModified: meta.lastModified || Date.now() })
+        : meta.blob;
+      const hydratedMedia = { ...data.media, file: reconstructed };
+      delete hydratedMedia.__arvdoulBlob;
+      data.media = hydratedMedia;
+    }
+    return { ...msg, data };
+  }
+
+  /** Listen for per-message queue results: cb({ messageId, status: 'queued'|'sending'|'sent'|'failed'|'cancelled', conversationId, error }) */
   onStatus(cb) { this.statusListeners.add(cb); return () => this.statusListeners.delete(cb); }
   _emitStatus(status) { this.statusListeners.forEach((cb) => { try { cb(status); } catch { /* noop */ } }); }
 
@@ -371,9 +419,19 @@ class OfflineMessageQueue {
     // message. Without this a message account A queued offline replayed as
     // account B on the same device (sent into the wrong user's conversation).
     const ownerUid = this.service?.auth?.currentUser?.uid || null;
-    const record = { ...message, ownerUid, attempts: 0, status: 'queued', queuedAt: Date.now() };
+    const safePayload = this._sanitizeRecordForIdb(message);
+    const record = { ...safePayload, ownerUid, attempts: 0, status: 'queued', queuedAt: Date.now() };
     const key = await db.add('queue', record);
-    this.sync();
+    this._emitStatus({
+      messageId: record.id,
+      _key: key,
+      conversationId: record.conversationId,
+      status: 'queued',
+      message: record,
+    });
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      this.sync();
+    }
     return key;
   }
 
@@ -390,13 +448,36 @@ class OfflineMessageQueue {
   async getAll() {
     const db = await this.dbPromise;
     const [keys, values] = await Promise.all([db.getAllKeys('queue'), db.getAll('queue')]);
-    return values.map((v, i) => ({ ...v, _key: keys[i] }));
+    return values.map((v, i) => this._hydrateRecordFromIdb({ ...v, _key: keys[i] }));
+  }
+
+  async getQueuedForConversation(conversationId, ownerUid) {
+    if (!conversationId || !ownerUid) return [];
+    try {
+      const all = await this.getAll();
+      return all
+        .filter((m) => m.ownerUid === ownerUid && m.conversationId === conversationId && m.status !== 'cancelled')
+        .sort((a, b) => (a.queuedAt || 0) - (b.queuedAt || 0));
+    } catch {
+      return [];
+    }
+  }
+
+  async cancelQueued(idOrKey, ownerUid) {
+    if (idOrKey == null || !ownerUid) return false;
+    const all = await this.getAll();
+    const target = all.find((m) => m.ownerUid === ownerUid && (m._key === idOrKey || m.id === idOrKey || m.options?.clientId === idOrKey));
+    if (!target) return false;
+    await this.remove(target._key);
+    this._emitStatus({ messageId: target.id, conversationId: target.conversationId, status: 'cancelled' });
+    return true;
   }
 
   async getPendingCount() {
     try {
+      const sessionUid = this.service?.auth?.currentUser?.uid || null;
       const all = await this.getAll();
-      return all.filter((m) => m.status === 'queued').length;
+      return all.filter((m) => (!sessionUid || m.ownerUid === sessionUid) && m.status === 'queued').length;
     } catch { return 0; }
   }
 
@@ -416,6 +497,7 @@ class OfflineMessageQueue {
 
   async sync() {
     if (this.isSyncing) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     this.isSyncing = true;
     try {
       // Only replay messages owned by the live session. A queued message
@@ -428,14 +510,17 @@ class OfflineMessageQueue {
       for (const msg of queue) {
         if (!sessionUid || msg.ownerUid !== sessionUid) continue;
         if (msg.status === 'failed' && (msg.attempts || 0) >= this.maxAttempts) continue;
+        this._emitStatus({ messageId: msg.id || msg._key, conversationId: msg.conversationId, status: 'sending' });
         try {
-          const result = await this.service.sendMessage(msg.conversationId, msg.data, { ...msg.options, offlineRetry: true });
+          const result = await this.service.sendMessage(msg.conversationId, msg.data, { ...(msg.options || {}), offlineRetry: true });
           await this.remove(msg._key);
-          this._emitStatus({ messageId: result?.messageId || msg.id, status: 'sent', conversationId: msg.conversationId });
+          this._emitStatus({ messageId: result?.messageId || msg.id, originalId: msg.id, status: 'sent', conversationId: msg.conversationId });
         } catch (err) {
-          const code = err?.code || err?.message || '';
-          const transient = /unavailable|offline|network|rate-limit|fetch|timed?out|INTERNAL|UNAVAILABLE/i.test(code);
+          const code = String(err?.code || err?.message || '');
+          const transient = (typeof navigator !== 'undefined' && navigator.onLine === false)
+            || /unavailable|offline|network|rate-limit|fetch|timed?out|deadline-exceeded|aborted|INTERNAL|UNAVAILABLE/i.test(code);
           if (transient) {
+            this._emitStatus({ messageId: msg.id || msg._key, conversationId: msg.conversationId, status: 'queued' });
             // Keep at head; retried on the next sync (online event /
             // visibility change / manual trigger). Never dropped.
             break;
@@ -631,6 +716,7 @@ class UltimateMessagingService {
   _notifyUnreadChanged(detail = null) {
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('arvdoul:messages-read', detail ? { detail } : undefined));
+      window.dispatchEvent(new CustomEvent('arvdoul:unread-messages-changed', detail ? { detail } : undefined));
     }
   }
 
@@ -1324,11 +1410,15 @@ class UltimateMessagingService {
 
       const enriched = conversations.map(c => {
         const other = c.type === 'direct' ? (c.participants || []).find(p => p !== userId) : null;
+        const clearedMs = this._getClearedAtMs(c, userId);
+        const candidateLast = lastMessages.get(c.id) || c.lastMessage || null;
+        const lastMs = this._toMillis(candidateLast?.timestamp || candidateLast?.createdAt) || 0;
+        const visibleLast = (clearedMs > 0 && lastMs > 0 && lastMs <= clearedMs) ? null : candidateLast;
         return {
           ...c,
           participantDetails: (c.participants || []).map(pid => details[pid] || null).filter(Boolean),
           presenceOnline: Boolean(other && presenceMap.get(other)?.isOnline),
-          lastMessage: lastMessages.get(c.id) || c.lastMessage || null,
+          lastMessage: visibleLast,
           unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
         };
       });
@@ -1373,7 +1463,7 @@ class UltimateMessagingService {
       return this._scheduleMessage(conversationId, messageData, options);
     }
 
-    if (!navigator.onLine) {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
       const offlineKey = options.idempotencyKey || await this._generateIdempotencyKey(messageData, currentUser.uid, conversationId);
       await this.offlineQueue.add({
         id: offlineKey,
@@ -1381,6 +1471,11 @@ class UltimateMessagingService {
         data: messageData,
         options: { ...options, idempotencyKey: offlineKey },
       });
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('arvdoul:message-sent', {
+          detail: { conversationId, messageId: offlineKey, senderId: currentUser.uid, queued: true, timestamp: Date.now() },
+        }));
+      }
       return {
         success: true,
         offlineQueued: true,
@@ -1454,109 +1549,128 @@ class UltimateMessagingService {
 
     const validated = await this._validateMessage(messageData, conversationId, currentUser.uid);
     let mediaInfo = null;
-    if (this._isMediaMessage(validated.type) && validated.media?.file) {
-      mediaInfo = await this._uploadMessageMedia(idempotencyKey, validated.media.file, currentUser.uid, options, conversationId);
-    }
-
-    const disappearSeconds = conv.conversation?.ephemeral && Number(conv.conversation?.disappearAfter) > 0
-      ? Number(conv.conversation.disappearAfter)
-      : null;
-    const ttlExpiresAt = disappearSeconds
-      ? new Date(Date.now() + disappearSeconds * 1000)
-      : new Date(Date.now() + MESSAGING_CONFIG.MESSAGE_TTL_DAYS * 24 * 60 * 60 * 1000);
-
     let encryptedPayload = null;
-    if (MESSAGING_CONFIG.ENCRYPTION.ENABLED && featureFlagService.isEnabled('messaging.e2ee') && validated.type === MESSAGING_CONFIG.MESSAGE_TYPES.TEXT) {
-      // Best-effort E2EE. Encryption requires the sender's private key to be
-      // unlocked and every participant to have published a public key. Until
-      // key provisioning is wired, an unconditional gate would throw on the
-      // first text of every conversation and no message would ever send; so
-      // encrypt when the keys are present and fall back to plaintext otherwise.
-      const currentPrivateKey = this._getSessionPrivateKey(currentUser.uid, { silent: true });
-      const currentPublicKey = await this.getUserPublicKey(currentUser.uid);
-      const participantPublicKeys = {};
-      let canEncrypt = Boolean(currentPrivateKey && currentPublicKey);
-      if (canEncrypt) {
-        for (const userId of conv.conversation.participants) {
-          const publicKey = await this.getUserPublicKey(userId);
-          if (!publicKey) { canEncrypt = false; break; }
-          participantPublicKeys[userId] = publicKey;
+    let message = null;
+    let previewText = '';
+
+    try {
+      if (this._isMediaMessage(validated.type) && validated.media?.file) {
+        mediaInfo = await this._uploadMessageMedia(idempotencyKey, validated.media.file, currentUser.uid, options, conversationId);
+      }
+
+      const disappearSeconds = conv.conversation?.ephemeral && Number(conv.conversation?.disappearAfter) > 0
+        ? Number(conv.conversation.disappearAfter)
+        : null;
+      const ttlExpiresAt = disappearSeconds
+        ? new Date(Date.now() + disappearSeconds * 1000)
+        : new Date(Date.now() + MESSAGING_CONFIG.MESSAGE_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+      if (MESSAGING_CONFIG.ENCRYPTION.ENABLED && featureFlagService.isEnabled('messaging.e2ee') && validated.type === MESSAGING_CONFIG.MESSAGE_TYPES.TEXT) {
+        const currentPrivateKey = this._getSessionPrivateKey(currentUser.uid, { silent: true });
+        const currentPublicKey = await this.getUserPublicKey(currentUser.uid);
+        const participantPublicKeys = {};
+        let canEncrypt = Boolean(currentPrivateKey && currentPublicKey);
+        if (canEncrypt) {
+          for (const userId of conv.conversation.participants) {
+            const publicKey = await this.getUserPublicKey(userId);
+            if (!publicKey) { canEncrypt = false; break; }
+            participantPublicKeys[userId] = publicKey;
+          }
+        }
+        if (canEncrypt) {
+          const plaintext = validated.content;
+          const symKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+          const symKeyRaw = await crypto.subtle.exportKey('raw', symKey);
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, symKey, new TextEncoder().encode(plaintext));
+
+          const recipientKeys = {};
+          for (const userId of conv.conversation.participants) {
+            const sharedSecret = await deriveSharedSecret(currentPrivateKey, participantPublicKeys[userId]);
+            recipientKeys[userId] = await encryptWithSharedSecret(sharedSecret, arrayBufferToBase64(symKeyRaw));
+          }
+          encryptedPayload = {
+            iv: arrayBufferToBase64(iv),
+            data: arrayBufferToBase64(encrypted),
+            recipientKeys,
+            senderPublicKey: currentPublicKey,
+          };
+          validated.content = null;
         }
       }
-      if (canEncrypt) {
-        const plaintext = validated.content;
-        const symKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
-        const symKeyRaw = await crypto.subtle.exportKey('raw', symKey);
-        const iv = crypto.getRandomValues(new Uint8Array(12));
-        const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, symKey, new TextEncoder().encode(plaintext));
 
-        const recipientKeys = {};
-        for (const userId of conv.conversation.participants) {
-          const sharedSecret = await deriveSharedSecret(currentPrivateKey, participantPublicKeys[userId]);
-          recipientKeys[userId] = await encryptWithSharedSecret(sharedSecret, arrayBufferToBase64(symKeyRaw));
-        }
-        encryptedPayload = {
-          iv: arrayBufferToBase64(iv),
-          data: arrayBufferToBase64(encrypted),
-          recipientKeys,
-          senderPublicKey: currentPublicKey,
-        };
-        validated.content = null;
-      }
-    }
+      message = this._buildMessage(
+        idempotencyKey,
+        conversationId,
+        currentUser,
+        validated,
+        mediaInfo || validated.media || null,
+        ttlExpiresAt,
+        encryptedPayload
+      );
 
-    const message = this._buildMessage(
-      idempotencyKey,
-      conversationId,
-      currentUser,
-      validated,
-      mediaInfo || validated.media || null,
-      ttlExpiresAt,
-      encryptedPayload
-    );
+      const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, new Date());
+      const msgRef = this.fs.doc(this.firestore, ...messagesSubPath.split('/'), idempotencyKey);
+      const lastMessageRef = this.fs.doc(this.firestore, 'last_messages', conversationId);
+      const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
 
-    // `message.createdAt` is a serverTimestamp() sentinel until the write is
-    // committed, so it has no .toDate(); passing it here threw a TypeError on
-    // every send. The shard for a new message is simply the current month —
-    // every other call site passes a real Date for the same reason.
-    const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conv.conversation, new Date());
-    const msgRef = this.fs.doc(this.firestore, ...messagesSubPath.split('/'), idempotencyKey);
-    const lastMessageRef = this.fs.doc(this.firestore, 'last_messages', conversationId);
-    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-
-    const previewText = this._getMessagePreview(message);
-    await this.fs.runTransaction(this.firestore, async (transaction) => {
-      transaction.set(msgRef, message);
-      transaction.set(lastMessageRef, {
-        messageId: idempotencyKey,
-        text: previewText,
-        senderId: currentUser.uid,
-        type: message.type,
-        timestamp: message.createdAt,
-        updatedAt: this.fs.serverTimestamp(),
-      });
-      transaction.update(convRef, {
-        lastMessage: {
+      previewText = this._getMessagePreview(message);
+      await this.fs.runTransaction(this.firestore, async (transaction) => {
+        transaction.set(msgRef, message);
+        transaction.set(lastMessageRef, {
           messageId: idempotencyKey,
           text: previewText,
           senderId: currentUser.uid,
           type: message.type,
           timestamp: message.createdAt,
-        },
-        lastActivity: message.createdAt,
-        updatedAt: message.createdAt,
-      });
-      if (MESSAGING_CONFIG.DEDUPLICATION.ENABLED) {
-        const dedupeRef = this.fs.doc(this.firestore, 'message_dedupe', idempotencyKey);
-        transaction.set(dedupeRef, {
-          // The rules bind a dedupe record to its sender, so an attacker cannot
-          // pre-create a victim's key to suppress their message.
-          senderId: currentUser.uid,
-          createdAt: this.fs.serverTimestamp(),
-          expiresAt: new Date(Date.now() + MESSAGING_CONFIG.DEDUPLICATION.WINDOW_SECONDS * 1000),
+          updatedAt: this.fs.serverTimestamp(),
         });
+        transaction.update(convRef, {
+          lastMessage: {
+            messageId: idempotencyKey,
+            text: previewText,
+            senderId: currentUser.uid,
+            type: message.type,
+            timestamp: message.createdAt,
+          },
+          lastActivity: message.createdAt,
+          updatedAt: message.createdAt,
+        });
+        if (MESSAGING_CONFIG.DEDUPLICATION.ENABLED) {
+          const dedupeRef = this.fs.doc(this.firestore, 'message_dedupe', idempotencyKey);
+          transaction.set(dedupeRef, {
+            senderId: currentUser.uid,
+            createdAt: this.fs.serverTimestamp(),
+            expiresAt: new Date(Date.now() + MESSAGING_CONFIG.DEDUPLICATION.WINDOW_SECONDS * 1000),
+          });
+        }
+      });
+    } catch (sendErr) {
+      const errSignature = String(sendErr?.code || sendErr?.message || '');
+      const isTransient = !options.offlineRetry
+        && ((typeof navigator !== 'undefined' && !navigator.onLine)
+          || /unavailable|offline|network|failed to fetch|timed?out|deadline-exceeded|aborted|INTERNAL|UNAVAILABLE/i.test(errSignature));
+      if (isTransient) {
+        await this.offlineQueue.add({
+          id: idempotencyKey,
+          conversationId,
+          data: messageData,
+          options: { ...options, idempotencyKey },
+        });
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('arvdoul:message-sent', {
+            detail: { conversationId, messageId: idempotencyKey, senderId: currentUser.uid, queued: true, timestamp: Date.now() },
+          }));
+        }
+        return {
+          success: true,
+          offlineQueued: true,
+          deliveryState: MESSAGE_DELIVERY_STATES.QUEUED,
+          messageId: idempotencyKey,
+        };
       }
-    });
+      throw sendErr;
+    }
 
     // Unread counters are incremented SERVER-SIDE by the
     // onMessageCreated trigger (functions/messaging.js) — client-side writes
@@ -2042,7 +2156,11 @@ class UltimateMessagingService {
       });
       this._trackRead('getMessages', 1);
       let messages = fetched.messages;
-      messages = messages.filter((m) => !Array.isArray(m.deletedFor) || !m.deletedFor.includes(currentUser.uid));
+      const clearedMs = this._getClearedAtMs(conv.conversation, currentUser.uid);
+      messages = messages.filter((m) => (
+        (!Array.isArray(m.deletedFor) || !m.deletedFor.includes(currentUser.uid))
+        && (clearedMs <= 0 || this._messageTime(m) > clearedMs)
+      ));
 
       if (MESSAGING_CONFIG.ENCRYPTION.ENABLED && featureFlagService.isEnabled('messaging.e2ee') && this.unlockedPrivateKeys.get(currentUser.uid)) {
         await Promise.all(messages.map((msg) => this._decryptMessageIfUnlocked(msg, currentUser.uid)));
@@ -2071,10 +2189,14 @@ class UltimateMessagingService {
         await this.loadMessageReactions(conversationId, liveMessages);
       }
 
+      const effectiveHasMore = clearedMs > 0 && liveMessages.length < fetched.messages.length
+        ? false
+        : fetched.hasMore;
+
       const result = {
         success: true,
         messages: liveMessages,
-        hasMore: fetched.hasMore,
+        hasMore: effectiveHasMore,
         conversationId,
       };
 
@@ -2099,6 +2221,11 @@ class UltimateMessagingService {
 
   _messageTime(msg) {
     return this._toMillis(msg?.createdAt) ?? 0;
+  }
+
+  _getClearedAtMs(conversation, userId) {
+    if (!conversation?.clearedAt || !userId) return 0;
+    return this._toMillis(conversation.clearedAt[userId]) || 0;
   }
 
   async markConversationAsRead(conversationId, userId) {
@@ -2325,10 +2452,14 @@ class UltimateMessagingService {
         }
       };
 
+      let activeConversation = conv.conversation;
       const handleSnapshot = (snap) => {
+        const clearedMs = this._getClearedAtMs(activeConversation, userId);
         snap.docChanges().forEach((change) => {
           const msg = change.doc.data() || {};
-          const hiddenForViewer = Array.isArray(msg.deletedFor) && msg.deletedFor.includes(userId);
+          const msgMs = this._messageTime(msg);
+          const hiddenByClear = clearedMs > 0 && msgMs > 0 && msgMs <= clearedMs;
+          const hiddenForViewer = hiddenByClear || (Array.isArray(msg.deletedFor) && msg.deletedFor.includes(userId));
           // Expiry is a read-time contract on every path, not only getMessages.
           // Without this, a message that expired while the chat was open stayed
           // visible through the live snapshot (and could be re-cached).
@@ -2415,6 +2546,7 @@ class UltimateMessagingService {
         if (cachedConv?.lastDelivered || incomingData.lastDelivered) {
           incomingData.lastDelivered = mergeReadCursorMap(cachedConv?.lastDelivered || {}, incomingData.lastDelivered || {});
         }
+        activeConversation = incomingData;
         this.conversationsCache.set(conversationId, { ...(cachedConv || {}), ...incomingData });
         callback({ type: 'conversation_updated', conversation: incomingData, conversationId });
       }, (err) => {
@@ -2520,20 +2652,35 @@ class UltimateMessagingService {
 
           const enriched = rawConvs.slice(0, pageSize).map((c) => {
             const other = c.type === 'direct' ? (c.participants || []).find((p) => p !== userId) : null;
+            const clearedMs = this._getClearedAtMs(c, userId);
+            const candidateLast = lastMessages.get(c.id) || c.lastMessage || null;
+            const lastMs = this._toMillis(candidateLast?.timestamp || candidateLast?.createdAt) || 0;
+            const visibleLast = (clearedMs > 0 && lastMs > 0 && lastMs <= clearedMs) ? null : candidateLast;
             return {
               ...c,
               participantDetails: (c.participants || []).map((pid) => details[pid] || null).filter(Boolean),
               presenceOnline: Boolean(other && presenceMap.get(other)?.isOnline),
-              lastMessage: lastMessages.get(c.id) || c.lastMessage || null,
+              lastMessage: visibleLast,
               unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
             };
           });
+
+          const totalUnread = enriched.reduce(
+            (sum, c) => sum + (c?.isAd || c?.archivedBy?.includes(userId) ? 0 : Math.max(0, Number(c?.unreadCount) || 0)),
+            0
+          );
+          if ((!snap.metadata?.fromCache || totalUnread > 0 || enriched.length > 0) && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('arvdoul:unread-messages-changed', {
+              detail: { userId, totalUnread, source: 'subscription' },
+            }));
+          }
 
           callback({
             success: true,
             state: 'live',
             fromCache: Boolean(snap.metadata?.fromCache),
             conversations: enriched,
+            totalUnread,
             hasMore: snap.docs.length > pageSize,
             nextCursor: enriched.length ? enriched[enriched.length - 1].id : null,
           });
@@ -2951,17 +3098,111 @@ class UltimateMessagingService {
 
   async hideConversation(conversationId, userId) {
     await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { hiddenFor: arrayUnion(userId), updatedAt: this.fs.serverTimestamp() });
+    await this.fs.updateDoc(convRef, { hiddenFor: arrayUnion(uid), updatedAt: this.fs.serverTimestamp() });
     this.conversationsCache.delete(conversationId);
+    this._invalidateUserConversationsCache?.(uid);
     return { success: true };
   }
 
   async unhideConversation(conversationId, userId) {
     await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
     const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
-    await this.fs.updateDoc(convRef, { hiddenFor: arrayRemove(userId), updatedAt: this.fs.serverTimestamp() });
+    await this.fs.updateDoc(convRef, { hiddenFor: arrayRemove(uid), updatedAt: this.fs.serverTimestamp() });
     this.conversationsCache.delete(conversationId);
+    this._invalidateUserConversationsCache?.(uid);
+    return { success: true };
+  }
+
+  async clearConversationHistory(conversationId, userId) {
+    await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
+    if (!conversationId || !uid) return { success: false };
+    const conv = await this.getConversation(conversationId);
+    if (!conv.success) throw new Error(conv.error || 'Conversation not found');
+
+    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
+    await this.fs.runTransaction(this.firestore, async (transaction) => {
+      const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.SHARD_COUNT;
+      const counterId = `unread_${conversationId}_${uid}`;
+      const shardRefs = [];
+      for (let shard = 0; shard < shardCount; shard++) {
+        shardRefs.push(this.fs.doc(this.firestore, 'unread_counters', counterId, 'shards', shard.toString()));
+      }
+      const shardSnaps = await Promise.all(shardRefs.map((ref) => transaction.get(ref)));
+      let totalReset = 0;
+      shardSnaps.forEach((snap, idx) => {
+        const count = snap.exists() ? (Number(snap.data()?.count) || 0) : 0;
+        totalReset += count;
+        if (snap.exists() && count !== 0) {
+          transaction.set(shardRefs[idx], { count: 0, updatedAt: this.fs.serverTimestamp() });
+        }
+      });
+      if (totalReset !== 0) {
+        await this._adjustTotalUnread(uid, -totalReset, transaction);
+      }
+      transaction.update(convRef, {
+        [`clearedAt.${uid}`]: this.fs.serverTimestamp(),
+        [`lastRead.${uid}`]: this.fs.serverTimestamp(),
+        updatedAt: this.fs.serverTimestamp(),
+      });
+    });
+
+    this.conversationsCache.delete(conversationId);
+    this._invalidateConversationMessagesCache(conversationId);
+    this._invalidateUserConversationsCache?.(uid);
+    import('../utils/localContentCache.js')
+      .then(({ removeWarmThread }) => removeWarmThread?.(uid, conversationId))
+      .catch(() => {});
+    this._notifyUnreadChanged({ conversationId, userId: uid });
+    return { success: true };
+  }
+
+  async deleteConversation(conversationId, userId) {
+    await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
+    if (!conversationId || !uid) return { success: false };
+    const conv = await this.getConversation(conversationId);
+    if (!conv.success) throw new Error(conv.error || 'Conversation not found');
+
+    const convRef = this.fs.doc(this.firestore, 'conversations', conversationId);
+    await this.fs.runTransaction(this.firestore, async (transaction) => {
+      const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.SHARD_COUNT;
+      const counterId = `unread_${conversationId}_${uid}`;
+      const shardRefs = [];
+      for (let shard = 0; shard < shardCount; shard++) {
+        shardRefs.push(this.fs.doc(this.firestore, 'unread_counters', counterId, 'shards', shard.toString()));
+      }
+      const shardSnaps = await Promise.all(shardRefs.map((ref) => transaction.get(ref)));
+      let totalReset = 0;
+      shardSnaps.forEach((snap, idx) => {
+        const count = snap.exists() ? (Number(snap.data()?.count) || 0) : 0;
+        totalReset += count;
+        if (snap.exists() && count !== 0) {
+          transaction.set(shardRefs[idx], { count: 0, updatedAt: this.fs.serverTimestamp() });
+        }
+      });
+      if (totalReset !== 0) {
+        await this._adjustTotalUnread(uid, -totalReset, transaction);
+      }
+      transaction.update(convRef, {
+        hiddenFor: this.fs.arrayUnion(uid),
+        pinnedBy: this.fs.arrayRemove(uid),
+        [`clearedAt.${uid}`]: this.fs.serverTimestamp(),
+        [`lastRead.${uid}`]: this.fs.serverTimestamp(),
+        updatedAt: this.fs.serverTimestamp(),
+      });
+    });
+
+    this.conversationsCache.delete(conversationId);
+    this._invalidateConversationMessagesCache(conversationId);
+    this._invalidateUserConversationsCache?.(uid);
+    import('../utils/localContentCache.js')
+      .then(({ removeWarmThread }) => removeWarmThread?.(uid, conversationId))
+      .catch(() => {});
+    this._notifyUnreadChanged({ conversationId, userId: uid, deleted: true });
     return { success: true };
   }
 
@@ -4390,6 +4631,11 @@ class UltimateMessagingService {
       return msg.pollQuestion ? `Poll: ${String(msg.pollQuestion).slice(0, 44)}` : 'Poll';
     }
     if (msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.FORWARD) return msg.content ? `Forwarded: ${String(msg.content).slice(0, 40)}` : 'Forwarded message';
+    if (msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.CALL || msg.type === 'call') {
+      if (msg.content) return msg.content;
+      const callLabel = msg.callData?.callType === 'video' ? 'video call' : 'voice call';
+      return msg.callData?.status === 'ended' ? `Call · ${callLabel}` : `Missed ${callLabel}`;
+    }
     if (msg.type === MESSAGING_CONFIG.MESSAGE_TYPES.VIEW_ONCE) return 'View-once media';
     return 'Message';
   }
@@ -5029,6 +5275,22 @@ const messagingService = {
   unpinConversation: (cid, uid) => getMessagingService().unpinConversation(cid, uid),
   hideConversation: (cid, uid) => getMessagingService().hideConversation(cid, uid),
   unhideConversation: (cid, uid) => getMessagingService().unhideConversation(cid, uid),
+  clearConversationHistory: (cid, uid) => getMessagingService().clearConversationHistory(cid, uid),
+  deleteConversation: (cid, uid) => getMessagingService().deleteConversation(cid, uid),
+  getQueuedMessages: (cid, uid) => {
+    const svc = getMessagingService();
+    const owner = uid || svc.auth?.currentUser?.uid;
+    return svc.offlineQueue ? svc.offlineQueue.getQueuedForConversation(cid, owner) : Promise.resolve([]);
+  },
+  cancelQueuedMessage: (idOrKey, uid) => {
+    const svc = getMessagingService();
+    const owner = uid || svc.auth?.currentUser?.uid;
+    return svc.offlineQueue ? svc.offlineQueue.cancelQueued(idOrKey, owner) : Promise.resolve(false);
+  },
+  onOfflineQueueStatus: (cb) => {
+    const svc = getMessagingService();
+    return svc.offlineQueue ? svc.offlineQueue.onStatus(cb) : () => {};
+  },
   leaveGroup: (cid, uid) => getMessagingService().leaveGroup(cid, uid),
   requestToJoinGroup: (cid, uid) => getMessagingService().requestToJoinGroup(cid, uid),
   approveJoinRequest: (cid, reqUid, admin) => getMessagingService().approveJoinRequest(cid, reqUid, admin),
