@@ -1,4 +1,5 @@
 // src/screens/CreatePost/CreateQuestion.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useEditor, EditorContent } from '@tiptap/react';
@@ -8,7 +9,7 @@ import Placeholder from '@tiptap/extension-placeholder';
 import LinkExtension from '@tiptap/extension-link';
 import CharacterCount from '@tiptap/extension-character-count';
 import DOMPurify from 'dompurify';
-import * as Icons from 'lucide-react';
+import { CheckCircle2, Edit3, Eye, Save } from 'lucide-react';
 import 'tippy.js/dist/tippy.css';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -58,7 +59,7 @@ const QuestionPreview = React.memo(({ htmlContent }) => {
       });
       return parsed.body.innerHTML;
     } catch (err) {
-      console.warn('[CreateQuestion] Preview parse fallback:', err?.message);
+      __log.warn('[CreateQuestion] Preview parse fallback:', err?.message);
       return sanitized;
     }
   }, [htmlContent]);
@@ -197,7 +198,7 @@ export default function CreateQuestion() {
             aria-label={previewOpen ? 'Switch to question editor' : 'Preview question'}
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
-            {previewOpen ? <Icons.Edit3 className="w-3.5 h-3.5" /> : <Icons.Eye className="w-3.5 h-3.5" />}
+            {previewOpen ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
           </button>
 
@@ -212,7 +213,7 @@ export default function CreateQuestion() {
             {autoSaveStatus === 'saving' ? (
               <LoadingSpinner size="xs" color="white" />
             ) : (
-              <Icons.Save className="w-3.5 h-3.5" />
+              <Save className="w-3.5 h-3.5" />
             )}
             <span>Save Draft</span>
           </button>
@@ -244,7 +245,7 @@ export default function CreateQuestion() {
             )}
             {autoSaveStatus === 'saved' && lastSavedAt && (
               <>
-                <Icons.CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                 <span>
                   Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>

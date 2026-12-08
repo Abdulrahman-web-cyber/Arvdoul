@@ -45,7 +45,7 @@ const EMPTIES_LIST = /\bset[A-Za-z_$][\w$]*\s*\(\s*\[\s*\]\s*\)/;
 // Any observable outcome. Kept broad so a legitimate best-effort catch that
 // logs is never flagged.
 const OBSERVABLE =
-  /console\.|\bLogger\b|logger\.|toast|set[A-Za-z_$]*([Ee]rror|[Ff]ail|[Dd]enied)|throw\b|reportError|captureException|metricsService/;
+  /console\.|\bLogger\b|logger\.|__log\.|logIgnored|toast|set[A-Za-z_$]*([Ee]rror|[Ff]ail|[Dd]enied)|throw\b|reportError|captureException|metricsService/;
 
 // Extract every `catch (x) { ... }` body with its starting line.
 function catchBodies(source) {

@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { useEffect, useState } from 'react';
 import { WifiOff, Wifi, RefreshCw, Clock, CheckCircle2 } from 'lucide-react';
 import { subscribeSyncStatus, syncQueue } from '../offline/syncEngine.js';
@@ -49,7 +50,7 @@ export default function OfflineStatusScreen() {
           <button
             type="button"
             onClick={() => syncQueue().catch((e) => {
-              console.warn('Manual sync drain failed', e?.message);
+              __log.warn('Manual sync drain failed', e?.message);
             })}
             className="mt-4 w-full rounded-xl bg-white/10 hover:bg-white/20 transition px-4 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
           >

@@ -3,6 +3,7 @@
 // ARVDOUL SPONSORED AD CARD & REWARDED AD SYSTEM
 // Supports light & dark themes, real Firestore impression & click tracking, and Rewarded Ad video modal
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from 'framer-motion';
@@ -157,7 +158,7 @@ export default function SponsoredPostCard({
           adSensePushedRef.current = true;
         }
       } catch (e) {
-        console.warn('AdSense slot push skipped:', e?.message);
+        __log.warn('AdSense slot push skipped:', e?.message);
       }
     });
     return () => { active = false; };
@@ -180,12 +181,12 @@ export default function SponsoredPostCard({
                   campaignId: ad.campaignId,
                   eventType: 'impression',
                   placement: campaignPlacement,
-                }).catch((e) => console.warn('Campaign ad impression note:', e?.message));
+                }).catch((e) => __log.warn('Campaign ad impression note:', e?.message));
               } else {
                 getMonetizationService().recordAdImpression(adId, placement);
               }
             } catch (e) {
-              console.warn('Ad impression not recorded', e?.message);
+              __log.warn('Ad impression not recorded', e?.message);
             }
           }
         });
@@ -217,7 +218,7 @@ export default function SponsoredPostCard({
         getMonetizationService().recordAdImpression(adId, `${placement}_click`);
       }
     } catch (e) {
-      console.warn('Ad click tracking note:', e?.message);
+      __log.warn('Ad click tracking note:', e?.message);
     }
     const targetUrl = adClickUrl(ad);
     if (targetUrl) {
@@ -277,7 +278,7 @@ export default function SponsoredPostCard({
       const list = JSON.parse(localStorage.getItem(key) || '[]');
       if (!list.includes(ad.id)) localStorage.setItem(key, JSON.stringify([...list, ad.id].slice(-100)));
     } catch (e) {
-      console.warn('Hidden-ad record write failed', e?.message);
+      __log.warn('Hidden-ad record write failed', e?.message);
     }
     onAdHidden(ad.id);
     setAd(null);

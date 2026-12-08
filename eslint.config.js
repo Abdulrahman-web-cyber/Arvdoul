@@ -77,4 +77,14 @@ export default [
       'react-hooks/exhaustive-deps': 'warn',
     },
   },
+  {
+    // Must come after the general rule block: flat config applies later
+    // matching blocks last, so this is the override that wins for tests.
+    files: ['**/__tests__/**', '**/*.test.{js,jsx}', '**/*.spec.{js,jsx}', 'tests/**/*.{js,jsx}'],
+    rules: {
+      // Emulator/journey suites print their skip/status diagnostics to the
+      // test runner's console; that is test output, not application logging.
+      'no-console': 'off',
+    },
+  },
 ];

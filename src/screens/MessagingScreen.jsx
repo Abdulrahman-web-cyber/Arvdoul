@@ -1,8 +1,9 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/MessagingScreen.jsx
 
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -277,7 +278,17 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   const hasWarmConversations = Boolean(
     Array.isArray(initialWarmInbox?.conversations) && initialWarmInbox.conversations.length > 0
   );
-  const [activeFilter, setActiveFilter] = useState('all');
+  const [searchParams] = useSearchParams();
+  const [activeFilter, setActiveFilter] = useState(() => {
+    const tab = searchParams.get('tab');
+    return ['requests', 'calls', 'unread', 'groups', 'personal', 'channels', 'archived'].includes(tab) ? tab : 'all';
+  });
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (['requests', 'calls', 'unread', 'groups', 'personal', 'channels', 'archived'].includes(tab)) {
+      setActiveFilter(tab);
+    }
+  }, [searchParams]);
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [conversations, setConversations] = useState(() => (
@@ -338,7 +349,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     [conversations]
   );
 
-  const [draftVersion, setDraftVersion] = useState(0);
+  const [, setDraftVersion] = useState(0);
   const lastInboxLoadRef = useRef(0);
   useEffect(() => {
     let cancelled = false;
@@ -547,7 +558,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           }
         })
         .catch((err) => {
-          console.warn('Live inbox subscription setup failed:', err?.message || err);
+          __log.warn('Live inbox subscription setup failed:', err?.message || err);
           if (!cancelled) load(true);
         });
     } else if (!authLoading) {
@@ -648,7 +659,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           writeWarmConversations(user.uid, { conversations: conversationsRef.current, messageRequests: nextRequests });
         }
       } catch (err) {
-        console.warn('Failed to load message requests:', err);
+        __log.warn('Failed to load message requests:', err);
         if (!cancelled && requestsRef.current.length === 0) setMessageRequests([]);
       }
     };
@@ -843,6 +854,25 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     [user?.uid]
   );
 
+  const handleMarkSingleUnread = useCallback(
+    async (conversationId) => {
+      if (!user?.uid || !conversationId) return;
+      setOpenMenuId(null);
+      setConversations((prev) => {
+        const next = prev.map((c) => (c.id === conversationId ? { ...c, unread: Math.max(1, Number(c.unread) || 0) } : c));
+        writeWarmConversations(user.uid, { conversations: next, messageRequests: requestsRef.current });
+        return next;
+      });
+      try {
+        const { getMessagingService } = await import('../services/messagesService.js');
+        await getMessagingService().markConversationAsUnread(conversationId, user.uid);
+      } catch (err) {
+        toast.error(err?.message || 'Could not mark conversation as unread');
+      }
+    },
+    [user?.uid]
+  );
+
   const handleHideConversation = useCallback(
     async (conversationId) => {
       if (!user?.uid || !conversationId) return;
@@ -868,7 +898,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
 
   const draftMap = useMemo(
     () => (user?.uid ? listDraftConversationMap(user.uid) : {}),
-    [user?.uid, conversations, draftVersion]
+    [user?.uid]
   );
 
   const filteredConversations = useMemo(() => {
@@ -1076,7 +1106,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           .slice(0, 15);
         setGlobalResults(flat);
       } catch (err) {
-        console.warn('[Inbox] global message search failed', err?.message);
+        __log.warn('[Inbox] global message search failed', err?.message);
         if (!cancelled) setGlobalResults([]);
       } finally {
         if (!cancelled) setSearchingGlobal(false);
@@ -1204,7 +1234,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         });
         setActiveVibeCreators(items);
       } catch (err) {
-        console.warn('Failed to load active vibes in inbox:', err?.message || err);
+        __log.warn('Failed to load active vibes in inbox:', err?.message || err);
         if (!cancelled) setActiveVibeCreators([]);
       }
     })();
@@ -2131,7 +2161,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                             : 'bg-white border-slate-200 text-slate-800'
                         )}
                       >
-                        {item.unread > 0 && (
+                        {item.unread > 0 ? (
                           <button
                             type="button"
                             role="menuitem"
@@ -2143,6 +2173,19 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                           >
                             <CheckCheck className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
                             <span>Mark as read</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => handleMarkSingleUnread(item.id)}
+                            className={cn(
+                              'w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors',
+                              isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                            )}
+                          >
+                            <Mail className="w-3.5 h-3.5 text-purple-400" aria-hidden="true" />
+                            <span>Mark as unread</span>
                           </button>
                         )}
 

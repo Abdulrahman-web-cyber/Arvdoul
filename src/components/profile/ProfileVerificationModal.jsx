@@ -10,6 +10,7 @@
  * 
  * @component
  */
+import { logger as __log } from '../../utils/Logger.js';
 
 import { memo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -62,7 +63,7 @@ export const ProfileVerificationModal = memo(({
         const app = await userService.getVerificationApplication(userId);
         if (active) setPendingApplication(app);
       } catch (err) {
-        console.warn('Failed to load application status:', err);
+        __log.warn('Failed to load application status:', err);
       } finally {
         if (active) setLoadingApp(false);
       }

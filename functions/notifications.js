@@ -11,7 +11,6 @@ const { log } = require('./logger');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
-const { CloudTasksClient } = require('@google-cloud/tasks');
 const { checkRateLimit } = require('./rateLimit');
 const { checkIsAdmin, getUserEmail, getRuntimeConfig } = require('./auth');
 const { writeAudit } = require('./admin');
@@ -424,8 +423,6 @@ const CLIENT_SOCIAL_NOTIFICATION_TYPES = new Set([
   'message',
   'group_message',
   'message_request',
-  'voice_call',
-  'video_call',
   'group_join_request',
   'event_invite',
   'event_rsvp',
@@ -439,10 +436,6 @@ const CLIENT_SOCIAL_NOTIFICATION_TYPES = new Set([
   'story_collaboration',
   'community_announcement',
   'community_activity',
-  'incoming_call',
-  'missed_call',
-  'creator_request',
-  'royal_announcement',
   'channel_mention',
 ]);
 const CLIENT_SELF_NOTIFICATION_TYPES = new Set(['welcome', 'system']);

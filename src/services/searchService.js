@@ -365,6 +365,11 @@ class UltimateSearchService {
     this.lastSearchKey = null;
     this.insightsClient = null;
     this.blockCache = new Map();
+    // Firestore fallback cursors are DocumentSnapshot objects, not strings.
+    // Keep a bounded token->cursor map so page 2 can resume instead of
+    // re-running page 1.
+    this.fallbackCursorCache = new Map();
+    this.fallbackCursorSeq = 0;
   }
 
   /**
@@ -381,13 +386,10 @@ class UltimateSearchService {
     try {
       const { getSocialGraphService } = await import('./socialGraphService.js');
       const graph = getSocialGraphService();
-      // `listEdges` returns ids only (no profile hydration) and is the
-      // actor-equality, index-backed shape the `blocks` rule can prove.
-      const [outgoing, incoming] = await Promise.all([
-        graph.listEdges(viewerId, 'blocked', { limit: SEARCH_CONFIG.BLOCK_FILTER.MAX_BLOCKED }),
-        graph.listEdges(viewerId, 'blocked_by', { limit: SEARCH_CONFIG.BLOCK_FILTER.MAX_BLOCKED }),
-      ]);
-      const ids = new Set([...(outgoing.ids || []), ...(incoming.ids || [])]);
+      // The discovery surfaces share one hidden-author definition: blocks in
+      // BOTH directions plus mutes. Reading only the two block directions let a
+      // muted author keep appearing in search results.
+      const ids = await graph.getHiddenAuthorIds(viewerId);
       this.blockCache.set(viewerId, { ids, ts: Date.now() });
       return ids;
     } catch (err) {
@@ -400,7 +402,7 @@ class UltimateSearchService {
    * base-index name (`users`) or the singular result type (`user`). */
   static _hitAuthorId(hit, type) {
     if (type === 'users' || type === 'user') return hit.objectID || hit.id;
-    return hit.authorId || hit.userId || hit.creatorId || hit.uid
+    return hit.authorId || hit.ownerId || hit.userId || hit.creatorId || hit.uid
       || hit.createdBy || hit.organizerId || null;
   }
 
@@ -504,15 +506,20 @@ class UltimateSearchService {
     await this.ensureInitialized();
 
     const normalizedQuery = normalizeQuery(searchQuery);
-    const resolvedPage = options.cursor !== undefined && options.cursor !== null
-      ? Number(options.cursor)
+    const hasCursor = options.cursor !== undefined && options.cursor !== null;
+    const numericCursor = hasCursor ? Number(options.cursor) : NaN;
+    const resolvedPage = Number.isFinite(numericCursor)
+      ? numericCursor
       : (options.page || SEARCH_CONFIG.DEFAULT_PAGE);
     const isBackground = Boolean(options.background);
-    const isImmediate = Boolean(options.immediate || isBackground || options.cursor !== undefined);
+    const isImmediate = Boolean(options.immediate || isBackground || hasCursor);
     const cacheKeyObj = {
       q: normalizedQuery,
       i: (options.indices || Object.values(SEARCH_CONFIG.BASE_INDICES)).slice().sort(),
       p: resolvedPage,
+      // A Firestore fallback cursor (`fc_*`) is opaque, not a page number. It
+      // must be part of the key or page 2 of a fallback search replays page 1.
+      c: hasCursor ? String(options.cursor) : '',
       h: options.hitsPerPage || SEARCH_CONFIG.DEFAULT_HITS_PER_PAGE,
       f: options.filters || '',
       ff: this._normalizeFacetFilters(options.facetFilters),
@@ -705,7 +712,10 @@ class UltimateSearchService {
 
       finalHits = finalHits.filter((item) => isSafeFeedItem(item.raw || item));
       const start = page * hitsPerPage;
-      const paginated = finalHits.slice(start, start + hitsPerPage);
+      // `finalHits` holds the window starting at `windowPage`, not at 0. Slicing
+      // by the absolute offset skipped the first window of every page > 0.
+      const sliceOffset = Math.max(0, start - windowPage * windowSize);
+      const paginated = finalHits.slice(sliceOffset, sliceOffset + hitsPerPage);
       // The fused window holds up to `windowSize` ranked hits. The provider's
       // own hit count (`nbHits`) is the real total when Algolia answered;
       // otherwise report what the window can prove (never a fabricated total).
@@ -728,6 +738,20 @@ class UltimateSearchService {
       );
       const totalPages = hitsPerPage > 0 ? Math.ceil(total / hitsPerPage) : 1;
 
+      let nextCursor = null;
+      if (hasMore) {
+        if (source === 'firestore' && nextCursorByIndex) {
+          const token = `fc_${++this.fallbackCursorSeq}`;
+          this.fallbackCursorCache.set(token, nextCursorByIndex);
+          while (this.fallbackCursorCache.size > 50) {
+            const oldest = this.fallbackCursorCache.keys().next().value;
+            this.fallbackCursorCache.delete(oldest);
+          }
+          nextCursor = token;
+        } else {
+          nextCursor = String(page + 1);
+        }
+      }
       const response = {
         success: true,
         items: paginated.map(item => new SearchResultItem(item.raw || item, item.type, item.source || source, item.score || 0)),
@@ -739,7 +763,7 @@ class UltimateSearchService {
         sponsored: sponsoredItem ? new SearchResultItem(sponsoredItem.raw || sponsoredItem, sponsoredItem.type, 'sponsored', 0) : null,
         query,
         nextCursorByIndex,
-        nextCursor: hasMore ? String(page + 1) : null,
+        nextCursor,
         hasMore,
       };
 
@@ -1058,7 +1082,21 @@ class UltimateSearchService {
       }
       if (tokens.length === 0) score = 1 + Math.log10((data.followerCount || 0) + 1);
 
-      return { objectID: doc.id, id: doc.id, ...data, _score: score };
+      // The fallback reads the raw users doc, which carries bio/location even
+      // when `profileInfo` is scoped to followers/only-me. Do not republish it.
+      const infoScope = data?.privacy?.profileInfo || 'EVERYONE';
+      const infoPublic = infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+      return {
+        objectID: doc.id,
+        id: doc.id,
+        ...data,
+        bio: infoPublic ? (data.bio || '') : '',
+        location: infoPublic ? (data.location || '') : '',
+        website: infoPublic ? (data.website || '') : '',
+        tagline: infoPublic ? (data.tagline || '') : '',
+        links: infoPublic ? (data.links || []) : [],
+        _score: score,
+      };
     });
 
     if (tokens.length > 0) {
@@ -1224,7 +1262,21 @@ class UltimateSearchService {
         if (text.includes(token)) score += 1;
       }
       if (tokens.length === 0) score = 1;
-      return { objectID: doc.id, id: doc.id, ...data, _score: score };
+      // The fallback reads the raw users doc, which carries bio/location even
+      // when `profileInfo` is scoped to followers/only-me. Do not republish it.
+      const infoScope = data?.privacy?.profileInfo || 'EVERYONE';
+      const infoPublic = infoScope === 'EVERYONE' || infoScope === 'everyone' || infoScope === 'public';
+      return {
+        objectID: doc.id,
+        id: doc.id,
+        ...data,
+        bio: infoPublic ? (data.bio || '') : '',
+        location: infoPublic ? (data.location || '') : '',
+        website: infoPublic ? (data.website || '') : '',
+        tagline: infoPublic ? (data.tagline || '') : '',
+        links: infoPublic ? (data.links || []) : [],
+        _score: score,
+      };
     });
 
     if (tokens.length > 0) {
@@ -1533,7 +1585,7 @@ class UltimateSearchService {
     return { hits: withPlaces.slice(0, limitCount), lastSnapshot: null };
   }
 
-  async _vectorSearch(query, userId) {
+  async _vectorSearch(query, _userId) {
     if (!SEARCH_CONFIG.VECTOR_ENABLED) return { hits: [] };
 
     const tokens = String(query || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).slice(0, 8);
@@ -1603,7 +1655,7 @@ class UltimateSearchService {
     return { ...original, hits: merged };
   }
 
-  async _applyPersonalizationBoost(resultsByType, userProfile, query) {
+  async _applyPersonalizationBoost(resultsByType, _userProfile, _query) {
     const boosted = {};
     const typeBoost = SEARCH_CONFIG.PERSONALIZATION.TYPE_BOOST;
     const freshnessDays = SEARCH_CONFIG.PERSONALIZATION.FRESHNESS_DAYS;
@@ -1844,10 +1896,19 @@ class UltimateSearchService {
     }
   }
 
+  takeFallbackCursor(token) {
+    if (!token || typeof token !== 'string' || !token.startsWith('fc_')) return null;
+    return this.fallbackCursorCache.get(token) || null;
+  }
+
   clearCache() {
     this.localCache.clear();
     this.indexNameCache.clear();
     this.userProfileCache.clear();
+    // Viewer-scoped block/mute sets and fallback cursors must not survive a
+    // graph mutation or an account switch.
+    this.blockCache.clear();
+    this.fallbackCursorCache.clear();
   }
 
   /**
@@ -1915,6 +1976,7 @@ const searchService = {
   getSuggestions: (q, opts) => getSearchService().getSuggestions(q, opts),
   getFacetValues: (idx, facet, q, opts) => getSearchService().getFacetValues(idx, facet, q, opts),
   trackClick: (data) => getSearchService().trackClick(data),
+  takeFallbackCursor: (token) => getSearchService().takeFallbackCursor(token),
   clearCache: () => getSearchService().clearCache(),
   invalidateDistributedCache: (prefix) => getSearchService().invalidateDistributedCache(prefix),
   getStats: () => getSearchService().getStats(),

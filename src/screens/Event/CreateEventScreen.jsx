@@ -1,5 +1,6 @@
 // src/screens/Event/CreateEventScreen.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -20,7 +21,11 @@ import {
 const toDateInput = (value) => {
   const d = value?.toDate?.() || (value ? new Date(value) : null);
   if (!d || Number.isNaN(d.getTime())) return '';
-  return d.toISOString().slice(0, 10);
+  // The time input is local time, so the date input must be local too. Using
+  // `toISOString()` shifted an evening event to the previous/next day in
+  // non-UTC timezones and silently changed the saved start date on edit.
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 const toTimeInput = (value) => {
   const d = value?.toDate?.() || (value ? new Date(value) : null);
@@ -268,7 +273,7 @@ const CreateEventScreen = () => {
 
       navigate(`/event/${event.id}`);
     } catch (error) {
-      console.error('Failed to create event:', error);
+      __log.error('Failed to create event:', error);
       toast.error(error.message || 'Failed to create event');
     } finally {
       setLoading(false);

@@ -7,6 +7,8 @@ import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { openDB } from 'idb';
 import QuickLRU from 'quick-lru';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
+import { playUiSound } from '../hooks/useSound.js';
 
 // SAFE BROWSER GLOBALS
 const hasWindow = typeof window !== 'undefined';
@@ -97,7 +99,7 @@ class OfflineNotificationQueue {
   /** Drop every queued op owned by `uid` (account switch / sign-out). */
   async purgeOwner(uid) {
     if (!uid) return 0;
-    const db = await this.dbPromise;
+    await this.dbPromise;
     const all = await this.getAll();
     const owned = all.filter((item) => item.ownerUid === uid);
     for (const item of owned) await this.delete(item.id);
@@ -810,10 +812,11 @@ class UltimateNotificationsService {
       if (hasServiceWorker) {
         registration = await navigator.serviceWorker.getRegistration?.().catch(() => null);
         if (!registration && navigator.serviceWorker.ready) {
-          registration = await Promise.race([
+          registration = await raceWithTimeout(
             navigator.serviceWorker.ready.catch(() => null),
-            new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
-          ]);
+            1500,
+            { fallback: null },
+          );
         }
       }
       const tokenOptions = {
@@ -948,6 +951,7 @@ class UltimateNotificationsService {
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
           window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
         }
+        playUiSound('notification');
       }
     });
   }
@@ -1112,14 +1116,12 @@ class UltimateNotificationsService {
             if (hasWindow && typeof window.dispatchEvent === 'function') {
               window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
             }
+            playUiSound('notification');
           }
           // Never hold the batch behind the graph read: use the cached set when it is
           // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
           const hidden = this.hiddenSendersCache.get(userId)
-            ?? await Promise.race([
-              this._getHiddenSenders(userId),
-              new Promise((resolve) => setTimeout(() => resolve(new Set()), 500)),
-            ]);
+            ?? await raceWithTimeout(this._getHiddenSenders(userId), 500, { fallback: new Set() });
           if (cancelled) return;
           callback({
             type: 'update',

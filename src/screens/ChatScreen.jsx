@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/ChatScreen.jsx
 
@@ -407,7 +408,7 @@ export default function ChatScreen() {
           if (!cancelled && schedRes?.success && Array.isArray(schedRes.scheduled)) {
             setScheduledMessages(schedRes.scheduled);
           }
-        })?.catch?.((e) => console.warn('[Chat] scheduled messages load skipped', e?.message));
+        })?.catch?.((e) => __log.warn('[Chat] scheduled messages load skipped', e?.message));
 
         if (cancelled) return;
 
@@ -545,7 +546,7 @@ export default function ChatScreen() {
           setStreamState('live');
         }
       }).catch((e) => {
-        console.warn('Reconnect message reload failed', e?.message);
+        __log.warn('Reconnect message reload failed', e?.message);
         setStreamState('error');
         setStreamError(sanitizeChatError(e, 'Reconnect failed'));
       });
@@ -638,7 +639,7 @@ export default function ChatScreen() {
       patchWarmConversationUnread(uid, conversationId, 0);
       getMessagingService().markConversationAsRead(conversationId, uid).catch((e) => {
         lastReadMsgIdRef.current = null;
-        console.warn('[Chat] mark-as-read failed; unread badge may be stale', e?.message);
+        __log.warn('[Chat] mark-as-read failed; unread badge may be stale', e?.message);
       });
     }, 500);
     return () => { if (readTimerRef.current) clearTimeout(readTimerRef.current); };
@@ -646,7 +647,7 @@ export default function ChatScreen() {
 
   useEffect(() => {
     return scheduleMarkAsRead();
-  }, [conversationId, uid, newestMessageId]);
+  }, [conversationId, uid, newestMessageId, scheduleMarkAsRead]);
 
   useEffect(() => {
     return scheduleMarkAsRead();
@@ -932,7 +933,7 @@ export default function ChatScreen() {
         setScheduledMessages(res.scheduled);
       }
     } catch (err) {
-      console.warn('[Chat] refresh scheduled messages failed', err?.message);
+      __log.warn('[Chat] refresh scheduled messages failed', err?.message);
     }
   }, [conversationId, uid]);
 
@@ -1276,7 +1277,7 @@ export default function ChatScreen() {
         }
         setParticipantProfiles(next);
       } catch (err) {
-        console.warn('ChatScreen: participant mention hydration skipped', err?.message);
+        __log.warn('ChatScreen: participant mention hydration skipped', err?.message);
       }
     })();
     return () => { cancelled = true; };
@@ -1394,7 +1395,7 @@ export default function ChatScreen() {
         if (!cancelled) setPresence(map.get(counterpart) || null);
       } catch (err) {
         if (!cancelled) setPresence(null);
-        console.warn('ChatScreen: counterpart presence read failed', err?.message);
+        __log.warn('ChatScreen: counterpart presence read failed', err?.message);
       }
     })();
     return () => { cancelled = true; };
@@ -1505,7 +1506,7 @@ export default function ChatScreen() {
         setSavedIds(ids);
       }
     } catch (err) {
-      console.warn('[Chat] saved messages load failed', err);
+      __log.warn('[Chat] saved messages load failed', err);
       toastError('Could not load your saved messages.');
     }
   }, [uid, conversationId]);
@@ -1545,13 +1546,13 @@ export default function ChatScreen() {
       if (failed.length) {
         // The panel still opens, but say which sections could not be loaded so
         // an empty section is not read as "there are none".
-        console.warn('[Chat] conversation info sections failed', { conversationId, failed });
+        __log.warn('[Chat] conversation info sections failed', { conversationId, failed });
         setInfoPanelError(`Could not load ${failed.join(' or ')}.`);
       } else {
         setInfoPanelError(null);
       }
     } catch (err) {
-      console.warn('[Chat] conversation info panel load failed', err);
+      __log.warn('[Chat] conversation info panel load failed', err);
       setInfoPanelError('Could not load conversation details.');
     }
   }, [conversationId, loadSavedState]);
@@ -2010,7 +2011,7 @@ export default function ChatScreen() {
         if (!res.hasMore || added === 0) break;
       }
     } catch (e) {
-      console.warn('Message jump page search failed', e?.message);
+      __log.warn('Message jump page search failed', e?.message);
     }
     if (!tryScroll()) {
       toastError('Message not found in loaded history — try searching.');

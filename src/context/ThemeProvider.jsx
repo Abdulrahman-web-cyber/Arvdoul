@@ -1,5 +1,6 @@
 // src/context/ThemeProvider.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, memo } from "react";
 import { BRAND_GRADIENT, tokens } from "../design-system/tokens.js";
 import { LIGHT_THEME, DARK_THEME } from "./themePalettes.js";
@@ -133,7 +134,7 @@ export const useTheme = () => {
   const context = useContext(ThemeContext);
   
   if (!context) {
-    console.warn("useTheme must be used within ThemeProvider");
+    __log.warn("useTheme must be used within ThemeProvider");
     return getDefaultTheme();
   }
   
@@ -198,13 +199,6 @@ export const ThemeProvider = memo(({ children }) => {
   });
 
   const [systemTheme, setSystemTheme] = useState('light');
-  const [mounted, setMounted] = useState(false);
-
-  // Set mounted state
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
   // Detect system theme changes (guarded: matchMedia may be missing in
   // embedded webviews - the global polyfill covers it, this is belt+braces)
   useEffect(() => {

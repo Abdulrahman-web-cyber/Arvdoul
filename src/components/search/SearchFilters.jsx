@@ -17,7 +17,7 @@ const SearchFilters = memo(({
   filters,
   onReset,
 }) => {
-  const { isDark, glass, spring, colors } = useTheme();
+  const { isDark, spring } = useTheme();
 
   // Handle escape key
   useEffect(() => {

@@ -1,38 +1,45 @@
 // src/screens/CreatePost/sections/CreatorProgramsSection.jsx
+import { logger as __log } from '../../../utils/Logger.js';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as Icons from 'lucide-react';
+import { Banknote, Coins, CreditCard } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { useCreatePostState } from '../CreatePostContext.jsx';
 import { SURFACE_GLASS_CLASS } from '../createPostConstants.js';
 import { resolveCreatorFlag } from '../../../services/profileReadModel.js';
 import { getPayoutSettings } from '../../../services/monetizationService.js';
+import useInViewport from '../../../hooks/useInViewport.js';
 
 export default function CreatorProgramsSection() {
   const navigate = useNavigate();
   const { user, userProfile } = useAuth();
   const { state, dispatch } = useCreatePostState();
   const [payoutReady, setPayoutReady] = useState(null);
+  const [sectionRef, sectionVisible] = useInViewport();
+
+  useEffect(() => {
+    setPayoutReady(null);
+  }, [user?.uid]);
 
   const isCreator = resolveCreatorFlag(userProfile || {}, user || {}, userProfile?.level);
   const programs = state.creatorPrograms || {};
 
   useEffect(() => {
     let active = true;
-    if (!user?.uid) return undefined;
+    if (!user?.uid || !sectionVisible) return undefined;
     getPayoutSettings()
       .then((res) => {
         if (active) setPayoutReady(res?.status === 'ready');
       })
       .catch((err) => {
         // Non-blocking: payout onboarding status falls back to unknown
-        console.warn('[CreatorProgramsSection] Payout status read note:', err?.message);
+        __log.warn('[CreatorProgramsSection] Payout status read note:', err?.message);
         if (active) setPayoutReady(false);
       });
     return () => {
       active = false;
     };
-  }, [user?.uid]);
+  }, [user?.uid, sectionVisible]);
 
   const toggleProgram = (key) => {
     dispatch({
@@ -43,6 +50,7 @@ export default function CreatorProgramsSection() {
 
   return (
     <section
+      ref={sectionRef}
       id="composer-section-programs"
       aria-labelledby="heading-programs"
       className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}
@@ -109,7 +117,7 @@ export default function CreatorProgramsSection() {
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
             <span>Virtual Coins Wallet</span>
-            <Icons.Coins className="w-3.5 h-3.5 text-amber-500" />
+            <Coins className="w-3.5 h-3.5 text-amber-500" />
           </div>
           <p className="font-semibold text-slate-900 dark:text-white">Gifts, Tips &amp; Purchases</p>
         </button>
@@ -121,7 +129,7 @@ export default function CreatorProgramsSection() {
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
             <span>Creator Earnings Ledger</span>
-            <Icons.Banknote className="w-3.5 h-3.5 text-emerald-500" />
+            <Banknote className="w-3.5 h-3.5 text-emerald-500" />
           </div>
           <p className="font-semibold text-slate-900 dark:text-white">
             {payoutReady ? 'Payouts Connected' : 'Manage Creator Payouts'}
@@ -135,7 +143,7 @@ export default function CreatorProgramsSection() {
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
             <span>Advertiser Billing</span>
-            <Icons.CreditCard className="w-3.5 h-3.5 text-blue-500" />
+            <CreditCard className="w-3.5 h-3.5 text-blue-500" />
           </div>
           <p className="font-semibold text-slate-900 dark:text-white">Separate Ad Spend Ledger</p>
         </button>

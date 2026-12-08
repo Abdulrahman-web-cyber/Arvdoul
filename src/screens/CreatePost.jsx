@@ -1,6 +1,6 @@
-import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/CreatePost.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, {
   useReducer,
   useEffect,
@@ -14,7 +14,7 @@ import React, {
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
-import * as Icons from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, BarChart2, Calendar, CheckCircle2, ChevronDown, LayoutTemplate, RotateCcw, Save, X } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
@@ -97,7 +97,7 @@ const preloadEditor = (typeId) => {
   const loader = EDITOR_LOADERS[typeId];
   if (loader) {
     loader().catch((err) => {
-      console.warn(`[CreatePost] Editor preload note (${typeId}):`, err?.message);
+      __log.warn(`[CreatePost] Editor preload note (${typeId}):`, err?.message);
     });
   }
 };
@@ -131,11 +131,6 @@ function DelayedEditorFallback() {
 }
 
 function CreatePostProvider({ children }) {
-  useEffect(() => {
-    import('../utils/routePrefetcher.js')
-      .then((m) => m.prefetchCreatePostAll?.())
-      .catch(logIgnored('src/screens/CreatePost.jsx:137'));
-  }, []);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -242,7 +237,7 @@ function CreatePostProvider({ children }) {
       services.current.firestore = svc;
       return svc;
     } catch (e) {
-      console.warn('[CreatePost] Firestore init note:', e?.message);
+      __log.warn('[CreatePost] Firestore init note:', e?.message);
       return null;
     }
   }, []);
@@ -255,7 +250,7 @@ function CreatePostProvider({ children }) {
       services.current.storage = svc;
       return svc;
     } catch (e) {
-      console.warn('[CreatePost] Storage init note:', e?.message);
+      __log.warn('[CreatePost] Storage init note:', e?.message);
       return null;
     }
   }, []);
@@ -268,7 +263,7 @@ function CreatePostProvider({ children }) {
       services.current.search = svc;
       return svc;
     } catch (e) {
-      console.warn('[CreatePost] Search init note:', e?.message);
+      __log.warn('[CreatePost] Search init note:', e?.message);
       return null;
     }
   }, []);
@@ -318,7 +313,7 @@ function CreatePostProvider({ children }) {
         }
         if (mountedRef.current) setDbReady(true);
       } catch (err) {
-        console.warn('[CreatePost] Local storage init note:', err?.message);
+        __log.warn('[CreatePost] Local storage init note:', err?.message);
         if (mountedRef.current) setDbReady(true);
       } finally {
         dbInitDoneRef.current = true;
@@ -339,12 +334,10 @@ function CreatePostProvider({ children }) {
 
   useEffect(() => {
     initBackgroundResources();
-    // Warm core publishing services & common editors after first paint
+    // Warm only the publishing services; editor chunks load on format intent.
     const warm = () => {
       ensureFirestoreService();
       ensureStorageService();
-      preloadEditor('text');
-      preloadEditor('image');
     };
     if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
       const id = window.requestIdleCallback(warm, { timeout: 1000 });
@@ -453,7 +446,7 @@ function CreatePostProvider({ children }) {
             await fsService.saveDraft(draftPayload.id, uid, draftPayload);
             if (!silent) toast.success('Draft saved and synced');
           } catch (cloudErr) {
-            console.warn('[CreatePost] Cloud draft sync note:', cloudErr?.message);
+            __log.warn('[CreatePost] Cloud draft sync note:', cloudErr?.message);
             if (!silent) toast.success('Draft saved on this device');
           }
         } else if (!silent) {
@@ -461,7 +454,7 @@ function CreatePostProvider({ children }) {
         }
         return draftPayload.id;
       } catch (err) {
-        console.warn('[CreatePost] Save draft failed:', err?.message);
+        __log.warn('[CreatePost] Save draft failed:', err?.message);
         setAutoSaveStatus('error');
         if (!silent) toast.error(err?.message || 'Failed to save draft');
         return false;
@@ -516,7 +509,7 @@ function CreatePostProvider({ children }) {
             draft = cloudDraft;
           }
         } catch (e) {
-          console.warn('[CreatePost] Cloud draft fetch failed:', e?.message);
+          __log.warn('[CreatePost] Cloud draft fetch failed:', e?.message);
         }
       }
       if (!draft) {
@@ -652,7 +645,7 @@ function CreatePostProvider({ children }) {
           },
         });
       } catch (handoffErr) {
-        console.warn('[CreatePost] Editor return hydration note:', handoffErr?.message);
+        __log.warn('[CreatePost] Editor return hydration note:', handoffErr?.message);
       }
     })();
 
@@ -675,7 +668,7 @@ function CreatePostProvider({ children }) {
         try {
           await fsService.deleteDraft(draftId);
         } catch (e) {
-          console.warn('[CreatePost] Cloud draft delete failed:', e?.message);
+          __log.warn('[CreatePost] Cloud draft delete failed:', e?.message);
         }
       }
       if (!silent) toast.success('Draft deleted');
@@ -876,7 +869,7 @@ function CreatePostProvider({ children }) {
         }
         return result;
       } catch (err) {
-        console.error('[CreatePost] Publish error:', err);
+        __log.error('[CreatePost] Publish error:', err);
         if (!isOfflineReplay) {
           dispatch({ type: 'SET_ERROR', payload: err?.message || 'Failed to publish post' });
           toast.error(err?.message || 'Failed to publish post');
@@ -911,7 +904,7 @@ function CreatePostProvider({ children }) {
           }
           await deleteOfflineQueueItem(dbRef.current, item.id, uid);
         } catch (err) {
-          console.warn('[CreatePost] Offline replay failed:', err?.message);
+          __log.warn('[CreatePost] Offline replay failed:', err?.message);
           await putOfflineQueueItem(
             dbRef.current,
             { ...item, retries: (item.retries || 0) + 1 },
@@ -987,7 +980,7 @@ function CreatePostProvider({ children }) {
       dispatch({ type: 'SET_MODERATION_STATUS', payload: result });
       return result;
     } catch (e) {
-      console.warn('[CreatePost] Moderation check unavailable:', e?.message);
+      __log.warn('[CreatePost] Moderation check unavailable:', e?.message);
       const unknown = {
         approved: false,
         unknown: true,
@@ -1011,7 +1004,7 @@ function CreatePostProvider({ children }) {
       });
       dispatch({ type: 'SET_INSIGHTS', payload: result });
     } catch (insightsErr) {
-      console.warn('[CreatePost] Post performance forecast unavailable:', insightsErr?.message);
+      __log.warn('[CreatePost] Post performance forecast unavailable:', insightsErr?.message);
     }
   }, []);
 
@@ -1480,7 +1473,7 @@ function CreatePostProvider({ children }) {
                   aria-label="Close templates"
                   className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-800 dark:hover:text-white"
                 >
-                  <Icons.X className="w-4 h-4" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               <div className="max-h-64 overflow-y-auto space-y-2">
@@ -1529,7 +1522,7 @@ function CreatePostProvider({ children }) {
                   aria-label="Close version history"
                   className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-800 dark:hover:text-white"
                 >
-                  <Icons.X className="w-4 h-4" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               <div className="max-h-64 overflow-y-auto space-y-2">
@@ -1638,13 +1631,13 @@ function StepIndicator() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <>
-              <Icons.CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
               <span>Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
             </>
           )}
           {autoSaveStatus === 'error' && (
             <>
-              <Icons.AlertCircle className="w-3.5 h-3.5 text-rose-500" />
+              <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
               <span>Autosave paused</span>
             </>
           )}
@@ -1701,7 +1694,7 @@ const LauncherGrid = React.memo(() => {
               aria-label="Go back"
               className="min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/75 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10 transition-colors shrink-0"
             >
-              <Icons.ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-5 h-5" />
             </button>
           )}
           <div className="min-w-0">
@@ -1720,7 +1713,7 @@ const LauncherGrid = React.memo(() => {
             onClick={loadTemplates}
             className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/85 dark:bg-[#080F2E]/75 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-2 whitespace-nowrap"
           >
-            <Icons.LayoutTemplate className="w-4 h-4 text-arvdoul-purple" />
+            <LayoutTemplate className="w-4 h-4 text-arvdoul-purple" />
             <span>Templates</span>
           </button>
           <button
@@ -1735,7 +1728,7 @@ const LauncherGrid = React.memo(() => {
                 : 'border-slate-200/90 dark:border-white/12 bg-white/85 dark:bg-[#080F2E]/75 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10'
             }`}
           >
-            <Icons.Calendar className="w-4 h-4" />
+            <Calendar className="w-4 h-4" />
             <span>Scheduled</span>
           </button>
           <button
@@ -1750,7 +1743,7 @@ const LauncherGrid = React.memo(() => {
                 : 'border-slate-200/90 dark:border-white/12 bg-white/85 dark:bg-[#080F2E]/75 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10'
             }`}
           >
-            <Icons.BarChart2 className="w-4 h-4" />
+            <BarChart2 className="w-4 h-4" />
             <span>Insights</span>
           </button>
         </div>
@@ -1805,7 +1798,7 @@ const LauncherGrid = React.memo(() => {
             <div className={`${SURFACE_GLASS_CLASS} p-4 flex items-center justify-between gap-4`}>
               <div className="flex items-center gap-3 min-w-0">
                 <span className="w-10 h-10 rounded-xl bg-arvdoul-purple/12 text-arvdoul-purple flex items-center justify-center shrink-0">
-                  <Icons.RotateCcw className="w-4 h-4" />
+                  <RotateCcw className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1841,7 +1834,7 @@ const LauncherGrid = React.memo(() => {
                 <span className="text-sm font-semibold text-slate-900 dark:text-white">
                   Saved Drafts ({draftsList.length})
                 </span>
-                <Icons.ChevronDown
+                <ChevronDown
                   aria-hidden="true"
                   className={`w-4 h-4 text-slate-400 transition-transform ${
                     draftsOpen ? 'rotate-180' : ''
@@ -1920,7 +1913,7 @@ const LauncherGrid = React.memo(() => {
                 <span className="text-sm font-semibold text-amber-600 dark:text-amber-300">
                   Offline Queue ({offlineQueueItems.length})
                 </span>
-                <Icons.ChevronDown
+                <ChevronDown
                   aria-hidden="true"
                   className={`w-4 h-4 text-slate-400 transition-transform ${
                     queueOpen ? 'rotate-180' : ''
@@ -2017,7 +2010,7 @@ function CreatorShell({ children }) {
               aria-label="Back to post formats"
               className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
             >
-              <Icons.ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-5 h-5" />
             </button>
             <span className="font-semibold text-sm sm:text-base text-slate-900 dark:text-white truncate">
               {state.editPostId ? `Edit ${typeLabel}` : `Create ${typeLabel}`}
@@ -2067,7 +2060,7 @@ function CreatePostShell({ children }) {
                   onClick={saveDraft}
                   className="hidden sm:inline-flex min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors items-center gap-1.5"
                 >
-                  <Icons.Save className="w-3.5 h-3.5" />
+                  <Save className="w-3.5 h-3.5" />
                   <span>Save Draft</span>
                 </button>
               )}
@@ -2094,7 +2087,7 @@ function CreatePostShell({ children }) {
                 style={ready ? { background: BRAND_GRADIENT } : { backgroundColor: '#64748b' }}
               >
                 <span>Options</span>
-                <Icons.ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           ) : (
@@ -2105,7 +2098,7 @@ function CreatePostShell({ children }) {
                   onClick={saveDraft}
                   className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/12 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors flex items-center gap-1.5"
                 >
-                  <Icons.Save className="w-3.5 h-3.5" />
+                  <Save className="w-3.5 h-3.5" />
                   <span>Save Draft</span>
                 </button>
               )}
@@ -2145,10 +2138,10 @@ function CreatePostContent() {
   useEffect(() => {
     if (state.step === 2) {
       import('./CreatePost/sections/ComposerControlCenter.jsx').catch((err) => {
-        console.warn('[CreatePost] Control center preload note:', err?.message);
+        __log.warn('[CreatePost] Control center preload note:', err?.message);
       });
       import('./CreatePost/postPublishPipeline.js').catch((err) => {
-        console.warn('[CreatePost] Publish pipeline preload note:', err?.message);
+        __log.warn('[CreatePost] Publish pipeline preload note:', err?.message);
       });
     }
   }, [state.step]);

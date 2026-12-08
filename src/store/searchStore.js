@@ -12,7 +12,7 @@ const DEFAULT_FILTERS = {
 
 export const useSearchStore = create(
   persist(
-    (set, get) => ({
+    (set, _get) => ({
       // Search state
       query: '',
       results: [],

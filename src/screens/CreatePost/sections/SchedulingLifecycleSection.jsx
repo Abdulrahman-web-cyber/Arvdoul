@@ -1,5 +1,5 @@
 // src/screens/CreatePost/sections/SchedulingLifecycleSection.jsx
-import * as Icons from 'lucide-react';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useCreatePostState } from '../CreatePostContext.jsx';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../createPostConstants.js';
 import { SchedulingPanel } from '../ComposerPanels.jsx';
@@ -107,9 +107,9 @@ export default function SchedulingLifecycleSection() {
           {checklist.map((item) => (
             <li key={item.label} className="flex items-center gap-2">
               {item.ok ? (
-                <Icons.CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
               ) : (
-                <Icons.AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+                <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
               )}
               <span className={item.ok ? 'text-slate-700 dark:text-slate-200' : 'text-amber-600 dark:text-amber-300'}>
                 {item.label}

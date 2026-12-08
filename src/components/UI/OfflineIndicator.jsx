@@ -5,6 +5,7 @@
  * • Manual trigger sync button with haptic/sound feedback
  * • Does not obstruct app interactions, respects safe-area-inset
  */
+import { logger as __log } from '../../utils/Logger.js';
 
 import { useState, useEffect, useRef } from "react";
 import { brandRgba } from '../../design-system/tokens.js';
@@ -112,7 +113,7 @@ export const OfflineIndicator = ({ id = 'offline-indicator-banner' }) => {
       if (onlineTimerRef.current) clearTimeout(onlineTimerRef.current);
       onlineTimerRef.current = setTimeout(() => setShowOnlinePill(false), 3600);
     } catch (err) {
-      console.warn('Manual sync failed:', err);
+      __log.warn('Manual sync failed:', err);
     } finally {
       setIsSyncing(false);
     }

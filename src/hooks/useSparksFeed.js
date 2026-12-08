@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/hooks/useSparksFeed.js
 //
@@ -339,7 +340,7 @@ export function useSparksFeed({
       setNextCursor(res?.nextCursor || null);
       return mapped;
     } catch (err) {
-      console.warn('[SparksFeed] loadMore failed:', err?.message);
+      __log.warn('[SparksFeed] loadMore failed:', err?.message);
       return [];
     } finally {
       setLoadingMore(false);

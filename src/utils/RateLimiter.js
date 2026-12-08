@@ -7,8 +7,7 @@
  * Storage: in-memory Map + optional localStorage persistence (guarded).
  * Zero dependencies.
  */
-
-const FALLBACK_MAX = 1000;
+import { logger as __log } from './Logger.js';
 
 function safeGetStorage() {
   try {
@@ -52,7 +51,7 @@ class RateLimiter {
       this._storage.setItem(this.prefix + key, JSON.stringify(this._persisted.get(key)));
       let index = [];
       try { index = JSON.parse(this._storage.getItem(`${this.prefix}_index`)) || []; } catch (err) {
-        console.warn('Rate-limiter index read failed', err?.message);
+        __log.warn('Rate-limiter index read failed', err?.message);
       }
       if (!index.includes(key)) {
         index.push(key);

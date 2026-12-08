@@ -4,6 +4,7 @@
 // and features a rich curated set of categorized animated reaction GIFs
 // so users can always pick and insert GIFs without any setup.
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Search, Loader2, X, Sparkles, Flame, Heart, Smile, ThumbsUp, PartyPopper } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -144,7 +145,7 @@ export default function GIFPicker({ onSelect, onClose }) {
       setApiResults(data.data || []);
       setError(null);
     } catch (err) {
-      console.warn('Giphy fetch error:', err);
+      __log.warn('Giphy fetch error:', err);
       // Fall back to the curated set, but say so — an empty grid otherwise
       // reads as "no GIFs match" rather than "search is down".
       setApiResults([]);

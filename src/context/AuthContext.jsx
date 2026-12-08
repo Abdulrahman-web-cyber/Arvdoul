@@ -1,9 +1,10 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/context/AuthContext.jsx
 
 import { logger } from '../utils/Logger.js';
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAppStore } from "../store/appStore";
 import { useProfileStore, patchCachedProfile } from "../store/profileStore";
@@ -87,7 +88,7 @@ const AuthStorageManager = {
         timestamp: Date.now()
       }));
     } catch (error) {
-      console.warn('Storage set failed:', error);
+      __log.warn('Storage set failed:', error);
     }
   },
   
@@ -372,7 +373,6 @@ function resolveInitialWarmSession() {
 
 export function AuthProvider({ children }) {
   const navigate = useNavigate();
-  const location = useLocation();
   const isMounted = useRef(true);
   
   const { setCurrentUser, clearUserData } = useAppStore();
@@ -443,17 +443,17 @@ export function AuthProvider({ children }) {
     clearUserDataRef.current();
     import('../services/communityService.js')
       .then(({ getCommunityService }) => getCommunityService?.()?.clearCache?.())
-      .catch((err) => console.warn('[Auth] community cache clear failed', err?.message));
+      .catch((err) => __log.warn('[Auth] community cache clear failed', err?.message));
     import('../services/notificationsService.js')
       .then(({ getNotificationsService }) => getNotificationsService?.()?.clearCache?.())
-      .catch((err) => console.warn('[Auth] notification cache clear failed', err?.message));
+      .catch((err) => __log.warn('[Auth] notification cache clear failed', err?.message));
     // Drop the in-memory service cache too. Firestore/feed/video/counter reads
     // are cached by uid; without this a signed-out session (or the next account
     // on a shared device) could be served the previous user's cached documents.
     try {
       cacheManager.clear();
     } catch (cacheError) {
-      console.warn('Cache clear on session reset failed:', cacheError?.message);
+      __log.warn('Cache clear on session reset failed:', cacheError?.message);
     }
     // Device-local post/comment caches are not uid-scoped, so HomeScreen,
     // feedService and profileStore merge the *previous* account's freshly
@@ -462,7 +462,7 @@ export function AuthProvider({ children }) {
     try {
       purgeDeviceLocalContent();
     } catch (purgeError) {
-      console.warn('Local content purge on session reset failed:', purgeError?.message);
+      __log.warn('Local content purge on session reset failed:', purgeError?.message);
     }
   }, []);
   const unsubscribeAuthRef = useRef(null);
@@ -496,7 +496,7 @@ export function AuthProvider({ children }) {
               const data = JSON.parse(e.newValue);
               handleMessage({ data });
             } catch (err) {
-              console.warn('Cross-tab auth broadcast parse failed', err?.message);
+              __log.warn('Cross-tab auth broadcast parse failed', err?.message);
             }
           }
         };
@@ -528,6 +528,7 @@ export function AuthProvider({ children }) {
     isMounted.current = true;
     return () => {
       isMounted.current = false;
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- bump the live generation so late profile reads are ignored
       profileListenerGenerationRef.current++;
       if (unsubscribeAuthRef.current) unsubscribeAuthRef.current();
       if (unsubscribeIdTokenRef.current) unsubscribeIdTokenRef.current();
@@ -564,7 +565,7 @@ export function AuthProvider({ children }) {
         logger.debug('auth services initialized');
       } catch (error) {
         if (!mounted || abortController.signal.aborted) return;
-        console.error('❌ Service initialization failed:', error);
+        __log.error('❌ Service initialization failed:', error);
         setError('Failed to initialize authentication services');
         setAuthError(error?.message || 'Service initialization error');
         setAuthState(AuthState.ERROR);
@@ -599,7 +600,7 @@ export function AuthProvider({ children }) {
     const resolveWithAuthFallback = (reason) => {
       if (!isFirstSnapshot || !isMounted.current || initialProfileLoaded.current) return;
       if (generation !== profileListenerGenerationRef.current) return;
-      console.warn(reason);
+      __log.warn(reason);
       const warmMatches = Boolean(
         prevProfileRef.current &&
         prevProfileRef.current.uid === uid &&
@@ -828,12 +829,12 @@ export function AuthProvider({ children }) {
                   .catch((err) => {
                     _attemptedDailyLogin.delete(dailyKey);
                     userService._clearRecordedActiveDay?.(uid, today);
-                    console.warn('[Auth] daily-login XP not credited', err?.message);
+                    __log.warn('[Auth] daily-login XP not credited', err?.message);
                   });
               }
               if (userService?.updateLastActive) {
                 userService.updateLastActive(uid, { skipActiveDay: true }).catch((err) =>
-                  console.warn('[Auth] last-active update failed', err?.message));
+                  __log.warn('[Auth] last-active update failed', err?.message));
               }
               const deviceId = getOrCreateDeviceId();
               const deviceKey = `${uid}:${deviceId}`;
@@ -858,7 +859,7 @@ export function AuthProvider({ children }) {
                   .then(() => {
                     try { sessionStorage.setItem(`arvdoul_device_reg_${deviceKey}`, '1'); } catch { /* ignore */ }
                   })
-                  .catch((err) => console.warn('[Auth] device session registration skipped', err?.message));
+                  .catch((err) => __log.warn('[Auth] device session registration skipped', err?.message));
               }
             }
 
@@ -891,7 +892,7 @@ export function AuthProvider({ children }) {
                 localStorage.removeItem('signup_data');
                 localStorage.removeItem('signup_data_persist');
               } catch (e) {
-                console.warn('Signup draft cleanup failed', e?.message);
+                __log.warn('Signup draft cleanup failed', e?.message);
               }
               clearOnboardingRequired();
             }
@@ -904,7 +905,7 @@ export function AuthProvider({ children }) {
                             sessionStorage.getItem('signup_data') || localStorage.getItem('signup_data');
                 if (raw) step1Data = JSON.parse(raw);
               } catch (e) {
-                console.warn('Signup step-1 data parse failed', e?.message);
+                __log.warn('Signup step-1 data parse failed', e?.message);
               }
             }
 
@@ -923,7 +924,7 @@ export function AuthProvider({ children }) {
                 displayName: step1FullName,
                 firstName: step1Data.firstName || '',
                 lastName: step1Data.lastName || '',
-              }).catch((err) => console.warn('[Auth] step-1 name backfill failed', err?.message));
+              }).catch((err) => __log.warn('[Auth] step-1 name backfill failed', err?.message));
             }
 
             const isGoogle = firebaseUser.providerData?.some((p) => p.providerId === 'google.com') || profile.authProvider === 'google';
@@ -953,7 +954,7 @@ export function AuthProvider({ children }) {
 
             if (isComplete && !onboarding && profile.isProfileComplete !== true) {
               userService.updateUserProfile(uid, { isProfileComplete: true }).catch((err) =>
-                console.warn('[Auth] could not flag profile complete', err?.message));
+                __log.warn('[Auth] could not flag profile complete', err?.message));
             }
             if (!onboarding) clearOnboardingRequired();
             if (status === 'active' || !status) {
@@ -966,11 +967,10 @@ export function AuthProvider({ children }) {
                           sessionStorage.getItem('signup_data') || localStorage.getItem('signup_data');
               if (raw) step1Data = JSON.parse(raw);
             } catch (e) {
-              console.warn('Signup step-1 data parse failed', e?.message);
+              __log.warn('Signup step-1 data parse failed', e?.message);
             }
 
             const isGoogle = firebaseUser.providerData?.some((p) => p.providerId === 'google.com');
-            const hasStep1Names = Boolean(step1Data?.firstName || step1Data?.lastName);
             const step1FullName = (step1Data?.firstName && step1Data?.lastName)
               ? `${step1Data.firstName} ${step1Data.lastName}`.trim()
               : (step1Data?.firstName || step1Data?.lastName || '');
@@ -1019,7 +1019,7 @@ export function AuthProvider({ children }) {
                 phoneVerified: Boolean(firebaseUser.phoneNumber),
               }).then(() => {
                 authService?._clearPendingProfile?.(uid);
-              }).catch((e) => console.warn('Deferred pending profile recovery failed:', e?.message));
+              }).catch((e) => __log.warn('Deferred pending profile recovery failed:', e?.message));
             }
           }
 
@@ -1031,7 +1031,7 @@ export function AuthProvider({ children }) {
           }
         },
         (err) => {
-          console.warn('Profile snapshot error:', err);
+          __log.warn('Profile snapshot error:', err);
           if (fallbackTimer) clearTimeout(fallbackTimer);
           if (isFirstSnapshot && isMounted.current && !initialProfileLoaded.current) {
             const warmMatches = Boolean(
@@ -1062,7 +1062,7 @@ export function AuthProvider({ children }) {
         fallbackTimer = null;
       }
       if (generation !== profileListenerGenerationRef.current) return;
-      console.error('Failed to setup realtime profile:', err);
+      __log.error('Failed to setup realtime profile:', err);
       if (!initialProfileLoaded.current) {
         const warmMatches = Boolean(
           prevProfileRef.current &&
@@ -1160,14 +1160,14 @@ export function AuthProvider({ children }) {
               try {
                 cacheManager.clear();
               } catch (cacheError) {
-                console.warn('Cache clear on account switch failed:', cacheError?.message);
+                __log.warn('Cache clear on account switch failed:', cacheError?.message);
               }
               // Device-local post/comment caches are not uid-scoped; purge them
               // so the departing account's posts do not bleed into the new one.
               try {
                 purgeDeviceLocalContent();
               } catch (purgeError) {
-                console.warn('Local content purge on account switch failed:', purgeError?.message);
+                __log.warn('Local content purge on account switch failed:', purgeError?.message);
               }
               // Drop the departing account's queued offline writes so they
               // cannot drain into this session.
@@ -1194,18 +1194,18 @@ export function AuthProvider({ children }) {
               useMessagingStore.getState().reset();
               import('../services/settingsService.js')
                 .then(({ settingsService }) => settingsService?.invalidate?.(lastProfileUidRef.current))
-                .catch((err) => console.warn('[Auth] settings cache invalidation on switch failed', err?.message));
+                .catch((err) => __log.warn('[Auth] settings cache invalidation on switch failed', err?.message));
               import('../services/communityService.js')
                 .then(({ getCommunityService }) => getCommunityService?.()?.clearCache?.())
-                .catch((err) => console.warn('[Auth] community cache clear on switch failed', err?.message));
+                .catch((err) => __log.warn('[Auth] community cache clear on switch failed', err?.message));
               import('../services/notificationsService.js')
                 .then(({ getNotificationsService }) => getNotificationsService?.()?.clearCache?.())
-                .catch((err) => console.warn('[Auth] notification cache clear on switch failed', err?.message));
+                .catch((err) => __log.warn('[Auth] notification cache clear on switch failed', err?.message));
               // Relationship pages are authorized per viewer; a page cached for
               // the departing account must not be replayed to the next one.
               import('../services/socialGraphService.js')
                 .then(({ getSocialGraphService }) => getSocialGraphService?.()?.clearCache?.())
-                .catch((err) => console.warn('[Auth] social graph cache clear on switch failed', err?.message));
+                .catch((err) => __log.warn('[Auth] social graph cache clear on switch failed', err?.message));
             }
             lastProfileUidRef.current = firebaseUser.uid;
             try {
@@ -1213,7 +1213,7 @@ export function AuthProvider({ children }) {
               localStorage.setItem('arvdoul_uid', firebaseUser.uid);
               localStorage.setItem('uid', firebaseUser.uid);
             } catch (e) {
-              console.warn('Session marker write failed', e?.message);
+              __log.warn('Session marker write failed', e?.message);
             }
 
             const userData = {
@@ -1281,7 +1281,7 @@ export function AuthProvider({ children }) {
               localStorage.removeItem('uid');
               localStorage.removeItem('user');
             } catch (e) {
-              console.warn('Session marker clear failed', e?.message);
+              __log.warn('Session marker clear failed', e?.message);
             }
             initialProfileLoaded.current = false;
             setUser(null);
@@ -1312,7 +1312,7 @@ export function AuthProvider({ children }) {
               logger.debug('auth token refreshed');
               return;
             } catch (refreshError) {
-              console.warn('Token refresh failed, signing out', refreshError);
+              __log.warn('Token refresh failed, signing out', refreshError);
             }
             
             logger.warn('auth token expired or account disabled; signing out');
@@ -1347,7 +1347,7 @@ export function AuthProvider({ children }) {
         
       } catch (error) {
         if (!isMounted.current || abortController.signal.aborted) return;
-        console.error('❌ Auth listener setup failed:', error);
+        __log.error('❌ Auth listener setup failed:', error);
         setAuthError(error.message);
         debouncedToast('Authentication system error', 'error');
         setLoading(false);
@@ -1371,7 +1371,7 @@ export function AuthProvider({ children }) {
       listenerSetUp.current = false;
     };
     // `user` is NOT in dependencies – prevents re‑subscription on every profile change
-  }, [authService, navigate, setupRealtimeProfile]);
+  }, [authService, navigate, setupRealtimeProfile, clearSessionStores]);
 
   const signUpWithEmailPassword = useCallback(async (email, password, profileData = {}) => {
     return runOnce(`signup_${email}`, async () => {
@@ -1403,7 +1403,7 @@ export function AuthProvider({ children }) {
         toast.success('Account created! Please verify your email.');
         return { success: true, user: result.user, requiresVerification: true };
       } catch (error) {
-        console.error('❌ Email signup error:', error);
+        __log.error('❌ Email signup error:', error);
         const errorMessage = normalizeFirebaseError(error);
         debouncedToast(errorMessage, 'error');
         throw error;
@@ -1441,7 +1441,7 @@ export function AuthProvider({ children }) {
         toast.success('Welcome back!');
         return result;
       } catch (error) {
-        console.error('❌ Email sign in failed:', error);
+        __log.error('❌ Email sign in failed:', error);
         const errorMessage = normalizeFirebaseError(error);
         if (error.code === 'auth/email-not-verified') {
           AuthStorageManager.set('email_not_verified_user', {
@@ -1514,7 +1514,7 @@ export function AuthProvider({ children }) {
         }
         return result;
       } catch (error) {
-        console.error('❌ Google auth error:', error);
+        __log.error('❌ Google auth error:', error);
         if (error.code !== 'auth/popup-closed-by-user' && error.code !== 'auth/cancelled-popup-request') {
           const errorMessage = normalizeFirebaseError(error);
           debouncedToast(errorMessage, 'error');
@@ -1545,7 +1545,7 @@ export function AuthProvider({ children }) {
         toast.success(`✅ Code sent to ${result.phoneNumber}`);
         return result;
       } catch (error) {
-        console.error('❌ Phone verification failed:', error);
+        __log.error('❌ Phone verification failed:', error);
         const errorMessage = normalizeFirebaseError(error);
         debouncedToast(errorMessage, 'error');
         throw error;
@@ -1581,7 +1581,7 @@ export function AuthProvider({ children }) {
         }
         return result;
       } catch (error) {
-        console.error('❌ OTP verification failed:', error);
+        __log.error('❌ OTP verification failed:', error);
         const errorMessage = normalizeFirebaseError(error);
         debouncedToast(errorMessage, 'error');
         throw error;
@@ -1604,7 +1604,7 @@ export function AuthProvider({ children }) {
       }
       return result;
     } catch (error) {
-      console.error('❌ Email verification check failed:', error);
+      __log.error('❌ Email verification check failed:', error);
       return { verified: false, error: error.message };
     }
   }, [authService, userProfile]);
@@ -1616,7 +1616,7 @@ export function AuthProvider({ children }) {
       toast.success('Verification email resent!');
       return result;
     } catch (error) {
-      console.error('❌ Failed to resend verification:', error);
+      __log.error('❌ Failed to resend verification:', error);
       const errorMessage = normalizeFirebaseError(error);
       debouncedToast(errorMessage, 'error');
       throw error;
@@ -1645,7 +1645,7 @@ export function AuthProvider({ children }) {
         toast.success('Profile created successfully! Welcome to Arvdoul.');
         return { ...result, success: true };
       } catch (error) {
-        console.error('❌ Profile creation failed:', error);
+        __log.error('❌ Profile creation failed:', error);
         const errorMessage = normalizeFirebaseError(error);
         debouncedToast(errorMessage, 'error');
         throw error;
@@ -1692,7 +1692,7 @@ export function AuthProvider({ children }) {
         toast.success('Password reset email sent! Check your inbox.');
         return result;
       } catch (error) {
-        console.error('❌ Password reset failed:', error);
+        __log.error('❌ Password reset failed:', error);
         const errorMessage = normalizeFirebaseError(error);
         debouncedToast(errorMessage, 'error');
         throw error;
@@ -1717,7 +1717,7 @@ export function AuthProvider({ children }) {
       }, 1500);
       return result;
     } catch (error) {
-      console.error('❌ Password reset confirmation failed:', error);
+      __log.error('❌ Password reset confirmation failed:', error);
       const errorMessage = normalizeFirebaseError(error);
       debouncedToast(errorMessage, 'error');
       throw error;
@@ -1731,7 +1731,7 @@ export function AuthProvider({ children }) {
     try {
       return await authService.createRecaptchaVerifier(containerId, options);
     } catch (error) {
-      console.error('❌ Failed to create reCAPTCHA:', error);
+      __log.error('❌ Failed to create reCAPTCHA:', error);
       throw error;
     }
   }, [authService]);
@@ -1741,7 +1741,7 @@ export function AuthProvider({ children }) {
     try {
       authService.cleanupRecaptchaVerifier(containerId);
     } catch (error) {
-      console.warn('Failed to cleanup reCAPTCHA:', error);
+      __log.warn('Failed to cleanup reCAPTCHA:', error);
     }
   }, [authService]);
 
@@ -1767,6 +1767,10 @@ export function AuthProvider({ children }) {
         ...(detail.activeStreak != null ? { activeStreak: detail.activeStreak } : {}),
         ...(detail.activeDaysCount != null ? { activeDaysCount: detail.activeDaysCount } : {}),
         ...(detail.lastActiveDay ? { lastActiveDay: detail.lastActiveDay } : {}),
+        ...(Number.isFinite(Number(detail.reputation)) ? { reputation: Number(detail.reputation), reputationScore: Number(detail.reputationScore ?? detail.reputation) } : {}),
+        ...(detail.reputationTier ? { reputationTier: detail.reputationTier } : {}),
+        ...(Number.isFinite(Number(detail.influence)) ? { influence: Number(detail.influence), influenceScore: Number(detail.influenceScore ?? detail.influence) } : {}),
+        ...(Number.isFinite(Number(detail.contribution)) ? { contribution: Number(detail.contribution), contributionScore: Number(detail.contributionScore ?? detail.contribution) } : {}),
       };
       if (Object.keys(patch).length === 0 && coinDelta <= 0) return;
 
@@ -1895,12 +1899,12 @@ export function AuthProvider({ children }) {
       if (uidForToken) {
         import('../services/notificationsService.js')
           .then(({ getNotificationsService }) => getNotificationsService().removePushToken(uidForToken))
-          .catch((err) => console.warn('[Auth] push-token cleanup on logout failed', err?.message));
+          .catch((err) => __log.warn('[Auth] push-token cleanup on logout failed', err?.message));
         import('../services/callableService.js')
           .then(({ callFunction, FUNCTIONS }) =>
             callFunction(FUNCTIONS.REVOKE_DEVICE_SESSION, { deviceId: getOrCreateDeviceId() })
           )
-          .catch((err) => console.warn('[Auth] device session revoke on logout failed', err?.message));
+          .catch((err) => __log.warn('[Auth] device session revoke on logout failed', err?.message));
       }
       await authService.signOut();
       if (isMounted.current) {
@@ -1918,7 +1922,7 @@ export function AuthProvider({ children }) {
         localStorage.removeItem('uid');
         localStorage.removeItem('user');
       } catch (e) {
-        console.warn('Sign-out session marker clear failed', e?.message);
+        __log.warn('Sign-out session marker clear failed', e?.message);
       }
       AuthStorageManager.clearAll();
       clearOnboardingRequired();
@@ -1928,7 +1932,7 @@ export function AuthProvider({ children }) {
         setTimeout(() => navigate(redirectTo, { replace: true }), 300);
       }
     } catch (error) {
-      console.error('❌ Sign out failed:', error);
+      __log.error('❌ Sign out failed:', error);
       debouncedToast('Failed to sign out', 'error');
       throw error;
     } finally {

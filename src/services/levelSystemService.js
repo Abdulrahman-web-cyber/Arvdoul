@@ -182,6 +182,7 @@ class LevelSystemService {
                 newLevel: data.newLevel,
                 leveledUp: Boolean(data.leveledUp),
                 coinReward: data.coinReward || 0,
+                ...(data.standing || {}),
               },
             }));
             if (data.leveledUp) {
@@ -252,6 +253,7 @@ class LevelSystemService {
                 newLevel: data.newLevel ?? null,
                 leveledUp: Boolean(data.leveledUp),
                 coinReward: data.coinReward || 0,
+                ...(data.standing || {}),
               },
             }));
             if (data.leveledUp) {

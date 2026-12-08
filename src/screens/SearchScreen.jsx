@@ -1,5 +1,6 @@
 // src/screens/SearchScreen.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import { memo, useCallback, useState, useEffect, useRef } from "react";
 import { motion } from 'framer-motion';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -22,6 +23,7 @@ import CreatorCarousel from '../components/search/CreatorCarousel';
 import SearchFilters from '../components/search/SearchFilters';
 import SponsoredPostCard from '../components/Ads/SponsoredPostCard';
 import { BRAND_GRADIENT, tokens, brandRgba} from '../design-system/tokens.js';
+import ErrorState from '../design-system/ErrorState.jsx';
 
 /**
  * ARVDOUL Design Tokens — the brand gradient comes from the design system so
@@ -67,7 +69,7 @@ const SearchScreen = memo(() => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const lastHandledUrlQueryRef = useRef(null);
-  const { isDark, spring } = useTheme();
+  const { isDark } = useTheme();
   const { user } = useAuth();
   const { hasTopAppBar } = useLayoutChrome();
   
@@ -88,6 +90,7 @@ const SearchScreen = memo(() => {
     hasMore,
     selectedTab,
     showSuggestions,
+    searchError,
     search,
     loadMore,
     updateQuery,
@@ -202,7 +205,7 @@ const SearchScreen = memo(() => {
           };
         });
       } catch (err) {
-        console.warn('[SearchScreen] follow-state hydration failed', err?.message);
+        __log.warn('[SearchScreen] follow-state hydration failed', err?.message);
       }
     })();
     return () => { cancelled = true; };
@@ -447,6 +450,15 @@ const SearchScreen = memo(() => {
   // Show search results or home content
   const renderContent = () => {
     if (hasSearched && (query.trim() || selectedTab !== 'all')) {
+      if (searchError) {
+        return (
+          <ErrorState
+            title="Search unavailable"
+            message={searchError}
+            onRetry={() => search(query, { immediate: true })}
+          />
+        );
+      }
       return (
         <SearchResults
           results={results}
@@ -637,7 +649,7 @@ const SearchScreen = memo(() => {
         </div>
 
         {/* Suggestions Dropdown */}
-        {query && !hasSearched && (
+        {query && showSuggestions && !hasSearched && (
           <div className="relative mt-2">
             <SearchSuggestions
               query={query}

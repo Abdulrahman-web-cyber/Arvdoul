@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 /**
  * High-performance, robust QR Code scanner that allows a user to scan another
@@ -266,7 +267,7 @@ const ProfileQRScannerModal = memo(({
       setCameraAllowed(true);
       startScanningLoop();
     } catch (err) {
-      console.warn('Camera request failed:', err);
+      __log.warn('Camera request failed:', err);
       setCameraAllowed(false);
       setCameraError(
         err.name === 'NotAllowedError'
@@ -334,7 +335,7 @@ const ProfileQRScannerModal = memo(({
             }
           }
         } catch (e) {
-          console.warn('QR payload parse failed', e?.message);
+          __log.warn('QR payload parse failed', e?.message);
         }
       }
 

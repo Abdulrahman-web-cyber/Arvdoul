@@ -15,6 +15,7 @@ import creatorEarningsService from '../services/creatorEarningsService';
 import { copyToClipboard } from '../utils/shareUtils';
 import { coinsToUsd, formatCoinsAsUsd, MIN_WITHDRAWAL_COINS } from '../shared/levelConfig.cjs';
 import { unknownNumber } from '../lib/unknownNumber.js';
+import { resolveCreatorFlag } from '../services/profileReadModel.js';
 import { logger } from '../utils/Logger.js';
 
 // The earnings breakdown must come from the real coin ledger, never a fixed
@@ -49,9 +50,22 @@ function sumCredits(items, reasons) {
 
 export default function CreatorPayoutScreen() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, userProfile, authInitialized } = useAuth();
   const { theme } = useTheme();
   const isDark = theme === 'dark' || theme === 'midnight';
+
+  const creatorLevel = userProfile?.level ?? user?.level ?? null;
+  const isCreator = resolveCreatorFlag(userProfile || {}, user || {}, creatorLevel);
+  const creatorKnown = isCreator !== null && isCreator !== undefined;
+
+  useEffect(() => {
+    if (!authInitialized) return;
+    if (!user) navigate('/login', { replace: true });
+    else if (userProfile && creatorKnown && !isCreator) {
+      toast.error('Creator payouts are available to creator accounts.');
+      navigate('/profile', { replace: true });
+    }
+  }, [authInitialized, user, userProfile, creatorKnown, isCreator, navigate]);
 
   const [loading, setLoading] = useState(true);
   const [balance, setBalance] = useState(null);
@@ -84,7 +98,7 @@ export default function CreatorPayoutScreen() {
       const monSvc = getMonetizationService();
       const anaSvc = getAnalyticsService();
       const [balRes, histRes, earnRes, spendRes, ledgerRes, assetsRes] = await Promise.allSettled([
-        monSvc.getBalance(user.uid),
+        monSvc.getAvailableBalance(user.uid),
         monSvc.getTransactionHistory(user.uid, 20),
         anaSvc?.getCoinEarningHistory?.(user.uid, 200),
         anaSvc?.getCoinSpendingHistory?.(user.uid, 200),

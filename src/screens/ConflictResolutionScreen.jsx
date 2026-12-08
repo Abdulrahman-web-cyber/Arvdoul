@@ -10,6 +10,7 @@
  *  - Discard Local Change — removes the queued operation (the server copy,
  *    if any, wins).
  */
+import { logger as __log } from '../utils/Logger.js';
 
 import { useState, useEffect, useCallback } from "react";
 import { ArrowLeft, GitMerge, Check, ShieldAlert, RefreshCw, Trash2, Loader2 } from 'lucide-react';
@@ -52,7 +53,7 @@ export const ConflictResolutionScreen = () => {
         }))
       );
     } catch (err) {
-      console.warn('Failed to load pending operations:', err);
+      __log.warn('Failed to load pending operations:', err);
       setConflicts([]);
     } finally {
       setLoading(false);

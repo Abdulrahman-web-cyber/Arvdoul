@@ -1,3 +1,4 @@
+import { logger as __log } from './Logger.js';
 import { logIgnored } from './logIgnored.js';
 // src/utils/videoUtils.js
 //
@@ -416,7 +417,7 @@ export const detectChapters = (video) => {
  * @returns {Promise<string>} Transcript text
  */
 // Transcript via the Web Speech API (real, browser-side; empty when unsupported).
-export const generateTranscript = async (videoId) => {
+export const generateTranscript = async (_videoId) => {
   try {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return '';
@@ -430,7 +431,7 @@ export const generateTranscript = async (videoId) => {
       rec.onerror = () => resolve('');
       rec.start();
       setTimeout(() => { try { rec.stop(); } catch (e) {
-        console.warn('Speech recognition stop failed', e?.message);
+        __log.warn('Speech recognition stop failed', e?.message);
       } }, 15000);
     });
   } catch (err) {

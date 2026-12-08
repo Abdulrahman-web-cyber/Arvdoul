@@ -4,6 +4,7 @@
  * 
  * @module hooks/useAnalytics
  */
+import { logger as __log } from '../utils/Logger.js';
 
 import { useCallback, useEffect } from 'react';
 import { useAnalyticsStore } from '../store/analyticsStore';
@@ -35,11 +36,11 @@ export const useAnalytics = (userId) => {
   // Event tracking: forwarded to the real in-app metrics registry so the
   // counter is observable, not just logged. Exposed as `trackEvent` (the name
   // nav surfaces destructure) and `track` for existing callers.
-  const track = useCallback((event, data) => {
+  const track = useCallback((event, _data) => {
     try {
       import('../services/metricsService.js').then(({ metricsService }) => {
         metricsService.incrementCounter(`event_${event}`, 1);
-      }).catch((err) => console.warn('[Analytics] metric increment failed', err?.message));
+      }).catch((err) => __log.warn('[Analytics] metric increment failed', err?.message));
     } catch {
       // analytics must never break a UI interaction
     }

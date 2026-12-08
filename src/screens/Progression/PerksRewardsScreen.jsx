@@ -3,6 +3,7 @@
 // View Perks, Level Milestone Coin Rewards, Virtual Gifts, and Prestige Benefits.
 // Consumes canonical shared/levelConfig.cjs and adheres to Zero-Pill discipline.
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -47,7 +48,6 @@ export default function PerksRewardsScreen() {
   const authProfileRef = useRef(authProfile);
   authProfileRef.current = authProfile;
   const uid = authProfile?.uid || user?.uid || null;
-  const authActiveDays = authProfile?.activeDaysCount ?? authProfile?.activeDays ?? null;
 
   const [liveProfile, setLiveProfile] = useState(null);
   const [liveBalance, setLiveBalance] = useState(undefined);
@@ -82,9 +82,9 @@ export default function PerksRewardsScreen() {
       }
     } catch (err) {
       setLoadError(err?.message || 'Could not load live rewards data.');
-      console.warn('[PerksRewards] live fetch failed:', err?.message);
+      __log.warn('[PerksRewards] live fetch failed:', err?.message);
     }
-  }, [uid, authActiveDays]);
+  }, [uid]);
 
   useEffect(() => {
     let cancelled = false;

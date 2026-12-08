@@ -5,6 +5,7 @@
 // like/save optimistic updates with server reconciliation & in-flight locks,
 // and AbortError-safe share recording.
 
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import videoService from '../services/videoService.js';
@@ -77,7 +78,7 @@ export function useSparkViewTracking(
             : (id, meta) => videoService.recordVideoView(id, meta);
         Promise.resolve(sender(videoId, { watchDuration: seconds, duration: seconds })).catch(
           (err) => {
-            console.warn(`[${sourceLabel}] view not recorded`, err?.message);
+            __log.warn(`[${sourceLabel}] view not recorded`, err?.message);
           }
         );
       }
@@ -215,7 +216,7 @@ export function useSparkCreatorFollowMap(creatorIds, viewerUid, loadFollowStates
           )
         );
       } catch (err) {
-        console.warn('Could not resolve follow state:', err);
+        __log.warn('Could not resolve follow state:', err);
       }
     })();
     return () => {
@@ -441,7 +442,7 @@ export async function shareSpark({
       onShared?.(res);
     }
   } catch (err) {
-    console.warn('[SparkShare] share counter sync deferred', err?.message);
+    __log.warn('[SparkShare] share counter sync deferred', err?.message);
   }
   return { shared: true, cancelled: false };
 }

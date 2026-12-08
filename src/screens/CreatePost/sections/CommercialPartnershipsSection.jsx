@@ -1,6 +1,7 @@
 // src/screens/CreatePost/sections/CommercialPartnershipsSection.jsx
+import { logger as __log } from '../../../utils/Logger.js';
 import { useEffect, useState } from 'react';
-import * as Icons from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCreatePostServices, useCreatePostState } from '../CreatePostContext.jsx';
 import { COMMERCIAL_TYPES, INPUT_CLASS, SURFACE_GLASS_CLASS } from '../createPostConstants.js';
@@ -34,7 +35,7 @@ export default function CommercialPartnershipsSection() {
         setSavedCodes(Array.isArray(res?.promoCodes) ? res.promoCodes : []);
       })
       .catch((err) => {
-        console.warn('[CommercialPartnershipsSection] Affiliate assets load skipped:', err?.message);
+        __log.warn('[CommercialPartnershipsSection] Affiliate assets load skipped:', err?.message);
       });
     return () => {
       active = false;
@@ -51,7 +52,7 @@ export default function CommercialPartnershipsSection() {
       const users = await searchUsers(val.trim());
       setPartnerResults(users || []);
     } catch (err) {
-      console.warn('[CommercialPartnershipsSection] Partner search failed:', err?.message);
+      __log.warn('[CommercialPartnershipsSection] Partner search failed:', err?.message);
       setPartnerResults([]);
     }
   };
@@ -233,7 +234,7 @@ export default function CommercialPartnershipsSection() {
                   {commercial.adAuthorizationCode}
                 </span>
               </div>
-              <Icons.ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
             </div>
           )}
         </div>

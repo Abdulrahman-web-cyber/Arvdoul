@@ -30,6 +30,8 @@ import {
   readWarmNotifications,
   writeWarmConnections,
   readWarmConnections,
+  writeWarmPublicProfile,
+  readWarmPublicProfile,
   purgeDeviceLocalContent,
 } from '../utils/localContentCache.js';
 
@@ -263,6 +265,28 @@ describe('localContentCache warm persistence, messaging field retention, and pur
     removeWarmThread('u1', 'conv-1');
     expect(readWarmThread('u1', 'conv-1')).toBeNull();
     expect(readWarmThread('u1', 'conv-2')?.conversation?.id).toBe('conv-2');
+  });
+
+  test('public-profile warm entries strip private contact and economic fields', () => {
+    writeWarmPublicProfile('viewer1', 'target1', {
+      uid: 'target1',
+      displayName: 'Target',
+      bio: 'Hello',
+      email: 'target@example.com',
+      phoneNumber: '+10000000000',
+      coins: 999,
+      coinBalance: 999,
+      lockedCoins: 10,
+      earnings: 500,
+      stripeCustomerId: 'cus_secret',
+    });
+
+    const warm = readWarmPublicProfile('viewer1', 'target1');
+    expect(warm.displayName).toBe('Target');
+    expect(warm.bio).toBe('Hello');
+    for (const field of ['email', 'phoneNumber', 'coins', 'coinBalance', 'lockedCoins', 'earnings', 'stripeCustomerId']) {
+      expect(warm).not.toHaveProperty(field);
+    }
   });
 
   test('uid-scoped feed, sparks, stories, notifications, and connections caches isolate and purge cleanly', () => {

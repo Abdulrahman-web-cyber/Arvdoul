@@ -1,5 +1,6 @@
 // src/screens/GroupInfoScreen.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useCallback } from "react";
 import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -123,14 +124,14 @@ export default function GroupInfoScreen() {
               const items = (invRes?.invites || []).filter((inv) => inv && !inv.revoked);
               setActiveInvites(items);
             })
-            .catch((err) => console.warn('[GroupInfo] invite links load failed:', err?.message));
+            .catch((err) => __log.warn('[GroupInfo] invite links load failed:', err?.message));
         }
       } else {
         toast.error('Group conversation not found');
         navigate('/messages');
       }
     } catch (err) {
-      console.error('Failed to load group details:', err);
+      __log.error('Failed to load group details:', err);
       toast.error(err?.message || 'Failed to load group details');
     } finally {
       setLoading(false);
@@ -203,7 +204,7 @@ export default function GroupInfoScreen() {
         if (typeof svc.listInviteLinks === 'function') {
           svc.listInviteLinks(conversationId, user.uid)
             .then((invRes) => setActiveInvites((invRes?.invites || []).filter((inv) => inv && !inv.revoked)))
-            .catch((err) => console.warn('[GroupInfo] invite links refresh failed:', err?.message));
+            .catch((err) => __log.warn('[GroupInfo] invite links refresh failed:', err?.message));
         }
         if (navigator?.clipboard?.writeText) {
           await navigator.clipboard.writeText(res.link);

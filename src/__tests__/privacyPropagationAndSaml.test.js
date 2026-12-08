@@ -37,7 +37,6 @@ function loadSamlHelpers() {
   expect(to).toBeGreaterThan(from);
   const body = src.slice(from, to);
   const stubFunctions = { logger: { warn: () => {} } };
-  // eslint-disable-next-line no-new-func
   const factory = new Function('crypto', 'functions', `${body}; return { extractAttr, extractNameID, verifySignature };`);
   return factory(crypto, stubFunctions);
 }

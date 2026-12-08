@@ -1,3 +1,4 @@
+import { logger as __log } from './Logger.js';
 import { logIgnored } from './logIgnored.js';
 import { isMessageExpired } from './messageExpiry.js';
 /**
@@ -399,11 +400,17 @@ export function writeWarmPublicProfile(viewerUid, targetKey, projected) {
   const tKey = String(targetKey).replace(/^@/, '').toLowerCase().trim();
   if (!tKey) return;
   const safe = { ...projected };
-  // Never store private contact/email PII in public warm entries
-  delete safe.email;
-  delete safe.phoneNumber;
-  delete safe.phone;
-  delete safe.coins;
+  // Public warm entries are viewer-readable localStorage. Even though callers
+  // pass an already-projected profile, strip every private/economy field here
+  // so a future caller that forgets to project cannot persist a balance or PII.
+  for (const field of [
+    'email', 'phoneNumber', 'phone', 'emailVerified', 'phoneVerified',
+    'coins', 'coinBalance', 'lockedCoins', 'balance', 'earnings',
+    'totalEarned', 'lifetimeEarnings', 'withdrawableBalance',
+    'stripeCustomerId', 'stripeAccountId', 'stripeSubscriptionId',
+  ]) {
+    delete safe[field];
+  }
   writeWarmJson(`${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${vKey}_${tKey}`, safe);
   if (projected.uid && String(projected.uid).toLowerCase() !== tKey) {
     writeWarmJson(`${LOCAL_PUBLIC_PROFILE_WARM_PREFIX}${vKey}_${String(projected.uid).toLowerCase()}`, safe);
@@ -1310,13 +1317,13 @@ export async function purgeCreatePostStorageForOwner(ownerUid) {
     }
     db.close();
   } catch (err) {
-    console.warn('[CreatePost] UID storage purge failed:', err?.message);
+    __log.warn('[CreatePost] UID storage purge failed:', err?.message);
   }
 
   try {
     await deleteDB(LEGACY_UPLOAD_QUEUE_DB);
   } catch (err) {
-    console.warn('[CreatePost] Legacy upload DB cleanup note:', err?.message);
+    __log.warn('[CreatePost] Legacy upload DB cleanup note:', err?.message);
   }
 }
 

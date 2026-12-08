@@ -127,7 +127,7 @@ class FeatureFlagService {
       await fetchAndActivate(remoteConfig);
 
       const all = getAll(remoteConfig);
-      for (const [name, def] of Object.entries(DEFAULT_FLAGS)) {
+      for (const [name] of Object.entries(DEFAULT_FLAGS)) {
         const rcValue = all[name];
         if (!rcValue || rcValue.asString() === '') continue;
         this._values.set(name, this._coerce(name, rcValue.asString()));

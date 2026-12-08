@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/LiveScreen.jsx
 //
@@ -8,7 +9,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '@context/ThemeContext';
 import { getLiveService } from '../services/liveService';
@@ -30,12 +31,15 @@ import {
   Loader2,
   ArrowLeft,
   Radio,
+  Trash2,
 } from 'lucide-react';
 
 const POLL_MS = 2500;
 
 export default function LiveScreen() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const deepLinkStreamId = searchParams.get('stream');
   const { user } = useAuth();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -106,7 +110,7 @@ export default function LiveScreen() {
     try {
       setGiftTypes(svc().getLiveConfig().GIFT_TYPES || []);
     } catch (e) {
-      console.warn('LiveScreen: failed to load gift types', e);
+      __log.warn('LiveScreen: failed to load gift types', e);
       setGiftTypes([]);
     }
   }, []);
@@ -184,7 +188,7 @@ export default function LiveScreen() {
           const stream = await svc().getLiveStream(streamId);
           setViewerCount(stream?.viewerCount ?? stream?.stats?.totalViewers ?? null);
         } catch (e) {
-          console.warn('[Live] viewer poll failed; keeping last count', e?.message);
+          __log.warn('[Live] viewer poll failed; keeping last count', e?.message);
         }
       }, POLL_MS);
     } catch (err) {
@@ -238,27 +242,37 @@ export default function LiveScreen() {
       }
       if (myStreamRef.current && user?.uid) {
         svc().endLiveStream(myStreamRef.current.id, user.uid).catch((e) => {
-          console.warn('[Live] end-stream on unmount failed', e?.message);
+          __log.warn('[Live] end-stream on unmount failed', e?.message);
         });
       }
     };
   }, [user?.uid]);
 
-  const handleWatch = async (stream) => {
+  const handleWatch = useCallback(async (stream) => {
     if (!user?.uid) { toast.error('Sign in to watch.'); return; }
     setWatching(stream);
     setWatchViewers(stream?.viewerCount ?? stream?.stats?.totalViewers ?? null);
     setComments([]);
     setRemoteVideoReady(false);
     joinedRef.current = false;
-  };
+  }, [user?.uid]);
+
+  // A live_started notification deep-links to `/live?stream={id}`. Open that
+  // stream once the discovery page has loaded it, instead of dropping the
+  // viewer on the generic grid.
+  useEffect(() => {
+    if (!deepLinkStreamId || watching) return;
+    const target = activeStreams.find((s) => s.id === deepLinkStreamId);
+    if (target) handleWatch(target);
+  }, [deepLinkStreamId, activeStreams, watching, handleWatch]);
+
 
   useEffect(() => {
     if (!watching || !user?.uid) return undefined;
     if (!joinedRef.current) {
       joinedRef.current = true;
       svc().joinLiveStream(watching.id, user.uid).catch((e) => {
-        console.warn('[Live] join-stream failed; viewer may not be counted', e?.message);
+        __log.warn('[Live] join-stream failed; viewer may not be counted', e?.message);
       });
     }
 
@@ -286,7 +300,7 @@ export default function LiveScreen() {
         const list = await svc().getLiveComments(watching.id, { limit: 50, viewerId: user.uid });
         setComments(Array.isArray(list) ? list : []);
       } catch (e) {
-        console.warn('[Live] comment poll failed; keeping last list', e?.message);
+        __log.warn('[Live] comment poll failed; keeping last list', e?.message);
       }
     };
     loadComments();
@@ -298,7 +312,7 @@ export default function LiveScreen() {
       if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const fresh = await svc().getLiveStream(watching.id);
-        if (fresh) {
+        if (fresh && fresh.status === 'live') {
           setWatching((w) => ({ ...w, ...fresh }));
           setWatchViewers(fresh.viewerCount ?? fresh.stats?.totalViewers ?? null);
         } else {
@@ -306,7 +320,7 @@ export default function LiveScreen() {
           toast.info('Stream has ended.');
         }
       } catch (e) {
-        console.warn('[Live] stream poll failed; keeping last state', e?.message);
+        __log.warn('[Live] stream poll failed; keeping last state', e?.message);
       }
     }, POLL_MS);
 
@@ -317,12 +331,12 @@ export default function LiveScreen() {
       if (watchPollRef.current) clearInterval(watchPollRef.current);
       if (joinedRef.current) {
         svc().leaveLiveStream(watching.id, user.uid).catch((e) => {
-          console.warn('[Live] leave-stream failed; viewer count may linger', e?.message);
+          __log.warn('[Live] leave-stream failed; viewer count may linger', e?.message);
         });
         joinedRef.current = false;
       }
     };
-  }, [watching?.id, user?.uid, user?.displayName, user?.username]);
+  }, [watching, user?.uid, user?.displayName, user?.username]);
 
   const handleSendComment = async () => {
     const text = commentText.trim();
@@ -332,6 +346,16 @@ export default function LiveScreen() {
       setCommentText('');
     } catch (err) {
       toast.error(err?.message || 'Could not send comment.');
+    }
+  };
+
+  const handleDeleteLiveComment = async (commentId) => {
+    if (!watching || !user?.uid) return;
+    try {
+      await svc().deleteLiveComment(watching.id, commentId, user.uid);
+      setComments((prev) => prev.filter((c) => c.id !== commentId));
+    } catch (err) {
+      toast.error(err?.message || 'Could not delete that message.');
     }
   };
 
@@ -502,16 +526,30 @@ export default function LiveScreen() {
                   <p className="text-slate-500 text-sm text-center pt-6">No comments yet — say hello!</p>
                 )}
                 {comments.map((c, i) => (
-                  <div key={c.id || i} className="text-sm">
-                    <span className="font-semibold text-arvdoul-purple">{c.displayName || c.userName || c.userId?.slice(0, 6)}</span>
-                    <span className="text-slate-200 ml-2">{c.content || c.comment}</span>
+                  <div key={c.id || i} className="text-sm flex items-start gap-2 group">
+                    <div className="flex-1 min-w-0">
+                      <span className="font-semibold text-arvdoul-purple">{c.displayName || c.userName || c.userId?.slice(0, 6)}</span>
+                      <span className="text-slate-200 ml-2 break-words">{c.content || c.comment}</span>
+                    </div>
+                    {user?.uid === watching?.userId && c.id && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteLiveComment(c.id)}
+                        aria-label="Delete live chat message"
+                        className="p-1 rounded text-slate-500 hover:text-red-400 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
               <div className="p-3 flex items-center gap-2 border-t border-white/10">
-                <button type="button" onClick={() => setShowGifts(!showGifts)} aria-label="Gifts" className="p-2.5 rounded-full bg-white/10 hover:bg-white/20 cursor-pointer">
-                  <Gift className="w-5 h-5 text-amber-400" />
-                </button>
+                {watching?.monetization?.giftsEnabled !== false && watching?.userId !== user?.uid && (
+                  <button type="button" onClick={() => setShowGifts(!showGifts)} aria-label="Gifts" className="p-2.5 rounded-full bg-white/10 hover:bg-white/20 cursor-pointer">
+                    <Gift className="w-5 h-5 text-amber-400" />
+                  </button>
+                )}
                 <input
                   aria-label="Live stream chat input"
                   value={commentText}
@@ -526,7 +564,7 @@ export default function LiveScreen() {
               </div>
 
               <AnimatePresence>
-                {showGifts && (
+                {showGifts && watching?.monetization?.giftsEnabled !== false && (
                   <motion.div
                     initial={{ y: 60, opacity: 0 }}
                     animate={{ y: 0, opacity: 1 }}

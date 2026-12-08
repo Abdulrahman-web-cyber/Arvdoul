@@ -200,15 +200,17 @@ Blocked, Unresolved.
 | --- | --- |
 | Feature | Messaging |
 | Severity | Medium |
-| Status | Unresolved |
+| Status | Fixed, Tested |
 | User impact | "Disappearing" messages never disappear |
-| Reproduction | Create a conversation with `ephemeral: true` and `disappearAfter`; send a message. The scheduled callback is empty. |
-| Root cause | `messagesService.sendMessage` schedules `setTimeout(() => {}, …)` with no deletion. |
-| Affected files | `src/services/messagesService.js` |
-| Data risk | Messages persist longer than promised |
-| Security risk | Privacy expectation violated |
-| Repair | Needs a server TTL job + a product decision on delete-for-everyone semantics |
-| Remaining risk | No UI currently creates an ephemeral conversation, so the path is unreachable today |
+| Reproduction | Create a conversation with `ephemeral: true` and `disappearAfter`; send a message and wait past the deadline. |
+| Root cause | The old implementation relied on an empty client timer. Expiry is now a read-time contract in `src/utils/messageExpiry.js`, applied by `getMessages`, the live subscription, warm-cache hydration and `ChatScreen`; `ttlExpiresAt` also remains available for a server TTL policy. |
+| Affected files | `src/services/messagesService.js`, `src/utils/messageExpiry.js`, `src/screens/ChatScreen.jsx` |
+| Data risk | Expired documents may remain in storage until a TTL policy runs, but no read path surfaces them |
+| Security risk | Privacy expectation met on every UI read path |
+| Repair | Every read path filters `isMessageExpired`; the empty timer is gone. |
+| Regression test | `src/__tests__/messageExpiry.test.js`; `reelsAndMessagesWiring.test.js` |
+| Verification | 4/4 helper tests green; live subscription asserts `message_removed` |
+| Remaining risk | A server TTL policy on `messages.ttlExpiresAt` is still recommended for storage cleanup |
 
 ---
 
@@ -218,11 +220,13 @@ Blocked, Unresolved.
 | --- | --- |
 | Feature | Notifications |
 | Severity | Low |
-| Status | Suspected |
+| Status | Fixed, Tested |
 | User impact | Tapping a digest/bulk alert marks it read and navigates nowhere |
-| Root cause | `functions/notifications.js` writes `digest` and bulk `system` records without `actionUrl`; the inbox routes only known ids/types. |
-| Repair | Give each type a real destination (e.g. `/notifications?filter=…`) or make it non-tappable. Needs a product decision. |
-| Remaining risk | Informational notices may be intentionally non-navigating |
+| Root cause | `functions/notifications.js` wrote `digest` and bulk `system` records without `actionUrl`; the inbox routes only known ids/types. |
+| Repair | The digest writer stamps `actionUrl: '/notifications'` and the bulk writer defaults to `template.actionUrl || template.metadata.actionUrl || '/notifications'`; the inbox already routes a `/`-prefixed `actionUrl`. |
+| Regression test | `notificationRoutingWiringGuard.test.js` → "scheduled digest and bulk notices carry a real destination" |
+| Verification | 5/5 routing guard tests green |
+| Remaining risk | Informational notices intentionally land on the inbox, not a deep target |
 
 ---
 
@@ -773,3 +777,216 @@ Blocked, Unresolved.
 | Regression test | `revenueLedgerGuard.test.js` → "revenue records are retained, never expired by a Firestore TTL" |
 | Verification | 4/4 guard tests green; functions syntax check green |
 | Remaining risk | Confirm no TTL policy is configured for `platform_revenue` in the Firebase console before enabling TTL on any other collection |
+
+---
+
+## N697 — Timeout races leaked timers and could throw from a fallback
+
+| Field | Value |
+| --- | --- |
+| Feature | Reliability / auth / feed / notifications / Firebase init |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | No direct visible failure, but every timed-out race retained its closure until the deadline and a throwing fallback raised an uncaught timer exception |
+| Reproduction | Call a bare `Promise.race([work, new Promise(setTimeout)])` where `work` resolves first, then inspect active timers; pass a fallback function that throws. |
+| Root cause | Each module re-implemented the timeout race without clearing its timer; the fallback was invoked outside a `try/catch`. |
+| Affected files | `src/utils/raceWithTimeout.js` (new), `src/services/feedService.js`, `src/services/authService.js`, `src/services/notificationsService.js`, `src/firebase/firebase.js` |
+| Data risk | None |
+| Security risk | None |
+| Repair | One helper clears the timer in `finally` and rejects if a fallback throws; all five call sites use it. |
+| Regression test | `src/__tests__/feedTimeoutLifecycle.test.js` |
+| Verification | 3/3 tests green |
+| Remaining risk | None identified |
+
+---
+
+## N698 — An approval-required invite was reported as a completed join
+
+| Field | Value |
+| --- | --- |
+| Feature | Messaging / group invites |
+| Severity | High |
+| Status | Fixed, Tested |
+| User impact | Using an invite to a group that requires approval navigated into a conversation the user cannot read and showed "Joined the group" |
+| Reproduction | Create a group with `settings.approvalRequired: true`, create an invite, open `/join/:inviteId` with a second account. |
+| Root cause | The `joinGroupViaInvite` callable returns `pendingApproval`, but `messagesService.joinGroupViaInvite` rebuilt the result and dropped the flag. `JoinGroupScreen` therefore never took its pending branch. |
+| Affected files | `src/services/messagesService.js`, `src/screens/JoinGroupScreen.jsx` |
+| Data risk | No data loss; the server still wrote the pending request |
+| Security risk | No authorization bypass (rules still deny the read); the UI misreported state |
+| Repair | The service now returns `pendingApproval: res?.pendingApproval === true`, so the screen shows the pending state and does not navigate. |
+| Regression test | `groupJoinLifecycleGuard.test.js` → N622b |
+| Verification | 14/14 group-join guard tests green |
+| Remaining risk | None identified |
+
+---
+
+## N699 — Comment pagination used the previous viewer's uid
+
+| Field | Value |
+| --- | --- |
+| Feature | Comments / block filtering |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | After switching accounts without remounting the drawer, "load more" could pass the old uid as `viewerId`, so block/mute filtering and viewer state used the wrong account |
+| Reproduction | Open a post's comments as account A, switch to account B, scroll to load more. |
+| Root cause | `CommentsDrawer.handleLoadMore` read `currentUser?.uid` but omitted it from its `useCallback` dependency array. |
+| Affected files | `src/screens/CommentsDrawer.jsx` |
+| Data risk | None |
+| Security risk | A blocked author's comments could be filtered with the wrong viewer scope |
+| Repair | Added `currentUser?.uid` to the dependency array. |
+| Regression test | `src/__tests__/staleClosureGuards.test.js` |
+| Verification | Static guard green |
+| Remaining risk | None identified |
+
+---
+
+## N700 — Batched post reactions were never hydrated
+
+| Field | Value |
+| --- | --- |
+| Feature | Posts / reactions |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | A reaction supplied by the feed's batched viewer-state read could remain invisible because the card kept its local default |
+| Reproduction | Open a feed page where the viewer had reacted to a post; `viewerState.reaction` is present but the card shows no reaction. |
+| Root cause | `PostCard`'s viewer-state effect depended on `viewerState.hydrated`, `.liked` and `.saved`, but not `.reaction`. |
+| Affected files | `src/screens/PostCard.jsx` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Added `viewerState?.reaction` to the effect dependencies. |
+| Regression test | `src/__tests__/staleClosureGuards.test.js` |
+| Verification | Static guard green |
+| Remaining risk | None identified |
+
+---
+
+## N701 — Profile refresh skipped the Tagged section
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles |
+| Severity | Low |
+| Status | Fixed, Tested |
+| User impact | After opening the Tagged tab, pull-to-refresh did not reload tagged posts |
+| Reproduction | Open own profile → Tagged → refresh. |
+| Root cause | `handleRefresh` captured the initial `taggedState` and omitted it (and `loadTagged`) from its dependency array. |
+| Affected files | `src/screens/Profile/ProfileMyScreen.jsx` |
+| Data risk | None |
+| Security risk | None |
+| Repair | Added `loadTagged`, `taggedState.uid` and `taggedState.status` to the dependencies. |
+| Regression test | `src/__tests__/staleClosureGuards.test.js` |
+| Verification | Static guard green |
+| Remaining risk | None identified |
+
+---
+
+## N702 — The warm public-profile cache stripped only four private fields
+
+| Field | Value |
+| --- | --- |
+| Feature | Profiles / local cache privacy |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | None observed while callers pass a projected profile, but a future caller could persist a wallet balance or Stripe id into viewer-readable localStorage |
+| Reproduction | Call `writeWarmPublicProfile` with a raw user document containing `coinBalance`, `lockedCoins`, `earnings` or `stripeCustomerId`; the values survived. |
+| Root cause | The cache sanitised only `email`, `phoneNumber`, `phone` and `coins`. |
+| Affected files | `src/utils/localContentCache.js` |
+| Data risk | Cross-account PII/financial exposure through a shared browser profile |
+| Security risk | Financial and contact data in plaintext localStorage |
+| Repair | Strips every private contact, economic and Stripe field before writing. |
+| Regression test | `instantBootAndWarmCache.test.js` → public-profile warm entries strip private fields |
+| Verification | 9/9 warm-cache tests green |
+| Remaining risk | None identified |
+
+---
+
+## N703 — A slow channel-history request overwrote the newly selected channel
+
+| Field | Value |
+| --- | --- |
+| Feature | Communities / channels |
+| Severity | Medium |
+| Status | Fixed, Tested |
+| User impact | Switching channels quickly could show the previous channel's messages under the new channel header |
+| Reproduction | Open channel A, immediately switch to channel B while A's history is still loading. |
+| Root cause | `CommunityChannels.loadMessages` applied every resolved page regardless of which channel was current. |
+| Affected files | `src/components/Community/CommunityChannels.jsx` |
+| Data risk | None |
+| Security risk | None (both channels are member-visible) |
+| Repair | A request sequence invalidates stale responses and only the current request clears loading flags. |
+| Regression test | `src/__tests__/staleClosureGuards.test.js` |
+| Verification | Static guard green |
+| Remaining risk | None identified |
+
+---
+
+## N704 — Production dependency advisories (partially repaired)
+
+| Field | Value |
+| --- | --- |
+| Feature | Supply chain / build |
+| Severity | High |
+| Status | Partially fixed; remaining upgrades blocked on major versions |
+| User impact | No direct functional symptom; vulnerable transitive code ships in the browser bundle or server dependencies |
+| Reproduction | `npm audit --omit=dev` before the repair: 1 critical, 7 high, 1 moderate. |
+| Root cause | Outdated direct/transitive packages: `dompurify` 3.5.0, `react-router-dom` 6.30.6, `firebase` 12.19.0 (`@grpc/grpc-js` 1.9.16), `cross-spawn` 7.0.6 via `@google/genai`, `websocket-driver` 0.8.0. |
+| Affected files | `package.json`, `package-lock.json` |
+| Data risk | None |
+| Security risk | Open redirect (React Router), HTML sanitizer bypass (DOMPurify), gRPC certificate validation, Windows command injection (cross-spawn), websocket memory exhaustion |
+| Repair | DOMPurify raised to 3.5.1; npm `overrides` pin `@grpc/grpc-js` to 1.14.7 (the version Firebase Admin already resolves) and `websocket-driver` to 0.8.3; `npm install` also resynchronised the lockfile (N671). `npm audit --omit=dev` after the repair: 0 critical for gRPC/websocket, 1 high + 1 moderate for React Router, 1 critical for cross-spawn. |
+| Regression test | `npm ci --dry-run`; full suite; production build |
+| Verification | `npm ci --dry-run` passes; build and tests pass |
+| Remaining risk | React Router 7 is semver-major and cross-spawn 8 is ESM-only (`node >=22.13`) while `@modelcontextprotocol/sdk` consumes it as CJS; both need a dedicated compatibility batch. Firebase 13 is not required to clear the gRPC advisory after the override. |
+
+---
+
+## Batch 6 — comments, live, stories, alerts, menu, search (N705–N720)
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair | Regression test | Verification |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| N705 | Comments / privacy | High | Fixed, static guard green | Comments on a private/followers-only post were readable by any signed-in user | `comments` read was `isSignedIn()` only | parent-post visibility helper in rules | `readScopePrivacyRules` | rules compile + guard |
+| N706 | Live / privacy | High | Fixed | Live chat on a private stream was readable by any signed-in user | same signed-in-only read | `liveStreamVisible()` gate | rules compile | guard |
+| N707 | Live / UX | Medium | Fixed | `live_started` taps did not open the stream; no comment deletion | no query-param handling / service method | deep link + `deleteLiveComment` | build + lint | automated only |
+| N708 | Live / alerts | High | Fixed | Followers never learned a stream started; abandoned streams stayed live forever | no fan-out or sweep | trigger + pubsub sweep + index | functions syntax | needs deploy |
+| N709 | Stories / data | High | Fixed | Vibe feed query failed with a missing composite index | no `(userId,isDeleted,expiresAt,createdAt)` index | index added | index coverage | needs deploy |
+| N710 | Stories / data | Medium | Fixed | Deleted/expired Vibes left dead feed rows | fan-out rows were never removed | bounded cleanup | `integrationWiring` | automated |
+| N711 | Social graph / caches | Medium | Fixed | A block/mute left the author's Vibes/search results cached | only the post feed was invalidated | invalidate story + search caches | lifecycle guard | automated |
+| N712 | Alerts / safety | High | Fixed | A blocked sender's push still reached the phone | push gate skipped block check | `isBlockedPair` in `enqueuePush` | functions syntax | automated |
+| N713 | Alerts / security | High | Fixed | Any client could forge call/creator/royal notices | trusted types were in the client allowlist | removed from allowlist | `runtimeFixesEndToEnd` | automated |
+| N714 | Economy / alerts | Medium | Fixed | Coin recipient got a push but no inbox record | no `writeNotification` call | durable notice + destination | functions syntax | automated |
+| N715 | Alerts / navigation | High | Fixed | Request notifications opened a profile with no approve action | router ignored request queue | queue deep link | build | automated |
+| N716 | Alerts / navigation | Medium | Fixed | Video notification tapped to a 404 | notification id used as video id | real id or `/sparks` | build | automated |
+| N717 | Search | High | Fixed | Page 2 repeated page 1; muted authors appeared; private Sparks indexed | offset/cursor/mute/index gaps | offset + cursor token + hidden set + privacy gate | `searchBlockFiltering` | index rebuild required |
+| N718 | Creator economy / analytics | High | Fixed | Level-1 accounts saw creator payouts; analytics exposed to any viewer | level >= 1 client gate; no server gate; no author check | canonical standing, server gate, author-only analytics, spendable balance | `creatorEconomyAndPayouts`, `googleAuthProfileUiFixes` | automated |
+| N719 | Menu / routing | Medium | Fixed | `/offline` was reachable signed out | route omitted `ProtectedRoute` | wrapped | build | automated |
+| N720 | Search / UX | Low | Fixed | Failed search looked like "no results" | no error state | `searchError` + retry | build | automated |
+
+---
+
+## Batch 9 — revenue integrity, admin authority, notifications (N721–N736)
+
+| ID | Feature | Severity | Status | User impact | Root cause | Repair | Regression test | Verification |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| N721 | Monetization / subscriptions | Critical | Fixed, automated tests pass | A proration or unpaid renewal invoice minted a full month of withdrawable coins | every `invoice.paid` granted `coinsPerMonth`; no `invoice.payment_failed` handler | grant only on `subscription_cycle`/`manual` **and** a paid invoice; payment failure → `past_due`; subscription updates persist cancellation | `platformReliabilityHardening` | static + unit |
+| N722 | Monetization / withdrawals | Critical | Fixed, automated tests pass | The 24h withdrawal cooldown never applied | cooldown read `users/{uid}.lockedCoins`, which N324 removed; the field is now on `users_private` | read `privateData.lastWithdrawalCompletedAt` | `platformReliabilityHardening` | static |
+| N723 | Monetization / withdrawals | High | Fixed, automated tests pass | Manual review could never trigger | `requiresReview` was `amount > MAX_WITHDRAWAL_COINS`, but the amount is capped at that maximum | `amount >= MANUAL_REVIEW_THRESHOLD` | `platformReliabilityHardening` | static |
+| N724 | Monetization / gifts | High | Fixed, automated tests pass | Gift commission was charged but never recorded as revenue or creator earnings | commission was only a coin-ledger entry; `sendGift`/`sendMessageGift`/`sendLiveGift` wrote no `platform_revenue`/`creator_earnings_ledger` | commission doc + creator-earnings doc inside each gift transaction | `platformReliabilityHardening`, `revenueLedgerGuard` | static |
+| N725 | Monetization / ads | High | Fixed, automated tests pass | A 30s rewarded ad paid ~$0.25, far above ad revenue | `AD_REWARD_COINS` was 50 at 200 coins/$1 | reward set to 1 coin ($0.005) and capped at 10/day | `platformReliabilityHardening` | static |
+| N726 | Admin / moderation | Critical | Fixed, automated tests pass | “Remove” marked the report resolved while the post/video/comment/story stayed live and the audit claimed a takedown | `resolveUserReport` only updated the report; report type was also overwritable from report data | `CONTENT_TARGETS` map, real `isDeleted`/`moderationStatus` write, `content_removed` audit, refuse non-content reports | `platformReliabilityHardening` | static |
+| N727 | Admin / content screen | High | Fixed, build passes | Remove/Hide buttons called actions the server does not accept; dates rendered `Invalid Date` | screen sent `hide`/`delete`; formatted a Firestore Timestamp with `new Date(value)` | send `remove`/`restore`, toggle by `isDeleted`, timestamp formatter | `platformReliabilityHardening` | static |
+| N728 | Admin / user directory | High | Fixed, automated tests pass | Accounts after the first 100 were unreachable | `listUsers` hard `limit(100)` and the screen had no cursor | bounded cursor pagination + Load more | `platformReliabilityHardening` | static |
+| N729 | Admin / dashboard | Medium | Fixed, automated tests pass | Pending KPI counted 3 of 12 report queues | three client counts | `adminReportSummary` server callable counts every `REPORT_COLLECTIONS` entry | `platformReliabilityHardening` | static |
+| N730 | Admin / support tickets | High | Fixed, rules compile | An admin client write bypassed the audit trail | rule allowed direct admin update/delete | server-only (`allow update, delete: if false`) | `firestoreRulesCompile` | static |
+| N731 | Admin / authorization | High | Fixed, automated tests pass | A revoked admin with a warm cache kept the console when the server check failed | failure branch only cleared when cache was null | never authorize from cache; fail closed on every check failure | `platformReliabilityHardening` | static |
+| N732 | Admin / navigation | Low | Fixed, build passes | `/admin/access` had no nav entry | tab list omitted it | Access tab added | build | automated |
+| N733 | Admin / authorization | High | Fixed, automated tests pass | A stale custom claim could outlive a revoked `admins/{uid}` grant | `checkIsAdmin` trusted `token.admin` before the doc | doc is the only authority; claim path removed | `platformReliabilityHardening` | static |
+| N734 | Notifications / routing | Medium | Fixed, automated tests pass | A tip notification without `actionUrl` marked read and navigated nowhere | no `tip`/`tip_received` branch | route to the post, Spark or wallet fallback | `platformReliabilityHardening` | static |
+| N735 | Admin / content list | Low | Fixed, automated tests pass | Content bylines showed raw uids | no author hydration | batched `getAll(users)` hydration | static | automated |
+| N736 | Admin / moderation | Medium | Fixed, automated tests pass | A report document could overwrite `id`/`type`/`status` via spread order | `{ id, type, status, ...doc }` | spread first, canonical fields last | `platformReliabilityHardening` | static |
+| N737 | Editors / video project | High | Fixed, automated tests pass | A saved project reloaded with dead `blob:` clip URLs, so playback failed after any reload | project snapshots serialized session-scoped URLs into localStorage | clip bytes stored in IndexedDB, `idb://` handle persisted, hydrated on load, dropped projects clean their media | `platformReliabilityHardening`, `videoEditorWiring` | static |
+| N738 | Comments / rules | High | Fixed, emulator guard green | Legacy Spark/Vibe comments stored only `videoId`/`storyId`, so the read rule inferred a post target and denied every viewer but the author | `commentParentReadable` defaulted `targetType` to post and only read `postId`/`targetId` | infer video/story targets from legacy id fields without overriding an explicit post target | `platformReliabilityHardening`, `firestoreRulesCompile`, `platformSystemsJourneys` | emulator |
+
+### Audited with no new confirmed defect
+
+- **Stories/Vibes**: expiry cleanup, per-viewer `viewers/{uid}` claim, view shard transaction, fan-out hidden-author filter and pull-model merge were already correct. The dead client `cleanupExpiredStories` copy is superseded by the scheduled `functions/stories.js` job.
+- **Editors**: ImageEditor exports real blobs (`canvas.toBlob`) and VideoEditor persists project state; local `blob:` media remains session-scoped by design and is documented as such, not presented as durable.

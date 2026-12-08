@@ -14,7 +14,7 @@ const { log } = require('./logger');
 const { checkRateLimit } = require('./rateLimit');
 const { assertAdmin, isAdmin, getUserIdFromContext } = require('./auth');
 const { settleWithdrawal } = require('./withdrawalSettlement');
-const { COINS_PER_DOLLAR, getRankTitle, coinsToUsd } = require('./levelConfig.cjs');
+const { COINS_PER_DOLLAR, coinsToUsd } = require('./levelConfig.cjs');
 const { getMonetizationStripe } = require('./monetization');
 
 const db = admin.firestore();
@@ -144,13 +144,19 @@ exports.listUsers = functions.https.onCall(async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'listUsers', 30, 60000);
 
-  const { limit: rawLimit = 50 } = data || {};
+  const { limit: rawLimit = 50, cursor = null } = data || {};
   const limitCount = Math.min(Math.max(Number(rawLimit) || 50, 1), 200);
 
-  const snap = await db.collection('users')
+  let usersQuery = db.collection('users')
     .orderBy('createdAt', 'desc')
-    .limit(limitCount)
-    .get();
+    .limit(limitCount + 1);
+  const cursorMs = Number(cursor);
+  if (Number.isFinite(cursorMs) && cursorMs > 0) {
+    usersQuery = usersQuery.startAfter(admin.firestore.Timestamp.fromMillis(cursorMs));
+  }
+  const snap = await usersQuery.get();
+  const hasMore = snap.docs.length > limitCount;
+  const pageDocs = snap.docs.slice(0, limitCount);
 
   // Contact email lives on users_private; admins need it for the directory
   // search, so merge it here (the callable already asserted admin).
@@ -159,21 +165,53 @@ exports.listUsers = functions.https.onCall(async (data, context) => {
   // already has a timeout budget.
   let privateDocs = [];
   try {
-    const refs = snap.docs.map((d) => db.collection('users_private').doc(d.id));
+    const refs = pageDocs.map((d) => db.collection('users_private').doc(d.id));
     privateDocs = refs.length ? await db.getAll(...refs) : [];
   } catch (err) {
     log.warn('listUsers private batch read failed', { error: err.message });
   }
   const privateById = new Map(privateDocs.filter(Boolean).map((d) => [d.id, d.data()]));
 
+  const last = pageDocs[pageDocs.length - 1];
   return {
     success: true,
-    users: snap.docs.map((d) => ({
+    users: pageDocs.map((d) => ({
       id: d.id,
       ...d.data(),
       email: privateById.get(d.id)?.email || d.data().email || '',
     })),
+    hasMore,
+    nextCursor: hasMore ? (last?.data()?.createdAt?.toMillis?.() || null) : null,
   };
+});
+
+// ----------------------------------------------------------------------
+//  adminReportSummary — one server-side pending count across every queue
+//
+//  The dashboard used to sum only three collections, so nine report queues
+//  were invisible in the KPI. Counting server-side keeps the number aligned
+//  with `adminListModerationReports` without a 12-query client fan-out.
+// ----------------------------------------------------------------------
+exports.adminReportSummary = functions.https.onCall(async (_data, context) => {
+  const actorUid = await assertAdmin(context);
+  await checkRateLimit(actorUid, 'adminReportSummary', 30, 60000);
+
+  const entries = Object.entries(REPORT_COLLECTIONS);
+  const results = await Promise.all(entries.map(async ([type, collection]) => {
+    try {
+      const snap = await db.collection(collection).where('status', '==', 'pending').count().get();
+      return [type, snap.data().count];
+    } catch (err) {
+      log.warn('adminReportSummary count failed', { type, collection, error: err.message });
+      return [type, null];
+    }
+  }));
+  const pending = Object.fromEntries(results);
+  const values = Object.values(pending);
+  const total = values.some((value) => value === null)
+    ? null
+    : values.reduce((sum, value) => sum + value, 0);
+  return { success: true, pending, total, partial: values.some((value) => value === null) };
 });
 
 // ----------------------------------------------------------------------
@@ -194,6 +232,17 @@ const REPORT_COLLECTIONS = {
   call: 'call_reports',
 };
 
+// Report type -> the content document a "removed" decision must actually take
+// down. A type absent here is a safety/account report, not moderatable content.
+const CONTENT_TARGETS = {
+  post: { collection: 'posts', field: 'postId' },
+  comment: { collection: 'comments', field: 'commentId' },
+  video: { collection: 'videos', field: 'videoId' },
+  story: { collection: 'stories', field: 'storyId' },
+  vibe_reply: { collection: 'story_replies', field: 'replyId' },
+  ad: { collection: 'ads', field: 'adId' },
+};
+
 exports.resolveUserReport = functions.https.onCall(async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'resolveUserReport', 60, 60000);
@@ -212,6 +261,34 @@ exports.resolveUserReport = functions.https.onCall(async (data, context) => {
   const snap = await reportRef.get();
   if (!snap.exists) {
     throw new functions.https.HttpsError('not-found', 'Report not found.');
+  }
+
+  // "Remove" is a content decision, not a report label. The queue previously
+  // marked the report `removed` while the reported post/video/comment/story
+  // stayed live and the audit trail claimed a takedown. Remove the content
+  // first, then resolve the report, and refuse the action when the report type
+  // has no moderatable target.
+  if (action === 'removed') {
+    const target = CONTENT_TARGETS[reportType];
+    const reportData = snap.data() || {};
+    const targetId = target
+      ? (reportData[target.field] || reportData.targetId || reportData.contentId)
+      : null;
+    if (!target || !targetId) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        `A ${reportType} report has no moderatable content target. Dismiss, warn or escalate it instead.`
+      );
+    }
+    await db.doc(`${target.collection}/${targetId}`).update({
+      isDeleted: true,
+      moderationStatus: 'removed',
+      moderatedBy: actorUid,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    await writeAudit(actorUid, 'content_removed', targetId, {
+      contentType: reportType, reportId, action, reportType,
+    });
   }
 
   await reportRef.update({
@@ -290,10 +367,10 @@ exports.adminListModerationReports = functions.https.onCall(async (data, context
     snap.docs.forEach((d) => {
       const doc = d.data();
       reports.push({
+        ...doc,
         id: d.id,
         type,
         status: doc.status || 'pending',
-        ...doc,
         createdAt: doc.createdAt?.toDate?.()?.toISOString?.() || null,
       });
     });
@@ -379,11 +456,6 @@ const configuredOwnerEmails = () =>
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-
-async function adminCount() {
-  const snap = await db.collection('admins').limit(2).get();
-  return snap.size;
-}
 
 /** Idempotent grant. Returns { created: false } when the grant already existed. */
 async function grantAdmin(actorUid, targetUid, reason) {

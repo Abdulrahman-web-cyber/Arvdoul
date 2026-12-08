@@ -21,6 +21,7 @@
  *   class Foo extends React.Component { render() { const { t } = this.props; ... } }
  *   export default withLanguage(Foo);
  */
+import { logger as __log } from '../utils/Logger.js';
 
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
@@ -91,7 +92,7 @@ try {
 } catch (err) {
   // Extremely defensive: even if the base init fails, the app must render.
   // useTranslation() will fall back to key-pass-through in the worst case.
-  console.warn('[i18n] Base initialization failed (falling back to key pass-through):', err?.message);
+  __log.warn('[i18n] Base initialization failed (falling back to key pass-through):', err?.message);
 }
 
 /**
@@ -122,7 +123,7 @@ export async function initI18n() {
       react: { useSuspense: false },
     });
   } catch (err) {
-    console.warn('[i18n] Detector upgrade failed (staying on base locale):', err?.message);
+    __log.warn('[i18n] Detector upgrade failed (staying on base locale):', err?.message);
     // Ensure the base init state is intact even if the upgrade threw midway.
     try {
       if (!i18n.isInitialized) {

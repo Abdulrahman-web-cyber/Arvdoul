@@ -10,6 +10,9 @@ import { rateLimiter } from '../utils/RateLimiter.js';
 import { firestoreService } from './firestoreService.js';
 import { featureFlagService } from './featureFlagService.js';
 import { isSafeFeedItem } from '../utils/contentSafety.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
+
+export { raceWithTimeout };
 
 const FEED_CONFIG = {
   FEED_TYPES: {
@@ -141,7 +144,6 @@ let monetizationService = null;
 
 async function _lazyImportFirestore() {
   if (firestoreModule) return firestoreModule;
-  const fb = await import('../firebase/firebase.js');
   const fstore = await import('firebase/firestore');
   firestoreModule = fstore;
   return fstore;
@@ -214,10 +216,7 @@ class UltimateFeedService {
 
   async _initWithTimeout() {
     try {
-      await Promise.race([
-        this._init(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Init timeout')), 5000))
-      ]);
+      await raceWithTimeout(this._init(), 5000, { timeoutError: 'Init timeout' });
     } catch (err) {
       logger.error('❌ Feed service init failed, entering offline mode:', err.message);
       this.offlineMode = true;
@@ -888,7 +887,7 @@ class UltimateFeedService {
           id: doc.id,
           ...data,
           _source: 'for_you',
-          _score: data.personalizationScore || 0.5,
+          _score: data.personalizationScore ?? 0,
           createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
           updatedAt: data.updatedAt?.toDate?.() || (data.updatedAt ? new Date(data.updatedAt) : new Date())
         });
@@ -919,7 +918,7 @@ class UltimateFeedService {
       await this._ensureInitialized();
       const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
       const { limit = 20 } = options;
-      const { collection, query, where, limit: firestoreLimit, getDocs, orderBy } = this.firestoreMethods || {};
+      const { collection, query, limit: firestoreLimit, getDocs, orderBy } = this.firestoreMethods || {};
       if (!collection) return [];
       const postsRef = collection(this.firestore, 'posts');
       let snapshot;
@@ -1473,10 +1472,11 @@ class UltimateFeedService {
     try {
       rateLimiter.checkAndHit(`feed:req:${userId}`, { max: 60, windowMs: 60000 });
 
-      const result = await Promise.race([
+      const result = await raceWithTimeout(
         this._generateFeed(userId, options, startTime, operationId, limit, lastDoc, forceRefresh, feedType),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 15000))
-      ]);
+        15000,
+        { timeoutError: 'Timeout' }
+      );
 
       const auditRl = rateLimiter.checkAndHit(`feed:audit:${userId}`, { max: 1, windowMs: 60000 });
       if (auditRl.allowed) {
@@ -1745,7 +1745,7 @@ class UltimateFeedService {
     };
   }
 
-  _generateRankingReason(post, sources) {
+  _generateRankingReason(post, _sources) {
     if (post.isSponsored) return 'Sponsored content';
     if (post._source === 'following') return 'You follow this creator';
     if (post._source === 'trending') return 'Trending in your region';
@@ -1827,7 +1827,7 @@ class UltimateFeedService {
 
     const timedPromises = sourcePromises.map((entry) => {
       const timeoutMs = entry.secondary ? SECONDARY_TIMEOUT : PRIMARY_TIMEOUT;
-      return Promise.race([entry.promise, new Promise((resolve) => setTimeout(() => resolve(), timeoutMs))]);
+      return raceWithTimeout(entry.promise, timeoutMs, { fallback: undefined });
     });
     await Promise.allSettled(timedPromises);
 
@@ -2239,11 +2239,7 @@ class UltimateFeedService {
   }
 
   async _getAdOptimized(userId, adIndex) {
-    const fastTimeout = (promise, ms = 450) =>
-      Promise.race([
-        promise,
-        new Promise((resolve) => setTimeout(() => resolve(null), ms)),
-      ]);
+    const fastTimeout = (promise, ms = 450) => raceWithTimeout(promise, ms, { fallback: null });
 
     const advPromise = (async () => {
       try {

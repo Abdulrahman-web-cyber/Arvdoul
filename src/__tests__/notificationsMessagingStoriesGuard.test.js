@@ -71,7 +71,7 @@ describe('messaging delivery (N653)', () => {
   test('the read receipt only fires for a new newest message', () => {
     const screen = read('src/screens/ChatScreen.jsx');
     expect(screen).toContain('const newestMessageId = messages.length ? messages[messages.length - 1]?.id : null;');
-    expect(screen).toMatch(/\}, \[conversationId, uid, newestMessageId\]\);/);
+    expect(screen).toMatch(/\}, \[conversationId, uid, newestMessageId, scheduleMarkAsRead\]\);/);
   });
 });
 

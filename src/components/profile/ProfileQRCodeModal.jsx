@@ -5,6 +5,7 @@
  * 
  * @component
  */
+import { logger as __log } from '../../utils/Logger.js';
 
 import { memo, useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -68,7 +69,7 @@ const ProfileQRCodeModal = memo(({
         }
       })
       .catch((err) => {
-        console.error('QR generation error:', err);
+        __log.error('QR generation error:', err);
         if (isMounted) setQrLoading(false);
       });
 

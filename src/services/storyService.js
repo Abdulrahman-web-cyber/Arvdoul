@@ -945,13 +945,50 @@ class UltimateStoryService {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const res = await callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, { pageSize });
       const feed = Array.isArray(res?.feed) ? res.feed : [];
-      this.feedCache.set(cacheKey, { data: feed, timestamp: Date.now() });
-      return feed;
+      if (feed.length > 0) {
+        this.feedCache.set(cacheKey, { data: feed, timestamp: Date.now() });
+        return feed;
+      }
     } catch (err) {
       // The fan-out feed still works for regular accounts; a missing pull leg
-      // only hides celebrity stories, so log and continue rather than failing
-      // the whole strip.
+      // only hides celebrity/public stories, so log and continue rather than
+      // failing the whole strip.
       logger.warn('[Story] pull-model feed unavailable', { error: err?.message });
+    }
+    const fallback = await this._fetchPublicVibesFallback(userId, pageSize);
+    this.feedCache.set(cacheKey, { data: fallback, timestamp: Date.now() });
+    return fallback;
+  }
+
+  /**
+   * Bounded public-Vibes read used when the personalized callable is not
+   * deployed or returns an empty page. Without it a new account (no follow
+   * fan-out) saw an empty Vibe strip even though public stories existed.
+   * The list rule admits `visibility == 'public' && isDeleted == false`; the
+   * remaining lifecycle fields are filtered here.
+   */
+  async _fetchPublicVibesFallback(userId, pageSize) {
+    try {
+      const snap = await this.fs.getDocs(
+        this.fs.query(
+          this.fs.collection(this.firestore, 'stories'),
+          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+          this.fs.where('isDeleted', '==', false),
+          this.fs.where('expiresAt', '>', new Date()),
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(Math.min(60, Math.max(pageSize, 20)))
+        )
+      );
+      return snap.docs
+        .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+        .filter((story) => {
+          if (!story || story.userId === userId) return false;
+          if (story.status === 'expired' || story.status === 'removed') return false;
+          if (story.moderationStatus === 'rejected' || story.moderationStatus === 'removed') return false;
+          return !this._isStoryExpired(story);
+        });
+    } catch (err) {
+      logger.warn('[Story] public Vibe fallback unavailable', { error: err?.message });
       return [];
     }
   }

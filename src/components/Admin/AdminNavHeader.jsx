@@ -15,6 +15,7 @@ const ADMIN_NAV_ITEMS = [
   { label: 'Health', path: '/admin/health' },
   { label: 'Audit Logs', path: '/admin/audit-logs' },
   { label: 'Tickets', path: '/admin/tickets' },
+  { label: 'Access', path: '/admin/access' },
 ];
 
 export default function AdminNavHeader({

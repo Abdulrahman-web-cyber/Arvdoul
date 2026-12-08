@@ -308,21 +308,25 @@ const MessagingLayout = ({ children }) => {
 // admins collection, so the roster cannot be enumerated.
 const AdminRoute = ({ children }) => {
   const { user } = useAuth();
-  const [allowed, setAllowed] = useState(() => readWarmAdminStatus(user?.uid));
+  const [allowed, setAllowed] = useState(null);
 
   useEffect(() => {
     let mounted = true;
     const check = async () => {
       if (!user?.uid) { if (mounted) setAllowed(false); return; }
+      // A cached `true` is never authorization: only the server can grant the
+      // console. A cached `false` may hide it while the check runs.
       const cached = readWarmAdminStatus(user.uid);
-      if (cached !== null && mounted) setAllowed(cached);
+      if (cached === false && mounted) setAllowed(false);
       try {
         const { fetchAdminStatus } = await import('../services/callableService.js');
         const isAdmin = await fetchAdminStatus();
         writeWarmAdminStatus(user.uid, Boolean(isAdmin));
         if (mounted) setAllowed(Boolean(isAdmin));
       } catch (err) {
-        if (mounted && cached === null) setAllowed(false);
+        // Fail closed: a revoked admin with a warm `true` cache must not keep
+        // the console shell when the server check cannot confirm the grant.
+        if (mounted) setAllowed(false);
       }
     };
     check();
@@ -1369,9 +1373,11 @@ export default function AppRoutes() {
       
       {/* Offline Status Screen */}
       <Route path="/offline" element={
-        <Suspense fallback={<RouteFallback />}>
-          <OfflineStatusScreen />
-        </Suspense>
+        <ProtectedRoute>
+          <Suspense fallback={<RouteFallback />}>
+            <OfflineStatusScreen />
+          </Suspense>
+        </ProtectedRoute>
       } />
 
       {/* Sync Conflict Resolution */}

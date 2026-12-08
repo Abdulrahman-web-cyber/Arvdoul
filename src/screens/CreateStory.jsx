@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/CreateStory.jsx
 //
@@ -225,6 +226,7 @@ export default function CreateStory() {
   const holdActiveRef = useRef(false);
   const activeUploadHandleRef = useRef(null);
   const abortControllerRef = useRef(null);
+  const publishLockRef = useRef(false);
 
   const cameraActive = cameraPermission === 'granted';
 
@@ -256,7 +258,7 @@ export default function CreateStory() {
           );
         }
       } catch (err) {
-        console.warn('[CreateStory] Mention lookup failed:', err?.message);
+        __log.warn('[CreateStory] Mention lookup failed:', err?.message);
         if (!cancelled) {
           setMentionSuggestions([]);
         }
@@ -313,7 +315,7 @@ export default function CreateStory() {
       const list = await vibeDraftService.listDrafts(user.uid);
       setSavedDrafts(list);
     } catch (err) {
-      console.warn('[CreateStory] failed to load saved drafts:', err?.message || err);
+      __log.warn('[CreateStory] failed to load saved drafts:', err?.message || err);
       toast.error('Could not load saved drafts from this device.');
       setSavedDrafts([]);
     }
@@ -1139,7 +1141,7 @@ export default function CreateStory() {
   };
 
   const handlePublishStory = async () => {
-    if (!user?.uid || uploadState === VIBE_UPLOAD_STATES.UPLOADING || uploadState === VIBE_UPLOAD_STATES.PUBLISHING) {
+    if (publishLockRef.current || !user?.uid || uploadState === VIBE_UPLOAD_STATES.UPLOADING || uploadState === VIBE_UPLOAD_STATES.PUBLISHING) {
       if (!user?.uid) toast.error('Please sign in to publish a Vibe.');
       return;
     }
@@ -1221,6 +1223,7 @@ export default function CreateStory() {
       return;
     }
 
+    publishLockRef.current = true;
     setPreviewOpen(false);
     setUploadError(null);
     setUploadProgress(6);
@@ -1382,6 +1385,7 @@ export default function CreateStory() {
         setUploadError(err?.message || 'Vibe publication failed');
       }
     } finally {
+      publishLockRef.current = false;
       activeUploadHandleRef.current = null;
       abortControllerRef.current = null;
     }

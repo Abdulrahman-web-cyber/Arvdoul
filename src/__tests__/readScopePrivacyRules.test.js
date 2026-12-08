@@ -42,10 +42,17 @@ function block(rules, marker) {
 describe('content reads are never world-readable (signed-in at minimum)', () => {
   const rules = readFile('firestore.rules');
 
-  test('comments doc read requires sign-in', () => {
+  test('comments doc read is scoped to a readable parent post', () => {
     const b = block(rules, 'match /comments/{commentId}');
     expect(b).not.toMatch(/allow read: if true;/);
-    expect(b).toMatch(/allow read: if isSignedIn\(\);/);
+    // Sign-in alone leaked comments on a private/blocked author's post. The
+    // read now proves the parent post is visible to this viewer.
+    expect(b).toMatch(/allow read: if isAdmin\(\) \|\| commentParentReadable\(\);/);
+    expect(rules).toContain('function commentParentReadable()');
+    // Comments also hang off Vibes and legacy Sparks videos; the helper must
+    // resolve those parents instead of denying every non-post comment.
+    expect(rules).toContain('function storyCommentParentReadable(');
+    expect(rules).toContain('function videoCommentParentReadable(');
   });
 
   test('comment reactions read is scoped to the reactor/admin', () => {
@@ -266,6 +273,10 @@ describe('read-scope privacy (emulator)', () => {
       await env.clearFirestore();
       await env.withSecurityRulesDisabled(async (ctx) => {
         const db = ctx.firestore();
+        // A comment is readable only through a readable parent post; a fixture
+        // without one made the signed-in assertion depend on a missing-doc
+        // evaluation error instead of the comment visibility rule.
+        await setDoc(doc(db, 'posts/p1'), { authorId: 'alice', isDeleted: false, status: 'published', visibility: 'public', authorIsPrivate: false });
         await setDoc(doc(db, 'comments/c1'), { userId: 'alice', postId: 'p1', content: 'hi' });
         await setDoc(doc(db, 'events/e1'), { organizerId: 'alice', title: 'x' });
         await setDoc(doc(db, 'highlights/h1'), { userId: 'alice' });

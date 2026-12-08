@@ -753,7 +753,7 @@ describe('Admin - no fabricated stats', () => {
     expect(src).not.toContain('@arvdoul.admin');
     expect(src).not.toContain('+12% this week');
     expect(src).not.toContain('+24% this month');
-    expect(src).toContain("where('status', '==', 'pending')");
+    expect(src).toContain('FUNCTIONS.ADMIN_REPORT_SUMMARY');
   });
 
   test('rules allow admin moderation of users and posts', () => {
@@ -1982,8 +1982,6 @@ describe('Admin support tickets - persisted replies only', () => {
 });
 
 describe('Admin audit logs - real server-written trail', () => {
-  const src = () => fs.readFileSync(path.join(root, 'src/screens/Admin/AdminAuditLogsScreen.jsx'), 'utf8');
-
   test('reads the collection the server actually writes to', () => {
     const adminSvc = fs.readFileSync(path.join(root, 'src/services/adminService.js'), 'utf8');
     expect(adminSvc).toContain("_readCollection('moderation_logs'");

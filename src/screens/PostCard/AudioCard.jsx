@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/PostCard/AudioCard.jsx
 
@@ -11,7 +12,7 @@ import { tokens as designTokens, BRAND_GRADIENT } from '../../design-system/toke
 import { LazyImage } from '../../components/Shared/LazyImage';
 
 // 1. ZUSTAND STORE – Single source of truth for playback state
-const useAudioStore = create((set, get) => ({
+const useAudioStore = create((set, _get) => ({
   // Global manager instance (set after init)
   manager: null,
   setManager: (mgr) => set({ manager: mgr }),
@@ -83,7 +84,7 @@ class GlobalAudioManager {
       const el = this.currentElement;
       if (el && !el.paused && !el.ended && this.audioContext?.state === 'running') {
         if (el.currentTime === 0 && Date.now() - lastUserInteraction > 3000) {
-          console.warn('Arvdoul audio watchdog: stuck, forcing recovery');
+          __log.warn('Arvdoul audio watchdog: stuck, forcing recovery');
           el.play().catch(logIgnored('src/screens/PostCard/AudioCard.jsx:87'));
         }
       }
@@ -309,13 +310,13 @@ const safeLocalStorage = {
   set: (key, value) => {
     if (typeof window === 'undefined') return;
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {
-      console.warn('Audio playback state persist failed', e?.message);
+      __log.warn('Audio playback state persist failed', e?.message);
     }
   },
 };
 
 // Exact neon gradient (matches play button)
-const getNeonWaveGradient = (ctx, width, height) => {
+const getNeonWaveGradient = (ctx, width, _height) => {
   const primary = designTokens.color.brand.violet;
   const secondary = designTokens.color.brand.indigo;
   const accent = designTokens.color.brand.cyan;
@@ -533,7 +534,7 @@ const AudioCard = React.memo(({
           fetch(audio?.url, { signal }).then(res => res.blob()).then(b => {
             if (isMountedRef.current) audioCache.set(audio?.url, b);
           }).catch((e) => {
-            console.warn('Audio cache prefetch failed', e?.message);
+            __log.warn('Audio cache prefetch failed', e?.message);
           });
         }
         // Wait for metadata to be ready
@@ -547,7 +548,7 @@ const AudioCard = React.memo(({
         if (signal.aborted) return;
         await globalAudioManager.play(cardIdRef.current, audioEl, volume, speed, authorName);
       } catch (err) {
-        if (err.name !== 'AbortError') console.error('Playback failed', err);
+        if (err.name !== 'AbortError') __log.error('Playback failed', err);
         setIsLoading(false);
       }
     }
@@ -647,10 +648,12 @@ const AudioCard = React.memo(({
 
   // Cleanup on unmount
   useEffect(() => {
+    const audioElAtMount = audioRef.current;
+    const cardIdAtMount = cardIdRef.current;
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      const audioEl = audioRef.current;
+      const audioEl = audioElAtMount;
       if (audioEl) {
         audioEl.pause();
         audioEl.src = '';
@@ -658,7 +661,7 @@ const AudioCard = React.memo(({
       }
       if (abortControllerRef.current) abortControllerRef.current.abort();
       if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
-      if (globalAudioManager.getCurrentCardId() === cardIdRef.current) {
+      if (globalAudioManager.getCurrentCardId() === cardIdAtMount) {
         globalAudioManager.resetOnEnd();
       }
     };
@@ -705,7 +708,7 @@ const AudioCard = React.memo(({
       return;
     }
     setIsLoading(false);
-    console.error('Audio error');
+    __log.error('Audio error');
   }, []);
 
   const progress = duration ? (currentTime / duration) * 100 : 0;

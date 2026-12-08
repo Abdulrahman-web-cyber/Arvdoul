@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/NotificationsScreen.jsx
 
@@ -89,12 +90,16 @@ export default function NotificationsScreen() {
     const params = new URLSearchParams(location.search);
     return params.get('tab') === 'network' ? 'network' : 'alerts';
   });
-  const [networkTab, setNetworkTab] = useState('requests');
+  const [networkTab, setNetworkTab] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return params.get('networkTab') === 'follow_requests' ? 'followRequests' : 'requests';
+  });
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.get('tab') === 'network') {
       setMainTab('network');
+      if (params.get('networkTab') === 'follow_requests') setNetworkTab('followRequests');
     }
   }, [location.search]);
 
@@ -357,7 +362,7 @@ export default function NotificationsScreen() {
           setFollowStates(asObject);
         } catch (e) {
           if (seq === networkSeqRef.current) {
-            console.warn('[Notifications] follow-state hydration failed', e?.message);
+            __log.warn('[Notifications] follow-state hydration failed', e?.message);
           }
         }
       } else {
@@ -384,7 +389,7 @@ export default function NotificationsScreen() {
           setFollowRequests(rawFollowRequests.map((item) => ({ ...item, fromUser: byId.get(item.fromUserId) || null })));
         } catch (err) {
           if (seq === networkSeqRef.current) {
-            console.warn('[Notifications] follow-request profile hydration failed', err?.message);
+            __log.warn('[Notifications] follow-request profile hydration failed', err?.message);
           }
         }
       }
@@ -673,7 +678,7 @@ export default function NotificationsScreen() {
         toast.info("Push notification permission was not granted.");
       }
     } catch (err) {
-      console.error(err);
+      __log.error(err);
       toast.error("Could not enable push notifications: " + (err.message || "Unknown error"));
     } finally {
       setRequestingPush(false);
@@ -775,6 +780,7 @@ export default function NotificationsScreen() {
         storyId: fn.metadata?.storyId || fn.metadata?.vibeId || null,
         actionUrl: fn.actionUrl || fn.metadata?.actionUrl || null,
         conversationId: fn.metadata?.conversationId || null,
+        callId: fn.metadata?.callId || null,
         communityId: fn.metadata?.communityId || null,
         channelId: fn.metadata?.channelId || null,
         amount: fn.metadata?.cost ?? fn.metadata?.amount ?? null,
@@ -971,7 +977,7 @@ export default function NotificationsScreen() {
         await notificationsService.markAllAsRead(user.uid);
         toast.success('All notifications marked as read');
       } catch (err) {
-        console.warn(err);
+        __log.warn(err);
         toast.error('Could not sync read state');
       } finally {
         setMarkingAllRead(false);
@@ -1070,13 +1076,39 @@ export default function NotificationsScreen() {
       return;
     }
     if (notif.type === 'follow_request') {
-      // Approve/decline lives on the network tab; the requester's profile only
-      // offers Follow, so routing there left the request unactionable.
-      navigate(notif.actionUrl || '/notifications?tab=network');
+      // Approve/decline lives on the follow-requests sub-tab; the requester's
+      // profile only offers Follow, so routing there left it unactionable.
+      navigate(notif.actionUrl || '/notifications?tab=network&networkTab=follow_requests');
       return;
     }
-    if (notif.type === 'message' || notif.type === 'group_message' || notif.type === 'story_reply' || notif.type === 'vibe_reply' || notif.type === 'voice_call' || notif.type === 'video_call' || notif.type === 'incoming_call' || notif.type === 'missed_call') {
+    if (notif.type === 'friend_request') {
+      // A friend request must land on the requests queue, not the sender's
+      // profile (which cannot accept it).
+      navigate(notif.actionUrl || '/notifications?tab=network&networkTab=requests');
+      return;
+    }
+    if (notif.type === 'incoming_call') {
+      // A ringing call must open the call screen, not the chat thread: tapping
+      // the notification is the callee's answer affordance. The server stamps
+      // the exact `/call/...?...callId=` URL.
+      if (notif.actionUrl && String(notif.actionUrl).startsWith('/call/')) {
+        navigate(notif.actionUrl);
+      } else if (notif.conversationId) {
+        navigate(`/call/${notif.conversationId}?incoming=1${notif.callId ? `&callId=${encodeURIComponent(notif.callId)}` : ''}`);
+      } else {
+        navigate('/messages');
+      }
+      return;
+    }
+    if (notif.type === 'message' || notif.type === 'group_message' || notif.type === 'story_reply' || notif.type === 'vibe_reply' || notif.type === 'voice_call' || notif.type === 'video_call' || notif.type === 'missed_call') {
       navigate(notif.conversationId ? `/messages/${notif.conversationId}` : (notif.actionUrl || '/messages'));
+      return;
+    }
+    if (notif.type === 'tip' || notif.type === 'tip_received') {
+      let tipTarget = notif.actionUrl && String(notif.actionUrl).startsWith('/') ? notif.actionUrl : null;
+      if (!tipTarget && notif.videoId) tipTarget = `/sparks/${notif.videoId}`;
+      if (!tipTarget && notif.postId) tipTarget = `/post/${notif.postId}`;
+      navigate(tipTarget || '/wallet');
       return;
     }
     if (notif.actionUrl && (String(notif.actionUrl).startsWith('/sparks/') || String(notif.actionUrl).startsWith('/video/'))) {
@@ -1084,7 +1116,10 @@ export default function NotificationsScreen() {
       return;
     }
     if (notif.videoId || notif.type?.includes('video') || notif.type?.includes('spark')) {
-      navigate(`/sparks/${notif.postId || notif.videoId || notif.id}`);
+      // A notification id is not a video id. Falling back to it sent the tap to
+      // `/sparks/<notificationId>`, a route that always 404s.
+      const videoTarget = notif.postId || notif.videoId;
+      navigate(videoTarget ? `/sparks/${videoTarget}` : '/sparks');
       return;
     }
     if (notif.postId) {
@@ -1111,8 +1146,9 @@ export default function NotificationsScreen() {
       navigate(notif.actionUrl || '/titles');
       return;
     }
-    if (notif.type === 'follow' || notif.type === 'follow_request' || notif.type === 'friend_request' || notif.type === 'friend_accepted' || notif.type === 'follow_accepted') {
-      if (notif.user?.id) navigate(`/profile/${notif.user.id}`);
+    if (notif.type === 'follow' || notif.type === 'friend_accepted' || notif.type === 'follow_accepted') {
+      const actorId = notif.user?.id || notif.senderId;
+      if (actorId) navigate(`/profile/${actorId}`);
       return;
     }
     if (notif.communityId || notif.type?.startsWith('community_')) {

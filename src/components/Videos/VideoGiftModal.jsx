@@ -2,6 +2,7 @@
 //
 // Send coin gifts to creators — double-entry coin transfer via the monetization ledger
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, memo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -43,7 +44,7 @@ const VideoGiftModal = memo(({
           setBalanceError(false);
         }
       } catch (err) {
-        console.warn('VideoGiftModal: failed to load balance', err);
+        __log.warn('VideoGiftModal: failed to load balance', err);
         if (!cancelled) {
           setBalance(null);
           setBalanceError(true);

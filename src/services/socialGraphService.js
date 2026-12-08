@@ -42,13 +42,6 @@ export const EDGE_FLAGS = Object.freeze({
 });
 
 /** Collections backing each safety/relationship edge. */
-const EDGE_COLLECTIONS = Object.freeze({
-  follow: 'follows',
-  block: 'blocks',
-  mute: 'mutes',
-  restrict: 'restricts',
-});
-
 /**
  * Actor-scoped read specs for the safety edges. Firestore rules are not
  * filters: a list query is authorised against the rule condition, and

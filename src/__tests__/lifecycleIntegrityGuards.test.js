@@ -6,7 +6,6 @@
  * unread counter that can go negative, a notification a client can forge, a
  * private post that stays searchable, or a feed that silently resets.
  */
-import { jest } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,7 +112,10 @@ describe('video ranking and pagination (N542, N543)', () => {
   });
 
   test('the next cursor is the last doc actually served', () => {
-    expect(videoService).toMatch(/const lastServedDoc = servedDocs\[servedDocs\.length - 1\]/);
+    expect(videoService).toMatch(/const servedIds = new Set\(pageItems\.map\(\(item\) => item\.id\)\)/);
+    expect(videoService).toMatch(/const servedPostDocs = postDocs\.filter\(\(d\) => servedIds\.has\(d\.id\)\)/);
+    expect(videoService).toMatch(/const lastServedPostDoc = servedPostDocs\[servedPostDocs\.length - 1\]/);
+    expect(videoService).toMatch(/encodeVideoCursor\(lastServedPostDoc\?\.id, lastServedVideoDoc\?\.id\)/);
   });
 });
 

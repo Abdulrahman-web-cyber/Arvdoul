@@ -10,6 +10,8 @@ import { CheckCircle, XCircle, Flag, AlertTriangle, User, MessageSquare, Image a
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
 
+const MODERATABLE_REPORT_TYPES = new Set(['post', 'comment', 'video', 'story', 'vibe_reply', 'ad']);
+
 const AdminModerationQueueScreen = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -54,7 +56,8 @@ const AdminModerationQueueScreen = () => {
         reportType: report?.type || 'user',
       });
       setReports((prev) => prev.map((r) => (r.id === reportId ? { ...r, status: decision } : r)));
-      toast.success(`Report ${action}ed successfully`);
+      const doneLabel = { resolve: 'resolved', dismiss: 'dismissed', warn: 'warned', remove: 'removed' }[action] || 'escalated';
+      toast.success(`Report ${doneLabel}.`);
       setShowDetailModal(false);
     } catch {
       toast.error(`Failed to ${action} report`);
@@ -262,13 +265,15 @@ const AdminModerationQueueScreen = () => {
               >
                 <AlertTriangle className="w-4 h-4" /> Warn
               </button>
-              <button
-                type="button"
-                onClick={() => handleReportAction(selectedReport.id, 'remove')}
-                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-red-50 dark:bg-red-950/40 hover:bg-red-100 rounded-lg text-xs font-semibold text-red-700 dark:text-red-300 cursor-pointer"
-              >
-                <XCircle className="w-4 h-4" /> Remove
-              </button>
+              {MODERATABLE_REPORT_TYPES.has(selectedReport.type) && (
+                <button
+                  type="button"
+                  onClick={() => handleReportAction(selectedReport.id, 'remove')}
+                  className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-red-50 dark:bg-red-950/40 hover:bg-red-100 rounded-lg text-xs font-semibold text-red-700 dark:text-red-300 cursor-pointer"
+                >
+                  <XCircle className="w-4 h-4" /> Remove
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleReportAction(selectedReport.id, 'resolve')}

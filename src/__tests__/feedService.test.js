@@ -21,7 +21,7 @@ jest.unstable_mockModule('../services/socialGraphService.js', () => ({
   getSocialGraphService: () => globalThis.__graphMock,
 }));
 
-const { getFeedService, feedService } = await import('../services/feedService.js');
+const { getFeedService } = await import('../services/feedService.js');
 
 // The real UltimateFeedService instance (facade lazily creates it).
 const svc = () => getFeedService();

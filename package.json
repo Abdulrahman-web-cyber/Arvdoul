@@ -40,7 +40,7 @@
     "clsx": "^2.1.1",
     "crypto-js": "^4.2.0",
     "date-fns": "^4.1.0",
-    "dompurify": "^3.4.10",
+    "dompurify": "^3.5.1",
     "emoji-picker-react": "^4.19.1",
     "express": "^5.3.0",
     "firebase": "^12.7.0",
@@ -121,5 +121,9 @@
     "typescript": "^5.9.3",
     "vite": "^8.0.16",
     "vite-bundle-visualizer": "^1.2.1"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.14.7",
+    "websocket-driver": "^0.8.3"
   }
 }

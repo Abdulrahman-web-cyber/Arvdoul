@@ -4,6 +4,7 @@
 // clearing that actually clears (settingsService + Cache API), and a GDPR
 // user download the returned data. No fake timers, no invented GB numbers.
 
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useCallback } from "react";
 import { brandCanvasBackground } from '../design-system/tokens.js';
 import { useNavigate } from 'react-router-dom';
@@ -55,7 +56,7 @@ export default function DataUsageScreen() {
           if (!cancelled) setUsage({ used: null, quota: null, supported: false });
         }
       } catch (err) {
-        console.warn('Storage estimate failed:', err);
+        __log.warn('Storage estimate failed:', err);
         if (!cancelled) setUsage({ used: null, quota: null, supported: false });
       }
       // Count real Cache API entries (service-worker precache etc.).
@@ -72,7 +73,7 @@ export default function DataUsageScreen() {
         }
       } catch (e) {
         /* Cache API may be unavailable — cacheEntries stays null */
-        console.warn('Cache storage estimate unavailable', e?.message);
+        __log.warn('Cache storage estimate unavailable', e?.message);
       }
     };
     load();
@@ -91,7 +92,7 @@ export default function DataUsageScreen() {
       const res = await settingsService.clearApplicationCache();
       if (res?.cleared) cleared.push(...res.cleared);
     } catch (err) {
-      console.warn('Cache clear (settingsService) failed:', err);
+      __log.warn('Cache clear (settingsService) failed:', err);
     }
     try {
       if (typeof caches !== 'undefined' && caches.keys) {
@@ -100,7 +101,7 @@ export default function DataUsageScreen() {
         cleared.push(`cache-api:${keys.length} cache(s)`);
       }
     } catch (err) {
-      console.warn('Cache API purge failed:', err);
+      __log.warn('Cache API purge failed:', err);
     }
     setClearing(false);
     setCacheEntries(null);
@@ -139,7 +140,7 @@ export default function DataUsageScreen() {
       });
       toast.success('Your data has been exported and downloaded');
     } catch (err) {
-      console.error('Data export failed:', err);
+      __log.error('Data export failed:', err);
       toast.error(err?.message || 'Export failed. Is the exportUserData Cloud Function deployed?');
     } finally {
       setExporting(false);

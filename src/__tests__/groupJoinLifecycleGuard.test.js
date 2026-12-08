@@ -69,6 +69,16 @@ describe('N622 · the client delegates instead of writing a foreign document', (
   });
 });
 
+describe('N622b · an invite join propagates the pending-approval result', () => {
+  const client = read('src/services/messagesService.js');
+  const body = client.slice(client.indexOf('async joinGroupViaInvite('));
+  const fn = body.slice(0, body.indexOf('async ', 10));
+
+  test('the service returns the callable pendingApproval flag instead of dropping it', () => {
+    expect(fn).toMatch(/pendingApproval: res\?\.pendingApproval === true/);
+  });
+});
+
 describe('N623 · an invite that needs approval is not reported as joined', () => {
   const screen = read('src/screens/JoinGroupScreen.jsx');
 

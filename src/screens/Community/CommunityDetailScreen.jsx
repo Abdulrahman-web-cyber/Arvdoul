@@ -1,5 +1,6 @@
 // src/screens/Community/CommunityDetailScreen.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -77,7 +78,7 @@ const CommunityDetailScreen = () => {
       if (error?.code === 'permission-denied') {
         setAccessDenied(true);
       } else {
-        console.error('Failed to load community:', error);
+        __log.error('Failed to load community:', error);
         toast.error('Failed to load community');
       }
     } finally {
@@ -138,7 +139,7 @@ const CommunityDetailScreen = () => {
       }
       loadCommunity();
     } catch (error) {
-      console.error('Failed to join/leave:', error);
+      __log.error('Failed to join/leave:', error);
       toast.error(error.message || 'Failed to update membership');
     }
   }, [isAuthenticated, isMember, community, communityId, user?.uid, communityService, loadCommunity]);

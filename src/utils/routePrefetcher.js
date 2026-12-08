@@ -1,3 +1,4 @@
+import { logger as __log } from './Logger.js';
 import { logIgnored } from './logIgnored.js';
 // src/utils/routePrefetcher.js
 //
@@ -8,7 +9,6 @@ import { logIgnored } from './logIgnored.js';
 const prefetchedModules = new Set();
 const routePrefetchPromises = new Map();
 let createPostPrefetchPromise = null;
-let createPostAllPrefetchPromise = null;
 
 const ROUTE_LOADERS = [
   { key: 'intro', match: (p) => p === '/intro', load: () => import('../screens/IntroScreen.jsx') },
@@ -42,20 +42,7 @@ const ROUTE_LOADERS = [
   { key: 'spaces', match: (p) => p.startsWith('/spaces'), load: () => import('../screens/Spaces/SpacesScreen.jsx') },
   { key: 'rankings', match: (p) => p.startsWith('/rankings'), load: () => import('../screens/Rankings/RankingsScreen.jsx') },
   { key: 'ai-studio', match: (p) => p.startsWith('/ai-studio'), load: () => import('../screens/AIStudio/AIStudioScreen.jsx') },
-  { key: 'create-post', match: (p) => p.startsWith('/create-post') || p.startsWith('/edit/'), load: () => prefetchCreatePostAll() },
-];
-
-const CREATE_POST_EDITOR_LOADERS = [
-  () => import('../screens/CreatePost/CreateText'),
-  () => import('../screens/CreatePost/CreateImage'),
-  () => import('../screens/CreatePost/CreateVideo'),
-  () => import('../screens/CreatePost/CreatePoll'),
-  () => import('../screens/CreatePost/CreateQuestion'),
-  () => import('../screens/CreatePost/CreateLink'),
-  () => import('../screens/CreatePost/CreateAudio'),
-  () => import('../screens/CreatePost/CreateEvent'),
-  () => import('../screens/CreatePost/sections/ComposerControlCenter.jsx'),
-  () => import('../screens/CreatePost/postPublishPipeline.js'),
+  { key: 'create-post', match: (p) => p.startsWith('/create-post') || p.startsWith('/edit/'), load: () => prefetchCreatePost() },
 ];
 
 import { getAdaptiveTuning } from './deviceCapabilities.js';
@@ -86,28 +73,18 @@ export const prefetchCreatePost = () => {
   if (!createPostPrefetchPromise) {
     createPostPrefetchPromise = import('../screens/CreatePost.jsx').catch((err) => {
       createPostPrefetchPromise = null;
-      console.warn('CreatePost prefetch failed', err?.message);
+      __log.warn('CreatePost prefetch failed', err?.message);
     });
   }
   return createPostPrefetchPromise;
 };
 
 /**
- * Prefetch CreatePost along with all post type editors, Step 3 Control Center,
- * and publish pipeline unless the device/network is constrained (Save-Data / 2G / Lite).
+ * Warm only the CreatePost shell on navigation intent. Editors are large,
+ * format-specific chunks and must load when a format is selected (or hovered),
+ * not merely because the launcher was opened.
  */
-export const prefetchCreatePostAll = () => {
-  if (typeof window === 'undefined') return Promise.resolve();
-  if (isConstrainedEnvironment()) {
-    return prefetchCreatePost();
-  }
-  if (!createPostAllPrefetchPromise) {
-    createPostAllPrefetchPromise = prefetchCreatePost().then(() => {
-      Promise.allSettled(CREATE_POST_EDITOR_LOADERS.map((loader) => loader())).catch(logIgnored('src/utils/routePrefetcher.js:106'));
-    });
-  }
-  return createPostAllPrefetchPromise;
-};
+export const prefetchCreatePostAll = () => prefetchCreatePost();
 
 /**
  * Prefetch the module backing any internal route path on pointer/touch/focus intent.
@@ -130,7 +107,7 @@ export const prefetchRoute = (path) => {
     })
     .catch((err) => {
       routePrefetchPromises.delete(entry.key);
-      console.warn(`Route prefetch failed (${entry.key}):`, err?.message);
+      __log.warn(`Route prefetch failed (${entry.key}):`, err?.message);
     });
   routePrefetchPromises.set(entry.key, p);
   return p;

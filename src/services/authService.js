@@ -2,6 +2,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 import { logger, setCorrelationId, getCorrelationId } from '../utils/Logger.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { clearOnboardingRequired } from '../utils/profileCompletion.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 const AUTH_CONFIG = {
   MAX_RETRIES: 3,
@@ -110,11 +111,6 @@ class ProductionAuthService {
       const firebaseApp = await import('../firebase/firebase.js');
       const authInstance = firebaseApp.auth || (await firebaseApp.getAuthInstance?.());
       this.auth = authInstance;
-      const raceWithTimeout = (promise, ms, fallbackValue) =>
-        Promise.race([
-          promise,
-          new Promise((resolve) => setTimeout(() => resolve(fallbackValue), ms)),
-        ]);
 
       // Firebase Auth persistence should settle before getRedirectResult and
       // before AuthContext installs its initial auth-state observer, but must
@@ -123,7 +119,7 @@ class ProductionAuthService {
       this.authPersistenceMode = await raceWithTimeout(
         awaitPersistenceReady(),
         2000,
-        'session',
+        { fallback: 'session' },
       );
       
       // Ensure auth.settings object exists.
@@ -152,7 +148,7 @@ class ProductionAuthService {
           const redirectResult = await raceWithTimeout(
             readRedirectResult(),
             redirectTimeoutMs,
-            null,
+            { fallback: null },
           );
           const redirectUser = redirectResult?.user || this.auth.currentUser || null;
           if (redirectUser) {

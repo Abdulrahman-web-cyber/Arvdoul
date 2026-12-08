@@ -1,10 +1,11 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/Spaces/SpacesScreen.jsx
 //
 // Real-time audio stages, speaker hand raising, voice activity metering,
 // WebSocket multi-peer reactions/presence, and super coin tipping.
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Radio, Mic, MicOff, Hand, Users, Coins, Plus, X, Crown, CheckCircle, Headphones } from 'lucide-react';
 import { toast } from 'sonner';
@@ -53,24 +54,22 @@ export default function SpacesScreen() {
   const [newSpaceCategory, setNewSpaceCategory] = useState('Tech & AI');
   const [isRecordingEnabled, setIsRecordingEnabled] = useState(true);
 
-  useEffect(() => {
-    loadSpaces();
-  }, [selectedCategory, user?.uid]);
-
-  const loadSpaces = async () => {
+  const loadSpaces = useCallback(async () => {
     setLoading(true);
     try {
       const data = await spacesService.getActiveSpaces(selectedCategory, user?.uid);
       setSpaces(data);
-      if (!activeSpace && data.length > 0) {
-        setActiveSpace(data[0]);
-      }
+      setActiveSpace((prev) => prev || data[0] || null);
     } catch {
       toast.error('Failed to load spaces');
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedCategory, user?.uid]);
+
+  useEffect(() => {
+    loadSpaces();
+  }, [loadSpaces]);
 
   // Connect WebSocket signaling room for live reactions, voice activity, and remote P2P audio
   useEffect(() => {
@@ -137,7 +136,7 @@ export default function SpacesScreen() {
     const previous = activeSpace;
     if (previous?.id && previous.id !== space.id && user?.uid) {
       spacesService.leaveSpace(previous.id, user.uid).catch((e) => {
-        console.warn('[Spaces] leave previous space failed', e?.message);
+        __log.warn('[Spaces] leave previous space failed', e?.message);
       });
     }
     setActiveSpace(space);
@@ -270,7 +269,7 @@ export default function SpacesScreen() {
           setAppState({ currentUser: { ...currentUser, coins: bal } });
         }
       } catch (e) {
-        console.warn('Space tip balance refresh failed', e?.message);
+        __log.warn('Space tip balance refresh failed', e?.message);
       }
       toast.success(`Sent ${tipAmount} Coins to ${tipModalSpeaker.name}`);
       setTipModalSpeaker(null);

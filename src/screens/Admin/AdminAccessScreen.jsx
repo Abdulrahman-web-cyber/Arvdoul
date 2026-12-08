@@ -1,5 +1,6 @@
 // src/screens/Admin/AdminAccessScreen.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useCallback } from "react";
 import { useConfirm } from '../../components/Shared/ConfirmProvider.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -41,7 +42,7 @@ export default function AdminAccessScreen() {
         }
       }
     } catch (err) {
-      console.warn('Failed to load admin status:', err);
+      __log.warn('Failed to load admin status:', err);
     } finally {
       setLoading(false);
     }

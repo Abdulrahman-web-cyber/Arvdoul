@@ -33,6 +33,8 @@ const AdminUserManagementScreen = () => {
   const [filter, setFilter] = useState('all');
   const [selectedUser, setSelectedUser] = useState(null);
   const [showUserModal, setShowUserModal] = useState(false);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     const loadUsers = async () => {
@@ -44,6 +46,7 @@ const AdminUserManagementScreen = () => {
         }
         const res = await listUsers(100);
         setUsers(Array.isArray(res?.users) ? res.users : []);
+        setNextCursor(res?.nextCursor || null);
       } catch {
         toast.error('Could not load users.');
       } finally {
@@ -52,6 +55,24 @@ const AdminUserManagementScreen = () => {
     };
     loadUsers();
   }, [user?.uid]);
+
+  const loadMoreUsers = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await listUsers(100, nextCursor);
+      const page = Array.isArray(res?.users) ? res.users : [];
+      setUsers((prev) => {
+        const seen = new Set(prev.map((u) => u.id));
+        return [...prev, ...page.filter((u) => !seen.has(u.id))];
+      });
+      setNextCursor(res?.nextCursor || null);
+    } catch {
+      toast.error('Could not load more users.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const filteredUsers = users
     .filter((u) => {
@@ -248,6 +269,19 @@ const AdminUserManagementScreen = () => {
               <p className="text-sm text-slate-500">No users found</p>
             </div>
           ) : null}
+
+          {!loading && nextCursor && (
+            <div className="p-4 border-t border-slate-100 dark:border-slate-800 text-center">
+              <button
+                type="button"
+                onClick={loadMoreUsers}
+                disabled={loadingMore}
+                className="px-4 py-2 text-sm font-medium rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+              >
+                {loadingMore ? 'Loading…' : 'Load more users'}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

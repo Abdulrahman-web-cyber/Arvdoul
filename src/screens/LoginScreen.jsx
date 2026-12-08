@@ -1,5 +1,6 @@
 // src/screens/LoginScreen.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
@@ -562,6 +563,13 @@ const UltimatePhoneInput = React.memo(({
   const inputRef = useRef(null);
   const countryButtonRef = useRef(null);
 
+  const validatePhoneNumber = useCallback((fullNumber) => {
+    const cleaned = fullNumber.replace(/\D/g, '');
+    const isValid = cleaned.length >= 10 && cleaned.length <= 15;
+    onValidationChange(isValid);
+    return isValid;
+  }, [onValidationChange]);
+
   useEffect(() => {
     if (value) {
       const matchedCountry = countryCodes.find(country =>
@@ -575,14 +583,9 @@ const UltimatePhoneInput = React.memo(({
       setPhoneNumber('');
       onValidationChange(false);
     }
+    // onValidationChange is a parent callback; including it would re-run on every parent render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, selectedCountry]);
-
-  const validatePhoneNumber = (fullNumber) => {
-    const cleaned = fullNumber.replace(/\D/g, '');
-    const isValid = cleaned.length >= 10 && cleaned.length <= 15;
-    onValidationChange(isValid);
-    return isValid;
-  };
 
   const handlePhoneChange = (e) => {
     const input = e.target.value;
@@ -1059,7 +1062,7 @@ export default function LoginScreen() {
         });
         if (mounted) setRecaptchaVerifier(verifier);
       } catch (error) {
-        console.warn("reCAPTCHA pre-init notice:", error?.message);
+        __log.warn("reCAPTCHA pre-init notice:", error?.message);
       }
     };
 
@@ -1071,6 +1074,7 @@ export default function LoginScreen() {
         cleanupRecaptchaVerifier("login-recaptcha-container");
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- adding recaptchaVerifier would re-init the widget after it is created
   }, [method, createRecaptchaVerifier, cleanupRecaptchaVerifier]);
 
   const validateEmail = (email) => {

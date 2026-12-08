@@ -1,7 +1,7 @@
 // src/screens/SignupStep2VerifyContact.jsx
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { toast } from "sonner";
 import { useAuth } from "@context/AuthContext.jsx";
@@ -641,6 +641,13 @@ const UltimatePhoneInput = React.memo(({
   const inputRef = useRef(null);
   const countryButtonRef = useRef(null);
 
+  const validatePhoneNumber = useCallback((fullNumber) => {
+    const cleaned = fullNumber.replace(/\D/g, '');
+    const isValid = cleaned.length >= 10 && cleaned.length <= 15;
+    onValidationChange(isValid);
+    return isValid;
+  }, [onValidationChange]);
+
   useEffect(() => {
     if (value) {
       const matchedCountry = countryCodes.find(country =>
@@ -654,14 +661,9 @@ const UltimatePhoneInput = React.memo(({
       setPhoneNumber('');
       onValidationChange(false);
     }
+    // onValidationChange is a parent callback; including it would re-run on every parent render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, selectedCountry]);
-
-  const validatePhoneNumber = (fullNumber) => {
-    const cleaned = fullNumber.replace(/\D/g, '');
-    const isValid = cleaned.length >= 10 && cleaned.length <= 15;
-    onValidationChange(isValid);
-    return isValid;
-  };
 
   const handlePhoneChange = (e) => {
     const input = e.target.value;
@@ -827,7 +829,7 @@ UltimatePhoneInput.displayName = 'UltimatePhoneInput';
  * Invisible reCAPTCHA
  * ──────────────────────────────────────────────────────────────────────────── */
 
-const InvisibleRecaptcha = React.memo(({ onReady, onError, loading }) => {
+const InvisibleRecaptcha = React.memo(({ onReady, onError }) => {
   const resolvedTheme = useResolvedTheme();
   const { createRecaptchaVerifier, cleanupRecaptchaVerifier } = useAuth();
   const [status, setStatus] = useState('initializing');
@@ -1134,7 +1136,7 @@ const UltimateGoogleAuth = React.memo(({ onSuccess, onError, loading = false }) 
 
   useEffect(() => {
     auth.prewarmGoogleAuth?.();
-  }, [auth.prewarmGoogleAuth]);
+  }, [auth, auth.prewarmGoogleAuth]);
 
   const handleGoogleSignIn = async () => {
     if (loading || isAuthenticating) return;
@@ -1312,7 +1314,6 @@ UltimateMethodToggle.displayName = 'UltimateMethodToggle';
 
 export default function SignupStep2VerifyContact() {
   const navigate = useNavigate();
-  const location = useLocation();
   const auth = useAuth();
   const resolvedTheme = useResolvedTheme();
 
@@ -1627,7 +1628,7 @@ export default function SignupStep2VerifyContact() {
                   {method === "phone" && (
                     <motion.div key="phone" role="tabpanel" aria-labelledby="signup-method-phone" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="av2-panel">
                       <UltimatePhoneInput value={phoneNumber} onChange={setPhoneNumber} error={errors.phone} disabled={phoneLoading || auth.loading} onValidationChange={setIsPhoneValid} />
-                      <InvisibleRecaptcha onReady={handleRecaptchaReady} onError={handleRecaptchaError} loading={phoneLoading} />
+                      <InvisibleRecaptcha onReady={handleRecaptchaReady} onError={handleRecaptchaError} />
                       <motion.button
                         type="button"
                         whileTap={isFormValid && !phoneLoading ? { scale: 0.98 } : undefined}

@@ -1,4 +1,3 @@
-import { logIgnored } from '../utils/logIgnored.js';
 /**
  * Server-owned side effect must not be swallowed by a bare no-op catch (N147).
  *

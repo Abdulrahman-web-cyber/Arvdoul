@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/CallScreen.jsx
 //
@@ -89,7 +90,7 @@ export default function CallScreen() {
       audioCtxRef.current = ctx;
       const pulse = () => {
         if (ctx.state === 'closed') return;
-        if (ctx.state === 'suspended') ctx.resume().catch((err) => console.warn('[Call] AudioContext resume skipped:', err?.message));
+        if (ctx.state === 'suspended') ctx.resume().catch((err) => __log.warn('[Call] AudioContext resume skipped:', err?.message));
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
@@ -256,7 +257,7 @@ export default function CallScreen() {
 
         pc.onicecandidate = (e) => {
           if (e.candidate) svc.addIceCandidate(callId, e.candidate, user.uid).catch((err) => {
-            console.warn('ICE candidate publish failed', err?.message);
+            __log.warn('ICE candidate publish failed', err?.message);
           });
         };
         iceUnsubRef.current = await svc.subscribeToIce(callId, user.uid, async (candidate) => {
@@ -284,7 +285,7 @@ export default function CallScreen() {
             // Record server accept transition BEFORE/independently of SDP answer so
             // `ringing -> accepted -> connected` never triggers failed-precondition.
             await svc.respondToCall(callId, 'accept').catch((err) => {
-              console.warn('Call accept could not be recorded', err?.message);
+              __log.warn('Call accept could not be recorded', err?.message);
             });
             await svc.setAnswer(callId, answer);
             stopRingTone();
@@ -377,7 +378,7 @@ export default function CallScreen() {
         setScreenSharing(false);
         const camTrack = localStreamRef.current?.getVideoTracks()[0] || null;
         const videoSender = pcRef.current?.getSenders().find((s) => s.track?.kind === 'video');
-        if (videoSender && camTrack) videoSender.replaceTrack(camTrack).catch((err) => console.warn('[Call] restore camera track failed:', err?.message));
+        if (videoSender && camTrack) videoSender.replaceTrack(camTrack).catch((err) => __log.warn('[Call] restore camera track failed:', err?.message));
         if (localRef.current && localStreamRef.current) localRef.current.srcObject = localStreamRef.current;
       };
       setScreenSharing(true);

@@ -1,5 +1,6 @@
 // src/screens/PostDetails.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, { useState, useEffect, useCallback, Suspense } from "react";
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion, useMotionValue } from 'framer-motion';
@@ -95,7 +96,7 @@ export default function PostDetails() {
       );
       if (currentUser?.uid) {
         firestoreService.sharePost?.(post.id, currentUser.uid).catch((e) => {
-          console.warn('[PostDetails] share not recorded', e?.message);
+          __log.warn('[PostDetails] share not recorded', e?.message);
         });
       }
     }

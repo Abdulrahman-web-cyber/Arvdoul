@@ -3,7 +3,7 @@ import { logIgnored } from '../../utils/logIgnored.js';
 //
 // Viral audio tracks, real-time waveform playback, reels creation integration, and audio stem library
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Play, Pause, Music, Bookmark, Plus, TrendingUp, Video, Sliders, Flame, Search, Disc } from "lucide-react";
@@ -42,18 +42,12 @@ export default function SoundsScreen() {
   const [newGenre, setNewGenre] = useState('Original Audio');
   const [selectedFile, setSelectedFile] = useState(null);
 
-  useEffect(() => {
-    loadSounds();
-  }, [selectedGenre, user?.uid]);
-
-  const loadSounds = async () => {
+  const loadSounds = useCallback(async () => {
     setLoading(true);
     try {
       const data = await soundService.getTrendingSounds(selectedGenre, user?.uid);
       setSounds(data);
-      if (!currentSound && data.length > 0) {
-        setCurrentSound(data[0]);
-      }
+      setCurrentSound((prev) => prev || data[0] || null);
       if (user?.uid) {
         const saved = await soundService.getSavedSounds(user.uid);
         setSavedIds(new Set(saved.map(s => s.id)));
@@ -63,7 +57,11 @@ export default function SoundsScreen() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedGenre, user?.uid]);
+
+  useEffect(() => {
+    loadSounds();
+  }, [loadSounds]);
 
   const handlePlaySound = (snd) => {
     if (currentSound?.id === snd.id) {

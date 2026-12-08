@@ -41,56 +41,6 @@ const chunkArray = (arr, size) => {
   return chunks;
 };
 
-async function commitBatchWithRetry(batch, maxRetries = 5) {
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    try {
-      await batch.commit();
-      return;
-    } catch (error) {
-      if (attempt === maxRetries) throw error;
-      const delay = Math.pow(2, attempt) * 500;
-      await new Promise(resolve => setTimeout(resolve, delay));
-    }
-  }
-}
-
-async function runTransactionWithRetry(updateFn, maxRetries = 5) {
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    try {
-      return await db.runTransaction(updateFn);
-    } catch (error) {
-      if (attempt === maxRetries) throw error;
-      log('WARN', `Transaction retry ${attempt}`, { error: error.message });
-      await new Promise(resolve => setTimeout(resolve, Math.pow(2, attempt) * 200));
-    }
-  }
-}
-
-async function deleteQueryBatch(query, maxDocs = 1000) {
-  let deleted = 0;
-  let lastDoc = null;
-  let loops = 0;
-  const MAX_LOOPS = 200;
-
-  while (true) {
-    if (++loops > MAX_LOOPS) {
-      log('WARN', 'deleteQueryBatch safety limit reached', { maxDocs, deleted });
-      break;
-    }
-    const snap = await query.limit(500).get();
-    if (snap.empty) break;
-
-    const batch = db.batch();
-    snap.docs.forEach(doc => batch.delete(doc.ref));
-    await batch.commit();
-
-    deleted += snap.size;
-    lastDoc = snap.docs[snap.docs.length - 1];
-    if (maxDocs > 0 && deleted >= maxDocs) break;
-  }
-  return { deleted, lastDoc };
-}
-
 const SUBCOLLECTIONS_TO_CLEAN = {
   comments: ['history', 'reactions'],
   posts: ['gift_details', 'like_shards', 'view_shards'],

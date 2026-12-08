@@ -1,5 +1,6 @@
 // src/screens/ResetPassword.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, { useState, useEffect } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -211,7 +212,7 @@ export default function ResetPasswordScreen() {
         throw new Error(result.error || "Failed to reset password");
       }
     } catch (err) {
-      console.error("Reset password error:", err);
+      __log.error("Reset password error:", err);
       let errorMsg = err.message || "Failed to reset password";
       if (err.code === 'auth/expired-action-code') {
         errorMsg = "Reset link has expired. Please request a new one.";

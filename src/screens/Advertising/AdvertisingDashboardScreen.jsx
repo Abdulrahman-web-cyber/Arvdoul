@@ -1,4 +1,5 @@
 // src/screens/Advertising/AdvertisingDashboardScreen.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as Icons from 'lucide-react';
@@ -39,7 +40,7 @@ export default function AdvertisingDashboardScreen() {
         advertisingService.getOrCreateAdAccount('USD'),
         advertisingService.listAdCampaigns(50),
         fetchAdminStatus().catch((err) => {
-          console.warn('[AdvertisingDashboard] Admin check skipped:', err?.message);
+          __log.warn('[AdvertisingDashboard] Admin check skipped:', err?.message);
           return false;
         }),
       ]);

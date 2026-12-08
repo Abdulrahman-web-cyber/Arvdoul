@@ -2,6 +2,7 @@
 //
 // Gate check (Level >= 5, good standing), category selection, server submission.
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -80,7 +81,7 @@ export default function CreatorOnboardingScreen() {
       // the dashboard reads it. The canonical refresh is the profile store.
       if (user?.uid) {
         await useProfileStore.getState().refreshProfile(user.uid, user.uid).catch((e) => {
-          console.warn('Creator onboarding profile refresh failed', e?.message);
+          __log.warn('Creator onboarding profile refresh failed', e?.message);
         });
       }
       navigate('/creator/dashboard');

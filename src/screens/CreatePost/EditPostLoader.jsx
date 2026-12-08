@@ -1,7 +1,8 @@
 // src/screens/CreatePost/EditPostLoader.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import * as Icons from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { useCreatePostState } from './CreatePostContext.jsx';
 import { POST_TYPES } from './createPostConstants.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
@@ -193,7 +194,7 @@ export default function EditPostLoader() {
               'audio/wav'
             );
           } catch (err) {
-            console.warn('[EditPostLoader] Could not decode audioDataUrl:', err?.message);
+            __log.warn('[EditPostLoader] Could not decode audioDataUrl:', err?.message);
           }
         }
         if (!active) return;
@@ -419,7 +420,7 @@ export default function EditPostLoader() {
         },
       });
     } catch (err) {
-      console.warn('[EditPostLoader] Failed loading post:', err?.message);
+      __log.warn('[EditPostLoader] Failed loading post:', err?.message);
       setEditError(err?.message || 'Failed to load post for editing.');
     } finally {
       setLoadingEdit(false);
@@ -449,7 +450,7 @@ export default function EditPostLoader() {
       {editError && (
         <div className="p-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 flex items-center justify-between gap-3 text-sm text-rose-700 dark:text-rose-200">
           <div className="flex items-center gap-2 min-w-0">
-            <Icons.AlertCircle className="w-4 h-4 shrink-0" />
+            <AlertCircle className="w-4 h-4 shrink-0" />
             <span className="truncate">{editError}</span>
           </div>
           <button

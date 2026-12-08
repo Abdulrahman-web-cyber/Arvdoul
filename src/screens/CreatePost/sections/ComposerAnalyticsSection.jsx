@@ -1,28 +1,35 @@
 // src/screens/CreatePost/sections/ComposerAnalyticsSection.jsx
+import { logger as __log } from '../../../utils/Logger.js';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as Icons from 'lucide-react';
+import { BarChart3 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { SURFACE_GLASS_CLASS } from '../createPostConstants.js';
 import { InsightsPanel } from '../ComposerPanels.jsx';
 import { getUserAnalytics } from '../../../services/analyticsService.js';
+import useInViewport from '../../../hooks/useInViewport.js';
 
 export default function ComposerAnalyticsSection() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [baseline, setBaseline] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [sectionRef, sectionVisible] = useInViewport();
+
+  useEffect(() => {
+    setBaseline(null);
+  }, [user?.uid]);
 
   useEffect(() => {
     let active = true;
-    if (!user?.uid) return undefined;
+    if (!user?.uid || !sectionVisible) return undefined;
     setLoading(true);
     getUserAnalytics(user.uid, '30d')
       .then((res) => {
         if (active) setBaseline(res || null);
       })
       .catch((err) => {
-        console.warn('[ComposerAnalyticsSection] Baseline analytics load skipped:', err?.message);
+        __log.warn('[ComposerAnalyticsSection] Baseline analytics load skipped:', err?.message);
         if (active) setBaseline(null);
       })
       .finally(() => {
@@ -31,7 +38,7 @@ export default function ComposerAnalyticsSection() {
     return () => {
       active = false;
     };
-  }, [user?.uid]);
+  }, [user?.uid, sectionVisible]);
 
   const reach30d =
     typeof baseline?.totalReach === 'number'
@@ -52,6 +59,7 @@ export default function ComposerAnalyticsSection() {
 
   return (
     <section
+      ref={sectionRef}
       id="composer-section-analytics"
       aria-labelledby="heading-analytics"
       className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}
@@ -75,7 +83,7 @@ export default function ComposerAnalyticsSection() {
           onClick={() => navigate('/profile/analytics')}
           className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-arvdoul-purple/60 transition-colors flex items-center gap-1.5 whitespace-nowrap"
         >
-          <Icons.BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+          <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Creator Analytics</span>
         </button>
       </div>

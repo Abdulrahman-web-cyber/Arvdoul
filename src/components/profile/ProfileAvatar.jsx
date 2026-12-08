@@ -37,7 +37,6 @@ const ProfileAvatar = memo(({
   isVerified = false,
   onPress,
   isOwner = false,
-  theme = 'light',
 }) => {
   const [imageError, setImageError] = useState(false);
   

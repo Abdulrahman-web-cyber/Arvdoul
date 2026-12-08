@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { fetchAdminStatus, callFunction, FUNCTIONS } from '../../services/callableService.js';
 import { toast } from 'sonner';
-import { Search, Eye, Trash2, Flag, Image as ImageIcon, Video, FileText, CheckCircle, XCircle } from "lucide-react";
+import { Search, Eye, Trash2, Flag, Image as ImageIcon, Video, FileText, CheckCircle } from "lucide-react";
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
@@ -13,6 +13,13 @@ import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
 const formatStat = (value) => {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n.toLocaleString() : "—";
+};
+
+const formatDate = (value) => {
+  const seconds = value?._seconds;
+  const ms = value?.toMillis?.() ?? (typeof seconds === 'number' ? seconds * 1000 : value);
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
 };
 
 const AdminContentManagementScreen = () => {
@@ -52,15 +59,19 @@ const AdminContentManagementScreen = () => {
       return c.content?.toLowerCase().includes(q) || c.authorName?.toLowerCase().includes(q);
     });
 
-  const handleContentAction = async (contentId, action) => {
+  const handleContentAction = async (item, action) => {
     try {
       await callFunction(FUNCTIONS.ADMIN_MODERATE_CONTENT, {
         contentType: 'post',
-        contentId,
+        contentId: item.id,
         action,
       });
-      setContent((prev) => prev.map((c) => (c.id === contentId ? { ...c, isDeleted: action === 'remove' } : c)));
-      toast.success(action === 'remove' ? 'Content removed.' : 'Content updated.');
+      setContent((prev) => prev.map((c) => (
+        c.id === item.id
+          ? { ...c, isDeleted: action === 'remove', moderationStatus: action === 'remove' ? 'removed' : 'approved' }
+          : c
+      )));
+      toast.success(action === 'remove' ? 'Content removed.' : 'Content restored.');
     } catch (error) {
       toast.error(error?.message || 'Action failed.');
     }
@@ -146,7 +157,7 @@ const AdminContentManagementScreen = () => {
                       {item.content || 'No content'}
                     </p>
                     <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                      by @{item.authorName} · {new Date(item.createdAt).toLocaleDateString()}
+                      by @{item.authorName || item.authorId || 'unknown'} · {formatDate(item.createdAt)}
                     </p>
                   </div>
 
@@ -168,24 +179,27 @@ const AdminContentManagementScreen = () => {
                     >
                       @{item.authorName}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleContentAction(item.id, 'hide')}
-                      className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
-                      aria-label="Hide post"
-                      title="Hide"
-                    >
-                      <XCircle className="w-4 h-4 text-amber-500" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleContentAction(item.id, 'delete')}
-                      className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
-                      aria-label="Delete post"
-                      title="Delete"
-                    >
-                      <Trash2 className="w-4 h-4 text-red-500" />
-                    </button>
+                    {item.isDeleted ? (
+                      <button
+                        type="button"
+                        onClick={() => handleContentAction(item, 'restore')}
+                        className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                        aria-label="Restore post"
+                        title="Restore"
+                      >
+                        <CheckCircle className="w-4 h-4 text-emerald-500" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleContentAction(item, 'remove')}
+                        className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                        aria-label="Remove post"
+                        title="Remove"
+                      >
+                        <Trash2 className="w-4 h-4 text-red-500" />
+                      </button>
+                    )}
                   </div>
                 </div>
 

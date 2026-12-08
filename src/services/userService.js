@@ -133,6 +133,17 @@ class ProfessionalUserService {
       import('./feedService.js')
         .then(({ getFeedService }) => getFeedService?.().invalidateViewerFeed?.(userId))
         .catch(logIgnored('src/services/userService.js:117'));
+      // Story/Vibe feeds cache the hidden-author-filtered group list under a
+      // viewer-scoped key. A block/mute must drop it in the same turn, or the
+      // muted author's Vibes stay on screen for the cache TTL.
+      import('./storyService.js')
+        .then(({ getStoryService }) => getStoryService?.()._invalidateFeedCache?.(userId))
+        .catch(logIgnored('src/services/userService.js:121'));
+      // Search caches fused result pages and the blocked/muted set. Drop both
+      // so a new block is reflected immediately.
+      import('./searchService.js')
+        .then(({ getSearchService }) => getSearchService?.().clearCache?.())
+        .catch(logIgnored('src/services/userService.js:126'));
     }
     if (emitConnectionsMutated) {
       if (!options?.preserveWarmConnections) {
@@ -1842,7 +1853,7 @@ class ProfessionalUserService {
       auditLogger.log('social.unfollow.queued', { userId: followerId, meta: { followingId } });
       return { success: true, queued: true };
     }
-    const { doc, deleteDoc, runTransaction, serverTimestamp } = await import('firebase/firestore');
+    const { doc, deleteDoc, runTransaction } = await import('firebase/firestore');
     const followRef = doc(this.firestore, 'follows', `${followerId}_${followingId}`);
     const result = await runTransaction(this.firestore, async (transaction) => {
       const snap = await transaction.get(followRef);
@@ -2713,12 +2724,10 @@ class ProfessionalUserService {
   async blockUser(blockerId, blockedId) {
     if (blockerId === blockedId) throw new Error('Cannot block yourself');
     await this._ensureInitialized();
-    const { doc, runTransaction, serverTimestamp, increment } = await import('firebase/firestore');
+    const { doc, runTransaction, serverTimestamp } = await import('firebase/firestore');
     const blockRef = doc(this.firestore, 'blocks', `${blockerId}_${blockedId}`);
     const f1 = doc(this.firestore, 'follows', `${blockerId}_${blockedId}`);
     const f2 = doc(this.firestore, 'follows', `${blockedId}_${blockerId}`);
-    const b1Ref = doc(this.firestore, 'users', blockerId);
-    const b2Ref = doc(this.firestore, 'users', blockedId);
 
     // First check if already blocked to avoid unnecessary transaction
     const existingBlock = await this.isBlocked(blockerId, blockedId);

@@ -1,5 +1,6 @@
 // src/components/Videos/VideoComments.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Heart, Reply, Send, BadgeCheck, Smile, Crown, Sparkles, Trash2, Pencil, Flag, Check, Loader2 } from 'lucide-react';
@@ -134,7 +135,7 @@ const VideoComments = memo(({
           setBlockedUserIds(ids instanceof Set ? ids : new Set(Array.isArray(ids) ? ids : []));
         }
       } catch (err) {
-        console.warn('[VideoComments] hidden-authors load failed', err);
+        __log.warn('[VideoComments] hidden-authors load failed', err);
       }
     })();
     return () => { cancelled = true; };
@@ -179,7 +180,7 @@ const VideoComments = memo(({
       setHasMore(Boolean(res.hasMore && res.nextCursor));
       setNextCursor(res.hasMore ? res.nextCursor : null);
     } catch (err) {
-      console.error('Failed to load comments:', err);
+      __log.error('Failed to load comments:', err);
       if (reset && !silent) setLoadError(err?.message || 'Failed to load comments');
       if (!silent) toast.error('Failed to load comments');
     } finally {
@@ -230,7 +231,7 @@ const VideoComments = memo(({
           { parentId: null, limit: 30, viewerId: viewerUid }
         );
       } catch (err) {
-        console.warn('[VideoComments] live comment subscription skipped', err?.message);
+        __log.warn('[VideoComments] live comment subscription skipped', err?.message);
       }
     })();
     return () => {
@@ -379,7 +380,7 @@ const VideoComments = memo(({
       onCommentAdded?.(canonicalTargetId);
       toast.success(targetReply ? 'Reply sent!' : 'Comment posted!');
     } catch (err) {
-      console.error('Failed to post comment:', err);
+      __log.error('Failed to post comment:', err);
       toast.error(err.message || 'Failed to post comment');
     } finally {
       setSubmitting(false);
@@ -462,7 +463,7 @@ const VideoComments = memo(({
         );
       } else {
         setComments((prev) => applyToggle(prev, wasLiked));
-        console.error('Failed to like comment:', err);
+        __log.error('Failed to like comment:', err);
         toast.error('Could not update reaction');
       }
     }

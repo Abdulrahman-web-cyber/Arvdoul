@@ -38,7 +38,9 @@ function walk(dir, out = []) {
 }
 
 describe('posts per-document visibility rule', () => {
-  const body = rules.slice(rules.indexOf('function postReadableByViewer'), rules.indexOf('function isCommunityMember'));
+  // The predicate delegates to `postDataReadable`; keep both in the slice so the
+  // guard follows the actual implementation instead of only the wrapper.
+  const body = rules.slice(rules.indexOf('function postDataReadable'), rules.indexOf('function isCommunityMember'));
 
   test('requires published, not deleted, not expired', () => {
     expect(body).toMatch(/status == 'published'/);
@@ -86,9 +88,9 @@ describe('posts list rule proves the query shape', () => {
   });
 
   test('author visibility admits the public author and the approved follower (N206)', () => {
-    const body = rules.slice(rules.indexOf('function authorContentVisible'), rules.indexOf('function postReadableByViewer'));
+    const body = rules.slice(rules.indexOf('function authorContentVisibleFor'), rules.indexOf('function postDataReadable'));
     expect(body).toMatch(/authorIsPrivate == false/);
-    expect(body).toMatch(/followEdgeExists\(uid\(\), resource\.data\.authorId\)/);
+    expect(body).toMatch(/followEdgeExists\(uid\(\), authorId\)/);
   });
 });
 

@@ -56,7 +56,6 @@ const FANOUT_THRESHOLD = 10000;
 const MAX_BATCH_WRITE = 500;
 const FOLLOWER_PAGE_SIZE = 1000;
 const STORY_SCORE_UPDATE_LIMIT = 200;
-const STALE_TASK_AGE_MS = 24 * 60 * 60_000;
 const FAILED_TASK_RETRY_AGE_MS = 60 * 60_000;
 const STUCK_TASK_TIMEOUT_MS = 10 * 60_000;
 const MODERATION_VIDEO_TIMEOUT_MS = 8 * 60 * 1000;
@@ -613,7 +612,7 @@ exports.processVideoModeration = functions.https.onRequest(async (req, res) => {
 // ----------------------------------------------------------------------
 exports.aggregateStoryStats = functions.pubsub
   .schedule('every 30 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     log('info', 'Starting story stats aggregation');
     const batchSize = STORY_SCORE_UPDATE_LIMIT;
     const storiesRef = db.collection('stories');
@@ -738,7 +737,7 @@ async function deleteSubcollection(subRef, pageSize = 500) {
 
 exports.cleanupExpiredStories = functions.pubsub
   .schedule('every 60 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     log('info', 'Starting expired story cleanup');
     const now = new Date();
     const storiesRef = db.collection('stories');
@@ -792,6 +791,7 @@ exports.cleanupExpiredStories = functions.pubsub
           }
         }
 
+        await deleteStoryFanoutEntries(storyId);
         await doc.ref.delete();
         totalDeleted++;
       }
@@ -804,12 +804,32 @@ exports.cleanupExpiredStories = functions.pubsub
     return null;
   });
 
+// Fan-out entries live at users/{followerId}/feeds/{storyId}. Deleting the
+// story without them left a dead row in every follower's strip, so the feed
+// kept paging over entries whose story no longer exists.
+async function deleteStoryFanoutEntries(storyId) {
+  if (!storyId) return;
+  let safety = 0;
+  while (safety++ < 20) {
+    const snap = await db.collectionGroup('feeds')
+      .where('storyId', '==', storyId)
+      .limit(400)
+      .get();
+    if (snap.empty) break;
+    const batch = db.batch();
+    snap.docs.forEach((doc) => batch.delete(doc.ref));
+    await commitBatchWithRetry(batch);
+    if (snap.size < 400) break;
+  }
+}
+
+
 // ----------------------------------------------------------------------
 //  7. retryFailedFanoutTasks – retry recent failed tasks
 // ----------------------------------------------------------------------
 exports.retryFailedFanoutTasks = functions.pubsub
   .schedule('every 15 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     const cutoff = new Date(Date.now() - FAILED_TASK_RETRY_AGE_MS);
     const failedSnap = await db.collection('fanout_tasks')
       .where('status', '==', 'failed')
@@ -840,7 +860,7 @@ exports.retryFailedFanoutTasks = functions.pubsub
 // ----------------------------------------------------------------------
 exports.recoverStuckModerations = functions.pubsub
   .schedule('every 15 minutes')
-  .onRun(async (context) => {
+  .onRun(async (_context) => {
     const stuckTimeout = new Date(Date.now() - STUCK_TASK_TIMEOUT_MS);
     const stuckSnap = await db.collection('stories')
       .where('moderationStatus', '==', 'processing')
@@ -1432,6 +1452,8 @@ exports.deleteVibe = functions.https.onCall(async (data, context) => {
     deletedAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   });
+
+  await deleteStoryFanoutEntries(storyId);
 
   // Delete media only if NOT preserved inside creator's archive
   const archiveSnap = await db.collection('archived_stories').doc(storyId).get().catch(() => null);

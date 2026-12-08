@@ -2,6 +2,7 @@
 //
 // Per Constitution v5.0 - Team, content versions, review workflow
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useMemo, useEffect } from "react";
 import { brandCanvasBackground } from '../../design-system/tokens.js';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -97,7 +98,7 @@ export default function ProjectDetailScreen() {
       setMyRole(role);
       setIsOwner(role === 'owner');
     } catch (err) {
-      console.error('Failed to load project:', err);
+      __log.error('Failed to load project:', err);
       setError(err.message);
     } finally {
       setLoading(false);
@@ -278,7 +279,6 @@ export default function ProjectDetailScreen() {
     v.state === reviewStates.CHANGES_REQUESTED ||
     v.state === reviewStates.PUBLISHED
   );
-  const hasDraft = content.some(v => v.state === reviewStates.DRAFT);
   const canReview = collaborationService.canReviewContent(myRole);
   const canEdit = collaborationService.canEditContent(myRole);
   const canPublish = collaborationService.canPublishContent(myRole);

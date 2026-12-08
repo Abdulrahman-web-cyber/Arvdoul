@@ -6,6 +6,7 @@
  * - Reset to default avatar option
  * - Accessible keyboard & modal dialog UX
  */
+import { logger as __log } from '../../utils/Logger.js';
 
 import { memo, useState, useCallback, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -96,7 +97,7 @@ const AvatarUploadModal = memo(({
       await onUpload(croppedFile);
       handleClose();
     } catch (err) {
-      console.error('Error cropping/uploading image:', err);
+      __log.error('Error cropping/uploading image:', err);
       if (!err?._toastShown) {
         toast.error(err?.message || 'Failed to upload avatar. Please try again.');
       }

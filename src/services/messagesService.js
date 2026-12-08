@@ -1722,7 +1722,7 @@ class UltimateMessagingService {
     }
   }
 
-  async _scheduleMessage(conversationId, messageData, options) {
+  async _scheduleMessage(conversationId, messageData, _options) {
     const currentUser = this.auth.currentUser;
     const scheduleId = `sched_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const scheduleRef = this.fs.doc(this.firestore, 'scheduled_messages', scheduleId);
@@ -2139,6 +2139,35 @@ class UltimateMessagingService {
     this._invalidateUserConversationsCache?.(userId);
     this._notifyUnreadChanged({ conversationId, userId, cleared: Math.max(0, totalReset) });
     return { success: true, cleared: Math.max(0, totalReset) };
+  }
+
+  async markConversationAsUnread(conversationId, userId) {
+    await this.ensureInitialized();
+    if (!conversationId || !userId) return { success: false };
+    const conv = await this.getConversation(conversationId);
+    if (!conv.success) return { success: false };
+
+    let changed = false;
+    await this.fs.runTransaction(this.firestore, async (transaction) => {
+      const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.SHARD_COUNT;
+      const counterId = `unread_${conversationId}_${userId}`;
+      const shardRefs = [];
+      for (let shard = 0; shard < shardCount; shard++) {
+        shardRefs.push(this.fs.doc(this.firestore, 'unread_counters', counterId, 'shards', shard.toString()));
+      }
+      const shardSnaps = await Promise.all(shardRefs.map((ref) => transaction.get(ref)));
+      const total = shardSnaps.reduce((sum, snap) => sum + (snap.exists() ? (Number(snap.data()?.count) || 0) : 0), 0);
+      if (total > 0) return;
+      changed = true;
+      transaction.set(shardRefs[0], { count: this.fs.increment(1), updatedAt: this.fs.serverTimestamp() }, { merge: true });
+      await this._adjustTotalUnread(userId, 1, transaction);
+    });
+    if (changed) {
+      this.conversationsCache.delete(conversationId);
+      this._invalidateUserConversationsCache?.(userId);
+      this._notifyUnreadChanged({ conversationId, userId, markedUnread: true });
+    }
+    return { success: true, markedUnread: changed };
   }
 
   async markAllConversationsAsRead(userId, conversationIds = []) {
@@ -3315,7 +3344,14 @@ class UltimateMessagingService {
     }
     cacheManager.invalidateUser(userId);
     auditLogger.log('messaging.group_joined', { userId, meta: { inviteId } });
-    return { success: true, conversationId, alreadyMember: res?.alreadyMember === true };
+    return {
+      success: true,
+      conversationId,
+      alreadyMember: res?.alreadyMember === true,
+      // Approval-required invites record a pending request; dropping this flag
+      // made JoinGroupScreen navigate into a group the caller cannot read.
+      pendingApproval: res?.pendingApproval === true,
+    };
   }
 
   async pinMessage(conversationId, messageId, userId) {
@@ -3511,7 +3547,7 @@ class UltimateMessagingService {
     return { success: true, results: matches.slice(0, options.limit || 25) };
   }
 
-  async generateInviteQRCode(inviteId, adminId) {
+  async generateInviteQRCode(inviteId, _adminId) {
     await this.ensureInitialized();
     // Resolve the invite to find its conversation (fixes undefined `conv`).
     const inviteRef = this.fs.doc(this.firestore, 'group_invites', inviteId);
@@ -4208,7 +4244,7 @@ class UltimateMessagingService {
     return null;
   }
 
-  async _validateMessage(data, conversationId, senderId) {
+  async _validateMessage(data, _conversationId, _senderId) {
     const validTypes = Object.values(MESSAGING_CONFIG.MESSAGE_TYPES);
     if (!validTypes.includes(data.type)) throw new Error(`Invalid type: ${data.type}`);
     if (data.type === MESSAGING_CONFIG.MESSAGE_TYPES.TEXT || data.type === MESSAGING_CONFIG.MESSAGE_TYPES.REPLY) {
@@ -4800,7 +4836,7 @@ class UltimateMessagingService {
     });
   }
 
-  async _injectConversationListAds(conversations, userId, options) {
+  async _injectConversationListAds(conversations, userId, _options) {
     if (!conversations.length) return conversations;
     const { getMonetizationService } = await import('./monetizationService.js');
     const monetization = getMonetizationService();

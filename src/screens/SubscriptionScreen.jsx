@@ -1,5 +1,6 @@
 // src/screens/SubscriptionScreen.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { BRAND_GRADIENT, brandCanvasBackground } from '../design-system/tokens.js';
@@ -71,7 +72,7 @@ export default function SubscriptionScreen() {
       setCurrentSubscription(activeTier);
       setSubDetails(status?.active ? (status.subscription || null) : null);
     } catch (e) {
-      console.warn('Subscription status read failed', e?.message);
+      __log.warn('Subscription status read failed', e?.message);
     }
   }, [user?.uid]);
 

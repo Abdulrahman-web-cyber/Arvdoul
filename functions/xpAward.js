@@ -20,6 +20,7 @@ const {
 const db = admin.firestore();
 const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
 const { writeNotification } = require('./notificationWriter');
+const { computeCivicStanding } = require('./civicStanding');
 
 /**
  * Award XP for `action` to `uid` inside one transaction, applying the
@@ -106,6 +107,15 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
     if (dataDoc.xpAwards !== undefined) patch.xpAwards = admin.firestore.FieldValue.delete();
     if (dataDoc.xpCounters !== undefined) patch.xpCounters = admin.firestore.FieldValue.delete();
 
+    // Civic standing is derived from real aggregates and written only here /
+    // by achievement evaluation. A client cannot mint reputation, influence or
+    // contribution (all three are in the rules' server-authoritative list).
+    const standing = computeCivicStanding(
+      { ...dataDoc, experience, level: patch.level },
+      dataDoc.metrics || {}
+    );
+    Object.assign(patch, standing);
+
     tx.set(userRef, patch, { merge: true });
 
     // Prune expired daily keys so xpAwards / xpCounters stay strictly O(today).
@@ -142,6 +152,7 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
       experience,
       coinReward,
       info: { level: patch.level, progress: after.progress, xpToNext: after.xpToNext },
+      standing,
     };
 
     if (xpLedgerRef) {

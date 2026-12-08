@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/PostCard.jsx
 //
@@ -26,6 +27,7 @@ import * as monetizationService from '../services/monetizationService';
 import advertisingService from '../services/advertisingService';
 import creatorEarningsService from '../services/creatorEarningsService';
 import { triggerHaptic } from '../utils/haptics';
+import { downloadMediaFile } from '../utils/mediaDownload.js';
 import { formatDistanceToNow } from 'date-fns';
 import { resolveActorName } from '../services/profileReadModel.js';
 import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Gift, MapPin, Globe, CheckCircle, Zap, Crown, TrendingUp, BarChart3, Coins, Send, AlertTriangle, Download, RefreshCw, Quote, PlusCircle, Copy, X, Users, ShoppingBag, ExternalLink, Handshake, Tag, Eye, ShieldAlert, FileText, Sparkles, Clock } from "lucide-react";
@@ -455,9 +457,9 @@ class PostErrorBoundary extends React.Component {
   static getDerivedStateFromError(error) { return { hasError: true, error }; }
   componentDidCatch(error, errorInfo) {
     if (process.env.NODE_ENV === 'development') {
-      console.error('PostCard crashed:', error, errorInfo);
+      __log.error('PostCard crashed:', error, errorInfo);
     } else {
-      console.warn('PostCard error:', error?.name || 'error');
+      __log.warn('PostCard error:', error?.name || 'error');
     }
   }
   handleRetry = () => { this.setState({ hasError: false, error: null }); this.props.onRetry?.(); };
@@ -483,7 +485,7 @@ class PostErrorBoundary extends React.Component {
 const MAX_DOWNLOADS = 10;
 const EXTENSION_BY_TYPE = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
 
-const CardShareSheet = React.memo(({ url, content, onClose, onShared, tokens, theme, postId, postData, isCreator, hasMedia, navigate, currentUser, allowRepost = true, allowDownload = true, allowStory = false, allowPromote = false }) => {
+const CardShareSheet = React.memo(({ url, content, onClose, onShared, theme, postId, postData, isCreator, hasMedia, navigate, currentUser, allowRepost = true, allowDownload = true, allowStory = false, allowPromote = false }) => {
   const sheetRef = useRef(null);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -502,7 +504,7 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, tokens, th
     onShared?.(channel);
     if (postId && currentUser?.uid && typeof firestoreService.sharePost === 'function') {
       Promise.resolve(firestoreService.sharePost(postId, currentUser.uid)).catch(() => {
-        console.warn('[PostCard] share persistence skipped');
+        __log.warn('[PostCard] share persistence skipped');
       });
     }
   }, [postId, currentUser?.uid, onShared]);
@@ -582,20 +584,13 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, tokens, th
     let failed = 0;
     for (const [index, { m, link }] of items.slice(0, MAX_DOWNLOADS).entries()) {
       try {
-        const response = await fetch(link.href);
-        if (!response.ok) throw new Error('http');
-        const blob = await response.blob();
         const fromUrl = (link.href.split('?')[0].match(/\.([a-z0-9]{2,4})$/i) || [])[1];
-        const ext = EXTENSION_BY_TYPE[blob.type] || (fromUrl ? fromUrl.toLowerCase() : (m?.type === 'video' ? 'mp4' : 'jpg'));
-        const blobUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = `arvdoul_${postId}_${index + 1}.${ext}`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+        const ext = fromUrl ? fromUrl.toLowerCase() : (m?.type === 'video' ? 'mp4' : 'jpg');
+        await downloadMediaFile(link.href, `arvdoul_${postId}_${index + 1}.${ext}`);
         done += 1;
-      } catch {
+      } catch (err) {
         failed += 1;
+        if (items.length === 1) toast.error(err?.message || 'Download failed. The media may not allow saving.');
       }
     }
     if (done && !failed) toast.success('Download started');
@@ -881,7 +876,7 @@ const InlineComments = React.memo(({ postId, totalComments, onViewAll, isVisible
     Promise.resolve()
       .then(() => commentService.getCommentsByTarget('post', postId, { limit: 2, parentId: null }, { signal: controller.signal }))
       .then((res) => { if (!controller.signal.aborted && res?.success && Array.isArray(res.comments)) setPreview(res.comments); })
-      .catch(() => { console.warn('Comment preview read failed'); });
+      .catch(() => { __log.warn('Comment preview read failed'); });
     return () => controller.abort();
   }, [postId, isVisible, totalComments, blockedUserIds]);
 
@@ -960,7 +955,7 @@ function PostCardContent({
   onOpenComments,
   onOpenOptions,
   navigate,
-  onRetry,
+  _onRetry,
   isVisible = true,
   authorStanding = null,
   viewerState = null,
@@ -997,7 +992,7 @@ function PostCardContent({
     Promise.resolve()
       .then(() => monetizationService.getAd('feed', uid, { adId: post.adCampaignId }))
       .then((ad) => { if (!cancelled) setAdDetails(ad || null); })
-      .catch(() => { console.warn('Sponsored post ad detail read failed'); });
+      .catch(() => { __log.warn('Sponsored post ad detail read failed'); });
     return () => { cancelled = true; };
   }, [isSponsored, post.adCampaignId, post.campaignId, uid]);
 
@@ -1016,7 +1011,7 @@ function PostCardContent({
       )
       .catch(() => {
         adImpressionRecordedRef.current = false;
-        console.warn('Ad impression delivery recording failed');
+        __log.warn('Ad impression delivery recording failed');
       });
   }, [isVisible, isAd, post.adCampaignId, post._adPlacement, activeCampaignId, uid]);
 
@@ -1197,7 +1192,8 @@ function PostCardContent({
       .then((state) => { if (!cancelled && state) apply(state); })
       .catch(() => { /* viewer state stays at its local defaults */ });
     return () => { cancelled = true; };
-  }, [uid, postId, viewerState?.hydrated, viewerState?.liked, viewerState?.saved, initialLocalReaction]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the four fields above are the only viewerState reads
+  }, [uid, postId, viewerState?.hydrated, viewerState?.liked, viewerState?.saved, viewerState?.reaction, initialLocalReaction]);
 
   const [ui, setUi] = useState({
     showAnalytics: false,
@@ -1299,7 +1295,7 @@ function PostCardContent({
       .then(() => callService(firestoreService.recordPostView, postId, uid))
       .catch(() => {
         viewRecordedRef.current = false;
-        console.warn('Post view not recorded');
+        __log.warn('Post view not recorded');
       });
   }, [isVisible, postId, targetAuthorId, uid]);
 
@@ -1340,7 +1336,7 @@ function PostCardContent({
       })
       .catch(() => { if (!cancelled) setUserPollVotes([]); });
     return () => { cancelled = true; };
-  }, [post.type, postId, post.poll?.allowMultiple, post.poll?.options?.length, uid]);
+  }, [post.type, postId, post.poll?.allowMultiple, post.poll?.options, uid]);
 
   const [livePoll, setLivePoll] = useState(post.poll || null);
   useEffect(() => {
@@ -1923,7 +1919,7 @@ function PostCardContent({
       giftBusyRef.current = false;
       if (mountedRef.current) setUi((prev) => ({ ...prev, giftLoading: false }));
     }
-  }, [canGift, uid, postId, toastIfMounted]);
+  }, [canGift, uid, postId, toastIfMounted, dispatchGuardedStats]);
 
   // Double tap on the card body likes the post; taps on controls and text selections never count.
   const handleContainerClick = useCallback((e) => {
@@ -2007,7 +2003,14 @@ function PostCardContent({
   }, [post.hashtags]);
 
   const authorName = post.authorName || 'Arvdoul member';
-  const openAuthor = useCallback(() => { if (post.authorId) go(`/profile/${encodeURIComponent(post.authorId)}`); }, [go, post.authorId]);
+  const openAuthor = useCallback(() => {
+    const authorId = post.authorId || post.userId || post.author?.id || post.creatorId || null;
+    if (authorId) go(`/profile/${encodeURIComponent(authorId)}`);
+  }, [go, post.authorId, post.userId, post.author?.id, post.creatorId]);
+  const handleAuthorClick = useCallback((event) => {
+    event?.stopPropagation?.();
+    openAuthor();
+  }, [openAuthor]);
   const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}${isVideo ? `/sparks/${encodeURIComponent(post.canonicalPostId || postId)}` : `/post/${encodeURIComponent(postId)}`}`;
 
   const hasSummary = [engagement.likeCount, engagement.commentCount, engagement.shareCount, engagement.giftCount].some((n) => typeof n === 'number' && n > 0);
@@ -2031,12 +2034,12 @@ function PostCardContent({
     >
       {/* AUTHOR */}
       <header className="pc-head">
-        <button type="button" className="pc-avatar-btn" onClick={openAuthor} aria-label={`Visit ${authorName}'s profile`}>
-          <LazyImage src={userService.getAvatarUrl(post.authorId, post.authorName, post.authorPhoto)} alt="" className="pc-avatar" />
+        <button type="button" className="pc-avatar-btn" onClick={handleAuthorClick} aria-label={`Visit ${authorName}'s profile`}>
+          <LazyImage src={userService.getAvatarUrl(targetAuthorId, post.authorName, post.authorPhoto)} alt="" className="pc-avatar" />
         </button>
         <div className="pc-id">
           <div className="pc-name-row">
-            <button type="button" className="pc-name" onClick={openAuthor}>{authorName}</button>
+            <button type="button" className="pc-name" onClick={handleAuthorClick}>{authorName}</button>
             {isVerified && <CheckCircle className="pc-verified" role="img" aria-label="Verified" />}
             {isSponsored && <span className="pc-tag">Sponsored</span>}
           </div>
@@ -2147,7 +2150,7 @@ function PostCardContent({
                 if (commercialDisclosure?.affiliateLinkId && uid) {
                   Promise.resolve()
                     .then(() => callService(creatorEarningsService.trackAffiliateConversion, commercialDisclosure.affiliateLinkId, 'click'))
-                    .catch(() => console.warn('Affiliate click tracking failed'));
+                    .catch(() => __log.warn('Affiliate click tracking failed'));
                 }
                 if (commercialLink.internal && typeof navigate === 'function') { e.preventDefault(); navigate(commercialLink.href); }
               }}
@@ -2177,10 +2180,10 @@ function PostCardContent({
                 if (activeCampaignId && uid) {
                   Promise.resolve()
                     .then(() => callService(advertisingService.recordAdDeliveryEvent, { campaignId: activeCampaignId, eventType: 'click', placement: 'home' }))
-                    .catch(() => console.warn('Ad click tracking failed'));
+                    .catch(() => __log.warn('Ad click tracking failed'));
                   Promise.resolve()
                     .then(() => callService(advertisingService.trackAdConversion, { campaignId: activeCampaignId, eventType: 'click' }))
-                    .catch(() => console.warn('Ad conversion tracking failed'));
+                    .catch(() => __log.warn('Ad conversion tracking failed'));
                 }
                 if (ctaTarget.internal && typeof navigate === 'function') { e.preventDefault(); navigate(ctaTarget.href); }
               }}
@@ -2463,7 +2466,6 @@ function PostCardContent({
               lastCommittedShareRef.current = { count: nextShareCount, mode: 'min', at: Date.now() };
               dispatchGuardedStats({ shares: nextShareCount });
             }}
-            tokens={tokens}
             theme={themeAttr}
             postId={postId}
             postData={post}

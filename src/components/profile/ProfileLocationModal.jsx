@@ -8,6 +8,7 @@
  * 
  * @component
  */
+import { logger as __log } from '../../utils/Logger.js';
 
 import { memo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -131,7 +132,7 @@ const ProfileLocationModal = memo(({
             toast.success(`Coordinates found: ${coordStr}`, { id: toastId });
           }
         } catch (err) {
-          console.warn('Reverse geocode lookup failed:', err);
+          __log.warn('Reverse geocode lookup failed:', err);
           const coordStr = `${latitude.toFixed(2)}°, ${longitude.toFixed(2)}°`;
           setSelectedLocation(coordStr);
           toast.success(`Location set to GPS coordinates`, { id: toastId });
@@ -216,14 +217,14 @@ const ProfileLocationModal = memo(({
           writeWarmProfile(userId, updatedProfile);
         }
       } catch (e) {
-        console.warn('Warm profile location sync failed', e?.message);
+        __log.warn('Warm profile location sync failed', e?.message);
       }
 
       toast.success(finalLocation ? `Location updated to "${finalLocation}"!` : 'Location set to private');
       if (onLocationUpdated) onLocationUpdated(finalLocation, privacy);
       onClose();
     } catch (err) {
-      console.error('Failed to save location:', err);
+      __log.error('Failed to save location:', err);
       toast.error(err?.message || 'Failed to update location');
     } finally {
       setIsSaving(false);

@@ -212,44 +212,42 @@ service cloud.firestore {
     // created by the owner's approval (`approveFollowRequest`); the `follows`
     // create rule forbids self-creating an edge to a private target, so the edge
     // proves consent.
+    function authorContentVisibleFor(authorIsPrivate, authorId) {
+      return authorIsPrivate == false ||
+        (isSignedIn() && followEdgeExists(uid(), authorId));
+    }
     function authorContentVisible() {
-      return resource.data.authorIsPrivate == false ||
-        (isSignedIn() && followEdgeExists(uid(), resource.data.authorId));
+      return authorContentVisibleFor(resource.data.authorIsPrivate, resource.data.authorId);
+    }
+    // The same decision for a post fetched by id (comments/live chat must prove
+    // the parent is readable before exposing a child document).
+    function postDataReadable(p) {
+      return p != null && (
+        (isSignedIn() && p.authorId == uid()) ||
+        isAdmin() ||
+        (p.isDeleted == false &&
+          (p.get('expiresAt', null) == null || p.expiresAt > request.time) &&
+          (
+            (p.visibility == 'community' &&
+              p.status == 'published' &&
+              isSignedIn() &&
+              exists(/databases/$(database)/documents/communities/$(p.communityId)) &&
+              (get(/databases/$(database)/documents/communities/$(p.communityId)).data.get('privacy', 'public') == 'public' ||
+                isCommunityMember(p.communityId))) ||
+            (authorContentVisibleFor(p.authorIsPrivate, p.authorId) &&
+              p.status == 'published' &&
+              (p.visibility == 'public' ||
+                (p.visibility == 'followers' &&
+                  isSignedIn() &&
+                  followEdgeExists(uid(), p.authorId)) ||
+                (p.visibility == 'friends' &&
+                  isSignedIn() &&
+                  followEdgeExists(uid(), p.authorId) &&
+                  followEdgeExists(p.authorId, uid()))))
+          )));
     }
     function postReadableByViewer() {
-      return (isSignedIn() && resource.data.authorId == uid()) ||
-        isAdmin() ||
-        (resource.data.isDeleted == false &&
-          // `expiresAt` is optional: a post that never expires legitimately
-          // omits it (the server's `createCommunityPost` does). Reading
-          // `resource.data.expiresAt` directly RAISES on an absent field, which
-          // denies the whole `get` — so a member could not read their own
-          // community's post. `.get(field, null)` treats "absent" as "no expiry".
-          (resource.data.get('expiresAt', null) == null || resource.data.expiresAt > request.time) &&
-          (
-            // A community post is readable when its community is public or the
-            // viewer is a member. Community posts carry no `authorIsPrivate`
-            // (they are scoped by membership, not by the author's account).
-            (resource.data.visibility == 'community' &&
-              resource.data.status == 'published' &&
-              isSignedIn() &&
-              exists(/databases/$(database)/documents/communities/$(resource.data.communityId)) &&
-              (get(/databases/$(database)/documents/communities/$(resource.data.communityId)).data.get('privacy', 'public') == 'public' ||
-                isCommunityMember(resource.data.communityId))) ||
-            // Otherwise the public/private-account shape.
-            (authorContentVisible() &&
-              resource.data.status == 'published' &&
-              (resource.data.visibility == 'public' ||
-                (resource.data.visibility == 'followers' &&
-                  isSignedIn() &&
-                  followEdgeExists(uid(), resource.data.authorId)) ||
-                // "friends" is a mutual follow; the app has no separate friend
-                // edge, so both directions must exist.
-                (resource.data.visibility == 'friends' &&
-                  isSignedIn() &&
-                  followEdgeExists(uid(), resource.data.authorId) &&
-                  followEdgeExists(resource.data.authorId, uid()))))
-          ));
+      return postDataReadable(resource.data);
     }
 
     // Rules are not filters: a LIST query is evaluated against its whole
@@ -803,15 +801,79 @@ service cloud.firestore {
     }
 
     // ==================== COMMENTS ====================
+    // A comment's visibility is the parent post's visibility, not merely
+    // "signed in". The previous grant let any authenticated user list every
+    // comment on a followers-only / private-account / secret-community post
+    // they could not open. Resolve the parent once per candidate document.
+    function storyCommentParentReadable(storyId) {
+      let storyPath = /databases/$(database)/documents/stories/$(storyId);
+      let s = exists(storyPath) ? get(storyPath).data : null;
+      return s != null &&
+        s.isDeleted == false &&
+        s.status != 'expired' &&
+        s.status != 'removed' &&
+        s.moderationStatus != 'rejected' &&
+        s.moderationStatus != 'removed' &&
+        s.expiresAt > request.time &&
+        (s.userId == uid() ||
+          s.visibility == 'public' ||
+          (s.visibility == 'followers' &&
+            exists(/databases/$(database)/documents/follows/$(uid() + '_' + s.userId))) ||
+          (s.visibility == 'connections' &&
+            exists(/databases/$(database)/documents/follows/$(uid() + '_' + s.userId)) &&
+            exists(/databases/$(database)/documents/follows/$(s.userId + '_' + uid()))) ||
+          (s.visibility == 'close_circle' &&
+            exists(/databases/$(database)/documents/users/$(s.userId)/close_circle/$(uid()))) ||
+          (s.visibility == 'selected' && uid() in s.get('selectedUserIds', [])));
+    }
+    function videoCommentParentReadable(videoId) {
+      let videoPath = /databases/$(database)/documents/videos/$(videoId);
+      let v = exists(videoPath) ? get(videoPath).data : null;
+      return v != null && (
+        v.userId == uid() ||
+        v.authorId == uid() ||
+        isAdmin() ||
+        (v.isDeleted == false &&
+          (v.status == 'ready' || v.status == 'live') &&
+          (v.visibility == 'public' ||
+            v.visibility == 'unlisted' ||
+            (v.visibility == 'followers' &&
+              exists(/databases/$(database)/documents/follows/$(uid() + '_' + v.userId))))));
+    }
+    function commentParentReadable() {
+      let d = resource.data;
+      // Legacy Spark/Vibe comments stored only `videoId`/`storyId`. Infer the
+      // target from that field, but never let a videoId override an explicit
+      // post target when both are present. Rules `let` bindings are immutable,
+      // so resolve the type in one expression.
+      let explicitType = d.get('targetType', '');
+      let targetType = explicitType != ''
+        ? explicitType
+        : ((d.get('videoId', null) != null && d.get('postId', null) == null)
+          ? 'video'
+          : ((d.get('storyId', null) != null && d.get('postId', null) == null) ? 'story' : 'post'));
+      let targetId = d.get('targetId', d.get('postId', d.get('videoId', d.get('storyId', null))));
+      return isSignedIn() && targetId != null && (
+        (targetType == 'post' &&
+          exists(/databases/$(database)/documents/posts/$(targetId)) &&
+          postDataReadable(get(/databases/$(database)/documents/posts/$(targetId)).data)) ||
+        (targetType == 'story' && storyCommentParentReadable(targetId)) ||
+        ((targetType == 'video' || targetType == 'legacy_video') &&
+          videoCommentParentReadable(targetId))
+      );
+    }
     match /comments/{commentId} {
-      // A comment hangs off a post that is itself readable only by a signed-in
-      // viewer (`postReadableByViewer` requires `isSignedIn()` for every
-      // non-author branch), so an unauthenticated read is never a legitimate
-      // path. `allow read: if true` let anyone holding the app's public
-      // Firebase project config dump the whole comments collection over the
-      // REST API. Scope to signed-in.
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() && authoredBy('userId');
+      allow read: if isAdmin() || commentParentReadable();
+      // A client-created comment must enter moderation as `pending`; the
+      // onCreate trigger skips any other status, so allowing `approved` at
+      // create let a client bypass moderation entirely.
+      allow create: if isSignedIn() && authoredBy('userId') &&
+        request.resource.data.get('moderationStatus', 'pending') == 'pending' &&
+        request.resource.data.get('isHidden', false) == false &&
+        request.resource.data.get('isDeleted', false) == false &&
+        request.resource.data.get('isSpam', false) == false &&
+        request.resource.data.get('likes', 0) == 0 &&
+        request.resource.data.get('dislikes', 0) == 0;
       // Two legitimate updates, nothing else:
       //  - the author editing their own comment, minus the moderation verdict
       //    (moderation is server-only: the moderateComment onCreate trigger and
@@ -1931,8 +1993,16 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/live_streams/$(resource.data.streamId)) &&
         liveStreamVisible(
           get(/databases/$(database)/documents/live_streams/$(resource.data.streamId)).data);
-      allow create: if isSignedIn() && authoredBy('userId');
-      allow delete: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
+      allow create: if isSignedIn() && authoredBy('userId') &&
+        exists(/databases/$(database)/documents/live_streams/$(request.resource.data.streamId)) &&
+        liveStreamVisible(
+          get(/databases/$(database)/documents/live_streams/$(request.resource.data.streamId)).data);
+      // The broadcaster moderates their own chat. Without the host branch a
+      // streamer could not remove a viewer's message from their own stream.
+      allow delete: if isSignedIn() && (
+        resource.data.userId == uid() ||
+        liveStreamHost(resource.data.streamId) == uid() ||
+        isAdmin());
     }
     match /live_gifts/{giftId} {
       // Economic record (sender/recipient/coinValue), written by sendLiveGift
@@ -2418,7 +2488,12 @@ service cloud.firestore {
 
     // ==================== DRAFTS ====================
     match /drafts/{draftId} {
-      allow read, update, delete: if isSignedIn() && resource.data.userId == uid();
+      allow read, delete: if isSignedIn() && resource.data.userId == uid();
+      // An update must keep the draft owned by the caller. The old rule only
+      // checked the existing document, so an owner could rewrite `userId` and
+      // inject a draft into another account's draft list.
+      allow update: if isSignedIn() && resource.data.userId == uid() &&
+        request.resource.data.userId == uid();
       allow create: if isSignedIn() && request.resource.data.userId == uid();
     }
 
@@ -2705,8 +2780,9 @@ service cloud.firestore {
       // user to self-resolve their ticket or inject fake `agent` messages into
       // `messages[]`. Status/replies are written server-side by
       // `adminResolveSupportTicket` (admin callable, audit-logged).
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
+      // Admin mutations run through `adminResolveSupportTicket` (audit-logged).
+      // A direct admin update/delete would bypass that audit entry.
+      allow update, delete: if false;
     }
 
     // ==================== AUDIT LOGS (immutable security trail) ====================

@@ -1,3 +1,4 @@
+import { logger as __log } from '../utils/Logger.js';
 import React from 'react';
 
 /**
@@ -21,7 +22,7 @@ export class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     if (this.props.onError) this.props.onError(error, errorInfo);
-    else console.error('ErrorBoundary caught an error', error, errorInfo);
+    else __log.error('ErrorBoundary caught an error', error, errorInfo);
   }
 
   reset = () => {

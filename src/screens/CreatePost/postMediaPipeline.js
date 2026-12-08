@@ -1,4 +1,5 @@
 // src/screens/CreatePost/postMediaPipeline.js
+import { logger as __log } from '../../utils/Logger.js';
 import { getStorageService } from '../../services/storageService.js';
 
 export async function mediaUrlToFile(url, filename = `audio_${Date.now()}.wav`, fallbackMime = 'audio/wav') {
@@ -139,7 +140,7 @@ export async function deleteUploadedStorageAsset(storageService, pathOrUrl) {
   try {
     await service.deleteFile(path);
   } catch (err) {
-    console.warn('[postMediaPipeline] Cleanup delete failed:', err?.message);
+    __log.warn('[postMediaPipeline] Cleanup delete failed:', err?.message);
   }
 }
 
@@ -236,7 +237,7 @@ export async function uploadComposerMedia(
               try {
                 thumbFile = await mediaUrlToFile(localThumbUrl, `thumb_${item.id || Date.now()}.jpg`, 'image/jpeg');
               } catch (thumbDecodeErr) {
-                console.warn('[postMediaPipeline] Custom thumbnail read failed:', thumbDecodeErr?.message);
+                __log.warn('[postMediaPipeline] Custom thumbnail read failed:', thumbDecodeErr?.message);
               }
             }
           }
@@ -315,7 +316,7 @@ export async function uploadComposerMedia(
             try {
               thumbFile = await mediaUrlToFile(localThumbUrl, `thumb_${item.id || Date.now()}.jpg`, 'image/jpeg');
             } catch (thumbDecodeErr) {
-              console.warn('[postMediaPipeline] Custom thumbnail read failed:', thumbDecodeErr?.message);
+              __log.warn('[postMediaPipeline] Custom thumbnail read failed:', thumbDecodeErr?.message);
             }
           }
         }
@@ -340,7 +341,7 @@ export async function uploadComposerMedia(
             });
             thumbUrl = uploadedThumb.downloadURL;
           } catch (thumbErr) {
-            console.warn('[postMediaPipeline] Thumbnail upload failed:', thumbErr?.message);
+            __log.warn('[postMediaPipeline] Thumbnail upload failed:', thumbErr?.message);
           }
         }
       }
@@ -370,7 +371,7 @@ export async function uploadComposerMedia(
     await Promise.all(
       chunk.map((item, offset) =>
         processItem(item, i + offset).catch((err) => {
-          console.error('[postMediaPipeline] Failed item:', err);
+          __log.error('[postMediaPipeline] Failed item:', err);
         })
       )
     );

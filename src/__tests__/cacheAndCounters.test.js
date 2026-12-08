@@ -49,6 +49,35 @@ describe('CacheManager', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  test('getOrFetch coalesces concurrent misses into one request', async () => {
+    let resolveFetch;
+    const fetcher = jest.fn(() => new Promise((resolve) => { resolveFetch = resolve; }));
+    const first = cache.getOrFetch('ns', 'same', fetcher, 5000);
+    const second = cache.getOrFetch('ns', 'same', fetcher, 5000);
+
+    await Promise.resolve();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    resolveFetch({ value: 7 });
+
+    await expect(first).resolves.toEqual({ value: 7 });
+    await expect(second).resolves.toEqual({ value: 7 });
+    expect(cache.getStats().coalesced).toBe(1);
+    expect(cache.get('ns', 'same')).toEqual({ value: 7 });
+  });
+
+  test('clear prevents an in-flight fetch from repopulating the cache', async () => {
+    let resolveFetch;
+    const fetcher = jest.fn(() => new Promise((resolve) => { resolveFetch = resolve; }));
+    const pending = cache.getOrFetch('ns', 'stale', fetcher, 5000);
+
+    await Promise.resolve();
+    cache.clear();
+    resolveFetch({ private: true });
+
+    await expect(pending).resolves.toEqual({ private: true });
+    expect(cache.get('ns', 'stale')).toBeNull();
+  });
+
   test('invalidatePattern removes keys with wildcard support', () => {
     cache.set('user_posts', 'u1:1', 'a');
     cache.set('user_posts', 'u1:2', 'b');

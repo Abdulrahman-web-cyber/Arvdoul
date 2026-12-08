@@ -1,5 +1,6 @@
 // src/screens/SetupProfile.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
@@ -585,7 +586,7 @@ const PerfectAvatarUploader = React.memo(
         }
         setTimeout(() => setUploadProgress(0), 1000);
       } catch (error) {
-        console.error("Avatar upload error:", error);
+        __log.error("Avatar upload error:", error);
         toast.error(error?.message || "Upload failed. Please try again.");
         setUploadProgress(0);
       }
@@ -808,7 +809,7 @@ const SmartUsernameGenerator = React.memo(
         }
         throw new Error("Empty username generated");
       } catch (error) {
-        console.warn("Username generation fallback triggered:", error);
+        __log.warn("Username generation fallback triggered:", error);
         try {
           const { generateUniqueUsername } = await import("../services/userService.js");
           const fallback = await generateUniqueUsername("user", userId);
@@ -822,7 +823,7 @@ const SmartUsernameGenerator = React.memo(
             return;
           }
         } catch (err) {
-          console.warn("Username fallback error:", err);
+          __log.warn("Username fallback error:", err);
         }
         setIsGenerating(false);
         setStatus("error");
@@ -960,7 +961,7 @@ export default function SetupProfile() {
   const location = useLocation();
   const themeCtx = useTheme?.() || { theme: "light" };
   const { theme } = themeCtx;
-  const { user, updateUserProfile, authService, needsOnboarding, profileResolved } = useAuth();
+  const { user, authService, needsOnboarding, profileResolved } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -984,9 +985,9 @@ export default function SetupProfile() {
     }
   }, []);
 
-  const stateData = location.state?.userData || {};
+  const stateData = useMemo(() => location.state?.userData || {}, [location.state?.userData]);
   const stateMethod = location.state?.method || null;
-  const step1FromState = location.state?.step1Data || {};
+  const step1FromState = useMemo(() => location.state?.step1Data || {}, [location.state?.step1Data]);
 
   const resolvedTheme =
     theme === "system"
@@ -1068,7 +1069,7 @@ export default function SetupProfile() {
         setBio(signupData.bio || stateData.bio || user?.bio || "");
       }
     }
-  }, [user?.uid, signupData, stateData, getInitials, bio, displayName, username, avatarUrl]);
+  }, [user?.uid, user?.bio, signupData, stateData, getInitials, bio, displayName, username, avatarUrl]);
 
   const handleAvatarUpload = (url) => setAvatarUrl(url);
 
@@ -1081,7 +1082,7 @@ export default function SetupProfile() {
         photoURL: profile.photoURL,
       });
     } catch (err) {
-      console.warn("Failed to update Auth profile", err);
+      __log.warn("Failed to update Auth profile", err);
     }
   };
 
@@ -1096,7 +1097,7 @@ export default function SetupProfile() {
           const { useProfileStore } = await import("../store/profileStore.js");
           await useProfileStore.getState().loadProfile(user.uid, user.uid);
         } catch (e) {
-          console.warn('Profile-store sync after setup failed', e?.message);
+          __log.warn('Profile-store sync after setup failed', e?.message);
         }
         try {
           const { useAppStore } = await import("../store/appStore.js");
@@ -1105,11 +1106,11 @@ export default function SetupProfile() {
             useAppStore.getState().setCurrentUser({ ...cur, ...freshProfile, isProfileComplete: true });
           }
         } catch (e) {
-          console.warn('App-store current-user sync after setup failed', e?.message);
+          __log.warn('App-store current-user sync after setup failed', e?.message);
         }
       }
     } catch (err) {
-      console.warn("Failed to refresh profile", err);
+      __log.warn("Failed to refresh profile", err);
     } finally {
       setRefreshing(false);
     }
@@ -1165,7 +1166,7 @@ export default function SetupProfile() {
           }
           await updateFirebaseAuthProfile(authService.auth.currentUser, authPatch);
         } catch (authSyncErr) {
-          console.warn("Firebase Auth profile sync skipped:", authSyncErr?.message);
+          __log.warn("Firebase Auth profile sync skipped:", authSyncErr?.message);
         }
       }
 
@@ -1184,7 +1185,7 @@ export default function SetupProfile() {
       setTimeout(() => navigate("/home", { replace: true, state: { welcomeMessage: true } }), 500);
     } catch (error) {
       const errorCode = error?.code || error?.cause?.code || 'unknown';
-      console.error('[ProfileSetup] completion failed', {
+      __log.error('[ProfileSetup] completion failed', {
         stage: setupStage, code: errorCode, message: error?.message || 'unknown',
       });
       const msg = error?.message?.includes("does not exist") || error?.message?.includes("datastore/setup")
@@ -1244,12 +1245,12 @@ export default function SetupProfile() {
           }
           await updateFirebaseAuthProfile(authService.auth.currentUser, authPatch);
         } catch (authSyncErr) {
-          console.warn("Firebase Auth profile sync skipped:", authSyncErr?.message);
+          __log.warn("Firebase Auth profile sync skipped:", authSyncErr?.message);
         }
       }
       setupStage = 'profile-refresh';
       await refreshUserProfile().catch((refreshErr) => {
-        console.warn("Non-fatal profile refresh skipped after skip save:", refreshErr?.message);
+        __log.warn("Non-fatal profile refresh skipped after skip save:", refreshErr?.message);
       });
       setupStage = 'onboarding-cleanup';
       sessionStorage.removeItem("signup_step1");
@@ -1263,7 +1264,7 @@ export default function SetupProfile() {
       setTimeout(() => navigate("/home", { replace: true, state: { welcomeMessage: true } }), 500);
     } catch (err) {
       const errorCode = err?.code || err?.cause?.code || 'unknown';
-      console.error('[ProfileSetup] skip save failed', {
+      __log.error('[ProfileSetup] skip save failed', {
         stage: setupStage, code: errorCode, message: err?.message || 'unknown',
       });
       const msg = err?.message?.includes("does not exist") || err?.message?.includes("datastore/setup")

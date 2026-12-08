@@ -1,5 +1,6 @@
 // src/main.jsx
 
+import { logger as __log } from './utils/Logger.js';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import AppBootstrap from './app/AppBootstrap.jsx';
@@ -47,12 +48,12 @@ function setupServiceWorker() {
           document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
               registration.update().catch((e) => {
-                console.warn('Service-worker update failed', e?.message);
+                __log.warn('Service-worker update failed', e?.message);
               });
             }
           });
         },
-        (err) => console.warn('⚠️ ServiceWorker registration failed:', err)
+        (err) => __log.warn('⚠️ ServiceWorker registration failed:', err)
       );
     });
   } else if (import.meta.env.DEV) {
@@ -66,9 +67,9 @@ function setupServiceWorker() {
         );
       }
     }).then(() => {
-      console.info('🧹 Dev mode: stale service worker unregistered, caches cleared');
+      __log.info('🧹 Dev mode: stale service worker unregistered, caches cleared');
     }).catch((e) => {
-      console.warn('Dev SW cleanup failed', e?.message);
+      __log.warn('Dev SW cleanup failed', e?.message);
     });
   }
 }
@@ -85,7 +86,7 @@ const root = createRoot(rootElement);
 // Internationalization: resolves the browser language + RTL direction.
 // Non-blocking - the app renders immediately with the fallback locale and
 // re-renders once i18n is ready (react-i18next handles the re-render).
-initI18n().catch((err) => console.warn('⚠️ i18n init failed (fallback: English):', err.message));
+initI18n().catch((err) => __log.warn('⚠️ i18n init failed (fallback: English):', err.message));
 
 // Remove legacy loading overlays left outside #root by older HTML shells after
 // React commits its first frame. Never mutate #root before React's atomic commit.
@@ -117,7 +118,7 @@ try {
 
   
 } catch (error) {
-  console.error('❌ Fatal error:', error);
+  __log.error('❌ Fatal error:', error);
   
   // Show error screen
   rootElement.innerHTML = `

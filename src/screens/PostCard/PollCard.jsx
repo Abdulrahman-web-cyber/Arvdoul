@@ -143,7 +143,7 @@ const PollCard = React.memo(({
   const minVotes = results.length ? Math.min(...results.map(o => o.votes)) : 0;
   const lowVotesId = results.find(o => o.votes === minVotes)?.id;
 
-  const timeLeft = useMemo(() => formatTimeLeft(poll?.closesAt), [poll?.closesAt, now]);
+  const timeLeft = useMemo(() => formatTimeLeft(poll?.closesAt), [poll?.closesAt]);
   const closedAtDate = useMemo(() => toPollDate(poll?.closesAt), [poll?.closesAt]);
   const isClosed = isPollClosed || Boolean(closedAtDate && closedAtDate <= new Date(now));
   const canVote = !isClosed && currentUser && !isVoting && !pendingVoteRef.current;

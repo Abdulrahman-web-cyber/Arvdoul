@@ -2,6 +2,7 @@
 //
 // Global · Contextual · Intelligent · Full Canvas Manipulation · Multi-Photo Filmstrip · 10-Tool Grid
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useRef, useCallback, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -113,7 +114,7 @@ export default function ThumbnailDesignerScreen() {
   const incomingThumbnailSource = location.state?.videoThumbnailSource || null;
   const incomingThumbnailFile = location.state?.videoThumbnailFile || null;
   const { theme } = useTheme();
-  const isDark = theme !== 'light';
+  const _isDark = theme !== 'light';
 
   // Photo filmstrip state
   const [photos, setPhotos] = useState(STUDIO_CANVASES);
@@ -542,7 +543,7 @@ export default function ThumbnailDesignerScreen() {
       setIsExporting(false);
       toast.success(`Master exported in ${exportW}×${exportH}`);
     } catch (err) {
-      console.warn('Canvas export failed:', err);
+      __log.warn('Canvas export failed:', err);
       setIsExporting(false);
       toast.error('Export failed — the master could not be rendered.');
     }

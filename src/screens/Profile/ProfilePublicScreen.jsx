@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 /**
  * Production-grade public profile viewing screen for other creators & users.
@@ -300,7 +301,7 @@ export default function ProfilePublicScreen() {
               }
             }
           } else {
-            console.warn('Friend request status could not be verified:', reqResult?.reason);
+            __log.warn('Friend request status could not be verified:', reqResult?.reason);
             if (isMountedRef.current) setFriendshipStatus('none');
           }
         }
@@ -324,7 +325,7 @@ export default function ProfilePublicScreen() {
         }
       }
     } catch (err) {
-      console.warn('Public profile fetch error:', err);
+      __log.warn('Public profile fetch error:', err);
     } finally {
       clearTimeout(safetyTimer);
       if (isMountedRef.current) {
@@ -359,7 +360,7 @@ export default function ProfilePublicScreen() {
   }, [storeProfile, routeUserId]);
 
   const profileData = isMatchingTarget ? storeProfile : null;
-  const posts = isMatchingTarget ? storePosts : [];
+  const posts = useMemo(() => (isMatchingTarget ? storePosts : []), [isMatchingTarget, storePosts]);
   const postsCountForTarget = isMatchingTarget ? storePostsCount : null;
   const likesCountForTarget = isMatchingTarget ? storePostsLikesCount : null;
   const friendCountForTarget = isMatchingTarget ? storeFriendCount : null;
@@ -541,7 +542,7 @@ export default function ProfilePublicScreen() {
         }
       }
     } catch (e) {
-      console.error('Friend request error:', e);
+      __log.error('Friend request error:', e);
       toast.error(e?.message || 'Could not process friend request');
     } finally {
       setFriendRequestLoading(false);

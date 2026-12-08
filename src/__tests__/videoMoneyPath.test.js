@@ -22,7 +22,6 @@
  * false failure.
  */
 
-import fs from 'node:fs';
 import path from 'node:path';
 
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';

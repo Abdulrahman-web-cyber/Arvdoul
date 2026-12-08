@@ -238,3 +238,128 @@ because the review step requires an explicit diff review first.
 
 Not run. Java 21+ is absent, so the rules, two-account, dedupe, shard-forgery
 and Storage-live suites remain blocked. No deploy was performed.
+
+---
+
+# Batch 5 — 2026-12-03 (current branch)
+
+Baseline `origin/main` @ `7260b284`; audit branch `audit/create-post-performance`
+(HEAD `e1c5c622` before this batch). No commit or deploy was performed before the
+diff review below.
+
+| Finding | Files | Root cause | Repair | Tests | Remaining risk |
+| --- | --- | --- | --- | --- | --- |
+| N697 | `src/utils/raceWithTimeout.js`, `src/services/feedService.js`, `src/services/authService.js`, `src/services/notificationsService.js`, `src/firebase/firebase.js` | four ad-hoc `Promise.race` timeout helpers never cleared their timers; one invoked a fallback outside `try/catch` | one shared helper clears in `finally` and rejects a throwing fallback; all call sites migrated | `feedTimeoutLifecycle` 3/3 | none |
+| N698 | `src/services/messagesService.js`, `src/__tests__/groupJoinLifecycleGuard.test.js` | the service dropped the callable's `pendingApproval` flag, so an approval-required invite navigated into a forbidden group | return `pendingApproval: res?.pendingApproval === true`; guard added | `groupJoinLifecycleGuard` 14/14 | none |
+| N699 | `src/screens/CommentsDrawer.jsx` | `handleLoadMore` omitted `currentUser?.uid` from its deps | dependency added | `staleClosureGuards` | none |
+| N700 | `src/screens/PostCard.jsx` | viewer-state effect omitted `viewerState.reaction` | dependency added | `staleClosureGuards` | none |
+| N701 | `src/screens/Profile/ProfileMyScreen.jsx` | refresh callback captured the initial tagged state | `loadTagged` + tagged uid/status dependencies | `staleClosureGuards` | none |
+| N702 | `src/utils/localContentCache.js` | public warm cache stripped only 4 private fields | strips all contact, economic and Stripe fields | `instantBootAndWarmCache` 9/9 | none |
+| N703 | `src/components/Community/CommunityChannels.jsx` | a slow old channel response overwrote the newly selected channel | request-sequence guard | `staleClosureGuards` | none |
+| N704 | `package.json`, `package-lock.json` | production advisories; DOMPurify 3.5.0, gRPC 1.9.16 and websocket-driver 0.8.0 | DOMPurify 3.5.1; overrides pin `@grpc/grpc-js` 1.14.7 and `websocket-driver` 0.8.3; `npm ci --dry-run` passes | build + full suite | React Router 7 is semver-major; cross-spawn 8 is ESM-only and cannot replace the CJS 7.0.6 path yet |
+| N666 | `src/utils/messageExpiry.js`, `messagesService`, `ChatScreen` | read-time expiry is now the single contract | closed as fixed; added `messageExpiry.test.js` | 4/4 | server TTL cleanup still recommended |
+| N667 | `functions/notifications.js` | digest/bulk writers lacked a destination | already fixed in code; guard now pins both `actionUrl` values | `notificationRoutingWiringGuard` 5/5 | none |
+
+## Verification
+
+- `npm run lint -- --quiet` → exit 0.
+- `npm run build` → exit 0 (6.02 s).
+- `npm ci --dry-run` → exit 0.
+- `NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false` →
+  **295/295 suites, 3003 passed, 5 skipped, 0 failed** (44.3 s).
+- Jest still prints its generic "worker process failed to exit gracefully"
+  warning; the new timeout helper removes four known timer-retention sites but
+  the warning is not yet proven to be gone.
+
+## Emulator / production
+
+Not run. Java 21+ is unavailable locally, so rules, two-account and shard
+forgery suites remain blocked. No deploy, migration or production data change
+was performed.
+
+---
+
+# Batch 6 — 2026-12-03 (comments, live, stories, alerts, menu, search)
+
+Branch `audit/create-post-performance`, baseline from the previous batch
+(`6f2729dd`). Repairs were kept to the six requested subsystems and their
+direct read models. No deploy, migration or production data change was
+performed.
+
+| Finding | Files | Root cause | Repair | Tests | Remaining risk |
+| --- | --- | --- | --- | --- | --- |
+| N705 | `firestore.rules`, `src/__tests__/readScopePrivacyRules.test.js` | `comments` was readable by any signed-in user, so comments on a followers-only/private post leaked | `commentParentReadable()` resolves the parent post through `postDataReadable()` | `readScopePrivacyRules` | rules `get()` costs one parent read per candidate comment |
+| N706 | `firestore.rules` | live chat comments were readable by any signed-in user | `live_comments` read now calls `liveStreamVisible()` | `firestoreRulesCompile` | same per-document parent read cost |
+| N707 | `src/screens/LiveScreen.jsx`, `src/services/liveService.js` | `/live?stream=` deep links were dropped; streamers had no delete-comment action | query-param auto-open + `deleteLiveComment` + moderator delete control | build + lint | two-account emulator run not available |
+| N708 | `functions/live.js`, `firestore.indexes.json` | no `live_started` fan-out and no sweep for streams whose broadcaster disappeared | follower fan-out through `writeNotification`/`enqueuePush`, `(status,startTime)` index, 10-minute stale sweep | functions syntax | fan-out bounded to 200 followers |
+| N709 | `firestore.indexes.json` | Vibe feed query mixed equality + `expiresAt` inequality + `createdAt` order without a matching composite | added `(userId,isDeleted,expiresAt,createdAt DESC)` | index coverage guard | index must be deployed before the query |
+| N710 | `functions/stories.js` | story delete/expiry left `users/*/feeds/{storyId}` rows behind | bounded collection-group cleanup on delete and cleanup job | `integrationWiring` | up to 20 pages of 400 per story |
+| N711 | `src/services/userService.js` | block/mute invalidated the post feed but not the story or search caches | call `storyService._invalidateFeedCache` and `searchService.clearCache` from the single graph-mutation funnel | `commentAndMediaLifecycleGuards` | none |
+| N712 | `functions/pushQueue.js` | push was gated on preferences but not on a block | resolve `senderId` and skip when `isBlockedPair` | functions syntax | fails open on a graph read error by design |
+| N713 | `functions/notifications.js`, `src/__tests__/runtimeFixesEndToEnd.test.js` | client could mint `voice_call`/`video_call`/`incoming_call`/`missed_call`/`creator_request`/`royal_announcement` | removed trusted types from the client allowlist; calls are server-produced | `runtimeFixesEndToEnd` | server producers must keep using `writeNotification` |
+| N714 | `functions/monetization.js` | coin transfer sent only a push, no durable inbox row | `writeNotification` with `/wallet` destination + push | functions syntax | none |
+| N715 | `src/screens/NotificationsScreen.jsx` | `follow_request`/`friend_request` taps opened a profile that cannot approve; network sub-tab ignored the URL | route to `?tab=network&networkTab=follow_requests` / `requests`; URL drives `networkTab` | build + lint | none |
+| N716 | `src/screens/NotificationsScreen.jsx` | video notification fell back to the notification id, a guaranteed 404 | use `postId`/`videoId`, otherwise `/sparks` | build + lint | none |
+| N717 | `src/services/searchService.js`, `src/hooks/useSearch.js`, `functions/search.js` | fallback pagination re-sliced page 0, mute was not filtered, video index omitted privacy/author fields, profile-info scope was republished | absolute-offset fix, resumable fallback cursor, `getHiddenAuthorIds`, video `authorIsPrivate` gate + author fields, scoped bio/location masking | `searchBlockFiltering` | Algolia index must be rebuilt to drop previously indexed private videos |
+| N718 | `src/screens/Profile/CreatorDashboardScreen.jsx`, `src/components/profile/ProfileCreatorDashboard.jsx`, `src/screens/CreatorPayoutScreen.jsx`, `src/screens/PostAnalyticsScreen.jsx`, `functions/monetization.js` | creator surfaces unlocked at level 1; payout screen was reachable by any signed-in account; post analytics were readable for any post; withdrawal UI used total rather than spendable balance | canonical `resolveCreatorFlag`, auth/creator gate + server `assertCreatorStanding`, author-only analytics, `getAvailableBalance` (coins − locked) | `creatorEconomyAndPayouts`, `googleAuthProfileUiFixes` | Stripe onboarding still requires production credentials |
+| N719 | `src/routes/AppRoutes.jsx` | `/offline` rendered without authentication | wrapped in `ProtectedRoute` | build | none |
+| N720 | `src/hooks/useSearch.js`, `src/screens/SearchScreen.jsx` | search failure rendered an empty result with no explanation | `searchError` state + `ErrorState` retry | build + lint | none |
+
+## Verification
+
+- `npm run build` → exit 0.
+- `npx eslint <changed files>` → 0 errors.
+- Targeted suites (`firestoreRulesCompile`, `serviceContract`, `hookContract`,
+  `contextContract`, `firebaseCostGuard`, `deployIntegrity`, live, comment,
+  creator-economy) → green.
+- Full Jest suite → see `ARVDOUL_TEST_MATRIX.md` (final run recorded there).
+- `node --check` on every changed `functions/*.js` → pass.
+
+## Emulator / production
+
+Not run. Java 21+ is unavailable locally, so emulator-backed rules,
+two-account messaging/blocking and Storage checks remain blocked. No deploy was
+performed.
+
+---
+
+# Batch 7 — 2026-12-03 (saved media, unread state, notification routing, XP safety net)
+
+Branch `audit/create-post-performance`, baseline `346a3c2c`. No deploy,
+migration or production data change was performed.
+
+| Finding | Files | Root cause | Repair | Tests | Remaining risk |
+| --- | --- | --- | --- | --- | --- |
+| N721 | `src/services/videoService.js`, `src/screens/SavedScreen.jsx` | saved rows could carry the raw video id while the server toggles the canonical post id, so an item returned after unsave and `isSaved` read false | canonical-id cleanup on save/unsave, canonical id in the saved row, `isSaved` checks id/canonicalPostId/postId, cursor-paged saved list | `platformReliabilityBatch`, `auditPassRegressionGuards` | legacy duplicate rows are deleted lazily |
+| N722 | `src/services/firestoreService.js` | legacy saved-post rows without a snapshot were dropped, and per-item reads were used for hydration | keep the row, hydrate missing posts with one chunked `documentId() in` query, drop only deleted posts | `commentAndMediaLifecycleGuards`, `platformReliabilityBatch` | 30-doc chunks |
+| N723 | `src/services/messagesService.js`, `src/screens/MessagingScreen.jsx` | the inbox had no way to mark a conversation unread | owner-scoped transaction sets one unread shard only when the conversation total is zero and bumps the total counter | `platformReliabilityBatch` | a conversation already unread is a no-op by design |
+| N724 | `src/screens/NotificationsScreen.jsx` | incoming-call notifications did not open the call screen; destination ids were dropped | route `incoming_call` to `/call/:conversationId`, forward video/story/conversation/call/actionUrl metadata | `platformReliabilityBatch`, `notificationRoutingWiringGuard` | none |
+| N725 | `functions/xpAward.js`, `functions/levelSystem.js`, `functions/civicStanding.js`, `functions/progressionTriggers.js` | persisted posts/comments/stories/follows could miss XP when the client callable failed; reputation/influence/contribution had no writer | server trigger safety net keyed by the same `action:source` idempotency key, and server-derived civic standing written from real aggregates | `platformReliabilityBatch`, `auditPassRegressionGuards`, `deployIntegrity` | functions must be deployed for the trigger to run |
+| N726 | multiple `src/**` files | dead locals, unused props, `console.*`, and a dead LRU class accumulated; source-string guards still expected the old `console.warn` shape; 66 hook-dependency warnings hid real stale-closure risks | removed dead code/props, adopted `__log`/`logIgnored`, stabilised loaders with `useCallback`/`useMemo`, captured refs in teardown, used refs where a dependency would re-init a widget, and documented the few intentional exclusions; guard assertions updated without weakening them | full Jest suite, ESLint | none known |
+
+## Verification
+
+- `npm run build` → exit 0 (5.61 s).
+- `npm run lint` (`src/` + `functions/`) → 0 errors, 0 warnings.
+- `NODE_OPTIONS=--experimental-vm-modules npm test -- --watchAll=false` →
+  **296/296 suites, 3023 passed, 5 skipped, 0 failed** (35.4 s), plus the new
+  batch tests (19/19 in `platformReliabilityBatch`).
+- `node --check` on changed/new `functions/*.js` → pass.
+
+## Emulator / production
+
+Not run. Java 21+ is unavailable locally, so emulator-backed rules,
+two-account messaging/blocking and Storage checks remain blocked. No deploy was
+performed.
+
+## Batch 9 — revenue integrity, admin authority, notifications
+
+- **N721–N725** — `functions/monetization.js`, `src/shared/levelConfig.cjs`, `functions/levelConfig.cjs`: paid-cycle-only subscription grants, `past_due` on failed renewal, subscription-update/deauthorization handlers, private-doc withdrawal cooldown, reachable review threshold, gift commission revenue/earnings docs, 1-coin capped ad reward.
+- **N726–N729, N735–N736** — `functions/admin.js`, `src/screens/Admin/*`, `src/services/adminService.js`: real content takedown, valid action vocabulary, restore toggle, cursor-paged user directory, all-queue report summary, author hydration, canonical report fields.
+- **N730–N733** — `firestore.rules`, `functions/auth.js`, `src/routes/AppRoutes.jsx`, `src/components/Admin/AdminNavHeader.jsx`: support tickets server-only, fail-closed admin route, doc-only admin authority, Access tab.
+- **N734** — `src/screens/NotificationsScreen.jsx`: tip routing fallback.
+- **N737** — `src/screens/VideoEditor/VideoEditorScreen.jsx`: project media persisted to IndexedDB and rehydrated; honest warning when a clip cannot be stored.
+- **N738** — `firestore.rules`: legacy Spark/Vibe comments with only `videoId`/`storyId` resolve to the right parent instead of being denied as post comments. Also corrected the emulator comment fixture to create its parent post.
+- **Regression suite** — `src/__tests__/platformReliabilityHardening.test.js` (14 assertions); strengthened `revenueLedgerGuard`, `firestoreRulesCompile`, `noFabricatedData`.
+- **Verification** — lint 0 errors/0 warnings; build exit 0; full Jest 3040 passed / 5 skipped / 3045 total (297 suites) after the guard updates.
+- **Remaining risk** — production verification requires deploying the functions/rules and a Stripe test-mode invoice/proration replay. No production data or deployment was touched.

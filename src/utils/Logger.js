@@ -103,10 +103,6 @@ export function getCorrelationId() {
   return GLOBAL_CORRELATION_ID;
 }
 
-function isDev() {
-  return typeof import.meta !== 'undefined' && !!import.meta.env?.DEV;
-}
-
 function sanitizeValue(key, value) {
   if (REDACT_KEYS.test(key)) return '[REDACTED]';
   return value;
@@ -173,6 +169,8 @@ export class Logger {
     };
 
     const method = level === 'debug' ? 'debug' : level === 'warn' ? 'warn' : level === 'error' ? 'error' : level === 'fatal' ? 'error' : 'info';
+    // Logger is the one approved console sink; every other module uses it.
+    // eslint-disable-next-line no-console
     const fn = console[method] || console.log;
     // Level gate already enforces minLevel; emit structured JSON (prod strips
     // debug via build config, not by silently dropping info).

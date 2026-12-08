@@ -8,6 +8,7 @@
 //     keyboard arrows/space/escape, hold-to-pause, swipe-down close, nearby-only preloading
 //   - Safe creator delete confirmation modal, Highlights saver, and Archive memories manager
 
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
@@ -822,7 +823,7 @@ export default function StoriesScreen() {
 
     getStoryService()
       .reportStoryView(storyId, user.uid)
-      .catch((err) => console.warn('[Vibes] view report failed:', err?.message || err));
+      .catch((err) => __log.warn('[Vibes] view report failed:', err?.message || err));
   }, [activeStoryIndex, currentItem?.id, currentStory?.id, user?.uid, archivedPreviewGroup]);
 
   // Countdown ticker when countdown sticker is active
@@ -1127,7 +1128,7 @@ export default function StoriesScreen() {
           }))
       );
     } catch (err) {
-      console.warn('[Vibes] Failed to load share contacts:', err?.message);
+      __log.warn('[Vibes] Failed to load share contacts:', err?.message);
       setShareContactsError(err?.message || 'Could not load your direct chats.');
       setShareContacts([]);
     } finally {
@@ -1354,7 +1355,7 @@ export default function StoriesScreen() {
       if (pct >= 100) {
         if (currentItem?.id) {
           getStoryService().reportStoryCompletion(currentItem.id).catch((e) => {
-            console.warn('[Vibes] completion not reported:', e?.message);
+            __log.warn('[Vibes] completion not reported:', e?.message);
           });
         }
         advanceItemOrGroup();
@@ -1388,7 +1389,7 @@ export default function StoriesScreen() {
     }
     storyAudioRef.current.muted = isMuted;
     if (effectivePaused) storyAudioRef.current.pause();
-    else storyAudioRef.current.play().catch((err) => console.warn('[Vibes] audio play deferred:', err?.message));
+    else storyAudioRef.current.play().catch((err) => __log.warn('[Vibes] audio play deferred:', err?.message));
   }, [currentItem, activeStoryIndex, effectivePaused, isMuted]);
 
   useEffect(() => () => {
@@ -1456,14 +1457,14 @@ export default function StoriesScreen() {
     if (isRight) {
       if (currentItem?.id) {
         svc.trackStoryAnalytics(currentItem.id, 'forward').catch((err) => {
-          console.warn('Vibe forward analytics not buffered', err?.message);
+          __log.warn('Vibe forward analytics not buffered', err?.message);
         });
       }
       advanceItemOrGroup();
     } else {
       if (currentItem?.id) {
         svc.trackStoryAnalytics(currentItem.id, 'back').catch((err) => {
-          console.warn('Vibe back analytics not buffered', err?.message);
+          __log.warn('Vibe back analytics not buffered', err?.message);
         });
       }
       retreatItemOrGroup();
@@ -2268,7 +2269,7 @@ export default function StoriesScreen() {
                     onVideoEnded={() => {
                       if (currentItem?.id) {
                         getStoryService().reportStoryCompletion(currentItem.id).catch((e) => {
-                          console.warn('[Vibes] completion not reported:', e?.message);
+                          __log.warn('[Vibes] completion not reported:', e?.message);
                         });
                       }
                       advanceItemOrGroup();
@@ -2643,7 +2644,7 @@ export default function StoriesScreen() {
                           try {
                             getMonetizationService().recordAdImpression(currentStory.id, 'stories_click');
                           } catch (err) {
-                            console.warn('Story click impression not recorded', err?.message);
+                            __log.warn('Story click impression not recorded', err?.message);
                           }
                         }}
                         className="px-3.5 py-2 rounded-xl text-white text-xs font-bold whitespace-nowrap shadow-md"

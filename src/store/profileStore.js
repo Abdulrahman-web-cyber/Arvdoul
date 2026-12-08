@@ -12,6 +12,7 @@
  * @author ARVDOUL Engineering Team
  * @version 1.0.0
  */
+import { logger as __log } from '../utils/Logger.js';
 
 import { create } from 'zustand';
 import {
@@ -586,7 +587,7 @@ export const useProfileStore = create(
                 .then((ok) => { if (ok === false) _trackedProfileViews.delete(viewKey); })
                 .catch((e) => {
                   _trackedProfileViews.delete(viewKey);
-                  console.warn('Profile view not tracked', e?.message);
+                  __log.warn('Profile view not tracked', e?.message);
                 });
             }
           }
@@ -755,7 +756,7 @@ export const useProfileStore = create(
               .then((ok) => { if (ok === false) _trackedProfileViews.delete(viewKey); })
               .catch((e) => {
                 _trackedProfileViews.delete(viewKey);
-                console.warn('Profile view not tracked', e?.message);
+                __log.warn('Profile view not tracked', e?.message);
               });
           }
         }
@@ -771,7 +772,7 @@ export const useProfileStore = create(
               'followStatus'
             );
           } catch (followErr) {
-            console.warn('Could not fetch follow status:', followErr);
+            __log.warn('Could not fetch follow status:', followErr);
           }
         }
 
@@ -812,7 +813,7 @@ export const useProfileStore = create(
             const warm = readWarmProfile(resolvedUid) || {};
             writeWarmProfile(resolvedUid, { ...warm, ...baseResolvedProfile, uid: resolvedUid, id: resolvedUid });
           } catch (warmErr) {
-            console.warn('Warm profile write failed:', warmErr?.message);
+            __log.warn('Warm profile write failed:', warmErr?.message);
           }
         } else if (!isOwner && !options?.viewAs && resolvedUid && baseResolvedProfile && !baseResolvedProfile.isBlocked) {
           try {
@@ -905,7 +906,7 @@ export const useProfileStore = create(
               const warm = readWarmProfile(resolvedUid) || {};
               writeWarmProfile(resolvedUid, { ...warm, ...resolvedProfile, uid: resolvedUid, id: resolvedUid });
             } catch (warmErr) {
-              console.warn('Warm profile enrichment write failed:', warmErr?.message);
+              __log.warn('Warm profile enrichment write failed:', warmErr?.message);
             }
           } else if (!isOwner && !options?.viewAs && resolvedUid && resolvedProfile && !resolvedProfile.isBlocked) {
             try {
@@ -913,14 +914,14 @@ export const useProfileStore = create(
             } catch { /* ignore */ }
           }
         }).catch((bgErr) => {
-          console.warn('Background profile enrichment skipped:', bgErr?.message);
+          __log.warn('Background profile enrichment skipped:', bgErr?.message);
         });
       } catch (error) {
         if (isBackgroundRevalidate) {
-          console.warn('Background profile revalidation failed:', error?.message);
+          __log.warn('Background profile revalidation failed:', error?.message);
           return;
         }
-        console.warn('Load profile handled gracefully with fallback:', error?.message);
+        __log.warn('Load profile handled gracefully with fallback:', error?.message);
         const effectiveUid = currentUserId || null;
         const isOwner = Boolean(currentUserId && (!userId || userId === effectiveUid));
         const appStoreUser = useAppStore.getState().currentUser;
@@ -1015,7 +1016,7 @@ export const useProfileStore = create(
         await userService.updateUserProfile(userId, updates);
         toast.success('Profile updated successfully!');
       } catch (error) {
-        console.error('❌ Update profile failed, rolling back:', error);
+        __log.error('❌ Update profile failed, rolling back:', error);
         set((state) => {
           state.profile = previousProfile;
           state.error = error.message;
@@ -1051,7 +1052,7 @@ export const useProfileStore = create(
         toast.success('Avatar updated successfully!');
         return newPhotoURL;
       } catch (error) {
-        console.error('❌ Update avatar failed:', error);
+        __log.error('❌ Update avatar failed:', error);
         set((state) => {
           if (state.profile) {
             state.profile.photoURL = previousPhotoURL;
@@ -1116,7 +1117,7 @@ export const useProfileStore = create(
               }
             }
           } catch (e) {
-            console.warn('Local post merge into profile failed', e?.message);
+            __log.warn('Local post merge into profile failed', e?.message);
           }
 
           const livePosts = (userPosts || []).filter(
@@ -1201,7 +1202,7 @@ export const useProfileStore = create(
             }
           }
         } catch (error) {
-          console.error('❌ Load posts failed:', error);
+          __log.error('❌ Load posts failed:', error);
           if (!get()._isLoadCurrent('posts', __seq)) return;
           set((state) => {
             state.postsLoading = false;
@@ -1286,7 +1287,7 @@ export const useProfileStore = create(
           });
         }
       } catch (error) {
-        console.error('❌ Load more posts failed:', error);
+        __log.error('❌ Load more posts failed:', error);
         if (!get()._isLoadCurrent('posts', __seq)) return;
         set((state) => {
           state.postsLoading = false;
@@ -1324,7 +1325,7 @@ export const useProfileStore = create(
           });
           syncActiveSwrCache(userId, { highlights });
         } catch (error) {
-          console.error('❌ Load highlights failed:', error);
+          __log.error('❌ Load highlights failed:', error);
           if (!get()._isLoadCurrent('highlights', __seq)) return;
           set((state) => {
             state.highlightsLoading = false;
@@ -1362,7 +1363,7 @@ export const useProfileStore = create(
             state.savedLoading = false;
           });
         } catch (error) {
-          console.error('❌ Load saved posts failed:', error);
+          __log.error('❌ Load saved posts failed:', error);
           if (!get()._isLoadCurrent('saved', __seq)) return;
           set((state) => {
             state.savedLoading = false;
@@ -1414,7 +1415,7 @@ export const useProfileStore = create(
           syncActiveSwrCache(userId, { taggedPosts: posts });
           return posts;
         } catch (error) {
-          console.error('❌ Load tagged posts failed:', error);
+          __log.error('❌ Load tagged posts failed:', error);
           if (!get()._isLoadCurrent('tagged', __seq)) return [];
           set((state) => {
             state.taggedLoading = false;
@@ -1433,7 +1434,7 @@ export const useProfileStore = create(
      * Load creator shop items
      * @param {string} [userId] - Creator user ID
      */
-    loadShopItems: async (userId) => {
+    loadShopItems: async (_userId) => {
       const __seq = get()._startLoad('shop');
       set((state) => {
         state.shopLoading = true;
@@ -1447,7 +1448,7 @@ export const useProfileStore = create(
           state.shopLoading = false;
         });
       } catch (error) {
-        console.error('❌ Load shop items failed:', error);
+        __log.error('❌ Load shop items failed:', error);
         if (!get()._isLoadCurrent('shop', __seq)) return;
         set((state) => {
           state.shopLoading = false;
@@ -1504,7 +1505,7 @@ export const useProfileStore = create(
           });
           syncActiveSwrCache(userId, { stories: userStories });
         } catch (error) {
-          console.error('❌ Load stories failed:', error);
+          __log.error('❌ Load stories failed:', error);
           if (!get()._isLoadCurrent('stories', __seq)) return;
           set((state) => {
             state.storiesLoading = false;
@@ -1544,7 +1545,7 @@ export const useProfileStore = create(
           state.levelLoading = false;
         });
       } catch (error) {
-        console.error('❌ Load level failed:', error);
+        __log.error('❌ Load level failed:', error);
         if (!get()._isLoadCurrent('level', __seq)) return;
         set((state) => {
           state.levelLoading = false;
@@ -1575,7 +1576,7 @@ export const useProfileStore = create(
           state.balanceLoading = false;
         });
       } catch (error) {
-        console.error('❌ Load balance failed:', error);
+        __log.error('❌ Load balance failed:', error);
         if (!get()._isLoadCurrent('balance', __seq)) return;
         set((state) => {
           state.balanceLoading = false;
@@ -1604,7 +1605,7 @@ export const useProfileStore = create(
           state.positionLoading = false;
         });
       } catch (error) {
-        console.error('❌ Load position failed:', error);
+        __log.error('❌ Load position failed:', error);
         if (!get()._isLoadCurrent('position', __seq)) return;
         set((state) => {
           state.positionLoading = false;
@@ -1630,7 +1631,7 @@ export const useProfileStore = create(
           state.followStatusTargetId = followingId;
         });
       } catch (error) {
-        console.error('❌ Load follow status failed:', error);
+        __log.error('❌ Load follow status failed:', error);
       }
     },
     
@@ -1663,7 +1664,7 @@ export const useProfileStore = create(
           state.mutualFriendsLoading = false;
         });
       } catch (error) {
-        console.error('❌ Load mutual friends failed:', error);
+        __log.error('❌ Load mutual friends failed:', error);
         if (!get()._isLoadCurrent('mutualFriends', __seq)) return;
         // Leave `mutualFriendsResolved` false so the card stays hidden rather
         // than claiming a measured "No mutual friends".
@@ -1816,7 +1817,7 @@ export const useProfileStore = create(
         toast.success('Following!');
         return { success: true, requested: false, requestStatus: null };
       } catch (error) {
-        console.error('❌ Follow failed:', error);
+        __log.error('❌ Follow failed:', error);
         _inFlightFollowTargets.delete(pairKey);
         
         // Rollback to the captured snapshot.
@@ -1949,7 +1950,7 @@ export const useProfileStore = create(
         toast.success('Unfollowed');
         return { success: true };
       } catch (error) {
-        console.error('❌ Unfollow failed:', error);
+        __log.error('❌ Unfollow failed:', error);
         _inFlightFollowTargets.delete(pairKey);
         
         // Rollback

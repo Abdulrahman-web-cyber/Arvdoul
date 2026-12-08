@@ -8,6 +8,7 @@
 //   - selected (with live user search picker)
 //   - private (Only Me)
 
+import { logger as __log } from '../../../utils/Logger.js';
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -94,7 +95,7 @@ export default function VibeAudienceModal({
         })
       );
     } catch (err) {
-      console.warn('[VibeAudienceModal] failed loading Close Circle:', err?.message || err);
+      __log.warn('[VibeAudienceModal] failed loading Close Circle:', err?.message || err);
       setCircleError(err?.message || 'Could not load Close Circle.');
       setCloseCircleMembers([]);
     } finally {
@@ -136,7 +137,7 @@ export default function VibeAudienceModal({
           });
         setSearchResults(rows);
       } catch (err) {
-        console.warn('[VibeAudienceModal] user search failed:', err?.message || err);
+        __log.warn('[VibeAudienceModal] user search failed:', err?.message || err);
         if (!cancelled) {
           setSearchError(err?.message || 'Could not search users right now.');
           setSearchResults([]);

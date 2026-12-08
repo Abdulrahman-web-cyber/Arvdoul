@@ -1,5 +1,6 @@
 // src/screens/Event/EventDiscoveryScreen.jsx
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -77,7 +78,7 @@ const EventDiscoveryScreen = () => {
       setHasMore(Boolean(result.hasMore));
       setPage(currentPage + 1);
     } catch (error) {
-      console.error('Failed to load events:', error);
+      __log.error('Failed to load events:', error);
       toast.error('Failed to load events');
     } finally {
       setLoading(false);
@@ -93,7 +94,7 @@ const EventDiscoveryScreen = () => {
       const organized = await eventService.getOrganizedEvents(user.uid);
       setMyEvents([...registrations, ...organized]);
     } catch (error) {
-      console.error('Failed to load my events:', error);
+      __log.error('Failed to load my events:', error);
     }
   }, [eventService, user?.uid]);
 
@@ -101,7 +102,7 @@ const EventDiscoveryScreen = () => {
   useEffect(() => {
     loadEvents(true);
     loadMyEvents();
-  }, [sortBy, type, filter]);
+  }, [sortBy, type, filter, loadEvents, loadMyEvents]);
 
   // Search debounce
   useEffect(() => {
@@ -109,7 +110,7 @@ const EventDiscoveryScreen = () => {
       loadEvents(true);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, loadEvents]);
 
   // Load more
   const handleLoadMore = useCallback(() => {

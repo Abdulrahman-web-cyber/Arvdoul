@@ -2,7 +2,7 @@
 import React, { useEffect, useCallback, useState, useRef, useMemo, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
-import * as Icons from 'lucide-react';
+import { Calendar, CheckCircle2, Eye, EyeOff, MapPin, Save, Upload } from 'lucide-react';
 import 'react-datepicker/dist/react-datepicker.css';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { LazyImage } from '../../components/Shared/LazyImage';
@@ -110,13 +110,13 @@ const EventPreview = React.memo(({ eventData }) => {
       </h3>
       {date && (
         <p className="text-xs font-medium text-arvdoul-purple flex items-center gap-1.5">
-          <Icons.Calendar className="w-3.5 h-3.5" />
+          <Calendar className="w-3.5 h-3.5" />
           <span>{new Date(date).toLocaleString()}</span>
         </p>
       )}
       {location && (
         <p className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-          <Icons.MapPin className="w-3.5 h-3.5 shrink-0" />
+          <MapPin className="w-3.5 h-3.5 shrink-0" />
           <span>{location}</span>
         </p>
       )}
@@ -390,7 +390,7 @@ export default function CreateEvent() {
             onClick={() => setPreviewOpen((v) => !v)}
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
-            {previewOpen ? <Icons.EyeOff className="w-3.5 h-3.5" /> : <Icons.Eye className="w-3.5 h-3.5" />}
+            {previewOpen ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
           </button>
 
@@ -404,7 +404,7 @@ export default function CreateEvent() {
             {autoSaveStatus === 'saving' ? (
               <LoadingSpinner size="xs" color="white" />
             ) : (
-              <Icons.Save className="w-3.5 h-3.5" />
+              <Save className="w-3.5 h-3.5" />
             )}
             <span>Save Draft</span>
           </button>
@@ -562,7 +562,7 @@ export default function CreateEvent() {
               disabled={uploadingCover}
               className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-arvdoul-purple hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-arvdoul-purple disabled:opacity-50"
             >
-              {uploadingCover ? <LoadingSpinner size="xs" /> : <Icons.Upload className="w-4 h-4" />}
+              {uploadingCover ? <LoadingSpinner size="xs" /> : <Upload className="w-4 h-4" />}
               <span>{uploadingCover ? 'Uploading...' : 'Upload Cover'}</span>
             </button>
 
@@ -640,7 +640,7 @@ export default function CreateEvent() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <>
-              <Icons.CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
               <span>
                 Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>

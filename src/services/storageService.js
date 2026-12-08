@@ -143,18 +143,6 @@ class StorageLogger {
     // Console output (development only) - optional-chained so the module
     // never crashes in runtimes without import.meta.env (tests, SSR, exotic
     // bundlers).
-    if (import.meta.env?.DEV) {
-      const colors = {
-        DEBUG: 'color: #666;',
-        INFO: 'color: #4CAF50;',
-        WARN: 'color: #FF9800;',
-        ERROR: 'color: #F44336;',
-        AUDIT: 'color: #2196F3;',
-        SECURITY: 'color: #9C27B0;',
-        PERFORMANCE: 'color: #FF9800;'
-      };
-    }
-
     // Store log
     this.logs.push(logEntry);
     if (this.logs.length > this.maxLogs) {
@@ -2222,7 +2210,7 @@ class EnterpriseStorageService {
 
   cancelAllUploads() {
     let canceled = 0;
-    for (const [uploadId, upload] of this.activeUploads) {
+    for (const [_uploadId, upload] of this.activeUploads) {
       if (upload.task) {
         upload.task.cancel();
         canceled++;
@@ -2414,7 +2402,7 @@ export {
 // Auto-initialize in production (optional-chained: never crash when
 if (import.meta.env?.PROD) {
   setTimeout(() => {
-    getStorageService().initialize().catch(error => {
+    getStorageService().initialize().catch(_error => {
     });
   }, 3000);
 }

@@ -33,6 +33,7 @@
  *
  * @component
  */
+import { logger as __log } from '../../utils/Logger.js';
 
 import {
   memo, forwardRef, useMemo, useState, useCallback, useRef, useEffect, useId,
@@ -1196,7 +1197,7 @@ export const ProfileHeroSection = memo(({
         const warm = readWarmProfile(profileUid) || {};
         writeWarmProfile(profileUid, { ...warm, ...updates, uid: profileUid, id: profileUid });
       } catch (warmErr) {
-        console.warn('Warm profile patch failed after inline bio save', warmErr?.message);
+        __log.warn('Warm profile patch failed after inline bio save', warmErr?.message);
       }
       toast.success('Bio and link updated');
       if (mountedRef.current) setEditingBioInline(false);

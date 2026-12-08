@@ -43,19 +43,17 @@ const isAdmin = async (uid) => {
   return false;
 };
 
-/** Claim-only check, for callers that already hold a decoded token. */
-const hasAdminClaim = (context) => Boolean(context?.auth?.token?.admin);
-
 /**
- * Combined check used by every admin-gated callable. Accepts either a uid
- * (doc lookup) or a context (adds the custom-claim path).
+ * Combined check used by every admin-gated callable. Accepts either a uid or a
+ * context. A custom claim is a cached snapshot of a grant that can be revoked
+ * in `admins/{uid}`; trusting it would keep a revoked admin authorised until
+ * the token expires, so the doc is the only source of truth.
  */
 async function checkIsAdmin(uidOrContext) {
   if (typeof uidOrContext === 'string') return isAdmin(uidOrContext);
   const context = uidOrContext;
   const uid = context?.auth?.uid;
   if (!uid) return false;
-  if (hasAdminClaim(context)) return true;
   return isAdmin(uid);
 }
 
@@ -116,7 +114,6 @@ function getRuntimeConfig(envKey, cfgPath, fallback = undefined) {
 module.exports = {
   getUserIdFromContext,
   isAdmin,
-  hasAdminClaim,
   checkIsAdmin,
   assertAdmin,
   getUserEmail,

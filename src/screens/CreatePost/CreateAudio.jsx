@@ -1,7 +1,8 @@
 // src/screens/CreatePost/CreateAudio.jsx
+import { logger as __log } from '../../utils/Logger.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as Icons from 'lucide-react';
+import { CheckCircle2, Image, Mic, Save, Sliders, Square, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -288,7 +289,7 @@ export default function CreateAudio() {
         try {
           mediaRecorderRef.current.stop();
         } catch (err) {
-          console.warn('[CreateAudio] Recorder stop notice:', err?.message);
+          __log.warn('[CreateAudio] Recorder stop notice:', err?.message);
         }
       }
       if (activeStreamRef.current) {
@@ -334,7 +335,7 @@ export default function CreateAudio() {
             onClick={() => navigate('/audio-editor')}
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/80 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/10 transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
-            <Icons.Sliders className="w-3.5 h-3.5 text-arvdoul-purple" />
+            <Sliders className="w-3.5 h-3.5 text-arvdoul-purple" />
             <span>Open Studio</span>
           </button>
 
@@ -348,7 +349,7 @@ export default function CreateAudio() {
             {autoSaveStatus === 'saving' ? (
               <LoadingSpinner size="xs" color="white" />
             ) : (
-              <Icons.Save className="w-3.5 h-3.5" />
+              <Save className="w-3.5 h-3.5" />
             )}
             <span>Save Draft</span>
           </button>
@@ -370,7 +371,7 @@ export default function CreateAudio() {
               )}
             >
               <div className="w-12 h-12 rounded-2xl bg-arvdoul-purple/15 text-arvdoul-purple flex items-center justify-center">
-                <Icons.Upload className="w-6 h-6" />
+                <Upload className="w-6 h-6" />
               </div>
               <div>
                 <p className="text-sm font-bold text-slate-900 dark:text-white">Choose Audio File</p>
@@ -400,7 +401,7 @@ export default function CreateAudio() {
                   isRecording ? 'bg-rose-500 text-white scale-105' : 'bg-rose-500/15 text-rose-500'
                 )}
               >
-                {isRecording ? <Icons.Square className="w-5 h-5" /> : <Icons.Mic className="w-6 h-6" />}
+                {isRecording ? <Square className="w-5 h-5" /> : <Mic className="w-6 h-6" />}
               </div>
               <div>
                 <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
@@ -433,7 +434,7 @@ export default function CreateAudio() {
                   <LazyImage src={coverUrl} alt="Track cover art" className="w-full h-full object-cover" />
                 ) : (
                   <div className="text-center p-1 text-slate-400">
-                    <Icons.Image className="w-5 h-5 mx-auto mb-1 opacity-75 group-hover:text-arvdoul-purple" />
+                    <Image className="w-5 h-5 mx-auto mb-1 opacity-75 group-hover:text-arvdoul-purple" />
                     <span className="text-[11px] block font-medium">Cover</span>
                   </div>
                 )}
@@ -458,7 +459,7 @@ export default function CreateAudio() {
                     className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     aria-label="Remove audio"
                   >
-                    <Icons.Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
 
@@ -503,7 +504,7 @@ export default function CreateAudio() {
                 className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 hover:opacity-95 transition-opacity focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
-                <Icons.Sliders className="w-3.5 h-3.5" />
+                <Sliders className="w-3.5 h-3.5" />
                 <span>Multi-Track Master Studio</span>
               </button>
             </div>
@@ -620,7 +621,7 @@ export default function CreateAudio() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <>
-              <Icons.CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
               <span>
                 Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>

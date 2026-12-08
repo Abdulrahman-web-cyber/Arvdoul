@@ -1,3 +1,4 @@
+import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 // src/screens/PostCard/VideoCard.jsx
 
@@ -156,7 +157,7 @@ class FeedScheduler {
       // already playing? avoid double play
     } else if (curr?.ref.current) {
       curr.ref.current.muted = this.globalMuted;
-      curr.ref.current.play().catch(e => console.warn(e));
+      curr.ref.current.play().catch(e => __log.warn(e));
     }
     this.activeId = postId;
     this.bus.emit('activeChanged', postId);
@@ -434,7 +435,7 @@ const VideoCard = React.memo(({
         setIsMuted(muted);
         setPlaybackSpeed(savedSpeed);
       } catch (e) {
-        console.warn('Video playback state restore failed', e?.message);
+        __log.warn('Video playback state restore failed', e?.message);
       }
     }
   }, [sessionKey]);
@@ -500,6 +501,7 @@ const VideoCard = React.memo(({
       window.removeEventListener('online', onlineHandler);
       if (analyticsTimer.current) clearTimeout(analyticsTimer.current);
       if (controlsTimer.current) clearTimeout(controlsTimer.current);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- teardown must clear the timer that is live now
       if (stallTimer.current) clearTimeout(stallTimer.current);
       if (qualitySwitchTimeoutId.current) clearTimeout(qualitySwitchTimeoutId.current);
       if (seekRaf.current) cancelAnimationFrame(seekRaf.current);
@@ -639,7 +641,7 @@ const VideoCard = React.memo(({
       // XP_RULES table on the server, never from this component.
       if (currentUser?.uid && postId) {
         levelSystemService.awardExperience({ userId: currentUser.uid, action: 'video_watched', source: postId })
-          .catch((err) => console.warn('[VideoCard] XP award deferred:', err?.message));
+          .catch((err) => __log.warn('[VideoCard] XP award deferred:', err?.message));
       }
     }
   }, [postId, pushAnalytics, currentUser]);
@@ -754,9 +756,9 @@ const VideoCard = React.memo(({
   const toggleFullscreen = useCallback(() => {
     if (!containerRef.current) return;
     if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().catch(console.warn);
+      containerRef.current.requestFullscreen().catch((err) => __log.warn('Fullscreen request failed', { error: err?.message }));
     } else {
-      document.exitFullscreen()?.catch(console.warn);
+      document.exitFullscreen()?.catch((err) => __log.warn('Exit fullscreen failed', { error: err?.message }));
     }
   }, []);
 
@@ -776,6 +778,13 @@ const VideoCard = React.memo(({
     haptic(5);
   }, [playbackSpeed, postId, pushAnalytics]);
 
+  // Controls visibility
+  const revealControls = useCallback(() => {
+    setShowControls(true);
+    clearTimeout(controlsTimer.current);
+    controlsTimer.current = setTimeout(() => setShowControls(false), 2000);
+  }, []);
+
   // Double‑tap like (custom detection)
   const lastTap = useRef(0);
   const handleContainerClick = useCallback((e) => {
@@ -792,14 +801,7 @@ const VideoCard = React.memo(({
     }
     lastTap.current = now;
     revealControls();
-  }, [onDoubleTap, pushAnalytics, postId]);
-
-  // Controls visibility
-  const revealControls = useCallback(() => {
-    setShowControls(true);
-    clearTimeout(controlsTimer.current);
-    controlsTimer.current = setTimeout(() => setShowControls(false), 2000);
-  }, []);
+  }, [onDoubleTap, pushAnalytics, postId, revealControls]);
 
   // Render
   const progress = isDraggingSeek ? dragProgress * 100 : (duration ? (currentTime / duration) * 100 : 0);

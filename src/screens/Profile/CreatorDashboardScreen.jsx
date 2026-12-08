@@ -4,7 +4,7 @@
  * @component
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -45,14 +45,14 @@ export default function CreatorDashboardScreen() {
   // The canonical active-day count lives on the authenticated user's profile.
   const activeDaysCount = profileSupplement?.activeDaysCount ?? null;
   const userLevel = profileSupplement?.level ?? authUser?.level ?? null;
-  const isCreator = resolveCreatorFlag(profileSupplement || {}, authUser || {}, userLevel)
-    || (typeof userLevel === 'number' && userLevel >= 1);
+  const isCreator = resolveCreatorFlag(profileSupplement || {}, authUser || {}, userLevel);
+  const creatorKnown = isCreator !== null && isCreator !== undefined;
 
   useEffect(() => {
     if (!authInitialized) return;
     if (!currentUserId) navigate('/login', { replace: true });
-    else if (profileSupplement && !isCreator) navigate('/profile', { replace: true });
-  }, [authInitialized, currentUserId, profileSupplement, isCreator, navigate]);
+    else if (profileSupplement && creatorKnown && !isCreator) navigate('/profile', { replace: true });
+  }, [authInitialized, currentUserId, profileSupplement, isCreator, creatorKnown, navigate]);
   
   const analyticsState = useAnalyticsStore();
   const timeframe = analyticsState.timeframe;
@@ -60,7 +60,10 @@ export default function CreatorDashboardScreen() {
   const analytics = isAnalyticsForCurrentUser ? analyticsState.analytics : null;
   const loading = analyticsState.loading;
   const error = isAnalyticsForCurrentUser ? analyticsState.error : null;
-  const dailyStats = isAnalyticsForCurrentUser ? analyticsState.dailyStats : [];
+  const dailyStats = useMemo(
+    () => (isAnalyticsForCurrentUser ? analyticsState.dailyStats : []),
+    [isAnalyticsForCurrentUser, analyticsState.dailyStats]
+  );
   const ranking = isAnalyticsForCurrentUser ? analyticsState.ranking : null;
   const demographics = isAnalyticsForCurrentUser ? analyticsState.demographics : null;
   const loadAnalytics = analyticsState.loadAnalytics;

@@ -1,5 +1,6 @@
 // src/screens/CommentsDrawer.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useCallback, useRef, useMemo, memo } from "react";
 import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
@@ -8,7 +9,7 @@ import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
 import { enUS } from 'date-fns/locale';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { MessageCircle, X, Send, Loader2, Flag, Reply, Edit3, Trash2, Pin, Heart, MoreHorizontal, AlertTriangle, Search, ChevronDown, ChevronUp, Mic, StopCircle, ChevronsDown, RefreshCw, Link, Lock } from "lucide-react";
+import { MessageCircle, X, Send, Loader2, Flag, Reply, Edit3, Trash2, Pin, Heart, ThumbsDown, MoreHorizontal, AlertTriangle, Search, ChevronDown, ChevronUp, Mic, StopCircle, ChevronsDown, RefreshCw, Link, Lock } from "lucide-react";
 import { useTheme } from '../context/ThemeContext';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import commentService from '../services/commentService.js';
@@ -92,7 +93,7 @@ const safeCopy = async (text) => {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    console.warn('Clipboard write failed');
+    __log.warn('Clipboard write failed');
     return false;
   }
 };
@@ -447,7 +448,7 @@ const formatCommentText = (text, navigate) => {
    PROFILE CACHE (simple Map with TTL)
    ═══════════════════════════════════════════════════════════ */
 const profileCache = new Map();
-async function getCachedProfile(userId) {
+async function _getCachedProfile(userId) {
   if (!userId) return null;
   if (profileCache.has(userId)) {
     const entry = profileCache.get(userId);
@@ -556,7 +557,7 @@ async function flushOfflineQueue(postId, userId, onSuccess) {
           await db.delete('voice_blobs', blobId);
         }
       } catch (err) {
-        console.warn('Offline flush failed', err);
+        __log.warn('Offline flush failed', err);
         if (!isTransientNetworkError(err) || item.retries >= 3) {
           await db.delete('queue', item.id);
           if (item.metadata?.tempId) {
@@ -591,15 +592,16 @@ const VoiceRecorder = memo(({ onRecordingComplete, onCancel }) => {
   const mountedRef = useRef(true);
 
   useEffect(() => {
+    const button = buttonRef.current;
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       if (mediaRecorderRef.current && recording) mediaRecorderRef.current.stop();
       if (streamRef.current) streamRef.current.getTracks().forEach(track => track.stop());
       if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
-      if (pointerIdRef.current !== null && buttonRef.current) {
-        try { buttonRef.current.releasePointerCapture(pointerIdRef.current); } catch (e) {
-          console.warn('Pointer capture release failed', e?.message);
+      if (pointerIdRef.current !== null && button) {
+        try { button.releasePointerCapture(pointerIdRef.current); } catch (e) {
+          __log.warn('Pointer capture release failed', e?.message);
         }
       }
     };
@@ -687,7 +689,7 @@ const VoiceRecorder = memo(({ onRecordingComplete, onCancel }) => {
     else stopRecording();
     if (pointerIdRef.current !== null && buttonRef.current) {
       try { buttonRef.current.releasePointerCapture(pointerIdRef.current); } catch (ex) {
-        console.warn('Pointer capture release failed', ex?.message);
+        __log.warn('Pointer capture release failed', ex?.message);
       }
       pointerIdRef.current = null;
     }
@@ -998,6 +1000,7 @@ const CommentItem = memo(({
   onReport,
   onPin,
   onLike,
+  onDislike,
   onReact,
   onLoadReplies,
   onToggleHistory,
@@ -1088,6 +1091,10 @@ const CommentItem = memo(({
   const isCommentLiked = comment.userLiked !== undefined
     ? Boolean(comment.userLiked)
     : likedByArray.includes(currentUser?.uid);
+  const dislikedByArray = comment.dislikesBy ?? [];
+  const isCommentDisliked = comment.userDisliked !== undefined
+    ? Boolean(comment.userDisliked)
+    : dislikedByArray.includes(currentUser?.uid);
 
   const handleSaveEdit = async () => { await onEdit(commentId, editContent); setIsEditing(false); };
   const handleTouchStart = (e) => { touchStartX.current = e.touches[0].clientX; };
@@ -1208,6 +1215,10 @@ const CommentItem = memo(({
               <Heart className={`w-3.5 h-3.5 ${isCommentLiked ? 'fill-red-500 text-red-500' : ''}`} />
               <span>{formatCount(comment.likes)}</span>
             </button>
+            <button type="button" onClick={() => onDislike(commentId)} className="min-h-[44px] px-2 flex items-center gap-1 text-gray-500 hover:text-amber-500 transition-colors" aria-label="Dislike comment" aria-pressed={isCommentDisliked}>
+              <ThumbsDown className={`w-3.5 h-3.5 ${isCommentDisliked ? 'fill-amber-500 text-amber-500' : ''}`} />
+              <span>{formatCount(comment.dislikes)}</span>
+            </button>
             <button type="button" onClick={() => onReply(comment)} className="min-h-[44px] px-2 flex items-center gap-1 text-gray-500 hover:text-purple-500 transition-colors"><Reply className="w-3.5 h-3.5" /> Reply</button>
             <button type="button" onClick={() => setShowActionSheet(!showActionSheet)} aria-label="More comment actions" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 hover:text-purple-500 transition-colors"><MoreHorizontal className="w-3.5 h-3.5" /></button>
             {isAuthor && (
@@ -1259,6 +1270,7 @@ const CommentItem = memo(({
                   onReport={onReport}
                   onPin={onPin}
                   onLike={onLike}
+                  onDislike={onDislike}
                   onReact={onReact}
                   onLoadReplies={onLoadReplies}
                   onToggleHistory={onToggleHistory}
@@ -1295,7 +1307,6 @@ const CommentItem = memo(({
 });
 
 export default function CommentsDrawer({ isOpen, onClose, post, currentUser, theme, onCommentAdded = undefined, onCommentDeleted = undefined }) {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const confirm = useConfirm();
   const { theme: ctxTheme } = useTheme() || {};
@@ -1315,7 +1326,6 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   const setPinned = useCommentsStore(s => s.setPinned);
   const setLoadingInitial = useCommentsStore(s => s.setLoadingInitial);
   const setLoadingMore = useCommentsStore(s => s.setLoadingMore);
-  const setHasMoreAndCursor = useCommentsStore(s => s.setHasMoreAndCursor);
   const setRankingStore = useCommentsStore(s => s.setRanking);
 
   // ── Post state (stable selector) ─────────────────────
@@ -1456,7 +1466,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       } catch (err) {
         // Without the block list, blocked users' comments would render; log so
         // the degraded state is diagnosable.
-        console.warn('[Comments] blocked-users load failed', err);
+        __log.warn('[Comments] blocked-users load failed', err);
       }
     })();
     return () => { cancelled = true; };
@@ -1475,7 +1485,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     fetchLockTimeoutRef.current = setTimeout(() => {
       if (loadSeqRef.current === reqSeq) {
         fetchLockRef.current = false;
-        console.warn('Fetch lock released by timeout');
+        __log.warn('Fetch lock released by timeout');
       }
     }, FETCH_TIMEOUT);
 
@@ -1510,7 +1520,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       }
     } catch (err) {
       if (!mountedRef.current || loadSeqRef.current !== reqSeq) return;
-      console.warn('Comment load fallback to local store:', err);
+      __log.warn('Comment load fallback to local store:', err);
       let recoveredLocal = false;
       try {
         const localStored = getLocalComments(postId, currentUser?.uid);
@@ -1529,7 +1539,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           }
         }
       } catch (e) {
-        console.warn('Local comment cache read failed', e?.message);
+        __log.warn('Local comment cache read failed', e?.message);
       }
       if (!silent) {
         if (reset) setInitialLoadError(!recoveredLocal);
@@ -1673,7 +1683,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       setLoadingMore(postId, false);
       fetchLockRef.current = false;
     }
-  }, [postId, ranking, postState.hasMore, postState.loadingMore, postState.nextCursor, appendComments, setLoadingMore]);
+  }, [postId, ranking, postState.hasMore, postState.loadingMore, postState.nextCursor, appendComments, setLoadingMore, currentUser?.uid]);
 
   // ── Submit comment (optimistic) ─────────────────────
   const handleSubmitComment = useCallback(async (content, parentId = null, type = 'text', blob = null) => {
@@ -1800,15 +1810,15 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       ) {
         notificationsService.createCommentNotification?.(
           postId, currentUser.uid, post.authorId, real.id, 'reply'
-        ).catch((e) => console.warn('[Comments] comment notification failed', e?.message));
+        ).catch((e) => __log.warn('[Comments] comment notification failed', e?.message));
       }
       setReplyTarget(null);
     } catch (err) {
       if (!mountedRef.current) return;
       if (isTransientNetworkError(err)) {
-        console.warn('Comment post error, queued for sync:', err);
+        __log.warn('Comment post error, queued for sync:', err);
         const qMeta = { tempId, type, mediaUrl: type === 'voice' ? blob : null, userName: activeUser.displayName, userUsername: activeUser.username, userAvatar: activeUser.photoURL };
-        await addToOfflineQueue(postId, activeUser.uid, content || '', parentId, qMeta).catch((e) => console.warn('Queue failed', e?.message));
+        await addToOfflineQueue(postId, activeUser.uid, content || '', parentId, qMeta).catch((e) => __log.warn('Queue failed', e?.message));
         if (type !== 'voice') {
           saveLocalComment(postId, optimistic, activeUser.uid);
         }
@@ -1935,6 +1945,55 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           userLiked: comment.userLiked,
         });
       }
+    } finally {
+      pendingLikes.current.delete(commentId);
+    }
+  }, [currentUser, postId, updateComment]);
+
+  const handleDislike = useCallback(async (commentId) => {
+    if (!currentUser) return;
+    if (pendingLikes.current.has(commentId)) return;
+    pendingLikes.current.add(commentId);
+    const comment = useCommentsStore.getState().getPostState(postId).byId[commentId];
+    if (!comment) { pendingLikes.current.delete(commentId); return; }
+    const wasDisliked = comment.userDisliked !== undefined
+      ? Boolean(comment.userDisliked)
+      : (comment.dislikesBy ?? []).includes(currentUser.uid);
+    const wasLiked = comment.userLiked !== undefined
+      ? Boolean(comment.userLiked)
+      : (comment.likesBy ?? []).includes(currentUser.uid);
+    const currentDislikes = typeof comment.dislikes === 'number' ? comment.dislikes : 0;
+    const currentLikes = typeof comment.likes === 'number' ? comment.likes : 0;
+    const nextDislikes = wasDisliked ? Math.max(0, currentDislikes - 1) : currentDislikes + 1;
+    const nextDislikesBy = wasDisliked
+      ? (comment.dislikesBy ?? []).filter(id => id !== currentUser.uid)
+      : [...new Set([...(comment.dislikesBy ?? []), currentUser.uid])];
+    const nextLikes = wasLiked && !wasDisliked ? Math.max(0, currentLikes - 1) : currentLikes;
+    const nextLikesBy = wasLiked && !wasDisliked
+      ? (comment.likesBy ?? []).filter(id => id !== currentUser.uid)
+      : (comment.likesBy ?? []);
+    updateComment(postId, commentId, {
+      dislikes: nextDislikes,
+      dislikesBy: nextDislikesBy,
+      userDisliked: !wasDisliked,
+      likes: nextLikes,
+      likesBy: nextLikesBy,
+      userLiked: wasLiked && !wasDisliked ? false : comment.userLiked,
+    });
+    try {
+      if (!wasDisliked) await commentService.dislikeComment(commentId, currentUser.uid);
+      else await commentService.removeLikeDislike(commentId, currentUser.uid);
+      toast.success(wasDisliked ? 'Removed comment dislike' : 'Disliked comment', { id: `comment_dislike_${commentId}` });
+    } catch (err) {
+      toast.error(err?.message || 'Failed to update comment dislike', { id: `comment_dislike_${commentId}` });
+      updateComment(postId, commentId, {
+        dislikes: comment.dislikes,
+        dislikesBy: comment.dislikesBy,
+        userDisliked: comment.userDisliked,
+        likes: comment.likes,
+        likesBy: comment.likesBy,
+        userLiked: comment.userLiked,
+      });
     } finally {
       pendingLikes.current.delete(commentId);
     }
@@ -2321,6 +2380,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                               onReport={setReportingComment}
                               onPin={handlePin}
                               onLike={handleLike}
+                              onDislike={handleDislike}
                               onReact={handleReact}
                               onLoadReplies={loadReplies}
                               onToggleHistory={(c) => setHistoryComment(c)}

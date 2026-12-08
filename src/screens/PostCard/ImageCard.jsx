@@ -3,6 +3,7 @@
 // Arvdoul ImageCard — single & multi-image post media with a fullscreen viewer.
 // Material language: restrained, non-emissive glass (neutral shadows only, no glow).
 
+import { logger as __log } from '../../utils/Logger.js';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, animate, useMotionValue, useTransform, useReducedMotion } from 'framer-motion';
@@ -1427,7 +1428,7 @@ class ImageCardErrorBoundary extends React.Component {
   static getDerivedStateFromError() { return { hasError: true }; }
   componentDidCatch(error) {
     this.setState((s) => ({ failures: s.failures + 1 }));
-    if (this.state.failures < 3) console.error('ImageCard error:', IS_DEV ? error : error && error.message);
+    if (this.state.failures < 3) __log.error('ImageCard error:', IS_DEV ? error : error && error.message);
   }
   componentDidUpdate(prev) {
     if (prev.resetKey !== this.props.resetKey && this.state.hasError) this.setState({ hasError: false, failures: 0 });

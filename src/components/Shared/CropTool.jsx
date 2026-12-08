@@ -104,7 +104,6 @@ const CropTool = memo(({
   onRotateRight,
   onFlipH,
   onFlipV,
-  rotation = 0,
   flipH = false,
   flipV = false,
 }) => {

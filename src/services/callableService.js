@@ -95,6 +95,7 @@ export const FUNCTIONS = {
   PUBLISH_COLLAB_CONTENT: 'publishCollaborationContent',
   ADMIN_MODERATE_CONTENT: 'adminModerateContent',
   ADMIN_LIST_MODERATION_REPORTS: 'adminListModerationReports',
+  ADMIN_REPORT_SUMMARY: 'adminReportSummary',
   ADMIN_LIST_SUPPORT_TICKETS: 'adminListSupportTickets',
   ADMIN_RESOLVE_SUPPORT_TICKET: 'adminResolveSupportTicket',
   GET_FEATURE_FLAG_OVERRIDES: 'getFeatureFlagOverrides',
@@ -380,8 +381,8 @@ export async function listAdmins() {
 /**
  * Admin directory: users with contact email merged from users_private.
  */
-export async function listUsers(limit = 50) {
-  return callFunction(FUNCTIONS.LIST_USERS, { limit });
+export async function listUsers(limit = 50, cursor = null) {
+  return callFunction(FUNCTIONS.LIST_USERS, { limit, ...(cursor ? { cursor } : {}) });
 }
 
 /**

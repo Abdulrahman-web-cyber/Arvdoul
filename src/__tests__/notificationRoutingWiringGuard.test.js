@@ -52,6 +52,12 @@ describe('notification in-app routing', () => {
     expect(src).toMatch(/writeNotification\(recipientId,\s*\{[\s\S]*?\n\s*actionUrl,\n\s*\}\)/);
   });
 
+  test('scheduled digest and bulk notices carry a real destination', () => {
+    const src = read('functions/notifications.js');
+    expect(src).toMatch(/type: 'digest',[\s\S]{0,200}?actionUrl: '\/notifications'/);
+    expect(src).toMatch(/actionUrl: template\.actionUrl \|\| template\.metadata\?\.actionUrl \|\| '\/notifications'/);
+  });
+
   test('the inbox screen reads the persisted actionUrl', () => {
     const screen = read('src/screens/NotificationsScreen.jsx');
     expect(screen).toContain('actionUrl: fn.actionUrl || fn.metadata?.actionUrl');

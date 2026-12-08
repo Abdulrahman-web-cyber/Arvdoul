@@ -113,11 +113,12 @@ describe('ProfileTabsBar DNA liquidity, tab relocation, Creator Dashboard Lv.1 u
     expect(options).toContain('About Profile');
   });
 
-  test('ProfileCreatorDashboard unlocks for owners and Level 1 users cleanly', () => {
+  test('ProfileCreatorDashboard unlocks for owners and creator standing, not level 1', () => {
     const dash = read('src/components/profile/ProfileCreatorDashboard.jsx');
     const myProfile = read('src/screens/Profile/ProfileMyScreen.jsx');
     expect(dash).toContain('isOwner = false');
-    expect(dash).toContain('level >= 1');
+    expect(dash).toContain('resolveCreatorFlag');
+    expect(dash).not.toContain('level >= 1');
     expect(myProfile).toContain('isOwner={isOwnerView}');
   });
 
@@ -176,10 +177,11 @@ describe('Counters, sharded likes, profile views, and friend-request synchroniza
     expect(fnAnalytics).toContain('blocks/${authorId}_${viewerId}');
   });
 
-  test('CreatorDashboardScreen allows Level 1+ owners and NotificationsScreen synchronizes friend requests', () => {
+  test('CreatorDashboardScreen uses canonical creator standing and NotificationsScreen synchronizes friend requests', () => {
     const creatorScreen = read('src/screens/Profile/CreatorDashboardScreen.jsx');
     const notifScreen = read('src/screens/NotificationsScreen.jsx');
-    expect(creatorScreen).toContain('typeof userLevel === \'number\' && userLevel >= 1');
+    expect(creatorScreen).toContain('resolveCreatorFlag');
+    expect(creatorScreen).not.toContain("userLevel >= 1");
     expect(notifScreen).toContain('requestsLoaded');
     expect(notifScreen).toContain('pendingRequestIds');
     expect(notifScreen).toContain('arvdoul:friend-request-changed');

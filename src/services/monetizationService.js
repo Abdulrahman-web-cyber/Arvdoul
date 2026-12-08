@@ -6,6 +6,7 @@ import { getRemoteConfig, getValue, fetchAndActivate, setLogLevel } from 'fireba
 import { openDB } from 'idb';
 import { svcLogger } from './ServiceKit.js';
 import { PRIVATE_PROFILE_COLLECTION } from '../config/profileContracts.js';
+import { unknownNumber } from '../lib/unknownNumber.js';
 // Canonical level curve (single source of truth). The previous local copy had
 // already drifted from levelConfig.cjs (it stopped at level 15 with a
 // different curve), so progression here now reads the shared table.
@@ -511,6 +512,29 @@ class MonetizationService {
 
     this._balanceInflight.set(userId, req);
     return req;
+  }
+
+  /**
+   * Spendable balance: coins minus the amount locked by a pending withdrawal.
+   * `getBalance` reports the total for display; a payout screen must use this
+   * one, or it offers to withdraw coins the server will refuse.
+   */
+  async getAvailableBalance(userId) {
+    if (!userId) return null;
+    await this._ensureInitialized();
+    try {
+      const privateRef = doc(this.db, PRIVATE_PROFILE_COLLECTION, userId);
+      const snap = await withBoundedTimeout(getDoc(privateRef), 3500, 'available balance read');
+      if (!snap.exists()) return null;
+      const data = snap.data();
+      const coins = unknownNumber(data.coins);
+      if (coins == null) return null;
+      const locked = unknownNumber(data.lockedCoins) ?? 0;
+      return Math.max(0, coins - locked);
+    } catch (e) {
+      log.error('Failed to get available balance:', e);
+      return null;
+    }
   }
 
   // Cursor-paginated: `cursor` is the ISO `createdAt` of the last row the
@@ -1145,6 +1169,7 @@ export function getMonetizationService() {
 
 // Named exports for convenience
 export const getBalance = (userId) => getMonetizationService().getBalance(userId);
+export const getAvailableBalance = (userId) => getMonetizationService().getAvailableBalance(userId);
 export const getTransactionHistory = (userId, limitCount, cursor) => getMonetizationService().getTransactionHistory(userId, limitCount, cursor);
 export const getUserLevel = (userId) => getMonetizationService().getUserLevel(userId);
 export const getMonetizationStats = (userId) => getMonetizationService().getMonetizationStats(userId);

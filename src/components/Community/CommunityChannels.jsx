@@ -3,7 +3,7 @@
 // paging, slow mode, announcement permissions and mute-aware fan-out, but no
 // screen ever called it — the feature was unreachable from the app.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Hash, Lock, Loader2, Megaphone, Pin, Plus, Send, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { toast } from 'sonner';
 import { getCommunityService } from '../../services/communityService';
@@ -89,8 +89,10 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
     loadMuteState();
   }, [loadChannels, loadMuteState]);
 
+  const loadSeqRef = useRef(0);
   const loadMessages = useCallback(async (channelId, { beforeId = null } = {}) => {
     if (!communityId || !channelId) return;
+    const seq = ++loadSeqRef.current;
     if (beforeId) setLoadingOlder(true);
     else setLoadingMessages(true);
     try {
@@ -98,13 +100,18 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
         limit: PAGE_SIZE,
         beforeId,
       });
+      // Switching channels (or re-opening history) must not let a slow older
+      // request overwrite the newer channel's page.
+      if (seq !== loadSeqRef.current) return;
       setHasMore(page.hasMore);
       setMessages((prev) => (beforeId ? [...page.messages, ...prev] : page.messages));
     } catch (err) {
-      toast.error(err?.message || 'Could not load messages');
+      if (seq === loadSeqRef.current) toast.error(err?.message || 'Could not load messages');
     } finally {
-      setLoadingOlder(false);
-      setLoadingMessages(false);
+      if (seq === loadSeqRef.current) {
+        setLoadingOlder(false);
+        setLoadingMessages(false);
+      }
     }
   }, [communityId, communityService]);
 

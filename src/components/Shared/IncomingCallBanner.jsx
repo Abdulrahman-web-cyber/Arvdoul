@@ -5,6 +5,7 @@
 // call if they happened to already be on the call route. This subscribes once
 // per signed-in session and offers Accept/Decline wherever the callee is.
 
+import { logger as __log } from '../../utils/Logger.js';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -44,7 +45,7 @@ export default function IncomingCallBanner() {
         else stop = stopFn;
       })
       .catch((e) => {
-        console.warn('Incoming-call subscription failed', e?.message);
+        __log.warn('Incoming-call subscription failed', e?.message);
       });
 
     return () => {
@@ -82,7 +83,7 @@ export default function IncomingCallBanner() {
         });
       })
       .catch((e) => {
-        console.warn('Incoming-call caller profile read failed', e?.message);
+        __log.warn('Incoming-call caller profile read failed', e?.message);
       });
     return () => { cancelled = true; };
   }, [incoming?.callerId]);
@@ -107,7 +108,7 @@ export default function IncomingCallBanner() {
       // Declining is a server transition (`rejected`); a bare client `ended`
       // write skipped the transition check and the caller was never told.
       getCallService().finishCall(call.callId, user.uid, { connected: false, isCaller: false }).catch((e) => {
-        console.warn('Decline call failed', e?.message);
+        __log.warn('Decline call failed', e?.message);
       });
     }
   };

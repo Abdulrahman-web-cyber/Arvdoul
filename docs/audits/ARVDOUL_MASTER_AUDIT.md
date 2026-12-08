@@ -1,9 +1,9 @@
 # Arvdoul — Master Platform Audit
 
 Status: audit complete for the local environment; emulator/production verification blocked
-Branch: `audit/platform-reliability-and-economy`
-Baseline: `origin/main` @ `45ad43c`
-Audit date: 2026-12-03 (batch 3)
+Branch: `audit/create-post-performance`
+Baseline: `origin/main` @ `7260b284`
+Audit date: 2026-12-03 (batch 5)
 
 ## 1. Repository baseline
 
@@ -75,22 +75,23 @@ drift), fabricated success, and silent data loss.
 ## 5. Confirmed defects
 
 See `ARVDOUL_DEFECT_REGISTER.md`. Batch 1 repaired: N657–N665, N671–N673. Batch 2 repaired: N674–N677 (live signalling, avatar reset, gift privacy, live viewer count). Batch 3 repaired: N678–N685 (Vibe gift policy, community mute/live thread/delete/moderation, gift and push destinations). Batch 4 repaired: N686–N688 (CI unit job scoping, allowDMs decline seed, jsdom prefetch isolation).
-Suspected / unresolved: N666, N667, N668, N670.
+Batch 5 repaired: N697–N703 and partially N704; N666 and N667 closed with guards.
+Remaining suspected / blocked: N668 (fail-open trade-off), N670 (dev-only fallback), N704 (semver-major dependency upgrades).
 
 ## 6. Verification status
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| Repository integrity | Passed | baseline documented, branch created from `52334c9` |
+| Repository integrity | Passed | baseline `origin/main` @ `7260b284`; batch 5 on `audit/create-post-performance` |
 | System coverage | Passed | inventory above |
-| Defect discovery | Passed | 31 findings recorded (N657–N688) |
+| Defect discovery | Passed | 47 findings recorded (N657–N704; N681 is unused) |
 | Root-cause analysis | Passed for confirmed defects | register |
 | Security | Partially verified | no rules loosened; emulator blocked (no Java) |
 | Data integrity | Passed for repaired paths | writer/reader contract tests |
 | Regression protection | Passed | new tests in feed/lifecycle/avatar suites |
-| Build | Passed | `npm run build` exit 0 (4.73 s) |
-| Lint | Passed | `npm run lint` exit 0, 0 errors / 729 warnings |
-| Tests | Passed | 284/284 suites, 2911 passed, 5 skipped; CI unit job excludes the emulator-only suite (N686) |
+| Build | Passed | `npm run build` exit 0 (6.02 s, batch 5) |
+| Lint | Passed | `npm run lint -- --quiet` exit 0 |
+| Tests | Passed | 295/295 suites, 3003 passed, 5 skipped, 0 failed (batch 5) |
 | Emulator / two-account | Blocked | Java 21+ unavailable |
 | Production verification | Not attempted | no deployment authorisation |
 
@@ -181,3 +182,58 @@ It separates implemented capability (§2) from proposed work.
   (N640 phase 3).
 - A production deploy, rules publish and index build remain manual steps that
   require explicit authorization.
+
+
+---
+
+# Batch 5 — current branch verification (2026-12-03)
+
+| Item | Value |
+| --- | --- |
+| Baseline | `origin/main` @ `7260b284` |
+| Audit branch | `audit/create-post-performance` |
+| Pre-batch HEAD | `e1c5c622` |
+| New findings | N697–N704 |
+| Closed findings | N666, N667 |
+| Lint | exit 0 |
+| Build | exit 0 (6.02 s) |
+| `npm ci --dry-run` | exit 0 |
+| Full Jest | 295/295 suites, 3003 passed, 5 skipped, 0 failed |
+| Emulator / production | blocked (no Java 21+, no deployment authorization) |
+
+## Batch 5 repairs
+
+- N697: one `raceWithTimeout` helper with `finally` cleanup, used by feed, auth,
+  notifications and Firebase init.
+- N698: approval-required group invites now propagate `pendingApproval`; the
+  screen renders the pending state instead of navigating into a forbidden group.
+- N699–N701: stale callback dependency arrays (comment viewer uid, batched
+  reaction, tagged refresh).
+- N702: warm public-profile cache strips all contact/economic/Stripe fields.
+- N703: channel history ignores a response for a channel that is no longer active.
+- N704: DOMPurify patched to 3.5.1, gRPC and websocket-driver overridden to
+  their fixed lines, and the lockfile resynchronised; React Router 7 and the
+  ESM-only cross-spawn 8 remain a dedicated follow-up.
+
+---
+
+## Batch 6 status — comments, live, stories, alerts, menu, search (2026-12-03)
+
+- Repository baseline: `audit/create-post-performance` @ `6f2729dd` before this batch.
+- Confirmed defects closed in this batch: N705–N720 (see defect register and repair log).
+- Repairs: comment/live read visibility, live deep-link + delete + start fan-out +
+  stale sweep, story feed index + fan-out cleanup, block/mute cache invalidation,
+  push block gate, notification allowlist hardening, request/video routing,
+  coin-transfer inbox record, search pagination/mute/privacy/error state,
+  creator/payout/analytics authorization, offline route protection.
+- Verification: full Jest **295/295 suites, 3003 passed, 5 skipped, 0 failed**;
+  build and lint pass; functions syntax pass.
+- Still blocked: emulator-backed rules/two-account/Storage suites, Algolia index
+  rebuild, live fan-out runtime check, production verification.
+- No deploy, migration or production data change was performed.
+
+## Batch 9 checkpoint — revenue, admin and notifications
+
+Confirmed and repaired: 18 defects (N721–N738), including four Critical (proration coin mint, dead withdrawal cooldown, fake moderation takedown, stale admin claim). The largest revenue leak was the combination of N721 (cash-negative subscription grants), N724 (unrecorded gift commission) and N725 (rewarded-ad payout above ad revenue). Admin mutations now have a single authority (`admins/{uid}`), a server-only support-ticket path, real content removal and a complete pending-report KPI. Stories/Vibes and editors were re-audited; no new confirmed defect was found there beyond the already-fixed batch-6 items.
+
+Status: fixed and automated-test verified. Production verification is still required for Stripe webhooks and the deployed rules/functions.

@@ -9,6 +9,7 @@
  *  - Clear cache actually clears localStorage + IndexedDB + memory caches
  *  - Danger zone: real account deletion via userService.deleteAccount
  */
+import { logger as __log } from '../utils/Logger.js';
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -252,7 +253,7 @@ export default function SettingsScreen() {
     return () => {
       mounted = false;
     };
-  }, [uid, reloadKey]);
+  }, [uid, reloadKey, storeProfile, userProfile]);
 
   // Read the real DND state once so the toggle reflects the server's view.
   useEffect(() => {
@@ -416,7 +417,7 @@ export default function SettingsScreen() {
     } catch (err) {
       // Roll back the optimistic switch - the profile is the source of truth.
       setProfileIsPrivate(!val);
-      console.warn('Failed to sync profile private flag:', err);
+      __log.warn('Failed to sync profile private flag:', err);
       toast.error(t('settings.saveFailed'));
     }
   }, [uid, t]);
@@ -437,7 +438,7 @@ export default function SettingsScreen() {
     } catch (err) {
       profilePrivacyRef.current = previous;
       setProfilePrivacy(previous);
-      console.warn('Failed to update privacy scope:', err);
+      __log.warn('Failed to update privacy scope:', err);
       toast.error('Failed to update privacy settings');
     }
   }, [uid]);

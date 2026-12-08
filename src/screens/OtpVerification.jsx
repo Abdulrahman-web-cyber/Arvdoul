@@ -1,5 +1,6 @@
 // src/screens/OtpVerification.jsx
 
+import { logger as __log } from '../utils/Logger.js';
 import React, { useState, useEffect, useRef, useCallback, useMemo, forwardRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
@@ -730,6 +731,7 @@ export default function OTPVerification() {
         if (d && idx < DIGIT_COUNT - 1) setTimeout(() => inputRefs.current[idx + 1]?.focus(), 0);
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restore once; rerunning on otp would overwrite typing
   }, []);
   useEffect(() => {
     sessionStorage.setItem("otp_draft", otp.join(""));
@@ -802,7 +804,7 @@ export default function OTPVerification() {
           setTimeout(() => navigate("/signup/step2", { replace: true }), 2000);
         }
       } catch (err) {
-        console.error("Failed to load verification data:", err);
+        __log.error("Failed to load verification data:", err);
         toast.error("Session error. Please start over.");
         setTimeout(() => navigate("/signup/step2", { replace: true }), 2000);
       }
@@ -846,6 +848,7 @@ export default function OTPVerification() {
     return () => {
       if (autoSubmitTimerRef.current) clearTimeout(autoSubmitTimerRef.current);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- adding handleVerify would restart the auto-submit timer on every render
   }, [otp, loading, isVerifying, dataLoaded, showSuccess]);
 
   useEffect(() => {
@@ -1015,7 +1018,7 @@ export default function OTPVerification() {
           navigate("/home", { replace: true, state: { welcomeMessage: true, isLogin: true } });
         }
       } catch (err) {
-        console.error("OTP error:", err);
+        __log.error("OTP error:", err);
         triggerHaptic("error");
         if (err.code === 'auth/user-not-found' || err.message?.includes('No Arvdoul account found')) {
           toast.error("No account found with this phone number. Please sign up.");
@@ -1045,7 +1048,7 @@ export default function OTPVerification() {
         setIsVerifying(false);
       }
     },
-    [dataLoaded, verificationId, otp, loading, isVerifying, attempts, auth, navigate, step1Data, isSignup]
+    [dataLoaded, verificationId, otp, loading, isVerifying, attempts, auth, navigate, step1Data, isSignup, location.state?.fromLogin, location.state?.isLogin, phoneNumber]
   );
 
   const handleResend = useCallback(async () => {
