@@ -3,6 +3,8 @@ import { logIgnored } from '../utils/logIgnored.js';
 // src/app/AppBootstrap.jsx
 
 import { Suspense, useEffect } from "react";
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from '../lib/queryClient.js';
 import { BrowserRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { MotionConfig } from 'framer-motion';
@@ -220,6 +222,7 @@ const ThemedToaster = () => {
 export default function AppBootstrap() {
 
   return (
+    <QueryClientProvider client={queryClient}>
     <HelmetProvider>
       <ThemeProvider>
         <GlobalErrorBoundary>
@@ -260,5 +263,6 @@ export default function AppBootstrap() {
         </GlobalErrorBoundary>
       </ThemeProvider>
     </HelmetProvider>
+    </QueryClientProvider>
   );
 }

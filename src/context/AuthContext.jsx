@@ -465,6 +465,9 @@ export function AuthProvider({ children }) {
     useSearchStore.getState().clearSession();
     useVideoStore.getState().clearSession();
     clearUserDataRef.current();
+    import('../lib/queryClient.js')
+      .then(({ queryClient }) => queryClient.clear())
+      .catch((err) => __log.warn('[Auth] query cache clear failed', err?.message));
     import('../services/communityService.js')
       .then(({ getCommunityService }) => getCommunityService?.()?.clearCache?.())
       .catch((err) => __log.warn('[Auth] community cache clear failed', err?.message));

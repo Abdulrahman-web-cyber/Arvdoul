@@ -3,6 +3,8 @@
 // Creator dashboard with Sparks video performance metrics
 
 import React, { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { queryKeys } from '../lib/queryClient.js';
 import { motion } from 'framer-motion';
 import {
   Video,
@@ -32,54 +34,17 @@ import GlassButton from '../components/UI/GlassButton';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { LazyImage } from '../components/Shared/LazyImage';
 
-const sumKnownMetric = (list, selector) => {
-  let seen = false;
-  let total = 0;
-  for (const entry of list) {
-    const val = selector(entry);
-    if (typeof val === 'number' && Number.isFinite(val)) {
-      total += val;
-      seen = true;
-    }
-  }
-  return seen ? total : null;
-};
-
-/**
- * VideoAnalyticsScreen - Creator Sparks Studio analytics
- * Shows Spark performance, audience insights, and revenue
- */
-const VideoAnalyticsScreen = () => {
-  const { isDark } = useTheme();
-  const { hasTopAppBar } = useLayoutChrome();
-  const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('overview');
-  const [timeRange, setTimeRange] = useState('7d');
-  const [loading, setLoading] = useState(true);
-  const [analytics, setAnalytics] = useState(null);
-  const [loadError, setLoadError] = useState(null);
-  const [reloadNonce, setReloadNonce] = useState(0);
-  const { user } = useAuth();
-
-  // Load analytics from analyticsService & videoService (Firestore-backed, sharded
-  // counters). Unknown metrics stay null - never fabricated zeros.
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      if (!user?.uid) { setLoading(false); return; }
-      try {
-        setLoading(true);
-        setLoadError(null);
+async function fetchVideoAnalytics(uid, range) {
+  if (!uid) return null;
+  try {
         const [{ default: analyticsService }, { default: videoService }] = await Promise.all([
           import('../services/analyticsService.js'),
           import('../services/videoService.js'),
         ]);
         const [data, sparksRes] = await Promise.all([
-          analyticsService.getUserAnalytics(user.uid, timeRange === '7d' ? '7d' : timeRange === '28d' ? '30d' : '90d'),
-          videoService.getVideosByUser(user.uid, { viewerId: user.uid, limit: 25 }).catch(() => ({ videos: [] })),
+          analyticsService.getUserAnalytics(uid, range === '7d' ? '7d' : range === '28d' ? '30d' : '90d'),
+          videoService.getVideosByUser(uid, { viewerId: uid, limit: 25 }).catch(() => ({ videos: [] })),
         ]);
-        if (cancelled) return;
-
         const mergedMap = new Map();
         for (const v of (sparksRes?.videos || [])) {
           const watchTime = v.totalWatchTime ?? v.stats?.totalWatchTime ?? v.stats?.watchTime ?? null;
@@ -119,7 +84,7 @@ const VideoAnalyticsScreen = () => {
         const summedShares = sumKnownMetric(videosList, (v) => v.shares);
         const summedWatchTime = sumKnownMetric(videosList, (v) => v.watchTime);
 
-        setAnalytics({
+        return {
           overview: {
             totalViews: typeof data.totalViews === 'number' ? data.totalViews : null,
             viewsChange: typeof data.changes?.views === 'number' ? data.changes.views : null,
@@ -154,17 +119,44 @@ const VideoAnalyticsScreen = () => {
             },
             topCountries: Object.entries(data.demographics?.locations || {}).slice(0, 5).map(([country, percentage]) => ({ country, percentage })),
           },
-        });
-      } catch (err) {
-        if (!cancelled) setLoadError(err?.message || 'Could not load your analytics.');
-        if (!cancelled) setAnalytics(null);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    load();
-    return () => { cancelled = true; };
-  }, [user?.uid, timeRange, reloadNonce]);
+        };
+  } catch (err) {
+    throw new Error(err?.message || 'Could not load your analytics.');
+  }
+}
+
+const sumKnownMetric = (list, selector) => {
+  let seen = false;
+  let total = 0;
+  for (const entry of list) {
+    const val = selector(entry);
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      total += val;
+      seen = true;
+    }
+  }
+  return seen ? total : null;
+};
+
+/**
+ * VideoAnalyticsScreen - Creator Sparks Studio analytics
+ * Shows Spark performance, audience insights, and revenue
+ */
+const VideoAnalyticsScreen = () => {
+  const { isDark } = useTheme();
+  const { hasTopAppBar } = useLayoutChrome();
+  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState('overview');
+  const [timeRange, setTimeRange] = useState('7d');
+  const { user } = useAuth();
+  const { data: analytics = null, isLoading: loading, error: analyticsError, refetch } = useQuery({
+    queryKey: queryKeys.videoAnalytics(user?.uid, timeRange),
+    queryFn: () => fetchVideoAnalytics(user?.uid, timeRange),
+    enabled: Boolean(user?.uid),
+  });
+  const loadError = analyticsError?.message || null;
+
+
 
   const tabs = [
     { id: 'overview', label: 'Overview', icon: TrendingUp },
@@ -266,7 +258,7 @@ const VideoAnalyticsScreen = () => {
           <ErrorState
             title="Could not load your analytics"
             message={loadError}
-            onRetry={() => setReloadNonce((n) => n + 1)}
+            onRetry={() => refetch()}
           />
         )}
         {!analytics && !loading && !loadError && (

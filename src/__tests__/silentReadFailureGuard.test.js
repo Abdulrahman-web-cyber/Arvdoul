@@ -94,7 +94,7 @@ describe('silent read-failure guard: emptying a list on error must be observable
       ['src/screens/ReelsScreen.jsx', 'setFeedError'],
       ['src/screens/CoinsScreen.jsx', 'setTransactionsError'],
       ['src/screens/NewConversationScreen.jsx', 'setFriendsError'],
-      ['src/screens/VideoAnalyticsScreen.jsx', 'setLoadError'],
+      ['src/screens/VideoAnalyticsScreen.jsx', 'analyticsError?.message'],
       ['src/screens/Profile/HighlightsScreen.jsx', 'setLoadError'],
       ['src/screens/Help/HelpCenterScreen.jsx', 'setTicketsError'],
       ['src/screens/Admin/AdminEconomyScreen.jsx', 'setPayoutsError'],
