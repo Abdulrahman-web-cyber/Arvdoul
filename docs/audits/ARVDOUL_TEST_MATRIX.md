@@ -218,3 +218,13 @@ No production verification is claimed.
 | Persisted search/video store reset | `accountStoreIsolation` | Unit/static | Pass |
 | Full suite | Jest | All | 3061 passed, 5 skipped, 3066 total |
 | Build / lint | `npm run build`, `npm run lint` | Static | Exit 0 / 0 warnings |
+
+## Batch 12 — adaptive materials and navigation a11y
+
+| Area | Test | Type | Status |
+| --- | --- | --- | --- |
+| Material tier resolution | `adaptiveMaterial` | Unit | Pass |
+| Hook contract | `hookContract` | Static | Pass |
+| Bottom-nav accessible labels | `iconButtonA11yGuard`, `a11yInteractiveGuard` | Static | Pass |
+| Full suite | Jest | All | 3065 passed, 5 skipped, 3070 total |
+| Build / lint | `npm run build`, `npm run lint` | Static | Exit 0 / 0 warnings |

@@ -4,6 +4,7 @@ import { memo, useMemo } from "react";
 import { motion } from 'framer-motion';
 import { useTheme } from '../../context/ThemeContext';
 import { brandRgba } from '../../design-system/tokens.js';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 /**
  * @param {Object} props
@@ -23,6 +24,7 @@ const GlassCard = memo(({
   ...props
 }) => {
   const { isDark, glass, spring, colors } = useTheme();
+  const { motionEnabled, tier } = useAdaptiveMaterial();
 
   // Generate glass classes
   const glassClass = useMemo(() => {
@@ -46,18 +48,23 @@ const GlassCard = memo(({
   }, [glow, colors.shadow.card, isDark]);
 
   // Animation variants
-  const motionProps = useMemo(() => ({
+  const motionProps = useMemo(() => (motionEnabled ? {
     initial: { opacity: 0, y: 20 },
     animate: { opacity: 1, y: 0 },
     exit: { opacity: 0, y: -10 },
     transition: spring.card,
-  }), [spring.card]);
+  } : {
+    initial: false,
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0 },
+  }), [motionEnabled, spring.card]);
 
   return (
     <motion.div
       {...motionProps}
-      whileHover={hoverable && !disabled ? { scale: 1.02, y: -4 } : {}}
-      whileTap={hoverable && !disabled ? { scale: 0.98 } : {}}
+      whileHover={hoverable && !disabled && motionEnabled ? { scale: 1.02, y: -4 } : {}}
+      whileTap={hoverable && !disabled && motionEnabled ? { scale: 0.98 } : {}}
+      data-material-tier={tier}
       className={`
         ${glassClass}
         ${shadowClass}

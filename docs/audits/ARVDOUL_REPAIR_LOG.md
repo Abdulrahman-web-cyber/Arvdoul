@@ -381,3 +381,10 @@ performed.
 - **N750** — `src/utils/collectionShape.js` added; `ConversationSettingsScreen` and `ChatScreen` forward picker now accept array or keyed-object `participantDetails`. Root cause: `messagesService` hydration writes an object map while some UI paths assumed an array.
 - **N751** — `searchStore.clearSession()` and `videoStore.clearSession()` clear persisted private history; `AuthContext` calls both on sign-out and account switch.
 - Tests: `collectionShape` (3), `accountStoreIsolation` (3).
+
+## Batch 12 — adaptive materials, shared header, bottom-nav a11y
+
+- **N752** — `BottomNav` badge is now decorative for assistive tech; the nav button label carries the unread count and keeps `aria-current`.
+- **N753** — `useAdaptiveMaterial` resolves liquid/frosted/solid tiers from lite mode, blur capability and reduced transparency; `GlassCard`/`GlassButton` gate motion on it.
+- Added `ScreenHeader` and migrated the conversation-settings fallback header.
+- Verification: 301 suites, 3065 passed, 5 skipped, 3070 total; lint 0 warnings; build exit 0.

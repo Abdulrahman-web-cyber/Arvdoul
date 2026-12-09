@@ -1007,6 +1007,8 @@ Blocked, Unresolved.
 - No production deploy, migration or data change was performed.
 | N750 | Messaging / UI resilience | High | Fixed, automated tests pass | Opening conversation settings (or forwarding) crashed with `((intermediate value) || []).map is not a function` when `participantDetails` was a keyed object | service hydration writes an object map, while several screens assumed an array | shared `asArray()` normaliser used by conversation settings and chat forwarding | `collectionShape`, full Jest | static/unit |
 | N751 | Privacy / account isolation | High | Fixed, automated tests pass | Persisted search history, watch history and watch-later state survived logout/account switch | `arvdoul-search-store` and `arvdoul-video-store` had no session-clearing action and AuthContext cleared only profile/analytics/messaging | `clearSession()` on both stores, invoked from sign-out and account-switch paths | `accountStoreIsolation` | static/unit |
+| N752 | Accessibility / bottom nav | Low | Fixed, automated tests pass | Badge text was exposed twice and the active destination label omitted unread context | badge had its own `aria-label` inside a button with a static label | badge is `aria-hidden`; button label includes the unread count | `iconButtonA11yGuard`, `a11yInteractiveGuard` | static |
+| N753 | Performance / glass materials | Medium | Fixed, automated tests pass | Lite-mode and reduced-motion devices still ran glass hover/tap motion | `GlassCard`/`GlassButton` ignored `deviceCapabilities` | `useAdaptiveMaterial` + motion gating and `data-material-tier` | `adaptiveMaterial`, `hookContract` | static/unit |
 
 ### Audited with no new confirmed defect
 

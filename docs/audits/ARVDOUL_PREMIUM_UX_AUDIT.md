@@ -101,3 +101,13 @@ Drain triggers are `online` and `visibilitychange`. No Background Sync dependenc
 - Cleared persisted search/video stores on sign-out and account switch.
 - Added `collectionShape` and `accountStoreIsolation` tests.
 - No deploy, rules change or schema migration was performed.
+
+## 11. Batch 12 — implemented foundation
+
+- Added `useAdaptiveMaterial` (`src/hooks/useAdaptiveMaterial.js`) with liquid/frosted/solid tiers from lite mode, backdrop-blur capability and `prefers-reduced-transparency`.
+- `GlassCard` and `GlassButton` now gate hover/tap motion on the adaptive tier and expose `data-material-tier`.
+- Added `ScreenHeader` (`src/components/Shared/ScreenHeader.jsx`) and migrated the conversation-settings fallback header.
+- Bottom-nav badges are decorative to assistive tech; the nav button accessible name now includes unread counts.
+- Existing six-destination navigation was preserved as requested.
+
+Still outstanding: migrating the remaining bespoke screen headers, five-item nav decision, React Query ownership, bounded media cache, and native platform verification.

@@ -170,7 +170,7 @@ const NavBadge = memo(function NavBadge({ count, dark, reducedMotion }) {
           ? "0 4px 10px rgba(0,0,0,.28),inset 0 1px 1px rgba(255,255,255,.28)"
           : "0 3px 8px rgba(15,23,42,.14),inset 0 1px 1px rgba(255,255,255,.48)",
       }}
-      aria-label={`${formatBadge(count)} unread`}
+      aria-hidden="true"
     >
       {formatBadge(count)}
     </motion.span>
@@ -475,7 +475,7 @@ const NavigationItem = memo(function NavigationItem({
       onPointerEnter={handlePrefetch}
       onTouchStart={handlePrefetch}
       onFocus={handlePrefetch}
-      aria-label={item.label}
+      aria-label={badgeCount > 0 ? `${item.label}, ${formatBadge(badgeCount)} unread` : item.label}
       aria-current={active ? "page" : undefined}
       whileTap={reducedMotion ? undefined : { scale: 0.96 }}
       whileHover={reducedMotion ? undefined : { y: -1 }}

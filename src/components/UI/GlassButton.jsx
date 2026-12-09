@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { useTheme } from '../../context/ThemeContext';
 import LoadingSpinner from '../Shared/LoadingSpinner';
 import { brandRgba } from '../../design-system/tokens.js';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 /**
  * @param {Object} props
@@ -28,6 +29,7 @@ const GlassButton = memo(({
   ...props
 }) => {
   const { isDark, glass, spring } = useTheme();
+  const { motionEnabled, tier } = useAdaptiveMaterial();
 
   // Size configurations
   const sizeConfig = useMemo(() => {
@@ -112,14 +114,15 @@ const GlassButton = memo(({
 
   // Animation config
   const animationProps = useMemo(() => ({
-    whileHover: disabled || loading ? {} : { scale: 1.02 },
-    whileTap: disabled || loading ? {} : { scale: 0.95 },
-    transition: spring.button,
-  }), [disabled, loading, spring.button]);
+    whileHover: disabled || loading || !motionEnabled ? {} : { scale: 1.02 },
+    whileTap: disabled || loading || !motionEnabled ? {} : { scale: 0.95 },
+    transition: motionEnabled ? spring.button : { duration: 0 },
+  }), [disabled, loading, motionEnabled, spring.button]);
 
   return (
     <motion.button
       {...animationProps}
+      data-material-tier={tier}
       type={type}
       className={buttonClass}
       style={
