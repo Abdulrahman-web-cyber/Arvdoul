@@ -13,6 +13,7 @@ import { unknownNumber } from '../lib/unknownNumber.js';
 import { ArrowLeft, Settings, Bell, BellOff, Users, LogOut, Loader2, Pin, Info, Archive, ArchiveRestore, Timer, EyeOff, Eye } from 'lucide-react';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
+import { asArray } from '../utils/collectionShape.js';
 
 export default function ConversationSettingsScreen() {
   const confirm = useConfirm();
@@ -185,12 +186,7 @@ export default function ConversationSettingsScreen() {
   };
 
   const memberCount = unknownNumber(conv?.participants?.length);
-  const rawDetails = conv?.participantDetails;
-  const detailsList = Array.isArray(rawDetails)
-    ? rawDetails
-    : rawDetails && typeof rawDetails === 'object'
-      ? Object.values(rawDetails)
-      : [];
+  const detailsList = asArray(conv?.participantDetails);
   const memberNames = detailsList
     .filter((p) => p && typeof p === 'object')
     .map((p) => p.displayName || p.name || p.username)

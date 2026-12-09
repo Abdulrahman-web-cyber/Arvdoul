@@ -375,3 +375,9 @@ performed.
 - **N744–N748** — replaced four empty catches, moved function errors onto the shared logger, used `LazyImage` in `FilterTool`, moved Menu/Poll colors onto tokens, documented `VITE_ADSENSE_SLOT_COINS`.
 - **N749** — updated guard assertions that pinned pre-refactor strings; behavior assertions are equivalent and were not weakened.
 - Verification: full Jest 3055 passed / 5 skipped / 3060 total (298 suites), lint 0/0, build exit 0.
+
+## Batch 11 — production TypeError and account-isolation hardening
+
+- **N750** — `src/utils/collectionShape.js` added; `ConversationSettingsScreen` and `ChatScreen` forward picker now accept array or keyed-object `participantDetails`. Root cause: `messagesService` hydration writes an object map while some UI paths assumed an array.
+- **N751** — `searchStore.clearSession()` and `videoStore.clearSession()` clear persisted private history; `AuthContext` calls both on sign-out and account switch.
+- Tests: `collectionShape` (3), `accountStoreIsolation` (3).

@@ -96,6 +96,22 @@ export const useSearchStore = create(
         showSuggestions: false,
         filters: DEFAULT_FILTERS,
       }),
+
+      clearSession: () => set({
+        query: '',
+        results: [],
+        suggestions: [],
+        trending: { hashtags: [], creators: [] },
+        recent: [],
+        filters: DEFAULT_FILTERS,
+        loading: false,
+        hasMore: true,
+        cursor: null,
+        selectedTab: 'all',
+        isSearching: false,
+        isFocused: false,
+        showSuggestions: false,
+      }),
     }),
     {
       name: 'arvdoul-search-store',

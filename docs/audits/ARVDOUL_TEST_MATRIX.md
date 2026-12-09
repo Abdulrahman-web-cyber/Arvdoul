@@ -209,3 +209,12 @@ No production verification is claimed.
 | Full suite | Jest | All | 3055 passed, 5 skipped, 3060 total |
 | Build | `npm run build` | Static | Exit 0 |
 | Lint | `npm run lint` | Static | 0 errors, 0 warnings |
+
+## Batch 11 — production crash and account isolation
+
+| Area | Test | Type | Status |
+| --- | --- | --- | --- |
+| Participant list shape (array/object/null) | `collectionShape` | Unit | Pass |
+| Persisted search/video store reset | `accountStoreIsolation` | Unit/static | Pass |
+| Full suite | Jest | All | 3061 passed, 5 skipped, 3066 total |
+| Build / lint | `npm run build`, `npm run lint` | Static | Exit 0 / 0 warnings |

@@ -26,6 +26,8 @@ import { PRIVATE_PROFILE_FIELDS } from "../config/profileContracts.js";
 import { IDENTITY_INFO_FIELDS } from "../services/profileReadModel.js";
 import { useUserSettings } from "../hooks/useUserSettings.js";
 import { useMessagingStore } from "../store/messagingStore";
+import { useSearchStore } from "../store/searchStore";
+import { useVideoStore } from "../store/videoStore";
 
 const AuthContext = createContext(null);
 const _attemptedDailyLogin = new Set();
@@ -460,6 +462,8 @@ export function AuthProvider({ children }) {
     useProfileStore.getState().clear();
     useAnalyticsStore.getState().clear();
     useMessagingStore.getState().reset();
+    useSearchStore.getState().clearSession();
+    useVideoStore.getState().clearSession();
     clearUserDataRef.current();
     import('../services/communityService.js')
       .then(({ getCommunityService }) => getCommunityService?.()?.clearCache?.())
@@ -1204,6 +1208,8 @@ export function AuthProvider({ children }) {
             if (lastProfileUidRef.current && lastProfileUidRef.current !== firebaseUser.uid) {
               useProfileStore.getState().clear();
               useAnalyticsStore.getState().clear();
+              useSearchStore.getState().clearSession();
+              useVideoStore.getState().clearSession();
               // The in-memory service cache is keyed by uid; a leftover entry
               // from the departing account would be served to the new one.
               try {

@@ -1005,6 +1005,8 @@ Blocked, Unresolved.
 - `npm run lint` 0 errors / 0 warnings; `npm run build` exit 0.
 - Functional regressions N739–N743 were code fixes; N744–N748 were code/config hygiene; N749 was test drift only.
 - No production deploy, migration or data change was performed.
+| N750 | Messaging / UI resilience | High | Fixed, automated tests pass | Opening conversation settings (or forwarding) crashed with `((intermediate value) || []).map is not a function` when `participantDetails` was a keyed object | service hydration writes an object map, while several screens assumed an array | shared `asArray()` normaliser used by conversation settings and chat forwarding | `collectionShape`, full Jest | static/unit |
+| N751 | Privacy / account isolation | High | Fixed, automated tests pass | Persisted search history, watch history and watch-later state survived logout/account switch | `arvdoul-search-store` and `arvdoul-video-store` had no session-clearing action and AuthContext cleared only profile/analytics/messaging | `clearSession()` on both stores, invoked from sign-out and account-switch paths | `accountStoreIsolation` | static/unit |
 
 ### Audited with no new confirmed defect
 

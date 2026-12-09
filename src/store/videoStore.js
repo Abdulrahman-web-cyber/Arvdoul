@@ -210,6 +210,8 @@ const useVideoStore = create(
         watchLater: get().watchLater,
       }),
 
+      clearSession: () => set({ ...initialState }),
+
       // Navigation helpers
       goToNextVideo: () => {
         const { videos, currentIndex } = get();
