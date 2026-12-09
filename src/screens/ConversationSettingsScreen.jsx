@@ -10,9 +10,11 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { cn } from '../lib/utils';
 import { unknownNumber } from '../lib/unknownNumber.js';
-import { ArrowLeft, Settings, Bell, BellOff, Users, LogOut, Loader2, Pin, Info, Archive, ArchiveRestore, Timer, EyeOff, Eye } from 'lucide-react';
+import { Settings, Bell, BellOff, Users, LogOut, Loader2, Pin, Info, Archive, ArchiveRestore, Timer, EyeOff, Eye } from 'lucide-react';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
+import { asArray } from '../utils/collectionShape.js';
+import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
 
 export default function ConversationSettingsScreen() {
   const confirm = useConfirm();
@@ -185,12 +187,7 @@ export default function ConversationSettingsScreen() {
   };
 
   const memberCount = unknownNumber(conv?.participants?.length);
-  const rawDetails = conv?.participantDetails;
-  const detailsList = Array.isArray(rawDetails)
-    ? rawDetails
-    : rawDetails && typeof rawDetails === 'object'
-      ? Object.values(rawDetails)
-      : [];
+  const detailsList = asArray(conv?.participantDetails);
   const memberNames = detailsList
     .filter((p) => p && typeof p === 'object')
     .map((p) => p.displayName || p.name || p.username)
@@ -207,12 +204,7 @@ export default function ConversationSettingsScreen() {
   return (
     <div className={cn("flex-1 min-h-0 h-full overflow-y-auto", colors.bg)}>
       {!hasTopAppBar && (
-        <div className={cn("sticky top-0 z-10 flex items-center gap-3 border-b px-4 py-3 backdrop-blur-xl", isDark ? "bg-[#050B24]/90 border-white/[0.08]" : "bg-white/90 border-slate-200")}>
-          <button type="button" onClick={() => navigate(-1)} aria-label="Go back" className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full transition hover:bg-slate-100 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple">
-            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
-          </button>
-          <h1 className={cn("flex-1 text-lg font-semibold", colors.text)}>Conversation Settings</h1>
-        </div>
+        <ScreenHeader title="Conversation Settings" onBack={() => navigate(-1)} />
       )}
 
       <main className="max-w-md mx-auto px-4 py-6 space-y-4">

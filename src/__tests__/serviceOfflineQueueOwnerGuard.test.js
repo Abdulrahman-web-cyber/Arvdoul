@@ -38,7 +38,7 @@ const QUEUES = [
   {
     label: 'messages',
     service: 'src/services/messagesService.js',
-    ownerAtEnqueue: /const record = \{\s*\.\.\.message,\s*ownerUid/,
+    ownerAtEnqueue: /const record = \{\s*\.\.\.(?:message|safePayload),\s*ownerUid/,
     drainMarker: 'async sync()',
     sessionExpr: 'const sessionUid = this.service?.auth?.currentUser?.uid',
     purgeExport: 'export async function purgeMessageQueueForOwner',

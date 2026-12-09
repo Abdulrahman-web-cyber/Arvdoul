@@ -910,9 +910,7 @@ class UltimateFeedService {
           id: doc.id,
           ...data,
           _source: 'for_you',
-          _score: (typeof data.personalizationScore === 'number' && data.personalizationScore > 0)
-            ? data.personalizationScore
-            : undefined,
+          _score: data.personalizationScore ?? 0,
           createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
           updatedAt: data.updatedAt?.toDate?.() || (data.updatedAt ? new Date(data.updatedAt) : new Date())
         });
@@ -1129,9 +1127,7 @@ class UltimateFeedService {
           id: doc.id,
           ...data,
           _source: 'discover',
-          _score: (typeof data.personalizationScore === 'number' && data.personalizationScore > 0)
-            ? data.personalizationScore
-            : undefined,
+          _score: data.personalizationScore ?? 0,
           createdAt: data.createdAt?.toDate?.() || (data.createdAt ? new Date(data.createdAt) : new Date()),
           updatedAt: data.updatedAt?.toDate?.() || (data.updatedAt ? new Date(data.updatedAt) : new Date())
         });

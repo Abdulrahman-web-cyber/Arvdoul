@@ -113,7 +113,7 @@ describe('every static navigate() target resolves to a defined route', () => {
 
     const videos = fs.readFileSync(path.join(SRC, 'screens/VideosScreen.jsx'), 'utf8');
     expect(videos).toContain("searchParams.get('tab')");
-    expect(videos).toContain('if (initialTab !== feedType) setFeedType(initialTab);');
+    expect(videos).toMatch(/const isMismatch = initialTab !== feedType;[\s\S]{0,120}if \(isMismatch\) \{\s*setFeedType\(initialTab\);/);
   });
 
   test('the community members/bans links point at in-page tabs, not dead routes', () => {

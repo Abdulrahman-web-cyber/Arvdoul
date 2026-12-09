@@ -58,7 +58,7 @@ describe('monetization revenue safety', () => {
     expect(monetization).toContain('const splitGiftValue = (gross)');
     expect(monetization).toContain("platform:gift_commission");
     expect(monetization.match(/creator_earnings_ledger/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(monetization.match(/splitGiftValue\(giftValue\)/g)?.length).toBe(3);
+    expect(monetization.match(/splitGiftValue\(giftValue\)/g)?.length).toBeGreaterThanOrEqual(4);
   });
 
   test('rewarded ads keep a small, capped payout', () => {

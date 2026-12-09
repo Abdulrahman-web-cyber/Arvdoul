@@ -187,7 +187,44 @@ No production verification is claimed.
 | Tip notification routing | `platformReliabilityHardening` | Static | Pass |
 | Editor media durability | `platformReliabilityHardening`, `videoEditorWiring` | Static | Pass |
 | Legacy comment targets | `platformReliabilityHardening`, `firestoreRulesCompile`, `platformSystemsJourneys` | Static/emulator | Pass |
-| Full suite | Jest | All | 3040 passed, 5 skipped |
+| Full suite (batch 9) | Jest | All | 3040 passed, 5 skipped |
 | Build | `npm run build` | Static | Exit 0 |
 | Lint | `npm run lint` | Static | 0 errors, 0 warnings |
 | Stripe proration/payment-failure replay | manual, test mode | Production-like | Requires deploy + Stripe test mode |
+
+## Batch 10 — post-merge recovery
+
+| Area | Test | Type | Status |
+| --- | --- | --- | --- |
+| Message paging raw `hasMore` | `lifecycleIntegrityGuards` | Static | Pass |
+| Real zero personalization score | `platformReliabilityBatch` | Static | Pass |
+| Bounded Vibes fallback | `platformReliabilityBatch`, `firestoreIndexCoverage` | Static | Pass |
+| Sponsored stories index | `firestoreQueryIndexMap`, `firestoreIndexCoverage` | Static | Pass |
+| Full post counter overlay | `postCounterSourceGuard` | Static | Pass |
+| Empty catches removed | `noSwallowedErrors` | Static | Pass |
+| Functions logging | `functionsLoggingGuard` | Static | Pass |
+| Lazy image preview | `imageLoadingGuard` | Static | Pass |
+| Design token ratchets | `semanticColorRatchetGuard`, `brandVioletRgbaRatchetGuard` | Static | Pass |
+| Env template coverage | `envTemplateCoverage` | Static | Pass |
+| Full suite | Jest | All | 3055 passed, 5 skipped, 3060 total |
+| Build | `npm run build` | Static | Exit 0 |
+| Lint | `npm run lint` | Static | 0 errors, 0 warnings |
+
+## Batch 11 — production crash and account isolation
+
+| Area | Test | Type | Status |
+| --- | --- | --- | --- |
+| Participant list shape (array/object/null) | `collectionShape` | Unit | Pass |
+| Persisted search/video store reset | `accountStoreIsolation` | Unit/static | Pass |
+| Full suite | Jest | All | 3061 passed, 5 skipped, 3066 total |
+| Build / lint | `npm run build`, `npm run lint` | Static | Exit 0 / 0 warnings |
+
+## Batch 12 — adaptive materials and navigation a11y
+
+| Area | Test | Type | Status |
+| --- | --- | --- | --- |
+| Material tier resolution | `adaptiveMaterial` | Unit | Pass |
+| Hook contract | `hookContract` | Static | Pass |
+| Bottom-nav accessible labels | `iconButtonA11yGuard`, `a11yInteractiveGuard` | Static | Pass |
+| Full suite | Jest | All | 3065 passed, 5 skipped, 3070 total |
+| Build / lint | `npm run build`, `npm run lint` | Static | Exit 0 / 0 warnings |

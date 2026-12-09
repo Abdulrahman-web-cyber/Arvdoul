@@ -120,7 +120,8 @@ describe('N625 · group settings are written where the server reads them', () =>
   const fn = body.slice(0, body.indexOf('async setUserRole('));
 
   test('a settings edit is merged onto `settings`, not a parallel map', () => {
-    expect(fn).toMatch(/safeUpdates\.settings = \{ \.\.\.\(conv\.conversation\.settings \|\| \{\}\), \.\.\.settingsPatch \}/);
-    expect(fn).toMatch(/delete safeUpdates\.groupSettings/);
+    expect(fn).toMatch(/payload\.settings = normalized/);
+    expect(fn).toContain('this.updateGroupSettings(conversationId, payload)');
+    expect(fn).not.toMatch(/payload\.groupSettings\s*=/);
   });
 });

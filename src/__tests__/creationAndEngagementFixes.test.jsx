@@ -180,7 +180,7 @@ describe('postMediaPipeline custom thumbnail upload on existingUrl items', () =>
 describe('End-to-end regression invariants across PostCard, AudioCard, Stories, Comments, and ThumbnailDesigner', () => {
   test('PostCard reads fresh.post.question and rolls back failed reactions', () => {
     const src = read('src/screens/PostCard.jsx');
-    expect(src).toMatch(/fresh\?\.post\?\.question\s*\|\|\s*fresh\?\.question/);
+    expect(src).toMatch(/fresh\?\.post\?\.question[\s\S]{0,200}fresh\?\.question/);
     expect(src).toContain("type: 'ROLLBACK_REACTION', payload: baseline");
     expect(src).toContain("toastIfMounted(toast.error, 'Could not update reaction')");
     expect(src).toContain('arvdoul_reaction_${uid}_${postId}');

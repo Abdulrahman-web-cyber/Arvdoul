@@ -100,7 +100,7 @@ describe('getMessagingInstance when FCM is unsupported', () => {
     const src = read('src/services/notificationsService.js');
     const getFreshStart = src.indexOf('async _getFreshPushToken()');
     expect(getFreshStart).toBeGreaterThan(-1);
-    const getFreshBody = src.slice(getFreshStart, getFreshStart + 1200);
+    const getFreshBody = src.slice(getFreshStart, getFreshStart + 2000);
     expect(getFreshBody).toContain("Notification.permission !== 'granted'");
     expect(getFreshBody).toContain("messaging/permission-blocked");
   });

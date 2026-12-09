@@ -356,17 +356,21 @@ describe('firestore.rules messaging membership (regression guards)', () => {
     expect(rules).toContain("request.resource.data.get('deliveredTo', []).removeAll([uid()]) ==");
   });
 
-  test('leaveGroup sends the "left" notice before the membership update', () => {
-    // The create rule requires the sender to still be a participant; after the
-    // removal the departing member is not, so the notice must come first.
+  test('leaveGroup delegates the membership change and notice to the server transaction', () => {
+    // The client cannot write a "left" notice after its own removal (the create
+    // rule requires the sender to still be a participant). The server callable
+    // writes the membership update and the system event atomically with the
+    // Admin SDK, which bypasses client rules.
     const svc = fs.readFileSync(path.join(root, 'src/services/messagesService.js'), 'utf8');
     const start = svc.indexOf('async leaveGroup');
     const body = svc.slice(start, svc.indexOf('\n  async ', start + 1));
-    const noticeAt = body.indexOf("'user_left'");
-    const removalAt = body.indexOf('participants: arrayRemove(userId)');
-    expect(noticeAt).toBeGreaterThan(-1);
-    expect(removalAt).toBeGreaterThan(-1);
-    expect(noticeAt).toBeLessThan(removalAt);
+    expect(body).toContain("action: 'leave'");
+    expect(body).toContain('this.manageGroupMember(');
+
+    const server = fs.readFileSync(path.join(root, 'functions/messaging.js'), 'utf8');
+    expect(server).toContain("eventType: 'user_left'");
+    expect(server).toContain('tx.set(sysRef');
+    expect(server).toContain('participants: FieldValue.arrayRemove(uid)');
   });
 });
 

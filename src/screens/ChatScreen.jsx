@@ -42,6 +42,7 @@ import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.j
 import { ChatSkeleton } from '../components/UI/Skeleton.jsx';
 import { patchWarmConversationPreview, patchWarmConversationUnread, readWarmThread, writeWarmThread, removeWarmThread } from '../utils/localContentCache.js';
 import { filterLiveMessages } from '../utils/messageExpiry.js';
+import { asArray } from '../utils/collectionShape.js';
 import EmptyState from '../design-system/EmptyState.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { cn } from '../lib/utils';
@@ -3844,7 +3845,7 @@ export default function ChatScreen() {
                 <p className="text-sm text-gray-400 text-center py-8">No other conversations to forward to.</p>
               ) : (
                 forwardConversations.map((c) => {
-                  const other = (c.participantDetails || []).find((p) => p.id !== uid);
+                  const other = asArray(c.participantDetails).find((p) => p.id !== uid);
                   const name = c.title || other?.displayName || other?.name || 'Conversation';
                   return (
                     <button

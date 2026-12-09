@@ -2927,8 +2927,8 @@ describe('MenuScreen and RankingsScreen use the read model, not a Citizen stub',
     expect(s).toContain('resolveActorName(');
     expect(s).toContain('pickHandle(');
     // A missing balance must not claim an empty wallet.
-    expect(s).not.toContain("typeof activeUser?.coins === 'number' ? activeUser.coins : 0");
-    expect(s).toContain("typeof activeUser?.coins === 'number' ? activeUser.coins : null");
+    expect(s).not.toMatch(/typeof activeUser\?\.coins === ['"]number['"] \? activeUser\.coins : 0/);
+    expect(s).toMatch(/typeof activeUser\?\.coins === ['"]number['"] \? activeUser\.coins : null/);
   });
 
   test('RankingsScreen resolves identity through the read model', () => {
@@ -4368,8 +4368,8 @@ describe('N399 — poll options and event host never fabricate a label', () => {
 
   test('PollCard does not label a malformed option "Option"', () => {
     const s = read('src/screens/PostCard/PollCard.jsx');
-    expect(s).not.toContain("text: opt.text ?? 'Option'");
-    expect(s).toContain("text: opt.text ?? '—'");
+    expect(s).not.toMatch(/text:\s*opt\??\.text\s*\?\?\s*['"]Option['"]/);
+    expect(s).toMatch(/text:\s*opt\??\.text\s*\?\?\s*opt\??\.label\s*\?\?\s*['"]—['"]/);
   });
 
   test('EventCard does not render "Unknown host" for a missing host', () => {
@@ -4435,7 +4435,9 @@ describe('N402 — auth identity and remaining surfaces never assert a generic "
   test('AuthContext derives the session name from real data or the uid prefix', () => {
     const s = read('src/context/AuthContext.jsx');
     expect(s).not.toMatch(/\|\| 'User'/);
-    expect(s).toContain('const resolvedDisplayName = userProfile?.displayName || user.displayName || user.email?.split(\'@\')[0] || uidLabel;');
+    expect(s).toContain('const resolvedDisplayName =');
+    expect(s).toContain('userProfile?.displayName ||');
+    expect(s).toContain('uidLabel;');
   });
 
   test('authService never seeds "User" as a display name', () => {

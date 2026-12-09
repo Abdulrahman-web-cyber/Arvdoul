@@ -11,6 +11,7 @@ import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
 import PropTypes from "prop-types";
 import { motion, AnimatePresence } from "framer-motion";
 import { Search, Star, SlidersHorizontal, Image as ImageIcon } from "lucide-react";
+import { LazyImage } from './LazyImage';
 
 // ARVDOUL Design System
 const DNA_GRADIENT = BRAND_GRADIENT;
@@ -90,7 +91,7 @@ const FilterThumbnail = memo(({
       >
         {/* Filter preview */}
         {previewUrl ? (
-          <img
+          <LazyImage
             src={previewUrl}
             alt=""
             loading="lazy"

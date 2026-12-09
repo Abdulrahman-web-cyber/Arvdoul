@@ -9,6 +9,7 @@ const admin = require('firebase-admin');
 const { checkRateLimit } = require('./rateLimit');
 const { getUserIdFromContext } = require('./auth');
 const { awardXpSafe } = require('./xpAward');
+const { logger } = require('./logger');
 
 const db = admin.firestore();
 
@@ -128,7 +129,7 @@ exports.votePoll = functions.https.onCall(async (data, context) => {
     return { success: true, poll: result };
   } catch (err) {
     if (err instanceof functions.https.HttpsError) throw err;
-    console.error('[polls] votePoll unexpected failure:', err);
+    logger.error('[polls] votePoll unexpected failure', { error: err?.message || String(err) });
     throw new functions.https.HttpsError('internal', err?.message || 'Failed to record poll vote');
   }
 });
@@ -262,7 +263,7 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
     return { success: true, options: result.options, totalVotes: result.totalVotes };
   } catch (err) {
     if (err instanceof functions.https.HttpsError) throw err;
-    console.error('[polls] votePostPoll unexpected failure:', err);
+    logger.error('[polls] votePostPoll unexpected failure', { error: err?.message || String(err) });
     throw new functions.https.HttpsError('internal', err?.message || 'Failed to record poll vote');
   }
 });
