@@ -5,7 +5,6 @@ import { motion } from 'framer-motion';
 import { TrendingUp, Hash, Users, Eye, MessageCircle, Award } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { cn, formatCount } from '../../lib/searchUtils';
-import { brandRgba } from '../../design-system/tokens.js';
 import ProfileAvatar from '../profile/ProfileAvatar';
 
 /**
@@ -62,7 +61,7 @@ const TrendingSection = memo(({
             ? 'bg-white/[0.06] border-white/12'
             : 'bg-white border-slate-200 shadow-sm'
         )}
-        style={isDark ? { boxShadow: `0 25px 80px ${brandRgba(0.15)}` } : undefined}
+        style={isDark ? { boxShadow: '0 24px 64px rgba(0,0,0,0.35)' } : undefined}
       >
         {loading ? (
           <LoadingSkeleton type={type} isDark={isDark} />

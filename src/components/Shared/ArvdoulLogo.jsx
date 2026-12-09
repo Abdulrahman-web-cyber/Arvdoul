@@ -54,7 +54,7 @@ export const ArvdoulEmblem = memo(({
       <LazyImage
         src={logoSrc}
         alt={alt}
-        className="w-full h-full object-contain block select-none pointer-events-none drop-shadow-[0_2px_12px_rgba(139,30,243,0.35)]"
+        className="w-full h-full object-contain block select-none pointer-events-none"
         loading="eager"
         decoding="async"
       />

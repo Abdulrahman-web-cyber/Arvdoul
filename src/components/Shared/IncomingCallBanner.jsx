@@ -152,7 +152,7 @@ export default function IncomingCallBanner() {
             type="button"
             onClick={accept}
             aria-label={isVideoCall ? 'Accept video call' : 'Accept voice call'}
-            className="min-w-[44px] min-h-[44px] rounded-full bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue flex items-center justify-center text-white shadow-arvdoul-glow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue flex items-center justify-center text-white shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white shrink-0"
           >
             {isVideoCall ? <Video className="w-5 h-5" /> : <Phone className="w-5 h-5" />}
           </button>

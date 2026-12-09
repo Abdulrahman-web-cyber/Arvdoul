@@ -221,12 +221,12 @@ export const ProfileVerificationModal = memo(({
           {isVerified ? (
             /* Mode 1: Already Verified */
             <div className="space-y-4 text-center py-4">
-              <div className="relative mx-auto w-20 h-20 rounded-full p-[3px] bg-gradient-to-tr from-arvdoul-purple to-arvdoul-glow-cyan shadow-arvdoul-glow flex items-center justify-center">
+              <div className="relative mx-auto w-20 h-20 rounded-full p-[3px] bg-gradient-to-tr from-arvdoul-purple to-arvdoul-cyan shadow-lg flex items-center justify-center">
                 <div className={cn("w-full h-full rounded-full flex items-center justify-center", isDark ? "bg-[#03071B]" : "bg-white")}>
                   <BadgeCheck className="w-10 h-10 fill-arvdoul-purple text-white" />
                 </div>
-                <div className="absolute -top-1 -right-1 text-arvdoul-glow-cyan">
-                  <Sparkles className="w-6 h-6 fill-arvdoul-glow-cyan" />
+                <div className="absolute -top-1 -right-1 text-arvdoul-cyan">
+                  <Sparkles className="w-6 h-6 fill-arvdoul-cyan" />
                 </div>
               </div>
 

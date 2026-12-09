@@ -429,7 +429,7 @@ const ProfileQRScannerModal = memo(({
 
         {/* Modal Header */}
         <div className="text-center mb-4">
-          <div className="w-12 h-12 mx-auto mb-2 rounded-2xl bg-gradient-to-tr from-arvdoul-purple to-arvdoul-glow-cyan flex items-center justify-center text-white shadow-lg shadow-purple-500/25">
+          <div className="w-12 h-12 mx-auto mb-2 rounded-2xl bg-gradient-to-tr from-arvdoul-purple to-arvdoul-cyan flex items-center justify-center text-white shadow-lg shadow-purple-500/25">
             <ScanLine className="w-6 h-6" />
           </div>
           <h3 className="text-lg font-bold">Scan Profile QR Code</h3>
@@ -524,7 +524,7 @@ const ProfileQRScannerModal = memo(({
                   <div className="absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-purple-500 rounded-br-xl" />
 
                   {/* Animated Laser Sweep */}
-                  <div className="absolute inset-x-0 h-0.5 bg-gradient-to-r from-transparent via-cyan-400 to-transparent shadow-[0_0_12px_#38bdf8] animate-[bounce_2.5s_ease-in-out_infinite]" />
+                  <div className="absolute inset-x-0 h-0.5 bg-gradient-to-r from-transparent via-cyan-400 to-transparent animate-[bounce_2.5s_ease-in-out_infinite]" />
                 </div>
 
                 <div className="absolute bottom-2 inset-x-0 text-center pointer-events-none">

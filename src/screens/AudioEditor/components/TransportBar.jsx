@@ -75,7 +75,7 @@ export default function TransportBar({
         "px-4 py-2 rounded-xl border flex items-center gap-2 font-mono select-none",
         isDark ? "bg-[#03071B] border-white/10" : "bg-slate-950 border-gray-300 text-white"
       )}>
-        <span className="text-emerald-400 text-lg font-black tracking-widest drop-shadow-[0_0_8px_rgba(52,211,153,0.6)]">
+        <span className="text-emerald-400 text-lg font-black tracking-widest">
           {formatLEDTime(currentTime)}
         </span>
         <span className="text-gray-500 text-xs">/</span>
@@ -187,7 +187,7 @@ export default function TransportBar({
           {(spectrum.length ? spectrum : new Array(8).fill(0)).map((value, i) => (
             <div
               key={i}
-              className="w-1 rounded-full bg-gradient-to-t from-arvdoul-blue to-arvdoul-glow-magenta transition-all duration-75"
+              className="w-1 rounded-full bg-gradient-to-t from-arvdoul-blue to-arvdoul-magenta transition-all duration-75"
               style={{ height: `${Math.max(2, (value / 255) * 18)}px` }}
             />
           ))}

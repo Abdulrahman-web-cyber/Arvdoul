@@ -2802,7 +2802,7 @@ const CSS = `
 }
 
 .arv-word[data-treatment="refined"] > svg{
-  filter:drop-shadow(0 1.5px 1px rgba(38,16,126,.28));
+  filter:drop-shadow(0 1.5px 1px rgba(0,0,0,.28));
 }
 
 .arv-descriptor{

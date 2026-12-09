@@ -5,7 +5,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Check, RotateCcw } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { cn } from '../../lib/utils';
-import { brandRgba } from '../../design-system/tokens.js';
 
 /**
  * Search Filters Modal Component
@@ -77,7 +76,7 @@ const SearchFilters = memo(({
             )}
             style={{
               maxHeight: '85vh',
-              boxShadow: isDark ? `0 -25px 80px ${brandRgba(0.15)}` : undefined,
+              boxShadow: isDark ? '0 -24px 64px rgba(0,0,0,0.35)' : undefined,
             }}
           >
             {/* Header */}

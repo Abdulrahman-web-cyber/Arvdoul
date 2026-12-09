@@ -15,7 +15,7 @@ import { useVideoStore } from '../../store/videoStore';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { formatDuration, formatViewCount } from '../../utils/videoUtils';
-import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import useDoubleTap from '../../hooks/useDoubleTap.js';
 import useHlsVideo from '../../hooks/useHlsVideo.js';
 import { toggleSparkCreatorFollow } from '../../hooks/useSparkInteractions.js';
@@ -424,7 +424,7 @@ const VideoCard = memo(({
               }}
             >
               <div className="relative">
-                <Heart className="w-24 h-24 text-red-500 fill-red-500 filter drop-shadow-[0_0_25px_rgba(239,68,68,0.9)]" />
+                <Heart className="w-24 h-24 text-red-500 fill-red-500" />
                 <Sparkles className="w-8 h-8 text-amber-300 absolute -top-2 -right-2 animate-bounce" />
               </div>
             </motion.div>
@@ -529,7 +529,7 @@ const VideoCard = memo(({
                   <Heart
                     className={`w-6 h-6 transition-colors ${
                       video?.isLiked
-                        ? 'text-red-500 fill-red-500 drop-shadow-[0_0_12px_rgba(239,68,68,0.8)]'
+                        ? 'text-red-500 fill-red-500'
                         : 'text-white'
                     }`}
                   />
@@ -1020,7 +1020,7 @@ const VideoCard = memo(({
                 })}
                 <div
                   className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white ring-2 ring-arvdoul-purple transition-transform group-hover:scale-125"
-                  style={{ left: `${progress}%`, boxShadow: `0 0 10px ${brandRgba(0.85)}` }}
+                  style={{ left: `${progress}%`, boxShadow: '0 1px 4px rgba(0,0,0,0.35)' }}
                 />
               </div>
 

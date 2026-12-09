@@ -377,6 +377,7 @@ jobs:
           src/__tests__/featureFlagConsumption.test.js
           src/__tests__/userServiceContract.test.js
           src/__tests__/designTokenDriftGuard.test.js
+          src/__tests__/zeroGlowGuard.test.js
           src/__tests__/brandVioletRgbaRatchetGuard.test.js
           src/__tests__/avatarPaletteConsistency.test.js
           src/__tests__/designSystemPrimitives.test.jsx

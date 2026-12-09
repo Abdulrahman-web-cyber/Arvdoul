@@ -14,7 +14,7 @@
  * trigger a visual regression review of the whole app.
  */
 
-export const TOKEN_VERSION = '1.2.0';
+export const TOKEN_VERSION = '1.3.0';
 
 export const tokens = {
   version: TOKEN_VERSION,
@@ -28,8 +28,6 @@ export const tokens = {
       cyan: '#0088FF',
       pink: '#C82BFF',
       fuchsia: '#8B1EF3',
-      glowPink: '#C82BFF',
-      glowBlue: '#0088FF',
       gradient: 'linear-gradient(135deg, #8B1EF3 0%, #4431F7 50%, #055BFB 100%)',
     },
     bg: {
@@ -99,8 +97,8 @@ export const tokens = {
     md: '0 4px 12px rgba(2, 4, 10, 0.15)',
     lg: '0 12px 32px rgba(2, 4, 10, 0.2)',
     dialog: '0 24px 64px rgba(2, 4, 10, 0.35)',
-    glow: '0 0 20px rgba(139, 30, 243, 0.25)',
-    glowStrong: '0 0 32px rgba(139, 30, 243, 0.45)',
+    contact: '0 2px 6px rgba(0, 0, 0, 0.14)',
+    floating: '0 8px 24px rgba(0, 0, 0, 0.22)',
   },
 
   /** Glassmorphism backdrop blur. */
@@ -108,6 +106,20 @@ export const tokens = {
     backdropBlur: '24px',
     backdropBlurHeavy: '40px',
     saturate: '180%',
+  },
+
+  /** Optical liquid material. Natural reflection and depth only — no glow. */
+  material: {
+    glassDark: 'rgba(13, 20, 39, 0.64)',
+    glassLight: 'rgba(248, 250, 255, 0.66)',
+    blurSubtle: '12px',
+    blurStandard: '20px',
+    blurDeep: '28px',
+    saturation: '155%',
+    edgeDark: 'rgba(255, 255, 255, 0.15)',
+    edgeLight: 'rgba(0, 0, 0, 0.08)',
+    reflection: 'rgba(255, 255, 255, 0.16)',
+    lowerReflection: 'rgba(255, 255, 255, 0.035)',
   },
 
   /**
@@ -229,17 +241,14 @@ export const brandHexRgba = (hex, alpha) => {
 };
 
 /**
- * The Arvdoul screen canvas: the base background colour with a soft brand-violet
- * radial glow anchored at the top. Several screens hand-rolled this identical
- * `radial-gradient(circle at 50% 0%, rgba(139,30,243,0.1) 0%, transparent 50%),
- * #03071B` string with the brand violet as a decimal literal; this is the one
- * implementation so the glow tracks the tokens.
+ * The Arvdoul screen canvas: a neutral vertical surface gradient from the
+ * elevated background to the base background. No colored glow.
  *
  * @param {boolean} isDark
  * @returns {string} a CSS `background` value
  */
 export function brandCanvasBackground(isDark) {
-  const glow = isDark ? 0.1 : 0.05;
   const base = isDark ? tokens.color.bg.dark : tokens.color.bg.light;
-  return `radial-gradient(circle at 50% 0%, ${brandRgba(glow)} 0%, transparent 50%), ${base}`;
+  const elevated = isDark ? tokens.color.bg.darkElevated : tokens.color.bg.lightElevated;
+  return `linear-gradient(180deg, ${elevated} 0%, ${base} 42%, ${base} 100%)`;
 }

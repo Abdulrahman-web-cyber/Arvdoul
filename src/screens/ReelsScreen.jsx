@@ -610,7 +610,7 @@ export default function ReelsScreen() {
                 animate={{ scale: 1.3, opacity: 1 }}
                 exit={{ scale: 1.8, opacity: 0 }}
                 transition={{ duration: 0.6 }}
-                className="absolute z-30 pointer-events-none text-rose-500 drop-shadow-[0_0_24px_rgba(244,63,94,0.85)]"
+                className="absolute z-30 pointer-events-none text-rose-500"
               >
                 <Heart className="w-28 h-28 fill-current" />
               </motion.div>
@@ -741,7 +741,7 @@ export default function ReelsScreen() {
                 {activeTab === 'forYou' && (
                   <motion.span
                     layoutId="reelTab"
-                    className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full shadow-arvdoul-glow"
+                    className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full shadow-lg"
                     style={{ background: BRAND_GRADIENT }}
                   />
                 )}
@@ -766,7 +766,7 @@ export default function ReelsScreen() {
                 className="min-w-[44px] min-h-[44px] rounded-full bg-[#03071B]/50 backdrop-blur-xl border border-white/15 flex items-center justify-center hover:bg-[#03071B]/75 transition-colors relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <Camera className="w-4 h-4 text-white" aria-hidden="true" />
-                <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-arvdoul-glow-magenta text-white text-[9px] font-black flex items-center justify-center shadow" aria-hidden="true">
+                <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-arvdoul-magenta text-white text-[9px] font-black flex items-center justify-center shadow" aria-hidden="true">
                   +
                 </span>
               </button>
@@ -785,7 +785,7 @@ export default function ReelsScreen() {
               type="button"
               aria-label={`Open ${currentReel.creator.name || 'creator'} profile`}
               onClick={() => currentReel.creator.id && navigate(`/profile/${currentReel.creator.id}`)}
-              className="w-12 h-12 rounded-full p-0.5 cursor-pointer shadow-arvdoul-glow block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="w-12 h-12 rounded-full p-0.5 cursor-pointer shadow-lg block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               style={{ background: BRAND_GRADIENT }}
             >
               <LazyImage
@@ -891,7 +891,7 @@ export default function ReelsScreen() {
             className="flex flex-col items-center gap-1 group active:scale-90 transition-transform text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
             <div className={cn(
-              "w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center shadow-arvdoul-glow transition-colors",
+              "w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center shadow-lg transition-colors",
               isDark
                 ? "bg-amber-500/20 border-amber-500/45 hover:bg-amber-500/30"
                 : "bg-white/90 border-amber-300 hover:bg-amber-50 shadow-lg"
@@ -1015,7 +1015,7 @@ export default function ReelsScreen() {
               <span className="truncate text-[11px] font-semibold text-white/95">{currentReel.music}</span>
               <div className="flex items-center gap-0.5 flex-shrink-0 pl-1" aria-hidden="true">
                 <span className="w-0.5 h-2.5 bg-arvdoul-purple rounded-full" />
-                <span className="w-0.5 h-3.5 bg-arvdoul-glow-magenta rounded-full" />
+                <span className="w-0.5 h-3.5 bg-arvdoul-magenta rounded-full" />
                 <span className="w-0.5 h-2 bg-arvdoul-indigo rounded-full" />
               </div>
             </div>

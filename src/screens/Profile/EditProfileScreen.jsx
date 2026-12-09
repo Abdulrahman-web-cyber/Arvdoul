@@ -809,7 +809,7 @@ const STYLES = `
   --epf-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   position:relative;min-height:100vh;min-height:100dvh;box-sizing:border-box;
   font-family:var(--epf-font);color:var(--epf-text);background:var(--epf-bg);
-  --epf-grad:${BRAND_GRADIENT};--epf-glow:rgba(200,43,255,0.35);
+  --epf-grad:${BRAND_GRADIENT};--epf-depth:rgba(0,0,0,0.28);
   -webkit-text-size-adjust:100%;
 }
 .epf-root *,.epf-root *::before,.epf-root *::after{box-sizing:border-box}
@@ -827,7 +827,7 @@ const STYLES = `
   --epf-ok:#6EE7B7;--epf-warn:#FCD34D;--epf-err:#FB7185;--epf-err-bg:rgba(244,63,94,0.14);--epf-warn-bg:rgba(245,158,11,0.12);--epf-ok-bg:rgba(16,185,129,0.12);
   --epf-amber:#FCD34D;--epf-amber-soft:rgba(245,158,11,0.14);--epf-amber-edge:rgba(245,158,11,0.34);
   --epf-bar-bg:linear-gradient(180deg,rgba(150,160,255,0.12),rgba(8,12,44,0.56));--epf-bar-edge:rgba(255,255,255,0.12);--epf-bar-shadow:0 -14px 34px -18px rgba(0,0,0,0.6);
-  --epf-page-glow:radial-gradient(68% 34% at 86% -4%,${brandRgba(0.17)},transparent 70%),radial-gradient(58% 28% at 0% 42%,rgba(5,91,251,0.10),transparent 70%),radial-gradient(48% 24% at 62% 100%,rgba(200,43,255,0.07),transparent 70%);
+  --epf-page-sheen:linear-gradient(180deg,rgba(255,255,255,0.04),transparent 42%);
 }
 .epf-root[data-theme='light'],.epf-theme[data-theme='light']{
   --epf-bg:#F6F8FC;--epf-text:#0F172A;--epf-text2:#475569;--epf-text3:#64748B;
@@ -843,9 +843,9 @@ const STYLES = `
   --epf-ok:#047857;--epf-warn:#92400E;--epf-err:#E11D48;--epf-err-bg:rgba(225,29,72,0.08);--epf-warn-bg:rgba(217,119,6,0.10);--epf-ok-bg:rgba(5,150,105,0.10);
   --epf-amber:#92400E;--epf-amber-soft:rgba(217,119,6,0.11);--epf-amber-edge:rgba(217,119,6,0.36);
   --epf-bar-bg:linear-gradient(180deg,rgba(255,255,255,0.80),rgba(246,248,252,0.92));--epf-bar-edge:rgba(15,23,42,0.10);--epf-bar-shadow:0 -14px 30px -18px rgba(40,50,110,0.30);
-  --epf-page-glow:radial-gradient(68% 32% at 86% -4%,${brandRgba(0.09)},transparent 70%),radial-gradient(58% 26% at 0% 42%,rgba(5,91,251,0.06),transparent 70%);
+  --epf-page-sheen:linear-gradient(180deg,rgba(0,0,0,0.02),transparent 42%);
 }
-.epf-root::before{content:'';position:absolute;inset:0;pointer-events:none;background:var(--epf-page-glow);z-index:0}
+.epf-root::before{content:'';position:absolute;inset:0;pointer-events:none;background:var(--epf-page-sheen);z-index:0}
 .epf-main{position:relative;z-index:1;max-width:760px;margin:0 auto;padding:12px 16px 32px;display:flex;flex-direction:column;gap:16px}
 
 .epf-theme{--epf-grad:${BRAND_GRADIENT};--epf-font:var(--font-inter,'Inter'),ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--epf-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-family:var(--epf-font);color:var(--epf-text);background:var(--epf-bg);border-radius:14px;padding:4px}
@@ -913,7 +913,7 @@ const STYLES = `
 .epf-btn:hover{background:var(--epf-field-hover)}
 .epf-btn:active{transform:scale(0.98)}
 .epf-btn:disabled{opacity:.55;cursor:not-allowed;transform:none}
-.epf-btn[data-variant='primary']{color:#FFFFFF;border-color:transparent;background-color:${tokens.color.brand.indigo};background-image:var(--epf-grad);box-shadow:0 8px 18px -10px rgba(68,49,247,0.7),inset 0 1px 0 rgba(255,255,255,0.28)}
+.epf-btn[data-variant='primary']{color:#FFFFFF;border-color:transparent;background-color:${tokens.color.brand.indigo};background-image:var(--epf-grad);box-shadow:0 8px 18px -10px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,0.28)}
 .epf-btn[data-variant='primary']:hover{filter:brightness(1.07);background-image:var(--epf-grad)}
 .epf-btn[data-variant='ghost']{background:transparent;border-color:transparent;color:var(--epf-text2)}
 .epf-btn[data-variant='danger']{color:#FFFFFF;border-color:transparent;background:#E11D48}
@@ -970,7 +970,7 @@ const STYLES = `
 .epf-spin{animation:epf-spin .9s linear infinite}
 @keyframes epf-spin{to{transform:rotate(360deg)}}
 
-.epf-avatar-wrap{position:relative;flex:none;width:96px;height:96px;border-radius:50%;padding:3px;background-color:${tokens.color.brand.indigo};background-image:var(--epf-grad);box-shadow:0 10px 24px -12px var(--epf-glow)}
+.epf-avatar-wrap{position:relative;flex:none;width:96px;height:96px;border-radius:50%;padding:3px;background-color:${tokens.color.brand.indigo};background-image:var(--epf-grad);box-shadow:0 10px 24px -12px var(--epf-depth)}
 .epf-avatar{width:100%;height:100%;border-radius:50%;overflow:hidden;background:#0B1234;border:3px solid var(--epf-bg);position:relative}
 .epf-avatar img{width:100%;height:100%;object-fit:cover;display:block}
 .epf-avatar-btn{position:absolute;right:-2px;bottom:-2px;width:44px;height:44px;border-radius:50%;border:2px solid var(--epf-bg);background-color:${tokens.color.brand.indigo};background-image:var(--epf-grad);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
@@ -2435,9 +2435,9 @@ const SAFE_GRADIENT = typeof BRAND_GRADIENT === 'string' && /gradient\(/i.test(B
 
 function Shell({ theme, children }) {
   const themeName = theme === 'dark' ? 'dark' : 'light';
-  const glow = brandRgba(0.35);
+  const glow = 'rgba(0,0,0,0.28)';
   return (
-    <div className="epf-root" data-theme={themeName} style={{ '--epf-grad': SAFE_GRADIENT, '--epf-glow': glow }}>
+    <div className="epf-root" data-theme={themeName} style={{ '--epf-grad': SAFE_GRADIENT, '--epf-depth': glow }}>
       <style href="arvdoul-edit-profile-styles" precedence="medium">{STYLES}</style>
       {children}
     </div>

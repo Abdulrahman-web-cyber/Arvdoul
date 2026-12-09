@@ -51,8 +51,6 @@
   --arv-brand-cyan: #0088FF;
   --arv-brand-pink: #C82BFF;
   --arv-brand-fuchsia: #8B1EF3;
-  --arv-brand-glow-pink: #C82BFF;
-  --arv-brand-glow-blue: #0088FF;
   --arv-brand-gradient: linear-gradient(135deg, #8B1EF3 0%, #4431F7 50%, #055BFB 100%);
 
   /* Backgrounds */
@@ -106,13 +104,25 @@
   --arv-shadow-md: 0 4px 12px rgba(2, 4, 10, 0.15);
   --arv-shadow-lg: 0 12px 32px rgba(2, 4, 10, 0.2);
   --arv-shadow-dialog: 0 24px 64px rgba(2, 4, 10, 0.35);
-  --arv-shadow-glow: 0 0 20px rgba(139, 30, 243, 0.25);
-  --arv-shadow-glow-strong: 0 0 32px rgba(139, 30, 243, 0.45);
+  --arv-shadow-contact: 0 2px 6px rgba(0, 0, 0, 0.14);
+  --arv-shadow-floating: 0 8px 24px rgba(0, 0, 0, 0.22);
 
   /* Glass */
   --arv-glass-blur: 24px;
   --arv-glass-blur-heavy: 40px;
   --arv-glass-saturate: 180%;
+
+  /* Optical liquid material — no glow */
+  --arv-material-glass-dark: rgba(13, 20, 39, 0.64);
+  --arv-material-glass-light: rgba(248, 250, 255, 0.66);
+  --arv-material-blur-subtle: 12px;
+  --arv-material-blur-standard: 20px;
+  --arv-material-blur-deep: 28px;
+  --arv-material-saturation: 155%;
+  --arv-material-edge-dark: rgba(255, 255, 255, 0.15);
+  --arv-material-edge-light: rgba(0, 0, 0, 0.08);
+  --arv-material-reflection: rgba(255, 255, 255, 0.16);
+  --arv-material-lower-reflection: rgba(255, 255, 255, 0.035);
 
   /* Motion */
   --arv-duration-fast: 150ms;

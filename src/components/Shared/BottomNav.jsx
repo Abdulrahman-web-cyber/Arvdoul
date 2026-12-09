@@ -492,9 +492,7 @@ const NavigationItem = memo(function NavigationItem({
           aria-hidden="true"
           className="pointer-events-none absolute left-1/2 top-[8px] h-[34px] w-[58px] -translate-x-1/2 rounded-full"
           style={{
-            background: dark
-              ? `radial-gradient(circle,${brandRgba(0.16)},transparent 72%)`
-              : `radial-gradient(circle,${brandRgba(0.11)},transparent 72%)`,
+            background: dark ? "rgba(255,255,255,.06)" : "rgba(17,24,39,.05)",
           }}
         />
       )}

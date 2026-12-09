@@ -80,7 +80,7 @@ const STYLES = `
   --pmg-spec:
     linear-gradient(90deg,transparent,rgba(255,255,255,0.34) 50%,transparent) center top/72% 1px no-repeat,
     linear-gradient(180deg,rgba(255,255,255,0.11),rgba(255,255,255,0.02) 55%,transparent);
-  --pmg-glow:radial-gradient(90% 80% at 50% 0%,rgba(255,255,255,0.16),transparent 70%);
+  --pmg-sheen:radial-gradient(90% 80% at 50% 0%,rgba(255,255,255,0.16),transparent 70%);
   --pmg-rim:linear-gradient(140deg,rgba(255,255,255,0.34) 0%,rgba(255,255,255,0.08) 30%,rgba(255,255,255,0.03) 58%,rgba(0,136,255,0.34) 100%);
   --pmg-value:#FFFFFF;
   --pmg-label:#B4BFDE;
@@ -118,7 +118,7 @@ const STYLES = `
   --pmg-spec:
     linear-gradient(90deg,transparent,rgba(255,255,255,1) 50%,transparent) center top/76% 1px no-repeat,
     linear-gradient(180deg,rgba(255,255,255,0.80),rgba(255,255,255,0.18) 55%,transparent);
-  --pmg-glow:radial-gradient(90% 80% at 50% 0%,rgba(255,255,255,0.85),transparent 70%);
+  --pmg-sheen:radial-gradient(90% 80% at 50% 0%,rgba(255,255,255,0.85),transparent 70%);
   --pmg-rim:linear-gradient(145deg,#FFFFFF 0%,rgba(255,255,255,0.55) 30%,rgba(139,92,246,0.28) 68%,rgba(59,130,246,0.42) 100%);
   --pmg-value:#0F172A;
   --pmg-label:#475569;
@@ -197,7 +197,7 @@ button.pmg-tile{cursor:pointer;touch-action:manipulation;user-select:none;-webki
 /* Specular layer: clipped to the tile's own radius, decorative only */
 .pmg-fx{position:absolute;inset:0;z-index:0;border-radius:inherit;overflow:hidden;pointer-events:none}
 .pmg-fx::before{content:"";position:absolute;left:0;right:0;top:0;height:54%;background:var(--pmg-spec)}
-.pmg-fx::after{content:"";position:absolute;inset:0;background:var(--pmg-glow);opacity:0;transition:opacity .18s ease}
+.pmg-fx::after{content:"";position:absolute;inset:0;background:var(--pmg-sheen);opacity:0;transition:opacity .18s ease}
 
 /* Content */
 .pmg-content{

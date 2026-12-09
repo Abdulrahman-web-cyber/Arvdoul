@@ -202,7 +202,7 @@ button.pcd-folded-cell{cursor:pointer;transition:background-color .15s ease}
     radial-gradient(80% 70% at 102% 122%,rgba(var(--pcd-b),.5) 0%,transparent 62%),
     var(--pcd-brand);
   background-origin:border-box;
-  box-shadow:0 14px 24px -14px rgba(68,49,247,.7),inset 0 1px 1px rgba(255,255,255,.6),inset 0 -8px 14px -10px rgba(5,20,120,.55);
+  box-shadow:0 14px 24px -14px rgba(0,0,0,.24),inset 0 1px 1px rgba(255,255,255,.6),inset 0 -8px 14px -10px rgba(5,20,120,.55);
   transition:transform .15s ease,filter .15s ease}
 @media (hover:hover){.pcd-cta:hover{filter:brightness(1.07)}}
 .pcd-cta:active{transform:scale(.97)}

@@ -7,7 +7,7 @@
 
 import { useState, useCallback, useMemo, useEffect, memo } from "react";
 import { useTheme } from '../../context/ThemeContext';
-import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import PropTypes from "prop-types";
 import { motion, AnimatePresence } from "framer-motion";
 import { Search, Star, SlidersHorizontal, Image as ImageIcon } from "lucide-react";
@@ -15,7 +15,7 @@ import { LazyImage } from './LazyImage';
 
 // ARVDOUL Design System
 const DNA_GRADIENT = BRAND_GRADIENT;
-const DNA_SHADOW = `0 0 20px ${brandRgba(0.35)}`;
+const DNA_SHADOW = '0 8px 24px rgba(0,0,0,0.22)';
 
 /**
  * Filter presets with metadata

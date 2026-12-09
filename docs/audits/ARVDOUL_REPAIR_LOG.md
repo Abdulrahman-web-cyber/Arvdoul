@@ -388,3 +388,10 @@ performed.
 - **N753** — `useAdaptiveMaterial` resolves liquid/frosted/solid tiers from lite mode, blur capability and reduced transparency; `GlassCard`/`GlassButton` gate motion on it.
 - Added `ScreenHeader` and migrated the conversation-settings fallback header.
 - Verification: 301 suites, 3065 passed, 5 skipped, 3070 total; lint 0 warnings; build exit 0.
+
+## Batch 13 — zero-glow and material tokens
+
+- **N754** — removed `shadow-arvdoul-glow`, `--arv-shadow-glow`, branded `0 0` halo shadows and colored centered drop-shadow halos across 42 files; replaced with neutral depth.
+- **N755** — added `tokens.material` (glass, blur, saturation, edge, reflection) and neutral `brandCanvasBackground`; bumped tokens to 1.3.0.
+- Added `zeroGlowGuard.test.js`; full suite 302 suites / 3070 passed / 5 skipped; lint 0; build exit 0.
+- Navigation verified as exactly seven destinations: Home, Sparks, Chat, Create, Profile, Vibes, Alerts.

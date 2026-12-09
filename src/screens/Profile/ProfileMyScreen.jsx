@@ -343,7 +343,7 @@ const PMS_CSS = `
     radial-gradient(80% 70% at 102% 122%,rgba(var(--b),.5) 0%,transparent 62%),
     var(--pms-brand);
   background-origin:border-box;
-  box-shadow:0 16px 28px -14px rgba(68,49,247,.7),inset 0 1px 1px rgba(255,255,255,.6),inset 0 -10px 16px -10px rgba(5,20,120,.55);
+  box-shadow:0 16px 28px -14px rgba(0,0,0,.24),inset 0 1px 1px rgba(255,255,255,.6),inset 0 -10px 16px -10px rgba(5,20,120,.55);
   transition:transform .15s,filter .15s}
 /* glass variant: restores the glass surface that the signature rule above would otherwise override */
 .pms-btn.pms-glass{color:var(--tx);border-color:transparent;border-radius:14px;
@@ -407,7 +407,7 @@ button.pms-treasury:active{transform:scale(.985)}
   background:radial-gradient(85% 85% at 28% 14%,rgba(255,244,196,.48),rgba(var(--gold),0) 68%),linear-gradient(145deg,rgba(var(--gold),.34),rgba(var(--gold2),.24));
   border:1px solid rgba(var(--gold),.54);
   box-shadow:inset 0 1px 1px rgba(255,250,220,.48),inset 0 -8px 12px -10px rgba(var(--gold2),.55),0 8px 18px -10px rgba(var(--gold),.58)}
-.pms-coin svg{width:24px;height:24px;stroke-width:1.85;filter:drop-shadow(0 1px 4px rgba(var(--gold),.52))}
+.pms-coin svg{width:24px;height:24px;stroke-width:1.85;filter:drop-shadow(0 1px 4px rgba(0,0,0,.28))}
 .pms-eyebrow{display:block;font-size:12.5px;line-height:1.2;font-weight:700;letter-spacing:.02em;color:var(--tx2)}
 .pms-treasury .pms-eyebrow{color:var(--gold-tx)}
 .pms-balance{display:flex;align-items:baseline;gap:6px;min-width:0;min-height:28px}

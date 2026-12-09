@@ -346,7 +346,7 @@ export default function MultiTrackConsole({
           <div className="divide-y divide-inherit relative min-w-[600px]">
             {totalDuration > 0 && (
               <div
-                className="absolute top-0 bottom-0 w-0.5 bg-gradient-to-b from-arvdoul-glow-magenta to-arvdoul-blue z-20 pointer-events-none shadow-[0_0_8px_arvdoul-glow-magenta]"
+                className="absolute top-0 bottom-0 w-0.5 bg-gradient-to-b from-arvdoul-magenta to-arvdoul-blue z-20 pointer-events-none shadow-md"
                 style={{ left: `${(currentTime / duration) * 100}%` }}
               />
             )}

@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { Sparkles, CheckCircle, AlertCircle, Clock } from 'lucide-react';
-import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -259,10 +259,10 @@ const PollCard = React.memo(({
       postId, onAnalytics, isVoting]);
 
   const neonGradient = BRAND_GRADIENT;
-  const buttonGlow = `0 0 8px ${brandRgba(0.25)}`;
+  const buttonDepth = '0 2px 6px rgba(0,0,0,0.14)';
   const cardShadow = t.shadowDirectional || '0 8px 20px -6px rgba(0,0,0,0.3), 0 4px 12px rgba(0,0,0,0.1)';
   const hoverShadow = '0 12px 28px -8px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.2)';
-  const selectedGlow = `0 0 0 2px ${brandRgba(0.45)}, 0 0 14px rgba(68,49,247,0.25)`;
+  const selectedDepth = '0 0 0 2px rgba(255,255,255,0.35), 0 2px 8px rgba(0,0,0,0.18)';
 
   const hasVotes = optimisticTotal > 0;
 
@@ -342,7 +342,7 @@ const PollCard = React.memo(({
               )}
               style={{
                 background: neonGradient,
-                boxShadow: isSelected ? selectedGlow : buttonGlow,
+                boxShadow: isSelected ? selectedDepth : buttonDepth,
                 color: '#fff',
               }}
               whileTap={!optionDisabled ? { scale: 0.98, boxShadow: hoverShadow } : {}}

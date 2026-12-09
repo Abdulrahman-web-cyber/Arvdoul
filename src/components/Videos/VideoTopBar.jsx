@@ -6,7 +6,7 @@ import { Search, Camera, Sparkles, LayoutGrid, Smartphone, Flame } from 'lucide-
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
-import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import ArvdoulLogo, { ArvdoulEmblem } from '../Shared/ArvdoulLogo';
 import PropTypes from 'prop-types';
 
@@ -112,7 +112,7 @@ const VideoTopBar = memo(({
                   className="absolute bottom-1 left-2.5 right-2.5 h-0.5 rounded-full"
                   style={{
                     background: BRAND_GRADIENT,
-                    boxShadow: `0 0 10px ${brandRgba(0.75)}`,
+                    boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
                   }}
                   transition={{ type: 'spring', stiffness: 450, damping: 32 }}
                 />
@@ -180,7 +180,7 @@ const VideoTopBar = memo(({
           className="relative w-11 h-11 rounded-full border border-white/30 flex items-center justify-center text-white shadow-xl transition-transform"
           style={{
             background: BRAND_GRADIENT,
-            boxShadow: `0 6px 20px ${brandRgba(0.4)}`,
+            boxShadow: '0 6px 20px rgba(0,0,0,0.22)',
           }}
           title="Create Spark"
           aria-label="Create Spark"

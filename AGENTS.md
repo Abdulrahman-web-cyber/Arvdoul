@@ -229,6 +229,18 @@ as failures.
   if the `ThemeProvider` palettes (`src/context/themePalettes.js`) stop deriving
   from the tokens, or if `tokens.js`/`tokens.css`/`tokens.json` drift.
   Signup/login/onboarding keep their own 125deg/52% geometry by policy.
+- **Zero glow**: Arvdoul's liquid material reflects light but never emits it. Do not add
+  `shadow-arvdoul-glow`, `--*-glow` properties, branded `0 0` halo shadows, or colored
+  centered `drop-shadow()` halos. Use `tokens.shadow.contact` / `tokens.shadow.floating`
+  (neutral) and the `tokens.material` group (`glassDark`, `glassLight`, `blurSubtle`,
+  `blurStandard`, `blurDeep`, `saturation`, `edge*`, `reflection`, `lowerReflection`).
+  `brandCanvasBackground()` is a neutral surface gradient, not a radial glow.
+  `zeroGlowGuard.test.js` (guards job) pins this.
+- **Bottom navigation has exactly seven destinations**: Home `/home`, Sparks `/sparks`,
+  Chat `/messages`, Create `/create-post`, Profile `/profile`, Vibes `/vibes`,
+  Alerts `/notifications`. Preserve all seven and their order; do not collapse one into
+  a menu or rename the set to five items. The grid is
+  `repeat(3,minmax(0,1fr)) 68px repeat(3,minmax(0,1fr))`.
 - **Feature flags**: `src/shared/featureFlagRegistry.cjs` is the canonical flag
   list (synced to `functions/featureFlagRegistry.cjs`, guarded by
   `sharedConfigSync.test.js`). Platform-wide overrides live in Firestore

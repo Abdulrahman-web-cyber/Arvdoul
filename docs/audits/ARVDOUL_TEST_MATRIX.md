@@ -228,3 +228,12 @@ No production verification is claimed.
 | Bottom-nav accessible labels | `iconButtonA11yGuard`, `a11yInteractiveGuard` | Static | Pass |
 | Full suite | Jest | All | 3065 passed, 5 skipped, 3070 total |
 | Build / lint | `npm run build`, `npm run lint` | Static | Exit 0 / 0 warnings |
+
+## Batch 13 — zero-glow and material tokens
+
+| Area | Test | Type | Status |
+| --- | --- | --- | --- |
+| Glow regression | `zeroGlowGuard` | Static | Pass |
+| Token structure/parity | `designTokens`, `designTokenDriftGuard` | Static | Pass |
+| Full suite | Jest | All | 3070 passed, 5 skipped, 3075 total |
+| Lint / build | `npm run lint`, `npm run build` | Static | 0 warnings / exit 0 |

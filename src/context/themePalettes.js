@@ -28,7 +28,6 @@ export const LIGHT_THEME = {
     },
     shadow: {
       ambient: '0 20px 60px rgba(0,0,0,0.08)',
-      glow: `0 0 40px ${brandRgba(0.12)}`,
       directional: TOKEN_SHADOW.md,
       card: '0 25px 80px rgba(0,0,0,0.08)',
     },
@@ -65,7 +64,6 @@ export const DARK_THEME = {
     },
     shadow: {
       ambient: '0 20px 60px rgba(0,0,0,0.4)',
-      glow: `0 0 40px ${brandRgba(0.25)}`,
       directional: TOKEN_SHADOW.lg,
       card: `0 25px 80px ${brandRgba(0.45)}`,
     },

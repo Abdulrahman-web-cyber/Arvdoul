@@ -111,3 +111,30 @@ Drain triggers are `online` and `visibilitychange`. No Background Sync dependenc
 - Existing six-destination navigation was preserved as requested.
 
 Still outstanding: migrating the remaining bespoke screen headers, five-item nav decision, React Query ownership, bounded media cache, and native platform verification.
+
+## 12. Phase 0 navigation inventory (verified)
+
+The actual bottom navigation contains exactly seven destinations, in this order:
+
+| # | Label | Route | Notes |
+| --- | --- | --- | --- |
+| 1 | Home | `/home` | Matches `/` and `/home/*` |
+| 2 | Sparks | `/sparks` | Also matches `/videos`, `/reels`, `/video/*` |
+| 3 | Chat | `/messages` | Message badge |
+| 4 | Create | `/create-post` | Centre create control |
+| 5 | Profile | `/profile` | Own/public profile routes |
+| 6 | Vibes | `/vibes` | Also matches `/stories` |
+| 7 | Alerts | `/notifications` | Notification badge |
+
+The architecture is a seven-column grid (`repeat(3,minmax(0,1fr)) 68px repeat(3,minmax(0,1fr))`), preserving all seven destinations. No destination was moved into a menu or removed.
+
+## 13. Zero-glow material pass (implemented)
+
+- Removed `shadow.glow`, `shadow.glowStrong`, `--arv-shadow-glow`, `--arv-brand-glow-pink`/`blue`, and the Tailwind `shadow-arvdoul-glow` utility.
+- Removed colored halo shadows from the shared shell, glass primitives, profile hero/progression, follow button, video cards, search surfaces, auth screens, edit-profile, polls, reels and QR/verification modals.
+- Replaced the branded radial canvas with a neutral vertical surface gradient.
+- Renamed `--glow-*` custom properties to neutral `--orb-*` / `--*depth` names.
+- Added `material` tokens: dark/light glass, 12/20/28px blur, 155% saturation, edge/reflection values, and neutral contact/floating shadows.
+- Added `zeroGlowGuard.test.js`; it fails on branded `0 0` shadows, colored centered drop-shadow halos, glow custom properties and the old glow utilities.
+
+Remaining zero-glow work: screen-local decorative radial gradients that are not shadows (ProfileProgression/EditProfile background sheens, video-editor glitch chroma) still need a visual review rather than blind removal.

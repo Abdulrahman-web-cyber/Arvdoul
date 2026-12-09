@@ -5,7 +5,6 @@ import { motion } from 'framer-motion';
 import { Award, Users, Loader2 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { cn, formatCount } from '../../lib/searchUtils';
-import { brandRgba } from '../../design-system/tokens.js';
 import { pickHandle, resolveActorName } from '../../services/profileReadModel.js';
 import ProfileAvatar from '../profile/ProfileAvatar';
 /**
@@ -163,7 +162,7 @@ const CreatorCard = memo(({ creator, index, onFollow, onClick, isDark, isFollowB
           ? 'bg-white/[0.06] border-white/12'
           : 'bg-white border-slate-200 shadow-sm hover:shadow-md'
       )}
-      style={isDark ? { boxShadow: `0 25px 80px ${brandRgba(0.15)}` } : undefined}
+      style={isDark ? { boxShadow: '0 24px 64px rgba(0,0,0,0.35)' } : undefined}
     >
       <div className="h-full flex flex-col p-4">
         {/* Avatar */}

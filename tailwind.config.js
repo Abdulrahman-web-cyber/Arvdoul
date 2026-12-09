@@ -21,8 +21,8 @@ export default {
         'arvdoul-purple': '#8B1EF3',
         'arvdoul-indigo': '#4431F7',
         'arvdoul-blue': '#055BFB',
-        'arvdoul-glow-magenta': '#C82BFF',
-        'arvdoul-glow-cyan': '#0088FF',
+        'arvdoul-magenta': '#C82BFF',
+        'arvdoul-cyan': '#0088FF',
         'arvdoul-glass': 'rgba(255, 255, 255, 0.05)',
         'arvdoul-border': 'rgba(255, 255, 255, 0.08)',
         'arvdoul-text-primary': '#FFFFFF',
@@ -35,9 +35,6 @@ export default {
       boxShadow: {
         'arvdoul-glass': '0 8px 32px rgba(8, 0, 50, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
         'arvdoul-button': '0 4px 15px rgba(5, 91, 251, 0.4)',
-        // Brand violet glow used by FABs and the create/reels CTAs. Was referenced
-        // as `shadow-arvdoul-glow` in 10 places but never declared, so no glow rendered.
-        'arvdoul-glow': '0 0 20px rgba(139, 30, 243, 0.45)',
       },
       borderRadius: {
         'arvdoul-sm': '8px',

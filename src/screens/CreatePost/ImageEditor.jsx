@@ -63,7 +63,7 @@ import DrawingTool from '../../components/Shared/DrawingTool';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { useTheme } from '../../context/ThemeContext';
 import { useSuppressBottomNav } from '../../context/LayoutChromeContext.jsx';
-import { BRAND_GRADIENT, tokens, brandRgba} from '../../design-system/tokens.js';
+import { BRAND_GRADIENT, tokens } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
 
@@ -150,8 +150,8 @@ const THEMES = {
     '--pop-selected': 'rgba(124,108,255,0.28)',
     '--line': 'rgba(165,178,255,0.20)',
     '--dot': 'rgba(165,178,255,0.10)',
-    '--glow-a': brandRgba(0.16),
-    '--glow-b': 'rgba(5,91,251,0.13)',
+    '--orb-a': 'rgba(255,255,255,0.04)',
+    '--orb-b': 'rgba(255,255,255,0.03)',
     '--btn-shadow': '0 12px 28px -12px rgba(68,49,247,0.55), inset 0 1px 0 rgba(255,255,255,0.28)',
     '--focus-outline': '#A99BFF',
     '--ie-canvas': '#050A22',
@@ -182,8 +182,8 @@ const THEMES = {
     '--pop-selected': 'rgba(68,49,247,0.13)',
     '--line': 'rgba(61,76,147,0.16)',
     '--dot': 'rgba(68,49,247,0.09)',
-    '--glow-a': brandRgba(0.07),
-    '--glow-b': 'rgba(5,91,251,0.07)',
+    '--orb-a': 'rgba(0,0,0,0.025)',
+    '--orb-b': 'rgba(0,0,0,0.02)',
     '--btn-shadow': '0 12px 26px -12px rgba(68,49,247,0.36), inset 0 1px 0 rgba(255,255,255,0.28)',
     '--focus-outline': tokens.color.brand.indigo,
     '--ie-canvas': '#E6ECF7',
@@ -198,8 +198,8 @@ const STYLES = `
 .ie-root button{font:inherit;color:inherit}
 .ie-fx{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden}
 .ie-fx i{position:absolute;border-radius:50%}
-.ie-fx i:nth-child(1){width:70vmax;height:70vmax;top:-40vmax;left:-30vmax;background:radial-gradient(circle,var(--glow-a),transparent 65%)}
-.ie-fx i:nth-child(2){width:70vmax;height:70vmax;right:-38vmax;bottom:-42vmax;background:radial-gradient(circle,var(--glow-b),transparent 66%)}
+.ie-fx i:nth-child(1){width:70vmax;height:70vmax;top:-40vmax;left:-30vmax;background:radial-gradient(circle,var(--orb-a),transparent 65%)}
+.ie-fx i:nth-child(2){width:70vmax;height:70vmax;right:-38vmax;bottom:-42vmax;background:radial-gradient(circle,var(--orb-b),transparent 66%)}
 .ie-center{position:relative;z-index:1;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
 .ie-center h3{margin:0;font-size:17px;font-weight:800;letter-spacing:-.02em}
 .ie-center p{margin:0;max-width:300px;color:var(--text-2);font-size:13px;line-height:1.55}

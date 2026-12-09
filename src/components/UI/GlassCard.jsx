@@ -3,13 +3,12 @@
 import { memo, useMemo } from "react";
 import { motion } from 'framer-motion';
 import { useTheme } from '../../context/ThemeContext';
-import { brandRgba } from '../../design-system/tokens.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 /**
  * @param {Object} props
  * @param {string} props.size - Glass size: 'sm' | 'md' | 'lg' | 'xl'
- * @param {boolean} props.glow - Enable gradient glow
+ * @param {boolean} props.glow - Enable stronger neutral depth
  * @param {boolean} props.hoverable - Enable hover effect
  * @param {string} props.className - Additional classes
  */
@@ -83,7 +82,7 @@ const GlassCard = memo(({
       role={onClick ? 'button' : undefined}
       tabIndex={onClick && !disabled ? 0 : undefined}
       aria-disabled={disabled}
-      style={glow && isDark ? { boxShadow: `0 25px 80px ${brandRgba(0.16)}` } : undefined}
+      style={glow && isDark ? { boxShadow: '0 24px 64px rgba(0,0,0,0.35)' } : undefined}
       {...props}
     >
       {children}

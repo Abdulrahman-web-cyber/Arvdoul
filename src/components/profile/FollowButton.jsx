@@ -20,7 +20,7 @@
 import { memo, useCallback } from "react";
 import { cn } from '../../lib/utils';
 import { UserPlus, UserMinus, Clock, Loader2 } from 'lucide-react';
-import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 
 /**
  * FollowButton Component
@@ -40,8 +40,7 @@ const FollowButton = memo(({
   // ARVDOUL DNA Gradient
   const buttonGradient = BRAND_GRADIENT;
   
-  // Glow effect for following button
-  const glowEffect = `0 0 20px ${brandRgba(0.4)}, 0 0 40px ${brandRgba(0.2)}`;
+  const depthShadow = '0 8px 24px rgba(0,0,0,0.22)';
   
   // Size classes
   const sizeClasses = {
@@ -135,7 +134,7 @@ const FollowButton = memo(({
           'hover:scale-105 active:scale-95',
           'shadow-lg hover:shadow-xl'
         )}
-        style={{ background: buttonGradient, boxShadow: glowEffect }}
+        style={{ background: buttonGradient, boxShadow: depthShadow }}
         aria-label="Following - Click to unfollow"
       >
         <UserMinus className={iconSizes[size]} aria-hidden="true" />
