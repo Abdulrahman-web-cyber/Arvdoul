@@ -23,6 +23,7 @@ import {
   normalizeImageFile,
   extractUploadedUrl,
 } from "../utils/imageUploadUtils.js";
+import { AppleIcon } from "../components/auth/AppleIcon.jsx";
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Design system (shared with Signup, Login, OTP and Verify Email screens)
@@ -996,6 +997,8 @@ export default function SetupProfile() {
         : "light"
       : theme;
 
+  const isPrivateRelayEmail = /@privaterelay\.appleid\.com$/i.test(String(user?.email || stateData?.email || ""));
+
   const buildDisplayName = useCallback(() => {
     const step1 = signupData.firstName ? signupData : (step1FromState.firstName ? step1FromState : (() => {
       try {
@@ -1009,9 +1012,9 @@ export default function SetupProfile() {
     if (step1.lastName) return step1.lastName;
     if (stateData.displayName && !/^User\s+\d{2,6}$/i.test(stateData.displayName)) return stateData.displayName;
     if (user?.displayName && !/^User\s+\d{2,6}$/i.test(user.displayName)) return user.displayName;
-    if (user?.email) return user.email.split('@')[0];
+    if (user?.email && !isPrivateRelayEmail) return user.email.split('@')[0];
     return "";
-  }, [signupData, step1FromState, stateData, user]);
+  }, [signupData, step1FromState, stateData, user, isPrivateRelayEmail]);
 
   const getInitials = useCallback(() => {
     const displayName = buildDisplayName();
@@ -1033,7 +1036,7 @@ export default function SetupProfile() {
     } else if (displayName && !/^User\s+\d{2,6}$/i.test(displayName)) {
       const nameBase = displayName.toLowerCase().replace(/[^a-z0-9_]/g, '');
       if (nameBase.length >= 3) username = nameBase.slice(0, 20);
-    } else if (user?.email) {
+    } else if (user?.email && !isPrivateRelayEmail) {
       username = user.email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '');
     }
 
@@ -1041,7 +1044,7 @@ export default function SetupProfile() {
     const authProvider = signupData.authProvider || stateData.authProvider || stateMethod || user?.authProvider || "email";
     const identifier = signupData.phoneNumber || signupData.email || stateData.phoneNumber || stateData.email || user?.phoneNumber || user?.email || "";
     return { displayName, username, avatar, authProvider, identifier };
-  }, [buildDisplayName, signupData, stateData, stateMethod, step1FromState, user]);
+  }, [buildDisplayName, signupData, stateData, stateMethod, step1FromState, user, isPrivateRelayEmail]);
 
   const [displayName, setDisplayName] = useState(() => getInitials().displayName);
   const [username, setUsername] = useState(() => getInitials().username);
@@ -1282,6 +1285,7 @@ export default function SetupProfile() {
     phone: { label: "Phone", icon: <PhoneIcon size={16} /> },
     email: { label: "Email", icon: <MailIcon size={16} /> },
     google: { label: "Google", icon: <GoogleIcon size={16} /> },
+    apple: { label: "Apple", icon: <AppleIcon size={16} /> },
   }[authProvider] || null;
 
   // UI-only derivations -----------------------------------------------------
@@ -1357,7 +1361,7 @@ export default function SetupProfile() {
                   {providerMeta && identifier && (
                     <span className="av2-id-chip" title={`Signed up with ${providerMeta.label}`}>
                       {providerMeta.icon}
-                      <span>{identifier}</span>
+                      <span>{isPrivateRelayEmail ? 'Apple Private Relay' : identifier}</span>
                     </span>
                   )}
                 </header>

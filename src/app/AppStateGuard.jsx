@@ -30,7 +30,11 @@ export default function AppStateGuard({ children }) {
   const needsEmailVerification = useMemo(() => {
     if (!user) return false;
     const provider = (user.authProvider || "").toLowerCase();
-    if (provider.includes("google") || provider.includes("phone") || provider.includes("apple")) {
+    const hasVerifiedOAuthProvider = Array.isArray(user.providerData) && user.providerData.some((p) => {
+      const id = String(p?.providerId || "").toLowerCase();
+      return id === "google.com" || id === "apple.com" || id === "phone";
+    });
+    if (hasVerifiedOAuthProvider || provider.includes("google") || provider.includes("phone") || provider.includes("apple")) {
       return false;
     }
     return (

@@ -836,6 +836,7 @@ export default function EmailVerification() {
           'pending_profile_creation',
           'email_not_verified_user',
           'arvdoul_google_redirect_pending',
+          'arvdoul_apple_redirect_pending',
           'signup_data',
           'verification_email',
         ].forEach((k) => sessionStorage.removeItem(k));

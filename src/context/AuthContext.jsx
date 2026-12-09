@@ -59,10 +59,13 @@ const AuthStorageManager = {
     const sessionItems = [
       'email_auth_data',
       'google_auth_data',
+      'apple_auth_data',
       'phone_auth_data',
       'pending_profile_creation',
       'email_not_verified_user',
       'pending_redirect',
+      'arvdoul_google_redirect_pending',
+      'arvdoul_apple_redirect_pending',
       'last_auth_path',
       'auth_flow_state',
       'phone_verification_data'
@@ -182,9 +185,11 @@ const normalizeFirebaseError = (error) => {
     'auth/invalid-verification-code': 'Invalid verification code. Please check and try again.',
     'auth/invalid-verification-id': 'Session expired. Please request a new code.',
     'auth/code-expired': 'Verification code expired. Please request a new one.',
-    'auth/requires-recent-login': 'Session expired. Please sign in again.',
+    'auth/requires-recent-login': 'Please sign in again to verify your identity.',
+    'auth/provider-already-linked': 'This sign-in method is already connected to your account.',
+    'auth/cannot-unlink-only-provider': 'You must keep at least one active sign-in method on your account.',
     'auth/app-not-authorized': 'Phone authentication not enabled. Contact support.',
-    'auth/operation-not-allowed': 'SMS not enabled for this region. Enable phone auth in Firebase console.',
+    'auth/operation-not-allowed': 'This sign-in method is not enabled in Firebase Authentication yet.',
     'auth/recaptcha-failed': 'reCAPTCHA setup failed. Check your domain configuration.',
     'permission-denied': 'Missing permissions to complete account setup. Please try signing in again.'
   };
@@ -232,22 +237,29 @@ const syncUserWithAppStore = (user, userProfile, setCurrentUser) => {
   
   const isProfileComplete = computeProfileComplete(user, userProfile);
   
+  const isPrivateRelayEmail = /@privaterelay\.appleid\.com$/i.test(String(user.email || ''));
+  const emailUsernameCandidate = !isPrivateRelayEmail ? user.email?.split('@')[0]?.toLowerCase().replace(/[^a-z0-9_]/g, '') : '';
   const isDigitsOnly = (str) => /^\+?\d+$/.test(String(str || '').trim());
   const cleanDerivedUsername = (userProfile?.username && !userProfile.username.startsWith('user_') && !isDigitsOnly(userProfile.username))
     ? userProfile.username
     : (user.displayName && !isDigitsOnly(user.displayName) && !user.displayName.startsWith('+') && !/^User\s+\d{2,6}$/i.test(user.displayName)
         ? user.displayName.toLowerCase().replace(/[^a-z0-9_]/g, '')
-        : (user.email?.split('@')[0]?.toLowerCase().replace(/[^a-z0-9_]/g, '') || (userProfile?.username && !isDigitsOnly(userProfile.username) ? userProfile.username : 'member')));
+        : (emailUsernameCandidate || (userProfile?.username && !isDigitsOnly(userProfile.username) ? userProfile.username : 'member')));
 
   // An unresolved identity stays the real uid prefix; the literal 'User' was a
   // fabricated name (N402). Falls back only when there is no profile/auth name
-  // and no email local part to derive from (e.g. a phone-only session).
+  // and no non-relay email local part to derive from.
   const uidLabel = `user ${String(user.uid || '').slice(0, 6)}`;
-  const resolvedDisplayName = userProfile?.displayName || user.displayName || user.email?.split('@')[0] || uidLabel;
+  const resolvedDisplayName =
+    userProfile?.displayName ||
+    user.displayName ||
+    (!isPrivateRelayEmail ? user.email?.split('@')[0] : null) ||
+    uidLabel;
 
   const userData = {
     uid: user.uid,
     email: user.email,
+    isPrivateRelayEmail,
     emailVerified: user.emailVerified,
     displayName: resolvedDisplayName,
     username: cleanDerivedUsername,
@@ -258,6 +270,14 @@ const syncUserWithAppStore = (user, userProfile, setCurrentUser) => {
     ),
     phoneNumber: userProfile?.phoneNumber || user.phoneNumber,
     authProvider: userProfile?.authProvider || user.providerData?.[0]?.providerId || 'email',
+    providerData: Array.isArray(user.providerData)
+      ? user.providerData.map((p) => ({
+          providerId: p.providerId,
+          email: p.email || null,
+          phoneNumber: p.phoneNumber || null,
+          displayName: p.displayName || null,
+        }))
+      : [],
     isProfileComplete,
     accountStatus: userProfile?.accountStatus || 'active',
     // Absent counts stay null (unknown); a fabricated 0 claims a measured
@@ -928,16 +948,19 @@ export function AuthProvider({ children }) {
             }
 
             const isGoogle = firebaseUser.providerData?.some((p) => p.providerId === 'google.com') || profile.authProvider === 'google';
-            const isGoogleProfileComplete = isGoogle && isDocComplete;
-            if (isGoogleProfileComplete || isDocComplete) {
+            const isApple = firebaseUser.providerData?.some((p) => p.providerId === 'apple.com') || profile.authProvider === 'apple';
+            const isOAuthUser = isGoogle || isApple;
+            const oauthMethod = isApple && !isGoogle ? 'apple' : 'google';
+            const isOAuthProfileComplete = isOAuthUser && isDocComplete;
+            if (isOAuthProfileComplete || isDocComplete) {
               clearOnboardingRequired();
             }
 
             const isComplete = isDocComplete || (hasStep1Names ? false : computeProfileComplete(firebaseUser, profile, { profileResolved: true }));
             const onboarding = isDocComplete
               ? false
-              : (isGoogle
-                  ? !isGoogleProfileComplete
+              : (isOAuthUser
+                  ? !isOAuthProfileComplete
                   : (hasStep1Names ? true : computeNeedsOnboarding({
                       authUser: firebaseUser,
                       profile,
@@ -945,10 +968,10 @@ export function AuthProvider({ children }) {
                     })));
 
             if (!isDocComplete) {
-              if (hasStep1Names && !isGoogle) {
+              if (hasStep1Names && !isOAuthUser) {
                 markOnboardingRequired(firebaseUser.uid, { method: 'phone', isSignup: true, step1Data });
-              } else if (isGoogle && onboarding) {
-                markOnboardingRequired(firebaseUser.uid, { method: 'google', isSignup: true });
+              } else if (isOAuthUser && onboarding) {
+                markOnboardingRequired(firebaseUser.uid, { method: oauthMethod, isSignup: true });
               }
             }
 
@@ -971,6 +994,8 @@ export function AuthProvider({ children }) {
             }
 
             const isGoogle = firebaseUser.providerData?.some((p) => p.providerId === 'google.com');
+            const isApple = firebaseUser.providerData?.some((p) => p.providerId === 'apple.com');
+            const isPrivateRelay = /@privaterelay\.appleid\.com$/i.test(String(firebaseUser.email || ''));
             const step1FullName = (step1Data?.firstName && step1Data?.lastName)
               ? `${step1Data.firstName} ${step1Data.lastName}`.trim()
               : (step1Data?.firstName || step1Data?.lastName || '');
@@ -978,15 +1003,17 @@ export function AuthProvider({ children }) {
             const pending = authService?._getPendingProfile?.(uid) || null;
             const onboarding = pending?.isProfileComplete ? false : true;
             if (onboarding) {
-              markOnboardingRequired(firebaseUser.uid, { method: isGoogle ? 'google' : 'phone', isSignup: true, step1Data });
+              const fallbackMethod = isApple ? 'apple' : (isGoogle ? 'google' : 'phone');
+              markOnboardingRequired(firebaseUser.uid, { method: fallbackMethod, isSignup: true, step1Data });
             } else {
               clearOnboardingRequired();
             }
 
-            const basicName = step1FullName || pending?.displayName || firebaseUser.displayName || firebaseUser.email?.split('@')[0] || (firebaseUser.phoneNumber ? `User ${firebaseUser.phoneNumber.slice(-4)}` : 'User');
+            const nonRelayEmailPrefix = !isPrivateRelay ? firebaseUser.email?.split('@')[0] : '';
+            const basicName = step1FullName || pending?.displayName || firebaseUser.displayName || nonRelayEmailPrefix || (firebaseUser.phoneNumber ? `User ${firebaseUser.phoneNumber.slice(-4)}` : 'User');
             let candidateBase = step1FullName
               ? step1FullName.toLowerCase().replace(/[^a-z0-9_]/g, '')
-              : (firebaseUser.email?.split('@')[0] || firebaseUser.displayName?.toLowerCase().replace(/[^a-z0-9_]/g, '') || 'arvdoul_member');
+              : (nonRelayEmailPrefix || firebaseUser.displayName?.toLowerCase().replace(/[^a-z0-9_]/g, '') || 'arvdoul_member');
             const fallbackUsername = pending?.username || (candidateBase || 'member').replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase();
             const fallbackProfile = {
               uid: firebaseUser.uid,
@@ -1109,18 +1136,37 @@ export function AuthProvider({ children }) {
     } catch {
       pendingGoogleRedirect = false;
     }
+    let pendingAppleRedirect = false;
+    try {
+      const rawAppleRedirect = sessionStorage.getItem('arvdoul_apple_redirect_pending');
+      if (rawAppleRedirect === '1') {
+        pendingAppleRedirect = true;
+      } else if (rawAppleRedirect) {
+        const parsedApple = JSON.parse(rawAppleRedirect);
+        if (parsedApple && typeof parsedApple.at === 'number' && Date.now() - parsedApple.at <= 120000) {
+          pendingAppleRedirect = true;
+        } else {
+          sessionStorage.removeItem('arvdoul_apple_redirect_pending');
+        }
+      }
+    } catch {
+      pendingAppleRedirect = false;
+    }
+    const pendingOAuthRedirect = pendingGoogleRedirect || pendingAppleRedirect;
     const authReadyTimer = setTimeout(() => {
-      // Google redirect responses need a longer window for Firebase to consume
+      // OAuth redirect responses need a longer window for Firebase to consume
       // the provider callback. Do not release profile surfaces as anonymous
       // while that hand-off is still pending.
       if (pendingGoogleRedirect) {
         setAuthError('Google sign-in is taking too long to return. Check your connection, then retry sign-in in Chrome.');
+      } else if (pendingAppleRedirect) {
+        setAuthError('Apple sign-in is taking too long to return. Check your connection, then retry sign-in in your browser.');
       }
       setAuthInitialized(true);
       setLoading(false);
       setProfileResolved(true);
       setAuthState((prev) => (prev === AuthState.BOOTING ? AuthState.UNAUTHENTICATED : prev));
-    }, pendingGoogleRedirect ? 15000 : (storedSession ? 4500 : 2500));
+    }, pendingOAuthRedirect ? 15000 : (storedSession ? 4500 : 2500));
     
     const setupAuthListener = async () => {
       try {
@@ -1129,6 +1175,9 @@ export function AuthProvider({ children }) {
         if (authService.googleRedirectError) {
           const redirectMessage = authService.googleRedirectError.message || 'Google sign-in could not be completed.';
           setAuthError(`Google sign-in could not be completed: ${redirectMessage}`);
+        } else if (authService.appleRedirectError) {
+          const appleRedirectMessage = authService.appleRedirectError.message || 'Apple sign-in could not be completed.';
+          setAuthError(`Apple sign-in could not be completed: ${appleRedirectMessage}`);
         }
 
         const firebaseAuth = await import('firebase/auth');
@@ -1521,6 +1570,125 @@ export function AuthProvider({ children }) {
           setError(errorMessage);
         }
         throw error;
+      } finally {
+        if (isMounted.current) setIsSignupInProgress(false);
+        navigationLock.current = false;
+      }
+    });
+  }, [authService]);
+
+  const signInWithApple = useCallback(async (options = {}) => {
+    return runOnce('apple_login', async () => {
+      if (!authService) throw new Error('Auth service not ready');
+      navigationLock.current = true;
+      try {
+        setIsSignupInProgress(true);
+        setError(null);
+        setAuthError(null);
+        const result = await authService.signInWithApple(options);
+        if (result?.redirecting) {
+          toast.info('Redirecting to Sign in with Apple...');
+          return result;
+        }
+        if (!result.success) throw new Error(result.error || 'Apple auth failed');
+        const needsSetup = Boolean(
+          result.isNewUser ||
+          result.user?.isProfileComplete === false ||
+          result.user?.requiresProfileCompletion === true
+        );
+        if (needsSetup) {
+          markOnboardingRequired(result.user?.uid, { method: 'apple' });
+          AuthStorageManager.set('pending_profile_creation', {
+            userId: result.user.uid,
+            method: 'apple',
+            userData: result.user,
+            timestamp: Date.now(),
+            emailVerified: Boolean(result.user?.emailVerified),
+            requiresProfile: true
+          });
+          toast.success('Welcome to Arvdoul! Complete your profile.');
+        } else {
+          clearOnboardingRequired();
+          toast.success('Welcome back!');
+        }
+        return result;
+      } catch (error) {
+        __log.error('❌ Apple auth error:', { code: error?.code || null });
+        if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
+          const errorMessage = error?.message || normalizeFirebaseError(error);
+          debouncedToast(errorMessage, 'error');
+          setError(errorMessage);
+        }
+        throw error;
+      } finally {
+        if (isMounted.current) setIsSignupInProgress(false);
+        navigationLock.current = false;
+      }
+    });
+  }, [authService]);
+
+  const linkAppleAccount = useCallback(async (options = {}) => {
+    return runOnce('apple_link', async () => {
+      if (!authService) throw new Error('Auth service not ready');
+      const result = await authService.linkAppleAccount(options);
+      if (result?.redirecting) {
+        toast.info('Redirecting to Apple to connect your account...');
+        return result;
+      }
+      const liveUser = authService.getCurrentUser?.();
+      if (liveUser && isMounted.current) {
+        setUser(liveUser);
+        syncUserWithAppStore(liveUser, prevProfileRef.current, setCurrentUserRef.current);
+      }
+      return result;
+    });
+  }, [authService]);
+
+  const reauthenticateForLinking = useCallback(async (options = {}) => {
+    return runOnce('reauth_link', async () => {
+      if (!authService) throw new Error('Auth service not ready');
+      return await authService.reauthenticateForLinking(options);
+    });
+  }, [authService]);
+
+  const unlinkAuthProvider = useCallback(async (providerId) => {
+    return runOnce(`unlink_${providerId}`, async () => {
+      if (!authService) throw new Error('Auth service not ready');
+      const result = await authService.unlinkAuthProvider(providerId);
+      const liveUser = authService.getCurrentUser?.();
+      if (liveUser && isMounted.current) {
+        setUser(liveUser);
+        syncUserWithAppStore(liveUser, prevProfileRef.current, setCurrentUserRef.current);
+      }
+      return result;
+    });
+  }, [authService]);
+
+  const getLinkedProviders = useCallback(() => {
+    return authService?.getLinkedProviders?.() || [];
+  }, [authService]);
+
+  const signInWithAppleNativeCredential = useCallback(async (payload) => {
+    return runOnce('apple_native_login', async () => {
+      if (!authService) throw new Error('Auth service not ready');
+      navigationLock.current = true;
+      try {
+        setIsSignupInProgress(true);
+        setError(null);
+        setAuthError(null);
+        const result = await authService.signInWithAppleNativeCredential(payload);
+        if (!result.success) throw new Error(result.error || 'Apple auth failed');
+        const needsSetup = Boolean(
+          result.isNewUser ||
+          result.user?.isProfileComplete === false ||
+          result.user?.requiresProfileCompletion === true
+        );
+        if (needsSetup) {
+          markOnboardingRequired(result.user?.uid, { method: 'apple' });
+        } else {
+          clearOnboardingRequired();
+        }
+        return result;
       } finally {
         if (isMounted.current) setIsSignupInProgress(false);
         navigationLock.current = false;
@@ -1993,6 +2161,24 @@ export function AuthProvider({ children }) {
     [authService]
   );
 
+  const prewarmAppleAuth = useCallback(
+    () => authService?.prewarmAppleAuth?.() ?? Promise.resolve(false),
+    [authService]
+  );
+
+  const requiresEmailVerification = useMemo(() => {
+    if (!user || user.emailVerified) return false;
+    const provider = String(user.authProvider || '').toLowerCase();
+    const hasVerifiedOAuthProvider = Array.isArray(user.providerData) && user.providerData.some((p) => {
+      const id = String(p?.providerId || '').toLowerCase();
+      return id === 'google.com' || id === 'apple.com' || id === 'phone';
+    });
+    if (hasVerifiedOAuthProvider || provider.includes('google') || provider.includes('apple') || provider.includes('phone')) {
+      return false;
+    }
+    return true;
+  }, [user]);
+
   const contextValue = useMemo(() => ({
     user,
     userProfile,
@@ -2010,12 +2196,19 @@ export function AuthProvider({ children }) {
     isAuthenticated: !!user,
     isEmailVerified: !!(user && user.emailVerified),
     isProfileComplete,
-    requiresEmailVerification: !!(user && !user.emailVerified),
+    requiresEmailVerification,
     signInWithEmailPassword,
     verifyMFAAndSignIn,
     signUpWithEmailPassword,
     signInWithGoogle,
     prewarmGoogleAuth,
+    signInWithApple,
+    prewarmAppleAuth,
+    linkAppleAccount,
+    reauthenticateForLinking,
+    unlinkAuthProvider,
+    getLinkedProviders,
+    signInWithAppleNativeCredential,
     sendPhoneVerificationCode,
     verifyPhoneOTP,
     signOut,
@@ -2033,10 +2226,11 @@ export function AuthProvider({ children }) {
     checkAuthState
   }), [
     user, userProfile, loading, error, authError, isSignupInProgress, authInitialized,
-    profileResolved, needsOnboarding, isProfileComplete,
+    profileResolved, needsOnboarding, isProfileComplete, requiresEmailVerification,
     securityChecks, authService, userService, authState,
     signInWithEmailPassword, verifyMFAAndSignIn, signUpWithEmailPassword, signInWithGoogle,
-    prewarmGoogleAuth,
+    prewarmGoogleAuth, signInWithApple, prewarmAppleAuth, linkAppleAccount,
+    reauthenticateForLinking, unlinkAuthProvider, getLinkedProviders, signInWithAppleNativeCredential,
     sendPhoneVerificationCode, verifyPhoneOTP, signOut, checkEmailVerification,
     resendEmailVerification, sendPasswordResetEmail, confirmPasswordReset,
     createRecaptchaVerifier, cleanupRecaptchaVerifier, createUserProfile,

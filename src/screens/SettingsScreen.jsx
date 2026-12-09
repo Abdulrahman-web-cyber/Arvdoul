@@ -34,6 +34,7 @@ import { Dialog } from '../components/UI/Dialog.jsx';
 import { Skeleton } from '../components/UI/Skeleton.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { cn } from '../lib/utils';
+import { AppleIcon } from '../components/auth/AppleIcon.jsx';
 
 /* ---------- Reusable row primitives ---------- */
 function ToggleRow({ icon: Icon, label, description, checked, onChange, disabled }) {
@@ -122,7 +123,15 @@ function OptionPill({ label, active, onClick }) {
 export default function SettingsScreen() {
   const navigate = useNavigate();
   const { theme, isDark: resolvedIsDark, toggleTheme } = useTheme();
-  const { user, userProfile, signOut } = useAuth();
+  const {
+    user,
+    userProfile,
+    signOut,
+    linkAppleAccount,
+    reauthenticateForLinking,
+    unlinkAuthProvider,
+    getLinkedProviders,
+  } = useAuth();
   const { t, i18n } = useTranslation();
   const isDark = typeof resolvedIsDark === 'boolean' ? resolvedIsDark : theme !== 'light';
   const uid = user?.uid;
@@ -151,6 +160,12 @@ export default function SettingsScreen() {
   const [mfaLoadFailed, setMfaLoadFailed] = useState(false);
   const [showMfaDialog, setShowMfaDialog] = useState(false);
   const [showDevicesDialog, setShowDevicesDialog] = useState(false);
+  const [showProvidersDialog, setShowProvidersDialog] = useState(false);
+  const [linkedProviders, setLinkedProviders] = useState([]);
+  const [providerBusy, setProviderBusy] = useState(false);
+  const [providerError, setProviderError] = useState(null);
+  const [needsRecentAuthAction, setNeedsRecentAuthAction] = useState(null); // 'link_apple' | { type: 'unlink', providerId }
+  const [reauthPassword, setReauthPassword] = useState('');
   const [deviceSessions, setDeviceSessions] = useState([]);
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [devicesError, setDevicesError] = useState(null);
@@ -357,6 +372,109 @@ export default function SettingsScreen() {
       toast.error(err?.message || t('settings.mfaError'));
     } finally {
       setMfaBusy(false);
+    }
+  };
+
+  const refreshLinkedProviders = useCallback(() => {
+    const fromSvc = typeof getLinkedProviders === 'function' ? getLinkedProviders() : [];
+    if (fromSvc.length > 0) {
+      setLinkedProviders(fromSvc);
+      return fromSvc;
+    }
+    const fallback = Array.isArray(user?.providerData)
+      ? user.providerData.map((p) => ({
+          providerId: p.providerId,
+          email: p.email || null,
+          phoneNumber: p.phoneNumber || null,
+          displayName: p.displayName || null,
+          isPrivateRelay: /@privaterelay\.appleid\.com$/i.test(String(p.email || '')),
+        }))
+      : [];
+    setLinkedProviders(fallback);
+    return fallback;
+  }, [getLinkedProviders, user?.providerData]);
+
+  const handleOpenProvidersDialog = () => {
+    refreshLinkedProviders();
+    setProviderError(null);
+    setNeedsRecentAuthAction(null);
+    setReauthPassword('');
+    setShowProvidersDialog(true);
+  };
+
+  const handleLinkApple = async () => {
+    if (providerBusy) return;
+    setProviderBusy(true);
+    setProviderError(null);
+    try {
+      const res = await linkAppleAccount();
+      if (res?.redirecting) return;
+      refreshLinkedProviders();
+      setNeedsRecentAuthAction(null);
+      toast.success('Apple account connected to your Arvdoul profile.');
+    } catch (err) {
+      if (err?.code === 'auth/requires-recent-login') {
+        setNeedsRecentAuthAction({ type: 'link_apple' });
+        setProviderError('Please verify your current sign-in below before connecting Apple.');
+      } else if (err?.code !== 'auth/popup-closed-by-user' && err?.code !== 'auth/cancelled-popup-request') {
+        const msg = err?.message || 'Could not connect Apple account.';
+        setProviderError(msg);
+        toast.error(msg);
+      }
+    } finally {
+      setProviderBusy(false);
+    }
+  };
+
+  const handleUnlinkProvider = async (providerId) => {
+    if (providerBusy) return;
+    setProviderBusy(true);
+    setProviderError(null);
+    try {
+      await unlinkAuthProvider(providerId);
+      refreshLinkedProviders();
+      setNeedsRecentAuthAction(null);
+      toast.success('Sign-in method disconnected.');
+    } catch (err) {
+      if (err?.code === 'auth/requires-recent-login') {
+        setNeedsRecentAuthAction({ type: 'unlink', providerId });
+        setProviderError('Please verify your current sign-in below before disconnecting this method.');
+      } else {
+        const msg = err?.message || 'Could not disconnect sign-in method.';
+        setProviderError(msg);
+        toast.error(msg);
+      }
+    } finally {
+      setProviderBusy(false);
+    }
+  };
+
+  const handleReauthAndRetry = async (providerId) => {
+    if (providerBusy) return;
+    setProviderBusy(true);
+    setProviderError(null);
+    try {
+      await reauthenticateForLinking({ providerId, password: reauthPassword });
+      setReauthPassword('');
+      const pending = needsRecentAuthAction;
+      setNeedsRecentAuthAction(null);
+      if (pending?.type === 'link_apple') {
+        const res = await linkAppleAccount();
+        if (!res?.redirecting) {
+          refreshLinkedProviders();
+          toast.success('Apple account connected to your Arvdoul profile.');
+        }
+      } else if (pending?.type === 'unlink' && pending.providerId) {
+        await unlinkAuthProvider(pending.providerId);
+        refreshLinkedProviders();
+        toast.success('Sign-in method disconnected.');
+      }
+    } catch (err) {
+      const msg = err?.message || 'Re-authentication failed. Check your credentials and try again.';
+      setProviderError(msg);
+      toast.error(msg);
+    } finally {
+      setProviderBusy(false);
     }
   };
 
@@ -778,6 +896,12 @@ export default function SettingsScreen() {
             label={mfaFactors.length > 0 ? t('settings.mfaEnabled') : t('settings.mfaTitle')}
             description={t('settings.mfaDesc')}
             onClick={() => { setMfaEnroll(null); setMfaCode(''); setShowMfaDialog(true); }}
+          />
+          <NavRow
+            icon={ShieldCheck}
+            label="Connected Sign-In Methods"
+            description="Link Apple, view connected providers, and manage sign-in access"
+            onClick={handleOpenProvidersDialog}
           />
           <NavRow
             icon={Monitor}
@@ -1540,6 +1664,127 @@ export default function SettingsScreen() {
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+      </Dialog>
+      {/* Connected Sign-In Methods (Apple linking & unlinking) */}
+      <Dialog
+        isOpen={showProvidersDialog}
+        onClose={() => { setShowProvidersDialog(false); setNeedsRecentAuthAction(null); setProviderError(null); }}
+        title="Connected Sign-In Methods"
+        size="md"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+            Connect multiple ways to access your single Arvdoul account without creating duplicates.
+          </p>
+
+          {providerError && (
+            <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300" role="alert">
+              {providerError}
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            {linkedProviders.map((prov) => {
+              const id = prov.providerId;
+              const label =
+                id === 'apple.com'
+                  ? 'Apple'
+                  : id === 'google.com'
+                    ? 'Google'
+                    : id === 'password'
+                      ? 'Email & Password'
+                      : id === 'phone'
+                        ? 'Phone'
+                        : id;
+              const detail = prov.isPrivateRelay
+                ? `${prov.email} · Private Relay`
+                : (prov.email || prov.phoneNumber || 'Connected');
+              const canDisconnect = linkedProviders.length > 1;
+              return (
+                <div
+                  key={id}
+                  className={cn(
+                    'p-3.5 rounded-2xl border flex items-center justify-between gap-3',
+                    isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-50 border-slate-200'
+                  )}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple dark:text-purple-300 flex items-center justify-center shrink-0">
+                      {id === 'apple.com' ? <AppleIcon size={18} /> : id === 'phone' ? <Phone className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">{label}</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{detail}</p>
+                    </div>
+                  </div>
+                  {canDisconnect ? (
+                    <button
+                      type="button"
+                      onClick={() => handleUnlinkProvider(id)}
+                      disabled={providerBusy}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50 min-h-[38px] shrink-0"
+                    >
+                      Disconnect
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-emerald-500 shrink-0">Primary</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {!linkedProviders.some((p) => p.providerId === 'apple.com') && (
+            <button
+              type="button"
+              onClick={handleLinkApple}
+              disabled={providerBusy}
+              className={cn(
+                'w-full py-3 px-4 rounded-2xl text-sm font-bold flex items-center justify-center gap-2.5 min-h-[46px] transition-opacity disabled:opacity-60',
+                isDark ? 'bg-white text-black hover:bg-slate-100' : 'bg-black text-white hover:bg-neutral-900'
+              )}
+            >
+              <AppleIcon size={18} />
+              <span>{providerBusy ? 'Connecting Apple...' : 'Connect Apple Account'}</span>
+            </button>
+          )}
+
+          {needsRecentAuthAction && (
+            <div className={cn('p-3.5 rounded-2xl border space-y-3', isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-50 border-slate-200')}>
+              <p className="text-xs font-semibold">Re-authenticate to complete this change</p>
+              {linkedProviders.some((p) => p.providerId === 'password') && (
+                <div className="space-y-2">
+                  <input
+                    type="password"
+                    value={reauthPassword}
+                    onChange={(e) => setReauthPassword(e.target.value)}
+                    placeholder="Enter your current password"
+                    aria-label="Current password"
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-300 dark:border-white/15 bg-white dark:bg-white/5 text-sm min-h-[44px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleReauthAndRetry('password')}
+                    disabled={providerBusy || !reauthPassword}
+                    className="w-full py-2.5 rounded-xl text-xs font-bold bg-arvdoul-gradient text-white disabled:opacity-50 min-h-[42px]"
+                  >
+                    Confirm Password &amp; Continue
+                  </button>
+                </div>
+              )}
+              {linkedProviders.some((p) => p.providerId === 'google.com') && (
+                <button
+                  type="button"
+                  onClick={() => handleReauthAndRetry('google.com')}
+                  disabled={providerBusy}
+                  className="w-full py-2.5 rounded-xl text-xs font-bold border border-gray-300 dark:border-white/15 hover:bg-gray-100 dark:hover:bg-white/5 min-h-[42px]"
+                >
+                  Confirm with Google &amp; Continue
+                </button>
+              )}
             </div>
           )}
         </div>

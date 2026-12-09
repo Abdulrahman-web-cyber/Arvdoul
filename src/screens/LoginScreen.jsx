@@ -10,6 +10,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { safeReturnPath, clearOnboardingRequired } from "../utils/profileCompletion.js";
 import { pickDisplayName } from "../services/profileReadModel.js";
 import { brandRgba, tokens } from "../design-system/tokens.js";
+import { AppleIcon } from "../components/auth/AppleIcon.jsx";
 
 // Import country codes (same as signup)
 import { countryCodes, getCountryByIso } from "../data/countryCodes.js";
@@ -189,13 +190,13 @@ const STYLES = `
 
 /* Method switch */
 .av2-seg {
-  position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:6px;
+  position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:6px;
   border:1px solid var(--field-border);border-radius:20px;background:var(--field-bg);box-shadow:var(--field-inset);
   -webkit-backdrop-filter:blur(16px) saturate(150%);backdrop-filter:blur(16px) saturate(150%);
 }
 .av2-seg-btn {
-  position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;
-  padding:11px 4px 10px;border:0;border-radius:15px;background:transparent;color:var(--text-2);
+  position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;
+  padding:10px 3px 9px;border:0;border-radius:15px;background:transparent;color:var(--text-2);
   font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:color .2s;
 }
 .av2-seg-btn:hover {color:var(--text)}
@@ -205,11 +206,12 @@ const STYLES = `
   position:absolute;inset:0;z-index:-1;border-radius:15px;background:${GRADIENT};
   box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 9px 18px -12px rgba(68,49,247,.6);
 }
-.av2-seg-ico {display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--pop-active);transition:background .2s}
+.av2-seg-ico {display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--pop-active);transition:background .2s}
 .av2-seg-btn[aria-selected="true"] .av2-seg-ico {background:rgba(255,255,255,.2)}
 .av2-seg-ico[data-google="true"] {background:#fff}
-.av2-seg-label {font-size:13px;font-weight:750}
-.av2-seg-desc {font-size:10.5px;font-weight:600;opacity:.72}
+.av2-seg-ico[data-apple="true"] {background:#000;color:#fff}
+.av2-seg-label {font-size:12.5px;font-weight:750}
+.av2-seg-desc {font-size:10px;font-weight:600;opacity:.72}
 
 /* Labels + messages */
 .av2-label-row {display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px 2px}
@@ -344,6 +346,18 @@ const STYLES = `
 }
 .av2-gbtn:hover {background:#f8fafc;transform:translateY(-1px)}
 .av2-gbtn:disabled {opacity:.6;cursor:not-allowed;transform:none}
+.av2-amark {display:grid;place-items:center;width:64px;height:64px;margin:0 auto 14px;border-radius:20px;background:#000;color:#fff;box-shadow:0 14px 28px -16px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.16)}
+.av2-root[data-theme="dark"] .av2-amark {background:#fff;color:#09090B;box-shadow:0 14px 28px -16px rgba(0,0,0,.6)}
+.av2-abtn {
+  display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:54px;padding:0 18px;
+  border:1px solid rgba(0,0,0,.18);border-radius:16px;background:#000;color:#fff;
+  font:inherit;font-size:15px;font-weight:750;cursor:pointer;-webkit-tap-highlight-color:transparent;
+  box-shadow:0 12px 24px -16px rgba(0,0,0,.5);transition:transform .2s,box-shadow .2s,background .2s,opacity .2s;
+}
+.av2-abtn:hover:not(:disabled) {background:#111319;transform:translateY(-1px)}
+.av2-root[data-theme="dark"] .av2-abtn {background:#fff;color:#09090B;border-color:rgba(255,255,255,.22)}
+.av2-root[data-theme="dark"] .av2-abtn:hover:not(:disabled) {background:#f1f5f9}
+.av2-abtn:disabled {opacity:.6;cursor:not-allowed;transform:none}
 .av2-gnote {margin:14px 0 0;color:var(--text-3);font-size:11px;line-height:1.5}
 .av2-alt {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .av2-btn-alt {
@@ -902,6 +916,172 @@ const UltimateGoogleAuth = React.memo(({ onSuccess, onError, loading = false }) 
 UltimateGoogleAuth.displayName = 'UltimateGoogleAuth';
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * Apple
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+const UltimateAppleAuth = React.memo(({ onSuccess, onError, onSwitchMethod, loading = false }) => {
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [error, setError] = useState(null);
+  const [collision, setCollision] = useState(null);
+  const { signInWithApple, prewarmAppleAuth } = useAuth();
+  const isInIframe = typeof window !== 'undefined' && (() => {
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
+
+  useEffect(() => {
+    prewarmAppleAuth?.();
+  }, [prewarmAppleAuth]);
+
+  const handleAppleSignIn = async () => {
+    if (loading || isAuthenticating) return;
+    setIsAuthenticating(true);
+    setError(null);
+    setCollision(null);
+    try {
+      const result = await signInWithApple({ isLogin: true, flow: 'login' });
+      if (result?.redirecting) {
+        toast.info("Redirecting to Sign in with Apple...");
+        return;
+      }
+      if (result?.success) {
+        const userInfo = {
+          uid: result.user?.uid,
+          email: result.user?.email,
+          isPrivateRelayEmail: result.user?.isPrivateRelayEmail,
+          displayName: result.user?.displayName,
+          isNewUser: Boolean(result.isNewUser && !result.user?.hasExistingProfile),
+          hasExistingProfile: Boolean(result.user?.hasExistingProfile),
+          isProfileComplete: result.user?.isProfileComplete
+        };
+        onSuccess(userInfo);
+      } else {
+        throw new Error(result?.error || "Apple authentication failed");
+      }
+    } catch (err) {
+      let friendlyMessage = err?.message || "Apple authentication failed";
+      const code = err?.code || '';
+      if (code === 'auth/popup-blocked') {
+        friendlyMessage = "Your browser blocked the Apple sign-in window. Allow pop-ups or open Arvdoul in a standalone browser tab and try again.";
+      } else if (code === 'auth/operation-not-supported-in-this-environment' || code === 'auth/web-storage-unsupported') {
+        friendlyMessage = "Apple sign-in is not supported in this browser context. Open Arvdoul in Chrome, Safari, or another supported browser and try again.";
+      } else if (code === 'auth/account-exists-with-different-credential') {
+        friendlyMessage = "An Arvdoul account already exists with this email under another sign-in method. Sign in with your original method first, then connect Apple in Settings.";
+        setCollision(err?.collision || { email: null, existingMethods: [] });
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setError(null);
+        return;
+      }
+      setError(friendlyMessage);
+      onError({ ...err, message: friendlyMessage });
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  const busy = loading || isAuthenticating;
+
+  return (
+    <div className="av2-gcard">
+      <motion.div
+        initial={{ scale: 0.6, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ type: "spring", stiffness: 320, damping: 22, delay: 0.05 }}
+        className="av2-amark"
+      >
+        <AppleIcon size={32} />
+      </motion.div>
+
+      <h3 className="av2-gtitle">Private &amp; Fast with Apple</h3>
+      <p className="av2-gsub">Sign in securely • Supports Hide My Email</p>
+
+      {error && (
+        <motion.div
+          initial={{ opacity: 0, y: -5 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="av2-alert"
+          style={{ marginTop: 0, marginBottom: 14, textAlign: "left", flexDirection: "column", alignItems: "flex-start", gap: 8 }}
+          role="alert"
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+            <AlertIcon size={16} />
+            <span>{error}</span>
+          </div>
+          {collision && typeof onSwitchMethod === 'function' && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 4 }}>
+              <button
+                type="button"
+                className="av2-btn-alt"
+                style={{ width: "auto", minHeight: 38, padding: "0 12px", fontSize: 12 }}
+                onClick={() => onSwitchMethod('email')}
+              >
+                Sign in with Email
+              </button>
+              <button
+                type="button"
+                className="av2-btn-alt"
+                style={{ width: "auto", minHeight: 38, padding: "0 12px", fontSize: 12 }}
+                onClick={() => onSwitchMethod('google')}
+              >
+                Sign in with Google
+              </button>
+            </div>
+          )}
+          {isInIframe && typeof window !== 'undefined' && (
+            <a
+              href={window.location.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "6px 12px",
+                borderRadius: 999,
+                fontSize: 12,
+                fontWeight: 700,
+                background: "rgba(255,255,255,0.14)",
+                color: "inherit",
+                textDecoration: "none",
+                border: "1px solid rgba(255,255,255,0.22)"
+              }}
+            >
+              Open in New Tab
+            </a>
+          )}
+        </motion.div>
+      )}
+
+      <motion.button
+        type="button"
+        onClick={handleAppleSignIn}
+        disabled={busy}
+        whileTap={!busy ? { scale: 0.98 } : undefined}
+        className="av2-abtn"
+      >
+        {busy ? (
+          <>
+            <SpinnerIcon size={18} />
+            <span>Connecting to Apple...</span>
+          </>
+        ) : (
+          <>
+            <AppleIcon size={20} />
+            <span>Continue with Apple</span>
+          </>
+        )}
+      </motion.button>
+
+      <p className="av2-gnote">Works with your Apple ID. You can keep your email private with Hide My Email.</p>
+    </div>
+  );
+});
+UltimateAppleAuth.displayName = 'UltimateAppleAuth';
+
+/* ────────────────────────────────────────────────────────────────────────────
  * Method switch
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -909,6 +1089,7 @@ const METHODS = [
   { id: 'phone', label: 'Phone', description: 'SMS', icon: <PhoneIcon size={18} /> },
   { id: 'email', label: 'Email', description: 'Traditional', icon: <MailIcon size={18} /> },
   { id: 'google', label: 'Google', description: 'One-Click', icon: <GoogleIcon size={18} /> },
+  { id: 'apple', label: 'Apple', description: 'Private', icon: <AppleIcon size={18} /> },
 ];
 
 const UltimateMethodToggle = React.memo(({ method, onToggle, disabled = false }) => {
@@ -953,7 +1134,7 @@ const UltimateMethodToggle = React.memo(({ method, onToggle, disabled = false })
                 transition={{ type: "spring", stiffness: 500, damping: 34 }}
               />
             )}
-            <span className="av2-seg-ico" data-google={option.id === 'google'}>{option.icon}</span>
+            <span className="av2-seg-ico" data-google={option.id === 'google'} data-apple={option.id === 'apple'}>{option.icon}</span>
             <span className="av2-seg-label">{option.label}</span>
             <span className="av2-seg-desc">{option.description}</span>
           </motion.button>
@@ -1026,7 +1207,8 @@ export default function LoginScreen() {
   }, [isAuthenticated, user, profileResolved, needsOnboarding, navigate]);
 
   useEffect(() => {
-    if (typeof authError !== 'string' || !authError.startsWith('Google sign-in')) return;
+    if (typeof authError !== 'string') return;
+    if (!authError.startsWith('Google sign-in') && !authError.startsWith('Apple sign-in')) return;
     setErrors((previous) => ({ ...previous, general: authError }));
     toast.error(authError);
   }, [authError]);
@@ -1258,6 +1440,24 @@ export default function LoginScreen() {
         navigate("/signup/step1", { state: { fromLogin: true } });
       }, 1800);
     }
+  };
+
+  const handleAppleSuccess = (userInfo) => {
+    if (needsOnboarding || userInfo?.isProfileComplete === false || userInfo?.requiresProfileCompletion || userInfo?.isNewUser) {
+      toast.success("Welcome to Arvdoul! Let's complete your profile.");
+      navigate('/setup-profile', { replace: true, state: { welcomeMessage: true, isLogin: true, userData: userInfo, method: 'apple' } });
+      return;
+    }
+    const welcomeName = pickDisplayName([userInfo?.displayName, userInfo?.name, userInfo?.username], { fallback: null });
+    toast.success(welcomeName ? `Welcome back, ${welcomeName}!` : 'Welcome back!');
+    const from = safeReturnPath(new URLSearchParams(window.location.search).get('from'));
+    navigate(from, { replace: true, state: { welcomeMessage: true, displayName: userInfo?.displayName, isLogin: true } });
+  };
+
+  const handleAppleError = (error) => {
+    setErrors({ general: error.message });
+    toast.error(error.message || "Apple authentication failed");
+    triggerShake();
   };
 
   const handleForgotPassword = () => {
@@ -1537,6 +1737,38 @@ export default function LoginScreen() {
                         <button type="button" className="av2-btn-alt" onClick={() => setMethod("phone")}>
                           <PhoneIcon size={17} />
                           Phone
+                        </button>
+                      </div>
+                    </motion.div>
+                  )}
+
+                  {method === "apple" && (
+                    <motion.div
+                      key="apple"
+                      role="tabpanel"
+                      aria-labelledby="login-method-apple"
+                      initial={{ opacity: 0, x: 20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -20 }}
+                      className="av2-panel"
+                    >
+                      <UltimateAppleAuth
+                        onSuccess={handleAppleSuccess}
+                        onError={handleAppleError}
+                        onSwitchMethod={(nextMethod) => {
+                          setErrors({});
+                          setMethod(nextMethod);
+                        }}
+                        loading={loading}
+                      />
+                      <div className="av2-alt">
+                        <button type="button" className="av2-btn-alt" onClick={() => setMethod("email")}>
+                          <MailIcon size={17} />
+                          Email
+                        </button>
+                        <button type="button" className="av2-btn-alt" onClick={() => setMethod("google")}>
+                          <GoogleIcon size={17} />
+                          Google
                         </button>
                       </div>
                     </motion.div>

@@ -190,12 +190,18 @@ export function needsOnboarding({
     return false;
   }
 
-  // Google sign-in / sign-up provides verified identity, but new users or incomplete profiles must reach setup
+  // Google & Apple sign-in / sign-up provide verified identity, but new users or incomplete profiles must reach setup
   const isGoogle = (
     authUser.authProvider === 'google' ||
     authUser.authProvider === 'google.com' ||
     profile?.authProvider === 'google' ||
     authUser.providerData?.some((p) => p.providerId === 'google.com')
+  );
+  const isApple = (
+    authUser.authProvider === 'apple' ||
+    authUser.authProvider === 'apple.com' ||
+    profile?.authProvider === 'apple' ||
+    authUser.providerData?.some((p) => p.providerId === 'apple.com')
   );
 
   const session = getOnboardingSession(authUser.uid);
@@ -203,8 +209,8 @@ export function needsOnboarding({
   if (isSignupInProgress) return true;
   if (isNewUserThisSession === true || authUser.isNewUser === true) return true;
 
-  // New Google users or accounts with missing profile document must complete profile setup
-  if (isGoogle && (!profile || profile?.isProfileComplete === false)) {
+  // New Google/Apple users or accounts with missing profile document must complete profile setup
+  if ((isGoogle || isApple) && (!profile || profile?.isProfileComplete === false)) {
     return true;
   }
 
