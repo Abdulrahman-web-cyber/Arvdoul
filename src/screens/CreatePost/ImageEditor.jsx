@@ -54,7 +54,7 @@ import { v4 as uuidv4 } from 'uuid';
 import FocusTrap from 'focus-trap-react';
 import clamp from 'lodash-es/clamp';
 import useMediaQuery from '../../hooks/useMediaQuery';
-import { loadImage, createCanvas, cleanupImage, pointNearLine } from './imageEffects';
+import { loadImage, createCanvas, pointNearLine } from './imageEffects';
 import AdjustTool from '../../components/Shared/AdjustTool';
 import FilterTool from '../../components/Shared/FilterTool';
 import CropTool from '../../components/Shared/CropTool';
@@ -62,6 +62,7 @@ import TextTool from '../../components/Shared/TextTool';
 import DrawingTool from '../../components/Shared/DrawingTool';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { useTheme } from '../../context/ThemeContext';
+import { useSuppressBottomNav } from '../../context/LayoutChromeContext.jsx';
 import { BRAND_GRADIENT, tokens, brandRgba} from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
@@ -190,7 +191,7 @@ const THEMES = {
 };
 
 const STYLES = `
-.ie-root{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;height:100vh;height:100dvh;background:var(--bg);color:var(--text);
+.ie-root{position:fixed;inset:0;z-index:120;display:flex;flex-direction:column;height:100vh;height:100dvh;background:var(--bg);color:var(--text);
   font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden;
   overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .ie-root *,.ie-root *::before,.ie-root *::after{box-sizing:border-box}
@@ -264,7 +265,7 @@ const STYLES = `
 .ie-textedit{position:absolute;z-index:8;margin:0;padding:0;border:1px dashed var(--field-focus);border-radius:2px;background:rgba(0,0,0,.2);outline:none;resize:none;
   overflow:hidden;white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text;caret-color:var(--field-focus)}
 .ie-crop{position:absolute;inset:0;z-index:7;background:var(--ie-canvas)}
-.ie-crop-actions{position:absolute;left:50%;bottom:14px;z-index:9;display:flex;gap:8px;transform:translateX(-50%)}
+.ie-crop-actions{position:absolute;left:50%;bottom:max(14px,env(safe-area-inset-bottom));z-index:9;display:flex;gap:8px;transform:translateX(-50%)}
 
 /* Dock */
 .ie-dock{order:3;flex:none;display:flex;gap:6px;overflow-x:auto;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);
@@ -365,13 +366,13 @@ const STYLES = `
 .ie-num:focus{outline:none;border-color:var(--field-focus);box-shadow:0 0 0 3px var(--field-ring)}
 
 /* Dialogs + busy */
-.ie-overlay{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:16px;background:rgba(3,7,27,.62);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.ie-overlay{position:fixed;inset:0;z-index:130;display:grid;place-items:center;padding:16px;background:rgba(3,7,27,.62);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .ie-dialog{width:min(460px,100%);max-height:calc(100dvh - 32px);overflow-y:auto;padding:20px;border:1px solid var(--card-border);border-radius:24px;background:var(--pop-bg);box-shadow:var(--pop-shadow);outline:none}
 .ie-dialog h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:17px;font-weight:800;letter-spacing:-.02em}
 .ie-dialog-sub{margin:0 0 16px;color:var(--text-2);font-size:12.5px;line-height:1.5}
 .ie-dialog-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
 .ie-dialog-actions>*{flex:1 1 130px}
-.ie-busy{position:absolute;inset:0;z-index:95;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(3,7,27,.55);
+.ie-busy{position:absolute;inset:0;z-index:135;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(3,7,27,.55);
   -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);color:#fff;font-size:13px;font-weight:700}
 
 .ie-root button:focus-visible,.ie-root input:focus-visible,.ie-root textarea:focus-visible,.ie-root label:focus-within{outline:2px solid var(--focus-outline);outline-offset:2px}
@@ -1400,6 +1401,7 @@ const guessFormat = (media) => {
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, additionalMedia = [], isDark: isDarkProp, offline = false }, ref) {
+  useSuppressBottomNav(true);
   const { isDark: ctxDark, toggleTheme, theme } = useTheme();
   const isDark = isDarkProp ?? ctxDark;
   const rootVars = isDark ? THEMES.dark : THEMES.light;
@@ -1415,6 +1417,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
   const [processed, setProcessed] = useState(null);
   const [hist, setHist] = useState(null);
   const [loadError, setLoadError] = useState(false);
+  const [slowLoadHint, setSlowLoadHint] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
 
   const [tool, setTool] = useState('select');
@@ -1561,10 +1564,16 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
     return () => window.removeEventListener('beforeunload', warn);
   }, [isDirty]);
 
-  // Revoke blob URLs / images on unmount
+  // Revoke only blob URLs / images created by ImageEditor itself on unmount
   useEffect(() => () => {
     objectUrlsRef.current.forEach((u) => { try { URL.revokeObjectURL(u); } catch { /* noop */ } });
-    imagesRef.current.forEach((i) => { try { cleanupImage(i); } catch { /* noop */ } });
+    imagesRef.current.forEach((img) => {
+      try {
+        if (img?._arvdoulOwnedBlobUrl) {
+          URL.revokeObjectURL(img._arvdoulOwnedBlobUrl);
+        }
+      } catch { /* noop */ }
+    });
   }, []);
 
   // Resolve ordered image source candidates so an expired blob preview or empty file stub falls back cleanly,
@@ -1608,7 +1617,7 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
   }, [media]);
   mediaCandidatesRef.current = mediaCandidates;
 
-  // Load primary image
+  // Load primary image with bounded per-candidate budgets + slow-load hint
   useEffect(() => {
     if (!media) return undefined;
     const loadKey = `${mediaKey || '__single__'}::${reloadToken}`;
@@ -1622,19 +1631,28 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
     }
     let cancelled = false;
     setLoadError(false);
+    setSlowLoadHint(false);
+    const slowTimer = setTimeout(() => {
+      if (!cancelled && !docRef.current.originalImage) {
+        setSlowLoadHint(true);
+      }
+    }, 3200);
     (async () => {
       let loadedImg = null;
       let lastErr = null;
       for (const candidate of candidates) {
         if (cancelled) return;
+        const perCandidateMs = (candidate instanceof File || candidate instanceof Blob) ? 7000 : 9000;
         try {
-          loadedImg = await loadImage(candidate, { timeoutMs: 14000, allowTaintedFallback: true });
+          loadedImg = await loadImage(candidate, { timeoutMs: perCandidateMs, allowTaintedFallback: true });
           break;
         } catch (err) {
           lastErr = err;
         }
       }
       if (cancelled) return;
+      clearTimeout(slowTimer);
+      setSlowLoadHint(false);
       if (!loadedImg) {
         __log.warn('ImageEditor failed to load all candidates', lastErr);
         setLoadError(true);
@@ -1648,25 +1666,55 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
         payload: { imageSrc: loadedImg.src, originalImage: loadedImg, width: natW(loadedImg), height: natH(loadedImg) },
       });
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      clearTimeout(slowTimer);
+    };
   }, [media, mediaKey, reloadToken, dispatchDoc]);
 
-  // Measure the workspace (callback ref → works even though it mounts after load)
+  // Measure the workspace (callback ref + ResizeObserver + viewport fallback so ready never stalls)
   const setWs = useCallback((el) => { workspaceRef.current = el; setWorkspaceEl(el); }, []);
   useEffect(() => {
     if (!workspaceEl) return undefined;
-    const measure = (w, h) => setContainerSize((p) => (Math.abs(p.width - w) < 0.5 && Math.abs(p.height - h) < 0.5 ? p : { width: w, height: h }));
+    const measure = (w, h) => {
+      if (w > 0 && h > 0) {
+        setContainerSize((p) => (Math.abs(p.width - w) < 0.5 && Math.abs(p.height - h) < 0.5 ? p : { width: w, height: h }));
+      }
+    };
     const syncMeasure = () => {
       const r = workspaceEl.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) measure(r.width, r.height);
+      const w = r.width || workspaceEl.clientWidth || 0;
+      const h = r.height || workspaceEl.clientHeight || 0;
+      if (w > 0 && h > 0) measure(w, h);
     };
     syncMeasure();
     const rafId = requestAnimationFrame(syncMeasure);
-    const ro = new ResizeObserver(([entry]) => measure(entry.contentRect.width, entry.contentRect.height));
-    ro.observe(workspaceEl);
+    const t1 = setTimeout(syncMeasure, 60);
+    const t2 = setTimeout(() => {
+      syncMeasure();
+      const r = workspaceEl.getBoundingClientRect();
+      if ((r.width || workspaceEl.clientWidth || 0) <= 0 || (r.height || workspaceEl.clientHeight || 0) <= 0) {
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 375;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 667;
+        measure(Math.max(240, vw - (vw >= 769 ? 80 : 0)), Math.max(260, vh - 140));
+      }
+    }, 280);
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(([entry]) => {
+        if (entry?.contentRect) {
+          measure(entry.contentRect.width, entry.contentRect.height);
+        }
+      });
+      ro.observe(workspaceEl);
+    }
+    window.addEventListener('resize', syncMeasure);
     return () => {
       cancelAnimationFrame(rafId);
-      ro.disconnect();
+      clearTimeout(t1);
+      clearTimeout(t2);
+      ro?.disconnect();
+      window.removeEventListener('resize', syncMeasure);
     };
   }, [workspaceEl]);
 
@@ -2524,8 +2572,13 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
             ) : (
               <>
                 <LoadingSpinner size={50} />
-                <p>Opening Image Studio…</p>
-                <button type="button" className="ie-btn-sec" onClick={onClose}>Cancel</button>
+                <p>{slowLoadHint ? 'Still preparing high-resolution canvas…' : 'Opening Image Studio…'}</p>
+                <div className="ie-row">
+                  <button type="button" className="ie-btn-sec" onClick={onClose}>Cancel</button>
+                  {slowLoadHint && (
+                    <button type="button" className="ie-btn" onClick={() => { setLoadError(false); setReloadToken((t) => t + 1); }}>Retry</button>
+                  )}
+                </div>
               </>
             )}
           </div>

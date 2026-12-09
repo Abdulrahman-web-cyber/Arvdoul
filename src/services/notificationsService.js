@@ -330,6 +330,10 @@ class UltimateNotificationsService {
     this.hiddenSendersCache = new LRUCacheWithTTL(200, 60 * 1000);
     this.realtimeSubscriptions = new Map();
     this._unreadAdjustment = new Map();
+    this._unreadTotalCache = new Map();
+    this._inflightUnreadTotal = new Map();
+    this._statsCache = new Map();
+    this._inflightStats = new Map();
     this.tokenRefreshInterval = null;
     this.offlineQueue = null; // set after init
     this.dedupeCache = new Map();
@@ -755,15 +759,36 @@ class UltimateNotificationsService {
     };
   }
 
-  async getNotificationStats(userId) {
+  async getNotificationStats(userId, options = {}) {
     await this.ensureInitialized();
-    try {
-      const result = await this.cfGetNotificationStats({ userId });
-      return result.data;
-    } catch (err) {
-      if (this._isStatsAuthError(err)) throw err;
-      return this._readNotificationStatsFromShards(userId);
+    if (!userId) {
+      return { success: true, stats: { total: 0, read: 0, unread: 0, openRate: null } };
     }
+    const force = Boolean(options?.force);
+    const cached = !force ? this._statsCache.get(userId) : null;
+    if (cached && Date.now() - cached.ts < 10000) {
+      return cached.value;
+    }
+    const inflight = !force ? this._inflightStats.get(userId) : null;
+    if (inflight) return inflight;
+
+    const promise = (async () => {
+      try {
+        const result = await this.cfGetNotificationStats({ userId });
+        this._statsCache.set(userId, { value: result.data, ts: Date.now() });
+        return result.data;
+      } catch (err) {
+        if (this._isStatsAuthError(err)) throw err;
+        const fallback = await this._readNotificationStatsFromShards(userId);
+        this._statsCache.set(userId, { value: fallback, ts: Date.now() });
+        return fallback;
+      } finally {
+        this._inflightStats.delete(userId);
+      }
+    })();
+
+    this._inflightStats.set(userId, promise);
+    return promise;
   }
 
   async createBulkNotificationJob(jobData) {
@@ -1222,40 +1247,62 @@ class UltimateNotificationsService {
     }
   }
 
-  async _getTotalUnreadCount(userId) {
+  async _getTotalUnreadCount(userId, { force = false } = {}) {
     await this.ensureInitialized();
     if (!userId) return 0;
-    const shardCount = NOTIFICATIONS_CONFIG.PERFORMANCE.NOTIFICATION_SHARDS;
-    const reads = [];
-    for (let i = 0; i < shardCount; i++) {
-      const ref = this.fs.doc(this.firestore, 'notification_counters', `${userId}_shard_${i}`);
-      reads.push(this.fs.getDoc(ref));
-    }
-    const snaps = await Promise.allSettled(reads);
-    let total = 0;
-    for (const res of snaps) {
-      if (res.status === 'fulfilled' && res.value.exists()) {
-        total += Number(res.value.data()?.count || 0);
+
+    if (!force) {
+      const cached = this._unreadTotalCache.get(userId);
+      if (cached && Date.now() - cached.ts < 10000) {
+        return cached.value;
       }
+      const inflight = this._inflightUnreadTotal.get(userId);
+      if (inflight) return inflight;
     }
-    const adj = this._readUnreadAdjustment(userId);
-    if (adj?.zeroedAt) {
-      const withinWindow = Date.now() - adj.zeroedAt < 10 * 60 * 1000;
-      if (withinWindow && typeof adj.baselineTotal === 'number') {
-        if (total < adj.baselineTotal) {
-          // Server-side reconciliation caught up; clear fallback offset.
-          this._writeUnreadAdjustment(userId, null);
-          return Math.max(0, total);
+
+    const promise = (async () => {
+      try {
+        const shardCount = NOTIFICATIONS_CONFIG.PERFORMANCE.NOTIFICATION_SHARDS;
+        const reads = [];
+        for (let i = 0; i < shardCount; i++) {
+          const ref = this.fs.doc(this.firestore, 'notification_counters', `${userId}_shard_${i}`);
+          reads.push(this.fs.getDoc(ref));
         }
-        return Math.max(0, total - adj.baselineTotal - (adj.delta || 0));
+        const snaps = await Promise.allSettled(reads);
+        let total = 0;
+        for (const res of snaps) {
+          if (res.status === 'fulfilled' && res.value.exists()) {
+            total += Number(res.value.data()?.count || 0);
+          }
+        }
+        const adj = this._readUnreadAdjustment(userId);
+        let resolved = Math.max(0, total);
+        if (adj?.zeroedAt) {
+          const withinWindow = Date.now() - adj.zeroedAt < 10 * 60 * 1000;
+          if (withinWindow && typeof adj.baselineTotal === 'number') {
+            if (total < adj.baselineTotal) {
+              // Server-side reconciliation caught up; clear fallback offset.
+              this._writeUnreadAdjustment(userId, null);
+              resolved = Math.max(0, total);
+            } else {
+              resolved = Math.max(0, total - adj.baselineTotal - (adj.delta || 0));
+            }
+          } else {
+            // Expired or legacy shape without baselineTotal: discard adjustment.
+            this._writeUnreadAdjustment(userId, null);
+          }
+        } else if (adj?.delta > 0) {
+          resolved = Math.max(0, total - adj.delta);
+        }
+        this._unreadTotalCache.set(userId, { value: resolved, ts: Date.now() });
+        return resolved;
+      } finally {
+        this._inflightUnreadTotal.delete(userId);
       }
-      // Expired or legacy shape without baselineTotal: discard adjustment.
-      this._writeUnreadAdjustment(userId, null);
-    }
-    if (adj?.delta > 0) {
-      return Math.max(0, total - adj.delta);
-    }
-    return Math.max(0, total);
+    })();
+
+    this._inflightUnreadTotal.set(userId, promise);
+    return promise;
   }
 
   unsubscribe(subscriptionId) {
@@ -1371,6 +1418,10 @@ class UltimateNotificationsService {
       if (key.startsWith(`notifications_${userId}`)) this.notificationsCache.delete(key);
     }
     this.hiddenSendersCache.delete(userId);
+    this._unreadTotalCache.delete(userId);
+    this._inflightUnreadTotal.delete(userId);
+    this._statsCache.delete(userId);
+    this._inflightStats.delete(userId);
   }
 
   _getPlatform() {
@@ -1395,6 +1446,10 @@ class UltimateNotificationsService {
     this.notificationsCache.clear();
     this.userPreferencesCache.clear();
     this.hiddenSendersCache.clear();
+    this._unreadTotalCache.clear();
+    this._inflightUnreadTotal.clear();
+    this._statsCache.clear();
+    this._inflightStats.clear();
   }
 
   destroy() {

@@ -17,6 +17,7 @@ export function getAdNetworkConfig() {
       adSenseClientId: String(import.meta.env?.VITE_ADSENSE_CLIENT_ID || '').trim(),
       adSenseSlotFeed: String(import.meta.env?.VITE_ADSENSE_SLOT_FEED || '').trim(),
       adSenseSlotSearch: String(import.meta.env?.VITE_ADSENSE_SLOT_SEARCH || '').trim(),
+      adSenseSlotCoins: String(import.meta.env?.VITE_ADSENSE_SLOT_COINS || '').trim(),
     };
   } catch {
     return {
@@ -27,6 +28,7 @@ export function getAdNetworkConfig() {
       adSenseClientId: '',
       adSenseSlotFeed: '',
       adSenseSlotSearch: '',
+      adSenseSlotCoins: '',
     };
   }
 }
@@ -63,6 +65,7 @@ class AdMobService {
     const cfg = getAdNetworkConfig();
     if (!cfg.adSenseClientId) return '';
     if (placement === 'search') return cfg.adSenseSlotSearch || cfg.adSenseSlotFeed || '';
+    if (placement === 'coins') return cfg.adSenseSlotCoins || cfg.adSenseSlotFeed || '';
     return cfg.adSenseSlotFeed || cfg.adSenseSlotSearch || '';
   }
 

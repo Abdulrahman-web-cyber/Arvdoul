@@ -17,7 +17,7 @@ import { readWarmNavBadges, writeWarmNavBadges } from '../utils/localContentCach
 
 const INITIAL = { messages: 0, notifications: 0, network: 0 };
 const BADGE_FOCUS_COOLDOWN_MS = 30000;
-const BADGE_SHARED_CACHE_TTL_MS = 2000;
+const BADGE_SHARED_CACHE_TTL_MS = 15000;
 
 let sharedState = { uid: null, counts: INITIAL, fetchedAt: 0 };
 let sharedInFlight = { uid: null, promise: null };

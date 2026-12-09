@@ -289,7 +289,7 @@ export default function LevelRoadmapScreen() {
           <div className="max-w-4xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => navigate(-1)}
+              onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/progress'))}
               aria-label="Go back"
               className={cn(
                 'inline-flex items-center gap-1.5 min-h-[44px] px-2.5 -ml-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
@@ -351,7 +351,7 @@ export default function LevelRoadmapScreen() {
             </span>
             <button
               type="button"
-              onClick={fetchTargetProfile}
+              onClick={() => fetchTargetProfile({ force: true })}
               className={cn(
                 'inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'bg-white/[0.06] border-white/[0.12] text-white hover:bg-white/[0.10]' : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'

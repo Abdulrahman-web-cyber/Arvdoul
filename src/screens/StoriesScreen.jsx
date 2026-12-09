@@ -40,7 +40,7 @@ import {
   VIBE_REACTIONS,
 } from '../config/vibeContracts.js';
 import { VIRTUAL_GIFTS } from '../data/videoData.js';
-import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
+import { useLayoutChrome, useSuppressBottomNav } from '../context/LayoutChromeContext.jsx';
 import ArvdoulLogo from '../components/Shared/ArvdoulLogo';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { LazyImage } from '../components/Shared/LazyImage';
@@ -224,6 +224,14 @@ export default function StoriesScreen() {
   const [sharingVibe, setSharingVibe] = useState(false);
 
   const [countdownNow, setCountdownNow] = useState(() => Date.now());
+  useSuppressBottomNav(
+    activeStoryIndex !== null ||
+    isCalendarOpen ||
+    viewersOpen ||
+    highlightSheetOpen ||
+    giftSheetOpen ||
+    shareSheetOpen
+  );
 
   const progressRafRef = useRef(null);
   const storyAudioRef = useRef(null);

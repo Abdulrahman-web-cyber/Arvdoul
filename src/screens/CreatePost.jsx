@@ -1100,6 +1100,14 @@ function CreatePostProvider({ children }) {
     [selectPostType]
   );
 
+  const navigateBackSafe = useCallback(() => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/home', { replace: true });
+    }
+  }, [navigate]);
+
   const confirmDiscard = useCallback(() => {
     setShowUnsavedModal(false);
     if (unsavedAction === 'back') {
@@ -1108,7 +1116,7 @@ function CreatePostProvider({ children }) {
       dispatch({ type: 'SET_STEP', payload: 1 });
     } else if (unsavedAction === 'exit-edit') {
       dispatch({ type: 'RESET' });
-      navigate(-1);
+      navigateBackSafe();
     } else if (unsavedAction === 'switch-type' && pendingType) {
       const existingDraft = draftsListRef.current.find((d) => d.postType === pendingType);
       if (existingDraft) {
@@ -1122,7 +1130,7 @@ function CreatePostProvider({ children }) {
     }
     setUnsavedAction(null);
     setPendingType(null);
-  }, [unsavedAction, pendingType, navigate]);
+  }, [unsavedAction, pendingType, navigateBackSafe]);
 
   const cancelDiscard = useCallback(() => {
     setShowUnsavedModal(false);
@@ -1155,7 +1163,7 @@ function CreatePostProvider({ children }) {
         setShowUnsavedModal(true);
         return;
       }
-      navigate(-1);
+      navigateBackSafe();
       return;
     }
     if (stateRef.current.isDirty) {
@@ -1166,7 +1174,7 @@ function CreatePostProvider({ children }) {
     dispatch({ type: 'RESET' });
     dispatch({ type: 'SET_POST_TYPE', payload: null });
     dispatch({ type: 'SET_STEP', payload: 1 });
-  }, [navigate]);
+  }, [navigateBackSafe]);
 
   const loadTemplates = useCallback(async () => {
     const uid = userRef.current?.uid;
@@ -1340,7 +1348,7 @@ function CreatePostProvider({ children }) {
       } else if (stateRef.current.step === 2) {
         goBackToLauncher();
       } else {
-        navigate(-1);
+        navigateBackSafe();
       }
     };
     window.addEventListener('arvdoul:composer_publish', handleComposerPublish);
@@ -1353,7 +1361,7 @@ function CreatePostProvider({ children }) {
       window.removeEventListener('arvdoul:composer_save_draft', handleComposerSaveDraft);
       window.removeEventListener('arvdoul:composer_back', handleComposerBack);
     };
-  }, [publishPost, saveDraft, goBackToLauncher, navigate]);
+  }, [publishPost, saveDraft, goBackToLauncher, navigateBackSafe]);
 
   const servicesValue = useMemo(
     () => ({
@@ -1718,7 +1726,7 @@ const LauncherGrid = React.memo(() => {
           {!hasTopAppBar && (
             <button
               type="button"
-              onClick={() => navigate(-1)}
+              onClick={() => (typeof window !== 'undefined' && window.history.length > 1 ? navigate(-1) : navigate('/home', { replace: true }))}
               aria-label="Go back"
               className="min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-[#080F2E]/75 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10 transition-colors shrink-0"
             >

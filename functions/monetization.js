@@ -1146,6 +1146,16 @@ exports.boostPost = functions.https.onCall(async (data, context) => {
       t.set(admin.firestore().collection('system').doc('coin_supply'),
         { totalCoins: admin.firestore.FieldValue.increment(-totalCost) }, { merge: true });
 
+      t.set(admin.firestore().collection('platform_revenue').doc(`boost_${txRef.id}`), {
+        type: 'post_boost',
+        userId: uid,
+        postId,
+        days,
+        grossCoins: totalCost,
+        currency: 'coins',
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
       const boostExpiresAt = Date.now() + days * 86400000;
       t.update(postRef, {
         'boostData.isBoosted': true,
@@ -3134,9 +3144,10 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
         throw new functions.https.HttpsError('failed-precondition', 'Insufficient available coins.');
       }
 
+      const { fee: giftPlatformFee, net: giftNet } = splitGiftValue(giftValue);
       const creatorBal = await readCoinBalance(t, creatorUid, { fallbackToPublic: true });
       const senderNewBalance = senderBal.coins - giftValue;
-      const creatorNewBalance = creatorBal.coins + giftValue;
+      const creatorNewBalance = creatorBal.coins + giftNet;
 
       writeCoinBalance(t, senderUid, { coins: senderNewBalance });
       writeCoinBalance(t, creatorUid, { coins: creatorNewBalance });
@@ -3149,6 +3160,7 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
 
       const giftRecordRef = storyRef.collection('gifts').doc();
       const senderData = senderSnap.data() || {};
+      const vibeGiftTS = admin.firestore.FieldValue.serverTimestamp();
       t.set(giftRecordRef, {
         senderId: senderUid,
         senderName: senderData.displayName || senderData.username || null,
@@ -3157,8 +3169,10 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
         vibeId,
         giftType,
         coins: giftValue,
+        creatorNetCoins: giftNet,
+        platformFeeCoins: giftPlatformFee,
         idempotencyKey: key,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: vibeGiftTS,
       });
 
       const giftTxRef = db.collection('gift_transactions').doc();
@@ -3170,7 +3184,9 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
         giftContext: 'vibe',
         giftType,
         value: giftValue,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        creatorNetCoins: giftNet,
+        platformFeeCoins: giftPlatformFee,
+        createdAt: vibeGiftTS,
         idempotencyKey: key,
         expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       });
@@ -3187,28 +3203,63 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
         metadata: { vibeId, giftType },
         idempotencyKey: key,
         balanceAfter: senderNewBalance,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: vibeGiftTS,
         expireAt: vibeGiftExpireAt,
       });
       t.set(creatorTxRef, {
         userId: creatorUid,
         type: 'credit',
-        amount: giftValue,
+        amount: giftNet,
         reason: 'vibe_gift_received',
         relatedUserId: senderUid,
         metadata: { vibeId, giftType },
         idempotencyKey: `${key}_rx`,
         balanceAfter: creatorNewBalance,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: vibeGiftTS,
         expireAt: vibeGiftExpireAt,
       });
 
-      createLedgerEntry(t, `users:${senderUid}`, `users:${creatorUid}`, giftValue, {
+      createLedgerEntry(t, `users:${senderUid}`, `users:${creatorUid}`, giftNet, {
         reason: 'vibe_gift',
         vibeId,
         giftType,
         transactionId: giftTxRef.id,
       });
+      if (giftPlatformFee > 0) {
+        createLedgerEntry(t, `users:${senderUid}`, 'platform:gift_commission', giftPlatformFee, {
+          reason: 'gift_commission',
+          vibeId,
+          giftType,
+          transactionId: giftTxRef.id,
+        });
+        t.set(db.collection('platform_revenue').doc(`gift_${giftTxRef.id}`), {
+          type: 'gift_commission',
+          senderId: senderUid,
+          creatorId: creatorUid,
+          vibeId,
+          grossCoins: giftValue,
+          feeCoins: giftPlatformFee,
+          creatorNetCoins: giftNet,
+          currency: 'coins',
+          createdAt: vibeGiftTS,
+        });
+      }
+      t.set(db.collection('creator_earnings_ledger').doc(), {
+        creatorId: creatorUid,
+        sourceType: 'gift',
+        sourceId: giftTxRef.id,
+        vibeId,
+        grossCoins: giftValue,
+        platformFeeCoins: giftPlatformFee,
+        netCoins: giftNet,
+        currency: 'coins',
+        createdAt: vibeGiftTS,
+        expireAt: vibeGiftExpireAt,
+      });
+      t.set(db.collection('users').doc(creatorUid), {
+        totalEarned: admin.firestore.FieldValue.increment(giftNet),
+        lifetimeCoinsEarned: admin.firestore.FieldValue.increment(giftNet),
+      }, { merge: true });
 
       const resultData = {
         success: true,

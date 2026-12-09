@@ -1004,23 +1004,38 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       const eligibleShareCreator =
         campaign.partnerCreatorId ||
         (sourcePostData?.creatorPrograms?.enableAdRevenueShare ? sourcePostData.authorId : null);
-      if (eligibleShareCreator && eligibleShareCreator !== campaign.advertiserId) {
-        const creatorShareCents = Math.floor(effectiveCharge * 0.35);
-        if (creatorShareCents > 0) {
-          const earnRef = db.collection('creator_earnings_ledger').doc();
-          t.set(earnRef, {
-            creatorId: eligibleShareCreator,
-            sourceType: 'ad_share',
-            amountCents: creatorShareCents,
-            grossCents: effectiveCharge,
-            currency: campaign.currency || 'USD',
-            campaignId,
-            postId: campaign.sourcePostId || null,
-            eventType,
-            createdAt: FieldValue.serverTimestamp(),
-          });
-        }
+      const sharedCreatorId =
+        eligibleShareCreator && eligibleShareCreator !== campaign.advertiserId
+          ? eligibleShareCreator
+          : null;
+      const creatorShareCents = sharedCreatorId ? Math.floor(effectiveCharge * 0.35) : 0;
+      if (sharedCreatorId && creatorShareCents > 0) {
+        const earnRef = db.collection('creator_earnings_ledger').doc();
+        t.set(earnRef, {
+          creatorId: sharedCreatorId,
+          sourceType: 'ad_share',
+          amountCents: creatorShareCents,
+          grossCents: effectiveCharge,
+          currency: campaign.currency || 'USD',
+          campaignId,
+          postId: campaign.sourcePostId || null,
+          eventType,
+          createdAt: FieldValue.serverTimestamp(),
+        });
       }
+      t.set(db.collection('platform_revenue').doc(`ad_delivery_${key}`), {
+        type: 'ad_delivery',
+        advertiserId: campaign.advertiserId,
+        campaignId,
+        creatorId: sharedCreatorId,
+        eventType,
+        placement: safePlacement,
+        grossCents: effectiveCharge,
+        creatorShareCents,
+        netPlatformCents: effectiveCharge - creatorShareCents,
+        currency: (campaign.currency || 'USD').toLowerCase(),
+        createdAt: FieldValue.serverTimestamp(),
+      });
     }
 
     const metricUpdates = {

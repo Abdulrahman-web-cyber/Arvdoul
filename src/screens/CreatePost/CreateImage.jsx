@@ -19,6 +19,7 @@ import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar.jsx';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { useAuth } from '../../context/AuthContext';
+import { useSuppressBottomNav } from '../../context/LayoutChromeContext.jsx';
 import { getAuthService } from '../../services/authService';
 import { getStorageService } from '../../services/storageService';
 import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
@@ -1120,6 +1121,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, search
 
 // ─── FULLSCREEN VIEWER ───────────────────────────────────────────────────────
 const FullscreenViewer = React.memo(({ items, selectedId, onSelect, onClose, onDelete, onEdit }) => {
+  useSuppressBottomNav(true);
   const total = items.length;
   const currentIndex = Math.max(0, items.findIndex((i) => i.id === selectedId));
   const item = items[currentIndex] || items[0] || null;

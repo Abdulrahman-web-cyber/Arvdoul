@@ -428,6 +428,30 @@ export default function ProfilePublicScreen() {
   );
   const followLoading = storeFollowLoading;
 
+  const handleSafeBack = useCallback(() => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/home', { replace: true });
+    }
+  }, [navigate]);
+
+  const reloadTargetPosts = useCallback((uid, opts = {}) => {
+    if (!uid) return Promise.resolve();
+    const targetProf = opts.profile ?? profileData ?? useProfileStore.getState().profile;
+    const resolvedFollowing = opts.isFollowing ?? isFollowing;
+    const isOwnerViewer = Boolean(currentUserId && uid === currentUserId);
+    const canViewPrivatePosts = Boolean(isOwnerViewer || (targetProf?.isPrivate && resolvedFollowing));
+    return useProfileStore.getState().loadPosts(uid, {
+      limit: opts.limit || 12,
+      profile: targetProf,
+      viewerId: currentUserId,
+      isFollowing: Boolean(resolvedFollowing),
+      constrainAuthorIsPrivate: !canViewPrivatePosts,
+      ...(opts.force ? { force: true } : {}),
+    });
+  }, [profileData, isFollowing, currentUserId]);
+
   // Optimistic Follow / Unfollow / Withdraw-request via Profile Store
   const handleFollowToggle = useCallback(async () => {
     if (!currentUserId) {
@@ -481,13 +505,13 @@ export default function ProfilePublicScreen() {
         if (relationship?.isFollower) {
           setFriendshipStatus('friends');
         }
-        store.loadPosts(targetUid, { limit: 30 });
+        reloadTargetPosts(targetUid, { limit: 30, profile: profileData, isFollowing: true, force: true });
         store.loadHighlights(targetUid);
         store.loadStories(targetUid);
         store.loadMutualFriends(currentUserId, targetUid);
       }
     }
-  }, [currentUserId, isFollowing, requestStatus, relationship?.isFollower, profileData?.id, profileData?.uid, routeUserId, navigate]);
+  }, [currentUserId, isFollowing, requestStatus, relationship?.isFollower, profileData, routeUserId, navigate, reloadTargetPosts]);
 
   // Handle Friend Request Toggle (For Newcomer level 1-2 profiles)
   const handleFriendRequestToggle = useCallback(async () => {
@@ -503,8 +527,10 @@ export default function ProfilePublicScreen() {
     const friendTargetUid = profileData?.id || profileData?.uid || routeUserId;
     if (!friendTargetUid || friendTargetUid === currentUser.uid) return;
 
+    const targetLabel = profileData?.username ? `@${profileData.username}` : 'this citizen';
+
     if (friendshipStatus === 'friends') {
-      toast.info(`You and @${profileData?.username || 'user'} are already friends!`);
+      toast.info(`You and ${targetLabel} are already friends!`);
       return;
     }
 
@@ -545,22 +571,22 @@ export default function ProfilePublicScreen() {
           }
         });
         store.loadProfile(friendTargetUid, currentUser.uid, { force: true });
-        store.loadPosts(friendTargetUid, { limit: 30 });
+        reloadTargetPosts(friendTargetUid, { limit: 30, profile: profileData, isFollowing: true, force: true });
         store.loadHighlights(friendTargetUid);
         store.loadStories(friendTargetUid);
-        toast.success(`You and @${profileData?.username || 'user'} are now friends!`);
+        toast.success(`You and ${targetLabel} are now friends!`);
       } else if (friendshipStatus === 'none') {
         const res = await userService.sendFriendRequest(currentUser.uid, friendTargetUid);
         if (res?.alreadyFriends) {
           setFriendshipStatus('friends');
-          toast.info(`You and @${profileData?.username || 'user'} are already friends!`);
+          toast.info(`You and ${targetLabel} are already friends!`);
         } else {
           setFriendshipStatus('pending');
           if (res?.requestId) setPendingRequestId(res.requestId);
           window.dispatchEvent(new CustomEvent('arvdoul:friend-request-changed', {
             detail: { targetUid: friendTargetUid, action: 'sent', requestId: res?.requestId || null },
           }));
-          toast.success(`Friend request sent to @${profileData?.username || 'user'}`);
+          toast.success(`Friend request sent to ${targetLabel}`);
         }
       }
     } catch (e) {
@@ -569,7 +595,7 @@ export default function ProfilePublicScreen() {
     } finally {
       setFriendRequestLoading(false);
     }
-  }, [currentUser?.uid, friendshipStatus, pendingRequestId, profileData?.username, profileData?.id, profileData?.uid, routeUserId, navigate]);
+  }, [currentUser?.uid, friendshipStatus, pendingRequestId, profileData, routeUserId, navigate, reloadTargetPosts]);
 
   // Withdraw an outgoing friend request. `cancelFriendRequest` had no caller,
   // so a sent request was a permanent dead-end.
@@ -735,10 +761,11 @@ export default function ProfilePublicScreen() {
       toast.success('User unblocked');
       const updatedRel = await svc.getRelationshipState(currentUser.uid, targetUid);
       setRelationship(updatedRel);
+      await loadPublicProfile({ current: true }, { refresh: true });
     } catch {
       toast.error('Could not unblock user');
     }
-  }, [currentUser?.uid, effectiveProfile?.id, effectiveProfile?.uid, userId]);
+  }, [currentUser?.uid, effectiveProfile?.id, effectiveProfile?.uid, userId, loadPublicProfile]);
 
   // Handle profile sharing
   const handleShare = useCallback(async () => {
@@ -829,12 +856,12 @@ export default function ProfilePublicScreen() {
           </div>
           <h2 className="font-display text-xl font-bold">You have blocked this profile</h2>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            You cannot view content or interact with @{effectiveProfile?.username || 'this user'} while they are blocked.
+            You cannot view content or interact with {effectiveProfile?.username ? `@${effectiveProfile.username}` : 'this citizen'} while they are blocked.
           </p>
           <div className="pt-2 flex justify-center gap-3">
             <button
               type="button"
-              onClick={() => navigate(-1)}
+              onClick={handleSafeBack}
               className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-slate-200 dark:bg-white/10 hover:opacity-90 transition-opacity cursor-pointer"
             >
               Go Back
@@ -905,7 +932,7 @@ export default function ProfilePublicScreen() {
           <div className="pt-2 flex justify-center gap-3">
             <button
               type="button"
-              onClick={() => navigate(-1)}
+              onClick={handleSafeBack}
               className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-slate-200 dark:bg-white/10 hover:opacity-90 transition-opacity cursor-pointer"
             >
               Go Back
@@ -913,7 +940,7 @@ export default function ProfilePublicScreen() {
             {storeError ? (
               <button
                 type="button"
-                onClick={() => loadPublicProfile()}
+                onClick={handleRefreshPublicProfile}
                 className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-arvdoul-gradient hover:opacity-90 shadow-md transition-opacity inline-flex items-center gap-2 cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
@@ -1010,7 +1037,7 @@ export default function ProfilePublicScreen() {
             isOwner={false}
             level={effectiveProfile.level}
             theme={theme}
-            onBack={() => navigate(-1)}
+            onBack={handleSafeBack}
             onRefresh={handleRefreshPublicProfile}
             isRefreshing={localLoading}
             onOpenMessages={() => {
@@ -1109,8 +1136,8 @@ export default function ProfilePublicScreen() {
                     <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">This Account is Private</h3>
                     <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                       {canFollowPrivateTarget
-                        ? `Follow @${effectiveProfile.username} to view their media gallery, highlights, and activity feed.`
-                        : `Send a friend request to @${effectiveProfile.username} to view their media gallery, highlights, and activity feed.`}
+                        ? `Follow ${effectiveProfile?.username ? `@${effectiveProfile.username}` : (effectiveProfile?.displayName || 'this citizen')} to view their media gallery, highlights, and activity feed.`
+                        : `Send a friend request to ${effectiveProfile?.username ? `@${effectiveProfile.username}` : (effectiveProfile?.displayName || 'this citizen')} to view their media gallery, highlights, and activity feed.`}
                     </p>
                   </div>
                   <div className="pt-2 flex justify-center">
@@ -1280,7 +1307,7 @@ export default function ProfilePublicScreen() {
                   <p className="text-sm font-semibold">We couldn&apos;t load posts for this profile.</p>
                   <button
                     type="button"
-                    onClick={() => useProfileStore.getState().loadPosts(targetUid, { limit: 12, force: true })}
+                    onClick={() => reloadTargetPosts(targetUid, { limit: 12, force: true })}
                     className="min-h-[44px] px-5 py-2 rounded-xl font-semibold text-sm text-white bg-arvdoul-gradient inline-flex items-center gap-2 cursor-pointer"
                   >
                     <RefreshCw className="w-4 h-4" />
@@ -1306,76 +1333,87 @@ export default function ProfilePublicScreen() {
               )}
 
               {/* 6. Civic Standing & Patronage Ledger */}
-              <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12 items-stretch pt-2">
-                <div className={cn(
-                  "min-w-0",
-                  (Boolean(capabilities?.canViewEconomicStatus) || Boolean(currentUserId))
-                    ? "lg:col-span-7"
-                    : "lg:col-span-12"
-                )}>
-                  <ProfileProgression
-                    level={effectiveProfile?.level}
-                    experience={effectiveProfile?.experience}
-                    streak={effectiveProfile?.activeStreak}
-                    reputation={effectiveProfile?.reputation}
-                    showLevel={effectiveProfile?.showLevel !== false}
-                    showReputation={effectiveProfile?.showReputation !== false}
-                    showStreak={effectiveProfile?.showStreak !== false}
-                    isOwner={false}
-                    theme={theme}
-                    className="h-full"
-                  />
-                </div>
+              {(() => {
+                const canTipTarget = Boolean(currentUserId && !isOwner && capabilities?.canTip === true);
+                const canSeeEconomy = Boolean(capabilities?.canViewEconomicStatus === true);
+                const showPatronageCard = canSeeEconomy || canTipTarget;
+                const hasStandingCard = Boolean(
+                  capabilities?.canViewActivity === true &&
+                  (effectiveProfile?.level != null ||
+                    effectiveProfile?.reputation != null ||
+                    effectiveProfile?.activeStreak != null)
+                );
+                if (!hasStandingCard && !showPatronageCard) return null;
+                return (
+                  <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12 items-stretch pt-2">
+                    {hasStandingCard && (
+                      <div className={cn("min-w-0", showPatronageCard ? "lg:col-span-7" : "lg:col-span-12")}>
+                        <ProfileProgression
+                          level={effectiveProfile?.level}
+                          experience={effectiveProfile?.experience}
+                          streak={effectiveProfile?.activeStreak}
+                          reputation={effectiveProfile?.reputation}
+                          showLevel={effectiveProfile?.showLevel !== false}
+                          showReputation={effectiveProfile?.showReputation !== false}
+                          showStreak={effectiveProfile?.showStreak !== false}
+                          isOwner={false}
+                          theme={theme}
+                          className="h-full"
+                        />
+                      </div>
+                    )}
 
-                {(Boolean(capabilities?.canViewEconomicStatus) || Boolean(currentUserId)) && (
-                  <div className="min-w-0 lg:col-span-5">
-                    <div
-                      className={cn(
-                        "h-full rounded-[24px] border backdrop-blur-xl px-4 py-4 sm:px-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 transition-colors",
-                        isDark
-                          ? "bg-white/[0.025] border-amber-400/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                          : "bg-white border-amber-200/80 text-slate-900 shadow-xs"
-                      )}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/25 text-amber-500 flex items-center justify-center shrink-0">
-                          <Coins className="w-4 h-4" aria-hidden="true" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-500 dark:text-amber-400 truncate">
-                            Arvdoul Patronage
-                          </p>
-                          {capabilities?.canViewEconomicStatus && effectiveProfile?.coins != null ? (
-                            <p className="text-sm font-bold tabular-nums truncate">
-                              {Number(effectiveProfile.coins).toLocaleString()} <span className="font-normal text-xs opacity-75">Coins</span>
-                            </p>
-                          ) : (
-                            <p className={cn("text-xs leading-snug", isDark ? "text-slate-400" : "text-slate-600")}>
-                              Send Arvdoul Coins to support this creator
-                            </p>
+                    {showPatronageCard && (
+                      <div className={cn("min-w-0", hasStandingCard ? "lg:col-span-5" : "lg:col-span-12")}>
+                        <div
+                          className={cn(
+                            "h-full rounded-[24px] border backdrop-blur-xl px-4 py-4 sm:px-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 transition-colors",
+                            isDark
+                              ? "bg-white/[0.025] border-amber-400/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                              : "bg-white border-amber-200/80 text-slate-900 shadow-xs"
+                          )}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/25 text-amber-500 flex items-center justify-center shrink-0">
+                              <Coins className="w-4 h-4" aria-hidden="true" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-500 dark:text-amber-400 truncate">
+                                Arvdoul Patronage
+                              </p>
+                              {canSeeEconomy && effectiveProfile?.coins != null ? (
+                                <p className="text-sm font-bold tabular-nums truncate">
+                                  {Number(effectiveProfile.coins).toLocaleString()} <span className="font-normal text-xs opacity-75">Coins</span>
+                                </p>
+                              ) : (
+                                <p className={cn("text-xs leading-snug line-clamp-2", isDark ? "text-slate-400" : "text-slate-600")}>
+                                  {effectiveProfile?.tipMessage || 'Send Arvdoul Coins to support this citizen'}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          {canTipTarget && (
+                            <button
+                              type="button"
+                              onClick={() => setShowTipModal(true)}
+                              className={cn(
+                                "min-h-[44px] px-4 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                                isDark
+                                  ? "bg-amber-500/15 border-amber-400/30 text-amber-200 hover:bg-amber-500/25"
+                                  : "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+                              )}
+                            >
+                              <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Send Coins</span>
+                            </button>
                           )}
                         </div>
                       </div>
-
-                      {currentUserId && !isOwner && (
-                        <button
-                          type="button"
-                          onClick={() => setShowTipModal(true)}
-                          className={cn(
-                            "min-h-[44px] px-4 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                            isDark
-                              ? "bg-amber-500/15 border-amber-400/30 text-amber-200 hover:bg-amber-500/25"
-                              : "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
-                          )}
-                        >
-                          <Gift className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Send Coins</span>
-                        </button>
-                      )}
-                    </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
             </>
           )}
         </div>

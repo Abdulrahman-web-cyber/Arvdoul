@@ -9,6 +9,7 @@ import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT, tokens } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { isSupportedImageFile, normalizeImageFile } from '../../utils/imageUploadUtils.js';
+import { useSuppressBottomNav } from '../../context/LayoutChromeContext.jsx';
 
 export const COLLAGE_LAYOUTS = [
   { id: 'grid-2', count: 2, label: 'Split Vertical', icon: Columns },
@@ -42,6 +43,7 @@ export default function Collage({
   onClose,
   isDark = true,
 }) {
+  useSuppressBottomNav(true);
   const ownedUrlsRef = useRef([]);
   const [selectedImages, setSelectedImages] = useState(() => {
     return (images || []).slice(0, 6).map((img, idx) => {
@@ -370,7 +372,7 @@ export default function Collage({
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-xl">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-xl">
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}

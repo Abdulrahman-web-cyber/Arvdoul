@@ -8,6 +8,7 @@ import { useState, useRef, useEffect, memo } from "react";
 import { motion } from "framer-motion";
 import { X, Scissors, Sparkles, Type, Music, Gauge, Image, Calendar, Check, Play, Pause, Upload, Trash2 } from "lucide-react";
 import { useTheme } from '../../context/ThemeContext';
+import { useSuppressBottomNav } from '../../context/LayoutChromeContext.jsx';
 import { formatDuration } from "../../utils/videoUtils";
 import { toast } from 'sonner';
 import PropTypes from 'prop-types';
@@ -22,6 +23,7 @@ const VideoEditor = memo(({
   onCancel,
   maxDuration = 90,
 }) => {
+  useSuppressBottomNav(true);
   const { isDark } = useTheme();
   const videoRef = useRef(null);
   const audioInputRef = useRef(null);
@@ -261,7 +263,7 @@ const VideoEditor = memo(({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className={`fixed inset-0 z-50 flex flex-col ${isDark ? 'bg-black text-white' : 'bg-slate-950 text-white'}`}
+      className={`fixed inset-0 z-[120] flex flex-col ${isDark ? 'bg-black text-white' : 'bg-slate-950 text-white'}`}
     >
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b border-white/10">

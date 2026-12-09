@@ -12,14 +12,14 @@ import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
-import { MIN_WITHDRAWAL_COINS, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, SUBSCRIPTION_TIERS as SUBSCRIPTION_TIERS_CANONICAL, AD_REWARD_COINS as AD_REWARD_COINS_CANONICAL } from '../shared/levelConfig.cjs';
+import { MIN_WITHDRAWAL_COINS, MAX_ADS_PER_USER_PER_DAY, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, SUBSCRIPTION_TIERS as SUBSCRIPTION_TIERS_CANONICAL, AD_REWARD_COINS as AD_REWARD_COINS_CANONICAL } from '../shared/levelConfig.cjs';
 
-import { Coins, Crown, Zap, Rocket, Star, CheckCircle, Shield, Gift, TrendingUp, Play, History, Banknote, Loader2, Sparkles, Send, Search, X, Check } from "lucide-react";
+import { Coins, Crown, Zap, Rocket, Star, CheckCircle, Shield, Gift, TrendingUp, Play, History, Banknote, Loader2, Sparkles, Send, Search, X, Check, Megaphone } from "lucide-react";
 import PaymentModal from '../components/Shared/PaymentModal';
 import CoinStackIcon from '../components/Shared/CoinStackIcon';
 import { LazyImage } from '../components/Shared/LazyImage';
 import ErrorState from '../design-system/ErrorState.jsx';
-import { adMobService } from '../services/adMobService.js';
+import { adMobService, getAdNetworkConfig } from '../services/adMobService.js';
 import { searchUsers } from '../services/userService.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { logger } from '../utils/Logger.js';
@@ -66,10 +66,14 @@ export default function CoinsScreen() {
   const [adTimer, setAdTimer] = useState(0);
   const adIntervalRef = useRef(null);
   const adEligibleRef = useRef(Date.now());
+  const adWatchKeyRef = useRef(null);
+  const coinsAdSensePushedRef = useRef(false);
 
   const [paymentPkg, setPaymentPkg] = useState(null); // coin package being bought
   const [subTier, setSubTier] = useState(null); // subscription tier being bought
   const [currentSub, setCurrentSub] = useState(null);
+  const [confirmingCancelSub, setConfirmingCancelSub] = useState(false);
+  const [cancelingSub, setCancelingSub] = useState(false);
 
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [recipientQuery, setRecipientQuery] = useState('');
@@ -287,10 +291,52 @@ export default function CoinsScreen() {
     }
   };
 
+  const handleCancelSubscription = async () => {
+    if (cancelingSub || !currentSub) return;
+    setCancelingSub(true);
+    try {
+      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+      const res = await svc.cancelSubscription();
+      if (res?.success) {
+        toast.success('Subscription will remain active until the end of the current period.');
+        setConfirmingCancelSub(false);
+        await loadSubscriptionStatus();
+      } else {
+        toast.error(res?.message || 'Could not cancel subscription.');
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Could not cancel subscription.');
+    } finally {
+      setCancelingSub(false);
+    }
+  };
+
   // Load current subscription status once.
   useEffect(() => {
     loadSubscriptionStatus();
   }, [loadSubscriptionStatus]);
+
+  const coinsWebAdConfigured = adMobService.isWebAdSenseConfigured('coins');
+  const coinsAdNetCfg = coinsWebAdConfigured ? getAdNetworkConfig() : null;
+  const coinsWebSlot = coinsWebAdConfigured ? adMobService.getWebSlotId('coins') : '';
+
+  useEffect(() => {
+    if (!coinsWebAdConfigured || coinsAdSensePushedRef.current) return undefined;
+    let active = true;
+    adMobService.initialize().then((ready) => {
+      if (!active || !ready || coinsAdSensePushedRef.current) return;
+      try {
+        if (typeof window !== 'undefined') {
+          window.adsbygoogle = window.adsbygoogle || [];
+          window.adsbygoogle.push({});
+          coinsAdSensePushedRef.current = true;
+        }
+      } catch (e) {
+        logger.warn('CoinsScreen AdSense push skipped', { error: e?.message });
+      }
+    });
+    return () => { active = false; };
+  }, [coinsWebAdConfigured]);
 
   const fetchAd = async () => {
     if (!user?.uid) return;
@@ -299,7 +345,10 @@ export default function CoinsScreen() {
       const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
       const result = await svc.getAd('feed', user.uid, {});
       setAd(result || null);
-      if (!result) toast.info('No ads available right now — check back soon.');
+      adWatchKeyRef.current = result?.id
+        ? `adwatch_${user.uid}_${result.id}_${Date.now()}`
+        : null;
+      if (!result) toast.info('No active rewarded sponsor clips right now — check back soon.');
     } catch (err) {
       logger.warn('CoinsScreen: failed to fetch sponsored ad', { error: err?.message });
       setAd(null);
@@ -311,6 +360,9 @@ export default function CoinsScreen() {
   const startWatchingAd = async () => {
     if (!ad || adWatching) return;
     setAdWatching(true);
+    if (!adWatchKeyRef.current) {
+      adWatchKeyRef.current = `adwatch_${user?.uid || 'anon'}_${ad.id}_${Date.now()}`;
+    }
     if (adMobService.isNativeAdMobConfigured()) {
       const nativeRes = await adMobService.showNativeRewardedAd();
       if (nativeRes.shown && nativeRes.rewarded) {
@@ -341,7 +393,7 @@ export default function CoinsScreen() {
     if (!user?.uid || !ad) return;
     try {
       const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
-      const res = await svc.watchAd('feed', ad.id, 30, {});
+      const res = await svc.watchAd('feed', ad.id, 30, {}, adWatchKeyRef.current);
       if (res?.success) {
         toast.success(`+${res.coinsAdded ?? AD_REWARD_COINS} coins earned!`);
         await Promise.all([loadBalance(), loadTransactions()]);
@@ -351,6 +403,7 @@ export default function CoinsScreen() {
     } finally {
       setAdWatching(false);
       setAd(null);
+      adWatchKeyRef.current = null;
       adEligibleRef.current = Date.now();
     }
   };
@@ -584,9 +637,40 @@ export default function CoinsScreen() {
               <p className={cn("text-xs", colors.secondary)}>Monthly coin allocation memberships</p>
             </div>
             {currentSub && (
-              <span className="text-xs font-semibold text-purple-600 dark:text-purple-400 capitalize">
-                Active · {currentSub.tier}
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-semibold text-purple-600 dark:text-purple-400 capitalize">
+                  Active · {currentSub.tier}{currentSub.cancelAtPeriodEnd ? ' (Ends this period)' : ''}
+                </span>
+                {!currentSub.cancelAtPeriodEnd && !confirmingCancelSub && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingCancelSub(true)}
+                    className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+                  >
+                    Cancel renewal
+                  </button>
+                )}
+                {confirmingCancelSub && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={cancelingSub}
+                      onClick={handleCancelSubscription}
+                      className="text-xs font-bold px-2.5 py-1 rounded-lg bg-rose-600 text-white hover:bg-rose-500 disabled:opacity-50 cursor-pointer"
+                    >
+                      {cancelingSub ? 'Canceling…' : 'Confirm cancel'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cancelingSub}
+                      onClick={() => setConfirmingCancelSub(false)}
+                      className={cn("text-xs font-semibold px-2.5 py-1 rounded-lg border cursor-pointer", colors.border, colors.secondary)}
+                    >
+                      Keep
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -663,23 +747,38 @@ export default function CoinsScreen() {
                   <p className={colors.secondary}>{ad.cta || 'Tap to watch a 30s ad and earn coins.'}</p>
                 </div>
               ) : (
-                <p className={cn("text-xs", colors.secondary)}>
-                  Watch a verified 30-second sponsor clip to earn +{AD_REWARD_COINS} coins directly to your ledger.
+                <p className={cn("text-xs leading-relaxed", colors.secondary)}>
+                  Watch a verified 30-second sponsor clip to earn +{AD_REWARD_COINS} coins directly to your ledger (up to {MAX_ADS_PER_USER_PER_DAY} rewarded ads per UTC day).
                 </p>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={ad ? startWatchingAd : fetchAd}
-              disabled={adLoading || adWatching || (adTimer > 0)}
-              className={cn(
-                "w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl text-xs font-bold text-white transition-all disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0",
-                adWatching ? "bg-amber-600" : "bg-emerald-600 hover:bg-emerald-500"
-              )}
-            >
-              {adLoading ? 'Loading…' : adWatching ? `Watching… ${adTimer}s` : ad ? 'Watch Now' : 'Find an Ad'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={ad ? startWatchingAd : fetchAd}
+                disabled={adLoading || adWatching || (adTimer > 0)}
+                className={cn(
+                  "w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl text-xs font-bold text-white transition-all disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0",
+                  adWatching ? "bg-amber-600" : "bg-emerald-600 hover:bg-emerald-500"
+                )}
+              >
+                {adLoading ? 'Loading…' : adWatching ? `Watching… ${adTimer}s` : ad ? 'Watch Now' : 'Find an Ad'}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/ads')}
+                className={cn(
+                  "w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap",
+                  colors.border,
+                  colors.secondary,
+                  isDark ? "hover:bg-white/[0.06] hover:text-white" : "hover:bg-slate-100 hover:text-slate-900"
+                )}
+              >
+                <Megaphone className="w-3.5 h-3.5 shrink-0" />
+                <span>Advertise</span>
+              </button>
+            </div>
           </div>
 
           {/* Withdraw */}
@@ -704,6 +803,25 @@ export default function CoinsScreen() {
             </button>
           </div>
         </div>
+
+        {coinsWebAdConfigured && coinsAdNetCfg?.adSenseClientId && coinsWebSlot && (
+          <div className={cn("rounded-2xl border overflow-hidden", colors.card, colors.border)}>
+            <div className="px-4 pt-2.5 pb-1 flex items-center justify-between text-[11px] text-slate-400">
+              <span className="font-semibold text-purple-400">Sponsored Partner</span>
+              <span>Google AdSense</span>
+            </div>
+            <div className="px-4 pb-3">
+              <ins
+                className="adsbygoogle block w-full"
+                style={{ display: 'block' }}
+                data-ad-client={coinsAdNetCfg.adSenseClientId}
+                data-ad-slot={coinsWebSlot}
+                data-ad-format="auto"
+                data-full-width-responsive="true"
+              />
+            </div>
+          </div>
+        )}
 
         {/* Transaction History (real) */}
         <section className={cn("rounded-2xl p-6 border", colors.card, colors.border)}>

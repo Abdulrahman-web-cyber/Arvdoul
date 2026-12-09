@@ -7,7 +7,7 @@ import TopAppBar from "@components/Shared/TopAppBar";
 import BottomNav from "@components/Shared/BottomNav";
 import DesktopNavRail from "@components/Shared/DesktopNavRail";
 import useScreenView from "../hooks/useScreenView.js";
-import { LayoutChromeProvider } from "../context/LayoutChromeContext.jsx";
+import { LayoutChromeProvider, useLayoutChrome } from "../context/LayoutChromeContext.jsx";
 import { UnifiedSyncProgressBar } from "../components/Navigation/RouteProgressBar.jsx";
 import { cn } from "../lib/utils";
 import { brandCanvasBackground } from "../design-system/tokens.js";
@@ -24,12 +24,13 @@ function safeInternalPath(url) {
   }
 }
 
-export default function MainLayout({ children }) {
+function MainLayoutShell({ children }) {
   const { theme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
   const isDark = theme === "dark";
   const mainContentRef = useRef(null);
+  const { hasTopAppBar, bottomNavSuppressed } = useLayoutChrome();
 
   // Screen-view analytics + RUM route timing for every routed screen
   useScreenView();
@@ -78,39 +79,26 @@ export default function MainLayout({ children }) {
   const isCreatePost = location.pathname.startsWith("/create-post") || location.pathname.startsWith("/edit/");
   const isCreateStory = location.pathname.startsWith("/create-story");
 
-  // TopAppBar stays active across messaging, Sparks/Reels, and Create/Edit Post screens,
-  // coordinating via LayoutChromeProvider so screens never render duplicate stacked headers.
-  // Dedicated studios, calls, and story capture manage their own chrome.
-  const hideTopAppBar = isDedicatedStudioOrCall || isCreateStory;
+  const hideTopAppBar = !hasTopAppBar || bottomNavSuppressed;
   const hideTopAppBarOnDesktop = isAdminRoute || location.pathname === "/home" || location.pathname === "/";
-  const hideBottomNav = isMessagesSubroute || isDedicatedStudioOrCall || isCreateStory;
-  const showDesktopRail = !isDedicatedStudioOrCall && !isCreateStory;
+  const hideBottomNav = isMessagesSubroute || isDedicatedStudioOrCall || isCreateStory || bottomNavSuppressed;
+  const showDesktopRail = !isDedicatedStudioOrCall && !isCreateStory && !bottomNavSuppressed;
   const isFullHeightFeed = isImmersiveVideo || location.pathname === "/home" || location.pathname === "/" || isMessagesRoute;
   const isProfileRoute = (
     location.pathname === "/profile" ||
     location.pathname.startsWith("/profile/") ||
     location.pathname.startsWith("/u/")
   );
-  const hasTopAppBar = !hideTopAppBar;
 
   return (
-    <LayoutChromeProvider hasTopAppBar={hasTopAppBar}>
+    <>
       <UnifiedSyncProgressBar />
       <div
         className={cn(
-          // The viewport-width utility overflows by the scrollbar width on
-          // desktop and caused a horizontal scrollbar; `w-full` fills the shell.
-          // `h-[100dvh]` tracks the *dynamic* viewport so the fixed bottom nav and
-          // the shell bottom stay reachable while a mobile URL bar is showing
-          // (a plain `h-screen`/100vh measures the tall viewport and clips them).
           "flex flex-col h-[100dvh] w-full overflow-hidden"
         )}
-        // Canvas comes from the design-system helper (base colour + brand glow),
-        // replacing the raw-hex gradients that bypassed the tokens.
         style={{ background: brandCanvasBackground(isDark) }}
       >
-        {/* Keyboard bypass for the fixed chrome (WCAG 2.4.1). Visually hidden
-            until focused, then pinned to the top-left above everything. */}
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[300] focus:rounded-xl focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-arvdoul-purple focus:shadow-lg dark:focus:bg-[#0b1020] dark:focus:text-white"
@@ -122,8 +110,6 @@ export default function MainLayout({ children }) {
           {showDesktopRail && <DesktopNavRail />}
 
           <div className="relative flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
-            {/* Top App Bar (Hidden on dedicated studios/calls and story creation;
-                desktop /home and /admin* rely on DesktopNavRail / AdminNavHeader) */}
             {!hideTopAppBar && (
               hideTopAppBarOnDesktop ? (
                 <div className="lg:hidden shrink-0">
@@ -134,7 +120,6 @@ export default function MainLayout({ children }) {
               )
             )}
 
-            {/* Main Content */}
             {isImmersiveVideo ? (
               <main ref={mainContentRef} id="main-content" tabIndex={-1} className="flex-1 w-full h-full min-h-0 relative overflow-hidden flex flex-col">
                 {children}
@@ -144,7 +129,15 @@ export default function MainLayout({ children }) {
                 {children}
               </main>
             ) : isCreatePost ? (
-              <main ref={mainContentRef} id="main-content" tabIndex={-1} className="flex-1 w-full min-h-0 relative overflow-y-auto overscroll-contain pb-24 lg:pb-6">
+              <main
+                ref={mainContentRef}
+                id="main-content"
+                tabIndex={-1}
+                className={cn(
+                  "flex-1 w-full min-h-0 relative overflow-y-auto overscroll-contain lg:pb-6",
+                  hideBottomNav ? "pb-0" : "pb-24"
+                )}
+              >
                 {children}
               </main>
             ) : isFullHeightFeed ? (
@@ -157,7 +150,8 @@ export default function MainLayout({ children }) {
                 id="main-content"
                 tabIndex={-1}
                 className={cn(
-                  "flex-1 overflow-y-auto overscroll-contain pb-24 lg:pb-8 w-full",
+                  "flex-1 overflow-y-auto overscroll-contain lg:pb-8 w-full",
+                  hideBottomNav ? "pb-0" : "pb-24",
                   isProfileRoute ? "pt-1 sm:pt-2" : "pt-4"
                 )}
               >
@@ -176,6 +170,26 @@ export default function MainLayout({ children }) {
           </div>
         )}
       </div>
+    </>
+  );
+}
+
+export default function MainLayout({ children }) {
+  const location = useLocation();
+  const isDedicatedStudioOrCall = (
+    location.pathname.startsWith("/call") ||
+    location.pathname.startsWith("/video-editor") ||
+    location.pathname.startsWith("/audio-editor") ||
+    location.pathname.startsWith("/thumbnail-designer") ||
+    location.pathname.startsWith("/live") ||
+    location.pathname.startsWith("/camera")
+  );
+  const isCreateStory = location.pathname.startsWith("/create-story");
+  const hasTopAppBar = !(isDedicatedStudioOrCall || isCreateStory);
+
+  return (
+    <LayoutChromeProvider hasTopAppBar={hasTopAppBar}>
+      <MainLayoutShell>{children}</MainLayoutShell>
     </LayoutChromeProvider>
   );
 }

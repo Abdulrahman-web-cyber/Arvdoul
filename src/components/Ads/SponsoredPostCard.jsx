@@ -224,8 +224,14 @@ export default function SponsoredPostCard({
     if (targetUrl) {
       if (targetUrl.startsWith('/')) {
         navigate(targetUrl);
-      } else {
-        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      } else if (/^https?:\/\//i.test(targetUrl)) {
+        const a = document.createElement('a');
+        a.href = targetUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
       }
     }
   };

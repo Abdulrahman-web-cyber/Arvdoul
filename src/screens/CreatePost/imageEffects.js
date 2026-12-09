@@ -30,7 +30,7 @@ export function createOffscreenCanvas(width, height) {
  * @returns {Promise<HTMLImageElement>}
  */
 export function loadImage(source, options = {}) {
-  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000;
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 12000;
   const allowTaintedFallback = options.allowTaintedFallback !== false;
 
   const appendCacheBuster = (rawUrl) => {
@@ -44,7 +44,7 @@ export function loadImage(source, options = {}) {
     }
   };
 
-  const loadViaImg = (src, { crossOrigin = false } = {}) =>
+  const loadViaImg = (src, { crossOrigin = false, stepTimeoutMs = timeoutMs } = {}) =>
     new Promise((resolve, reject) => {
       const img = new Image();
       if (crossOrigin) img.crossOrigin = 'anonymous';
@@ -58,7 +58,7 @@ export function loadImage(source, options = {}) {
         settled = true;
         cleanup();
         reject(new Error('Image load timed out'));
-      }, timeoutMs);
+      }, Math.max(1500, stepTimeoutMs));
 
       img.onload = () => {
         if (settled) return;
@@ -82,16 +82,25 @@ export function loadImage(source, options = {}) {
     });
 
   const loadHttpWithRetries = async (trimmed) => {
+    const deadline = Date.now() + timeoutMs;
+    const remaining = (cap) => Math.max(2000, Math.min(cap, deadline - Date.now()));
+
     try {
-      return await loadViaImg(trimmed, { crossOrigin: true });
+      return await loadViaImg(trimmed, {
+        crossOrigin: true,
+        stepTimeoutMs: remaining(6500),
+      });
     } catch {
-      /* fall through to CORS fetch retries */
+      /* fall through to CORS fetch / fallback */
     }
 
-    for (const candidateUrl of [trimmed, appendCacheBuster(trimmed)]) {
-      try {
+    if (Date.now() < deadline - 1500) {
+      const fetchTargets = [trimmed, appendCacheBuster(trimmed)];
+      for (const candidateUrl of fetchTargets) {
+        if (Date.now() >= deadline - 1000) break;
+        const stepTimeout = remaining(4500);
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        const timer = controller ? setTimeout(() => controller.abort(), stepTimeout) : null;
         try {
           const res = await fetch(candidateUrl, {
             mode: 'cors',
@@ -99,19 +108,26 @@ export function loadImage(source, options = {}) {
             signal: controller?.signal,
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const contentType = String(res.headers?.get?.('content-type') || '').toLowerCase();
+          if (contentType && contentType.includes('text/html')) {
+            throw new Error('Unexpected HTML response instead of image');
+          }
           const blob = await res.blob();
           if (!blob || blob.size === 0) throw new Error('Empty image blob');
-          return await loadImage(blob, options);
+          return await loadImage(blob, { ...options, timeoutMs: remaining(6000) });
+        } catch {
+          /* try next strategy */
         } finally {
           if (timer) clearTimeout(timer);
         }
-      } catch {
-        /* try next strategy */
       }
     }
 
     if (allowTaintedFallback) {
-      const fallbackImg = await loadViaImg(trimmed, { crossOrigin: false });
+      const fallbackImg = await loadViaImg(trimmed, {
+        crossOrigin: false,
+        stepTimeoutMs: remaining(4500),
+      });
       fallbackImg._corsBlocked = true;
       return fallbackImg;
     }
@@ -144,7 +160,10 @@ export function loadImage(source, options = {}) {
       return Promise.reject(new Error('Selected image file is empty'));
     }
     const objectUrl = URL.createObjectURL(source);
-    return loadViaImg(objectUrl, { crossOrigin: false }).catch(async (err) => {
+    return loadViaImg(objectUrl, { crossOrigin: false }).then((img) => {
+      img._arvdoulOwnedBlobUrl = objectUrl;
+      return img;
+    }).catch(async (err) => {
       try { URL.revokeObjectURL(objectUrl); } catch { /* noop */ }
       if (typeof createImageBitmap === 'function') {
         try {

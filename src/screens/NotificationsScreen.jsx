@@ -33,6 +33,8 @@ import {
   UserCheck,
   UserPlus,
   Trash2,
+  PhoneMissed,
+  Crown,
 } from "lucide-react";
 import FollowButton from '../components/profile/FollowButton.jsx';
 import notificationsService from '../services/notificationsService';
@@ -75,7 +77,10 @@ const normalizeNotificationType = (type) => NOTIFICATION_TYPE_ALIASES[type] || t
 const SYSTEM_NOTIFICATION_TYPES = new Set([
   'system', 'system_alert', 'maintenance', 'policy_update', 'security_alert',
   'verification', 'new_feature', 'reminder', 'level_up', 'badge_earned',
-  'milestone_reached', 'achievement_unlocked', 'trending',
+  'milestone_reached', 'achievement_unlocked', 'trending', 'daily_streak',
+  'royal_promotion', 'royalty_promotion', 'royalty_demotion', 'royal_announcement',
+  'popularity_promotion', 'post_approved', 'post_denied', 'creator_request',
+  'event_invite', 'poll_ending', 'promotional', 'digest',
 ]);
 
 export default function NotificationsScreen() {
@@ -711,6 +716,9 @@ export default function NotificationsScreen() {
       if (routedType === 'message' || routedType === 'group_message' || routedType === 'message_request') return 'sent you a message';
       if (routedType === 'story_reply' || routedType === 'vibe_reply') return 'replied to your vibe';
       if (routedType === 'vibe_reaction') return 'reacted to your vibe';
+      if (routedType === 'missed_call') return 'missed call';
+      if (routedType === 'incoming_call' || routedType === 'voice_call' || routedType === 'video_call') return 'called you';
+      if (routedType === 'tip' || routedType === 'tip_received') return 'sent you a tip';
       return fn.title || 'New activity';
     };
 
@@ -729,11 +737,31 @@ export default function NotificationsScreen() {
         Boolean(fn.metadata?.storyId || fn.metadata?.vibeId || fn.metadata?.conversationId) &&
         !fn.metadata?.postId && !fn.metadata?.videoId;
       const routedType = isStoryOrConversationReply ? 'story_reply' : type;
-      const category = routedType === 'message' || routedType === 'group_message' || routedType === 'message_request' || routedType === 'story_reply' || routedType === 'vibe_reply' ? 'Messages'
+      const category = (
+        routedType === 'message' ||
+        routedType === 'group_message' ||
+        routedType === 'message_request' ||
+        routedType === 'story_reply' ||
+        routedType === 'vibe_reply' ||
+        routedType === 'voice_call' ||
+        routedType === 'video_call' ||
+        routedType === 'incoming_call' ||
+        routedType === 'missed_call'
+      ) ? 'Messages'
         : routedType?.includes('friend') ? 'Friends'
           : (routedType === 'mention' || routedType === 'channel_mention') ? 'Mentions'
-            : (routedType === 'live_stream' || routedType === 'live_gift') ? 'Live'
-              : (routedType === 'coin_gift' || routedType === 'payment_received' || routedType === 'withdrawal_approved' || routedType === 'creator_payout' || routedType === 'ad_revenue' || routedType === 'post_monetized' || routedType === 'subscription_renewal') ? 'Coins'
+            : (routedType === 'live_stream' || routedType === 'live_gift' || routedType === 'live_started') ? 'Live'
+              : (
+                routedType === 'coin_gift' ||
+                routedType === 'tip' ||
+                routedType === 'tip_received' ||
+                routedType === 'payment_received' ||
+                routedType === 'withdrawal_approved' ||
+                routedType === 'creator_payout' ||
+                routedType === 'ad_revenue' ||
+                routedType === 'post_monetized' ||
+                routedType === 'subscription_renewal'
+              ) ? 'Coins'
                 : routedType?.includes('story') || routedType?.includes('vibe_') ? 'Stories'
                   : SYSTEM_NOTIFICATION_TYPES.has(type) ? 'System'
                     : 'All';
@@ -778,6 +806,7 @@ export default function NotificationsScreen() {
         targetType: fn.metadata?.targetType || null,
         videoId: fn.metadata?.videoId || null,
         storyId: fn.metadata?.storyId || fn.metadata?.vibeId || null,
+        eventId: fn.metadata?.eventId || null,
         actionUrl: fn.actionUrl || fn.metadata?.actionUrl || null,
         conversationId: fn.metadata?.conversationId || null,
         callId: fn.metadata?.callId || null,
@@ -1145,7 +1174,7 @@ export default function NotificationsScreen() {
       }
       return;
     }
-    if (notif.type === 'level_up' || notif.type === 'milestone_reached') {
+    if (notif.type === 'level_up' || notif.type === 'milestone_reached' || notif.type === 'daily_streak') {
       navigate(notif.actionUrl || '/progress');
       return;
     }
@@ -1154,7 +1183,31 @@ export default function NotificationsScreen() {
       return;
     }
     if (notif.type === 'badge_earned') {
+      navigate(notif.actionUrl || '/badges');
+      return;
+    }
+    if (notif.type === 'royal_promotion' || notif.type === 'royalty_promotion' || notif.type === 'royalty_demotion' || notif.type === 'royal_announcement' || notif.type === 'popularity_promotion') {
       navigate(notif.actionUrl || '/titles');
+      return;
+    }
+    if (notif.type === 'verification') {
+      navigate(notif.actionUrl || '/passport');
+      return;
+    }
+    if (notif.type === 'creator_request') {
+      navigate(notif.actionUrl || '/creator/onboarding');
+      return;
+    }
+    if (notif.type === 'ad_revenue' || notif.type === 'creator_payout' || notif.type === 'post_monetized') {
+      navigate(notif.actionUrl || '/creator/dashboard');
+      return;
+    }
+    if (notif.type === 'event_invite') {
+      navigate(notif.actionUrl || (notif.eventId ? `/event/${notif.eventId}` : '/event'));
+      return;
+    }
+    if (notif.type === 'poll_ending') {
+      navigate(notif.actionUrl || '/polls');
       return;
     }
     if (notif.type === 'follow' || notif.type === 'friend_accepted' || notif.type === 'follow_accepted') {
@@ -1168,6 +1221,10 @@ export default function NotificationsScreen() {
           ? `/community/${notif.communityId}?tab=channels${notif.channelId ? `&channel=${notif.channelId}` : ''}`
           : null);
       if (target) navigate(target);
+      return;
+    }
+    if (notif.type === 'coin_gift' && !(notif.actionUrl && String(notif.actionUrl).startsWith('/'))) {
+      setGiftModal(notif);
       return;
     }
     if (notif.type?.includes('coin') || notif.type?.includes('gift') || notif.type?.includes('withdraw') || notif.type?.includes('payment') || notif.type?.includes('subscription')) {
@@ -1197,13 +1254,33 @@ export default function NotificationsScreen() {
     return notifications.filter((notif) => {
       if (unreadOnly && !notif.unread) return false;
       if (activeFilter !== 'All') {
-        if (activeFilter === 'Messages' && notif.category !== 'Messages' && notif.type !== 'story_reply' && notif.type !== 'vibe_reply') return false;
+        if (
+          activeFilter === 'Messages' &&
+          notif.category !== 'Messages' &&
+          notif.type !== 'story_reply' &&
+          notif.type !== 'vibe_reply' &&
+          notif.type !== 'voice_call' &&
+          notif.type !== 'video_call' &&
+          notif.type !== 'missed_call' &&
+          notif.type !== 'incoming_call'
+        ) return false;
         if (activeFilter === 'Friends' && notif.category !== 'Friends' && notif.type !== 'friend_request') return false;
         if (activeFilter === 'Mentions' && notif.category !== 'Mentions' && notif.type !== 'mention' && notif.type !== 'channel_mention') return false;
         if (activeFilter === 'Stories' && notif.category !== 'Stories' && !notif.type?.includes('story') && !notif.type?.includes('vibe_')) return false;
-        if (activeFilter === 'Coins' && notif.category !== 'Coins' && !notif.type?.includes('coin') && !notif.type?.includes('gift')) return false;
-        if (activeFilter === 'Live' && notif.category !== 'Live' && notif.type !== 'live_stream' && notif.type !== 'live_gift') return false;
-        if (activeFilter === 'System' && notif.category !== 'System') return false;
+        if (
+          activeFilter === 'Coins' &&
+          notif.category !== 'Coins' &&
+          !notif.type?.includes('coin') &&
+          !notif.type?.includes('gift') &&
+          !notif.type?.includes('tip') &&
+          notif.type !== 'ad_revenue' &&
+          notif.type !== 'creator_payout' &&
+          notif.type !== 'payment_received' &&
+          notif.type !== 'withdrawal_approved' &&
+          notif.type !== 'subscription_renewal'
+        ) return false;
+        if (activeFilter === 'Live' && notif.category !== 'Live' && notif.type !== 'live_stream' && notif.type !== 'live_gift' && notif.type !== 'live_started') return false;
+        if (activeFilter === 'System' && notif.category !== 'System' && !SYSTEM_NOTIFICATION_TYPES.has(notif.type)) return false;
       }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -2253,12 +2330,17 @@ export default function NotificationsScreen() {
                                   <UserPlus className="w-2.5 h-2.5" />
                                 </div>
                               )}
-                              {item.type === 'coin_gift' && (
+                              {(item.type === 'coin_gift' || item.type === 'tip' || item.type === 'tip_received' || item.type === 'ad_revenue' || item.type === 'creator_payout') && (
                                 <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <DollarSign className="w-2.5 h-2.5" />
                                 </div>
                               )}
-                              {item.type === 'story_reply' && (
+                              {item.type === 'missed_call' && (
+                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                  <PhoneMissed className="w-2.5 h-2.5" />
+                                </div>
+                              )}
+                              {(item.type === 'story_reply' || item.type === 'vibe_reply' || item.type === 'comment' || item.type === 'reply') && (
                                 <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-pink-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <MessageCircle className="w-2.5 h-2.5" />
                                 </div>
@@ -2268,7 +2350,7 @@ export default function NotificationsScreen() {
                                   <Heart className="w-2.5 h-2.5 fill-current" />
                                 </div>
                               )}
-                              {item.type === 'mention' && (
+                              {(item.type === 'mention' || item.type === 'channel_mention') && (
                                 <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <AtSign className="w-2.5 h-2.5" />
                                 </div>
@@ -2278,7 +2360,12 @@ export default function NotificationsScreen() {
                                   <Eye className="w-2.5 h-2.5" />
                                 </div>
                               )}
-                              {(item.type === 'level_up' || item.type === 'achievement_unlocked' || item.type === 'badge_earned') && (
+                              {(item.type === 'royal_promotion' || item.type === 'royalty_promotion' || item.type === 'royal_announcement') && (
+                                <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                  <Crown className="w-2.5 h-2.5" />
+                                </div>
+                              )}
+                              {(item.type === 'level_up' || item.type === 'achievement_unlocked' || item.type === 'badge_earned' || item.type === 'daily_streak') && (
                                 <div className={cn("absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-arvdoul-gradient text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
                                   <Sparkles className="w-2.5 h-2.5" />
                                 </div>

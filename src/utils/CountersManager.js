@@ -52,7 +52,11 @@ class CountersManager {
     this._ensurePromise = null;
     this._sumCache = new Map();
     this._inflightApply = new Map();
+    this._inflightGet = new Map();
+    this._inflightBgRefresh = new Map();
     this._pendingDeltas = new Map();
+    this._l2MemMap = null;
+    this._l2FlushTimer = null;
   }
 
   _docKey(docPath, field) {
@@ -61,28 +65,46 @@ class CountersManager {
 
   _readL2Map() {
     if (!this._persist || typeof window === 'undefined' || !window.localStorage) return {};
+    if (this._l2MemMap) return this._l2MemMap;
     try {
       const raw = window.localStorage.getItem(L2_STORAGE_KEY);
-      if (!raw) return {};
+      if (!raw) {
+        this._l2MemMap = {};
+        return this._l2MemMap;
+      }
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : {};
+      this._l2MemMap = parsed && typeof parsed === 'object' ? parsed : {};
+      return this._l2MemMap;
     } catch {
-      return {};
+      this._l2MemMap = {};
+      return this._l2MemMap;
     }
   }
 
-  _writeL2Map(map) {
-    if (!this._persist || typeof window === 'undefined' || !window.localStorage) return;
+  _flushL2ToStorage() {
+    this._l2FlushTimer = null;
+    if (!this._persist || !this._l2MemMap || typeof window === 'undefined' || !window.localStorage) return;
     try {
+      let map = this._l2MemMap;
       const entries = Object.entries(map);
       if (entries.length > L2_MAX_ENTRIES) {
         entries.sort((a, b) => (a[1]?.ts || 0) - (b[1]?.ts || 0));
         map = Object.fromEntries(entries.slice(entries.length - L2_MAX_ENTRIES));
+        this._l2MemMap = map;
       }
       window.localStorage.setItem(L2_STORAGE_KEY, JSON.stringify(map));
     } catch {
       /* localStorage quota / private browsing best-effort */
     }
+  }
+
+  _writeL2Map(map) {
+    if (!this._persist || typeof window === 'undefined' || !window.localStorage) return;
+    this._l2MemMap = map;
+    if (this._l2FlushTimer) return;
+    this._l2FlushTimer = setTimeout(() => {
+      this._flushL2ToStorage();
+    }, 120);
   }
 
   _readL2(docKey) {
@@ -240,77 +262,110 @@ class CountersManager {
     }
   }
 
+  _refreshInBackground({ docPath, field, fallback = 0 }) {
+    const docKey = this._docKey(docPath, field);
+    if (this._inflightBgRefresh.has(docKey)) return this._inflightBgRefresh.get(docKey);
+    const task = this.get({ docPath, field, fallback, force: true })
+      .catch(() => fallback)
+      .finally(() => {
+        this._inflightBgRefresh.delete(docKey);
+      });
+    this._inflightBgRefresh.set(docKey, task);
+    return task;
+  }
+
   /**
    * Read the current counter value.
    * @param {Object} opts
    * @param {string} opts.docPath
    * @param {string} opts.field
    * @param {number} [opts.fallback] legacy value used when no shards exist
+   * @param {boolean} [opts.force] bypass L1/SWR fast-paths and fetch shards
    * @returns {Promise<number>}
    */
-  async get({ docPath, field, fallback = 0 }) {
+  async get({ docPath, field, fallback = 0, force = false }) {
     const docKey = this._docKey(docPath, field);
     const pending = this._getPendingDelta(docKey);
     if (pending && Number.isFinite(pending.expectedValue)) {
       return pending.expectedValue;
     }
 
-    if (this._persist) {
-      const cached = cacheManager.get('counters', docKey);
-      if (cached !== null && cached !== undefined) return cached;
-    }
+    if (!force) {
+      if (this._persist) {
+        const cached = cacheManager.get('counters', docKey);
+        if (cached !== null && cached !== undefined) return cached;
+      }
 
-    const sumCached = this._sumCache.get(docKey);
-    if (sumCached && Date.now() - (sumCached.ts || 0) < SUM_CACHE_TTL_MS && sumCached.found) {
-      if (this._persist) cacheManager.set('counters', docKey, sumCached.value, SUM_CACHE_TTL_MS);
-      return sumCached.value;
+      const sumCached = this._sumCache.get(docKey);
+      if (sumCached && Date.now() - (sumCached.ts || 0) < SUM_CACHE_TTL_MS && sumCached.found) {
+        if (this._persist) cacheManager.set('counters', docKey, sumCached.value, SUM_CACHE_TTL_MS);
+        return sumCached.value;
+      }
     }
 
     const l2 = this._readL2(docKey);
-
-    try {
-      const { firestore, m } = await this._withTimeout(
-        this._ensure(),
-        3000,
-        () => ({ timedOut: true })
-      );
-      if (!firestore || !m) {
-        return l2 ? l2.value : fallback;
+    if (!force && this._persist && l2 && l2.found) {
+      this._sumCache.set(docKey, { found: true, value: l2.value, ts: l2.ts || Date.now() });
+      cacheManager.set('counters', docKey, l2.value, SUM_CACHE_TTL_MS);
+      if (Date.now() - (l2.ts || 0) >= SUM_CACHE_TTL_MS) {
+        Promise.resolve().then(() => this._refreshInBackground({ docPath, field, fallback }));
       }
-
-      const refs = [];
-      for (let i = 0; i < this.shards; i++) refs.push(this._shardRef(firestore, docPath, field, i));
-
-      let timedOut = false;
-      // Read all shards in parallel (10 reads, cached for SUM_CACHE_TTL_MS).
-      const reads = await this._withTimeout(
-        Promise.all(refs.map((r) => m.getDoc(r))),
-        3000,
-        () => {
-          timedOut = true;
-          return null;
-        }
-      );
-      if (timedOut || !Array.isArray(reads)) {
-        return l2 ? l2.value : fallback;
-      }
-
-      let total = 0;
-      let found = 0;
-      reads.forEach((d) => {
-        if (d.exists()) { total += (d.data().value || 0); found++; }
-      });
-
-      if (found === 0 && fallback) total = fallback;
-      const resolved = Math.max(0, total);
-      if (this._persist) cacheManager.set('counters', docKey, resolved, SUM_CACHE_TTL_MS);
-      this._sumCache.set(docKey, { found: found > 0, value: resolved, ts: Date.now() });
-      this._writeL2(docKey, resolved, found > 0 || resolved > 0);
-      return resolved;
-    } catch (e) {
-      this.logger.warn('Counter shard read failed; falling back to legacy count', { docPath, field, error: e?.message });
-      return l2 ? l2.value : fallback;
+      return l2.value;
     }
+
+    const existing = this._inflightGet.get(docKey);
+    if (existing) return existing;
+
+    const promise = (async () => {
+      try {
+        const { firestore, m } = await this._withTimeout(
+          this._ensure(),
+          3000,
+          () => ({ timedOut: true })
+        );
+        if (!firestore || !m) {
+          return l2 ? l2.value : fallback;
+        }
+
+        const refs = [];
+        for (let i = 0; i < this.shards; i++) refs.push(this._shardRef(firestore, docPath, field, i));
+
+        let timedOut = false;
+        // Read all shards in parallel (10 reads, cached for SUM_CACHE_TTL_MS).
+        const reads = await this._withTimeout(
+          Promise.all(refs.map((r) => m.getDoc(r))),
+          3000,
+          () => {
+            timedOut = true;
+            return null;
+          }
+        );
+        if (timedOut || !Array.isArray(reads)) {
+          return l2 ? l2.value : fallback;
+        }
+
+        let total = 0;
+        let found = 0;
+        reads.forEach((d) => {
+          if (d.exists()) { total += (d.data().value || 0); found++; }
+        });
+
+        if (found === 0 && fallback) total = fallback;
+        const resolved = Math.max(0, total);
+        if (this._persist) cacheManager.set('counters', docKey, resolved, SUM_CACHE_TTL_MS);
+        this._sumCache.set(docKey, { found: found > 0, value: resolved, ts: Date.now() });
+        this._writeL2(docKey, resolved, found > 0 || resolved > 0);
+        return resolved;
+      } catch (e) {
+        this.logger.warn('Counter shard read failed; falling back to legacy count', { docPath, field, error: e?.message });
+        return l2 ? l2.value : fallback;
+      } finally {
+        this._inflightGet.delete(docKey);
+      }
+    })();
+
+    this._inflightGet.set(docKey, promise);
+    return promise;
   }
 
   /**
@@ -640,6 +695,13 @@ class CountersManager {
     this._sumCache.clear();
     this._pendingDeltas.clear();
     this._inflightApply.clear();
+    this._inflightGet.clear();
+    this._inflightBgRefresh.clear();
+    this._l2MemMap = {};
+    if (this._l2FlushTimer) {
+      clearTimeout(this._l2FlushTimer);
+      this._l2FlushTimer = null;
+    }
     if (this._persist && typeof window !== 'undefined' && window.localStorage) {
       try {
         window.localStorage.removeItem(L2_STORAGE_KEY);

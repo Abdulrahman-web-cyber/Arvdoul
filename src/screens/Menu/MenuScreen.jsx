@@ -1,161 +1,674 @@
 // src/screens/Menu/MenuScreen.jsx
 
 import { logger as __log } from '../../utils/Logger.js';
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Sparkles, Radio, Music, ShoppingBag, TrendingUp, Home, Search, User, MessageCircle, Bell, Bookmark, Video, Image as ImageIcon, Calendar, Layers, PlayCircle, Trophy, Coins, Gift, Settings, Shield, ShieldCheck, Palette, HelpCircle, LogOut, ChevronRight, PlusCircle, Zap, Sliders, Flame, Award, Wallet, CheckCircle2, ArrowUpRight, Megaphone, Handshake } from "lucide-react";
+import {
+  Sparkles,
+  Radio,
+  Music,
+  ShoppingBag,
+  TrendingUp,
+  Home,
+  User,
+  MessageCircle,
+  Bell,
+  Bookmark,
+  Video,
+  Image as ImageIcon,
+  Calendar,
+  Layers,
+  PlayCircle,
+  Trophy,
+  Coins,
+  Gift,
+  Settings,
+  Shield,
+  ShieldCheck,
+  Palette,
+  HelpCircle,
+  LogOut,
+  ChevronRight,
+  PlusCircle,
+  Zap,
+  Sliders,
+  Flame,
+  Award,
+  Wallet,
+  CheckCircle2,
+  ArrowUpRight,
+  Megaphone,
+  Handshake,
+  Search,
+  Crown,
+  Landmark,
+  ShieldOff,
+  Activity,
+} from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { useAppStore } from "../../store/appStore";
 import { useNavBadges } from "../../hooks/useNavBadges";
-import { pickHandle, deriveHandle, resolveActorName } from "../../services/profileReadModel.js";
-import { LazyImage } from '../../components/Shared/LazyImage';
+import { useFeatureFlag } from "../../hooks/useFeatureFlag.js";
+import {
+  pickHandle,
+  deriveHandle,
+  resolveActorName,
+  resolveAvatarUrl,
+  resolveVerifiedFlag,
+  resolveCreatorFlag,
+  resolveLevelValue,
+  resolveActiveTitleId,
+  readStandingScore,
+} from "../../services/profileReadModel.js";
+import {
+  levelSystemService,
+  getLevelInfo,
+  getCitizenTier,
+  getRankTitle,
+} from "../../services/levelSystemService.js";
+import { tokens, BRAND_GRADIENT, brandCanvasBackground } from "../../design-system/tokens.js";
+import { LazyImage } from "../../components/Shared/LazyImage";
+import { Dialog } from "../../components/UI/Dialog.jsx";
+import { cn } from "../../lib/utils";
 
-// Animation Variants
 const containerVariants = {
   hidden: { opacity: 0 },
   visible: {
     opacity: 1,
-    transition: { staggerChildren: 0.04, delayChildren: 0.05 },
+    transition: { staggerChildren: 0.03, delayChildren: 0.03 },
   },
 };
 
 const itemVariants = {
-  hidden: { opacity: 0, y: 15, scale: 0.96 },
-  visible: { 
-    opacity: 1, 
-    y: 0, 
+  hidden: { opacity: 0, y: 12, scale: 0.98 },
+  visible: {
+    opacity: 1,
+    y: 0,
     scale: 1,
-    transition: { type: "spring", stiffness: 350, damping: 28 },
+    transition: { type: "spring", stiffness: 360, damping: 28 },
   },
 };
 
 export default function MenuScreen() {
   const navigate = useNavigate();
   const { isDark } = useTheme();
-  const { user, signOut } = useAuth();
+  const { user, userProfile, signOut } = useAuth();
   const { currentUser } = useAppStore();
   const unreadCounts = useNavBadges();
+  const aiStudioEnabled = useFeatureFlag("ai.studio");
 
   const [activeCategory, setActiveCategory] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [liveLevelInfo, setLiveLevelInfo] = useState(null);
 
-  const activeUser = currentUser || user;
-  const userDisplayName = resolveActorName([activeUser?.displayName, activeUser?.name], activeUser?.uid || activeUser?.id);
+  const activeUser = useMemo(() => {
+    if (userProfile && currentUser) return { ...user, ...userProfile, ...currentUser };
+    return currentUser || userProfile || user || null;
+  }, [user, userProfile, currentUser]);
+
+  const activeUid = activeUser?.uid || activeUser?.id || user?.uid || null;
+
+  useEffect(() => {
+    if (!activeUid) {
+      setLiveLevelInfo(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const loadLevel = (force = false) => {
+      levelSystemService
+        .getLevelInfo(activeUid, { force })
+        .then((info) => {
+          if (!cancelled && info) setLiveLevelInfo(info);
+        })
+        .catch(() => {});
+    };
+    loadLevel(false);
+
+    const onXpChange = (evt) => {
+      const detail = evt?.detail;
+      if (detail?.userId && detail.userId !== activeUid) return;
+      levelSystemService.invalidate?.(activeUid);
+      loadLevel(true);
+    };
+    window.addEventListener("arvdoul:xp_updated", onXpChange);
+    window.addEventListener("arvdoul:level_up", onXpChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("arvdoul:xp_updated", onXpChange);
+      window.removeEventListener("arvdoul:level_up", onXpChange);
+    };
+  }, [activeUid]);
+
+  const userDisplayName = resolveActorName(
+    [activeUser?.displayName, activeUser?.name],
+    activeUid
+  );
   const userHandle = pickHandle([activeUser?.username]) || deriveHandle(userDisplayName);
-  // An absent balance is unknown, not zero: rendering "0 Coins" claims an empty
-  // wallet while the profile document has not loaded.
-  const userCoins = typeof activeUser?.coins === 'number' ? activeUser.coins : null;
-  const formattedCoins = userCoins === null ? '—' : userCoins >= 1000 ? `${(userCoins / 1000).toFixed(1)}k` : `${userCoins}`;
+  const userAvatar = resolveAvatarUrl(activeUser?.photoURL, userDisplayName, activeUid);
+  const isVerified = resolveVerifiedFlag(activeUser);
+  const activeTitleId = resolveActiveTitleId(activeUser);
+  const standingScore = readStandingScore(activeUser?.reputationScore, activeUser?.reputation);
 
-  // Quick Action Launchers (Top Bento Banner)
-  const quickLaunchers = useMemo(() => [
-    {
-      title: "Digital Passport",
-      desc: "Citizen identity & visas",
-      icon: ShieldCheck,
-      gradient: "from-amber-600 via-orange-600 to-yellow-500",
-      path: "/passport",
-      badge: "Passport",
-    },
-    {
-      title: "Create Post",
-      desc: "Rich text, media & polls",
-      icon: PlusCircle,
-      gradient: "from-purple-600 via-pink-600 to-red-500",
-      path: "/create-post",
-      badge: "Fast",
-    },
-    {
-      title: "Video Studio Pro",
-      desc: "Multi-track video editor",
-      icon: Video,
-      gradient: "from-blue-600 via-indigo-600 to-purple-600",
-      path: "/video-editor",
-      badge: "Studio",
-    },
-    {
-      title: "AI Co-Pilot Studio",
-      desc: "Viral hooks & captions",
-      icon: Sparkles,
-      gradient: "from-amber-500 via-pink-500 to-purple-600",
-      path: "/ai-studio",
-      badge: "AI",
-    },
-    {
-      title: "Audio Synthesizer",
-      desc: "Beat stems & sound FX",
-      icon: Music,
-      gradient: "from-emerald-500 via-teal-600 to-cyan-600",
-      path: "/audio-editor",
-      badge: "Studio",
-    },
-    {
-      title: "Thumbnail Studio",
-      desc: "Poster & layer designer",
-      icon: ImageIcon,
-      gradient: "from-cyan-500 via-blue-600 to-indigo-700",
-      path: "/thumbnail-designer",
-      badge: "Design",
-    },
-  ], []);
+  const levelSummary = useMemo(() => {
+    const profileLevel = resolveLevelValue(activeUser?.level, liveLevelInfo?.level);
+    const exp = Number(liveLevelInfo?.experience ?? activeUser?.experience ?? activeUser?.xp ?? 0);
+    const mathInfo = getLevelInfo(Number.isFinite(exp) ? exp : 0);
+    const resolvedLevel = Math.max(
+      Number.isFinite(profileLevel) ? profileLevel : 1,
+      Number.isFinite(liveLevelInfo?.level) ? liveLevelInfo.level : 1,
+      mathInfo.level
+    );
+    const tier = getCitizenTier(resolvedLevel);
+    const rankTitle = liveLevelInfo?.rankTitle || getRankTitle(resolvedLevel);
+    return {
+      level: resolvedLevel,
+      progress: Number.isFinite(liveLevelInfo?.progress) ? liveLevelInfo.progress : mathInfo.progress,
+      xpToNext: liveLevelInfo?.xpToNext ?? mathInfo.xpToNext,
+      isMaxLevel: Boolean(liveLevelInfo?.isMaxLevel ?? mathInfo.isMaxLevel),
+      tier,
+      rankTitle,
+    };
+  }, [activeUser, liveLevelInfo]);
 
-  // Categorized Hub Items
-  const allHubItems = useMemo(() => [
-    // Creator Suite
-    { id: "ai-studio", category: "creator", icon: Sparkles, label: "AI Creator Co-Pilot", description: "Viral hooks, scriptwriting & multi-lingual localization", color: "#a855f7", path: "/ai-studio", badge: "AI Pro" },
-    { id: "video-editor", category: "creator", icon: Video, label: "Video Studio Pro", description: "Multi-track timeline editor with filters & stickers", color: "#6366f1", path: "/video-editor", badge: "Pro" },
-    { id: "audio-editor", category: "creator", icon: Music, label: "Audio Editor & Synthesizer", description: "Multi-waveform audio splicing & volume normalizer", color: "#ec4899", path: "/audio-editor", badge: "New" },
-    { id: "thumbnail-designer", category: "creator", icon: Sliders, label: "Thumbnail & Poster Studio", description: "Layer-based typography, gradients & presets", color: "#06b6d4", path: "/thumbnail-designer", badge: "Design" },
-    { id: "create-story", category: "creator", icon: Flame, label: "Create 24h Vibe Story", description: "Ephemeral stories with interactive stickers", color: "#f97316", path: "/create-story", badge: null },
-    { id: "collaboration", category: "creator", icon: Layers, label: "Collaboration Studio", description: "Multi-creator shared projects & co-authored workspaces", color: "#8b5cf6", path: "/collaboration", badge: "Collab" },
-    { id: "advertising-center", category: "creator", icon: Megaphone, label: "Advertising Center", description: "Launch campaigns, Spark promotions, ad billing & performance", color: "#6366f1", path: "/ads", badge: "Ads" },
-    { id: "brand-partnerships", category: "creator", icon: Handshake, label: "Brand Partnerships & Ad Auth", description: "Manage brand deliverables, disclosures & partner ad codes", color: "#a855f7", path: "/collaboration?tab=partnerships", badge: "Partner" },
-    { id: "creator-dashboard", category: "creator", icon: TrendingUp, label: "Creator Dashboard & Analytics", description: "Reach metrics, audience retention & coin revenue", color: "#10b981", path: "/creator/dashboard", badge: "Stats" },
-    { id: "creator-onboarding", category: "creator", icon: Award, label: "Creator Verification & Grants", description: "Accreditation, creator payouts & creator status", color: "#ec4899", path: "/creator/onboarding", badge: "Apply" },
-    { id: "creator-payout", category: "creator", icon: Wallet, label: "Monetization & Payouts", description: "Stripe Connect payout balance, affiliate links & promo codes", color: "#f59e0b", path: "/creator-payout", badge: "Earn" },
+  const isCreator = resolveCreatorFlag(activeUser, user, levelSummary.level);
 
-    // Social & Feeds
-    { id: "home", category: "social", icon: Home, label: "Home Feed", description: "Curated posts, videos & stories from creators", color: "#6366f1", path: "/home", badge: null },
-    { id: "videos", category: "social", icon: PlayCircle, label: "Reels & Full-Screen Videos", description: "Vertical immersive video discovery engine", color: "#ef4444", path: "/videos", badge: "Trending" },
-    { id: "spaces", category: "social", icon: Radio, label: "Live Audio Lounges", description: "Join interactive audio rooms with stage speakers", color: "#f43f5e", path: "/spaces", badge: "Active" },
-    { id: "sounds", category: "social", icon: Music, label: "Viral Sounds & Soundtracks", description: "Browse and use trending audio tracks", color: "#ec4899", path: "/sounds", badge: "Hot" },
-    { id: "marketplace", category: "social", icon: ShoppingBag, label: "Creator Marketplace", description: "Buy and sell digital LUTs, audio packs & presets", color: "#10b981", path: "/marketplace", badge: "Store" },
-    { id: "polls", category: "social", icon: TrendingUp, label: "Community Polls", description: "Ask the creator economy and see audience consensus", color: "#3b82f6", path: "/polls", badge: "Vote" },
-    { id: "messages", category: "social", icon: MessageCircle, label: "Direct Messages", description: "Private messaging & group chats", color: "#06b6d4", path: "/messages", badge: unreadCounts?.messages ? `${unreadCounts.messages} new` : null },
-    { id: "notifications", category: "social", icon: Bell, label: "Notifications & Alerts", description: "Live activity, comments, likes & coin tips", color: "#f59e0b", path: "/notifications", badge: unreadCounts?.notifications ? `${unreadCounts.notifications}` : null },
-    { id: "saved", category: "social", icon: Bookmark, label: "Saved Items & Collections", description: "Bookmarked media, reels, and inspiration folders", color: "#8b5cf6", path: "/saved", badge: null },
+  // Absent balance is unknown rather than zero until loaded.
+  const userCoins = typeof activeUser?.coins === "number" ? activeUser.coins : null;
+  const formattedCoins =
+    userCoins === null
+      ? "—"
+      : userCoins >= 1000
+        ? `${(userCoins / 1000).toFixed(1)}k`
+        : `${userCoins}`;
 
-    // Civic Nation, Community & Progression
-    { id: "passport", category: "community", icon: ShieldCheck, label: "Digital Commonwealth Passport", description: "Sovereign citizen passport, visa stamps & nation dossier", color: "#f59e0b", path: "/passport", badge: "ID" },
-    { id: "progress", category: "community", icon: TrendingUp, label: "Progression & Level Milestones", description: "XP level tree, tier progression & stage unlocks", color: "#6366f1", path: "/progress", badge: "Level" },
-    { id: "perks", category: "community", icon: Gift, label: "Perks & Virtual Gift Rewards", description: "Platform perks, level-up coin rewards & virtual gift sharing", color: "#ec4899", path: "/perks", badge: "Rewards" },
-    { id: "titles", category: "community", icon: Award, label: "Civic & Nobility Titles", description: "Nobility titles, ceremonial honours & civic provenance", color: "#a855f7", path: "/titles", badge: "Titles" },
-    { id: "reputation", category: "community", icon: Zap, label: "Civic Trust & Reputation", description: "Multidimensional trust score, influence & community contribution", color: "#10b981", path: "/reputation", badge: "Rep" },
-    { id: "rankings", category: "community", icon: Trophy, label: "Global Creator Leaderboards", description: "Top creators, reputation badges & ranking XP", color: "#fbbf24", path: "/rankings", badge: "Board" },
-    { id: "coins", category: "community", icon: Coins, label: "Coin Treasury & Top-Up", description: "Purchase virtual coins and support favorite creators", color: "#f59e0b", path: "/coins", badge: userCoins ? `${formattedCoins} Coins` : "Coins" },
-    { id: "wallet", category: "community", icon: Wallet, label: "Sovereign Treasury Wallet", description: "Coins ledger, monthly subscriptions & withdrawal earnings", color: "#059669", path: "/wallet", badge: "Ledger" },
-    { id: "community", category: "community", icon: Layers, label: "Communities & Circles", description: "Discover niche creator communities and forums", color: "#3b82f6", path: "/community", badge: null },
-    { id: "events", category: "community", icon: Calendar, label: "Events & Meetups", description: "Virtual and in-person creator events RSVP", color: "#10b981", path: "/event", badge: null },
-    { id: "badges", category: "community", icon: Award, label: "Badges & Achievements", description: "Unlockable VIP badges, milestones & verified status", color: "#a855f7", path: "/badges", badge: null },
+  const quickLaunchers = useMemo(() => {
+    const items = [
+      {
+        title: "Digital Passport",
+        desc: "Citizen ID, visas & rank",
+        icon: ShieldCheck,
+        accent: "#F59E0B",
+        path: "/passport",
+        badge: "ID",
+      },
+      {
+        title: "Create Post",
+        desc: "Media, polls & Q&A",
+        icon: PlusCircle,
+        accent: tokens.color.brand.violet,
+        useBrandGradient: true,
+        path: "/create-post",
+        badge: "Compose",
+      },
+      {
+        title: "Video Studio Pro",
+        desc: "Multi-track Sparks editor",
+        icon: Video,
+        accent: tokens.color.brand.indigo,
+        path: "/video-editor",
+        badge: "Studio",
+      },
+      ...(aiStudioEnabled
+        ? [
+            {
+              title: "AI Co-Pilot",
+              desc: "Hooks, scripts & captions",
+              icon: Sparkles,
+              accent: tokens.color.brand.blue,
+              path: "/ai-studio",
+              badge: "AI",
+            },
+          ]
+        : []),
+      {
+        title: "Audio Studio",
+        desc: "Stems & waveform FX",
+        icon: Music,
+        accent: "#10B981",
+        path: "/audio-editor",
+        badge: "Audio",
+      },
+      {
+        title: "Thumbnail Lab",
+        desc: "Poster & layer designer",
+        icon: ImageIcon,
+        accent: tokens.color.brand.cyan,
+        path: "/thumbnail-designer",
+        badge: "Design",
+      },
+    ];
+    return items;
+  }, [aiStudioEnabled]);
 
-    // System & Preferences
-    { id: "profile", category: "system", icon: User, label: "My Profile", description: "Manage bio, showcase grid, and creator portfolio", color: "#ec4899", path: "/profile", badge: null },
-    { id: "settings", category: "system", icon: Settings, label: "Account & App Settings", description: "Account security, notifications, and language", color: "#6b7280", path: "/settings", badge: null },
-    { id: "privacy", category: "system", icon: Shield, label: "Privacy & Security", description: "Two-factor auth, blocked users & visibility", color: "#10b981", path: "/settings#privacy", badge: null },
-    { id: "appearance", category: "system", icon: Palette, label: "Theme & Appearance", description: "Dark mode, OLED accents & display density", color: "#8b5cf6", path: "/settings#appearance", badge: null },
-    { id: "help", category: "system", icon: HelpCircle, label: "Help Center & Support", description: "Community guidelines, FAQ & support tickets", color: "#3b82f6", path: "/help", badge: null },
-  ], [unreadCounts, formattedCoins, userCoins]);
+  const allHubItems = useMemo(() => {
+    const items = [
+      // Digital Nation, Civic Progression & Economy
+      {
+        id: "passport",
+        category: "community",
+        icon: ShieldCheck,
+        label: "Digital Commonwealth Passport",
+        description: "Sovereign citizen dossier, diplomatic visas & civic stamps",
+        color: "#F59E0B",
+        path: "/passport",
+        badge: `Lvl ${levelSummary.level}`,
+      },
+      {
+        id: "progress",
+        category: "community",
+        icon: TrendingUp,
+        label: "Progression & Level Roadmap",
+        description: "XP curve, citizen tiers & milestone coin bonuses",
+        color: tokens.color.brand.indigo,
+        path: "/progress",
+        badge: levelSummary.rankTitle,
+      },
+      {
+        id: "levels-roadmap",
+        category: "community",
+        icon: Crown,
+        label: "Royal & Citizen Roadmap",
+        description: "Full 100-level roadmap, royal titles & civic gates",
+        color: tokens.color.brand.violet,
+        path: "/levels",
+        badge: "Ranks",
+      },
+      {
+        id: "titles",
+        category: "community",
+        icon: Award,
+        label: "Civic & Nobility Titles",
+        description: "Ceremonial honours, badges & provenance",
+        color: tokens.color.brand.violet,
+        path: "/titles",
+        badge: activeTitleId ? "Active" : "Titles",
+      },
+      {
+        id: "reputation",
+        category: "community",
+        icon: Zap,
+        label: "Civic Trust & Reputation",
+        description: "Standing score, influence & community trust",
+        color: "#10B981",
+        path: "/reputation",
+        badge: standingScore !== null ? `${Math.round(standingScore)}` : "Rep",
+      },
+      {
+        id: "perks",
+        category: "community",
+        icon: Gift,
+        label: "Perks & Gift Treasury",
+        description: "Tier perks, level-up coin rewards & gift catalog",
+        color: tokens.color.brand.blue,
+        path: "/perks",
+        badge: "Rewards",
+      },
+      {
+        id: "coins",
+        category: "community",
+        icon: Coins,
+        label: "Coin Treasury & Top-Up",
+        description: "Acquire ARVDOUL Coins, earn from ads & send tips",
+        color: "#F59E0B",
+        path: "/coins",
+        badge: userCoins !== null ? `${formattedCoins} Coins` : "Coins",
+      },
+      {
+        id: "wallet",
+        category: "community",
+        icon: Wallet,
+        label: "Sovereign Wallet & Ledger",
+        description: "Transaction ledger, memberships & creator payouts",
+        color: "#059669",
+        path: "/wallet",
+        badge: "Ledger",
+      },
+      {
+        id: "rankings",
+        category: "community",
+        icon: Trophy,
+        label: "Citizen & Creator Rankings",
+        description: "Top creators, XP leaders & regional standing",
+        color: "#D97706",
+        path: "/rankings",
+        badge: "Board",
+      },
+      {
+        id: "community",
+        category: "community",
+        icon: Landmark,
+        label: "Communities & Assemblies",
+        description: "Join civic circles, topic hubs & guild channels",
+        color: tokens.color.brand.blue,
+        path: "/community",
+        badge: null,
+      },
+      {
+        id: "events",
+        category: "community",
+        icon: Calendar,
+        label: "Nation Events & Summits",
+        description: "Live town halls, creator meetups & RSVP passes",
+        color: "#10B981",
+        path: "/event",
+        badge: null,
+      },
+      {
+        id: "badges",
+        category: "community",
+        icon: Award,
+        label: "Achievements & Honors",
+        description: "Verified milestones and earned platform achievements",
+        color: tokens.color.brand.violet,
+        path: "/badges",
+        badge: null,
+      },
 
-  // Filtered items based on active category & search query
+      // Creator Suite & Monetization
+      ...(aiStudioEnabled
+        ? [
+            {
+              id: "ai-studio",
+              category: "creator",
+              icon: Sparkles,
+              label: "AI Creator Co-Pilot",
+              description: "Viral hooks, scriptwriting & multi-lingual drafts",
+              color: tokens.color.brand.violet,
+              path: "/ai-studio",
+              badge: "AI Pro",
+            },
+          ]
+        : []),
+      {
+        id: "video-editor",
+        category: "creator",
+        icon: Video,
+        label: "Video Studio Pro",
+        description: "Multi-track timeline editor with filters & overlays",
+        color: tokens.color.brand.indigo,
+        path: "/video-editor",
+        badge: "Pro",
+      },
+      {
+        id: "audio-editor",
+        category: "creator",
+        icon: Music,
+        label: "Audio Editor & Synthesizer",
+        description: "Multi-waveform splicing & studio normalization",
+        color: tokens.color.brand.cyan,
+        path: "/audio-editor",
+        badge: "Studio",
+      },
+      {
+        id: "thumbnail-designer",
+        category: "creator",
+        icon: Sliders,
+        label: "Thumbnail & Poster Studio",
+        description: "Layer typography, brand presets & high-DPI export",
+        color: tokens.color.brand.blue,
+        path: "/thumbnail-designer",
+        badge: "Design",
+      },
+      {
+        id: "create-story",
+        category: "creator",
+        icon: Flame,
+        label: "Create 24h Vibe Story",
+        description: "Share ephemeral moments with stickers & polls",
+        color: "#F97316",
+        path: "/create-story",
+        badge: null,
+      },
+      {
+        id: "collaboration",
+        category: "creator",
+        icon: Layers,
+        label: "Collaboration Studio",
+        description: "Co-authored projects & shared creator workspaces",
+        color: tokens.color.brand.violet,
+        path: "/collaboration",
+        badge: "Collab",
+      },
+      {
+        id: "advertising-center",
+        category: "creator",
+        icon: Megaphone,
+        label: "Advertising Center",
+        description: "Launch campaigns, boosted Sparks, billing & analytics",
+        color: tokens.color.brand.blue,
+        path: "/ads",
+        badge: "Ads",
+      },
+      {
+        id: "brand-partnerships",
+        category: "creator",
+        icon: Handshake,
+        label: "Brand Partnerships",
+        description: "Deliverables, ad disclosures & sponsor authorizations",
+        color: tokens.color.brand.indigo,
+        path: "/collaboration?tab=partnerships",
+        badge: "Partner",
+      },
+      {
+        id: "creator-dashboard",
+        category: "creator",
+        icon: TrendingUp,
+        label: "Creator Dashboard & Analytics",
+        description: "Audience retention, reach & coin revenue breakdown",
+        color: "#10B981",
+        path: "/creator/dashboard",
+        badge: "Stats",
+      },
+      {
+        id: "creator-onboarding",
+        category: "creator",
+        icon: Award,
+        label: "Creator Verification & Standing",
+        description: "Unlock creator accreditation & monetization tools",
+        color: tokens.color.brand.violet,
+        path: "/creator/onboarding",
+        badge: isCreator ? "Active" : "Apply",
+      },
+      {
+        id: "creator-payout",
+        category: "creator",
+        icon: Wallet,
+        label: "Monetization & Payouts",
+        description: "Connect payouts, view settlements & referral revenue",
+        color: "#F59E0B",
+        path: "/creator-payout",
+        badge: "Earn",
+      },
+
+      // Social, Discovery & Comms
+      {
+        id: "home",
+        category: "social",
+        icon: Home,
+        label: "Home Feed",
+        description: "Curated citizen posts, stories & community debates",
+        color: tokens.color.brand.indigo,
+        path: "/home",
+        badge: null,
+      },
+      {
+        id: "videos",
+        category: "social",
+        icon: PlayCircle,
+        label: "Sparks & Short Video",
+        description: "Full-screen vertical video stream & creator reels",
+        color: tokens.color.brand.blue,
+        path: "/videos",
+        badge: "Sparks",
+      },
+      {
+        id: "spaces",
+        category: "social",
+        icon: Radio,
+        label: "Live Audio Spaces",
+        description: "Interactive voice lounges with stage speakers",
+        color: "#EF4444",
+        path: "/spaces",
+        badge: "Live",
+      },
+      {
+        id: "sounds",
+        category: "social",
+        icon: Music,
+        label: "Sounds & Audio Library",
+        description: "Discover trending tracks for Sparks and Vibes",
+        color: tokens.color.brand.violet,
+        path: "/sounds",
+        badge: "Audio",
+      },
+      {
+        id: "marketplace",
+        category: "social",
+        icon: ShoppingBag,
+        label: "Creator Marketplace",
+        description: "Digital assets, LUTs, audio stems & creative packs",
+        color: "#10B981",
+        path: "/marketplace",
+        badge: "Store",
+      },
+      {
+        id: "polls",
+        category: "social",
+        icon: TrendingUp,
+        label: "Civic & Community Polls",
+        description: "Vote on nation initiatives & audience consensus",
+        color: tokens.color.brand.blue,
+        path: "/polls",
+        badge: "Vote",
+      },
+      {
+        id: "messages",
+        category: "social",
+        icon: MessageCircle,
+        label: "Direct Messages & Calls",
+        description: "Encrypted private chats, groups & voice/video calls",
+        color: tokens.color.brand.cyan,
+        path: "/messages",
+        badge: unreadCounts?.messages ? `${unreadCounts.messages} new` : null,
+      },
+      {
+        id: "notifications",
+        category: "social",
+        icon: Bell,
+        label: "Notifications & Requests",
+        description: "Live activity, follow/friend requests & tips",
+        color: "#F59E0B",
+        path: "/notifications",
+        badge: unreadCounts?.notifications ? `${unreadCounts.notifications}` : null,
+      },
+      {
+        id: "saved",
+        category: "social",
+        icon: Bookmark,
+        label: "Saved Posts & Collections",
+        description: "Curated bookmarks and personal media folders",
+        color: tokens.color.brand.violet,
+        path: "/saved",
+        badge: null,
+      },
+
+      // System & Governance
+      {
+        id: "profile",
+        category: "system",
+        icon: User,
+        label: "My Citizen Profile",
+        description: "Manage bio, grid showcase & verification status",
+        color: tokens.color.brand.violet,
+        path: "/profile",
+        badge: null,
+      },
+      {
+        id: "settings",
+        category: "system",
+        icon: Settings,
+        label: "Account & App Settings",
+        description: "Security, 2FA, linked sign-in methods & language",
+        color: "#64748B",
+        path: "/settings",
+        badge: null,
+      },
+      {
+        id: "privacy",
+        category: "system",
+        icon: Shield,
+        label: "Privacy & Audience Controls",
+        description: "Private profile, visibility scopes & messaging rules",
+        color: "#10B981",
+        path: "/settings#privacy",
+        badge: null,
+      },
+      {
+        id: "blocked",
+        category: "system",
+        icon: ShieldOff,
+        label: "Blocked & Muted Accounts",
+        description: "Review and manage safety filters across Arvdoul",
+        color: "#EF4444",
+        path: "/settings/blocked",
+        badge: null,
+      },
+      {
+        id: "appearance",
+        category: "system",
+        icon: Palette,
+        label: "Theme & Motion Preferences",
+        description: "Dark/Light themes, reduce motion & localization",
+        color: tokens.color.brand.indigo,
+        path: "/settings#appearance",
+        badge: null,
+      },
+      {
+        id: "data-usage",
+        category: "system",
+        icon: Activity,
+        label: "Data Saver & Cache",
+        description: "Manage Lite Mode, media prefetch & offline queues",
+        color: tokens.color.brand.blue,
+        path: "/settings/data-usage",
+        badge: null,
+      },
+      {
+        id: "help",
+        category: "system",
+        icon: HelpCircle,
+        label: "Help Center & Guidelines",
+        description: "Commonwealth charter, FAQs & support tickets",
+        color: tokens.color.brand.blue,
+        path: "/help",
+        badge: null,
+      },
+    ];
+    return items;
+  }, [
+    aiStudioEnabled,
+    activeTitleId,
+    formattedCoins,
+    isCreator,
+    levelSummary.level,
+    levelSummary.rankTitle,
+    standingScore,
+    unreadCounts,
+    userCoins,
+  ]);
+
   const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return allHubItems.filter((item) => {
       const matchesCategory = activeCategory === "all" || item.category === activeCategory;
-      const matchesSearch = searchQuery.trim() === "" ||
-        item.label.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.description.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesSearch =
+        q === "" ||
+        item.label.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        (item.badge && String(item.badge).toLowerCase().includes(q));
       return matchesCategory && matchesSearch;
     });
   }, [allHubItems, activeCategory, searchQuery]);
@@ -171,241 +684,333 @@ export default function MenuScreen() {
 
   const categories = [
     { id: "all", label: "All Hub" },
+    { id: "community", label: "Digital Nation" },
     { id: "creator", label: "Creator Studio" },
     { id: "social", label: "Social & Feeds" },
-    { id: "community", label: "Leaderboards" },
     { id: "system", label: "Settings" },
   ];
 
   return (
-    <div className={`min-h-screen transition-colors duration-300 ${
-      isDark
-        ? "bg-gradient-to-br from-[#060816] via-[#0b1224] to-[#030611] text-white"
-        : "bg-gradient-to-br from-[#f3f6fb] via-white to-[#edf2f9] text-gray-900"
-    }`}>
-      {/* Dynamic Background Ambient Blobs */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
-        <div className="absolute top-10 left-1/4 w-96 h-96 bg-purple-600/10 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute bottom-20 right-1/4 w-96 h-96 bg-cyan-600/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: "1.5s" }} />
-      </div>
-
+    <div
+      className={cn(
+        "min-h-screen transition-colors duration-200",
+        isDark ? "text-white" : "text-slate-900"
+      )}
+      style={{ background: brandCanvasBackground(isDark) }}
+    >
       <div className="relative z-10 max-w-4xl mx-auto px-4 py-6 pb-28">
-        {/* Profile & Creator Banner */}
-        <motion.div
-          initial={{ opacity: 0, y: -15 }}
+        {/* Citizen Passport Identity Card */}
+        <motion.section
+          initial={{ opacity: 0, y: -12 }}
           animate={{ opacity: 1, y: 0 }}
-          className={`mb-6 p-5 rounded-3xl backdrop-blur-2xl border shadow-xl transition-all ${
+          aria-label="Citizen identity summary"
+          className={cn(
+            "mb-6 p-5 rounded-3xl backdrop-blur-2xl border shadow-xl transition-colors",
             isDark
-              ? "bg-[#0f172a]/70 border-white/10 shadow-purple-950/20"
-              : "bg-white/80 border-gray-200/80 shadow-gray-900/10"
-          }`}
+              ? "bg-white/[0.03] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+              : "bg-white border-slate-200/80 shadow-slate-900/5"
+          )}
         >
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="relative">
-                {activeUser?.photoURL ? (
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="relative shrink-0">
+                {userAvatar ? (
                   <LazyImage
-                    src={activeUser.photoURL}
-                    alt="Avatar"
-                    className="w-16 h-16 rounded-2xl object-cover ring-2 ring-purple-500/50 shadow-lg"
+                    src={userAvatar}
+                    alt={userDisplayName}
+                    className="w-16 h-16 rounded-2xl object-cover ring-2 ring-arvdoul-purple/40 shadow-lg"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-purple-600 to-pink-500 flex items-center justify-center text-white text-2xl font-black shadow-lg">
-                    {(activeUser?.displayName || activeUser?.username || "A").charAt(0).toUpperCase()}
+                  <div
+                    className="w-16 h-16 rounded-2xl flex items-center justify-center text-white text-2xl font-black shadow-lg"
+                    style={{ background: BRAND_GRADIENT }}
+                  >
+                    {userDisplayName.charAt(0).toUpperCase()}
                   </div>
                 )}
-                <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#0f172a] flex items-center justify-center">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-                </div>
+                {isVerified && (
+                  <div
+                    title="Verified Citizen"
+                    className={cn(
+                      "absolute -bottom-1 -right-1 w-5 h-5 rounded-full ring-2 flex items-center justify-center",
+                      isDark ? "ring-[#03071B]" : "ring-white"
+                    )}
+                    style={{ backgroundColor: tokens.color.brand.blue }}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+                  </div>
+                )}
               </div>
 
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-xl sm:text-2xl font-black tracking-tight">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-xl sm:text-2xl font-black tracking-tight truncate">
                     {userDisplayName}
                   </h1>
-                  {activeUser?.isCreator && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-purple-500/20 to-pink-500/20 border border-purple-500/30 text-purple-400 text-xs font-bold">
-                      PRO
+                  {isCreator && (
+                    <span className="px-2 py-0.5 rounded-md bg-arvdoul-purple/15 border border-arvdoul-purple/30 text-arvdoul-purple dark:text-purple-300 text-[10px] font-extrabold uppercase tracking-wider">
+                      Creator
                     </span>
                   )}
                 </div>
-                <p className={`text-sm ${isDark ? "text-gray-400" : "text-gray-500"}`}>
-                  @{userHandle}{activeUser?.level ? ` • Level ${activeUser.level}` : ''}
+                <p className={cn("text-xs sm:text-sm truncate mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
+                  {userHandle ? `@${userHandle} · ` : ""}Level {levelSummary.level} · {levelSummary.rankTitle}
                 </p>
+
+                {/* Real Citizen XP Progress Strip */}
+                <div className="mt-2.5 flex items-center gap-2.5 max-w-xs">
+                  <div
+                    className={cn(
+                      "flex-1 h-1.5 rounded-full overflow-hidden",
+                      isDark ? "bg-white/10" : "bg-slate-200"
+                    )}
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(levelSummary.progress)}
+                    aria-label="Citizen level progress"
+                  >
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.min(100, Math.max(4, Math.round(levelSummary.progress)))}%`,
+                        background: BRAND_GRADIENT,
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/progress")}
+                    className="text-[11px] font-bold text-arvdoul-purple dark:text-purple-300 hover:underline whitespace-nowrap cursor-pointer"
+                  >
+                    {levelSummary.isMaxLevel ? "Max Tier" : `${levelSummary.xpToNext} XP`}
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* Live Coin Wallet Pill */}
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-              <motion.button
-                whileHover={{ scale: 1.04 }}
-                whileTap={{ scale: 0.96 }}
+            {/* Live Coin Wallet & Passport Actions */}
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end flex-wrap">
+              <button
+                type="button"
                 onClick={() => navigate("/coins")}
-                className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-gradient-to-r from-amber-500/15 via-yellow-500/20 to-amber-500/15 border border-amber-500/30 shadow-md group cursor-pointer"
+                className={cn(
+                  "flex items-center gap-2.5 px-3.5 min-h-[44px] rounded-2xl border transition-all cursor-pointer",
+                  isDark
+                    ? "bg-amber-500/10 border-amber-500/30 hover:bg-amber-500/15"
+                    : "bg-amber-50 border-amber-200 hover:bg-amber-100/70"
+                )}
               >
-                <Coins className="w-5 h-5 text-amber-400 group-hover:rotate-12 transition-transform" />
+                <Coins className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
                 <div className="text-left">
-                  <div className="text-[10px] uppercase font-bold text-amber-500">Balance</div>
-                  <div className="text-sm font-black text-amber-400 leading-none">{formattedCoins} Coins</div>
+                  <div className="text-[10px] uppercase font-bold tracking-wider text-amber-600 dark:text-amber-400">
+                    Treasury
+                  </div>
+                  <div className="text-xs sm:text-sm font-black tabular-nums text-amber-600 dark:text-amber-300 leading-none">
+                    {formattedCoins} Coins
+                  </div>
                 </div>
-                <ArrowUpRight className="w-4 h-4 text-amber-400/80 ml-1" />
-              </motion.button>
+                <ArrowUpRight className="w-3.5 h-3.5 text-amber-500/80" aria-hidden="true" />
+              </button>
 
               <button
-                onClick={() => navigate(`/profile/${activeUser?.uid || ""}`)}
-                className={`px-3 py-2 rounded-2xl text-xs font-bold border transition-colors ${
-                  isDark
-                    ? "bg-white/5 border-white/10 hover:bg-white/10 text-white"
-                    : "bg-gray-100 border-gray-200 hover:bg-gray-200 text-gray-800"
-                }`}
+                type="button"
+                onClick={() => navigate("/passport")}
+                className="px-3.5 min-h-[44px] rounded-2xl text-xs font-bold text-white shadow-md hover:opacity-95 transition-opacity cursor-pointer"
+                style={{ background: BRAND_GRADIENT }}
               >
-                View Profile
+                Passport
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate(activeUid ? `/profile/${activeUid}` : "/profile")}
+                className={cn(
+                  "px-3.5 min-h-[44px] rounded-2xl text-xs font-bold border transition-colors cursor-pointer",
+                  isDark
+                    ? "bg-white/[0.04] border-white/10 hover:bg-white/10 text-white"
+                    : "bg-slate-100 border-slate-200 hover:bg-slate-200 text-slate-800"
+                )}
+              >
+                Profile
               </button>
             </div>
           </div>
-        </motion.div>
+        </motion.section>
 
-        {/* Quick Launcher Studios (Bento Grid) */}
-        <div className="mb-8">
+        {/* Quick Launcher Studios */}
+        <section className="mb-7" aria-label="Quick Launch Studios">
           <div className="flex items-center justify-between mb-3 px-1">
-            <h2 className="text-base font-black tracking-wide uppercase flex items-center gap-2">
-              <Zap className="w-4 h-4 text-purple-400" />
-              Creator Studios & Tools
+            <h2 className="text-xs font-extrabold tracking-wider uppercase flex items-center gap-2 text-arvdoul-purple dark:text-purple-300">
+              <Zap className="w-4 h-4" aria-hidden="true" />
+              <span>Nation &amp; Creator Studios</span>
             </h2>
-            <span className={`text-xs ${isDark ? "text-gray-400" : "text-gray-500"}`}>Instant Launch</span>
+            <span className={cn("text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
+              {levelSummary.tier?.name || "Citizen"} Tier
+            </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {quickLaunchers.map((launcher) => {
               const Icon = launcher.icon;
               return (
-                <motion.button
+                <button
+                  type="button"
                   key={launcher.title}
-                  whileHover={{ scale: 1.04, y: -3 }}
-                  whileTap={{ scale: 0.96 }}
                   onClick={() => navigate(launcher.path)}
-                  className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between relative overflow-hidden group cursor-pointer transition-all ${
+                  className={cn(
+                    "p-3.5 rounded-2xl border text-left flex flex-col justify-between relative overflow-hidden group cursor-pointer transition-all min-h-[108px]",
                     isDark
-                      ? "bg-[#0f172a]/60 border-white/10 hover:border-purple-500/40 shadow-lg shadow-black/20"
-                      : "bg-white border-gray-200/80 hover:border-purple-300 shadow-md shadow-gray-900/5"
-                  }`}
+                      ? "bg-white/[0.03] border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-white/[0.05]"
+                      : "bg-white border-slate-200/80 hover:border-arvdoul-purple/40 shadow-sm"
+                  )}
                 >
                   <div className="flex items-start justify-between mb-3">
-                    <div className={`w-10 h-10 rounded-xl bg-gradient-to-tr ${launcher.gradient} flex items-center justify-center text-white shadow-md`}>
-                      <Icon className="w-5 h-5" />
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-md"
+                      style={{
+                        background: launcher.useBrandGradient
+                          ? BRAND_GRADIENT
+                          : launcher.accent,
+                      }}
+                    >
+                      <Icon className="w-5 h-5" aria-hidden="true" />
                     </div>
                     {launcher.badge && (
-                      <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md bg-purple-500/20 text-purple-400 border border-purple-500/30">
+                      <span
+                        className={cn(
+                          "text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-md border",
+                          isDark
+                            ? "bg-white/[0.05] text-slate-300 border-white/10"
+                            : "bg-slate-100 text-slate-700 border-slate-200"
+                        )}
+                      >
                         {launcher.badge}
                       </span>
                     )}
                   </div>
                   <div>
-                    <h3 className="text-xs font-bold line-clamp-1 group-hover:text-purple-400 transition-colors">
+                    <h3 className="text-xs font-bold line-clamp-1 group-hover:text-arvdoul-purple dark:group-hover:text-purple-300 transition-colors">
                       {launcher.title}
                     </h3>
-                    <p className={`text-[10px] mt-0.5 line-clamp-1 ${isDark ? "text-gray-400" : "text-gray-500"}`}>
+                    <p className={cn("text-[11px] mt-0.5 line-clamp-1", isDark ? "text-slate-400" : "text-slate-500")}>
                       {launcher.desc}
                     </p>
                   </div>
-                </motion.button>
+                </button>
               );
             })}
           </div>
-        </div>
+        </section>
 
-        {/* ARVDOUL Coins Treasury & Creator Economy Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className={`mb-8 p-4 sm:p-5 rounded-3xl border relative overflow-hidden backdrop-blur-xl ${
+        {/* Commonwealth Treasury & Monetization Strip */}
+        <section
+          aria-label="Coins and Creator Monetization"
+          className={cn(
+            "mb-7 p-4 sm:p-5 rounded-3xl border backdrop-blur-xl",
             isDark
-              ? "bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-pink-500/10 border-amber-500/20 shadow-lg shadow-black/20"
-              : "bg-gradient-to-r from-amber-50 via-purple-50 to-pink-50 border-amber-200/80 shadow-md"
-          }`}
+              ? "bg-white/[0.03] border-amber-500/25 shadow-lg shadow-black/20"
+              : "bg-white border-amber-200/90 shadow-sm"
+          )}
         >
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-yellow-400 flex items-center justify-center shadow-lg shadow-amber-500/25 shrink-0">
-                <Coins className="w-6 h-6 text-white" />
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center shrink-0">
+                <Coins className="w-6 h-6" aria-hidden="true" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-sm sm:text-base font-black tracking-tight">
-                    Coins & Monetization Treasury
+                    Commonwealth Treasury &amp; Revenue
                   </h3>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/30 text-amber-500 text-[10px] font-bold">
-                    ACTIVE WALLET
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-[10px] font-extrabold uppercase tracking-wider">
+                    Sovereign Ledger
                   </span>
                 </div>
-                <p className={`text-xs mt-0.5 ${isDark ? "text-gray-400" : "text-gray-600"}`}>
-                  Tip creators, unlock premium effects, and vote on community polls.
+                <p className={cn("text-xs mt-0.5", isDark ? "text-slate-400" : "text-slate-600")}>
+                  Top up ARVDOUL Coins, earn from ads, send creator patronage, and manage payouts.
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2 w-full md:w-auto">
               <button
+                type="button"
                 onClick={() => navigate("/coins")}
-                className="flex-1 md:flex-initial px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-white font-bold text-xs shadow-md hover:scale-105 active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 md:flex-initial px-4 min-h-[44px] rounded-xl text-white font-bold text-xs shadow-md hover:opacity-95 transition-opacity flex items-center justify-center gap-1.5 cursor-pointer"
+                style={{ background: BRAND_GRADIENT }}
               >
-                <Coins className="w-4 h-4" />
-                <span>Top-Up Coins</span>
+                <Coins className="w-4 h-4" aria-hidden="true" />
+                <span>Coin Treasury</span>
               </button>
               <button
+                type="button"
                 onClick={() => navigate("/creator-payout")}
-                className={`flex-1 md:flex-initial px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                className={cn(
+                  "flex-1 md:flex-initial px-3.5 min-h-[44px] rounded-xl text-xs font-bold border transition-colors cursor-pointer",
                   isDark
-                    ? "bg-white/5 border-white/10 hover:bg-white/10 text-white"
-                    : "bg-white border-gray-200 hover:bg-gray-100 text-gray-800"
-                }`}
+                    ? "bg-white/[0.04] border-white/10 hover:bg-white/10 text-white"
+                    : "bg-slate-100 border-slate-200 hover:bg-slate-200 text-slate-800"
+                )}
               >
-                Creator Payouts
+                Payouts
               </button>
             </div>
           </div>
-        </motion.div>
+        </section>
 
-        {/* Search & Filter Bar */}
+        {/* Search & Category Tabs */}
         <div className="mb-6 space-y-3">
-          <div className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl border backdrop-blur-xl transition-all ${
-            isDark
-              ? "bg-[#0f172a]/50 border-white/10 focus-within:border-purple-500/50"
-              : "bg-white border-gray-200 focus-within:border-purple-400"
-          }`}>
-            <Search className={`w-4 h-4 ${isDark ? "text-gray-400" : "text-gray-500"}`} />
-            <input aria-label="Search across 25+ studios, features &amp; settings..."
+          <div
+            className={cn(
+              "flex items-center gap-2.5 px-4 min-h-[46px] rounded-2xl border backdrop-blur-xl transition-colors",
+              isDark
+                ? "bg-white/[0.03] border-white/10 focus-within:border-arvdoul-purple/50"
+                : "bg-white border-slate-200 focus-within:border-arvdoul-purple"
+            )}
+          >
+            <Search className={cn("w-4 h-4 shrink-0", isDark ? "text-slate-400" : "text-slate-500")} aria-hidden="true" />
+            <input
+              aria-label="Search across Arvdoul studios, nation systems & settings"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search across 25+ studios, features & settings..."
-              className={`w-full text-xs sm:text-sm bg-transparent outline-none ${
-                isDark ? "text-white placeholder-gray-500" : "text-gray-900 placeholder-gray-400"
-              }`}
+              placeholder="Search Digital Nation systems, studios & settings..."
+              className={cn(
+                "w-full text-xs sm:text-sm bg-transparent outline-none py-2",
+                isDark ? "text-white placeholder-slate-500" : "text-slate-900 placeholder-slate-400"
+              )}
             />
             {searchQuery && (
-              <button onClick={() => setSearchQuery("")} className="text-xs font-bold text-gray-400 hover:text-white">
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="text-xs font-bold text-slate-400 hover:text-arvdoul-purple dark:hover:text-white min-h-[36px] px-2 cursor-pointer"
+              >
                 Clear
               </button>
             )}
           </div>
 
-          {/* Category Tabs */}
-          <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+          <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar" role="tablist" aria-label="Menu categories">
             {categories.map((cat) => {
               const isActive = activeCategory === cat.id;
               return (
                 <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
                   key={cat.id}
                   onClick={() => setActiveCategory(cat.id)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                  className={cn(
+                    "px-4 min-h-[44px] rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border",
                     isActive
-                      ? "bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-md shadow-purple-600/30"
+                      ? "text-white border-transparent shadow-md"
                       : isDark
-                      ? "bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white"
-                      : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
-                  }`}
+                        ? "bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.08] hover:text-white"
+                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  )}
+                  style={isActive ? { background: BRAND_GRADIENT } : undefined}
                 >
                   {cat.label}
                 </button>
@@ -414,7 +1019,7 @@ export default function MenuScreen() {
           </div>
         </div>
 
-        {/* Hub Items Grid */}
+        {/* Hub Directory Grid */}
         <motion.div
           variants={containerVariants}
           initial="hidden"
@@ -424,62 +1029,72 @@ export default function MenuScreen() {
           {filteredItems.map((item) => {
             const Icon = item.icon;
             return (
-              <motion.div
+              <motion.button
+                type="button"
                 key={item.id}
                 variants={itemVariants}
-                whileHover={{ scale: 1.015, y: -2 }}
-                whileTap={{ scale: 0.985 }}
                 onClick={() => navigate(item.path)}
-                className={`p-4 rounded-2xl border backdrop-blur-xl flex items-center justify-between gap-3 cursor-pointer group transition-all ${
+                className={cn(
+                  "p-4 rounded-2xl border backdrop-blur-xl flex items-center justify-between gap-3 cursor-pointer group text-left transition-all min-h-[76px]",
                   isDark
-                    ? "bg-[#0f172a]/50 border-white/10 hover:border-purple-500/40 hover:bg-[#0f172a]/80 shadow-md shadow-black/20"
-                    : "bg-white border-gray-200/80 hover:border-purple-300 hover:bg-purple-50/20 shadow-sm"
-                }`}
+                    ? "bg-white/[0.03] border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-white/[0.05]"
+                    : "bg-white border-slate-200/80 hover:border-arvdoul-purple/40 shadow-sm"
+                )}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div
-                    className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 shadow-md transition-transform group-hover:scale-105"
+                    className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105"
                     style={{
-                      backgroundColor: `${item.color}15`,
-                      border: `1px solid ${item.color}35`,
+                      backgroundColor: `${item.color}18`,
+                      border: `1px solid ${item.color}38`,
                       color: item.color,
                     }}
                   >
-                    <Icon className="w-5 h-5" />
+                    <Icon className="w-5 h-5" aria-hidden="true" />
                   </div>
 
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <h4 className="text-sm font-bold truncate group-hover:text-purple-400 transition-colors">
+                      <h4 className="text-sm font-bold truncate group-hover:text-arvdoul-purple dark:group-hover:text-purple-300 transition-colors">
                         {item.label}
                       </h4>
                       {item.badge && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-gradient-to-r from-purple-500 to-pink-500 text-white shadow-sm shrink-0">
+                        <span
+                          className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase text-white shrink-0"
+                          style={{ background: BRAND_GRADIENT }}
+                        >
                           {item.badge}
                         </span>
                       )}
                     </div>
-                    <p className={`text-xs truncate mt-0.5 ${isDark ? "text-gray-400" : "text-gray-500"}`}>
+                    <p className={cn("text-xs truncate mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
                       {item.description}
                     </p>
                   </div>
                 </div>
 
-                <ChevronRight className={`w-4 h-4 shrink-0 transition-transform group-hover:translate-x-1 ${
-                  isDark ? "text-gray-600 group-hover:text-gray-300" : "text-gray-400 group-hover:text-gray-700"
-                }`} />
-              </motion.div>
+                <ChevronRight
+                  className={cn(
+                    "w-4 h-4 shrink-0 transition-transform group-hover:translate-x-1",
+                    isDark ? "text-slate-500 group-hover:text-slate-200" : "text-slate-400 group-hover:text-slate-700"
+                  )}
+                  aria-hidden="true"
+                />
+              </motion.button>
             );
           })}
         </motion.div>
 
         {filteredItems.length === 0 && (
           <div className="text-center py-12">
-            <Search className="w-10 h-10 text-gray-500 mx-auto mb-3 opacity-40" />
-            <p className="text-sm font-bold text-gray-400">No studios or features found matching &quot;{searchQuery}&quot;</p>
+            <Search className="w-10 h-10 text-slate-500 mx-auto mb-3 opacity-40" aria-hidden="true" />
+            <p className="text-sm font-bold text-slate-400">
+              No features or settings matched &ldquo;{searchQuery}&rdquo;
+            </p>
             <button
+              type="button"
               onClick={() => setSearchQuery("")}
-              className="mt-3 text-xs text-purple-400 font-bold hover:underline"
+              className="mt-3 text-xs text-arvdoul-purple dark:text-purple-300 font-bold hover:underline min-h-[36px] px-3 cursor-pointer"
             >
               Reset Search Filter
             </button>
@@ -488,88 +1103,78 @@ export default function MenuScreen() {
 
         {/* Sign Out Card */}
         <div className="mt-8">
-          <motion.button
-            whileHover={{ scale: 1.01 }}
-            whileTap={{ scale: 0.99 }}
+          <button
+            type="button"
             onClick={() => setShowLogoutConfirm(true)}
-            className={`w-full p-4 rounded-2xl border flex items-center justify-between transition-all ${
+            className={cn(
+              "w-full p-4 rounded-2xl border flex items-center justify-between transition-colors cursor-pointer min-h-[68px]",
               isDark
-                ? "bg-red-500/10 border-red-500/20 hover:bg-red-500/15 text-red-400"
-                : "bg-red-50 border-red-200 hover:bg-red-100 text-red-600"
-            }`}
+                ? "bg-rose-500/10 border-rose-500/20 hover:bg-rose-500/15 text-rose-400"
+                : "bg-rose-50 border-rose-200 hover:bg-rose-100 text-rose-600"
+            )}
           >
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-red-500/20 flex items-center justify-center">
-                <LogOut className="w-5 h-5 text-red-500" />
+              <div className="w-10 h-10 rounded-xl bg-rose-500/20 flex items-center justify-center shrink-0">
+                <LogOut className="w-5 h-5 text-rose-500" aria-hidden="true" />
               </div>
               <div className="text-left">
                 <h4 className="text-sm font-bold">Sign Out of Arvdoul</h4>
-                <p className={`text-xs ${isDark ? "text-red-300/70" : "text-red-500/70"}`}>
-                  Securely terminate current device session
+                <p className={cn("text-xs", isDark ? "text-rose-300/75" : "text-rose-500/80")}>
+                  Securely end the current device session
                 </p>
               </div>
             </div>
-            <ChevronRight className="w-4 h-4 opacity-70" />
-          </motion.button>
+            <ChevronRight className="w-4 h-4 opacity-70" aria-hidden="true" />
+          </button>
         </div>
 
         {/* Footer */}
         <div className="mt-8 text-center">
-          <p className={`text-xs ${isDark ? "text-gray-500" : "text-gray-400"}`}>
-            Arvdoul • Built with care
+          <p className={cn("text-xs", isDark ? "text-slate-500" : "text-slate-400")}>
+            Arvdoul Digital Commonwealth
           </p>
         </div>
       </div>
 
-      {/* Sign Out Confirmation Modal */}
-      <AnimatePresence>
-        {showLogoutConfirm && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/70 backdrop-blur-md z-50 flex items-center justify-center p-4"
-            onClick={() => setShowLogoutConfirm(false)}
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-sm p-6 rounded-3xl border shadow-2xl ${
-                isDark ? "bg-[#0f172a] border-white/10 text-white" : "bg-white border-gray-200 text-gray-900"
-              }`}
+      {/* Sign Out Confirmation Dialog */}
+      <Dialog
+        isOpen={showLogoutConfirm}
+        onClose={() => setShowLogoutConfirm(false)}
+        title="Sign Out of Account?"
+        size="sm"
+      >
+        <div className="text-center space-y-5">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-500">
+            <LogOut className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <p className={cn("text-xs", isDark ? "text-slate-300" : "text-slate-600")}>
+            You can sign back in anytime with your Arvdoul credentials.
+          </p>
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowLogoutConfirm(false)}
+              className={cn(
+                "flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer",
+                isDark
+                  ? "bg-white/5 border-white/10 hover:bg-white/10 text-white"
+                  : "bg-slate-100 border-slate-200 hover:bg-slate-200 text-slate-800"
+              )}
             >
-              <div className="text-center mb-6">
-                <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-gradient-to-tr from-red-500 to-rose-600 flex items-center justify-center text-white shadow-lg shadow-red-500/30">
-                  <LogOut className="w-6 h-6" />
-                </div>
-                <h3 className="text-lg font-black">Sign Out of Account?</h3>
-                <p className={`text-xs mt-1 ${isDark ? "text-gray-400" : "text-gray-500"}`}>
-                  You can sign back in anytime with your credentials.
-                </p>
-              </div>
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-md transition-colors cursor-pointer"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </Dialog>
 
-              <div className="flex gap-2.5">
-                <button
-                  onClick={() => setShowLogoutConfirm(false)}
-                  className={`flex-1 py-2.5 rounded-xl text-xs font-bold border transition-colors ${
-                    isDark ? "bg-white/5 border-white/10 hover:bg-white/10" : "bg-gray-100 border-gray-200 hover:bg-gray-200"
-                  }`}
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleLogout}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-red-500 to-rose-600 hover:from-red-600 hover:to-rose-700 text-white shadow-md shadow-red-500/30 transition-all"
-                >
-                  Sign Out
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <AnimatePresence />
     </div>
   );
 }

@@ -161,11 +161,26 @@ export default function CreatePoll() {
   );
 
   const handleExpiryChange = (date) => {
-    if (date && date <= new Date()) {
+    if (!date) {
+      dispatch({ type: 'SET_POLL_EXPIRY', payload: null });
+      return;
+    }
+    const now = new Date();
+    if (date <= now) {
+      const sameDay =
+        date.getFullYear() === now.getFullYear() &&
+        date.getMonth() === now.getMonth() &&
+        date.getDate() === now.getDate();
+      if (sameDay) {
+        const bumped = new Date(now.getTime() + 60 * 60 * 1000);
+        dispatch({ type: 'SET_POLL_EXPIRY', payload: bumped.toISOString() });
+        toast.info('Poll expiry set to 1 hour from now — adjust time if needed');
+        return;
+      }
       toast.error('Expiry must be in the future');
       return;
     }
-    dispatch({ type: 'SET_POLL_EXPIRY', payload: date ? date.toISOString() : null });
+    dispatch({ type: 'SET_POLL_EXPIRY', payload: date.toISOString() });
   };
 
   const [previewOpen, setPreviewOpen] = useState(false);
