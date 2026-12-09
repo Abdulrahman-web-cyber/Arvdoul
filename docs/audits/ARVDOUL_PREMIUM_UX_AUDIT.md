@@ -138,3 +138,12 @@ The architecture is a seven-column grid (`repeat(3,minmax(0,1fr)) 68px repeat(3,
 - Added `zeroGlowGuard.test.js`; it fails on branded `0 0` shadows, colored centered drop-shadow halos, glow custom properties and the old glow utilities.
 
 Remaining zero-glow work: screen-local decorative radial gradients that are not shadows (ProfileProgression/EditProfile background sheens, video-editor glitch chroma) still need a visual review rather than blind removal.
+
+## 14. Phase 3 query ownership (implemented foundation)
+
+- Added `src/lib/queryClient.js` with account-scoped `queryKeys.videoAnalytics(uid, range)`.
+- Wrapped the app in `QueryClientProvider`; sign-out clears the query cache through `AuthContext.clearSessionStores`.
+- Migrated `VideoAnalyticsScreen` to `useQuery`, preserving the null-for-unknown metric policy and surfacing query errors through `analyticsError`.
+- Added `queryCacheOwnership.test.js` to the hard-failing guards job.
+
+Remaining Phase 3 work: migrate feed, profile, notifications and messaging reads to the same account-scoped keys; add mutation invalidation; complete offline conflict handling.

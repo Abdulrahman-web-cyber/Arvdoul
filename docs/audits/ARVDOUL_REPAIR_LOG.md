@@ -395,3 +395,10 @@ performed.
 - **N755** — added `tokens.material` (glass, blur, saturation, edge, reflection) and neutral `brandCanvasBackground`; bumped tokens to 1.3.0.
 - Added `zeroGlowGuard.test.js`; full suite 302 suites / 3070 passed / 5 skipped; lint 0; build exit 0.
 - Navigation verified as exactly seven destinations: Home, Sparks, Chat, Create, Profile, Vibes, Alerts.
+
+## Batch 14 — account-scoped React Query ownership
+
+- Added `src/lib/queryClient.js`; wrapped `AppBootstrap`; cleared the query cache on session reset.
+- Migrated `VideoAnalyticsScreen` analytics load to `useQuery` with `enabled: Boolean(uid)`.
+- Added `queryCacheOwnership.test.js` and registered it in `guards`.
+- Verification: 303 suites / 3074 passed / 5 skipped; lint 0; build 0.
