@@ -993,6 +993,7 @@ class UltimateStoryService {
         storiesCol,
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
+        this.fs.where('expiresAt', '>', new Date()),
         this.fs.orderBy('createdAt', 'desc'),
         this.fs.limit(maxRows)
       );

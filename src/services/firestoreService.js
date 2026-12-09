@@ -800,7 +800,7 @@ class EnterpriseFirestoreService {
       await countersManager.applyAll({
         items: posts,
         collection: 'posts',
-        fields: ['likes'],
+        fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
       });
 
       let totalLikes = 0;

@@ -2191,14 +2191,10 @@ class UltimateMessagingService {
         await this.loadMessageReactions(conversationId, liveMessages);
       }
 
-      const effectiveHasMore = clearedMs > 0 && liveMessages.length < fetched.messages.length
-        ? false
-        : fetched.hasMore;
-
       const result = {
         success: true,
         messages: liveMessages,
-        hasMore: effectiveHasMore,
+        hasMore: fetched.hasMore,
         conversationId,
       };
 
@@ -3175,7 +3171,7 @@ class UltimateMessagingService {
     this._invalidateUserConversationsCache?.(uid);
     import('../utils/localContentCache.js')
       .then(({ removeWarmThread }) => removeWarmThread?.(uid, conversationId))
-      .catch(() => {});
+      .catch(logIgnored('src/services/messagesService.js:3178'));
     this._notifyUnreadChanged({ conversationId, userId: uid });
     return { success: true };
   }
@@ -3221,7 +3217,7 @@ class UltimateMessagingService {
     this._invalidateUserConversationsCache?.(uid);
     import('../utils/localContentCache.js')
       .then(({ removeWarmThread }) => removeWarmThread?.(uid, conversationId))
-      .catch(() => {});
+      .catch(logIgnored('src/services/messagesService.js:3224'));
     this._notifyUnreadChanged({ conversationId, userId: uid, deleted: true });
     return { success: true };
   }
