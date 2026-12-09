@@ -31,6 +31,7 @@ import GlassCard from '../components/UI/GlassCard';
 import GlassButton from '../components/UI/GlassButton';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { LazyImage } from '../components/Shared/LazyImage';
+import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
 
 const sumKnownMetric = (list, selector) => {
   let seen = false;
@@ -177,19 +178,10 @@ const VideoAnalyticsScreen = () => {
     <div className={`min-h-screen pb-24 ${isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'}`}>
       {/* Standalone header only when TopAppBar is hidden */}
       {!hasTopAppBar && (
-        <div className={`sticky top-0 z-30 backdrop-blur-xl border-b ${isDark ? 'bg-[#03071B]/90 border-white/10' : 'bg-[#F6F8FC]/90 border-slate-200'}`}>
-          <div className="max-w-5xl mx-auto px-4 py-4">
-            <h1 className="text-2xl font-bold flex items-center gap-2">
-              <div
-                className="w-8 h-8 rounded-full flex items-center justify-center"
-                style={{ background: ARVDOUL_GRADIENT }}
-              >
-                <TrendingUp className="w-4 h-4 text-white" />
-              </div>
-              Sparks Analytics
-            </h1>
-          </div>
-        </div>
+        <ScreenHeader
+          title="Sparks Analytics"
+          onBack={() => navigate(-1)}
+        />
       )}
 
       {/* Time Range Selector & Quick Cross-Navigation */}

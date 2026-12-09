@@ -8,7 +8,7 @@ import { useConfirm } from '../../components/Shared/ConfirmProvider.jsx';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
-import { ArrowLeft, Shield, Users, UserPlus, UserMinus, UserCheck, UserX, Settings, Lock, Globe, EyeOff, Search, Check, AlertTriangle, RefreshCw, MoreVertical, ShieldAlert, Sliders, Save } from "lucide-react";
+import { Shield, Users, UserPlus, UserMinus, UserCheck, UserX, Settings, Lock, Globe, EyeOff, Search, Check, AlertTriangle, RefreshCw, MoreVertical, ShieldAlert, Sliders, Save } from "lucide-react";
 import { getCommunityService } from '../../services/communityService';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -16,6 +16,8 @@ import { cn } from '../../lib/utils';
 import { getSafeAvatarUrl } from '../../utils/avatarUtils';
 import { resolveActorName } from '../../services/profileReadModel';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import ScreenHeader from '../../components/Shared/ScreenHeader';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 const ROLE_BADGE_STYLES = {
   owner: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
@@ -39,6 +41,7 @@ export default function CommunitySettingsScreen() {
   const { user } = useAuth();
   const { theme } = useTheme();
   const isDark = theme === 'dark' || theme === 'midnight';
+  const { tier, blurEnabled } = useAdaptiveMaterial();
   const communityService = useMemo(() => getCommunityService(), []);
 
   // Community state
@@ -361,61 +364,45 @@ export default function CommunitySettingsScreen() {
       isDark ? "bg-[#070B14] text-white" : "bg-slate-50 text-slate-900"
     )}>
       {/* Top Header */}
-      <header className={cn(
-        "sticky top-0 z-40 backdrop-blur-xl border-b transition-colors",
-        isDark ? "bg-[#070B14]/85 border-white/10" : "bg-white/85 border-slate-200"
-      )}>
-        <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => navigate(`/community/${communityId}`)}
-              className={cn(
-                "p-2 rounded-xl transition cursor-pointer",
-                isDark ? "hover:bg-white/10 text-slate-300" : "hover:bg-slate-200 text-slate-700"
-              )}
-              aria-label="Back to community"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-            <div>
-              <div className="flex items-center gap-2">
-                <Shield className="w-4 h-4 text-purple-400" />
-                <h1 className="text-base sm:text-lg font-bold truncate max-w-[200px] sm:max-w-md">
-                  {community?.name || 'Community'} Administration
-                </h1>
-              </div>
-              <div className="flex items-center gap-2 text-xs text-slate-400">
-                <span>{(community?.stats?.memberCount || members.length).toLocaleString()} members</span>
-                <span>·</span>
-                <span className="capitalize">{community?.privacy || 'public'}</span>
-                <span>·</span>
-                <span className="text-purple-400 font-semibold uppercase text-[10px]">
-                  Your Role: {myRole || '—'}
-                </span>
-              </div>
-            </div>
-          </div>
-
+      <ScreenHeader
+        title={`${community?.name || 'Community'} Administration`}
+        subtitle={`${(community?.stats?.memberCount || members.length).toLocaleString()} members · ${community?.privacy || 'public'} · Role: ${myRole || '—'}`}
+        onBack={() => navigate(`/community/${communityId}`)}
+        backLabel="Back to community"
+        actions={
           <button
+            type="button"
             onClick={loadData}
             aria-label="Refresh settings"
             className={cn(
-              "p-2 rounded-xl transition cursor-pointer",
-              isDark ? "hover:bg-white/10 text-slate-400" : "hover:bg-slate-200 text-slate-600"
+              "flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl transition cursor-pointer",
+              isDark ? "hover:bg-white/10 text-slate-300" : "hover:bg-slate-200 text-slate-600"
             )}
           >
             <RefreshCw className="w-4 h-4" />
           </button>
-        </div>
+        }
+      />
 
-        {/* Tab Strip adhering to Zero-Pill discipline */}
-        <div className="max-w-5xl mx-auto px-4 flex items-center gap-2 sm:gap-4 overflow-x-auto scrollbar-none border-t border-white/5">
+      {/* Tab Strip adhering to Zero-Pill discipline */}
+      <div
+        data-material-tier={tier}
+        className={cn(
+          "border-b transition-colors",
+          blurEnabled ? "backdrop-blur-xl" : "",
+          isDark
+            ? (blurEnabled ? "bg-[#070B14]/85 border-white/10" : "bg-[#070B14] border-white/10")
+            : (blurEnabled ? "bg-white/85 border-slate-200" : "bg-white border-slate-200")
+        )}
+      >
+        <div className="max-w-5xl mx-auto px-4 flex items-center gap-2 sm:gap-4 overflow-x-auto scrollbar-none">
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveTab(tab.id)}
                 className={cn(
                   "relative flex items-center gap-2 py-3 px-2 sm:px-3 text-xs sm:text-sm font-semibold transition shrink-0 cursor-pointer",
@@ -438,7 +425,7 @@ export default function CommunitySettingsScreen() {
             );
           })}
         </div>
-      </header>
+      </div>
 
       {/* Main Container */}
       <main className="max-w-5xl mx-auto px-4 py-6 space-y-6">

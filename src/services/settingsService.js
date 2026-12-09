@@ -66,6 +66,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
     vibeNotifications: true,
     giftNotifications: true,
   },
+  messaging: {
+    enterToSend: true,
+    mediaAutoDownload: 'always', // 'always' | 'wifi' | 'never'
+  },
 });
 
 /** Deep-merge defaults so a partial/stale settings doc never breaks the UI. */
@@ -169,6 +173,9 @@ class SettingsService {
     const updated = setSettingAt(current, path, value);
     this._cache.set(this._cacheKey(userId), { settings: updated, at: Date.now() });
     writeWarmSettings(userId, updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('arvdoul:settings_updated', { detail: { userId, settings: updated } }));
+    }
 
     const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
     if (isOffline) {
@@ -219,6 +226,9 @@ class SettingsService {
     const merged = mergeSettings(settings);
     this._cache.set(this._cacheKey(userId), { settings: merged, at: Date.now() });
     writeWarmSettings(userId, merged);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('arvdoul:settings_updated', { detail: { userId, settings: merged } }));
+    }
     try {
       const { fstore, ref, db } = await this._settingsRef(userId);
       await fstore.setDoc(ref, { settings: merged }, { merge: true });
@@ -306,6 +316,13 @@ class SettingsService {
       const { countersManager } = await import('../utils/CountersManager.js');
       countersManager.clearCache?.();
       cleared.push('memory:countersManager');
+    } catch {
+      /* noop */
+    }
+    try {
+      const { clearMediaCache } = await import('../utils/mediaCache.js');
+      clearMediaCache();
+      cleared.push('memory:mediaCache');
     } catch {
       /* noop */
     }

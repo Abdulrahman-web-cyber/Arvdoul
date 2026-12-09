@@ -29,6 +29,7 @@ import { getUserService } from '../../services/userService.js';
 import { levelSystemService } from '../../services/levelSystemService.js';
 import { cn } from '../../lib/utils';
 import { toast } from 'sonner';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 const TABS = [
   { id: 'all', label: 'All Rewards & Gifts' },
@@ -42,6 +43,7 @@ export default function PerksRewardsScreen() {
   const navigate = useNavigate();
   const { user, userProfile } = useAuth();
   const { theme } = useTheme();
+  const { tier, blurEnabled } = useAdaptiveMaterial();
   const isDark = theme === 'dark' || theme === 'midnight';
 
   const authProfile = userProfile || user;
@@ -151,10 +153,16 @@ export default function PerksRewardsScreen() {
       />
 
       {/* Sticky Utility & Tab Header */}
-      <div className={cn(
-        "sticky top-0 z-20 border-b backdrop-blur-xl transition-colors",
-        isDark ? "bg-[#03071B]/90 border-white/[0.08]" : "bg-[#F6F8FC]/90 border-slate-200"
-      )}>
+      <div
+        data-material-tier={tier}
+        className={cn(
+          "sticky top-0 z-20 border-b transition-colors",
+          blurEnabled ? "backdrop-blur-xl" : "",
+          isDark
+            ? (blurEnabled ? "bg-[#03071B]/90 border-white/[0.08]" : "bg-[#03071B] border-white/[0.08]")
+            : (blurEnabled ? "bg-[#F6F8FC]/90 border-slate-200" : "bg-[#F6F8FC] border-slate-200")
+        )}
+      >
         <div className="max-w-4xl mx-auto px-4 pt-3 pb-2 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 text-xs">
             <span className={cn("font-semibold", isDark ? "text-slate-200" : "text-slate-800")}>

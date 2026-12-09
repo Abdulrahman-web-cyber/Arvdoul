@@ -5,6 +5,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useAuth } from '../../context/AuthContext';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { settingsService } from '../../services/settingsService.js';
 import {
   Send,
   Paperclip,
@@ -96,6 +98,34 @@ const MessageInput = React.memo(
     const [viewOnce, setViewOnce] = useState(false);
     const { user: currentUser } = useAuth();
     const uid = currentUser?.uid || null;
+    const { tier, blurEnabled } = useAdaptiveMaterial();
+    const [enterToSend, setEnterToSend] = useState(() => {
+      try {
+        return settingsService.getCachedSettings(uid)?.messaging?.enterToSend !== false;
+      } catch {
+        return true;
+      }
+    });
+
+    useEffect(() => {
+      const syncEnterToSend = () => {
+        try {
+          setEnterToSend(settingsService.getCachedSettings(uid)?.messaging?.enterToSend !== false);
+        } catch { /* noop */ }
+      };
+      syncEnterToSend();
+      if (typeof window === 'undefined') return undefined;
+      const handleSettingsUpdated = (evt) => {
+        const nextValue = evt?.detail?.settings?.messaging?.enterToSend;
+        if (typeof nextValue === 'boolean') {
+          setEnterToSend(nextValue);
+        } else {
+          syncEnterToSend();
+        }
+      };
+      window.addEventListener('arvdoul:settings_updated', handleSettingsUpdated);
+      return () => window.removeEventListener('arvdoul:settings_updated', handleSettingsUpdated);
+    }, [uid]);
 
     const textInputRef = useRef(null);
     const fileInputRef = useRef(null);
@@ -601,9 +631,13 @@ const MessageInput = React.memo(
 
     return (
       <div
+        data-material-tier={tier}
         className={cn(
-          'border-t px-3 sm:px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] space-y-2.5 backdrop-blur-2xl',
-          isDark ? 'border-white/[0.08] bg-[#03071B]/95' : 'border-slate-200/80 bg-[#F6F8FC]/95'
+          'border-t px-3 sm:px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] space-y-2.5',
+          blurEnabled ? 'backdrop-blur-2xl' : '',
+          isDark
+            ? (blurEnabled ? 'border-white/[0.08] bg-[#03071B]/95' : 'border-white/[0.08] bg-[#03071B]')
+            : (blurEnabled ? 'border-slate-200/80 bg-[#F6F8FC]/95' : 'border-slate-200/80 bg-[#F6F8FC]')
         )}
       >
         {/* Inline Edit Banner */}
@@ -1028,7 +1062,7 @@ const MessageInput = React.memo(
             <textarea
               aria-label={editingMessage ? 'Edit message' : 'Message'}
               dir="auto"
-              enterKeyHint="send"
+              enterKeyHint={enterToSend ? 'send' : 'enter'}
               maxLength={MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH}
               ref={textInputRef}
               value={text}
@@ -1043,7 +1077,11 @@ const MessageInput = React.memo(
                 const isTouchDevice =
                   typeof window !== 'undefined' &&
                   Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
-                if (e.key === 'Enter' && !e.shiftKey && (!isTouchDevice || e.metaKey || e.ctrlKey)) {
+                const shouldSubmit =
+                  e.key === 'Enter' &&
+                  !e.shiftKey &&
+                  (e.metaKey || e.ctrlKey || (enterToSend && !isTouchDevice));
+                if (shouldSubmit) {
                   e.preventDefault();
                   handleSendMessage();
                 }

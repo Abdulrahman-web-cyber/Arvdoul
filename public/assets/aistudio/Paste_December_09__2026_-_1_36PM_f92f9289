@@ -1,0 +1,4066 @@
+Worked for 1m 33s
+
+### ARVDOUL
+
+### PREMIUM DIGITAL NATION EXPERIENCE
+
+### MASTER UI/UX, PERFORMANCE, CACHE, OFFLINE-FIRST & CROSS-PLATFORM ENGINEERING BLUEPRINT
+
+Objective: Transform the existing Arvdoul platform into a visually exceptional, highly responsive, reliable digital nation with premium liquid-glass aesthetics, sophisticated interactions, intelligent caching, comprehensive offline functionality and consistent experiences across Web, Android and iOS.
+
+This is an enhancement and hardening initiative, not a rebuild.
+
+The engineering agent must inspect the actual repository, discover the existing architecture and improve what is already there. Existing functional systems, services, integrations, schemas, Firebase configurations and business logic must be preserved unless a demonstrated technical problem justifies changing them.
+
+The finished experience should meet the quality expectations of leading premium mobile applications, taking inspiration from Apple's interface engineering, modern social platforms and advanced web performance practices, while retaining a distinctive Arvdoul identity.
+
+### PART I — PRODUCT VISION AND NON-NEGOTIABLE REQUIREMENTS
+
+### 1\. The Arvdoul experience
+
+Arvdoul must operate as one coherent digital nation rather than an assortment of independently designed features.
+
+Every screen must feel like it belongs to the same platform.
+
+The overall experience must communicate:
+
+* Premium identity and visual sophistication.
+
+* Spatial depth and carefully controlled transparency.
+
+* Fluid navigation and interaction.
+
+* Clear information hierarchy.
+
+* Immediate visual feedback.
+
+* Fast content discovery.
+
+* Reliable communications.
+
+* Strong user identity and personalization.
+
+* Consistent functionality across devices.
+
+* Reliable operation under weak or unavailable connectivity.
+
+The experience must be visually rich without becoming visually noisy.
+
+It must be fast without sacrificing visual quality.
+
+It must be comprehensive without becoming complicated.
+
+It must feel native to the device while remaining recognizably Arvdoul.
+
+### 2\. Confirmed architectural decisions
+
+These decisions are established and should not be reopened without identifying a material technical reason.
+
+| Area                 | Required direction                          |
+| -------------------- | ------------------------------------------- |
+| Offline capability   | Comprehensive                               |
+| Liquid glass         | Adaptive premium glass                      |
+| Media caching        | Balanced                                    |
+| TopAppBar            | Contextual and scroll-responsive            |
+| Synchronization      | Automatic                                   |
+| Cache isolation      | Strict account isolation                    |
+| Primary navigation   | Five-item architecture                      |
+| Design identity      | Arvdoul spatial liquid glass                |
+| Platform strategy    | Shared platform, three delivery experiences |
+| Development approach | Enhance existing production architecture    |
+
+### Offline capability
+
+Users must be able to draft, read cached content, prepare uploads, compose messages and perform eligible interactions without a continuous connection.
+
+Eligible operations must synchronize automatically when connectivity, authentication, authorization and operation dependencies permit.
+
+Financially sensitive or security-critical operations must remain server-authoritative.
+
+### Adaptive liquid glass
+
+The strongest visual treatment should be used where it improves functional hierarchy.
+
+The interface must adapt its rendering cost to device capability, accessibility settings and user preferences.
+
+### Balanced media caching
+
+Cache enough media to make navigation and viewing feel immediate, but never indiscriminately download entire feeds or video libraries.
+
+### Contextual TopAppBar
+
+The full header should appear at the top of a screen. As the user scrolls, it should transition into a compact, more transparent contextual header displaying relevant screen categories or controls.
+
+### Automatic synchronization
+
+The user should not have to manually revisit every pending operation or press a synchronization button to resume normal eligible work.
+
+### Account-isolated cache
+
+Private information belonging to one account must never appear in another account's interface, cached queries, notifications, media, drafts or operation queue.
+
+### PART II — ARCHITECTURAL PRESERVATION AND REPOSITORY INTELLIGENCE
+
+### 3\. Preserve the actual Arvdoul architecture
+
+The agent must understand the repository before changing anything.
+
+The known architecture includes:
+
+* React 19+ and Vite.
+
+* Tailwind CSS.
+
+* React Router.
+
+* React Query.
+
+* Zustand.
+
+* Framer Motion.
+
+* Firebase Authentication.
+
+* Cloud Firestore.
+
+* Firebase Storage.
+
+* Firebase Cloud Messaging.
+
+* Firebase Cloud Functions.
+
+* IndexedDB.
+
+* Existing offline queues.
+
+* PWA manifest and service workers.
+
+The known application structure also includes an existing authentication pipeline, `AuthContext`, services, application guards, user profile functionality and various feature-specific systems.
+
+These are architectural reference points, not permission to assume that every implementation is current or complete. The agent must inspect the current main branch and verify them.
+
+### Non-negotiable preservation rules
+
+* One Firebase initialization architecture.
+
+* One authentication identity and session-management architecture.
+
+* No duplicate AuthContexts.
+
+* No duplicate profile services.
+
+* No independent competing synchronization engines.
+
+* No duplicate messaging repositories.
+
+* No independent duplicate video engines.
+
+* No duplicate story publication pipelines.
+
+* No unnecessary replacement of React Query or Zustand.
+
+* No new global state layer without demonstrating why the current state ownership is insufficient.
+
+* No replacement of functioning Firebase Functions with client-side imitations.
+
+* No weakening of Firestore security rules.
+
+* No unnecessary Firestore schema migrations.
+
+* No mock data in production interfaces.
+
+* No destructive cleanup based on filename assumptions.
+
+Inspect all consumers before changing shared components.
+
+An existing component may be used by multiple routes, dialogs and feature modules. A change must not unexpectedly alter another feature.
+
+### Architecture questions the agent must answer
+
+* Which component owns the global application shell?
+
+* Which component owns the TopAppBar?
+
+* Which component owns bottom navigation?
+
+* Which routes render their own headers?
+
+* Are there duplicated navigation components?
+
+* Which services own Firestore reads and writes?
+
+* What is the ownership of every Zustand store?
+
+* Which queries have duplicate cache keys?
+
+* Which services create Firestore listeners?
+
+* Who cleans those listeners?
+
+* Which operations already enter the OfflineQueue?
+
+* Which operations Firestore already queues itself?
+
+* Which media operations use IndexedDB?
+
+* Which components implement their own image or video caching?
+
+* Which dynamic imports create noticeable navigation delays?
+
+* Are there duplicate Stories or Videos implementations?
+
+* Are existing loading skeletons shared or duplicated?
+
+* Do any screens directly bypass established services?
+
+Preserve working functionality first. Refactor only where the audit proves the change is beneficial.
+
+### PART III — GLOBAL APPLICATION SHELL AND NAVIGATION
+
+### 4\. The unified application shell
+
+The application shell should provide the persistent structure that makes Arvdoul feel like one platform.
+
+Conceptually:
+
+ARVDOUL
+
+A DIGITAL NATION
+
+Home
+
+For You　 Trending　 Explore
+
+Post creator
+
+Content area
+
+Structural illustration. The actual spacing, dimensions, typography and components must be derived from the repository and refined in the design audit.
+
+The shell should have clear responsibilities:
+
+* Global application background and theme.
+
+* Shared TopAppBar.
+
+* Route and feature context.
+
+* Main content viewport.
+
+* Shared bottom navigation.
+
+* Global overlays, sheets and dialogs.
+
+* Network and synchronization status.
+
+* Accessibility and responsive behavior.
+
+These responsibilities must not be distributed across duplicate components.
+
+### 5\. TopAppBar — the central screen-definition system
+
+This is a core Arvdoul requirement.
+
+The TopAppBar is not simply a generic header containing a title. It is the shared contextual navigation and screen-definition system.
+
+It should define the active screen's identity and expose the appropriate screen-level categories and controls.
+
+Screens must configure the shared TopAppBar rather than independently recreating it.
+
+### 5.1 Initial appearance
+
+When a screen opens at its initial scroll position, display the full-sized header using the established Arvdoul design.
+
+It may include:
+
+* Arvdoul branding.
+
+* Screen identity.
+
+* Relevant contextual categories.
+
+* Search or discovery controls.
+
+* Notification or profile actions where appropriate.
+
+* Feature-specific navigation controls.
+
+Preserve the existing header's established initial sizing unless the audit identifies a specific usability problem.
+
+### 5.2 Scroll transformation
+
+As the user scrolls:
+
+* The full header should gradually become compact.
+
+* Its background should transition toward more transparent liquid glass.
+
+* Relevant contextual categories should remain visible.
+
+* Content must scroll naturally underneath.
+
+* A subtle scroll-edge separation should preserve legibility.
+
+* The transition must not cause layout shifts.
+
+* The active contextual category must remain clear.
+
+* The interaction must remain smooth in low-memory Android devices and Safari.
+
+Prefer opacity and transform transitions over continuous expensive blur recalculation.
+
+Apple's layout and scroll guidance describes elevating controls above scrolling content with scroll-edge effects, including hard and soft treatments. This is a useful model for Arvdoul's contextual header. Apple Developer Documentation +1
+
+### 5.3 Screen configurations
+
+The shared header should support the following contextual configurations.
+
+| Screen        | Header definition                                 |
+| ------------- | ------------------------------------------------- |
+| Home          | For You, Trending, Explore                        |
+| Sparks        | For You, Following, Trending, Explore             |
+| Vibes         | Stories and relevant discovery controls           |
+| Search        | Search and discovery categories                   |
+| Messages      | Inbox, Requests and relevant conversation filters |
+| Notifications | Activity categories                               |
+| Communities   | Discover, Joined and relevant discovery views     |
+| Profile       | Profile context and appropriate actions           |
+
+These are configurations, not separate headers.
+
+The agent must verify the existing information architecture before fixing the exact category names or order.
+
+### 5.4 Nested screens
+
+Nested destinations should not create another global TopAppBar.
+
+They should use the shared shell's appropriate nested-screen configuration, which can provide:
+
+* Back navigation.
+
+* Screen title.
+
+* Relevant actions.
+
+* Contextual menus.
+
+* Optional secondary controls.
+
+For example, opening a conversation should not produce a second global application header above another unrelated header.
+
+A focused full-screen experience, such as the Vibes viewer, media editor or camera, may intentionally use a dedicated immersive header.
+
+That is an explicit screen mode, not an accidental duplicate.
+
+### 5.5 Header state and restoration
+
+The system must handle:
+
+* Scroll position.
+
+* Active category.
+
+* Current route.
+
+* Navigation restoration.
+
+* Window resize.
+
+* Orientation changes.
+
+* Route transitions.
+
+* Keyboard visibility.
+
+* Deep links.
+
+* Reduced-motion preferences.
+
+It must not reset the header to an inconsistent state every time the user navigates back to a screen.
+
+### 6\. Bottom navigation
+
+Maintain the established five-position architecture:
+
+Home
+
+Search
+
+Create
+
+Notifications
+
+Profile
+
+### Navigation behavior
+
+* Home, Search, Notifications and Profile are top-level navigation destinations.
+
+* Create is a prominent primary action that opens the creation experience.
+
+* Create must not unnecessarily replace or destroy the user's active navigation state.
+
+* Preserve each root section's navigation context and appropriate scroll position.
+
+* Avoid multiple instances of the same destination in the navigation stack.
+
+* Deep links must open the correct route.
+
+* The active destination must be visually recognizable.
+
+* The navigation must remain safe-area-aware.
+
+* Unread notification counts must be synchronized and not duplicated.
+
+* The keyboard must not accidentally obscure critical navigation or content.
+
+* Full-screen immersive viewers may temporarily hide navigation when it improves the viewing experience.
+
+Apple's HIG distinguishes navigation tabs from actions. Arvdoul can retain its central Create position visually, while implementing Create as a separately accessible floating primary action rather than treating it as an ordinary navigation destination. Apple also recommends preserving tab-bar context when navigating between top-level sections. Apple Developer Documentation
+
+### Navigation must account for
+
+* Android system back.
+
+* iOS swipe-back gestures.
+
+* Browser history.
+
+* Nested modal dismissal.
+
+* Deep links.
+
+* Full-screen viewers.
+
+* Upload flows.
+
+* Unsaved forms.
+
+* Chat composition.
+
+* Keyboard and safe-area insets.
+
+Back navigation must always have a predictable destination.
+
+### PART IV — ARVDOUL VISUAL DESIGN ENGINE
+
+### 7\. Global design DNA
+
+Use Arvdoul's established visual foundation.
+
+| Design property      | Standard                    |
+| -------------------- | --------------------------- |
+| Dark background      | #03071B                     |
+| Light background     | #F6F8FC                     |
+| Dark glass           | rgba(255,255,255,0.06)      |
+| Light glass          | rgba(255,255,255,0.80)      |
+| Dark text            | #FFFFFF                     |
+| Secondary dark text  | rgba(255,255,255,0.7)       |
+| Muted dark text      | rgba(255,255,255,0.4)       |
+| Light text           | #111827                     |
+| Brand gradient       | #8B1EF3 → #4431F7 → #055BFB |
+| Purple illumination  | #C82BFF                     |
+| Blue illumination    | #0088FF                     |
+| Dark border          | rgba(255,255,255,0.08)      |
+| Light border         | rgba(0,0,0,0.08)            |
+| Primary typography   | Inter                       |
+| Technical typography | JetBrains Mono              |
+
+The existing global token architecture must be audited before adding or changing tokens.
+
+The agent must preserve theme consistency rather than introduce slightly different purple, blue or glass values in each feature.
+
+### 8\. Token architecture
+
+The design system must have distinct levels.
+
+### 8.1 Primitive tokens
+
+Raw design values:
+
+* Colors.
+
+* Spacing.
+
+* Typography.
+
+* Radius.
+
+* Elevation.
+
+* Motion duration.
+
+* Blur strength.
+
+* Border opacity.
+
+* Surface transparency.
+
+* Z-index.
+
+* Breakpoints.
+
+### 8.2 Semantic tokens
+
+Values representing meaning:
+
+* Surface background.
+
+* Surface elevated.
+
+* Surface glass.
+
+* Surface interactive.
+
+* Text primary.
+
+* Text secondary.
+
+* Text muted.
+
+* Border subtle.
+
+* Border strong.
+
+* Brand primary.
+
+* Success.
+
+* Warning.
+
+* Error.
+
+* Informational.
+
+* Focus ring.
+
+* Disabled state.
+
+* Offline state.
+
+### 8.3 Material tokens
+
+The visual engine must have separately defined material behaviors.
+
+* Crystal.
+
+* Clear glass.
+
+* Regular liquid glass.
+
+* Frosted glass.
+
+* Deep glass.
+
+* Transparent surface.
+
+* Aurora-lit surface.
+
+* Solid accessible surface.
+
+### 8.4 Component tokens
+
+Component-level values must derive from semantic and material tokens.
+
+For example:
+
+* TopAppBar.
+
+* Bottom navigation.
+
+* Create FAB.
+
+* Profile hero.
+
+* Chat composer.
+
+* Message bubbles.
+
+* Story controls.
+
+* Video controls.
+
+* Modal surfaces.
+
+* Notification cards.
+
+* Input fields.
+
+Do not hardcode a new design system inside every component.
+
+### 9\. Stronger liquid-glass material system
+
+Arvdoul should use a stronger and more sophisticated glass treatment than ordinary translucent cards.
+
+However, a premium glass interface is not achieved by placing maximum blur behind every element.
+
+Apple's current material guidelines provide an important hierarchy: Liquid Glass primarily serves the control and navigation layer, while standard materials structure content. Apple specifically warns against using Liquid Glass throughout the content layer because doing so can weaken visual hierarchy and distract from content. Apple Developer Documentation
+
+Use that principle while maintaining Arvdoul's distinctive visual identity.
+
+### 9.1 Crystal glass
+
+Characteristics:
+
+* High-clarity transparency.
+
+* Refined surface reflections.
+
+* Subtle edge illumination.
+
+* Selective light refraction.
+
+* Layered depth.
+
+* Controlled internal highlights.
+
+* Carefully managed contrast.
+
+Best applications:
+
+* Primary navigation.
+
+* Selected floating controls.
+
+* Premium creation actions.
+
+* Selected profile identity surfaces.
+
+* High-value interaction overlays.
+
+### 9.2 Liquid glass
+
+Characteristics:
+
+* Background diffusion.
+
+* Layered translucent material.
+
+* Soft edge lighting.
+
+* Ambient reflections.
+
+* Adaptive transparency.
+
+* Spatial separation from the content layer.
+
+Best applications:
+
+* TopAppBar.
+
+* Bottom navigation.
+
+* Contextual navigation.
+
+* Floating action controls.
+
+* Modal headers.
+
+* Bottom sheets.
+
+* Chat composer.
+
+* Search overlays.
+
+### 9.3 Frosted glass
+
+Characteristics:
+
+* Stronger background separation.
+
+* Controlled blur.
+
+* Higher text readability.
+
+* Restrained illumination.
+
+Best applications:
+
+* Menus.
+
+* Dialogs.
+
+* Confirmation sheets.
+
+* Privacy panels.
+
+* Settings overlays.
+
+* Media editing controls.
+
+### 9.4 Aurora illumination
+
+Use Arvdoul's purple-blue gradient as a lighting identity.
+
+It can appear in:
+
+* Active states.
+
+* Creator identity.
+
+* Selected controls.
+
+* Premium features.
+
+* Level progression.
+
+* Special status indicators.
+
+* High-value call-to-action elements.
+
+Avoid permanently illuminating every component.
+
+### 9.5 Content materials
+
+Ordinary posts, messages, feed entries and text-heavy components should remain easy to read.
+
+They may use subtle glass accents, but should not become a stack of identical translucent containers.
+
+A post should look like a post, not a modal card.
+
+A message should look like a message, not a generic dashboard panel.
+
+A profile metric should look like a metric, not an unrelated floating glass component.
+
+### 9.6 Visual layering
+
+Establish consistent elevation levels:
+
+| Layer | Purpose                          |
+| ----- | -------------------------------- |
+| Z0    | Application background           |
+| Z1    | Main content                     |
+| Z2    | Content support surfaces         |
+| Z3    | Interactive floating controls    |
+| Z4    | Navigation and contextual header |
+| Z5    | Menus and popovers               |
+| Z6    | Bottom sheets and dialogs        |
+| Z7    | Critical full-screen overlays    |
+
+These are logical layers. The implementation must manage actual stacking contexts carefully, because transforms, filters and positioned elements can create unexpected CSS stacking contexts.
+
+Prevent:
+
+* Popovers appearing beneath navigation.
+
+* Modals being clipped by parent containers.
+
+* Toasts appearing behind sheets.
+
+* Tooltips being inaccessible.
+
+* Menus being obscured by video controls.
+
+* Dialogs exceeding the viewport.
+
+* Multiple overlays becoming impossible to dismiss.
+
+### 10\. Adaptive glass rendering
+
+The visual engine must be capability-aware.
+
+It should consider:
+
+* Reduced-motion settings.
+
+* Reduced-transparency preferences where available.
+
+* Device performance.
+
+* Viewport size.
+
+* Browser support.
+
+* Memory pressure.
+
+* Power and data-saving preferences where exposed.
+
+* Theme preference.
+
+* User-selected visual settings.
+
+### Rendering behavior
+
+High-capability devices
+
+* Full optical layering.
+
+* Controlled backdrop blur.
+
+* Rich material gradients.
+
+* Subtle reflections.
+
+* Smooth transitions.
+
+Mid-range devices
+
+* Reduced overlapping blur surfaces.
+
+* Lower-intensity reflections.
+
+* Less animated illumination.
+
+* Optimized transitions.
+
+Low-capability devices
+
+* Simpler translucent surfaces.
+
+* Static gradient highlights.
+
+* Minimal blur.
+
+* Transform/opacity animation.
+
+* No unnecessary animated refraction.
+
+Never use user-agent sniffing as the sole measure of device capability.
+
+Never sacrifice text readability to preserve transparency.
+
+The visual hierarchy must remain the same even when the material implementation becomes simpler.
+
+### 11\. Typography, spacing and proportions
+
+Establish a consistent typography scale.
+
+Suggested semantic roles:
+
+* Display.
+
+* Large screen title.
+
+* Section heading.
+
+* Subsection heading.
+
+* Body.
+
+* Body secondary.
+
+* Supporting caption.
+
+* Metadata.
+
+* Button label.
+
+* Technical metadata.
+
+Spacing should use a consistent scale, with enough flexibility to accommodate different screen densities and component requirements.
+
+The agent must examine actual iPhone-sized layouts, Android phone widths, tablets and desktop sizes.
+
+Do not assume a desktop layout can simply be compressed into a mobile layout.
+
+### Required refinements
+
+* Clear hierarchy between page title and section title.
+
+* Appropriate text lengths.
+
+* Avoidance of unnecessary uppercase labels.
+
+* Consistent icon sizing.
+
+* Consistent baseline alignment.
+
+* Predictable content padding.
+
+* Text truncation that preserves meaning.
+
+* No overlapping metadata.
+
+* No unintended horizontal overflow.
+
+* No clipped controls.
+
+* No inconsistent corner radii.
+
+* No random spacing values.
+
+### PART V — COMPLETE SCREEN AND FEATURE EXPERIENCE SPECIFICATION
+
+Every existing feature must be covered.
+
+The following is the audit and enhancement scope. The agent must verify actual routes and components; it must not invent missing routes or rebuild systems that already exist.
+
+### 12\. Home screen and personalized feed
+
+Home is the primary entry point into the digital nation.
+
+It must feel alive, relevant and responsive.
+
+### Header
+
+* Shared TopAppBar.
+
+* For You, Trending and Explore contextual navigation.
+
+* Correct active category.
+
+* Full initial header and compact scroll behavior.
+
+* No duplicate screen-specific header.
+
+* Search and notification actions remain accessible.
+
+### Feed hierarchy
+
+Each feed entry should have a predictable content hierarchy:
+
+* Creator identity.
+
+* Creator name and relevant metadata.
+
+* Post visibility or contextual information.
+
+* Main content.
+
+* Media, if applicable.
+
+* Relevant contextual metadata.
+
+* Social actions.
+
+* Comments or additional discussion.
+
+* Optional contextual menus.
+
+The exact composition must respond to content type.
+
+### Feed experience
+
+* Preserve existing personalized ranking logic.
+
+* Avoid reimplementing feed ranking in a UI component.
+
+* Load initial content efficiently.
+
+* Use cursor-based pagination.
+
+* Retain previously loaded content during background refresh.
+
+* Prefetch only likely next content.
+
+* Restore appropriate scroll position.
+
+* Deduplicate feed entries.
+
+* Avoid sudden content rearrangements.
+
+* Support graceful offline cached reading.
+
+* Display stale content honestly.
+
+* Support pull-to-refresh without blocking the entire screen.
+
+* Optimize media without loading every media asset immediately.
+
+### Interaction states
+
+* Like and reaction.
+
+* Comment.
+
+* Share.
+
+* Bookmark.
+
+* Follow or friend-related actions.
+
+* Post menus.
+
+* Content expansion.
+
+* Media viewing.
+
+* Report and moderation.
+
+Optimistic updates must reconcile with server state and must not double-count counters.
+
+### Feed loading experience
+
+Provide:
+
+* Initial feed skeleton.
+
+* Cached feed rendering.
+
+* Background refresh indicator.
+
+* Pagination skeletons.
+
+* Offline feed indicator.
+
+* Empty personalized feed.
+
+* Feed refresh failure.
+
+* Individual post media failure.
+
+* Retry for failed items.
+
+Do not replace the entire feed with a spinner when only another page is loading.
+
+### 13\. Profile screens
+
+Profiles are identity surfaces, not ordinary data dashboards.
+
+The agent must inspect the existing profile implementation and preserve its social graph and capability gates.
+
+### Profile variants
+
+* My Profile.
+
+* Public Profile.
+
+* Friend or connection perspective.
+
+* Follower perspective.
+
+* Creator profile.
+
+* Profile setup.
+
+* Edit Profile.
+
+* Profile media.
+
+* Profile privacy.
+
+* Friends and requests.
+
+* Followers and Following where permitted.
+
+### Visual hierarchy
+
+The profile should establish the user's identity immediately.
+
+Recommended information order:
+
+* Profile hero.
+
+* Avatar and identity.
+
+* Username and display name.
+
+* Relevant level or creator identity.
+
+* Profile description and metadata.
+
+* Primary relationship action.
+
+* Secondary actions.
+
+* Relevant social metrics.
+
+* Content navigation.
+
+* Profile content.
+
+Avoid unnecessary isolated glass containers.
+
+The profile should feel like one integrated identity composition.
+
+### Preserve existing Arvdoul rules
+
+* No unsolicited cover-photo architecture.
+
+* Friend requests rather than replacing the social graph with a generic follow-request model.
+
+* Existing Level 3 and creator-based visibility gates.
+
+* Private profiles must fail closed.
+
+* The AuthContext UID remains the authority for profile ownership.
+
+* Coins and Treasury ownership must remain consistent.
+
+* Sensitive metrics must not become public because of a UI refactor.
+
+* Existing creator-flag resolution must not be duplicated.
+
+* Existing public/follower/connection access distinctions must be retained.
+
+### Profile interaction details
+
+* Friend request.
+
+* Accept/decline request.
+
+* Remove friend.
+
+* Block.
+
+* Report.
+
+* Message.
+
+* Creator actions.
+
+* Profile editing.
+
+* Profile photo changes.
+
+* Privacy settings.
+
+* Content filtering.
+
+All actions need authoritative state handling.
+
+### Profile caching
+
+* Cache public profile representations with freshness controls.
+
+* Keep private profile representations strictly user/visibility scoped.
+
+* Update profile cache after a successful edit.
+
+* Invalidate profile metrics when their underlying relationship data changes.
+
+* Update image references after successful photo replacement.
+
+* Remove invalid visibility-dependent cached representations after privacy changes.
+
+A cached profile must never override current privacy rules.
+
+### 14\. Create Post and publishing system
+
+The Create Post experience is a major part of Arvdoul and must receive a complete UX review.
+
+It should feel like a sophisticated publishing studio, not an ordinary form.
+
+### Creation types
+
+Respect all existing supported types:
+
+* Text.
+
+* Image.
+
+* Video.
+
+* Link.
+
+* Question.
+
+* Poll.
+
+* Event.
+
+* Audio.
+
+* Story.
+
+* Other types already implemented in the repository.
+
+Do not remove an established content type for design simplification.
+
+### Creation flow
+
+The experience should be organized according to the content being created.
+
+Possible stages include:
+
+* Select creation type.
+
+* Enter content.
+
+* Attach media.
+
+* Configure content-specific details.
+
+* Choose audience and visibility.
+
+* Review.
+
+* Publish or save draft.
+
+Not every post needs to go through every stage.
+
+Avoid forcing users through unnecessary screens when the content is simple.
+
+### Composer requirements
+
+* Clear composition hierarchy.
+
+* Predictable keyboard behavior.
+
+* Autosave.
+
+* Draft restoration.
+
+* Character limits where applicable.
+
+* Media previews.
+
+* Attachment removal.
+
+* Upload progress.
+
+* Audience selection.
+
+* Content visibility.
+
+* Validation.
+
+* Publish confirmation state.
+
+* Retry after network failure.
+
+### Media selection
+
+The existing media constraints must be respected, including the established limits of up to 10 images, one video, a maximum video duration and file-size limits.
+
+The audit must verify current configuration instead of independently hardcoding different limits in each picker.
+
+Handle:
+
+* Permission denial.
+
+* No media selected.
+
+* Unsupported file format.
+
+* Oversized media.
+
+* Video duration limits.
+
+* Invalid image dimensions.
+
+* Browser/device restrictions.
+
+* Storage quota errors.
+
+* Upload cancellation.
+
+* Upload failure.
+
+* Partial upload completion.
+
+* App termination.
+
+* Reopening a draft.
+
+### Drafts
+
+Drafts must survive:
+
+* Screen transitions.
+
+* Browser refresh.
+
+* Accidental closure.
+
+* Offline periods.
+
+* Upload interruption.
+
+* App restarts.
+
+Do not delete a draft merely because publication succeeded until the canonical published item has been confirmed and draft references reconciled.
+
+### Publishing states
+
+A post must distinguish:
+
+* Draft.
+
+* Preparing.
+
+* Waiting for connectivity.
+
+* Uploading.
+
+* Upload paused.
+
+* Upload failed.
+
+* Ready to publish.
+
+* Publishing.
+
+* Published.
+
+* Server rejected.
+
+* Cancelled.
+
+Do not display "Published" before server confirmation.
+
+### Polls and questions
+
+Preserve existing poll and question logic.
+
+Ensure:
+
+* Option validation.
+
+* Clear selection states.
+
+* Voting progress.
+
+* Pending vote status.
+
+* Duplicate-vote protection.
+
+* Vote visibility rules.
+
+* Server-authoritative results.
+
+* Appropriate offline restrictions.
+
+Financially or socially significant operations must not be disguised as completed when they remain pending.
+
+### 15\. Vibes and Stories screens
+
+Vibes should feel immersive, quick and expressive.
+
+It should be a coherent story experience, not another copy of the ordinary feed.
+
+### Vibes screens
+
+* Vibes landing screen.
+
+* Story viewer.
+
+* Story composer.
+
+* Story camera.
+
+* Story media picker.
+
+* Story editor.
+
+* Story replies.
+
+* Story reactions.
+
+* Story insights.
+
+* Story archive.
+
+* Story management, where already supported.
+
+### Vibes landing screen
+
+* Appropriate story group hierarchy.
+
+* Own-story entry.
+
+* New/unseen story distinction.
+
+* Clear identity.
+
+* Efficient thumbnail loading.
+
+* Graceful handling of deleted, expired or unavailable stories.
+
+### Story viewer
+
+Must handle:
+
+* Tap forward/backward.
+
+* Swipe navigation.
+
+* Progress indicators.
+
+* Pause/resume.
+
+* Hold interactions.
+
+* Replies.
+
+* Reactions.
+
+* Mute/unmute where applicable.
+
+* Media failure.
+
+* Story expiration.
+
+* User blocking.
+
+* Network interruptions.
+
+* Screen reader accessibility.
+
+Do not introduce conflicting gesture handlers that accidentally activate navigation or media controls.
+
+### Story media caching
+
+* Prefetch the likely next story, not the entire story graph.
+
+* Load thumbnails before full-size content.
+
+* Store media with strict storage bounds.
+
+* Respect expiration.
+
+* Remove expired metadata and media references.
+
+* Do not delete content that remains actively referenced by another valid feature.
+
+* Refresh access and visibility state before allowing stale cached story access.
+
+Expiration must be evaluated using authoritative server time where possible.
+
+### 16\. Sparks and Videos
+
+This is a critical architectural area.
+
+Arvdoul must not maintain two independently evolving video implementations with duplicated business logic, media pipelines, playback controls or upload services.
+
+The target should be one canonical video infrastructure with feature-specific presentation experiences.
+
+### Shared video infrastructure
+
+Reuse the existing implementations where possible:
+
+* Video metadata model.
+
+* Media loading pipeline.
+
+* Video playback orchestration.
+
+* Playback state management.
+
+* Creator information.
+
+* Video interactions.
+
+* Comments.
+
+* Reactions.
+
+* Upload handling.
+
+* Media processing.
+
+* Video analytics.
+
+* Reporting and moderation.
+
+* Video cache policies.
+
+### Sparks
+
+Sparks should remain a distinct immersive discovery experience.
+
+It can have its own:
+
+* Feed presentation.
+
+* Category selection.
+
+* Discovery ranking.
+
+* Vertical navigation.
+
+* Contextual controls.
+
+* Creator discovery.
+
+But it should not duplicate the underlying video publishing and playback infrastructure.
+
+### Videos
+
+The Videos destination can provide a different content organization or discovery experience using the shared video infrastructure.
+
+Do not merge away useful feature-specific behavior merely to eliminate duplication.
+
+### Video playback quality
+
+* Only the intended active video should be actively playing.
+
+* Pause off-screen videos.
+
+* Release video resources when no longer needed.
+
+* Avoid competing playback sessions.
+
+* Avoid unnecessary high-resolution prefetching.
+
+* Use thumbnails and metadata before full media.
+
+* Support play/pause and buffering feedback.
+
+* Handle failed media.
+
+* Respect mute state and user preference.
+
+* Respect reduced motion and data-saving settings.
+
+* Prevent abrupt audio playback.
+
+* Restore playback position where appropriate.
+
+* Handle navigation and background lifecycle transitions.
+
+### Media prefetch
+
+A reasonable starting policy is to prioritize:
+
+* Current video.
+
+* Current video's poster and metadata.
+
+* Next likely video metadata.
+
+* Next likely video thumbnail.
+
+* Full next video only when the network, device and storage budget justify it.
+
+Do not preload a large sequence of videos merely because they are in the feed.
+
+### 17\. Messaging, inbox and chat screens
+
+Messaging should have one of the most robust offline and state-management systems in Arvdoul.
+
+### Screens
+
+* Inbox.
+
+* Individual conversation.
+
+* Group conversation.
+
+* Message requests.
+
+* Conversation details.
+
+* Media gallery.
+
+* Shared attachments.
+
+* Voice messages.
+
+* Message search.
+
+* Chat settings.
+
+* Existing call interfaces, if present.
+
+### Inbox hierarchy
+
+* Conversation identity.
+
+* Recent message preview.
+
+* Timestamp.
+
+* Unread count.
+
+* Relevant status.
+
+* Pinned or important state.
+
+* Requests or muted state when applicable.
+
+Avoid showing multiple contradictory unread indicators.
+
+### Conversation experience
+
+* Correct sender/receiver hierarchy.
+
+* Readable message bubbles.
+
+* Consistent timestamps.
+
+* Clear system events.
+
+* Media previews.
+
+* Voice playback.
+
+* Typing status where supported.
+
+* Message actions.
+
+* Reply/quote relationships.
+
+* Group identity and participants.
+
+* Appropriate conversation settings.
+
+### Message states
+
+A message must have a properly defined lifecycle.
+
+| State           | Meaning                                                       |
+| --------------- | ------------------------------------------------------------- |
+| Composing       | Not submitted                                                 |
+| Queued          | Saved locally, waiting to send                                |
+| Sending         | Request in progress                                           |
+| Sent            | Server accepted message                                       |
+| Delivered       | Delivery confirmed according to the existing messaging system |
+| Read            | Read state confirmed                                          |
+| Failed          | Sending failed                                                |
+| Retry available | Safe to attempt again                                         |
+
+Do not display delivery or read confirmations simply because an item has been placed in a local queue.
+
+### Message identity
+
+Use stable client-generated IDs and reliable deduplication.
+
+The local message must be reconciled with the canonical server message rather than creating a second message when the network returns.
+
+### Messaging offline behavior
+
+* Text messages queue locally.
+
+* Eligible attachments queue locally.
+
+* Messages appear immediately with pending state.
+
+* Existing conversation history remains readable from authorized local cache.
+
+* Failed sends remain recoverable.
+
+* Message order must be deterministic.
+
+* Duplicate delivery must be prevented.
+
+* Group conversations must verify current membership and authorization before dispatch.
+
+* Changes after logout must not be submitted using another account.
+
+### Message cache
+
+* Cache recent conversations.
+
+* Paginate older history.
+
+* Cache relevant media previews.
+
+* Bound local history and media retention.
+
+* Invalidate inbox previews when new messages arrive.
+
+* Refresh unread state accurately.
+
+* Reconcile message edits/deletions.
+
+* Clear or isolate private message cache on account changes.
+
+* Avoid caching private messages in a shared service-worker cache.
+
+### 18\. Search and discovery
+
+Search must be fast and predictable.
+
+### Requirements
+
+* Search input.
+
+* Suggestions.
+
+* Recent searches.
+
+* Discovery categories.
+
+* Relevant result types.
+
+* Filters.
+
+* Empty search state.
+
+* No-result state.
+
+* Search error.
+
+* Offline search experience.
+
+* Recent history management.
+
+### Search cache
+
+* Short-lived suggestion cache.
+
+* Short-lived discovery metadata.
+
+* Local, account-isolated search history.
+
+* Deduplicated search requests.
+
+* Query cancellation for outdated searches.
+
+* Correct result invalidation after relevant mutations.
+
+Never show search results from an unrelated previous user's private searches.
+
+### 19\. Notifications
+
+The notification experience should provide clarity rather than simply displaying a chronological list.
+
+### Requirements
+
+* Notification categories.
+
+* Correct unread state.
+
+* Grouped notifications where appropriate.
+
+* Actionable notification items.
+
+* Deep-link to the correct destination.
+
+* Mark-as-read behavior.
+
+* Read/unread synchronization.
+
+* Empty states.
+
+* Network and synchronization states.
+
+* Permission request experience.
+
+### Avoid
+
+* Duplicate notifications.
+
+* Notification count mismatches.
+
+* A notification leading to deleted or inaccessible content without a fallback.
+
+* Showing private notifications after account switching.
+
+* Treating local notification receipt as permanent server acknowledgement.
+
+The notification badge must always reconcile with authoritative state.
+
+### 20\. Communities and groups
+
+### Screens
+
+* Community discovery.
+
+* Joined communities.
+
+* Community home.
+
+* Group home.
+
+* Member list.
+
+* Community discussions.
+
+* Group discussions.
+
+* Invitations.
+
+* Moderation.
+
+* Community settings.
+
+* Group settings.
+
+### UX requirements
+
+* Strong distinction between a community and an ordinary group.
+
+* Membership state.
+
+* Member roles and permissions.
+
+* Discoverability.
+
+* Search.
+
+* Discussions.
+
+* Moderation actions.
+
+* Member management.
+
+* Invitations.
+
+* Notifications.
+
+* Appropriate empty states.
+
+Never render management controls solely because cached metadata says the user was previously an administrator.
+
+Permission-sensitive controls must be validated against current server-authoritative authorization.
+
+### 21\. Coins, Treasury, rewards and wallet
+
+Financially sensitive screens require a separate reliability standard.
+
+### Screens
+
+* Wallet.
+
+* Treasury.
+
+* Coin balance.
+
+* Transaction history.
+
+* Rewards.
+
+* Levels and XP.
+
+* Creator earnings.
+
+* Withdrawal eligibility.
+
+* Applicable payment and payout screens.
+
+### Requirements
+
+* Correct current balance.
+
+* Clear transaction status.
+
+* Transaction history.
+
+* Pending operations.
+
+* Failure and reversal states.
+
+* No ambiguous currency formatting.
+
+* No accidental duplicate transactions.
+
+* No optimistic finalization of financial operations.
+
+Wallet balances must be server-authoritative.
+
+An offline cached balance may be displayed with an appropriate stale/offline indication, but it must never be used to authorize a withdrawal, purchase or transfer.
+
+Never allow coins to be created or credited through a client-side visual state update.
+
+### 22\. Authentication, setup and account management
+
+Preserve the completed authentication architecture.
+
+The UI/UX initiative must not break:
+
+* Email/password.
+
+* Phone verification.
+
+* Google authentication.
+
+* Apple authentication.
+
+* Account linking.
+
+* Provider collision handling.
+
+* Session restoration.
+
+* Profile setup.
+
+* Verification requirements.
+
+* Account deletion.
+
+* Settings and connected sign-in methods.
+
+Account-related screens must receive the same loading, error, pending, retry and accessibility treatment as other screens.
+
+Account deletion must also trigger the appropriate local-data cleanup and backend deletion lifecycle.
+
+Apple's current guidance explains the need to manage Sign in with Apple credentials and token revocation when account deletion is supported. This remains relevant to the previously identified Arvdoul account-deletion gap. Apple Developer Documentation +1
+
+### PART VI — GLOBAL LOADING, SKELETON AND FEEDBACK SYSTEM
+
+### 23\. A unified loading-state architecture
+
+Loading must be designed per operation, not handled by one global spinner.
+
+The system must distinguish:
+
+* Initial loading.
+
+* Loading from local cache.
+
+* Background refresh.
+
+* Pagination.
+
+* Component-level loading.
+
+* User-submitted action.
+
+* Media loading.
+
+* Media buffering.
+
+* Offline waiting.
+
+* Upload preparation.
+
+* Upload progress.
+
+* Synchronization.
+
+* Retry.
+
+* Failure.
+
+* Completion.
+
+### 24\. Skeleton design system
+
+Every major screen should have a skeleton that resembles its actual layout.
+
+A feed skeleton should look like a feed.
+
+A profile skeleton should look like a profile.
+
+A chat skeleton should look like a conversation.
+
+A message composer should not disappear while the message history refreshes.
+
+### Skeleton rules
+
+* Reserve the same dimensions as eventual content.
+
+* Avoid layout shifting.
+
+* Use consistent shimmer timing.
+
+* Avoid flashing.
+
+* Respect reduced-motion preferences.
+
+* Avoid unnecessary skeleton animation for already cached content.
+
+* Show only the region that is actually loading.
+
+* Preserve existing content during refresh.
+
+* Use incremental skeletons for pagination.
+
+* Provide fallback for unavailable media.
+
+### Screen-specific skeletons
+
+| Screen        | Skeleton structure                                    |
+| ------------- | ----------------------------------------------------- |
+| Home          | Post identity, content, media and action placeholders |
+| Profile       | Hero, avatar, identity and metrics                    |
+| Edit profile  | Form fields and photo placeholder                     |
+| Create Post   | Composer, attachments and controls                    |
+| Vibes         | Story thumbnails and viewer elements                  |
+| Sparks        | Full-screen media poster and controls                 |
+| Videos        | Video preview and metadata                            |
+| Inbox         | Conversation rows                                     |
+| Chat          | Message bubbles, timestamps and participant identity  |
+| Communities   | Community identity, description and member previews   |
+| Search        | Suggestion and result layouts                         |
+| Notifications | Activity rows and grouping                            |
+| Wallet        | Balance, transaction summary and list                 |
+
+Do not use a universal rectangular skeleton for every route.
+
+### 25\. Global interaction state model
+
+Every interactive component must support the states applicable to it.
+
+| State             | Expected experience                                  |
+| ----------------- | ---------------------------------------------------- |
+| Idle              | Clear default appearance                             |
+| Hover             | Appropriate pointer feedback                         |
+| Focus             | Visible keyboard/accessibility focus                 |
+| Pressed           | Immediate feedback                                   |
+| Loading           | Progress feedback                                    |
+| Optimistic        | Local change clearly distinguished from confirmation |
+| Pending           | Waiting for synchronization                          |
+| Success           | Confirmed state                                      |
+| Offline           | Action is queued or unavailable, with explanation    |
+| Error             | Action failed and recovery is visible                |
+| Retrying          | Recovery is in progress                              |
+| Disabled          | Clear explanation where needed                       |
+| Permission denied | Appropriate access explanation                       |
+| Conflict          | Conflict resolution or reload option                 |
+
+Not every component needs every state.
+
+The agent must define state behavior deliberately.
+
+### 26\. Feedback and notification hierarchy
+
+Use the appropriate feedback mechanism.
+
+* Inline validation for forms.
+
+* Toasts for lightweight completed actions.
+
+* Persistent banners for connectivity problems.
+
+* Upload cards for ongoing uploads.
+
+* Message status for message operations.
+
+* Dialogs for destructive or consequential actions.
+
+* Bottom sheets for contextual choices.
+
+* Inline retry controls for local failures.
+
+* Full-screen error boundaries for unrecoverable route-level failures.
+
+Do not use toast notifications for important errors that users need to act upon.
+
+Avoid stacking multiple identical error messages during retry loops.
+
+### PART VII — CACHE ARCHITECTURE AND OWNERSHIP
+
+### 27\. Fundamental caching principle
+
+Caching must have a single defined owner for each category of data.
+
+Arvdoul should not cache the same thing independently in React Query, Zustand, IndexedDB, a service worker and a custom service without a deliberate reason.
+
+The four principal ownership layers are:
+
+Layer 1 — Static application resources
+
+Service Worker and browser asset cache.
+
+Hashed JS/CSS, fonts, icons and versioned application resources.
+
+Layer 2 — Server state
+
+React Query and Firestore synchronization.
+
+Profiles, feeds, conversations, notifications and remote records.
+
+Layer 3 — Persistent local state
+
+IndexedDB and the existing offline data infrastructure.
+
+Drafts, staged media, eligible queued operations and selected offline content.
+
+Layer 4 — Transient interface state
+
+Zustand and localized React state.
+
+Navigation, open sheets, selected tabs, current playback and temporary UI state.
+
+The agent must inspect existing ownership before introducing or moving data.
+
+### 28\. Static resource caching
+
+Cache:
+
+* Versioned JavaScript bundles.
+
+* Versioned CSS.
+
+* Fonts.
+
+* Icons.
+
+* Static brand assets.
+
+* Immutable application resources.
+
+Use content-hashed asset names and versioned cache namespaces.
+
+The service worker should update the application shell without accidentally deleting pending offline content.
+
+### Cache invalidation
+
+On a new deployment:
+
+* Identify old application shell caches.
+
+* Remove obsolete asset caches.
+
+* Preserve valid IndexedDB user data.
+
+* Preserve pending queue entries.
+
+* Avoid breaking a session that is currently publishing or editing content.
+
+* Offer a safe update/reload path where necessary.
+
+Do not cache the complete application indefinitely without a reliable update policy.
+
+Workbox documents different caching strategies, including cache-first and stale-while-revalidate, and supports bounded cache entries and expiration. Apply an appropriate strategy to each resource class rather than applying one strategy globally. developer.chrome.com +2
+
+### 29\. Media caching
+
+Use separate media categories.
+
+### Public media
+
+Examples:
+
+* Public profile pictures.
+
+* Public thumbnails.
+
+* Public cover-independent profile imagery.
+
+* Publicly available post media.
+
+Potential strategy:
+
+* Cache-first when URLs are immutable or versioned.
+
+* Stale-while-revalidate for updateable public imagery.
+
+* Explicit maximum age.
+
+* Maximum entry count.
+
+* LRU-style eviction where appropriate.
+
+### Private media
+
+Examples:
+
+* Private chat attachments.
+
+* Restricted stories.
+
+* Private group media.
+
+* Restricted profile media.
+
+Never place these in a global shared cache merely because they are image or video files.
+
+Private media must be scoped to the active user's authorization and local storage partition, or not persisted locally.
+
+### Media rules
+
+* Thumbnail first.
+
+* Full media only when appropriate.
+
+* Avoid duplicate file downloads.
+
+* Reuse image URLs and media metadata.
+
+* Update references following successful media replacement.
+
+* Do not cache expired signed URLs indefinitely.
+
+* Revalidate access before reopening private material.
+
+* Avoid cache growth without bounds.
+
+### 30\. Server-state caching
+
+Use React Query consistently as the owner of server-state presentation where it already owns that responsibility.
+
+It should provide:
+
+* Request deduplication.
+
+* Query freshness.
+
+* Background refresh.
+
+* Pagination.
+
+* Cache invalidation.
+
+* Optimistic updates where safe.
+
+* Retry policies.
+
+* Query cancellation.
+
+* Persistence only for intentionally selected data.
+
+Avoid putting long-lived remote server state into Zustand simply because it is convenient.
+
+Avoid making component-local fetches that bypass established query services.
+
+### Suggested initial freshness policies
+
+These are initial policy categories, not universal hardcoded TTLs. The agent must inspect current query keys, listeners, usage patterns and data volatility before finalizing them.
+
+| Data                   | Initial strategy                             |
+| ---------------------- | -------------------------------------------- |
+| Public profile         | Medium freshness                             |
+| Own profile            | Short freshness and mutation-driven updates  |
+| Home feed              | Short freshness with cursor pagination       |
+| Sparks metadata        | Short freshness                              |
+| Vibes metadata         | Very short freshness                         |
+| Inbox previews         | Short freshness plus message events          |
+| Open conversation      | Live updates where appropriate               |
+| Notifications          | Short freshness plus event reconciliation    |
+| Search suggestions     | Short-lived cache                            |
+| Community metadata     | Medium freshness                             |
+| Membership permissions | Revalidate authoritative state               |
+| Wallet                 | Very short freshness and server confirmation |
+| Transactions           | Server-authoritative refresh                 |
+| Static configuration   | Longer freshness, version-controlled         |
+
+The actual policy must be measured.
+
+Do not assign a short stale time to everything and create excessive Firebase reads.
+
+Do not assign a long stale time to everything and create incorrect user-facing information.
+
+### 31\. Firestore persistence is not interchangeable with application caching
+
+This is a critical architectural consideration.
+
+Firestore web offline persistence is optional and disabled by default. When enabled, Firestore caches documents the application uses, and it synchronizes local changes when connectivity returns. Its browser persistence is not automatically cleared between sessions. Multiple local changes to the same document use last-write-wins behavior. firebase.google.com +1
+
+The agent must inspect whether Arvdoul already enables Firestore persistence.
+
+Do not blindly enable it if the existing architecture has a different local persistence arrangement.
+
+### Important distinctions
+
+Firestore's built-in persistence:
+
+* Owns Firestore's locally cached documents and supported pending writes.
+
+* May remain between browser sessions.
+
+* Has its own persistence lifecycle.
+
+* Is not the same thing as React Query.
+
+* Is not the same thing as the custom OfflineQueue.
+
+The custom offline architecture:
+
+* Owns operations requiring additional orchestration.
+
+* Owns staged media.
+
+* Owns drafts.
+
+* Owns workflow dependencies.
+
+* Tracks UI-level synchronization state.
+
+* Must not duplicate writes that Firestore already owns.
+
+### Offline write considerations
+
+Firestore transactions fail when the client is offline.
+
+Firestore batched writes can execute while offline, provided the operation is otherwise supported. firebase.google.com
+
+Therefore:
+
+* Do not assume every Firestore operation can execute offline.
+
+* Do not attempt to queue an offline transaction as if it had succeeded.
+
+* Distinguish offline-queued writes from server-confirmed writes.
+
+* Preserve transactions where atomic authoritative behavior is required.
+
+* Use a custom workflow queue for operations that require upload orchestration, validation or multiple server steps.
+
+* Do not replay a write already queued by Firestore.
+
+### 32\. Cache invalidation and update matrix
+
+This is the central operational cache policy.
+
+| Action                 | Cache action                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| Update profile name    | Update relevant profile queries and invalidate dependent representations       |
+| Change avatar          | Update profile references and refresh cached image                             |
+| Change profile privacy | Invalidate affected public and relationship-dependent views                    |
+| Accept friend request  | Update relationship views, counts and related profile representations          |
+| Remove friend          | Invalidate connection-dependent data                                           |
+| Send friend request    | Update outgoing request state and relevant counts                              |
+| Create post            | Reconcile own posts and relevant feed representations                          |
+| Edit post              | Update all cached representations of that post                                 |
+| Delete post            | Remove from feeds, profile views and eligible related caches                   |
+| Like/react             | Update desired state and reconcile server counts                               |
+| Add comment            | Update relevant comment list and counts                                        |
+| Delete comment         | Remove comment and reconcile counts                                            |
+| Send message           | Reconcile conversation and inbox preview                                       |
+| Edit message           | Update message and conversation cache                                          |
+| Delete message         | Remove message and update dependent conversation state                         |
+| Mark conversation read | Reconcile read state and unread totals                                         |
+| Upload story           | Reconcile story metadata and media references                                  |
+| Delete story           | Remove metadata and eligible media references                                  |
+| Story expiration       | Remove expired story representations                                           |
+| Publish video          | Update creator content and relevant video-feed metadata                        |
+| Delete video           | Invalidate video references and cached media metadata                          |
+| Join community         | Update membership state and discovery data                                     |
+| Leave community        | Revalidate access and membership-dependent content                             |
+| Change role            | Revalidate permissions and affected management screens                         |
+| Create notification    | Reconcile notification list and unread count                                   |
+| Mark notification read | Update notification state and counts                                           |
+| Wallet transaction     | Fetch authoritative current balance and transaction record                     |
+| Log out                | Clear transient session state and freeze account-specific queue                |
+| Switch accounts        | Clear prior in-memory private state; enforce account-specific local partitions |
+| App update             | Replace obsolete static caches without removing drafts                         |
+
+### Invalidation must be precise
+
+Do not indiscriminately clear the entire React Query cache after every action.
+
+For example, editing a post should not clear unrelated conversations, settings and profiles.
+
+Use the actual dependency graph.
+
+### Optimistic updates
+
+Optimistic updates are appropriate for reversible and safely reconcilable interactions.
+
+They must have:
+
+* A rollback strategy.
+
+* A stable operation identity.
+
+* Idempotent server behavior.
+
+* Conflict handling.
+
+* Correct counter reconciliation.
+
+* No false final-success message.
+
+Do not optimistically finalize financial transactions, privacy changes or actions where authorization has not been verified.
+
+### 33\. What must be cleared, and when?
+
+### On logout
+
+* Clear the previous account's in-memory private state.
+
+* Detach listeners.
+
+* Stop in-flight private query updates from changing the next session.
+
+* Clear account-specific transient store state.
+
+* Freeze the prior UID's pending operations.
+
+* Prevent queued actions from being dispatched under another account.
+
+Do not automatically erase an unsent message or draft without a defined recovery policy.
+
+A robust product should offer a deliberate local-data cleanup option.
+
+### On account switch
+
+* Switch query ownership.
+
+* Clear previously visible private data.
+
+* Do not show previous account's drafts.
+
+* Do not show previous account's conversations.
+
+* Do not show previous account's notifications.
+
+* Never submit previous UID operations as the new user.
+
+* Restore the correct account's own local state only after the corresponding account is authenticated.
+
+### On account deletion
+
+* Clear that account's local drafts and queued operations according to deletion policy.
+
+* Clear its custom IndexedDB namespace.
+
+* Remove eligible cached private media.
+
+* Clear local authentication state.
+
+* Revoke external provider credentials where required and possible.
+
+* Confirm server-side deletion.
+
+### On privacy changes
+
+* Invalidate any cache that could expose previously visible information.
+
+* Remove inaccessible representations.
+
+* Revalidate relationship and profile visibility.
+
+### On storage pressure
+
+* Evict expendable media first.
+
+* Evict old public thumbnails before drafts.
+
+* Preserve pending operations when possible.
+
+* Do not silently discard queued user-created content.
+
+* Surface a clear storage warning when the application cannot safely retain new media.
+
+### 34\. Strict account-isolation implications
+
+Do not interpret account isolation as merely adding `uid` to a React Query key.
+
+Private data requires layered protection.
+
+The Firestore browser cache deserves special attention. Firebase's documentation explains that cached documents remain between sessions when persistence is enabled. The Firestore JavaScript API also documents that `clearIndexedDbPersistence()` clears cached documents and pending writes, must be called while the instance is not running, and is not a secure overwrite. Firebase recommends avoiding persistence when cached data being exposed between sessions presents a significant security concern. firebase.google.com +1
+
+Consequently:
+
+* Inspect the current Firestore cache configuration.
+
+* Do not assume it is partitioned by Firebase UID.
+
+* Ensure account changes cannot display documents from another user's cached session.
+
+* Evaluate whether trusted-device consent is necessary.
+
+* Consider memory-only Firestore persistence for shared or untrusted devices.
+
+* Preserve safe account-specific offline functionality separately where justified.
+
+* Do not claim that deleting IndexedDB is secure cryptographic erasure.
+
+* Do not lose queued writes by clearing persistence blindly.
+
+Application-managed IndexedDB data should be logically partitioned by account UID, schema version and data category.
+
+This is logical isolation within the application. It is not equivalent to a secure hardware-backed vault, and it does not protect against malicious same-origin JavaScript or a compromised device.
+
+### PART VIII — COMPREHENSIVE OFFLINE AND AUTOMATIC SYNCHRONIZATION
+
+### 35\. Offline-first product behavior
+
+Offline capability is a core product experience, not an error page.
+
+Users should understand:
+
+* What content is available offline.
+
+* Which changes are saved locally.
+
+* Which actions are waiting to synchronize.
+
+* Which actions cannot proceed without the server.
+
+* Whether their drafts are backed up or only on the current device.
+
+The application should never falsely imply that a server operation has completed.
+
+### 36\. Offline operation classification
+
+### A. Eligible for automatic queueing
+
+| Action                    | Behavior                                                      |
+| ------------------------- | ------------------------------------------------------------- |
+| Create text draft         | Save locally                                                  |
+| Edit draft                | Save locally                                                  |
+| Create image post         | Queue draft and media                                         |
+| Create video post         | Queue draft and media when local storage permits              |
+| Create story              | Queue locally                                                 |
+| Send text message         | Queue with client-generated ID                                |
+| Send attachment           | Stage media and queue                                         |
+| Edit profile              | Queue only when operation semantics allow safe reconciliation |
+| Add comment               | Queue with idempotency                                        |
+| Like/react                | Queue desired state, not repeated blind increments            |
+| Bookmark                  | Queue and reconcile                                           |
+| Search history            | Store locally                                                 |
+| Read cached profile       | Display with appropriate stale information                    |
+| Read cached conversation  | Display authorized cached messages                            |
+| Prepare community content | Save local draft                                              |
+| Prepare poll/event        | Save draft and validate when publishing                       |
+
+### B. Requires server authorization or a secure transaction
+
+| Action                  | Offline behavior                                  |
+| ----------------------- | ------------------------------------------------- |
+| Coin transfer           | Do not execute                                    |
+| Withdrawal              | Do not execute                                    |
+| Purchase                | Do not execute                                    |
+| Payout                  | Do not execute                                    |
+| Wallet mutation         | Do not execute                                    |
+| Account deletion        | Require live confirmation                         |
+| Password change         | Require authentication                            |
+| Provider linking        | Require live authentication and provider exchange |
+| Security change         | Require server validation                         |
+| Moderation decision     | Require current authorization                     |
+| Privileged role change  | Require server authorization                      |
+| Financial reward credit | Server-authoritative                              |
+| Access revocation       | Must not rely on cached state                     |
+
+Some of these operations may permit saving a draft or preparation request, but the authoritative operation itself must wait.
+
+### 37\. Operation queue design
+
+Use the existing OfflineQueue if it already provides the necessary guarantees.
+
+Do not create a competing queue simply to satisfy the visual initiative.
+
+The queue must support:
+
+* UID ownership.
+
+* Operation identity.
+
+* Stable idempotency keys.
+
+* Operation type.
+
+* Entity identity.
+
+* Payload schema version.
+
+* Creation and update timestamps.
+
+* Dependencies.
+
+* Priority.
+
+* Attempts.
+
+* Next retry time.
+
+* Current status.
+
+* Last error classification.
+
+* Expiration policy.
+
+* Attachment references.
+
+* Cancellation.
+
+* Reconciliation.
+
+### Operation state machine
+
+Created locally
+
+Persisted and UID-bound
+
+Waiting / eligible / dependency blocked
+
+Processing
+
+Confirmed
+
+Reconciled and completed
+
+Needs attention
+
+Rejected, invalid or exhausted
+
+### Retry policy
+
+Use exponential backoff with jitter for transient network and server errors.
+
+Do not retry indefinitely in a tight loop.
+
+Distinguish:
+
+* Network failure.
+
+* Temporary server error.
+
+* Authentication expiration.
+
+* Authorization rejection.
+
+* Validation failure.
+
+* Duplicate operation.
+
+* Expired content.
+
+* Missing dependency.
+
+* Quota or storage failure.
+
+* Permanent deletion.
+
+* User cancellation.
+
+Only retry failures that are safe to retry.
+
+### Dependencies
+
+For example, a video post may depend on:
+
+* Media staged locally.
+
+* Media uploaded.
+
+* Media validation completed.
+
+* Canonical media reference established.
+
+* Post publication completed.
+
+The queue must understand this dependency chain.
+
+Do not publish a post referencing a nonexistent upload.
+
+Do not mark the post as complete because only the file was uploaded.
+
+### Idempotency
+
+Every externally visible write that might be retried must have stable operation identity.
+
+The backend must be capable of recognizing duplicate requests.
+
+This is especially important for:
+
+* Messages.
+
+* Posts.
+
+* Comments.
+
+* Friend requests.
+
+* Likes/reactions.
+
+* Upload completion.
+
+* Wallet operations.
+
+Never assume a network failure means the server did not process the request.
+
+### 38\. Automatic synchronization triggers
+
+The queue should consider:
+
+* Initial authenticated application startup.
+
+* Successful authentication restoration.
+
+* Network restoration.
+
+* App resume.
+
+* Browser tab visibility restoration.
+
+* Successful completion of dependencies.
+
+* Retry backoff expiration.
+
+* Explicit user retry.
+
+* Successful provider reauthentication.
+
+The `online` event should be treated as a hint, not proof that the backend is reachable.
+
+Verify connectivity using actual application requests.
+
+### Important Safari limitation
+
+The Background Synchronization API is not universally supported; current browser compatibility documentation reports no support in Safari and Safari on iOS. Therefore, Arvdoul must not depend on background synchronization to guarantee delivery after an iPhone PWA has been closed. MDN +1
+
+The correct behavior:
+
+* Queue locally.
+
+* Process while the application is active and online.
+
+* Retry when connectivity returns.
+
+* Resume when the PWA is reopened or restored to the foreground.
+
+* Use supported native background mechanisms later where the native runtime provides them.
+
+Never promise uninterrupted background uploads on every iPhone merely because an operation has been queued.
+
+### 39\. Media upload recovery
+
+Firebase Storage supports resumable upload tasks with pause, resume and cancel controls while the upload task exists. firebase.google.com
+
+The engineering design must additionally account for browser termination and application restart.
+
+Requirements:
+
+* Persist source media when quota permits.
+
+* Persist upload metadata.
+
+* Persist stable storage destination identity.
+
+* Avoid duplicate uploads.
+
+* Reconcile server-side upload completion.
+
+* Restore progress UI where reliable.
+
+* Resume or safely restart incomplete transfers.
+
+* Prevent duplicate publication.
+
+* Handle unavailable local file data.
+
+* Handle quota exhaustion before staging.
+
+* Allow cancellation.
+
+* Clean up abandoned temporary media.
+
+Do not assume an in-memory upload task will survive an application restart.
+
+### Large media safeguards
+
+Because video files may be large:
+
+* Check available local storage before staging.
+
+* Avoid storing multiple redundant copies.
+
+* Use object URLs carefully.
+
+* Revoke object URLs after disposal.
+
+* Avoid retaining Blob references indefinitely.
+
+* Show storage-related warnings.
+
+* Allow the user to cancel a queued upload.
+
+* Avoid deleting the source before the canonical upload is verified.
+
+### 40\. Logout and offline queue preservation
+
+A critical requirement:
+
+Logging out must never cause an account's queued operations to be submitted under another UID.
+
+On logout:
+
+* Stop queue processing for the old identity.
+
+* Detach listeners.
+
+* Clear private in-memory state.
+
+* Lock the account's local operation partition.
+
+* Retain or remove persisted work according to the device privacy policy.
+
+* Never silently discard a queued draft or message.
+
+On subsequent login:
+
+* Verify the UID.
+
+* Verify the correct local partition.
+
+* Revalidate operations.
+
+* Resume only operations still valid for that user.
+
+The product should provide an intentional local-data cleanup mechanism for shared devices.
+
+### PART IX — MEDIA, STORAGE AND NETWORK OPTIMIZATION
+
+### 41\. Storage quota management
+
+Browser storage is not unlimited.
+
+The application must inspect storage availability using supported APIs such as `navigator.storage.estimate()`.
+
+Browser storage is generally best-effort by default. Storage can be evicted or writes can fail when quota is exceeded. Persistent storage can be requested where supported, but the application must still handle failure. MDN +1
+
+### Required behavior
+
+* Monitor estimated usage and quota.
+
+* Avoid duplicate blobs.
+
+* Maintain cache-size limits.
+
+* Evict expendable media first.
+
+* Handle `QuotaExceededError`.
+
+* Preserve essential queue metadata.
+
+* Protect drafts from accidental eviction where possible.
+
+* Notify users when important media cannot be staged.
+
+* Never assume `navigator.storage.persist()` will be granted.
+
+### Storage priorities
+
+* Essential application operation metadata.
+
+* Unsynchronized user-created content.
+
+* Explicitly saved drafts.
+
+* Recent useful conversation cache.
+
+* Frequently accessed content thumbnails.
+
+* Disposable public media cache.
+
+* Old prefetch data.
+
+The exact priority may vary by the current operation and storage configuration.
+
+### 42\. Image optimization
+
+Every image should use an intentional loading strategy.
+
+Requirements:
+
+* Appropriate responsive image sizes.
+
+* Modern image formats where supported.
+
+* Explicit dimensions or aspect-ratio reservations.
+
+* Lazy loading below the fold.
+
+* Priority loading for the most important above-the-fold image.
+
+* Correct `object-fit`.
+
+* Thumbnail and full-resolution separation.
+
+* Avoid unnecessary source re-downloads.
+
+* Proper failure fallback.
+
+* Avoid blurry stretched previews.
+
+* Avoid cumulative layout shift.
+
+### 43\. Video optimization
+
+* Avoid loading full video files merely to render posters.
+
+* Use metadata and poster-first rendering.
+
+* Use appropriate streaming/delivery mechanisms already supported by the infrastructure.
+
+* Pause videos outside the active viewing area.
+
+* Dispose unused media resources.
+
+* Avoid multiple simultaneous active video players.
+
+* Control prefetch based on connection and storage.
+
+* Keep playback controls accessible.
+
+* Handle buffering and unsupported formats.
+
+### 44\. Network optimization
+
+Inspect every major Firebase read and write.
+
+Look for:
+
+* Duplicate reads.
+
+* N+1 query patterns.
+
+* Unbounded listeners.
+
+* Listeners recreated on every render.
+
+* Unnecessary snapshots.
+
+* Full-document reads when only small metadata is needed.
+
+* Missing pagination.
+
+* Excessive refreshes.
+
+* Redundant function calls.
+
+* Unnecessary polling.
+
+* Expensive feed recomputation.
+
+* Media downloads repeated across components.
+
+Measure Firebase costs and reads before and after relevant changes.
+
+Do not make the UI more responsive by creating uncontrolled Firestore listeners.
+
+### PART X — PERFORMANCE AND REACT ENGINEERING
+
+### 45\. Performance targets
+
+These are the initial acceptance targets, not a claim that the current production application already achieves them.
+
+| Metric                     | Target                                      |
+| -------------------------- | ------------------------------------------- |
+| LCP                        | ≤ 2.5 seconds                               |
+| INP                        | ≤ 200 ms                                    |
+| CLS                        | ≤ 0.1                                       |
+| Warm internal navigation   | Target below 200 ms where measurable        |
+| Local interaction feedback | Target below 100 ms                         |
+| Animation                  | 60 FPS target on suitable devices           |
+| Initial app shell          | Fast rendering with no unnecessary blocking |
+| Feed scrolling             | No avoidable frame drops                    |
+| Chat interaction           | No perceptible input lag                    |
+
+Google's published Core Web Vitals guidance identifies the LCP, INP and CLS thresholds above as good user-experience targets. They should be measured with real user data as well as controlled tests. developers.google.com
+
+### Measure
+
+* Cold application launch.
+
+* Warm application launch.
+
+* Navigation.
+
+* First meaningful screen display.
+
+* Image presentation.
+
+* Video start.
+
+* Scrolling.
+
+* Typing.
+
+* Sending a message.
+
+* Opening a modal.
+
+* Switching tabs.
+
+* Returning from offline mode.
+
+* Rehydrating local data.
+
+### 46\. React rendering practices
+
+Use:
+
+* Functional components.
+
+* Appropriate state ownership.
+
+* Memoization when profiling justifies it.
+
+* Lazy feature modules.
+
+* Suspense where the loading boundary improves the user experience.
+
+* Error boundaries.
+
+* Stable list keys.
+
+* Virtualized long lists.
+
+* Correct subscription lifecycle.
+
+* Avoidance of unnecessary state updates.
+
+Do not use `React.memo`, `useMemo` and `useCallback` mechanically throughout the entire codebase.
+
+React's official guidance specifically recommends avoiding unnecessary Effects, keeping transient state local and using profiling to determine where memoization actually helps. React
+
+### Avoid
+
+* Global state for local UI-only values.
+
+* Effects that trigger cascading state updates.
+
+* Anonymous unstable data structures passed throughout large component trees without need.
+
+* Unnecessary component remounting.
+
+* Duplicated subscription logic.
+
+* Rendering entire feeds for one reaction update.
+
+* Large image or video objects stored in broad global state.
+
+* Expensive computations during every render.
+
+* Unbounded list rendering.
+
+### 47\. Code splitting and loading
+
+Feature-level lazy loading should be used where it helps.
+
+Potential candidates:
+
+* Video editing.
+
+* Story editing.
+
+* Camera workflows.
+
+* Large media pickers.
+
+* Advanced settings.
+
+* Creator tools.
+
+* Moderation interfaces.
+
+* Rarely used administrative screens.
+
+Do not split every small component into its own module merely to claim the application is modular.
+
+Avoid loading the full messaging, editor and video experiences before they are required.
+
+Prefetch likely next routes selectively without downloading the entire platform.
+
+### 48\. Memory management
+
+Inspect:
+
+* Firestore listeners.
+
+* DOM listeners.
+
+* IntersectionObservers.
+
+* ResizeObservers.
+
+* Framer Motion subscriptions.
+
+* Video players.
+
+* MediaStream tracks.
+
+* Timers.
+
+* Event subscriptions.
+
+* Object URLs.
+
+* Image decoding.
+
+* Web workers, if present.
+
+* Pending asynchronous requests.
+
+Every resource must have a lifecycle owner.
+
+When a screen leaves, its non-persistent resources must be properly released.
+
+### PART XI — ACCESSIBILITY AND EDGE-CASE ELIMINATION
+
+### 49\. Accessibility requirements
+
+The interface must work beyond visual mouse interactions.
+
+Require:
+
+* Keyboard navigation.
+
+* Visible focus indicators.
+
+* Screen-reader labels.
+
+* Correct semantic controls.
+
+* Proper heading hierarchy.
+
+* Accessible dialogs.
+
+* Accessible sheet dismissal.
+
+* Proper keyboard handling.
+
+* Adequate text contrast.
+
+* Non-color-only status indicators.
+
+* Reduced-motion support.
+
+* Alternative text for meaningful media.
+
+* Accessible loading announcements where appropriate.
+
+* Correct accessible names for icon-only actions.
+
+Use WCAG 2.2 AA as the primary web accessibility conformance baseline.
+
+WCAG includes contrast requirements, focus visibility, target-size guidance and rules against using color as the sole means of communicating state. w3.org
+
+### Touch target guidance
+
+Aim for approximately 44 × 44 CSS pixels or platform-equivalent touch dimensions for primary touch controls wherever feasible.
+
+Do not make icons visually large but leave their actual interactive hit areas too small.
+
+Small adjacent actions must not become difficult to activate.
+
+### Reduced motion
+
+Respect operating-system reduced-motion preferences.
+
+Examples:
+
+* Reduce parallax.
+
+* Remove nonessential morphing.
+
+* Reduce animated glow.
+
+* Replace large transitions with brief opacity changes.
+
+* Avoid aggressive skeleton shimmer.
+
+* Prevent unnecessary motion in story and video controls.
+
+Apple explicitly identifies Reduce Motion as a way to simplify screen movement and Liquid Glass morphing effects. Apple +1
+
+### Transparency accessibility
+
+When transparency causes poor readability:
+
+* Increase material opacity.
+
+* Reduce background visibility.
+
+* Strengthen text contrast.
+
+* Simplify blur.
+
+* Use solid fallback surfaces.
+
+Users must not lose access to content because they prefer reduced transparency or increased contrast.
+
+### 50\. Edge cases that must be accounted for
+
+The agent must perform a deliberate edge-case review rather than only testing the normal successful path.
+
+| Category       | Scenarios                                                |
+| -------------- | -------------------------------------------------------- |
+| Navigation     | Deep link, back, nested modal, double navigation         |
+| Responsive UI  | Narrow phone, tablet, landscape, browser zoom            |
+| Input          | Keyboard opens, keyboard closes, validation fails        |
+| Media          | Unsupported format, permission denial, broken URL        |
+| Network        | Offline, slow, intermittent, request timeout             |
+| Authentication | Expired session, account switch, reauthentication        |
+| Cache          | Stale data, missing entry, corrupt entry, quota exceeded |
+| Upload         | Pause, cancel, partial completion, app restart           |
+| Messages       | Duplicate send, retry, deleted conversation              |
+| Profiles       | Privacy changes, blocked users, stale relationship       |
+| Notifications  | Duplicate event, expired target, stale count             |
+| Video          | Failed playback, background transition, memory pressure  |
+| Vibes          | Expiration, deleted media, viewer transition             |
+| Accessibility  | Keyboard focus, screen reader, reduced motion            |
+| Updates        | New service worker, old tab, pending draft               |
+| Security       | Unauthorized access, stale permissions, UID mismatch     |
+| Storage        | Full quota, browser eviction, user clears site data      |
+| Firestore      | Listener error, pending write, conflicting changes       |
+
+Every issue found must have a severity, reproduction path, root cause and verified resolution.
+
+### PART XII — CROSS-PLATFORM DESIGN
+
+### 51\. One product across three platforms
+
+Arvdoul should remain one unified product with a shared application and business logic.
+
+The target delivery environments are:
+
+* Web.
+
+* Android.
+
+* iOS.
+
+The repository previously inspected contains a React/Vite SPA and PWA, but no native `android/` or `ios/` project was found.
+
+Therefore, the native application layers are future work, not existing capabilities to assume.
+
+### Shared
+
+* Authentication identity.
+
+* Profiles.
+
+* Social graph.
+
+* Feed services.
+
+* Messaging data.
+
+* Media services.
+
+* Coins and XP.
+
+* Communities.
+
+* Search.
+
+* Application state.
+
+* Most business logic.
+
+* Design semantics.
+
+* Validation.
+
+* Data models.
+
+### Platform-specific
+
+* Native camera integration.
+
+* Platform media picker.
+
+* Push notification registration.
+
+* Keyboard and safe-area behavior.
+
+* Background lifecycle.
+
+* Secure storage.
+
+* Deep links.
+
+* Native authentication capabilities.
+
+* App lifecycle transitions.
+
+* Platform permissions.
+
+### Android and iOS UI behavior
+
+The shared interface must not depend on browser-only assumptions.
+
+Platform adapters should provide capabilities rather than scatter platform checks throughout components.
+
+Capacitor's current documentation describes its native runtime, application lifecycle integration and native push-notification requirements. For example, native iOS push requires the appropriate Apple capability, and the Capacitor push integration uses FCM on Android. Capacitor Documentation +1
+
+Apple's Sign in with Apple integration also requires native capability configuration for a native iOS target. Apple Developer Documentation +1
+
+Do not build separate copies of every screen in Swift and Kotlin simply to support three platforms.
+
+However, do not assume that every native interaction should remain a browser component forever. Introduce native modules when the capability genuinely requires them.
+
+### 52\. Platform-specific experience requirements
+
+### Web/PWA
+
+* Browser history.
+
+* Installability.
+
+* Service worker lifecycle.
+
+* Browser storage quotas.
+
+* Browser permission management.
+
+* Redirect recovery.
+
+* Responsive layouts.
+
+* Safari compatibility.
+
+### Android
+
+* Android system back.
+
+* Native keyboard behavior.
+
+* Native file picker.
+
+* Native share integration.
+
+* FCM permissions and notification channels.
+
+* Lifecycle and background handling.
+
+* Device-specific media and storage capability.
+
+### iOS
+
+* Safe-area insets.
+
+* Safari and WKWebView compatibility.
+
+* Apple authentication.
+
+* APNs integration.
+
+* Permission presentation.
+
+* Keyboard resizing.
+
+* Native navigation gestures.
+
+* Background suspension and resume.
+
+* Appropriate App Store capabilities.
+
+The native experience must be tested on real devices, not inferred from desktop browser emulation.
+
+### PART XIII — SECURITY, PRIVACY AND DATA INTEGRITY
+
+### 53\. Security is part of the experience
+
+A visually polished private screen is still a product failure if another account can see its cached information.
+
+The system must protect:
+
+* User profiles.
+
+* Private messages.
+
+* Private media.
+
+* Friends and relationship data.
+
+* Notifications.
+
+* Wallet data.
+
+* Queued actions.
+
+* Drafts.
+
+* Authentication state.
+
+* Account settings.
+
+* Community permissions.
+
+### Required safeguards
+
+* UID-scoped local data.
+
+* Server-authoritative authorization.
+
+* No client-side authorization bypass.
+
+* Proper Firestore rules.
+
+* No sensitive provider secrets in frontend bundles.
+
+* No duplicate user identities.
+
+* No trust in client-reported financial values.
+
+* Proper account-deletion handling.
+
+* Correct private-media access checks.
+
+* Safe error messages.
+
+* Protected deep links.
+
+* No cross-account queued operation execution.
+
+### Logout and local data
+
+The logout experience needs a defined privacy policy.
+
+The agent must not automatically purge all unsynchronized drafts merely because the user logs out.
+
+But private information must not remain visible to the next account.
+
+The product should support locking account-specific local state and, when appropriate, offering a clear option to remove locally retained data from the device.
+
+### PART XIV — DESIGN SYSTEM AND COMPONENT LIBRARY
+
+### 54\. Shared components
+
+The agent should audit and improve the existing shared component library rather than creating alternatives.
+
+The expected component families include:
+
+### Global foundation
+
+* Application shell.
+
+* TopAppBar.
+
+* Bottom navigation.
+
+* Contextual tab system.
+
+* Page container.
+
+* Scroll containers.
+
+* Responsive layout.
+
+* Theme provider.
+
+* Network indicator.
+
+* Synchronization indicator.
+
+### Materials
+
+* Crystal surfaces.
+
+* Liquid glass surfaces.
+
+* Frosted surfaces.
+
+* Material overlays.
+
+* Floating controls.
+
+* Aurora accents.
+
+* Accessible solid fallbacks.
+
+### Interaction
+
+* Buttons.
+
+* Icon buttons.
+
+* Inputs.
+
+* Textareas.
+
+* Search fields.
+
+* Select controls.
+
+* Checkboxes.
+
+* Radio controls.
+
+* Switches.
+
+* Sliders.
+
+* Tooltips.
+
+* Menus.
+
+* Popovers.
+
+### Feedback
+
+* Toasts.
+
+* Alerts.
+
+* Dialogs.
+
+* Bottom sheets.
+
+* Skeletons.
+
+* Loading indicators.
+
+* Empty states.
+
+* Error states.
+
+* Offline states.
+
+* Upload status.
+
+* Retry controls.
+
+### Content
+
+* Avatar.
+
+* User identity.
+
+* Profile metrics.
+
+* Post.
+
+* Comment.
+
+* Reaction.
+
+* Media preview.
+
+* Story item.
+
+* Video player controls.
+
+* Message bubble.
+
+* Conversation row.
+
+* Notification item.
+
+* Community card.
+
+Every reusable component should have a clear contract:
+
+* Inputs and outputs.
+
+* Variants.
+
+* Accessibility behavior.
+
+* Loading behavior.
+
+* Error behavior.
+
+* Responsive behavior.
+
+* Theme behavior.
+
+* Performance considerations.
+
+* Ownership.
+
+### 55\. Components must not duplicate parent responsibilities
+
+Examples:
+
+* A post should not create its own global navigation.
+
+* A chat message should not instantiate a new messaging repository.
+
+* A modal should not create its own theme.
+
+* A screen should not duplicate TopAppBar.
+
+* An individual video card should not create a separate global playback manager.
+
+* A profile component should not bypass the profile service.
+
+* A media picker should not create an alternative upload queue.
+
+This is essential for consistency and maintainability.
+
+### PART XV — TESTING, MEASUREMENT AND ACCEPTANCE
+
+### 56\. Testing requirements
+
+The agent must use the existing test structure and add coverage where justified.
+
+The work must include:
+
+### Functional regression
+
+* Login.
+
+* Signup.
+
+* Apple authentication.
+
+* Google authentication.
+
+* Profile setup.
+
+* Profile editing.
+
+* Posts.
+
+* Comments.
+
+* Reactions.
+
+* Friend requests.
+
+* Vibes.
+
+* Sparks.
+
+* Videos.
+
+* Messaging.
+
+* Communities.
+
+* Notifications.
+
+* Wallet.
+
+* Settings.
+
+### Cache tests
+
+* Cache hit.
+
+* Cache miss.
+
+* Stale cache.
+
+* Cache refresh.
+
+* Mutation invalidation.
+
+* Account switching.
+
+* Logout.
+
+* App upgrade.
+
+* Corrupt cache.
+
+* Storage quota exhaustion.
+
+* Private data visibility.
+
+* Media cache eviction.
+
+### Offline tests
+
+* First open offline.
+
+* Cached route navigation.
+
+* Create offline draft.
+
+* Restore draft after restart.
+
+* Send offline message.
+
+* Restore connectivity.
+
+* Duplicate-operation prevention.
+
+* Failed operation retry.
+
+* Authentication expiration.
+
+* Account switching with pending queue.
+
+* App closure during upload.
+
+* iOS foreground restoration.
+
+* Invalid permission after reconnect.
+
+### Visual tests
+
+* Dark mode.
+
+* Light mode.
+
+* Different phone widths.
+
+* Different tablet sizes.
+
+* Long usernames.
+
+* Long post text.
+
+* Empty media.
+
+* Missing images.
+
+* Dynamic content.
+
+* Modal stacking.
+
+* Keyboard visibility.
+
+* Full-screen video.
+
+* Safe-area handling.
+
+### Accessibility tests
+
+* Keyboard-only navigation.
+
+* Screen-reader structure.
+
+* Contrast.
+
+* Focus visibility.
+
+* Target sizes.
+
+* Reduced motion.
+
+* Reduced transparency.
+
+* Form labels.
+
+* Error announcements.
+
+### Performance tests
+
+* Cold load.
+
+* Warm load.
+
+* Long feed scrolling.
+
+* Large image.
+
+* Long chat.
+
+* Many notifications.
+
+* Multiple media files.
+
+* Video switching.
+
+* Navigation transitions.
+
+* Memory retention.
+
+* Low-end Android.
+
+### 57\. Acceptance criteria
+
+A phase is not complete because the interface looks different.
+
+It is complete only when its behavior, architecture and quality have been verified.
+
+| Area          | Acceptance requirement                                              |
+| ------------- | ------------------------------------------------------------------- |
+| Visual system | Consistent across all themes and features                           |
+| Navigation    | No duplicated headers, broken routes or unpredictable back behavior |
+| Glass         | Premium appearance without excessive rendering cost                 |
+| Profiles      | Existing privacy and identity rules preserved                       |
+| Creation      | No lost drafts or duplicate posts                                   |
+| Vibes         | Correct story lifecycle and media behavior                          |
+| Sparks/videos | One canonical video infrastructure                                  |
+| Messaging     | No duplicate messages or misleading statuses                        |
+| Communities   | Authorization remains authoritative                                 |
+| Notifications | Correct unread state and routing                                    |
+| Wallet        | No optimistic financial finalization                                |
+| Cache         | Correct ownership, updates and eviction                             |
+| Offline       | Eligible work survives interruptions and reconciles                 |
+| Accounts      | No cross-UID private data leakage                                   |
+| Accessibility | WCAG 2.2 AA baseline                                                |
+| Performance   | Measured against the agreed targets                                 |
+| Regression    | Existing suites and affected feature tests pass                     |
+
+### PART XVI — IMPLEMENTATION PROGRAMME
+
+### 58\. Recommended work phases
+
+The agent must not attempt to redesign and rewrite the entire application simultaneously.
+
+Use bounded phases with verifiable results.
+
+* Phase 0 — Repository intelligence and baseline
+
+    Inspect the entire repository structure, dependencies, design system, routes, shared components, state architecture, caching, offline queue, Firebase access and existing tests.
+
+    Establish current performance measurements and identify existing defects.
+
+    Deliverable: Architecture inventory, dependency map, risk register, screen inventory and baseline measurements.
+
+* Phase 1 — Design system and material engine
+
+    Establish the design token hierarchy, adaptive glass materials, typography, spacing, surfaces, themes, component variants and accessibility fallbacks.
+
+    Deliverable: A unified design system that existing screens can consume.
+
+* Phase 2 — Global shell and navigation
+
+    Refine TopAppBar, bottom navigation, contextual configurations, application shell, scroll transitions, safe areas, navigation restoration and global overlays.
+
+    Deliverable: One consistent application shell.
+
+* Phase 3 — Cache architecture and offline foundation
+
+    Establish ownership, cache keys, freshness, invalidation, account isolation, queue state machine, storage management and synchronization rules.
+
+    Deliverable: A coherent cache and synchronization architecture verified through tests.
+
+* Phase 4 — Core social experiences
+
+    Enhance Home, Profile, connections, Create Post and Search.
+
+    Deliverable: Polished identity, discovery and publishing experiences.
+
+* Phase 5 — Media experiences
+
+    Enhance Vibes, Stories, Sparks and Videos using a shared media architecture.
+
+    Deliverable: Immersive, responsive media experiences without duplicate pipelines.
+
+* Phase 6 — Messaging and communities
+
+    Enhance conversations, message requests, group chats, communities, member experiences, discussions and permissions.
+
+    Deliverable: Consistent communications and community UX with reliable offline behavior.
+
+* Phase 7 — Notifications, wallet and supporting systems
+
+    Enhance notifications, Treasury, coins, rewards, levels, creator tools, settings and support.
+
+    Deliverable: Complete supporting digital-nation experience.
+
+* Phase 8 — Performance and reliability
+
+    Tune rendering, network behavior, media delivery, caching, Firebase reads, memory and runtime behavior.
+
+    Deliverable: Measured performance improvements and resolved defects.
+
+* Phase 9 — Cross-platform verification
+
+    Verify existing web and PWA experiences and assess adaptations for Android and iOS delivery environments.
+
+    Deliverable: Documented platform compatibility and remaining native-specific requirements.
+
+* Phase 10 — Full regression and release readiness
+
+    Run functional, visual, offline, security, accessibility and performance regression suites.
+
+    Deliverable: Verified release candidate and deployment readiness report.
+
+### PART XVII — REQUIRED ENGINEERING AGENT OPERATING RULES
+
+### 59\. General implementation rules
+
+The engineering agent must:
+
+* Read the repository before modifying it.
+
+* Trace dependencies before modifying shared components.
+
+* Follow existing architecture unless a specific issue justifies change.
+
+* Audit complete screens, not only visible components.
+
+* Apply consistent design improvements across every affected feature.
+
+* Use existing services and utilities wherever appropriate.
+
+* Avoid duplicate component implementations.
+
+* Avoid duplicate state ownership.
+
+* Avoid mock production data.
+
+* Avoid unnecessary new packages.
+
+* Avoid unnecessary Firebase reads and writes.
+
+* Preserve account identities.
+
+* Preserve security rules and authorization.
+
+* Preserve offline user data.
+
+* Add tests for important new behavior.
+
+* Verify actual runtime behavior.
+
+* Measure performance rather than assuming an optimization works.
+
+* Report known limitations honestly.
+
+### Code quality
+
+* Clean module boundaries.
+
+* Strong type and data contracts where applicable.
+
+* Consistent naming.
+
+* Reusable feature components.
+
+* Clear separation between presentation, state and services.
+
+* Reliable asynchronous handling.
+
+* Correct effect cleanup.
+
+* Bounded resource usage.
+
+* No inaccessible controls.
+
+* No silent error swallowing.
+
+### Failure handling
+
+Every major asynchronous operation must define:
+
+* Loading.
+
+* Success.
+
+* Failure.
+
+* Retry.
+
+* Cancellation where applicable.
+
+* Offline behavior.
+
+* Authentication failure.
+
+* Permission failure.
+
+* Conflict behavior.
+
+### Deployment restriction
+
+Do not deploy production assets, Firestore rules, indexes or Cloud Functions without explicit authorization.
+
+The agent may prepare and verify changes locally, run the Emulator Suite where appropriate and document remaining deployment requirements.
+
+### PART XVIII — MANDATORY REPORTING AND VERIFICATION
+
+### 60\. Before implementation
+
+Produce:
+
+* Complete repository architecture inventory.
+
+* Current screen and route inventory.
+
+* Shared component inventory.
+
+* Existing design token inventory.
+
+* Duplicate component report.
+
+* Existing cache architecture report.
+
+* OfflineQueue capability report.
+
+* Firestore persistence configuration report.
+
+* Account-isolation risk report.
+
+* Media and video pipeline report.
+
+* Listener and subscription lifecycle report.
+
+* Performance baseline.
+
+* Accessibility baseline.
+
+* Existing test baseline.
+
+* Identified regressions.
+
+* Recommended phase sequence.
+
+* File ownership and dependency map.
+
+### 61\. After every phase
+
+Report:
+
+* What changed.
+
+* Why it changed.
+
+* Files affected.
+
+* Services affected.
+
+* Routes affected.
+
+* Data contracts affected.
+
+* Cache behavior changed.
+
+* Offline behavior changed.
+
+* Tests added.
+
+* Tests passed.
+
+* Tests failed.
+
+* Build status.
+
+* Lint status.
+
+* Performance change.
+
+* Firebase impact.
+
+* Remaining limitations.
+
+* Rollback strategy.
+
+Do not report a feature as completely verified if only its component tests were executed.
+
+Do not report live Apple OAuth, native push, native background uploads or actual iPhone behavior as verified without exercising the real environment.
+
+### PART XIX — EXTERNAL ENGINEERING STANDARDS AND REFERENCES
+
+These references are the standards baseline for the agent. They should be reviewed alongside the repository's actual dependencies and platform support.
+
+| Area                                | Reference                                   |
+| ----------------------------------- | ------------------------------------------- |
+| Liquid Glass and material hierarchy | Apple HIG — Materials                       |
+| Layout and progressive disclosure   | Apple HIG — Layout                          |
+| Scroll edges                        | Apple HIG — Scroll Views                    |
+| Tab navigation                      | Apple HIG — Tab Bars                        |
+| Accessibility                       | WCAG 2.2                                    |
+| Reduced motion                      | Apple Accessibility — Motion                |
+| Web performance                     | Google Core Web Vitals                      |
+| React performance                   | React — useMemo and performance guidance    |
+| Firestore offline behavior          | Firestore — Access data offline             |
+| Firestore transactions and batches  | Firestore — Transactions and batched writes |
+| Service worker caching              | Workbox — Caching strategies                |
+| Workbox expiration                  | Workbox — Caching plugins                   |
+| Browser storage capacity            | MDN — StorageManager estimate               |
+| Browser eviction                    | MDN — Storage quotas and eviction           |
+| Background synchronization          | MDN — Background Synchronization API        |
+| Firebase upload recovery            | Firebase Storage — Web uploads              |
+| Firebase authentication persistence | Firebase — Authentication persistence       |
+| Apple authentication lifecycle      | Apple — Sign in with Apple token revocation |
+| Native iOS integration              | Capacitor — iOS                             |
+| Native push notifications           | Capacitor — Push Notifications              |
+| Native lifecycle                    | Capacitor — App lifecycle                   |
+
+### FINAL DEFINITION OF DONE
+
+Arvdoul's Premium Experience Engineering initiative is complete only when all of the following are true:
+
+### ARVDOUL QUALITY STANDARD
+
+Required end state
+
+Visual excellence
+
+Every screen has a consistent, distinctive Arvdoul visual identity with adaptive premium glass, refined hierarchy and proper material treatment.
+
+Interaction excellence
+
+Navigation, gestures, inputs, actions, transitions and feedback behave predictably.
+
+Content excellence
+
+Posts, profiles, stories, media and conversations present information in the correct hierarchy without visual clutter.
+
+Performance excellence
+
+The platform feels responsive, manages memory correctly and avoids unnecessary rendering, downloads and Firebase operations.
+
+Offline excellence
+
+Eligible user work is preserved locally, queues recover reliably and synchronization occurs automatically when supported conditions return.
+
+Data integrity
+
+No duplicate posts, messages, reactions, transactions or uploads caused by retry and synchronization errors.
+
+Privacy excellence
+
+No cross-account private cache exposure, stale authorization decisions or unauthorized access to cached media.
+
+Accessibility excellence
+
+All major experiences remain usable with assistive technology, keyboard interaction, reduced motion and appropriate contrast.
+
+Cross-platform excellence
+
+Web, Android and iOS share one product identity and consistent business behavior, with appropriate platform-specific integration.
+
+Production excellence
+
+Existing integrations work, regression tests pass, performance is measured and deployment risks are documented.
+
+### The ultimate engineering directive
+
+Do not optimize Arvdoul solely for how it looks in screenshots. Optimize it for how it behaves during real use.
+
+A user should be able to open Arvdoul, navigate instantly, discover relevant content, create and edit posts, maintain their identity, communicate with friends, participate in communities, watch media, preserve drafts and continue working through intermittent network conditions.
+
+The interface should feel like a premium spatial digital environment, but its underlying architecture must be disciplined, secure and efficient.
+
+The TopAppBar must establish the screen context. Bottom navigation must provide stable global navigation. Every feature must respect the shared design system. Every screen must have deliberate loading and failure states. Every cache must have an owner, a freshness policy, an invalidation rule and an eviction policy. Every offline operation must have a defined reconciliation strategy. Every private record must remain isolated to its account.
+
+The target is not a prettier existing application. It is a coherent, fast, reliable, premium Arvdoul across all its screens, features and platforms, without sacrificing the production architecture already built.

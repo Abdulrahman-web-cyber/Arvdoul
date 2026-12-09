@@ -228,6 +228,8 @@ async function purgeDepartingAccountQueues(departingUid) {
     }),
     import('../config/messagingContracts.js').then(({ purgeMessageDraftsForOwner }) => purgeMessageDraftsForOwner(departingUid)),
     import('../utils/localContentCache.js').then(({ purgeCreatePostStorageForOwner }) => purgeCreatePostStorageForOwner(departingUid)),
+    import('../utils/chatThemes.js').then(({ purgeChatPrefsForOwner }) => purgeChatPrefsForOwner(departingUid)),
+    import('../utils/mediaCache.js').then(({ clearMediaCache }) => clearMediaCache()),
   ]);
 }
 

@@ -13,8 +13,10 @@ import { useAuth } from '../../context/AuthContext';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 import { useProfileStore } from '../../store/profileStore';
 import { cn } from '../../lib/utils';
-import { ArrowLeft, Edit3, ShieldCheck } from "lucide-react";
+import { Edit3, ShieldCheck } from "lucide-react";
 import { ErrorBoundary } from '../../components/ErrorBoundary';
+import ScreenHeader from '../../components/Shared/ScreenHeader.jsx';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import ProfileHeroSection from '../../components/profile/ProfileHeroSection';
 import ProfileProgression from '../../components/profile/ProfileProgression';
 import ProfileMetricsGrid from '../../components/profile/ProfileMetricsGrid';
@@ -49,6 +51,7 @@ export default function ProfilePreviewScreen({
   const location = useLocation();
   const { theme } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
+  const { blurEnabled } = useAdaptiveMaterial();
   const isDark = theme === 'dark';
 
   const { user: authUser, authInitialized } = useAuth();
@@ -238,75 +241,104 @@ export default function ProfilePreviewScreen({
         'min-h-screen pb-24 transition-colors',
         isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
       )}>
-        {/* Perspective Selector Header (inline panel inside MainLayout, sticky header standalone) */}
-        <header className={cn(
-          hasTopAppBar
-            ? 'max-w-[1160px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 sm:pt-4'
-            : cn('sticky top-0 z-30 backdrop-blur-xl border-b transition-colors', isDark ? 'bg-[#03071B]/90 border-white/10' : 'bg-white/90 border-slate-200')
-        )}>
-          <div className={cn(
-            'flex items-center justify-between gap-2.5 flex-wrap',
-            hasTopAppBar
-              ? cn(
-                  'px-3 sm:px-4 py-2.5 rounded-2xl border backdrop-blur-xl',
-                  isDark ? 'bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]' : 'bg-white/90 border-slate-200/90 shadow-xs'
-                )
-              : 'max-w-[1240px] mx-auto px-3 sm:px-6 lg:px-8 py-2'
-          )}>
-            {!hasTopAppBar && (
-              <button
-                type="button"
-                onClick={handleBack}
-                className={cn(
-                  'min-h-[40px] inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'text-slate-300 hover:bg-white/10' : 'text-slate-700 hover:bg-slate-100'
-                )}
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span className="hidden sm:inline">Back</span>
-              </button>
-            )}
-
-            {/* Perspective Toggle */}
+        {/* Perspective Selector Header (inline panel inside MainLayout, ScreenHeader standalone) */}
+        {hasTopAppBar ? (
+          <header className="max-w-[1160px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 sm:pt-4">
             <div
-              role="group"
-              aria-label="Preview perspective"
               className={cn(
-                'flex items-center gap-1 p-1 rounded-2xl border overflow-x-auto no-scrollbar',
-                isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-100/90 border-slate-200/80'
+                'flex items-center justify-between gap-2.5 flex-wrap px-3 sm:px-4 py-2.5 rounded-2xl border',
+                blurEnabled ? 'backdrop-blur-xl' : '',
+                isDark
+                  ? 'bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                  : 'bg-white/90 border-slate-200/90 shadow-xs'
               )}
             >
-              {PERSPECTIVES.map((p) => {
-                const active = viewPerspective === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setViewPerspective(p.id)}
-                    className={cn(
-                      "min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                      active
-                        ? "bg-arvdoul-gradient text-white shadow-sm"
-                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-                    )}
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
-            </div>
+              <div
+                role="group"
+                aria-label="Preview perspective"
+                className={cn(
+                  'flex items-center gap-1 p-1 rounded-2xl border overflow-x-auto no-scrollbar',
+                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-100/90 border-slate-200/80'
+                )}
+              >
+                {PERSPECTIVES.map((p) => {
+                  const active = viewPerspective === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setViewPerspective(p.id)}
+                      className={cn(
+                        'min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                        active
+                          ? 'bg-arvdoul-gradient text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      )}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
 
-            <button
-              type="button"
-              onClick={handleEdit}
-              className="min-h-[40px] px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm bg-arvdoul-gradient text-white hover:opacity-95 cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>Edit Profile</span>
-            </button>
-          </div>
-        </header>
+              <button
+                type="button"
+                onClick={handleEdit}
+                className="min-h-[40px] px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm bg-arvdoul-gradient text-white hover:opacity-95 cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Profile</span>
+              </button>
+            </div>
+          </header>
+        ) : (
+          <ScreenHeader
+            title="Profile Preview"
+            onBack={handleBack}
+            className="flex-wrap"
+            actions={
+              <div className="flex items-center gap-2 flex-wrap">
+                <div
+                  role="group"
+                  aria-label="Preview perspective"
+                  className={cn(
+                    'flex items-center gap-1 p-1 rounded-2xl border overflow-x-auto no-scrollbar',
+                    isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-100/90 border-slate-200/80'
+                  )}
+                >
+                  {PERSPECTIVES.map((p) => {
+                    const active = viewPerspective === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setViewPerspective(p.id)}
+                        className={cn(
+                          'min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                          active
+                            ? 'bg-arvdoul-gradient text-white shadow-sm'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        )}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleEdit}
+                  className="min-h-[40px] px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm bg-arvdoul-gradient text-white hover:opacity-95 cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit Profile</span>
+                </button>
+              </div>
+            }
+          />
+        )}
 
         {/* Main Preview Container */}
         <div className="max-w-[1160px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-6">

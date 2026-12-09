@@ -13,14 +13,17 @@ export default function ScreenHeader({
   children = null,
 }) {
   const { isDark } = useTheme();
-  const { blurEnabled } = useAdaptiveMaterial();
+  const { tier, blurEnabled } = useAdaptiveMaterial();
 
   return (
     <div
+      data-material-tier={tier}
       className={cn(
         'sticky top-0 z-30 flex items-center gap-3 border-b px-4 py-3',
         blurEnabled ? 'backdrop-blur-xl' : '',
-        isDark ? 'border-white/[0.08] bg-[#050B24]/95' : 'border-slate-200 bg-white/95',
+        isDark
+          ? (blurEnabled ? 'border-white/[0.08] bg-[#050B24]/95' : 'border-white/[0.08] bg-[#050B24]')
+          : (blurEnabled ? 'border-slate-200 bg-white/95' : 'border-slate-200 bg-white'),
         className,
       )}
     >

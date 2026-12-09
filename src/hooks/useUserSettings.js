@@ -20,13 +20,26 @@ export function useUserSettings(uid) {
   useEffect(() => {
     if (!uid) {
       setSettings(mergeSettings(null));
-      return;
+      return undefined;
     }
     let mounted = true;
     settingsService.getSettings(uid)
       .then((loaded) => { if (mounted) setSettings(loaded); })
       .catch((err) => __log.warn('[Settings] load failed; showing defaults', err?.message));
-    return () => { mounted = false; };
+    const onSettingsUpdated = (e) => {
+      if (mounted && e?.detail?.userId === uid && e?.detail?.settings) {
+        setSettings(mergeSettings(e.detail.settings));
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('arvdoul:settings_updated', onSettingsUpdated);
+    }
+    return () => {
+      mounted = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('arvdoul:settings_updated', onSettingsUpdated);
+      }
+    };
   }, [uid]);
 
   useEffect(() => {

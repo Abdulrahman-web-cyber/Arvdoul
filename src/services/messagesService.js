@@ -3222,6 +3222,93 @@ class UltimateMessagingService {
     return { success: true };
   }
 
+  async exportConversationText(conversationId, userId, options = {}) {
+    await this.ensureInitialized();
+    const uid = userId || this.auth?.currentUser?.uid;
+    if (!conversationId || !uid) throw new Error('Conversation and user required');
+
+    const convRes = await this.getConversation(conversationId, { cacheFirst: true });
+    if (!convRes?.success || !convRes.conversation) {
+      throw new Error(convRes?.error || 'Conversation not found');
+    }
+    const conv = convRes.conversation;
+
+    let rawMessages = Array.isArray(options?.messages) ? options.messages : null;
+    if (!rawMessages) {
+      const msgRes = await this.getMessages(conversationId, { userId: uid, limit: 250 });
+      rawMessages = msgRes?.messages || [];
+    }
+
+    const nameMap = new Map();
+    if (Array.isArray(conv.participantDetails)) {
+      conv.participantDetails.forEach((p) => {
+        const pid = p?.id || p?.uid;
+        if (pid) nameMap.set(pid, p.displayName || p.username || 'Member');
+      });
+    } else if (conv.participantDetails && typeof conv.participantDetails === 'object') {
+      Object.entries(conv.participantDetails).forEach(([pid, p]) => {
+        if (p) nameMap.set(pid, p.displayName || p.username || 'Member');
+      });
+    }
+
+    const ordered = [...rawMessages]
+      .filter((m) => m && !m.isDeleted && !(Array.isArray(m.deletedFor) && m.deletedFor.includes(uid)))
+      .sort((a, b) => this._toMillis(a.createdAt) - this._toMillis(b.createdAt));
+
+    const decrypted = await Promise.all(
+      ordered.map(async (m) => {
+        let body = m.content || '';
+        if (m.encrypted && typeof this.decryptMessage === 'function') {
+          try {
+            const dec = await this.decryptMessage(m, uid);
+            body = dec?.content || '[Encrypted message]';
+          } catch {
+            body = '[Encrypted message]';
+          }
+        }
+        const tsMs = this._toMillis(m.createdAt);
+        const stamp = tsMs ? new Date(tsMs).toISOString() : '';
+        const sender =
+          m.senderId === 'system'
+            ? 'System'
+            : m.senderId === uid
+              ? 'You'
+              : m.senderName || nameMap.get(m.senderId) || 'Member';
+        const mediaNote = !body && m.type && m.type !== 'text' ? `[${m.type}]` : '';
+        const lineBody = body || mediaNote || '[Message]';
+        return `[${stamp}] ${sender}: ${lineBody}`;
+      })
+    );
+
+    const title = conv.name || conv.title || (conv.type === 'direct' ? 'Direct Conversation' : 'Group Chat');
+    const header = [
+      `ARVDOUL CHAT EXPORT — ${title}`,
+      `Conversation ID: ${conversationId}`,
+      `Exported at: ${new Date().toISOString()}`,
+      `Messages exported: ${decrypted.length}`,
+      '------------------------------------------------------------',
+      '',
+    ].join('\n');
+
+    const text = `${header}${decrypted.join('\n')}\n`;
+    const safeSlug = String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'arvdoul-chat';
+    const filename = `${safeSlug}-${new Date().toISOString().slice(0, 10)}.txt`;
+
+    if (options.download !== false && typeof document !== 'undefined' && typeof URL !== 'undefined') {
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    }
+
+    return { success: true, text, filename, messageCount: decrypted.length };
+  }
+
   async leaveGroup(conversationId, userId) {
     await this.ensureInitialized();
     const uid = userId || this.auth?.currentUser?.uid;
@@ -3239,9 +3326,11 @@ class UltimateMessagingService {
   async addParticipants(conversationId, userIds, adminId) {
     await this.ensureInitialized();
     const ids = [...new Set((Array.isArray(userIds) ? userIds : [userIds]).filter(Boolean))];
-    if (ids.length === 0) return { success: true, added: 0 };
+    if (ids.length === 0) return { success: true, added: 0, addedIds: [], skipped: [] };
 
     let added = 0;
+    const addedIds = [];
+    const skipped = [];
     let lastError = null;
     for (const targetUserId of ids) {
       try {
@@ -3251,8 +3340,10 @@ class UltimateMessagingService {
           action: 'add',
         });
         added += 1;
+        addedIds.push(targetUserId);
       } catch (err) {
         lastError = err;
+        skipped.push({ userId: targetUserId, reason: err?.message || 'Could not add member' });
       }
     }
     if (added === 0 && lastError) {
@@ -3263,7 +3354,7 @@ class UltimateMessagingService {
     if (adminId || this.auth?.currentUser?.uid) {
       this._invalidateUserConversationsCache?.(adminId || this.auth.currentUser.uid);
     }
-    return { success: true, added };
+    return { success: true, added, addedIds, skipped };
   }
 
   async removeParticipants(conversationId, userIds, adminId) {
@@ -5243,6 +5334,7 @@ const messagingService = {
   unhideConversation: (cid, uid) => getMessagingService().unhideConversation(cid, uid),
   clearConversationHistory: (cid, uid) => getMessagingService().clearConversationHistory(cid, uid),
   deleteConversation: (cid, uid) => getMessagingService().deleteConversation(cid, uid),
+  exportConversationText: (cid, uid, opts) => getMessagingService().exportConversationText(cid, uid, opts),
   getQueuedMessages: (cid, uid) => {
     const svc = getMessagingService();
     const owner = uid || svc.auth?.currentUser?.uid;

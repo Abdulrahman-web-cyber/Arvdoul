@@ -13,6 +13,7 @@ import { BRAND_GRADIENT, brandRgba, tokens } from "../../design-system/tokens.js
 import { LazyImage } from '../../components/Shared/LazyImage';
 import GoldCoinsIcon from '../UI/GoldCoinsIcon.jsx';
 import { prefetchCreatePostAll, prefetchRoute } from "../../utils/routePrefetcher.js";
+import { useAdaptiveMaterial } from "../../hooks/useAdaptiveMaterial.js";
 
 /* ==========================================================================
    ARVDOUL BOTTOM NAVIGATION
@@ -857,6 +858,8 @@ function BottomNav() {
   const unreadCounts = useNavBadges();
 
   const reducedMotion = useReducedMotion();
+  const { tier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const effectiveReducedMotion = Boolean(reducedMotion || !motionEnabled);
   const dark = isDarkTheme(themeMode);
 
   const [visible, setVisible] = useState(true);
@@ -1009,12 +1012,12 @@ function BottomNav() {
       closeQuickAccess();
 
       if (destination === "home" && location.pathname === path) {
-        window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+        window.scrollTo({ top: 0, behavior: effectiveReducedMotion ? "auto" : "smooth" });
         return;
       }
       navigate(path);
     },
-    [closeQuickAccess, location.pathname, navigate, reducedMotion, trackEvent]
+    [closeQuickAccess, effectiveReducedMotion, location.pathname, navigate, trackEvent]
   );
 
   const navigateToWithLoading = useCallback(
@@ -1114,7 +1117,7 @@ function BottomNav() {
           y: isNavVisible ? -keyboardOffset : 130,
           opacity: isNavVisible ? 1 : 0,
         }}
-        transition={reducedMotion ? { duration: 0 } : MOTION.membrane}
+        transition={effectiveReducedMotion ? { duration: 0 } : MOTION.membrane}
         onFocusCapture={() => {
           if (!visible) setVisible(true);
         }}
@@ -1126,7 +1129,7 @@ function BottomNav() {
         <div className="relative mx-auto h-[68px] w-full" style={{ maxWidth: MAX_WIDTH }}>
           <NavigationHandle
             dark={dark}
-            reducedMotion={Boolean(reducedMotion)}
+            reducedMotion={effectiveReducedMotion}
             navigationVisible={isNavVisible}
             onToggleNavigation={toggleNavigation}
             onOpenQuickAccess={openQuickAccess}
@@ -1135,30 +1138,37 @@ function BottomNav() {
           <div
             key="arvdoul-bottom-navigation"
             id="arvdoul-bottom-navigation"
+            data-material-tier={tier}
             className="
               pointer-events-auto absolute inset-x-0 bottom-0 h-[68px] overflow-hidden
               rounded-[26px]
             "
             style={{
               isolation: "isolate",
-              background: dark
-                ? [
-                    "linear-gradient(180deg,rgba(255,255,255,.04) 0%,rgba(255,255,255,.02) 34%,rgba(255,255,255,.01) 100%)",
-                    "linear-gradient(108deg,rgba(200,43,255,.02) 0%,transparent 27%,rgba(68,49,247,.02) 55%,rgba(5,91,251,.018) 100%)",
-                    "rgba(3,7,27,.65)",
-                  ].join(",")
-                : [
-                    "linear-gradient(180deg,rgba(255,255,255,.65) 0%,rgba(255,255,255,.45) 38%,rgba(255,255,255,.35) 100%)",
-                    "linear-gradient(108deg,rgba(200,43,255,.02) 0%,transparent 27%,rgba(68,49,247,.02) 55%,rgba(5,91,251,.015) 100%)",
-                  ].join(","),
+              background: !blurEnabled
+                ? (dark ? "rgba(3,7,27,0.96)" : "rgba(246,248,252,0.96)")
+                : dark
+                  ? [
+                      "linear-gradient(180deg,rgba(255,255,255,.04) 0%,rgba(255,255,255,.02) 34%,rgba(255,255,255,.01) 100%)",
+                      "linear-gradient(108deg,rgba(200,43,255,.02) 0%,transparent 27%,rgba(68,49,247,.02) 55%,rgba(5,91,251,.018) 100%)",
+                      "rgba(3,7,27,.65)",
+                    ].join(",")
+                  : [
+                      "linear-gradient(180deg,rgba(255,255,255,.65) 0%,rgba(255,255,255,.45) 38%,rgba(255,255,255,.35) 100%)",
+                      "linear-gradient(108deg,rgba(200,43,255,.02) 0%,transparent 27%,rgba(68,49,247,.02) 55%,rgba(5,91,251,.015) 100%)",
+                    ].join(","),
               border: dark
                 ? "1px solid rgba(255,255,255,.1)"
                 : "1px solid rgba(255,255,255,.8)",
               boxShadow: dark
                 ? "0 24px 58px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.1),inset 0 -1px 0 rgba(0,0,0,.15)"
                 : "0 22px 52px rgba(17,24,39,.1),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(0,0,0,.03)",
-              backdropFilter: "blur(35px) saturate(180%)",
-              WebkitBackdropFilter: "blur(35px) saturate(180%)",
+              ...(blurEnabled
+                ? {
+                    backdropFilter: "blur(35px) saturate(180%)",
+                    WebkitBackdropFilter: "blur(35px) saturate(180%)",
+                  }
+                : {}),
             }}
           >
                 {/* Layer 1: Inner rim */}
@@ -1268,7 +1278,7 @@ function BottomNav() {
                     badgeCount={0}
                     coinBalance={coinBalance}
                     dark={dark}
-                    reducedMotion={Boolean(reducedMotion)}
+                    reducedMotion={effectiveReducedMotion}
                     onNavigate={navigateTo}
                   />
                   <NavigationItem
@@ -1277,7 +1287,7 @@ function BottomNav() {
                     badgeCount={0}
                     coinBalance={coinBalance}
                     dark={dark}
-                    reducedMotion={Boolean(reducedMotion)}
+                    reducedMotion={effectiveReducedMotion}
                     onNavigate={navigateTo}
                   />
                   <NavigationItem
@@ -1286,12 +1296,12 @@ function BottomNav() {
                     badgeCount={badges.messages}
                     coinBalance={coinBalance}
                     dark={dark}
-                    reducedMotion={Boolean(reducedMotion)}
+                    reducedMotion={effectiveReducedMotion}
                     onNavigate={navigateTo}
                   />
                   <CreateControl
                     dark={dark}
-                    reducedMotion={Boolean(reducedMotion)}
+                    reducedMotion={effectiveReducedMotion}
                     onCreate={openCreate}
                   />
                   <NavigationItem
@@ -1301,7 +1311,7 @@ function BottomNav() {
                     coinBalance={coinBalance}
                     dark={dark}
                     user={effectiveUser}
-                    reducedMotion={Boolean(reducedMotion)}
+                    reducedMotion={effectiveReducedMotion}
                     onNavigate={navigateTo}
                   />
                   <NavigationItem
@@ -1310,7 +1320,7 @@ function BottomNav() {
                     badgeCount={0}
                     coinBalance={coinBalance}
                     dark={dark}
-                    reducedMotion={Boolean(reducedMotion)}
+                    reducedMotion={effectiveReducedMotion}
                     onNavigate={navigateTo}
                   />
                   <NavigationItem
@@ -1319,7 +1329,7 @@ function BottomNav() {
                     badgeCount={badges.notifications + badges.network}
                     coinBalance={coinBalance}
                     dark={dark}
-                    reducedMotion={Boolean(reducedMotion)}
+                    reducedMotion={effectiveReducedMotion}
                     onNavigate={navigateTo}
                   />
                 </div>

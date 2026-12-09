@@ -1,23 +1,49 @@
 // src/screens/GroupInfoScreen.jsx
 
 import { logger as __log } from '../utils/Logger.js';
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { getMessagingService } from '../services/messagesService';
-import userService from '../services/userService';
+import storageService from '../services/storageService';
 import { getSocialGraphService } from '../services/socialGraphService';
 import logger from '../utils/Logger.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils';
-import { resolveActorName } from '../services/profileReadModel.js';
 import { cn } from '../lib/utils';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { toast } from 'sonner';
-import { ArrowLeft, Plus, UserMinus, UserPlus, Shield, Edit2, Trash2, Link as LinkIcon, Loader2, CheckCircle2, Search, X, VolumeX, Volume2, Crown, SlidersHorizontal } from "lucide-react";
+import {
+  Plus,
+  UserMinus,
+  UserPlus,
+  Shield,
+  Edit2,
+  Trash2,
+  Link as LinkIcon,
+  Loader2,
+  CheckCircle2,
+  VolumeX,
+  Volume2,
+  Crown,
+  SlidersHorizontal,
+  Camera,
+  Share2,
+  Megaphone,
+  Copy,
+} from "lucide-react";
 import { LazyImage } from '../components/Shared/LazyImage';
+import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
+import AddGroupMembersModal from '../components/messaging/AddGroupMembersModal.jsx';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import {
+  isSupportedImageFile,
+  normalizeImageFile,
+  getFileExtensionForMime,
+  extractUploadedUrl,
+} from '../utils/imageUploadUtils.js';
 
 export default function GroupInfoScreen() {
   const confirm = useConfirm();
@@ -26,24 +52,26 @@ export default function GroupInfoScreen() {
   const { user } = useAuth();
   const { isDark } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
+  const { tier } = useAdaptiveMaterial();
 
   const [conversation, setConversation] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [description, setDescription] = useState('');
+  const [groupPhotoURL, setGroupPhotoURL] = useState(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [participants, setParticipants] = useState([]);
   const [participantDetails, setParticipantDetails] = useState({});
   const [isAdmin, setIsAdmin] = useState(false);
+  const [canEditInfo, setCanEditInfo] = useState(false);
+  const [canModerateMembers, setCanModerateMembers] = useState(false);
   const [isEditingInfo, setIsEditingInfo] = useState(false);
   const [inviteLink, setInviteLink] = useState('');
+  const [inviteExpiryHours, setInviteExpiryHours] = useState(168);
+  const [inviteMaxUses, setInviteMaxUses] = useState(50);
   const [creatingInvite, setCreatingInvite] = useState(false);
-  const [showAddMembers, setShowAddMembers] = useState(false);
-  const [memberQuery, setMemberQuery] = useState('');
-  const [memberResults, setMemberResults] = useState([]);
-  const [memberSearchError, setMemberSearchError] = useState(null);
-  const [searchingMembers, setSearchingMembers] = useState(false);
-  const [addingMemberId, setAddingMemberId] = useState(null);
+  const [showAddMembersModal, setShowAddMembersModal] = useState(false);
   const [canReviewJoins, setCanReviewJoins] = useState(false);
   const [joinRequests, setJoinRequests] = useState([]);
   const [respondingJoinId, setRespondingJoinId] = useState(null);
@@ -53,6 +81,7 @@ export default function GroupInfoScreen() {
   const [savingSettings, setSavingSettings] = useState(false);
 
   const [canInviteMembers, setCanInviteMembers] = useState(false);
+  const photoInputRef = useRef(null);
 
   // Load conversation details directly from service
   const loadGroupDetails = useCallback(async () => {
@@ -66,6 +95,7 @@ export default function GroupInfoScreen() {
         setConversation(conv);
         setGroupName(conv.name || conv.title || 'Group');
         setDescription(conv.description || '');
+        setGroupPhotoURL(conv.photoURL || null);
         const pList = Array.isArray(conv.participants) ? conv.participants : [];
         setParticipants(pList);
 
@@ -84,14 +114,28 @@ export default function GroupInfoScreen() {
           userRole === 'moderator'
         );
         const invitePolicy = conv.settings?.whoCanInvite === 'all' ? 'everyone' : (conv.settings?.whoCanInvite || 'moderators');
+        const editInfoPolicy = conv.settings?.whoCanEditInfo === 'all' ? 'everyone' : (conv.settings?.whoCanEditInfo || 'admins');
+        const modPolicy = conv.settings?.whoCanModerate || 'moderators';
+
         const userCanInvite = Boolean(
           isUserAdmin ||
           (invitePolicy === 'everyone' && pList.includes(user.uid)) ||
           (invitePolicy === 'moderators' && isUserMod)
         );
+        const userCanEditInfo = Boolean(
+          isUserAdmin ||
+          (editInfoPolicy === 'everyone' && pList.includes(user.uid)) ||
+          (editInfoPolicy === 'moderators' && isUserMod)
+        );
+        const userCanModerate = Boolean(
+          isUserAdmin || (modPolicy === 'moderators' && isUserMod)
+        );
+
         setIsAdmin(isUserAdmin);
         setCanReviewJoins(isUserMod);
         setCanInviteMembers(userCanInvite);
+        setCanEditInfo(userCanEditInfo);
+        setCanModerateMembers(userCanModerate);
         const pending = conv.joinRequests && typeof conv.joinRequests === 'object'
           ? Object.values(conv.joinRequests).filter((r) => r && (r.status || 'pending') === 'pending')
           : [];
@@ -138,13 +182,16 @@ export default function GroupInfoScreen() {
           });
         }
         setParticipantDetails(detailsMap);
-        if (isUserMod && typeof svc.listInviteLinks === 'function') {
+        // Firestore rules gate `group_invites` list reads to group admins only.
+        if (isUserAdmin && typeof svc.listInviteLinks === 'function') {
           svc.listInviteLinks(conversationId, user.uid)
             .then((invRes) => {
               const items = (invRes?.invites || []).filter((inv) => inv && !inv.revoked);
               setActiveInvites(items);
             })
             .catch((err) => __log.warn('[GroupInfo] invite links load failed:', err?.message));
+        } else {
+          setActiveInvites([]);
         }
       } else {
         toast.error('Group conversation not found');
@@ -177,10 +224,46 @@ export default function GroupInfoScreen() {
     loadGroupDetails();
   }, [loadGroupDetails]);
 
-  // Handle saving group info changes (admin only)
+  // Handle group photo upload (respecting whoCanEditInfo)
+  const handleGroupPhotoSelect = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!canEditInfo) {
+      toast.error('You do not have permission to change the group photo');
+      return;
+    }
+    if (!isSupportedImageFile(file)) {
+      toast.error('Please choose a supported image file');
+      return;
+    }
+    const normalized = normalizeImageFile(file);
+    const ext = getFileExtensionForMime(normalized.type, 'jpg');
+    setUploadingPhoto(true);
+    try {
+      if (!user?.uid) throw new Error('You must be signed in to upload');
+      const result = await storageService.uploadFile(
+        normalized,
+        `group-photos/${user.uid}/photo_${Date.now()}.${ext}`,
+        { userId: user.uid, allowedTypes: 'IMAGES', maxSize: 10 * 1024 * 1024 }
+      );
+      const url = extractUploadedUrl(result);
+      if (!url) throw new Error('Upload did not return a URL');
+      setGroupPhotoURL(url);
+      await getMessagingService().updateGroupInfo(conversationId, { photoURL: url }, user.uid);
+      setConversation((prev) => (prev ? { ...prev, photoURL: url } : prev));
+      toast.success('Group photo updated');
+    } catch (err) {
+      toast.error(err?.message || 'Could not update group photo');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  // Handle saving group info changes (respects whoCanEditInfo)
   const handleUpdateGroupInfo = async () => {
-    if (!isAdmin) {
-      toast.error('Only group admins can update information');
+    if (!canEditInfo) {
+      toast.error('You do not have permission to update group information');
       return;
     }
     if (!groupName.trim()) {
@@ -190,17 +273,21 @@ export default function GroupInfoScreen() {
     try {
       setSaving(true);
       const svc = getMessagingService();
-      await svc.updateGroupInfo(
-        conversationId,
-        { name: groupName.trim(), description: description.trim() },
-        user.uid
-      );
+      const payload = {
+        name: groupName.trim(),
+        description: description.trim(),
+      };
+      if (typeof groupPhotoURL === 'string') {
+        payload.photoURL = groupPhotoURL;
+      }
+      await svc.updateGroupInfo(conversationId, payload, user.uid);
       toast.success('Group information updated');
       setIsEditingInfo(false);
       setConversation((prev) => ({
         ...prev,
-        name: groupName.trim(),
-        description: description.trim(),
+        name: payload.name,
+        description: payload.description,
+        photoURL: payload.photoURL ?? prev?.photoURL ?? null,
       }));
     } catch (error) {
       toast.error(error?.message || 'Failed to update group information');
@@ -209,7 +296,7 @@ export default function GroupInfoScreen() {
     }
   };
 
-  // Generate an invite link
+  // Generate an invite link with configured expiry and usage cap
   const handleCreateInviteLink = async () => {
     if (!canInviteMembers) {
       toast.error('You do not have permission to create invite links');
@@ -218,10 +305,13 @@ export default function GroupInfoScreen() {
     setCreatingInvite(true);
     try {
       const svc = getMessagingService();
-      const res = await svc.createInviteLink(conversationId, user.uid);
+      const res = await svc.createInviteLink(conversationId, user.uid, {
+        expiresInHours: inviteExpiryHours,
+        maxUses: inviteMaxUses,
+      });
       if (res?.link) {
         setInviteLink(res.link);
-        if (typeof svc.listInviteLinks === 'function') {
+        if (isAdmin && typeof svc.listInviteLinks === 'function') {
           svc.listInviteLinks(conversationId, user.uid)
             .then((invRes) => setActiveInvites((invRes?.invites || []).filter((inv) => inv && !inv.revoked)))
             .catch((err) => __log.warn('[GroupInfo] invite links refresh failed:', err?.message));
@@ -237,6 +327,27 @@ export default function GroupInfoScreen() {
       toast.error(error?.message || 'Failed to create invite link');
     } finally {
       setCreatingInvite(false);
+    }
+  };
+
+  const handleShareInviteLink = async (linkToShare) => {
+    const target = linkToShare || inviteLink;
+    if (!target) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `Join ${groupName || 'our Arvdoul group'}`,
+          text: `You're invited to join "${groupName || 'Group'}" on Arvdoul.`,
+          url: target,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(target);
+      toast.success('Invite link copied to clipboard');
     }
   };
 
@@ -326,6 +437,19 @@ export default function GroupInfoScreen() {
           (nextPolicy === 'moderators' && canReviewJoins)
         ));
       }
+      if (normalizedPatch.whoCanEditInfo) {
+        const nextEdit = normalizedPatch.whoCanEditInfo;
+        setCanEditInfo(Boolean(
+          isAdmin ||
+          nextEdit === 'everyone' ||
+          (nextEdit === 'moderators' && canReviewJoins)
+        ));
+      }
+      if (normalizedPatch.whoCanModerate) {
+        setCanModerateMembers(Boolean(
+          isAdmin || (normalizedPatch.whoCanModerate === 'moderators' && canReviewJoins)
+        ));
+      }
       toast.success('Group permission updated');
     } catch (error) {
       toast.error(error?.message || 'Could not update group permission');
@@ -377,52 +501,25 @@ export default function GroupInfoScreen() {
     }
   };
 
-  // Search users to add
-  const handleSearchUsers = async (q) => {
-    setMemberQuery(q);
-    const query = q.trim();
-    if (query.length < 2) {
-      setMemberResults([]);
-      setMemberSearchError(null);
-      return;
-    }
-    setSearchingMembers(true);
-    setMemberSearchError(null);
-    try {
-      const res = await userService.searchUsers(query, { limit: 10 });
-      const users = res?.users || [];
-      // Filter out existing participants
-      setMemberResults(users.filter((u) => {
-        const uid = u.uid || u.id;
-        return uid && !participants.includes(uid);
-      }));
-    } catch (err) {
-      // A failed search must not silently look like "no matches".
-      setMemberSearchError(err?.message || 'Search failed. Try again.');
-      setMemberResults([]);
-    } finally {
-      setSearchingMembers(false);
-    }
-  };
-
-  // Add selected user
-  const handleAddMember = async (targetUser) => {
-    const targetUid = targetUser.uid || targetUser.id;
-    if (!targetUid || !user?.uid) return;
-    setAddingMemberId(targetUid);
-    try {
-      const svc = getMessagingService();
-      await svc.addParticipants(conversationId, [targetUid], user.uid);
-      toast.success(`${resolveActorName([targetUser.displayName, targetUser.username], targetUser.id || targetUser.uid)} added to group!`);
-      setParticipants((prev) => [...prev, targetUid]);
-      setParticipantDetails((prev) => ({ ...prev, [targetUid]: targetUser }));
-      setMemberResults((prev) => prev.filter((u) => (u.uid || u.id) !== targetUid));
-    } catch (err) {
-      toast.error(err?.message || 'Could not add member');
-    } finally {
-      setAddingMemberId(null);
-    }
-  };
+  const handleMembersAdded = useCallback((addedUsers) => {
+    if (!Array.isArray(addedUsers) || addedUsers.length === 0) return;
+    setParticipants((prev) => {
+      const next = new Set(prev);
+      addedUsers.forEach((u) => {
+        const pid = u.uid || u.id;
+        if (pid) next.add(pid);
+      });
+      return Array.from(next);
+    });
+    setParticipantDetails((prev) => {
+      const next = { ...prev };
+      addedUsers.forEach((u) => {
+        const pid = u.uid || u.id;
+        if (pid) next[pid] = u;
+      });
+      return next;
+    });
+  }, []);
 
   if (loading) {
     return (
@@ -439,51 +536,32 @@ export default function GroupInfoScreen() {
   }
 
   return (
-    <div className={cn(
-      'flex-1 min-h-0 h-full overflow-y-auto flex flex-col font-sans transition-colors duration-200 pb-12',
-      isDark ? 'bg-[#03071B] text-white' : 'bg-[#F8FAFC] text-slate-900'
-    )}>
+    <div
+      data-material-tier={tier}
+      className={cn(
+        'flex-1 min-h-0 h-full overflow-y-auto flex flex-col font-sans transition-colors duration-200 pb-12',
+        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F8FAFC] text-slate-900'
+      )}
+    >
       {!hasTopAppBar && (
-        <header className={cn(
-          'sticky top-0 z-30 flex items-center justify-between px-4 py-3 border-b backdrop-blur-md transition-colors',
-          isDark ? 'bg-[#050B24]/90 border-white/[0.08]' : 'bg-white/90 border-slate-200'
-        )}>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => navigate(`/messages/${conversationId}`)}
-              aria-label="Back to chat"
-              className={cn(
-                'p-2 rounded-xl transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
-              )}
-            >
-              <ArrowLeft className="w-5 h-5" aria-hidden="true" />
-            </button>
-            <div>
-              <h1 className="font-bold text-base truncate max-w-[200px] sm:max-w-xs">
-                Group Info
-              </h1>
-              <p className={cn(
-                'text-xs font-medium tabular-nums',
-                isDark ? 'text-slate-400' : 'text-slate-500'
-              )}>
-                {participants.length} member{participants.length === 1 ? '' : 's'}
-              </p>
-            </div>
-          </div>
-
-          {isAdmin && !isEditingInfo && (
-            <button
-              type="button"
-              onClick={() => setIsEditingInfo(true)}
-              className="min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 border border-purple-500/30 transition-colors"
-            >
-              <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Edit</span>
-            </button>
-          )}
-        </header>
+        <ScreenHeader
+          title="Group Info"
+          subtitle={`${participants.length} member${participants.length === 1 ? '' : 's'}`}
+          onBack={() => navigate(`/messages/${conversationId}`)}
+          backLabel="Back to chat"
+          actions={
+            canEditInfo && !isEditingInfo ? (
+              <button
+                type="button"
+                onClick={() => setIsEditingInfo(true)}
+                className="min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 border border-purple-500/30 transition-colors"
+              >
+                <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Edit</span>
+              </button>
+            ) : null
+          }
+        />
       )}
 
       <main className="max-w-2xl w-full mx-auto px-4 py-6 space-y-6">
@@ -492,13 +570,14 @@ export default function GroupInfoScreen() {
           'p-6 rounded-2xl border text-center transition-all shadow-sm',
           isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-white border-slate-200'
         )}>
-          {/* Group Avatar */}
+          {/* Group Avatar + Photo Upload */}
           <div className="relative inline-block mb-4">
             <div className="w-24 h-24 rounded-full p-[2px]" style={{ background: BRAND_GRADIENT }}>
-              {conversation?.photoURL ? (
+              {groupPhotoURL || conversation?.photoURL ? (
                 <LazyImage
-                  src={conversation.photoURL}
+                  src={groupPhotoURL || conversation.photoURL}
                   alt={groupName}
+                  priority
                   className={cn(
                     'w-full h-full rounded-full object-cover border-2',
                     isDark ? 'border-[#090F2D]' : 'border-white'
@@ -513,6 +592,34 @@ export default function GroupInfoScreen() {
                 </div>
               )}
             </div>
+
+            {canEditInfo && (
+              <>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleGroupPhotoSelect}
+                  aria-label="Upload group photo"
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingPhoto}
+                  onClick={() => photoInputRef.current?.click()}
+                  aria-label="Change group photo"
+                  title="Change group photo"
+                  style={{ background: BRAND_GRADIENT }}
+                  className="absolute -bottom-1 -right-1 w-9 h-9 rounded-full text-white flex items-center justify-center shadow-md ring-2 ring-white dark:ring-[#090F2D] hover:brightness-110 transition-all disabled:opacity-60"
+                >
+                  {uploadingPhoto ? (
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Camera className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+              </>
+            )}
           </div>
 
           {/* Edit form vs View info */}
@@ -590,7 +697,7 @@ export default function GroupInfoScreen() {
               ) : (
                 <p className="text-xs opacity-50 italic">No description set.</p>
               )}
-              {hasTopAppBar && isAdmin && (
+              {hasTopAppBar && canEditInfo && (
                 <div className="pt-2">
                   <button
                     type="button"
@@ -654,7 +761,7 @@ export default function GroupInfoScreen() {
             'p-4 rounded-2xl border space-y-3',
             isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-white border-slate-200'
           )}>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <LinkIcon className="w-4 h-4 text-purple-500" aria-hidden="true" />
                 <span className="text-xs font-bold uppercase tracking-wider">Group Invite Link</span>
@@ -663,11 +770,47 @@ export default function GroupInfoScreen() {
                 type="button"
                 onClick={handleCreateInviteLink}
                 disabled={creatingInvite}
-                className="min-h-[44px] px-2 text-xs font-semibold text-purple-500 hover:underline flex items-center gap-1"
+                className="min-h-[40px] px-3 rounded-xl text-xs font-semibold bg-purple-500/10 text-purple-500 hover:bg-purple-500/20 flex items-center gap-1.5 transition-colors"
               >
-                {creatingInvite ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : null}
+                {creatingInvite ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : null}
                 <span>{inviteLink ? 'Regenerate link' : 'Generate link'}</span>
               </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[11px] font-semibold opacity-70 block mb-1">Link expires in</label>
+                <select
+                  aria-label="Invite link expiration"
+                  value={inviteExpiryHours}
+                  onChange={(e) => setInviteExpiryHours(Number(e.target.value))}
+                  className={cn(
+                    'w-full px-3 py-2 rounded-xl text-xs font-semibold border outline-none',
+                    isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                  )}
+                >
+                  <option value={24}>24 hours</option>
+                  <option value={168}>7 days</option>
+                  <option value={720}>30 days</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold opacity-70 block mb-1">Maximum uses</label>
+                <select
+                  aria-label="Invite link maximum uses"
+                  value={inviteMaxUses === null ? 'unlimited' : String(inviteMaxUses)}
+                  onChange={(e) => setInviteMaxUses(e.target.value === 'unlimited' ? null : Number(e.target.value))}
+                  className={cn(
+                    'w-full px-3 py-2 rounded-xl text-xs font-semibold border outline-none',
+                    isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                  )}
+                >
+                  <option value="10">10 joins</option>
+                  <option value="50">50 joins</option>
+                  <option value="250">250 joins</option>
+                  <option value="unlimited">Unlimited</option>
+                </select>
+              </div>
             </div>
 
             {inviteLink && (
@@ -676,45 +819,73 @@ export default function GroupInfoScreen() {
                 isDark ? 'bg-purple-950/20 border-purple-500/30' : 'bg-purple-50 border-purple-200'
               )}>
                 <span className="font-mono text-[11px] truncate flex-1 opacity-90">{inviteLink}</span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (navigator?.clipboard?.writeText) {
-                      await navigator.clipboard.writeText(inviteLink);
-                      toast.success('Invite link copied!');
-                    }
-                  }}
-                  className="min-h-[44px] px-3.5 rounded-lg bg-purple-600 text-white font-bold text-xs hover:bg-purple-500 transition-colors shrink-0"
-                >
-                  Copy
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (navigator?.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(inviteLink);
+                        toast.success('Invite link copied!');
+                      }
+                    }}
+                    className="min-h-[38px] px-3 rounded-lg bg-purple-600 text-white font-bold text-xs hover:bg-purple-500 transition-colors inline-flex items-center gap-1"
+                  >
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Copy</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleShareInviteLink(inviteLink)}
+                    aria-label="Share invite link"
+                    className={cn(
+                      'min-h-[38px] px-3 rounded-lg font-bold text-xs transition-colors inline-flex items-center gap-1',
+                      isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-white border border-slate-200 hover:bg-slate-100 text-slate-800'
+                    )}
+                  >
+                    <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Share</span>
+                  </button>
+                </div>
               </div>
             )}
 
             {activeInvites.length > 0 && (
               <div className="space-y-2 pt-1">
                 <p className="text-[11px] font-semibold opacity-70">Active invite links ({activeInvites.length})</p>
-                {activeInvites.map((inv) => (
-                  <div
-                    key={inv.id}
-                    className={cn(
-                      'flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs',
-                      isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200'
-                    )}
-                  >
-                    <span className="font-mono text-[11px] truncate opacity-80">
-                      …/join-group?invite={inv.id}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={revokingInviteId === inv.id}
-                      onClick={() => handleRevokeInvite(inv.id)}
-                      className="min-h-[36px] px-2.5 rounded-lg text-rose-500 hover:bg-rose-500/10 font-semibold text-xs shrink-0 disabled:opacity-50"
+                {activeInvites.map((inv) => {
+                  const fullInviteUrl = `${window.location.origin}/join-group?invite=${inv.id}`;
+                  return (
+                    <div
+                      key={inv.id}
+                      className={cn(
+                        'flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs',
+                        isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200'
+                      )}
                     >
-                      {revokingInviteId === inv.id ? 'Revoking…' : 'Revoke'}
-                    </button>
-                  </div>
-                ))}
+                      <div className="min-w-0 flex-1">
+                        <p className="font-mono text-[11px] truncate opacity-85">…/join-group?invite={inv.id}</p>
+                        <p className="text-[10px] opacity-60 tabular-nums">
+                          Uses: {inv.uses || 0}{inv.maxUses ? ` / ${inv.maxUses}` : ' (unlimited)'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleShareInviteLink(fullInviteUrl)}
+                        className="min-h-[36px] px-2.5 rounded-lg text-purple-400 hover:bg-purple-500/10 font-semibold text-xs shrink-0"
+                      >
+                        Share
+                      </button>
+                      <button
+                        type="button"
+                        disabled={revokingInviteId === inv.id}
+                        onClick={() => handleRevokeInvite(inv.id)}
+                        className="min-h-[36px] px-2.5 rounded-lg text-rose-500 hover:bg-rose-500/10 font-semibold text-xs shrink-0 disabled:opacity-50"
+                      >
+                        {revokingInviteId === inv.id ? 'Revoking…' : 'Revoke'}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -726,22 +897,45 @@ export default function GroupInfoScreen() {
             'p-4 rounded-2xl border space-y-3',
             isDark ? 'bg-[#090F2D] border-white/[0.08]' : 'bg-white border-slate-200'
           )}>
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="w-4 h-4 text-purple-500" aria-hidden="true" />
-              <span className="text-xs font-bold uppercase tracking-wider">Group Permissions</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-purple-500" aria-hidden="true" />
+                <span className="text-xs font-bold uppercase tracking-wider">Group Permissions</span>
+              </div>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() => {
+                  const isAnnouncement = (conversation?.settings?.whoCanSend || 'everyone') === 'admins';
+                  handleUpdateGroupPermission({ whoCanSend: isAnnouncement ? 'everyone' : 'admins' });
+                }}
+                className={cn(
+                  'min-h-[34px] px-3 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-colors',
+                  (conversation?.settings?.whoCanSend || 'everyone') === 'admins'
+                    ? 'bg-purple-600/20 border-purple-500/50 text-purple-300'
+                    : isDark
+                      ? 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                      : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                )}
+              >
+                <Megaphone className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{(conversation?.settings?.whoCanSend || 'everyone') === 'admins' ? 'Broadcast On' : 'Broadcast Mode'}</span>
+              </button>
             </div>
             <div className="space-y-3">
               {[
                 { key: 'whoCanSend', label: 'Who can send messages', options: [{ v: 'everyone', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }], fallback: 'everyone' },
                 { key: 'whoCanInvite', label: 'Who can invite members', options: [{ v: 'everyone', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }], fallback: 'moderators' },
+                { key: 'whoCanEditInfo', label: 'Who can edit group name, photo & info', options: [{ v: 'everyone', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }], fallback: 'admins' },
                 { key: 'whoCanPin', label: 'Who can pin messages', options: [{ v: 'everyone', l: 'All members' }, { v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }], fallback: 'moderators' },
+                { key: 'whoCanModerate', label: 'Who can mute or approve members', options: [{ v: 'moderators', l: 'Admins & Mods' }, { v: 'admins', l: 'Admins only' }], fallback: 'moderators' },
               ].map((perm) => {
                 const rawVal = conversation?.settings?.[perm.key] || perm.fallback;
                 const currentVal = rawVal === 'all' ? 'everyone' : rawVal;
                 return (
                   <div key={perm.key} className="space-y-1.5">
                     <p className="text-xs font-semibold opacity-80">{perm.label}</p>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className={cn('grid gap-1.5', perm.options.length === 2 ? 'grid-cols-2' : 'grid-cols-3')}>
                       {perm.options.map((opt) => (
                         <button
                           key={opt.v}
@@ -803,102 +997,23 @@ export default function GroupInfoScreen() {
             {canInviteMembers && (
               <button
                 type="button"
-                onClick={() => setShowAddMembers((v) => !v)}
+                onClick={() => setShowAddMembersModal(true)}
                 className="min-h-[44px] flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold bg-arvdoul-gradient text-white hover:brightness-105 shadow-sm transition-all"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Add Member</span>
+                <span>Add Members</span>
               </button>
             )}
           </div>
 
-          {/* Add member search drawer */}
-          {showAddMembers && (
-            <div className={cn(
-              'p-3.5 rounded-2xl border space-y-3',
-              isDark ? 'bg-white/5 border-purple-500/30' : 'bg-purple-50/50 border-purple-200'
-            )}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-purple-400">Search users to add</span>
-                <button
-                  type="button"
-                  aria-label="Close add member panel"
-                  onClick={() => {
-                    setShowAddMembers(false);
-                    setMemberQuery('');
-                    setMemberResults([]);
-                  }}
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-black/10 transition-colors"
-                >
-                  <X className="w-4 h-4 opacity-70" aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="relative">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 opacity-40" aria-hidden="true" />
-                <input aria-label="Type name or username..."
-                  type="text"
-                  value={memberQuery}
-                  onChange={(e) => handleSearchUsers(e.target.value)}
-                  placeholder="Type name or username..."
-                  className={cn(
-                    'w-full pl-9 pr-3 py-2 rounded-xl text-xs outline-none border transition-colors',
-                    isDark ? 'bg-white/5 border-white/10 text-white focus:border-purple-500' : 'bg-white border-slate-200 text-slate-900 focus:border-purple-500'
-                  )}
-                />
-              </div>
-
-              {searchingMembers && (
-                <div className="flex items-center gap-2 py-2 text-xs text-purple-400">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                  <span>Searching...</span>
-                </div>
-              )}
-
-              {!searchingMembers && memberSearchError && (
-                <div className="py-2 text-xs text-red-500">{memberSearchError}</div>
-              )}
-
-              {memberResults.length > 0 && (
-                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                  {memberResults.map((u) => {
-                    const uid = u.uid || u.id;
-                    const isAdding = addingMemberId === uid;
-                    return (
-                      <div
-                        key={uid}
-                        className={cn(
-                          'flex items-center justify-between p-2 rounded-xl border',
-                          isDark ? 'bg-white/5 border-white/5' : 'bg-white border-slate-100 shadow-sm'
-                        )}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <LazyImage
-                            src={getSafeAvatarUrl(u.photoURL, u.displayName, uid)}
-                            alt=""
-                            className="w-8 h-8 rounded-full object-cover shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold truncate">{u.displayName || u.username}</p>
-                            <p className="text-[10px] opacity-60 truncate">@{u.username || uid.slice(0, 8)}</p>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleAddMember(u)}
-                          disabled={isAdding}
-                          className="min-h-[44px] px-3.5 rounded-lg bg-purple-600 text-white text-xs font-bold hover:bg-purple-500 disabled:opacity-50 transition-colors shrink-0"
-                        >
-                          {isAdding ? 'Adding...' : 'Add'}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+          <AddGroupMembersModal
+            isOpen={showAddMembersModal}
+            onClose={() => setShowAddMembersModal(false)}
+            conversationId={conversationId}
+            currentUserId={user?.uid}
+            existingMemberIds={participants}
+            onMembersAdded={handleMembersAdded}
+          />
 
           {/* Members list */}
           <div className="space-y-2">
@@ -1011,7 +1126,7 @@ export default function GroupInfoScreen() {
                           <Crown className="w-4 h-4" />
                         </button>
                       )}
-                      {!isParticipantAdmin && (
+                      {canModerateMembers && !isParticipantAdmin && (
                         <button
                           type="button"
                           disabled={actingMemberId === pid}

@@ -15,6 +15,7 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import { backgroundSyncService } from '../../services/BackgroundSyncService.js';
 import { subscribeSyncStatus } from '../../offline/syncEngine.js';
 import { prefetchRoute } from '../../utils/routePrefetcher.js';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 /* ========================================================================== */
 /* Animation & Tokens                                                         */
@@ -158,6 +159,8 @@ const CircularButton = memo(
   ({ icon: Icon, onClick, label, theme = "dark", active = false, badge = 0, prefetchPath = null }) => {
     const { playSound } = useSound();
     const reducedMotion = useReducedMotion();
+    const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+    const effectiveReducedMotion = Boolean(reducedMotion || !motionEnabled);
     const isDark = theme === "dark";
     const tokens = isDark ? TOKENS.dark : TOKENS.light;
 
@@ -182,8 +185,8 @@ const CircularButton = memo(
         onPointerEnter={prefetchPath ? handlePrefetch : undefined}
         onTouchStart={prefetchPath ? handlePrefetch : undefined}
         onFocus={prefetchPath ? handlePrefetch : undefined}
-        whileTap={reducedMotion ? undefined : { scale: 0.92 }}
-        whileHover={reducedMotion ? undefined : { scale: 1.04 }}
+        whileTap={effectiveReducedMotion ? undefined : { scale: 0.92 }}
+        whileHover={effectiveReducedMotion ? undefined : { scale: 1.04 }}
         transition={SPRING.snappy}
         aria-label={label}
         className={cn(
@@ -193,13 +196,17 @@ const CircularButton = memo(
         style={{
           background: active
             ? brandRgba(isDark ? 0.25 : 0.15)
-            : tokens.iconBg,
+            : (blurEnabled ? tokens.iconBg : (isDark ? "#0D1536" : "#FFFFFF")),
           border: `1px solid ${active ? tokens.iconRing : tokens.iconBorder}`,
           boxShadow: isDark
             ? "inset 0 1px 0 rgba(255,255,255,0.1), 0 2px 8px rgba(0,0,0,0.2)"
             : "inset 0 1px 0 rgba(255,255,255,0.8), 0 2px 8px rgba(0,0,0,0.05)",
-          backdropFilter: "blur(10px)",
-          WebkitBackdropFilter: "blur(10px)",
+          ...(blurEnabled
+            ? {
+                backdropFilter: "blur(10px)",
+                WebkitBackdropFilter: "blur(10px)",
+              }
+            : {}),
         }}
       >
         {Icon && (
@@ -269,6 +276,8 @@ export const TopAppBar = ({
   const { theme } = useTheme();
   const { track } = useAnalytics();
   const reducedMotion = useReducedMotion();
+  const { tier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const effectiveReducedMotion = Boolean(reducedMotion || !motionEnabled);
 
   const isDark = theme === "dark";
   const tokens = isDark ? TOKENS.dark : TOKENS.light;
@@ -674,10 +683,11 @@ export const TopAppBar = ({
     <>
       <motion.header
         id="arvdoul-top-app-bar"
+        data-material-tier={tier}
         initial={false}
         animate={{ y: translateY, opacity }}
         transition={
-          reducedMotion
+          effectiveReducedMotion
             ? { duration: 0 }
             : { type: "spring", stiffness: 300, damping: 30 }
         }
@@ -702,16 +712,21 @@ export const TopAppBar = ({
         >
           {/* Glass pill with optical layers */}
           <div
+            data-material-tier={tier}
             className={cn(
               "w-full rounded-[22px] sm:rounded-[24px] px-2.5 sm:px-5 transition-all duration-300 relative overflow-hidden border",
               isCompact ? "py-1.5 sm:py-2" : "py-2 sm:py-2.5"
             )}
             style={{
-              background: tokens.glassBg,
+              background: blurEnabled ? tokens.glassBg : (isDark ? "#03071B" : "#F6F8FC"),
               borderColor: tokens.border,
               boxShadow: tokens.shadow,
-              backdropFilter: "blur(26px) saturate(180%)",
-              WebkitBackdropFilter: "blur(26px) saturate(180%)",
+              ...(blurEnabled
+                ? {
+                    backdropFilter: "blur(26px) saturate(180%)",
+                    WebkitBackdropFilter: "blur(26px) saturate(180%)",
+                  }
+                : {}),
             }}
           >
             {/* Subtle glass edge specular highlight */}
@@ -2046,12 +2061,13 @@ export const TopAppBar = ({
                 exit={{ opacity: 0, y: -8, scale: 0.97 }}
                 transition={{ duration: 0.2 }}
                 className={cn(
-                  "flex flex-wrap sm:flex-nowrap items-center justify-center gap-x-2 gap-y-1 px-3 sm:px-4 py-1.5 rounded-2xl sm:rounded-full text-[11px] sm:text-xs font-semibold backdrop-blur-2xl shadow-lg border w-max max-w-full",
+                  "flex flex-wrap sm:flex-nowrap items-center justify-center gap-x-2 gap-y-1 px-3 sm:px-4 py-1.5 rounded-2xl sm:rounded-full text-[11px] sm:text-xs font-semibold shadow-lg border w-max max-w-full",
+                  blurEnabled ? "backdrop-blur-2xl" : "",
                   !isOnline
-                    ? (isDark ? "bg-rose-950/80 border-rose-500/35 text-rose-200" : "bg-rose-50/95 border-rose-200 text-rose-800")
+                    ? (isDark ? "bg-rose-950/90 border-rose-500/35 text-rose-200" : "bg-rose-50/95 border-rose-200 text-rose-800")
                     : showReconnectedBanner
-                      ? (isDark ? "bg-emerald-950/80 border-emerald-500/35 text-emerald-200" : "bg-emerald-50/95 border-emerald-200 text-emerald-800")
-                      : (isDark ? "bg-[#0E143C]/85 border-indigo-400/25 text-indigo-100" : "bg-white/95 border-indigo-200 text-indigo-950")
+                      ? (isDark ? "bg-emerald-950/90 border-emerald-500/35 text-emerald-200" : "bg-emerald-50/95 border-emerald-200 text-emerald-800")
+                      : (isDark ? "bg-[#0E143C]/95 border-indigo-400/25 text-indigo-100" : "bg-white/95 border-indigo-200 text-indigo-950")
                 )}
               >
                 {!isOnline ? (

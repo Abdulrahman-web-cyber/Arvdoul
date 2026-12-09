@@ -11,6 +11,7 @@ import rankingService from '../../services/rankingService.js';
 import { cn } from '../../lib/utils';
 import { pickDisplayName, pickHandle, deriveHandle, resolveActorName } from '../../services/profileReadModel.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 const TabButton = ({ active, onClick, children, icon: Icon }) => (
   <button
@@ -186,6 +187,7 @@ const RankCard = ({ rank, item, isDark }) => {
 export default function RankingsScreen() {
   const { theme } = useTheme();
   const { user } = useAuth();
+  const { tier, blurEnabled } = useAdaptiveMaterial();
   const isDark = theme === 'dark' || theme === 'midnight';
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('creators');
@@ -295,10 +297,16 @@ export default function RankingsScreen() {
       isDark ? "bg-[#03071B] text-white" : "bg-[#F6F8FC] text-slate-900"
     )}>
       {/* Sub-Tabs Toolbar (TopAppBar handles main app title and back navigation) */}
-      <div className={cn(
-        "sticky top-0 z-20 border-b backdrop-blur-2xl transition-colors",
-        isDark ? "bg-[#03071B]/90 border-white/[0.08]" : "bg-white/90 border-slate-200"
-      )}>
+      <div
+        data-material-tier={tier}
+        className={cn(
+          "sticky top-0 z-20 border-b transition-colors",
+          blurEnabled ? "backdrop-blur-2xl" : "",
+          isDark
+            ? (blurEnabled ? "bg-[#03071B]/90 border-white/[0.08]" : "bg-[#03071B] border-white/[0.08]")
+            : (blurEnabled ? "bg-white/90 border-slate-200" : "bg-white border-slate-200")
+        )}
+      >
         <div className="max-w-4xl mx-auto px-4 flex items-center justify-between gap-3">
           {/* Main underline tabs */}
           <div role="tablist" aria-label="Ranking categories" className="flex gap-1 overflow-x-auto no-scrollbar">

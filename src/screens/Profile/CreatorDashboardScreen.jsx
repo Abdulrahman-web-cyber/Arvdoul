@@ -16,6 +16,7 @@ import { Download, TrendingUp, TrendingDown, Eye, Heart, Coins, Users, Calendar,
 import { formatCoinsAsUsd, MIN_WITHDRAWAL_COINS } from '../../shared/levelConfig.cjs';
 import { resolveCreatorFlag } from '../../services/profileReadModel.js';
 import { getLiveService } from '../../services/liveService';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 /**
  * Format number with K, M suffix
@@ -34,6 +35,7 @@ const formatNumber = (num) => {
 export default function CreatorDashboardScreen() {
   const navigate = useNavigate();
   const { theme } = useTheme();
+  const { tier, blurEnabled } = useAdaptiveMaterial();
   const { user: authUser, userProfile, authInitialized } = useAuth();
   const storeUser = useAppStore(state => state.currentUser);
   // Only the Firebase Auth session establishes identity. Store/profile data is
@@ -148,10 +150,16 @@ export default function CreatorDashboardScreen() {
       theme === 'dark' ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
     )}>
       {/* Top Sub-Toolbar: Timeframe & Actions (TopAppBar handles main app title and back navigation) */}
-      <div className={cn(
-        'sticky top-0 z-20 backdrop-blur-xl border-b transition-colors',
-        theme === 'dark' ? 'bg-[#03071B]/90 border-white/[0.08]' : 'bg-white/90 border-slate-200 shadow-sm'
-      )}>
+      <div
+        data-material-tier={tier}
+        className={cn(
+          'sticky top-0 z-20 border-b transition-colors',
+          blurEnabled ? 'backdrop-blur-xl' : '',
+          theme === 'dark'
+            ? (blurEnabled ? 'bg-[#03071B]/90 border-white/[0.08]' : 'bg-[#03071B] border-white/[0.08]')
+            : (blurEnabled ? 'bg-white/90 border-slate-200 shadow-sm' : 'bg-white border-slate-200 shadow-sm')
+        )}
+      >
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           {/* Timeframe Selector */}
           <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide">

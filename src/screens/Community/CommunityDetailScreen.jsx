@@ -5,19 +5,24 @@ import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
-import { ArrowLeft, Settings, Shield, Globe, Lock, UserPlus, UserMinus, MessageCircle, FileText, Share2 } from "lucide-react";
+import { Settings, Shield, Globe, Lock, UserPlus, UserMinus, MessageCircle, FileText, Share2 } from "lucide-react";
 import { getCommunityService } from '../../services/communityService';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { copyToClipboard } from '../../utils/shareUtils';
 import { unknownNumber } from '../../lib/unknownNumber.js';
 import { resolveActorName } from '../../services/profileReadModel.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import ScreenHeader from '../../components/Shared/ScreenHeader';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import CommunityChannels from '../../components/Community/CommunityChannels';
 
 const CommunityDetailScreen = () => {
   const { communityId } = useParams();
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuth();
+  const { isDark } = useTheme();
+  const { tier, blurEnabled } = useAdaptiveMaterial();
   const communityService = getCommunityService();
 
   // State
@@ -234,84 +239,91 @@ const CommunityDetailScreen = () => {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       {/* Header */}
-      <div className="sticky top-0 z-40 bg-white/80 dark:bg-gray-800/80 backdrop-blur-lg border-b border-gray-200 dark:border-gray-700">
-        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => navigate(-1)}
-              className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors"
-            >
-              <ArrowLeft className="w-5 h-5 text-gray-700 dark:text-gray-300" />
-            </button>
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full overflow-hidden bg-gray-200">
-                {community.avatar ? (
-                  <LazyImage src={community.avatar} alt={community.name} className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center text-white text-sm font-bold">
-                    {community.name?.charAt(0)?.toUpperCase()}
-                  </div>
-                )}
-              </div>
-              <div>
-                <h1 className="font-bold text-gray-900 dark:text-white">{community.name}</h1>
-                <div className="flex items-center gap-2 text-xs text-gray-500">
-                  <PrivacyIcon className="w-3 h-3" />
-                  <span>{community.privacy}</span>
-                  <span>•</span>
-                  <span>{typeof community.stats?.memberCount === 'number' ? community.stats.memberCount.toLocaleString() : '—'} members</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
+      <ScreenHeader
+        title={community.name}
+        subtitle={
+          <span className="inline-flex items-center gap-1.5 capitalize">
+            <PrivacyIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>{community.privacy}</span>
+            <span>•</span>
+            <span>
+              {typeof community.stats?.memberCount === 'number'
+                ? community.stats.memberCount.toLocaleString()
+                : '—'}{' '}
+              members
+            </span>
+          </span>
+        }
+        onBack={() => navigate(-1)}
+        actions={
+          <div className="flex items-center gap-2 shrink-0">
             {isMember && (
               <button
+                type="button"
                 onClick={handleShareCommunity}
                 aria-label="Share community"
-                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors"
+                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors cursor-pointer"
               >
                 <Share2 className="w-5 h-5 text-gray-700 dark:text-gray-300" />
               </button>
             )}
             {isAdmin && (
               <button
+                type="button"
                 onClick={() => navigate(`/community/${communityId}/settings`)}
-                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors"
+                aria-label="Community settings"
+                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors cursor-pointer"
               >
                 <Settings className="w-5 h-5 text-gray-700 dark:text-gray-300" />
               </button>
             )}
             {isMember ? (
               <button
+                type="button"
                 onClick={handleJoinLeave}
-                className="flex items-center gap-2 px-4 py-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 rounded-xl font-medium transition-colors"
+                className="flex items-center gap-2 px-3.5 py-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 rounded-xl text-sm font-medium transition-colors cursor-pointer"
               >
                 <UserMinus className="w-4 h-4" />
                 <span>Leave</span>
               </button>
             ) : (
               <button
+                type="button"
                 onClick={handleJoinLeave}
-                className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition-colors"
+                className="flex items-center gap-2 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium transition-colors cursor-pointer"
               >
                 <UserPlus className="w-4 h-4" />
                 <span>{community.privacy === 'public' ? 'Join' : 'Request'}</span>
               </button>
             )}
           </div>
-        </div>
+        }
+      />
 
-        {/* Tabs */}
+      {/* Tabs */}
+      <div
+        data-material-tier={tier}
+        className={`border-b ${
+          blurEnabled ? 'backdrop-blur-lg' : ''
+        } ${
+          isDark
+            ? blurEnabled
+              ? 'bg-gray-800/80 border-gray-700'
+              : 'bg-gray-800 border-gray-700'
+            : blurEnabled
+              ? 'bg-white/80 border-gray-200'
+              : 'bg-white border-gray-200'
+        }`}
+      >
         <div className="max-w-4xl mx-auto px-4">
-          <div className="flex gap-6 border-t border-gray-200 dark:border-gray-700">
+          <div className="flex gap-6 overflow-x-auto scrollbar-none">
             {['feed', 'channels', 'about', 'members'].filter((tab) => tab !== 'channels' || isMember).map((tab) => (
               <button
                 key={tab}
+                type="button"
                 onClick={() => setActiveTab(tab)}
                 className={`
-                  py-3 text-sm font-medium border-b-2 transition-colors capitalize
+                  py-3 text-sm font-medium border-b-2 transition-colors capitalize shrink-0 cursor-pointer
                   ${activeTab === tab
                     ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
                     : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}
@@ -322,9 +334,10 @@ const CommunityDetailScreen = () => {
             ))}
             {isAdmin && (
               <button
+                type="button"
                 onClick={() => setActiveTab('moderation')}
                 className={`
-                  py-3 text-sm font-medium border-b-2 transition-colors
+                  py-3 text-sm font-medium border-b-2 transition-colors shrink-0 cursor-pointer
                   ${activeTab === 'moderation'
                     ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
                     : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}

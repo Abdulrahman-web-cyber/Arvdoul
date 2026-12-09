@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldOff, VolumeX, EyeOff, Loader2, ChevronLeft, RefreshCw, Search, X } from 'lucide-react';
+import { ShieldOff, VolumeX, EyeOff, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
@@ -24,6 +24,7 @@ import ErrorState from '../design-system/ErrorState.jsx';
 import { Skeleton } from '../components/UI/Skeleton.jsx';
 import { cn } from '../lib/utils';
 import { LazyImage } from '../components/Shared/LazyImage';
+import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
 
 const TABS = [
   { id: 'blocked', label: 'Blocked', icon: ShieldOff, empty: 'You have not blocked anyone.' },
@@ -170,22 +171,10 @@ export default function BlockedAccountsScreen() {
 
   return (
     <div className={cn('min-h-screen pb-24', isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]')}>
-      <header
-        className={cn(
-          'sticky top-0 z-10 backdrop-blur-xl border-b px-4 py-3 flex items-center gap-3',
-          isDark ? 'bg-[#03071B]/85 border-white/10' : 'bg-white/85 border-gray-200'
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          aria-label="Go back"
-          className={cn('min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition', isDark ? 'hover:bg-white/10' : 'hover:bg-black/5', text)}
-        >
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        <h1 className={cn('text-lg font-bold flex-1', text)}>Blocked &amp; muted accounts</h1>
-      </header>
+      <ScreenHeader
+        title="Blocked & muted accounts"
+        onBack={() => navigate(-1)}
+      />
 
       <div className="max-w-2xl mx-auto px-4 pt-4">
         <p className={cn('text-sm mb-4', muted)}>

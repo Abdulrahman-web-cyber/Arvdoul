@@ -89,11 +89,21 @@ import {
   Send,
   CheckCheck,
   Check,
+  UserPlus,
+  ShieldCheck,
 } from "lucide-react";
 import { REPORT_REASONS } from '../utils/videoUtils';
 import { pickDisplayName } from '../services/profileReadModel.js';
 import { format, isSameDay } from "date-fns";
 import { LazyImage } from '../components/Shared/LazyImage';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import AddGroupMembersModal from '../components/messaging/AddGroupMembersModal.jsx';
+import SafetyNumberModal from '../components/messaging/SafetyNumberModal.jsx';
+import {
+  CHAT_THEME_EVENT,
+  getConversationThemeId,
+  getChatThemePreset,
+} from '../utils/chatThemes.js';
 
 function sanitizeChatError(err, fallback = 'Messages are syncing. Tap Retry to refresh.') {
   const code = String(err?.code || '').toLowerCase();
@@ -164,6 +174,7 @@ export default function ChatScreen() {
   const { user } = useAuth();
   const { theme } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
+  const { tier, blurEnabled } = useAdaptiveMaterial();
   const isDark = theme === 'dark';
 
   const uid = user?.uid;
@@ -245,6 +256,10 @@ export default function ChatScreen() {
   const [infoTarget, setInfoTarget] = useState(null);
   const [convActionModal, setConvActionModal] = useState(null); // 'clear' | 'delete' | null
   const [runningConvAction, setRunningConvAction] = useState(false);
+  const [exportingChat, setExportingChat] = useState(false);
+  const [showAddMembersModal, setShowAddMembersModal] = useState(false);
+  const [showSafetyModal, setShowSafetyModal] = useState(false);
+  const [chatThemeId, setChatThemeId] = useState(() => getConversationThemeId(uidSeed, conversationId));
   const [lightboxMediaId, setLightboxMediaId] = useState(null);
   const [droppedFiles, setDroppedFiles] = useState(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -252,6 +267,23 @@ export default function ChatScreen() {
   const highlightConsumedRef = useRef(null);
   const chatContainerRef = useRef(null);
   const mainRef = useRef(null);
+
+  useEffect(() => {
+    setChatThemeId(getConversationThemeId(uid || uidSeed, conversationId));
+  }, [uid, uidSeed, conversationId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onThemeChange = (e) => {
+      if (e?.detail?.conversationId === conversationId) {
+        setChatThemeId(e.detail.themeId || 'default');
+      }
+    };
+    window.addEventListener(CHAT_THEME_EVENT, onThemeChange);
+    return () => window.removeEventListener(CHAT_THEME_EVENT, onThemeChange);
+  }, [conversationId]);
+
+  const activeChatTheme = useMemo(() => getChatThemePreset(chatThemeId), [chatThemeId]);
 
   const messagesEndRef = useRef(null);
   const pendingRef = useRef(new Map()); // localId -> {convId, data}
@@ -2424,9 +2456,43 @@ export default function ChatScreen() {
     return Boolean(
       conversation.admins?.includes(uid) ||
       conversation.moderators?.includes(uid) ||
-      conversation.createdBy === uid
+      conversation.ownerId === uid ||
+      conversation.createdBy === uid ||
+      ['owner', 'admin', 'moderator'].includes(conversation.roles?.[uid])
     );
   }, [conversation, uid]);
+
+  const canInviteMembers = useMemo(() => {
+    if (!conversation || conversation.type !== 'group' || !uid) return false;
+    const isAdmin = Boolean(
+      conversation.admins?.includes(uid) ||
+      conversation.ownerId === uid ||
+      conversation.createdBy === uid ||
+      ['owner', 'admin'].includes(conversation.roles?.[uid])
+    );
+    if (isAdmin) return true;
+    const policy = conversation.settings?.whoCanInvite === 'all'
+      ? 'everyone'
+      : (conversation.settings?.whoCanInvite || 'moderators');
+    if (policy === 'everyone') return Boolean(conversation.participants?.includes(uid));
+    if (policy === 'moderators') return isGroupModeratorOrAdmin;
+    return false;
+  }, [conversation, uid, isGroupModeratorOrAdmin]);
+
+  const handleExportChat = useCallback(async () => {
+    if (!conversationId || !uid || exportingChat) return;
+    setExportingChat(true);
+    try {
+      const res = await getMessagingService().exportConversationText(conversationId, uid, {
+        messages: messagesRef.current,
+      });
+      toastSuccess(`Exported ${res.messageCount} messages (${res.filename})`);
+    } catch (err) {
+      toastError(err?.message || 'Could not export conversation transcript');
+    } finally {
+      setExportingChat(false);
+    }
+  }, [conversationId, uid, exportingChat]);
 
   const activePinnedId = pinnedIds.length > 0 ? pinnedIds[pinnedBannerIndex % pinnedIds.length] : null;
   const activePinnedMsg = useMemo(() => {
@@ -2485,6 +2551,7 @@ export default function ChatScreen() {
   return (
     <div
       ref={chatContainerRef}
+      data-material-tier={tier}
       className={cn('relative flex flex-col flex-1 min-h-0 h-[var(--chat-vvh,100%)] max-h-[var(--chat-vvh,100%)] w-full', isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
@@ -2497,7 +2564,7 @@ export default function ChatScreen() {
       )}>
       {/* Standalone Header — omitted when unified TopAppBar manages chat top chrome */}
       {!hasTopAppBar && (
-      <header className={cn('sticky top-0 z-20 backdrop-blur-2xl border-b', isDark ? 'bg-[#03071B]/90 border-white/[0.08]' : 'bg-[#F6F8FC]/90 border-slate-200/80')}>
+      <header className={cn('sticky top-0 z-20 border-b', blurEnabled ? 'backdrop-blur-2xl' : '', isDark ? (blurEnabled ? 'bg-[#03071B]/90 border-white/[0.08]' : 'bg-[#03071B] border-white/[0.08]') : (blurEnabled ? 'bg-[#F6F8FC]/90 border-slate-200/80' : 'bg-[#F6F8FC] border-slate-200/80'))}>
         <div className="max-w-4xl mx-auto px-3 sm:px-4 h-16 flex items-center gap-2.5">
           <button
             type="button"
@@ -2599,7 +2666,8 @@ export default function ChatScreen() {
       {showInlineSearch && (
         <div
           className={cn(
-            'border-b backdrop-blur-xl px-3 sm:px-5 py-2 flex items-center gap-2 max-w-4xl w-full mx-auto shrink-0',
+            'border-b px-3 sm:px-5 py-2 flex items-center gap-2 max-w-4xl w-full mx-auto shrink-0',
+            blurEnabled ? 'backdrop-blur-xl' : '',
             isDark ? 'bg-[#090F2D]/95 border-white/[0.08]' : 'bg-white/95 border-slate-200/80'
           )}
         >
@@ -2691,7 +2759,8 @@ export default function ChatScreen() {
       {activePinnedId && (
         <div
           className={cn(
-            'border-b backdrop-blur-xl px-3 sm:px-5 py-2 flex items-center justify-between gap-2 max-w-4xl w-full mx-auto shrink-0',
+            'border-b px-3 sm:px-5 py-2 flex items-center justify-between gap-2 max-w-4xl w-full mx-auto shrink-0',
+            blurEnabled ? 'backdrop-blur-xl' : '',
             isDark ? 'bg-[#090F2D]/90 border-white/[0.08]' : 'bg-white/95 border-slate-200/80'
           )}
         >
@@ -2801,7 +2870,17 @@ export default function ChatScreen() {
       )}
 
       {/* Messages */}
-      <main ref={mainRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 overscroll-contain max-w-4xl w-full mx-auto" aria-live="polite">
+      <main
+        ref={mainRef}
+        onScroll={handleScroll}
+        style={
+          (isDark ? activeChatTheme.darkSurface : activeChatTheme.lightSurface)
+            ? { backgroundImage: isDark ? activeChatTheme.darkSurface : activeChatTheme.lightSurface }
+            : undefined
+        }
+        className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 overscroll-contain max-w-4xl w-full mx-auto"
+        aria-live="polite"
+      >
         {loading && messages.length === 0 && (
           <ChatSkeleton isDark={isDark} />
         )}
@@ -2946,10 +3025,12 @@ export default function ChatScreen() {
 
       {/* Conversation info panel: pinned / media / search */}
       {showInfoPanel && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex justify-end" onClick={() => setShowInfoPanel(false)}>
+        <div className={cn('fixed inset-0 z-50 bg-black/60 flex justify-end', blurEnabled ? 'backdrop-blur-sm' : '')} onClick={() => setShowInfoPanel(false)}>
           <div
+            data-material-tier={tier}
             className={cn(
-              'w-full max-w-sm h-full overflow-y-auto p-4 border-l backdrop-blur-2xl',
+              'w-full max-w-sm h-full overflow-y-auto p-4 border-l',
+              blurEnabled ? 'backdrop-blur-2xl' : '',
               isDark ? 'bg-[#060B22]/98 border-white/[0.08] text-white' : 'bg-[#F6F8FC]/98 border-slate-200/80 text-slate-900'
             )}
             onClick={(e) => e.stopPropagation()}
@@ -3095,30 +3176,68 @@ export default function ChatScreen() {
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2 mb-4">
+            <div className="grid grid-cols-3 gap-1.5 mb-4">
+              <button
+                type="button"
+                onClick={handleExportChat}
+                disabled={exportingChat}
+                className={cn(
+                  'min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  isDark ? 'border-white/10 hover:bg-white/10 text-slate-200' : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                )}
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{exportingChat ? 'Exporting' : 'Export'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setConvActionModal('clear')}
                 className={cn(
-                  'min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  'min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'border-white/10 hover:bg-white/10 text-slate-200' : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                 )}
               >
                 <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Clear chat</span>
+                <span>Clear</span>
               </button>
               <button
                 type="button"
                 onClick={() => setConvActionModal('delete')}
                 className={cn(
-                  'min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors text-rose-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  'min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors text-rose-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'border-white/10 hover:bg-rose-500/15' : 'border-slate-200 bg-white hover:bg-rose-50'
                 )}
               >
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Delete chat</span>
+                <span>Delete</span>
               </button>
             </div>
+
+            {otherParticipants.length === 1 && (
+              <button
+                type="button"
+                onClick={() => setShowSafetyModal(true)}
+                className={cn(
+                  'w-full min-h-[44px] mb-4 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  isDark ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/15' : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                )}
+              >
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                <span>Verify Encryption Safety Code</span>
+              </button>
+            )}
+
+            {conversation?.type === 'group' && canInviteMembers && (
+              <button
+                type="button"
+                onClick={() => setShowAddMembersModal(true)}
+                style={{ background: BRAND_GRADIENT }}
+                className="w-full min-h-[44px] mb-4 px-3 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2 shadow-sm hover:brightness-105 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              >
+                <UserPlus className="w-4 h-4" aria-hidden="true" />
+                <span>Add Members to Group</span>
+              </button>
+            )}
 
             {/* Tabs */}
             <div className="flex gap-1 p-1 rounded-xl mb-4 overflow-x-auto no-scrollbar" style={{ background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)' }}>
@@ -4187,6 +4306,43 @@ export default function ChatScreen() {
         </div>
       )}
       </div>
+
+      <AddGroupMembersModal
+        isOpen={showAddMembersModal}
+        onClose={() => setShowAddMembersModal(false)}
+        conversationId={conversationId}
+        currentUserId={uid}
+        existingMemberIds={conversation?.participants || []}
+        onMembersAdded={(added) => {
+          setConversation((prev) => {
+            if (!prev) return prev;
+            const nextParticipants = Array.from(new Set([...(prev.participants || []), ...added.map((u) => u.uid)]));
+            const nextDetails = Array.isArray(prev.participantDetails) ? [...prev.participantDetails] : [];
+            added.forEach((u) => {
+              if (!nextDetails.some((d) => (d?.id || d?.uid) === u.uid)) {
+                nextDetails.push({ id: u.uid, displayName: u.displayName, username: u.username, photoURL: u.photoURL });
+              }
+            });
+            return {
+              ...prev,
+              participants: nextParticipants,
+              participantCount: nextParticipants.length,
+              participantDetails: nextDetails,
+            };
+          });
+        }}
+      />
+
+      {otherParticipants.length === 1 && (
+        <SafetyNumberModal
+          isOpen={showSafetyModal}
+          onClose={() => setShowSafetyModal(false)}
+          conversationId={conversationId}
+          currentUserId={uid}
+          peerUserId={otherParticipants[0]}
+          peerName={title}
+        />
+      )}
     </div>
   );
 }

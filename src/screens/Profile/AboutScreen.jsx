@@ -12,8 +12,10 @@ import { useAuth } from '../../context/AuthContext';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 import { useProfileStore } from '../../store/profileStore';
 import { cn } from '../../lib/utils';
-import { ArrowLeft, Edit3, Shield, Sparkles, Mail, HeartHandshake, Palette, RefreshCw, Zap } from "lucide-react";
+import { Edit3, Shield, Sparkles, Mail, HeartHandshake, Palette, RefreshCw, Zap } from "lucide-react";
 import ProfileAbout from '../../components/profile/ProfileAbout';
+import ScreenHeader from '../../components/Shared/ScreenHeader.jsx';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { Skeleton } from '../../components/UI/Skeleton';
 import { getRankTitle, getPerksForLevel } from '../../services/levelSystemService';
 import { getUserService } from '../../services/userService.js';
@@ -34,6 +36,7 @@ export default function AboutScreen() {
   const { userId } = useParams();
   const { theme } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
+  const { blurEnabled } = useAdaptiveMaterial();
   const isDark = theme === 'dark';
 
   const { user: authUser, authInitialized } = useAuth();
@@ -226,32 +229,18 @@ export default function AboutScreen() {
       'min-h-screen pb-24 transition-colors',
       isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
     )}>
-      {/* Top Bar */}
-      <header className={cn(
-        hasTopAppBar
-          ? 'max-w-3xl mx-auto px-4 pt-3'
-          : cn('sticky top-0 z-30 border-b backdrop-blur-xl transition-colors', isDark ? 'bg-[#03071B]/90 border-white/10' : 'bg-white/90 border-slate-200')
-      )}>
-        <div className={cn(
-          'flex items-center justify-between gap-3',
-          hasTopAppBar
-            ? cn('px-4 py-3 rounded-2xl border backdrop-blur-2xl', isDark ? 'bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]' : 'bg-white/90 border-slate-200/90 shadow-xs')
-            : 'max-w-3xl mx-auto px-4 h-14'
-        )}>
-          <div className="flex items-center gap-2.5 min-w-0">
-            {!hasTopAppBar && (
-              <button
-                type="button"
-                onClick={() => navigate(-1)}
-                className={cn(
-                  'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
-                )}
-                aria-label="Go back"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
+      {/* Top Bar (inline panel inside MainLayout, ScreenHeader standalone) */}
+      {hasTopAppBar ? (
+        <header className="max-w-3xl mx-auto px-4 pt-3">
+          <div
+            className={cn(
+              'flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border',
+              blurEnabled ? 'backdrop-blur-2xl' : '',
+              isDark
+                ? 'bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                : 'bg-white/90 border-slate-200/90 shadow-xs'
             )}
+          >
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-bold truncate">
                 About {displayedProfile?.displayName || 'Profile'}
@@ -262,20 +251,38 @@ export default function AboutScreen() {
                 </p>
               )}
             </div>
-          </div>
 
-          {isActualOwner && (
-            <button
-              type="button"
-              onClick={handleEdit}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm cursor-pointer bg-arvdoul-gradient text-white hover:opacity-95 active:scale-95 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>Edit Profile</span>
-            </button>
-          )}
-        </div>
-      </header>
+            {isActualOwner && (
+              <button
+                type="button"
+                onClick={handleEdit}
+                className="min-h-[44px] px-3.5 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm cursor-pointer bg-arvdoul-gradient text-white hover:opacity-95 active:scale-95 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Profile</span>
+              </button>
+            )}
+          </div>
+        </header>
+      ) : (
+        <ScreenHeader
+          title={`About ${displayedProfile?.displayName || 'Profile'}`}
+          subtitle={displayedProfile?.username ? `@${displayedProfile.username}` : null}
+          onBack={() => navigate(-1)}
+          actions={
+            isActualOwner ? (
+              <button
+                type="button"
+                onClick={handleEdit}
+                className="min-h-[44px] px-3.5 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm cursor-pointer bg-arvdoul-gradient text-white hover:opacity-95 active:scale-95 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Profile</span>
+              </button>
+            ) : null
+          }
+        />
+      )}
 
       {/* Content */}
       <div className="max-w-3xl mx-auto px-4 py-4 sm:py-6 space-y-4">

@@ -15,6 +15,7 @@ import { useTheme } from '@context/ThemeContext';
 import { getLiveService } from '../services/liveService';
 import { createRealtimeRoomClient } from '../services/realtimeRoomClient';
 import { useEscapeClose } from '../hooks/useEscapeClose';
+import ScreenHeader from '../components/Shared/ScreenHeader';
 import {
   Video,
   VideoOff,
@@ -29,7 +30,6 @@ import {
   Eye,
   Wifi,
   Loader2,
-  ArrowLeft,
   Radio,
   Trash2,
 } from 'lucide-react';
@@ -384,18 +384,11 @@ export default function LiveScreen() {
   return (
     <div className={isDark ? 'min-h-screen bg-[#03071B] text-white pb-20' : 'min-h-screen bg-[#F6F8FC] text-slate-900 pb-20'}>
       {/* Header */}
-      <div className={isDark ? 'sticky top-0 z-30 backdrop-blur-xl bg-[#03071B]/90 border-b border-white/10' : 'sticky top-0 z-30 backdrop-blur-xl bg-white/90 border-b border-slate-200'}>
-        <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={() => navigate(-1)} aria-label="Back" className="p-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer">
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-            <h1 className="text-xl font-bold flex items-center gap-2 font-display">
-              <Radio className="w-5 h-5 text-rose-500" />
-              Live Broadcasts
-            </h1>
-          </div>
-          <div className="flex items-center gap-3">
+      <ScreenHeader
+        title="Live Broadcasts"
+        onBack={() => navigate(-1)}
+        actions={
+          <div className="flex items-center gap-2.5 shrink-0">
             {myStream && (
               <span className="px-3 py-1 rounded-full bg-rose-500/15 text-rose-500 text-xs font-semibold flex items-center gap-1.5 tabular-nums">
                 <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" /> LIVE · {fmtDuration(duration)}
@@ -405,13 +398,14 @@ export default function LiveScreen() {
               type="button"
               onClick={() => setShowStartModal(true)}
               disabled={Boolean(myStream)}
-              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5"
             >
-              {myStream ? 'Streaming' : 'Go Live'}
+              <Radio className="w-4 h-4" aria-hidden="true" />
+              <span>{myStream ? 'Streaming' : 'Go Live'}</span>
             </button>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Broadcaster Live Studio Preview */}
       {myStream && (

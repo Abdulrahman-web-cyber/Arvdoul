@@ -1486,6 +1486,38 @@ export default function SettingsScreen() {
           />
         </Section>
 
+        {/* ============ MESSAGING & MEDIA ============ */}
+        <Section id="settings-messaging" icon={MessageSquare} title="Messaging & Media">
+          <ToggleRow
+            icon={MessageSquare}
+            label="Enter key sends message"
+            description="Press Enter to send on desktop (Shift+Enter adds a new line)"
+            checked={settings?.messaging?.enterToSend !== false}
+            onChange={(v) => updateSetting('messaging.enterToSend', v)}
+          />
+
+          <div className="w-full py-3.5">
+            <p className="font-bold text-sm">Media auto-prefetch</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 mb-2">
+              Control when images prefetch into the local media cache
+            </p>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Media auto-prefetch">
+              {[
+                { id: 'always', label: 'Always' },
+                { id: 'wifi', label: 'Wi-Fi / Fast' },
+                { id: 'never', label: 'Never' },
+              ].map((opt) => (
+                <OptionPill
+                  key={opt.id}
+                  label={opt.label}
+                  active={(settings?.messaging?.mediaAutoDownload ?? 'always') === opt.id}
+                  onClick={() => updateSetting('messaging.mediaAutoDownload', opt.id)}
+                />
+              ))}
+            </div>
+          </div>
+        </Section>
+
         {/* ============ PLAYBACK ============ */}
         <Section icon={Video} title={t('settings.playbackSection')}>
           <ToggleRow icon={Video} label={t('settings.autoPlay')} checked={settings.playback.autoPlayVideos} onChange={(v) => updateSetting('playback.autoPlayVideos', v)} />

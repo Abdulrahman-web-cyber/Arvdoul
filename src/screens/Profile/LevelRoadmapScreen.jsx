@@ -13,12 +13,12 @@ import {
   CheckCircle2,
   Lock,
   ArrowRight,
-  ChevronLeft,
   Sparkles,
   RefreshCw,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { unknownNumber } from '../../lib/unknownNumber.js';
+import ScreenHeader from '../../components/Shared/ScreenHeader.jsx';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
@@ -280,31 +280,10 @@ export default function LevelRoadmapScreen() {
 
       {/* Inline Fallback Header when TopAppBar is hidden */}
       {!hasTopAppBar && (
-        <header
-          className={cn(
-            'sticky top-0 z-30 border-b backdrop-blur-2xl',
-            isDark ? 'bg-[#03071B]/80 border-white/[0.08]' : 'bg-[#F6F8FC]/85 border-slate-200/80'
-          )}
-        >
-          <div className="max-w-4xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/progress'))}
-              aria-label="Go back"
-              className={cn(
-                'inline-flex items-center gap-1.5 min-h-[44px] px-2.5 -ml-2 rounded-xl text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'text-slate-200 hover:bg-white/[0.06]' : 'text-slate-700 hover:bg-slate-200/60'
-              )}
-            >
-              <ChevronLeft className="w-5 h-5" aria-hidden="true" />
-              <span>Back</span>
-            </button>
-            <h1 className="text-sm sm:text-base font-bold tracking-tight truncate">
-              Level &amp; Citizenship
-            </h1>
-            <div className="w-16" aria-hidden="true" />
-          </div>
-        </header>
+        <ScreenHeader
+          title="Level & Citizenship"
+          onBack={() => (window.history.length > 1 ? navigate(-1) : navigate('/progress'))}
+        />
       )}
 
       <main className="relative z-10 max-w-4xl mx-auto px-3 sm:px-6 pt-3 sm:pt-5 space-y-4 sm:space-y-5">

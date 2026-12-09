@@ -12,13 +12,18 @@ import {
 } from 'lucide-react';
 import { getEventService } from '../../services/eventService';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
 import { format } from 'date-fns';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import ScreenHeader from '../../components/Shared/ScreenHeader';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 const EventDiscoveryScreen = () => {
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuth();
+  const { isDark } = useTheme();
+  const { tier, blurEnabled } = useAdaptiveMaterial();
   const eventService = getEventService();
 
   // State
@@ -251,26 +256,40 @@ const EventDiscoveryScreen = () => {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       {/* Header */}
-      <div className="sticky top-0 z-40 bg-white/80 dark:bg-gray-800/80 backdrop-blur-lg border-b border-gray-200 dark:border-gray-700">
-        <div className="max-w-7xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between gap-4">
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              Events
-            </h1>
-            
-            {isAuthenticated && (
-              <button
-                onClick={() => navigate('/event/create')}
-                className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition-colors"
-              >
-                <Plus className="w-5 h-5" />
-                <span>Create Event</span>
-              </button>
-            )}
-          </div>
+      <ScreenHeader
+        title="Events"
+        onBack={() => navigate(-1)}
+        actions={
+          isAuthenticated ? (
+            <button
+              type="button"
+              onClick={() => navigate('/event/create')}
+              className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium transition-colors cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create Event</span>
+            </button>
+          ) : null
+        }
+      />
 
-          {/* Search & Filters */}
-          <div className="mt-4 flex flex-col sm:flex-row gap-3">
+      {/* Search & Filters Sub-Toolbar */}
+      <div
+        data-material-tier={tier}
+        className={`border-b ${
+          blurEnabled ? 'backdrop-blur-lg' : ''
+        } ${
+          isDark
+            ? blurEnabled
+              ? 'bg-gray-800/80 border-gray-700'
+              : 'bg-gray-800 border-gray-700'
+            : blurEnabled
+              ? 'bg-white/80 border-gray-200'
+              : 'bg-white border-gray-200'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 py-3.5">
+          <div className="flex flex-col sm:flex-row gap-3">
             {/* Search */}
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />

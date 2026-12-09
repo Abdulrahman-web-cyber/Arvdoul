@@ -18,9 +18,10 @@ import VideoActionRail from '../components/Videos/VideoActionRail';
 import SparkModals from '../components/Videos/SparkModals.jsx';
 import { cn } from '../lib/utils';
 import { formatDuration } from '../utils/videoUtils';
-import { ArrowLeft, Volume2, VolumeX, Loader2, Play, Trash2, Clock, Lock } from 'lucide-react';
+import { Volume2, VolumeX, Loader2, Play, Trash2, Clock, Lock } from 'lucide-react';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
+import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
 import {
   useSparkViewTracking,
   toggleSparkCreatorFollow,
@@ -377,25 +378,18 @@ export default function VideoDetailScreen() {
     <div className={cn('min-h-screen pb-16', colors.bg)}>
       {/* Header (shown only when TopAppBar is absent) */}
       {!hasTopAppBar && (
-        <div className={cn('sticky top-0 z-30 border-b backdrop-blur-xl', isDark ? 'bg-[#03071B]/90 border-white/[0.08]' : 'bg-[#F6F8FC]/90 border-slate-200/80')}>
-          <div className="max-w-4xl mx-auto px-4 py-2.5 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => navigate(-1)}
-              aria-label="Back"
-              className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center hover:bg-slate-200/60 dark:hover:bg-white/10 transition-colors"
-            >
-              <ArrowLeft className={cn('w-5 h-5', colors.text)} />
-            </button>
-            <h1 className={cn('font-bold truncate flex-1', colors.text)}>{video?.title || 'Spark'}</h1>
-            {isOwner && video?.processingState && video.processingState !== 'PUBLISHED' && (
+        <ScreenHeader
+          title={video?.title || 'Spark'}
+          onBack={() => navigate(-1)}
+          actions={
+            isOwner && video?.processingState && video.processingState !== 'PUBLISHED' ? (
               <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1 shrink-0">
                 <Clock className="w-3.5 h-3.5" />
                 {video.processingState.replace(/_/g, ' ')}
               </span>
-            )}
-          </div>
-        </div>
+            ) : null
+          }
+        />
       )}
 
       <main className="max-w-4xl mx-auto px-4 py-5">

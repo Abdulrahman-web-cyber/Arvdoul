@@ -1,20 +1,56 @@
 // src/screens/ConversationSettingsScreen.jsx
 //
-// Conversation info, mute/unmute, pin/unpin, leave group — backed by messagesService.
+// Full conversation management: Group Info, Add Members, Wallpaper Theme,
+// E2EE Safety Verification, Export Transcript, Pin/Mute/Archive, Disappearing
+// Messages, Read Receipts, Clear/Delete Chat, Leave Group, and Block Peer.
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { cn } from '../lib/utils';
 import { unknownNumber } from '../lib/unknownNumber.js';
-import { Settings, Bell, BellOff, Users, LogOut, Loader2, Pin, Info, Archive, ArchiveRestore, Timer, EyeOff, Eye } from 'lucide-react';
+import { BRAND_GRADIENT } from '../design-system/tokens.js';
+import {
+  Settings,
+  Bell,
+  BellOff,
+  Users,
+  LogOut,
+  Loader2,
+  Pin,
+  Info,
+  Archive,
+  ArchiveRestore,
+  Timer,
+  EyeOff,
+  Eye,
+  UserPlus,
+  Palette,
+  ShieldCheck,
+  Download,
+  Clock,
+  Trash2,
+  Ban,
+  Check,
+} from 'lucide-react';
 import ErrorState from '../design-system/ErrorState.jsx';
-import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
-import { asArray } from '../utils/collectionShape.js';
 import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
+import { LazyImage } from '../components/Shared/LazyImage.jsx';
+import AddGroupMembersModal from '../components/messaging/AddGroupMembersModal.jsx';
+import SafetyNumberModal from '../components/messaging/SafetyNumberModal.jsx';
+import {
+  CHAT_THEMES,
+  getConversationThemeId,
+  setConversationThemeId,
+  getSafetyVerifiedFingerprint,
+} from '../utils/chatThemes.js';
+import { asArray } from '../utils/collectionShape.js';
+import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 
 export default function ConversationSettingsScreen() {
   const confirm = useConfirm();
@@ -23,6 +59,7 @@ export default function ConversationSettingsScreen() {
   const { user, loading: authLoading } = useAuth();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
+  const { tier } = useAdaptiveMaterial();
   const { hasTopAppBar } = useLayoutChrome();
 
   const [conv, setConv] = useState(null);
@@ -34,6 +71,12 @@ export default function ConversationSettingsScreen() {
   const [disappearAfter, setDisappearAfter] = useState(0);
   const [disableReceipts, setDisableReceipts] = useState(false);
   const [acting, setActing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  const [selectedTheme, setSelectedTheme] = useState('default');
+  const [showAddMembers, setShowAddMembers] = useState(false);
+  const [showSafetyModal, setShowSafetyModal] = useState(false);
+  const [safetyVerified, setSafetyVerified] = useState(false);
 
   const colors = {
     bg: isDark ? 'bg-[#03071B]' : 'bg-[#F8FAFC]',
@@ -70,6 +113,8 @@ export default function ConversationSettingsScreen() {
         setArchived(res.conversation.archivedBy?.includes(user.uid) || false);
         setDisappearAfter(res.conversation.ephemeral ? Number(res.conversation.disappearAfter || 0) : 0);
         setDisableReceipts(Boolean(res.conversation.disableReadReceipts));
+        setSelectedTheme(getConversationThemeId(user.uid, conversationId));
+        setSafetyVerified(Boolean(getSafetyVerifiedFingerprint(user.uid, conversationId)));
       } else {
         setLoadError(res?.error || 'Conversation not found.');
       }
@@ -80,7 +125,9 @@ export default function ConversationSettingsScreen() {
     }
   }, [conversationId, user?.uid, authLoading]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const toggleMute = async () => {
     if (!user?.uid || acting) return;
@@ -169,9 +216,79 @@ export default function ConversationSettingsScreen() {
     }
   };
 
+  const handleSelectTheme = (themeId) => {
+    const applied = setConversationThemeId(user?.uid, conversationId, themeId);
+    setSelectedTheme(applied);
+    const label = CHAT_THEMES.find((t) => t.id === applied)?.name || 'Default';
+    toast.success(`Chat theme set to ${label}`);
+  };
+
+  const handleExportChat = async () => {
+    if (!user?.uid || exporting) return;
+    setExporting(true);
+    try {
+      const { getMessagingService } = await import('../services/messagesService.js');
+      const res = await getMessagingService().exportConversationText(conversationId, user.uid);
+      toast.success(`Exported ${res.messageCount} messages (${res.filename})`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not export conversation transcript');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleClearChat = async () => {
+    if (!user?.uid || acting) return;
+    const ok = await confirm({
+      title: 'Clear chat history?',
+      description: 'Messages will be cleared only on your account. Other participants still keep their copies.',
+      confirmText: 'Clear history',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setActing(true);
+    try {
+      const { getMessagingService } = await import('../services/messagesService.js');
+      await getMessagingService().clearConversationHistory(conversationId, user.uid);
+      window.dispatchEvent(new CustomEvent('arvdoul:messages-read'));
+      toast.success('Chat history cleared');
+    } catch (err) {
+      toast.error(err?.message || 'Could not clear chat history');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleDeleteChat = async () => {
+    if (!user?.uid || acting) return;
+    const ok = await confirm({
+      title: 'Delete conversation?',
+      description: 'This removes the conversation from your inbox and clears your history copy.',
+      confirmText: 'Delete chat',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setActing(true);
+    try {
+      const { getMessagingService } = await import('../services/messagesService.js');
+      await getMessagingService().deleteConversation(conversationId, user.uid);
+      window.dispatchEvent(new CustomEvent('arvdoul:messages-read'));
+      toast.success('Conversation deleted');
+      navigate('/messages');
+    } catch (err) {
+      toast.error(err?.message || 'Could not delete conversation');
+      setActing(false);
+    }
+  };
+
   const handleLeave = async () => {
     if (!user?.uid || acting) return;
-    const ok = await confirm({ title: 'Leave conversation?', description: 'You will no longer receive messages from this conversation.', confirmText: 'Leave', tone: 'danger' });
+    const ok = await confirm({
+      title: 'Leave conversation?',
+      description: 'You will no longer receive messages from this conversation.',
+      confirmText: 'Leave',
+      tone: 'danger',
+    });
     if (!ok) return;
     setActing(true);
     try {
@@ -186,76 +303,156 @@ export default function ConversationSettingsScreen() {
     }
   };
 
-  const memberCount = unknownNumber(conv?.participants?.length);
+  const otherParticipantIds = useMemo(
+    () => (Array.isArray(conv?.participants) ? conv.participants.filter((pid) => pid && pid !== user?.uid) : []),
+    [conv?.participants, user?.uid]
+  );
+  const directPeerId = conv?.type === 'direct' && otherParticipantIds.length === 1 ? otherParticipantIds[0] : null;
   const detailsList = asArray(conv?.participantDetails);
+  const directPeerProfile = useMemo(
+    () => (directPeerId ? detailsList.find((p) => (p?.id || p?.uid) === directPeerId) : null),
+    [directPeerId, detailsList]
+  );
+
+  const handleBlockPeer = async () => {
+    if (!user?.uid || !directPeerId || acting) return;
+    const peerLabel = directPeerProfile?.displayName || directPeerProfile?.name || 'this user';
+    const ok = await confirm({
+      title: `Block ${peerLabel}?`,
+      description: 'They will no longer be able to message, call, or view your profile.',
+      confirmText: 'Block',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setActing(true);
+    try {
+      const { getUserService } = await import('../services/userService.js');
+      await getUserService().blockUser(user.uid, directPeerId);
+      toast.success(`${peerLabel} blocked`);
+      navigate('/messages');
+    } catch (err) {
+      toast.error(err?.message || 'Could not block user');
+      setActing(false);
+    }
+  };
+
+  const memberCount = unknownNumber(conv?.participants?.length);
   const memberNames = detailsList
     .filter((p) => p && typeof p === 'object')
     .map((p) => p.displayName || p.name || p.username)
     .filter(Boolean)
     .join(', ');
-  const canManageGroupPrefs = Boolean(
-    conv?.type !== 'group' ||
+
+  const isAdmin = Boolean(
     conv?.admins?.includes(user?.uid) ||
     conv?.ownerId === user?.uid ||
     conv?.createdBy === user?.uid ||
     ['owner', 'admin'].includes(conv?.roles?.[user?.uid])
   );
+  const isMod = Boolean(
+    isAdmin || conv?.moderators?.includes(user?.uid) || conv?.roles?.[user?.uid] === 'moderator'
+  );
+  const invitePolicy = conv?.settings?.whoCanInvite === 'all' ? 'everyone' : (conv?.settings?.whoCanInvite || 'moderators');
+  const canInviteMembers = Boolean(
+    conv?.type === 'group' && (
+      isAdmin ||
+      (invitePolicy === 'everyone' && conv?.participants?.includes(user?.uid)) ||
+      (invitePolicy === 'moderators' && isMod)
+    )
+  );
+  const canManageGroupPrefs = Boolean(conv?.type !== 'group' || isAdmin);
+
+  const heroTitle = conv?.title || conv?.name || directPeerProfile?.displayName || directPeerProfile?.name || 'Conversation';
+  const heroAvatar = conv?.photoURL || directPeerProfile?.photoURL || directPeerProfile?.avatar || null;
 
   return (
-    <div className={cn("flex-1 min-h-0 h-full overflow-y-auto", colors.bg)}>
+    <div data-material-tier={tier} className={cn('flex-1 min-h-0 h-full overflow-y-auto', colors.bg)}>
       {!hasTopAppBar && (
         <ScreenHeader title="Conversation Settings" onBack={() => navigate(-1)} />
       )}
 
-      <main className="max-w-md mx-auto px-4 py-6 space-y-4">
+      <main className="max-w-md mx-auto px-4 py-6 space-y-4 pb-12">
         {loading ? (
-          <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 text-arvdoul-purple animate-spin" /></div>
+          <div className="flex justify-center py-12">
+            <Loader2 className="w-6 h-6 text-arvdoul-purple animate-spin" aria-hidden="true" />
+          </div>
         ) : loadError ? (
-          <ErrorState
-            title="Unable to load conversation"
-            message={loadError}
-            onRetry={load}
-          />
+          <ErrorState title="Unable to load conversation" message={loadError} onRetry={load} />
         ) : (
           <>
             {/* Info card */}
-            <div className={cn("rounded-2xl p-5 text-center", colors.card)}>
-              <div className="w-16 h-16 mx-auto mb-3 rounded-2xl bg-arvdoul-purple/15 flex items-center justify-center">
-                <Users className="w-8 h-8 text-arvdoul-purple" />
-              </div>
-              <h2 className={cn("font-bold text-lg", colors.text)}>{conv?.title || conv?.name || 'Conversation'}</h2>
-              <p className={cn("text-sm mt-1 tabular-nums", colors.secondary)}>{memberCount === null ? 'Member count unavailable' : `${memberCount} members`}{memberNames ? ` · ${memberNames}` : ''}</p>
+            <div className={cn('rounded-2xl p-5 text-center', colors.card)}>
+              {heroAvatar ? (
+                <div className="w-16 h-16 mx-auto mb-3 rounded-2xl p-[2px]" style={{ background: BRAND_GRADIENT }}>
+                  <LazyImage
+                    src={getSafeAvatarUrl(heroAvatar, heroTitle, directPeerId || conversationId)}
+                    alt={heroTitle}
+                    className="w-full h-full rounded-[14px] object-cover"
+                  />
+                </div>
+              ) : (
+                <div className="w-16 h-16 mx-auto mb-3 rounded-2xl bg-arvdoul-purple/15 flex items-center justify-center">
+                  <Users className="w-8 h-8 text-arvdoul-purple" aria-hidden="true" />
+                </div>
+              )}
+              <h2 className={cn('font-bold text-lg', colors.text)}>{heroTitle}</h2>
+              <p className={cn('text-sm mt-1 tabular-nums', colors.secondary)}>
+                {memberCount === null ? 'Member count unavailable' : `${memberCount} members`}
+                {memberNames ? ` · ${memberNames}` : ''}
+              </p>
             </div>
 
-            {/* Actions */}
+            {/* Group Quick Management */}
             {conv?.type === 'group' && (
-              <button
-                type="button"
-                onClick={() => navigate(`/messages/${conversationId}/info`)}
-                className={cn("w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90", colors.card)}
-              >
-                <div className="w-10 h-10 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple flex items-center justify-center">
-                  <Info className="w-5 h-5" />
-                </div>
-                <div className="flex-1 text-left">
-                  <p className={cn("font-medium text-sm", colors.text)}>Group Information</p>
-                  <p className={cn("text-xs", colors.secondary)}>Manage members, invite links, and group description</p>
-                </div>
-              </button>
+              <div className="space-y-2.5">
+                {canInviteMembers && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddMembers(true)}
+                    className={cn(
+                      'w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-95 text-white shadow-sm',
+                    )}
+                    style={{ background: BRAND_GRADIENT }}
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center">
+                      <UserPlus className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="flex-1 text-left">
+                      <p className="font-semibold text-sm">Add Group Members</p>
+                      <p className="text-xs text-white/80">Invite friends or search anyone on Arvdoul</p>
+                    </div>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => navigate(`/messages/${conversationId}/info`)}
+                  className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
+                >
+                  <div className="w-10 h-10 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple flex items-center justify-center">
+                    <Info className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="flex-1 text-left">
+                    <p className={cn('font-medium text-sm', colors.text)}>Group Information & Permissions</p>
+                    <p className={cn('text-xs', colors.secondary)}>Edit photo, roles, invite links, and broadcast controls</p>
+                  </div>
+                </button>
+              </div>
             )}
 
+            {/* Pin / Mute / Archive */}
             <button
               type="button"
               onClick={togglePin}
               disabled={acting}
-              className={cn("w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90", colors.card)}
+              className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
             >
               <div className="w-10 h-10 rounded-xl bg-indigo-500/15 text-indigo-500 flex items-center justify-center">
-                <Pin className={cn("w-5 h-5", pinned && "rotate-45 text-arvdoul-purple")} />
+                <Pin className={cn('w-5 h-5', pinned && 'rotate-45 text-arvdoul-purple')} aria-hidden="true" />
               </div>
               <div className="flex-1 text-left">
-                <p className={cn("font-medium text-sm", colors.text)}>{pinned ? 'Unpin Conversation' : 'Pin Conversation'}</p>
-                <p className={cn("text-xs", colors.secondary)}>{pinned ? 'Remove from top of message list' : 'Keep at the top of your messages'}</p>
+                <p className={cn('font-medium text-sm', colors.text)}>{pinned ? 'Unpin Conversation' : 'Pin Conversation'}</p>
+                <p className={cn('text-xs', colors.secondary)}>{pinned ? 'Remove from top of message list' : 'Keep at the top of your messages'}</p>
               </div>
             </button>
 
@@ -263,42 +460,86 @@ export default function ConversationSettingsScreen() {
               type="button"
               onClick={toggleMute}
               disabled={acting}
-              className={cn("w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90", colors.card)}
+              className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
             >
               <div className="w-10 h-10 rounded-xl bg-arvdoul-purple/15 text-arvdoul-purple flex items-center justify-center">
-                {muted ? <BellOff className="w-5 h-5" /> : <Bell className="w-5 h-5" />}
+                {muted ? <BellOff className="w-5 h-5" aria-hidden="true" /> : <Bell className="w-5 h-5" aria-hidden="true" />}
               </div>
               <div className="flex-1 text-left">
-                <p className={cn("font-medium text-sm", colors.text)}>{muted ? 'Unmute Conversation' : 'Mute Conversation'}</p>
-                <p className={cn("text-xs", colors.secondary)}>{muted ? 'You will receive notifications again' : 'Stop receiving notifications'}</p>
+                <p className={cn('font-medium text-sm', colors.text)}>{muted ? 'Unmute Conversation' : 'Mute Conversation'}</p>
+                <p className={cn('text-xs', colors.secondary)}>{muted ? 'You will receive notifications again' : 'Stop receiving notifications'}</p>
               </div>
-              {acting && <Loader2 className="w-4 h-4 animate-spin text-arvdoul-purple" />}
+              {acting && <Loader2 className="w-4 h-4 animate-spin text-arvdoul-purple" aria-hidden="true" />}
             </button>
 
             <button
               type="button"
               onClick={toggleArchive}
               disabled={acting}
-              className={cn("w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90", colors.card)}
+              className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
             >
               <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
-                {archived ? <ArchiveRestore className="w-5 h-5" /> : <Archive className="w-5 h-5" />}
+                {archived ? <ArchiveRestore className="w-5 h-5" aria-hidden="true" /> : <Archive className="w-5 h-5" aria-hidden="true" />}
               </div>
               <div className="flex-1 text-left">
-                <p className={cn("font-medium text-sm", colors.text)}>{archived ? 'Unarchive Conversation' : 'Archive Conversation'}</p>
-                <p className={cn("text-xs", colors.secondary)}>{archived ? 'Move back to your main inbox' : 'Move to the Archived folder'}</p>
+                <p className={cn('font-medium text-sm', colors.text)}>{archived ? 'Unarchive Conversation' : 'Archive Conversation'}</p>
+                <p className={cn('text-xs', colors.secondary)}>{archived ? 'Move back to your main inbox' : 'Move to the Archived folder'}</p>
               </div>
-              {acting && <Loader2 className="w-4 h-4 animate-spin text-amber-500" />}
+              {acting && <Loader2 className="w-4 h-4 animate-spin text-amber-500" aria-hidden="true" />}
             </button>
 
-            <div className={cn("p-4 rounded-xl space-y-2.5", colors.card)}>
+            {/* Chat Wallpaper & Theme */}
+            <div className={cn('p-4 rounded-xl space-y-3', colors.card)}>
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
-                  <Timer className="w-5 h-5" />
+                <div className="w-10 h-10 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
+                  <Palette className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div className="flex-1 text-left">
-                  <p className={cn("font-medium text-sm", colors.text)}>Disappearing Messages</p>
-                  <p className={cn("text-xs", colors.secondary)}>
+                  <p className={cn('font-medium text-sm', colors.text)}>Chat Theme & Wallpaper</p>
+                  <p className={cn('text-xs', colors.secondary)}>Personalize the visual backdrop of this thread</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {CHAT_THEMES.map((preset) => {
+                  const active = selectedTheme === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectTheme(preset.id)}
+                      className={cn(
+                        'p-2 rounded-xl border text-left transition-all flex flex-col gap-1.5',
+                        active
+                          ? 'border-purple-500 ring-2 ring-purple-500/30'
+                          : isDark
+                            ? 'border-white/10 hover:bg-white/5'
+                            : 'border-slate-200 hover:bg-slate-50'
+                      )}
+                    >
+                      <div
+                        className="h-8 w-full rounded-lg flex items-center justify-center"
+                        style={{ background: preset.previewGradient }}
+                      >
+                        {active && <Check className="w-4 h-4 text-white drop-shadow" aria-hidden="true" />}
+                      </div>
+                      <span className={cn('text-[11px] font-semibold truncate block', colors.text)}>
+                        {preset.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Disappearing Messages */}
+            <div className={cn('p-4 rounded-xl space-y-2.5', colors.card)}>
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
+                  <Timer className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div className="flex-1 text-left">
+                  <p className={cn('font-medium text-sm', colors.text)}>Disappearing Messages</p>
+                  <p className={cn('text-xs', colors.secondary)}>
                     {canManageGroupPrefs
                       ? 'New messages expire automatically after the selected window'
                       : 'Only group admins can change disappearing message timers'}
@@ -319,12 +560,12 @@ export default function ConversationSettingsScreen() {
                     disabled={acting || !canManageGroupPrefs}
                     onClick={() => handleDisappearChange(opt.value)}
                     className={cn(
-                      "min-h-[38px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-50",
+                      'min-h-[38px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-50',
                       disappearAfter === opt.value
-                        ? "bg-arvdoul-purple text-white"
+                        ? 'bg-arvdoul-purple text-white'
                         : isDark
-                          ? "bg-white/5 hover:bg-white/10 text-slate-300"
-                          : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                          ? 'bg-white/5 hover:bg-white/10 text-slate-300'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                     )}
                   >
                     {opt.label}
@@ -333,20 +574,21 @@ export default function ConversationSettingsScreen() {
               </div>
             </div>
 
+            {/* Read Receipts */}
             <button
               type="button"
               onClick={toggleReadReceipts}
               disabled={acting || !canManageGroupPrefs}
-              className={cn("w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90 disabled:opacity-60", colors.card)}
+              className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90 disabled:opacity-60', colors.card)}
             >
               <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
-                {disableReceipts ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                {disableReceipts ? <EyeOff className="w-5 h-5" aria-hidden="true" /> : <Eye className="w-5 h-5" aria-hidden="true" />}
               </div>
               <div className="flex-1 text-left">
-                <p className={cn("font-medium text-sm", colors.text)}>
+                <p className={cn('font-medium text-sm', colors.text)}>
                   {disableReceipts ? 'Read Receipts Off' : 'Read Receipts On'}
                 </p>
-                <p className={cn("text-xs", colors.secondary)}>
+                <p className={cn('text-xs', colors.secondary)}>
                   {!canManageGroupPrefs
                     ? 'Only group admins can change read receipt settings'
                     : disableReceipts
@@ -356,30 +598,155 @@ export default function ConversationSettingsScreen() {
               </div>
             </button>
 
-            {conv?.type === 'group' && (
+            {/* E2EE Safety Code Verification (1:1) */}
+            {directPeerId && (
               <button
                 type="button"
-                onClick={handleLeave}
-                disabled={acting}
-                className={cn("w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90", colors.card)}
+                onClick={() => setShowSafetyModal(true)}
+                className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
               >
-                <div className="w-10 h-10 rounded-xl bg-red-500/15 text-red-500 flex items-center justify-center">
-                  <LogOut className="w-5 h-5" />
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
+                  <ShieldCheck className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div className="flex-1 text-left">
-                  <p className="text-sm font-medium text-red-500">Leave Conversation</p>
-                  <p className={cn("text-xs", colors.secondary)}>You will no longer see messages</p>
+                  <p className={cn('font-medium text-sm', colors.text)}>
+                    Verify Encryption Safety Code
+                  </p>
+                  <p className={cn('text-xs', colors.secondary)}>
+                    {safetyVerified ? 'Verified on this device' : 'Compare security digits with this contact'}
+                  </p>
                 </div>
+                {safetyVerified && (
+                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-500">
+                    Verified
+                  </span>
+                )}
               </button>
             )}
 
+            {/* Export Chat Transcript */}
+            <button
+              type="button"
+              onClick={handleExportChat}
+              disabled={exporting}
+              className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
+            >
+              <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center">
+                {exporting ? (
+                  <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="w-5 h-5" aria-hidden="true" />
+                )}
+              </div>
+              <div className="flex-1 text-left">
+                <p className={cn('font-medium text-sm', colors.text)}>Export Chat Transcript</p>
+                <p className={cn('text-xs', colors.secondary)}>Download recent messages as a readable .txt file</p>
+              </div>
+            </button>
+
+            {/* Clear / Delete / Leave / Block */}
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={handleClearChat}
+                disabled={acting}
+                className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
+              >
+                <div className="w-10 h-10 rounded-xl bg-slate-500/15 text-slate-400 flex items-center justify-center">
+                  <Clock className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div className="flex-1 text-left">
+                  <p className={cn('font-medium text-sm', colors.text)}>Clear Chat History</p>
+                  <p className={cn('text-xs', colors.secondary)}>Hide older messages from your view only</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDeleteChat}
+                disabled={acting}
+                className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
+              >
+                <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+                  <Trash2 className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div className="flex-1 text-left">
+                  <p className="text-sm font-medium text-rose-500">Delete Conversation</p>
+                  <p className={cn('text-xs', colors.secondary)}>Remove this chat from your inbox</p>
+                </div>
+              </button>
+
+              {conv?.type === 'group' && (
+                <button
+                  type="button"
+                  onClick={handleLeave}
+                  disabled={acting}
+                  className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
+                >
+                  <div className="w-10 h-10 rounded-xl bg-red-500/15 text-red-500 flex items-center justify-center">
+                    <LogOut className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="flex-1 text-left">
+                    <p className="text-sm font-medium text-red-500">Leave Group</p>
+                    <p className={cn('text-xs', colors.secondary)}>You will no longer see messages</p>
+                  </div>
+                </button>
+              )}
+
+              {directPeerId && (
+                <button
+                  type="button"
+                  onClick={handleBlockPeer}
+                  disabled={acting}
+                  className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
+                >
+                  <div className="w-10 h-10 rounded-xl bg-red-500/15 text-red-500 flex items-center justify-center">
+                    <Ban className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="flex-1 text-left">
+                    <p className="text-sm font-medium text-red-500">
+                      Block {directPeerProfile?.displayName || 'User'}
+                    </p>
+                    <p className={cn('text-xs', colors.secondary)}>Prevent calls, messages, and profile access</p>
+                  </div>
+                </button>
+              )}
+            </div>
+
             <div className="flex items-center justify-center gap-2 pt-2">
-              <Settings className="w-4 h-4 text-gray-400" />
-              <p className={cn("text-xs", colors.secondary)}>Arvdoul messaging</p>
+              <Settings className="w-4 h-4 text-gray-400" aria-hidden="true" />
+              <p className={cn('text-xs', colors.secondary)}>Arvdoul messaging</p>
             </div>
           </>
         )}
       </main>
+
+      <AddGroupMembersModal
+        isOpen={showAddMembers}
+        onClose={() => setShowAddMembers(false)}
+        conversationId={conversationId}
+        currentUserId={user?.uid}
+        existingMemberIds={conv?.participants || []}
+        onMembersAdded={(added) => {
+          setConv((prev) => {
+            if (!prev) return prev;
+            const nextIds = Array.from(new Set([...(prev.participants || []), ...added.map((u) => u.uid)]));
+            return { ...prev, participants: nextIds };
+          });
+        }}
+      />
+
+      {directPeerId && (
+        <SafetyNumberModal
+          isOpen={showSafetyModal}
+          onClose={() => setShowSafetyModal(false)}
+          conversationId={conversationId}
+          currentUserId={user?.uid}
+          peerUserId={directPeerId}
+          peerName={heroTitle}
+          onVerifiedChange={setSafetyVerified}
+        />
+      )}
     </div>
   );
 }
