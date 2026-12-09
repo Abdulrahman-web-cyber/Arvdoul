@@ -12,10 +12,11 @@ import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
 import { pickDisplayName } from '../services/profileReadModel.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
-import { ArrowLeft, Coins, Loader2, Send } from 'lucide-react';
+import { Coins, Loader2, Send } from 'lucide-react';
 
 import { VIRTUAL_GIFTS as GIFTS } from '../data/videoData';
 import { LazyImage } from '../components/Shared/LazyImage';
+import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
 
 export default function GiftScreen() {
   const { userId } = useParams();
@@ -119,21 +120,11 @@ export default function GiftScreen() {
 
   return (
     <div className={cn('min-h-screen pb-16 transition-colors', colors.bg)}>
-      <div className={cn(
-        'sticky top-0 z-30 border-b backdrop-blur-2xl',
-        isDark ? 'bg-[#03071B]/90 border-white/[0.08]' : 'bg-[#F6F8FC]/90 border-slate-200/80'
-      )}>
-        <div className="max-w-lg mx-auto px-4 py-3 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            aria-label="Back"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-2xl hover:bg-slate-200/60 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <h1 className={cn('font-bold text-base', colors.text)}>Send Gift</h1>
-          <div className={cn('ml-auto flex items-center gap-1.5 text-sm font-semibold tabular-nums px-3 py-1.5 rounded-xl border', colors.card, colors.text)}>
+      <ScreenHeader
+        title="Send Gift"
+        onBack={() => navigate(-1)}
+        actions={(
+          <div className={cn('flex items-center gap-1.5 text-sm font-semibold tabular-nums px-3 py-1.5 rounded-xl border', colors.card, colors.text)}>
             <Coins className="w-4 h-4 text-amber-500" aria-hidden="true" />
             <span>
               {balanceLoading
@@ -143,8 +134,8 @@ export default function GiftScreen() {
                   : balance.toLocaleString()}
             </span>
           </div>
-        </div>
-      </div>
+        )}
+      />
 
       <main className="max-w-lg mx-auto px-4 py-6">
         {/* Recipient */}
