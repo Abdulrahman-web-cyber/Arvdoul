@@ -13,8 +13,9 @@ import { toast } from 'sonner';
 import { useTheme } from '@context/ThemeContext';
 import { useAuth } from '@context/AuthContext';
 import { cn } from '../lib/utils';
+import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
 import {
-  ArrowLeft, HardDrive, Database, Download, Trash2, RefreshCw,
+  HardDrive, Database, Download, Trash2, RefreshCw,
   AlertTriangle, CheckCircle, FileJson
 } from 'lucide-react';
 
@@ -160,22 +161,12 @@ export default function DataUsageScreen() {
     <div className="min-h-screen pb-20" style={{
       background: brandCanvasBackground(isDark),
     }}>
+      <ScreenHeader title="Data Usage" onBack={() => navigate(-1)} />
       <motion.div
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
         className="p-4"
       >
-        <div className="flex items-center gap-4 mb-4">
-          <button
-            onClick={() => navigate(-1)}
-            className={cn("p-2 rounded-full", isDark ? "hover:bg-white/10" : "hover:bg-black/5")}
-          >
-            <ArrowLeft className="w-6 h-6" />
-          </button>
-          <h1 className={cn("text-2xl font-display font-bold", isDark ? "text-white" : "text-gray-900")}>
-            Data Usage
-          </h1>
-        </div>
 
         {/* Total Usage Card — REAL browser storage numbers */}
         <div className={cn(
