@@ -22,6 +22,7 @@ const VideoActionRail = memo(({
   likes = null,
   comments = null,
   shares = null,
+  saves = null,
   gifts = null,
   isLiked = false,
   isSaved = false,
@@ -40,6 +41,7 @@ const VideoActionRail = memo(({
     : 'bg-slate-100 border-slate-200 hover:bg-slate-200/80 shadow-sm';
   const iconColor = isDark ? 'text-white' : 'text-slate-800';
   const countColor = isDark ? 'text-white' : 'text-slate-800';
+  const btnFocus = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-2xl';
 
   return (
     <div className={`flex flex-wrap items-center justify-center gap-4 sm:gap-5 ${className}`}>
@@ -48,8 +50,8 @@ const VideoActionRail = memo(({
         type="button"
         whileTap={{ scale: 0.8 }}
         onClick={onLike}
-        aria-label={isLiked ? "Unlike video" : "Like video"}
-        className="flex flex-col items-center gap-1.5 p-2"
+        aria-label={isLiked ? "Unlike Spark" : "Like Spark"}
+        className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
         <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
           isLiked
@@ -70,8 +72,8 @@ const VideoActionRail = memo(({
         type="button"
         whileTap={{ scale: 0.8 }}
         onClick={onComment}
-        aria-label="Comment on video"
-        className="flex flex-col items-center gap-1.5 p-2"
+        aria-label="Comment on Spark"
+        className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
         <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${circleClass}`}>
           <MessageCircle className={`w-6 h-6 ${iconColor}`} />
@@ -84,8 +86,8 @@ const VideoActionRail = memo(({
         type="button"
         whileTap={{ scale: 0.8 }}
         onClick={onShare}
-        aria-label="Share video"
-        className="flex flex-col items-center gap-1.5 p-2"
+        aria-label="Share Spark"
+        className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
         <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${circleClass}`}>
           <Share2 className={`w-6 h-6 ${iconColor}`} />
@@ -98,8 +100,8 @@ const VideoActionRail = memo(({
         type="button"
         whileTap={{ scale: 0.8 }}
         onClick={onSave}
-        aria-label={isSaved ? 'Remove saved video' : 'Save video'}
-        className="flex flex-col items-center gap-1.5 p-2"
+        aria-label={isSaved ? 'Remove saved Spark' : 'Save Spark'}
+        className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
         <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
           isSaved
@@ -112,7 +114,9 @@ const VideoActionRail = memo(({
             }`}
           />
         </div>
-        <span className={`text-xs font-semibold tabular-nums ${countColor}`}>{isSaved ? 'Saved' : 'Save'}</span>
+        <span className={`text-xs font-semibold tabular-nums ${countColor}`}>
+          {saves != null ? formatViewCount(saves) : (isSaved ? 'Saved' : 'Save')}
+        </span>
       </motion.button>
 
       {/* Gift (optional) */}
@@ -121,8 +125,8 @@ const VideoActionRail = memo(({
           type="button"
           whileTap={{ scale: 0.8 }}
           onClick={onGift}
-          aria-label="Send coin gift"
-          className="flex flex-col items-center gap-1.5 p-2"
+          aria-label="Send coin gift or tip"
+          className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
         >
           <div className="w-12 h-12 rounded-full backdrop-blur-md border bg-amber-500/15 border-amber-500/35 hover:bg-amber-500/25 flex items-center justify-center transition-colors">
             <Gift className="w-6 h-6 text-amber-500" />
@@ -139,7 +143,7 @@ const VideoActionRail = memo(({
         whileTap={{ scale: 0.8 }}
         onClick={onMore}
         aria-label="More options"
-        className="flex flex-col items-center gap-1.5 p-2"
+        className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
         <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${circleClass}`}>
           <MoreHorizontal className={`w-6 h-6 ${iconColor}`} />
@@ -155,6 +159,7 @@ VideoActionRail.propTypes = {
   likes: PropTypes.number,
   comments: PropTypes.number,
   shares: PropTypes.number,
+  saves: PropTypes.number,
   gifts: PropTypes.number,
   isLiked: PropTypes.bool,
   isSaved: PropTypes.bool,

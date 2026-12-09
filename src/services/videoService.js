@@ -1413,7 +1413,12 @@ class UltimateVideoService {
   async purchaseVideoAccess(videoId) {
     await this.ensureInitialized();
     return dedupeRequest(`ppv_${videoId}`, async () => {
-      return (await this.fns.payPerView({ videoId, postId: videoId })).data;
+      const res = (await this.fns.payPerView({ videoId, postId: videoId })).data;
+      this.cache.invalidateVideo(videoId);
+      if (res?.postId && res.postId !== videoId) {
+        this.cache.invalidateVideo(res.postId);
+      }
+      return res;
     });
   }
 

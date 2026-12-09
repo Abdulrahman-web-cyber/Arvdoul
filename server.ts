@@ -506,7 +506,7 @@ async function startServer() {
   // Real-time WebSocket signaling & media relay on /ws
   // -------------------------------------------------------------------------
   const WS_MAX_PAYLOAD = 64 * 1024;
-  const ALLOWED_WS_ROLES = new Set(['host', 'cohost', 'speaker', 'listener', 'viewer']);
+  const ALLOWED_WS_ROLES = new Set(['broadcaster', 'host', 'cohost', 'speaker', 'listener', 'viewer']);
   const SELF_MUTABLE_ROLES = new Set(['listener', 'viewer']);
   const ROOM_ID_RE = /^[A-Za-z0-9:_-]{1,140}$/;
   const MAX_ROOM_PEERS = 250;

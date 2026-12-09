@@ -2968,16 +2968,33 @@ exports.sendLiveTip = functions.https.onCall(async (data, context) => {
         expireAt: liveTipExpireAt,
       });
 
+      const liveTipTS = admin.firestore.FieldValue.serverTimestamp();
+      t.set(admin.firestore().collection('creator_earnings_ledger').doc(), {
+        creatorId: recipientUid,
+        sourceType: 'tip',
+        sourceId: tipRef.id,
+        streamId,
+        grossCoins: amount,
+        platformFeeCoins: 0,
+        netCoins: amount,
+        currency: 'coins',
+        createdAt: liveTipTS,
+      });
+      t.set(admin.firestore().collection('users').doc(recipientUid), {
+        totalEarned: admin.firestore.FieldValue.increment(amount),
+        lifetimeCoinsEarned: admin.firestore.FieldValue.increment(amount),
+      }, { merge: true });
+
       createLedgerEntry(t, `users:${senderUid}`, `users:${recipientUid}`, amount, {
         reason: 'live_tip', streamId, transactionId: tipRef.id,
       });
 
-      const resultData = { success: true, newBalance: senderNewBalance, tipId: tipRef.id, recipientId: recipientUid };
+      const resultData = { success: true, newBalance: senderNewBalance, tipId: tipRef.id, recipientId: recipientUid, amount };
       t.set(ledgerRef, {
         function: 'sendLiveTip',
         userId: senderUid,
         result: resultData,
-        processedAt: admin.firestore.FieldValue.serverTimestamp(),
+        processedAt: liveTipTS,
         expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       });
 

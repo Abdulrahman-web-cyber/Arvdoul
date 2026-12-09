@@ -87,7 +87,7 @@ export function createRealtimeRoomClient() {
     };
 
     pc.ontrack = (ev) => {
-      const stream = ev.streams?.[0];
+      const stream = ev.streams?.[0] || (ev.track ? new MediaStream([ev.track]) : null);
       if (stream) {
         emit({ type: 'remote-stream', peerId: remotePeerId, stream });
       }
@@ -176,7 +176,7 @@ export function createRealtimeRoomClient() {
       const pc = peers.get(msg.fromPeerId);
       if (!pc) return;
       try {
-        if (!pc.currentRemoteDescription) {
+        if (pc.signalingState === 'have-local-offer') {
           await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
         }
       } catch {

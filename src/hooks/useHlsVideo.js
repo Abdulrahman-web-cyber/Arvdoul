@@ -60,6 +60,7 @@ export function useHlsVideo({
   const [storyboardUrl, setStoryboardUrl] = useState(video?.storyboardUrl || null);
   const [isBuffering, setIsBuffering] = useState(false);
   const [error, setError] = useState(null);
+  const [errorCode, setErrorCode] = useState(null);
   const [qualityLevels, setQualityLevels] = useState([]);
   const [currentLevel, setCurrentLevel] = useState(-1);
 
@@ -73,6 +74,7 @@ export function useHlsVideo({
   const resolvePlaybackSource = useCallback(async ({ forceRefresh = false } = {}) => {
     if (!enabled || !hasVideo) return null;
     setError(null);
+    setErrorCode(null);
 
     if (!forceRefresh && videoSignedUrl && (!isMuxStreamUrl(videoSignedUrl) || videoSignedUrl.includes('token='))) {
       setSrc(videoSignedUrl);
@@ -123,6 +125,7 @@ export function useHlsVideo({
           return rawFallbackUrl;
         }
         setError(err?.message || 'Unable to load Spark stream');
+        setErrorCode(err?.code || null);
         onError?.(err);
         return null;
       } finally {
@@ -210,6 +213,7 @@ export function useHlsVideo({
           : [];
         setQualityLevels(levels);
         setError(null);
+        setErrorCode(null);
       });
 
       hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => {
@@ -247,6 +251,7 @@ export function useHlsVideo({
 
         const err = new Error(data?.details || 'Stream playback failed');
         setError(err.message);
+        setErrorCode(status ? `http/${status}` : (data?.type || 'playback-error'));
         onError?.(err);
       });
 
@@ -335,6 +340,7 @@ export function useHlsVideo({
     isHls: isHlsSource(src),
     isBuffering,
     error,
+    errorCode,
     qualityLevels,
     currentLevel,
     setQualityLevel,

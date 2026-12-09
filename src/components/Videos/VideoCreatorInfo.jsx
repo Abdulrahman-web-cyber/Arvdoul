@@ -25,6 +25,8 @@ const VideoCreatorInfo = memo(({
   className = '',
 }) => {
   const { isDark = true } = useTheme() || {};
+  const displayName = creator.username ? `@${creator.username}` : resolveActorName([creator.name], creator.id);
+  const avatarInitial = (creator.name || creator.username || '?')[0]?.toUpperCase() || '?';
 
   return (
     <div className={`max-w-[75%] ${className}`}>
@@ -33,16 +35,31 @@ const VideoCreatorInfo = memo(({
         <motion.button
           type="button"
           whileTap={{ scale: 0.95 }}
-          onClick={onProfileClick}
-          className="relative shrink-0"
+          onClick={(e) => {
+            e.stopPropagation();
+            onProfileClick?.(e);
+          }}
+          aria-label={`View ${displayName} profile`}
+          className="relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
         >
-          <LazyImage
-            src={creator.avatar || '/assets/default-profile.png'}
-            alt={creator.name || creator.username || ''}
-            className={`w-12 h-12 rounded-full border-2 object-cover ${
-              isDark ? 'border-white/80' : 'border-slate-200 shadow-sm'
-            }`}
-          />
+          {creator.avatar ? (
+            <LazyImage
+              src={creator.avatar}
+              alt={creator.name || creator.username || ''}
+              className={`w-12 h-12 rounded-full border-2 object-cover ${
+                isDark ? 'border-white/80' : 'border-slate-200 shadow-sm'
+              }`}
+            />
+          ) : (
+            <div
+              className={`w-12 h-12 rounded-full border-2 flex items-center justify-center text-white font-bold text-base ${
+                isDark ? 'border-white/80' : 'border-slate-200 shadow-sm'
+              }`}
+              style={{ background: BRAND_GRADIENT }}
+            >
+              {avatarInitial}
+            </div>
+          )}
           {creator.isVerified && (
             <div
               className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center ring-2 ${
@@ -56,23 +73,35 @@ const VideoCreatorInfo = memo(({
         </motion.button>
 
         <div className="flex-1 min-w-0">
-          <p className={`font-semibold text-sm truncate ${isDark ? 'text-white' : 'text-slate-950'}`}>
-            {creator.username ? `@${creator.username}` : resolveActorName([creator.name], creator.id)}
-          </p>
-          {creator.username && creator.name && (
-            <p className={`text-xs truncate ${isDark ? 'text-white/70' : 'text-slate-600'}`}>
-              {creator.name}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onProfileClick?.(e);
+            }}
+            className="text-left min-w-0 block max-w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-md"
+          >
+            <p className={`font-semibold text-sm truncate ${isDark ? 'text-white' : 'text-slate-950'}`}>
+              {displayName}
             </p>
-          )}
+            {creator.username && creator.name && (
+              <p className={`text-xs truncate ${isDark ? 'text-white/70' : 'text-slate-600'}`}>
+                {creator.name}
+              </p>
+            )}
+          </button>
         </div>
 
         {!isFollowing && onFollow && (
           <motion.button
             type="button"
             whileTap={requested ? {} : { scale: 0.95 }}
-            onClick={requested ? undefined : onFollow}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!requested) onFollow(e);
+            }}
             disabled={requested || followBusy}
-            className={`px-4 py-1.5 min-h-[36px] rounded-full text-xs sm:text-sm font-semibold flex items-center gap-1.5 ${
+            className={`px-4 py-1.5 min-h-[44px] rounded-full text-xs sm:text-sm font-semibold flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               requested
                 ? isDark
                   ? 'bg-white/15 text-white/80'

@@ -13,7 +13,7 @@ import SparkModals from './SparkModals.jsx';
 import VideoTopBar from './VideoTopBar';
 import videoService from '../../services/videoService';
 import settingsService from '../../services/settingsService';
-import { Loader2, RefreshCw, AlertCircle } from 'lucide-react';
+import { Loader2, RefreshCw, AlertCircle, ChevronUp, ChevronDown } from 'lucide-react';
 import PropTypes from 'prop-types';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { TopAppLoadingBanner } from '../Navigation/RouteProgressBar';
@@ -33,6 +33,7 @@ import {
 const VideoFeed = memo(({
   videos: rawVideos = [],
   loading = false,
+  loadingMore = false,
   error = null,
   onLoadMore,
   onRefresh,
@@ -191,11 +192,11 @@ const VideoFeed = memo(({
       setCurrentIndex(newIndex);
       storeSetIndex(newIndex);
 
-      if (newIndex >= videos.length - 2 && hasMore && onLoadMore && !loading) {
+      if (newIndex >= videos.length - 2 && hasMore && onLoadMore && !loading && !loadingMore) {
         onLoadMore();
       }
     }
-  }, [currentIndex, videos.length, hasMore, onLoadMore, loading, storeSetIndex]);
+  }, [currentIndex, videos.length, hasMore, onLoadMore, loading, loadingMore, storeSetIndex]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -350,7 +351,7 @@ const VideoFeed = memo(({
           <EmptyState onRefresh={onRefresh} isDark={isDark} />
         ) : null}
 
-        {loading && videos.length > 0 && (
+        {loadingMore && videos.length > 0 && (
           <div className={`h-24 flex items-center justify-center backdrop-blur-xl ${
             isDark ? 'bg-black/80' : 'bg-[#F6F8FC]/90'
           }`}>
@@ -358,6 +359,45 @@ const VideoFeed = memo(({
           </div>
         )}
       </div>
+
+      {/* Desktop Flanking Stepper Controls */}
+      {videos.length > 1 && (
+        <div className="hidden lg:flex flex-col items-center gap-3 fixed right-8 top-1/2 -translate-y-1/2 z-30">
+          <button
+            type="button"
+            onClick={() => scrollToIndex(currentIndex - 1)}
+            disabled={currentIndex === 0}
+            aria-label="Previous Spark"
+            className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none backdrop-blur-xl border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+              isDark
+                ? 'bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-white'
+                : 'bg-white/95 hover:bg-white border-slate-200/90 text-slate-900 shadow-lg'
+            }`}
+          >
+            <ChevronUp className="w-5 h-5" aria-hidden="true" />
+          </button>
+          <span className={`text-[11px] font-bold tabular-nums px-2.5 py-1 rounded-full border ${
+            isDark
+              ? 'text-white/70 bg-white/[0.06] border-white/10'
+              : 'text-slate-700 bg-white/95 border-slate-200/90 shadow-sm'
+          }`}>
+            {currentIndex + 1} / {videos.length}
+          </span>
+          <button
+            type="button"
+            onClick={() => scrollToIndex(currentIndex + 1)}
+            disabled={currentIndex >= videos.length - 1}
+            aria-label="Next Spark"
+            className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none backdrop-blur-xl border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+              isDark
+                ? 'bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-white'
+                : 'bg-white/95 hover:bg-white border-slate-200/90 text-slate-900 shadow-lg'
+            }`}
+          >
+            <ChevronDown className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Cold-only Sparks skeleton when feed has no cached items yet */}
       {loading && videos.length === 0 && (
@@ -463,6 +503,7 @@ EmptyState.propTypes = {
 VideoFeed.propTypes = {
   videos: PropTypes.arrayOf(PropTypes.object),
   loading: PropTypes.bool,
+  loadingMore: PropTypes.bool,
   error: PropTypes.string,
   onLoadMore: PropTypes.func,
   onRefresh: PropTypes.func,

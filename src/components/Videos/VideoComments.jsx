@@ -2,8 +2,9 @@
 
 import { logger as __log } from '../../utils/Logger.js';
 import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Heart, Reply, Send, BadgeCheck, Smile, Crown, Sparkles, Trash2, Pencil, Flag, Check, Loader2 } from 'lucide-react';
+import { X, Heart, Reply, Send, BadgeCheck, Smile, Crown, Sparkles, Trash2, Pencil, Flag, Check, Loader2, Lock } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { formatTimeAgo, SPRING_ANIMATION } from '../../utils/videoUtils';
@@ -36,6 +37,7 @@ const VideoComments = memo(({
   onCommentAdded,
   onCommentDeleted,
 }) => {
+  const navigate = useNavigate();
   const { isDark } = useTheme();
   const { user, userProfile } = useAuth();
   const { tier: materialTier, blurEnabled } = useAdaptiveMaterial();
@@ -64,6 +66,7 @@ const VideoComments = memo(({
     : 'post';
   const expectedCommentsCount = Number(video?.stats?.comments ?? video?.commentsCount ?? video?.comments ?? 0) || 0;
   const creatorOwnerId = video?.userId || video?.authorId || video?.creatorId || video?.creator?.id || null;
+  const commentsDisabled = video?.enableComments === false || video?.engagementControls?.comments === false;
 
   const currentUserAvatar = useMemo(() => {
     const uid = currentUid || user?.uid;
@@ -157,6 +160,23 @@ const VideoComments = memo(({
     })();
     return () => { cancelled = true; };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  const handleNavigateProfile = useCallback((uid) => {
+    if (!uid) return;
+    onClose?.();
+    navigate(`/profile/${uid}`);
+  }, [navigate, onClose]);
 
   const visibleComments = useMemo(
     () => comments.filter((c) => !blockedUserIds.has(c.user?.id)),
@@ -318,6 +338,10 @@ const VideoComments = memo(({
   }, [mapComment, replyCursorMap]);
 
   const handleSubmit = async () => {
+    if (commentsDisabled) {
+      toast.info('Comments are turned off for this Spark');
+      return;
+    }
     if (!newComment.trim() || !canonicalTargetId || submitting) return;
 
     const textToSend = newComment.trim();
@@ -747,7 +771,7 @@ const VideoComments = memo(({
                     key={mode}
                     type="button"
                     onClick={() => setSortBy(mode)}
-                    className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                    className={`min-h-[40px] px-3 py-1 rounded-lg text-xs font-semibold transition-all focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
                       sortBy === mode
                         ? 'text-white shadow-sm'
                         : isDark ? 'text-white/60 hover:text-white' : 'text-slate-600 hover:text-slate-900'
@@ -815,6 +839,8 @@ const VideoComments = memo(({
                     loadingReplies={Boolean(loadingRepliesMap[comment.id])}
                     hasMoreReplies={Boolean(replyCursorMap[comment.id]) || ((comment.repliesCount || 0) > (comment.replies?.length || 0))}
                     blockedUserIds={blockedUserIds}
+                    commentsDisabled={commentsDisabled}
+                    onProfileClick={handleNavigateProfile}
                     onLike={handleLike}
                     onReact={handleReactComment}
                     onReply={() => handleReply(comment)}
@@ -848,7 +874,7 @@ const VideoComments = memo(({
           </div>
 
           {/* Reply Indicator Bar */}
-          {replyTo && (
+          {replyTo && !commentsDisabled && (
             <div className={`px-5 py-2 border-t flex items-center justify-between ${
               isDark ? 'bg-purple-950/40 border-purple-500/20' : 'bg-purple-50 border-purple-200'
             }`}>
@@ -860,84 +886,95 @@ const VideoComments = memo(({
                 type="button"
                 onClick={() => setReplyTo(null)}
                 aria-label="Cancel reply"
-                className="text-purple-400 hover:text-purple-300 p-1 rounded-md"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-purple-400 hover:text-purple-300 rounded-full"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           )}
 
-          {/* Quick Reaction Emojis Ribbon */}
-          <div className={`px-5 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar border-t ${
-            isDark ? 'border-white/5 bg-white/[0.02]' : 'border-slate-200/70 bg-white/60'
-          }`}>
-            <span className={`text-[11px] font-bold uppercase tracking-wider flex-shrink-0 flex items-center gap-1 ${
-              isDark ? 'text-white/40' : 'text-slate-500'
+          {commentsDisabled ? (
+            <div className={`p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t flex items-center justify-center gap-2 text-xs font-semibold ${
+              isDark ? 'border-white/10 bg-[#03071B]/95 text-white/60' : 'border-slate-200 bg-white text-slate-500'
             }`}>
-              <Smile className="w-3.5 h-3.5" /> React:
-            </span>
-            {EMOJI_PRESETS.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                onClick={() => handleEmojiClick(emoji)}
-                className={`px-2.5 py-1 rounded-full text-sm transition-transform hover:scale-110 active:scale-95 flex-shrink-0 ${
-                  isDark ? 'bg-white/5 hover:bg-white/15' : 'bg-white hover:bg-slate-100 border border-slate-200'
-                }`}
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
-
-          {/* Input Bar */}
-          <div className={`p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t ${isDark ? 'border-white/10 bg-[#03071B]/95' : 'border-slate-200 bg-white'}`}>
-            <div className="flex items-center gap-3">
-              <div
-                className="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-xs shadow-sm shadow-black/20 shrink-0 overflow-hidden"
-                style={{ background: BRAND_GRADIENT }}
-              >
-                {currentUserAvatar ? (
-                  <LazyImage src={currentUserAvatar} alt="Your avatar" className="w-full h-full object-cover" />
-                ) : (
-                  currentUserInitial
-                )}
-              </div>
-              <div className="flex-1 relative flex items-center">
-                <input
-                  aria-label="Add a comment"
-                  ref={inputRef}
-                  type="text"
-                  value={newComment}
-                  onChange={(e) => setNewComment(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
-                  placeholder={replyTo ? `Reply to ${replyToLabel}...` : 'Add a comment...'}
-                  className={`w-full min-h-[44px] text-sm rounded-full pl-4 pr-12 py-2.5 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple border transition-all ${
-                    isDark
-                      ? 'bg-white/10 text-white placeholder-white/40 border-white/10'
-                      : 'bg-slate-100 text-slate-900 placeholder-slate-500 border-slate-200'
-                  }`}
-                  maxLength={500}
-                />
-                {newComment.length > 0 && (
-                  <span className={`absolute right-3 text-[10px] font-mono tabular-nums ${isDark ? 'text-white/40' : 'text-slate-400'}`}>
-                    {500 - newComment.length}
-                  </span>
-                )}
-              </div>
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.9 }}
-                onClick={handleSubmit}
-                disabled={!newComment.trim() || submitting}
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-md shadow-black/25 shrink-0 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
-                style={{ background: BRAND_GRADIENT }}
-                aria-label="Send comment"
-              >
-                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4 translate-x-0.5" />}
-              </motion.button>
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>Comments are turned off by the creator for this Spark</span>
             </div>
-          </div>
+          ) : (
+            <>
+              {/* Quick Reaction Emojis Ribbon */}
+              <div className={`px-5 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar border-t ${
+                isDark ? 'border-white/5 bg-white/[0.02]' : 'border-slate-200/70 bg-white/60'
+              }`}>
+                <span className={`text-[11px] font-bold uppercase tracking-wider flex-shrink-0 flex items-center gap-1 ${
+                  isDark ? 'text-white/40' : 'text-slate-500'
+                }`}>
+                  <Smile className="w-3.5 h-3.5" /> React:
+                </span>
+                {EMOJI_PRESETS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => handleEmojiClick(emoji)}
+                    className={`min-h-[32px] px-2.5 py-1 rounded-full text-sm transition-transform hover:scale-110 active:scale-95 flex-shrink-0 ${
+                      isDark ? 'bg-white/5 hover:bg-white/15' : 'bg-white hover:bg-slate-100 border border-slate-200'
+                    }`}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+
+              {/* Input Bar */}
+              <div className={`p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t ${isDark ? 'border-white/10 bg-[#03071B]/95' : 'border-slate-200 bg-white'}`}>
+                <div className="flex items-center gap-3">
+                  <div
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-xs shadow-sm shadow-black/20 shrink-0 overflow-hidden"
+                    style={{ background: BRAND_GRADIENT }}
+                  >
+                    {currentUserAvatar ? (
+                      <LazyImage src={currentUserAvatar} alt="Your avatar" className="w-full h-full object-cover" />
+                    ) : (
+                      currentUserInitial
+                    )}
+                  </div>
+                  <div className="flex-1 relative flex items-center">
+                    <input
+                      aria-label="Add a comment"
+                      ref={inputRef}
+                      type="text"
+                      value={newComment}
+                      onChange={(e) => setNewComment(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
+                      placeholder={replyTo ? `Reply to ${replyToLabel}...` : 'Add a comment...'}
+                      className={`w-full min-h-[44px] text-sm rounded-full pl-4 pr-12 py-2.5 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple border transition-all ${
+                        isDark
+                          ? 'bg-white/10 text-white placeholder-white/40 border-white/10'
+                          : 'bg-slate-100 text-slate-900 placeholder-slate-500 border-slate-200'
+                      }`}
+                      maxLength={500}
+                    />
+                    {newComment.length > 0 && (
+                      <span className={`absolute right-3 text-[10px] font-mono tabular-nums ${isDark ? 'text-white/40' : 'text-slate-400'}`}>
+                        {500 - newComment.length}
+                      </span>
+                    )}
+                  </div>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.9 }}
+                    onClick={handleSubmit}
+                    disabled={!newComment.trim() || submitting}
+                    className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-md shadow-black/25 shrink-0 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                    style={{ background: BRAND_GRADIENT }}
+                    aria-label="Send comment"
+                  >
+                    {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4 translate-x-0.5" />}
+                  </motion.button>
+                </div>
+              </div>
+            </>
+          )}
         </motion.div>
       </motion.div>
     </AnimatePresence>
@@ -954,6 +991,8 @@ const CommentItem = memo(({
   loadingReplies = false,
   hasMoreReplies = false,
   blockedUserIds,
+  commentsDisabled = false,
+  onProfileClick,
   onLike,
   onReact,
   onReply,
@@ -1004,8 +1043,11 @@ const CommentItem = memo(({
 
   return (
     <div className="flex gap-3 group">
-      <div
-        className="w-9 h-9 rounded-full flex-shrink-0 flex items-center justify-center text-white font-bold text-xs ring-1 ring-white/20 shadow-md overflow-hidden"
+      <button
+        type="button"
+        onClick={() => onProfileClick?.(comment.user?.id)}
+        aria-label={`View ${comment.user.username ? `@${comment.user.username}` : comment.user.name} profile`}
+        className="w-9 h-9 rounded-full flex-shrink-0 flex items-center justify-center text-white font-bold text-xs ring-1 ring-white/20 shadow-md overflow-hidden focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
         style={{ background: BRAND_GRADIENT }}
       >
         {comment.user.avatar ? (
@@ -1013,13 +1055,17 @@ const CommentItem = memo(({
         ) : (
           comment.user.name?.[0]?.toUpperCase() || '?'
         )}
-      </div>
+      </button>
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className={`${isDark ? 'text-white' : 'text-slate-900'} font-bold text-xs tracking-tight`}>
+          <button
+            type="button"
+            onClick={() => onProfileClick?.(comment.user?.id)}
+            className={`${isDark ? 'text-white hover:text-purple-300' : 'text-slate-900 hover:text-purple-700'} font-bold text-xs tracking-tight transition-colors`}
+          >
             {comment.user.username ? `@${comment.user.username}` : comment.user.name}
-          </span>
+          </button>
           {comment.user.isCreator && (
             <span className={`px-1.5 py-0.5 rounded-md border text-[9px] font-bold flex items-center gap-0.5 ${
               isDark ? 'bg-purple-500/20 text-purple-300 border-purple-500/40' : 'bg-purple-100 text-purple-700 border-purple-200'
@@ -1153,16 +1199,18 @@ const CommentItem = memo(({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onReply}
-            className={`flex items-center gap-1 transition-colors text-xs font-semibold ${
-              isDark ? 'text-white/50 hover:text-white' : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <Reply className="w-3.5 h-3.5" />
-            <span>Reply</span>
-          </button>
+          {!commentsDisabled && (
+            <button
+              type="button"
+              onClick={onReply}
+              className={`flex items-center gap-1 transition-colors text-xs font-semibold ${
+                isDark ? 'text-white/50 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              <Reply className="w-3.5 h-3.5" />
+              <span>Reply</span>
+            </button>
+          )}
 
           {isCommentOwner ? (
             <div className="flex items-center gap-3 ml-auto">
@@ -1252,8 +1300,11 @@ const CommentItem = memo(({
                 const isReplyOwner = Boolean(currentUid && reply.user?.id === currentUid);
                 return (
                   <div key={reply.id} className="flex gap-2.5">
-                    <div
-                      className="w-7 h-7 rounded-full flex-shrink-0 flex items-center justify-center text-white font-bold text-[10px] overflow-hidden"
+                    <button
+                      type="button"
+                      onClick={() => onProfileClick?.(reply.user?.id)}
+                      aria-label={`View ${reply.user.username ? `@${reply.user.username}` : reply.user.name} profile`}
+                      className="w-7 h-7 rounded-full flex-shrink-0 flex items-center justify-center text-white font-bold text-[10px] overflow-hidden focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       {reply.user.avatar ? (
@@ -1261,12 +1312,16 @@ const CommentItem = memo(({
                       ) : (
                         reply.user.name?.[0]?.toUpperCase() || '?'
                       )}
-                    </div>
+                    </button>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className={`${isDark ? 'text-white' : 'text-slate-900'} font-semibold text-xs`}>
+                        <button
+                          type="button"
+                          onClick={() => onProfileClick?.(reply.user?.id)}
+                          className={`${isDark ? 'text-white hover:text-purple-300' : 'text-slate-900 hover:text-purple-700'} font-semibold text-xs transition-colors`}
+                        >
                           {reply.user.username ? `@${reply.user.username}` : reply.user.name}
-                        </span>
+                        </button>
                         {reply.user.isCreator && (
                           <span className={`px-1 py-0.5 rounded text-[8px] font-bold ${
                             isDark ? 'bg-purple-500/20 text-purple-300' : 'bg-purple-100 text-purple-700'
@@ -1492,6 +1547,8 @@ CommentItem.propTypes = {
   loadingReplies: PropTypes.bool,
   hasMoreReplies: PropTypes.bool,
   blockedUserIds: PropTypes.instanceOf(Set),
+  commentsDisabled: PropTypes.bool,
+  onProfileClick: PropTypes.func,
   onLike: PropTypes.func.isRequired,
   onReact: PropTypes.func,
   onReply: PropTypes.func.isRequired,

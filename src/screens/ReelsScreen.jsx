@@ -33,7 +33,10 @@ import {
   ArrowLeft,
   ChevronUp,
   ChevronDown,
+  Lock,
+  Loader2,
 } from "lucide-react";
+import { toast } from 'sonner';
 import videoService from '../services/videoService';
 import useHlsVideo from '../hooks/useHlsVideo.js';
 import { useSparkViewTracking, adjustSparkCounter } from '../hooks/useSparkInteractions.js';
@@ -126,6 +129,8 @@ export default function ReelsScreen() {
   const [playback, setPlayback] = useState({ currentTime: 0, duration: 0, progress: 0 });
   const [tapFeedback, setTapFeedback] = useState(null); // 'play' | 'pause' | null
   const [captionExpanded, setCaptionExpanded] = useState(false);
+  const [reelPaywall, setReelPaywall] = useState(null);
+  const [unlockingReel, setUnlockingReel] = useState(false);
 
   const videoRef = useRef(null);
   const touchStartY = useRef(0);
@@ -135,6 +140,8 @@ export default function ReelsScreen() {
   const burstTimerRef = useRef(null);
 
   const currentReel = reels[currentReelIndex] || null;
+  const giftsDisabled = currentReel?.enableGifts === false || currentReel?.engagementControls?.gifts === false;
+  const commentsDisabled = currentReel?.enableComments === false || currentReel?.engagementControls?.comments === false;
 
   const hls = useHlsVideo({
     videoRef,
@@ -142,6 +149,41 @@ export default function ReelsScreen() {
     signedUrlCacheKey: currentReel?.canonicalPostId || currentReel?.id,
     enabled: Boolean(currentReel),
   });
+
+  const isReelAccessDenied = Boolean(
+    hls.error && (
+      /permission-denied|access-denied|http\/401|http\/403/i.test(String(hls.errorCode || '')) ||
+      /payment required|access denied|unlock/i.test(String(hls.error || ''))
+    )
+  );
+
+  useEffect(() => {
+    setReelPaywall(null);
+    if (!currentReel?.id || !isReelAccessDenied) return undefined;
+    let cancelled = false;
+    videoService.getVideoPaywallInfo(currentReel.canonicalPostId || currentReel.id)
+      .then((info) => {
+        if (!cancelled && info) setReelPaywall(info);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [currentReel?.id, currentReel?.canonicalPostId, isReelAccessDenied]);
+
+  const handleUnlockReel = async () => {
+    const targetId = reelPaywall?.id || currentReel?.canonicalPostId || currentReel?.id;
+    if (!targetId || unlockingReel) return;
+    setUnlockingReel(true);
+    try {
+      await videoService.purchaseVideoAccess(targetId);
+      toast.success('Spark unlocked');
+      setReelPaywall(null);
+      await hls.refreshPlaybackUrl();
+    } catch (err) {
+      toast.error(err?.message || 'Could not unlock this Spark');
+    } finally {
+      setUnlockingReel(false);
+    }
+  };
 
   const loadReels = useCallback(async (tab) => {
     if (tab === 'following' && authLoading) return;
@@ -638,15 +680,55 @@ export default function ReelsScreen() {
             )}
           </AnimatePresence>
 
-          {/* HLS Stream Recovery Pill */}
-          {hls.error && (
+          {/* HLS Stream Recovery / PPV Lock Overlay */}
+          {hls.error && isReelAccessDenied ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute z-30 mx-6 max-w-[310px] rounded-3xl bg-[#03071B]/85 backdrop-blur-2xl border border-white/15 p-5 text-center text-white shadow-2xl space-y-3"
+            >
+              <div className="w-11 h-11 mx-auto rounded-2xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center">
+                <Lock className="w-5 h-5 text-amber-300" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-sm font-bold">{reelPaywall?.title || 'Paid Spark'}</p>
+                <p className="text-xs text-white/75 mt-1">
+                  {Number(reelPaywall?.price) > 0
+                    ? `Unlock this Spark for ${Number(reelPaywall.price)} coins to continue watching.`
+                    : 'Unlock this Spark to continue watching.'}
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleUnlockReel}
+                  disabled={unlockingReel}
+                  className="min-h-[44px] px-4 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  {unlockingReel && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                  <span>
+                    {unlockingReel
+                      ? 'Unlocking…'
+                      : (Number(reelPaywall?.price) > 0 ? `Unlock · ${Number(reelPaywall.price)} coins` : 'Unlock Spark')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/sparks/${currentReel?.canonicalPostId || currentReel?.id}`)}
+                  className="min-h-[44px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                >
+                  Details
+                </button>
+              </div>
+            </div>
+          ) : hls.error && (
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 hls.refreshPlaybackUrl();
               }}
-              className="absolute z-30 px-4 py-2.5 rounded-full bg-black/75 backdrop-blur-xl border border-red-400/40 text-white text-xs font-semibold shadow-xl hover:bg-black/90 transition"
+              className="absolute z-30 min-h-[44px] px-4 py-2.5 rounded-full bg-black/75 backdrop-blur-xl border border-red-400/40 text-white text-xs font-semibold shadow-xl hover:bg-black/90 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Stream interrupted — Tap to retry
             </button>
@@ -695,7 +777,7 @@ export default function ReelsScreen() {
                 type="button"
                 aria-label="Open Arvdoul Sparks"
                 onClick={() => navigate('/sparks')}
-                className="min-w-[40px] min-h-[40px] rounded-full bg-[#03071B]/45 backdrop-blur-xl border border-white/15 flex items-center justify-center hover:bg-[#03071B]/70 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-[#03071B]/45 backdrop-blur-xl border border-white/15 flex items-center justify-center hover:bg-[#03071B]/70 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <ArvdoulEmblem size={24} theme="dark" />
               </button>
@@ -839,11 +921,16 @@ export default function ReelsScreen() {
           <button
             type="button"
             onClick={() => setSheetView('comments')}
-            aria-label="Comments"
+            aria-label={commentsDisabled ? 'Comments (turned off)' : 'Comments'}
             className="flex flex-col items-center gap-1 group active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
-            <div className={cn("w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-colors", railPillClass)}>
+            <div className={cn("relative w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-colors", railPillClass)}>
               <MessageCircle className="w-5 h-5" aria-hidden="true" />
+              {commentsDisabled && (
+                <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-slate-900 border border-white/25 flex items-center justify-center">
+                  <Lock className="w-2.5 h-2.5 text-white/80" aria-hidden="true" />
+                </span>
+              )}
             </div>
             <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
               {currentReel.stats.comments == null ? '—' : currentReel.stats.comments.toLocaleString()}
@@ -884,24 +971,26 @@ export default function ReelsScreen() {
           </button>
 
           {/* Coin Gift Button */}
-          <button
-            type="button"
-            onClick={() => setGiftModal(true)}
-            aria-label="Send a coin gift"
-            className="flex flex-col items-center gap-1 group active:scale-90 transition-transform text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
-          >
-            <div className={cn(
-              "w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center shadow-arvdoul-glow transition-colors",
-              isDark
-                ? "bg-amber-500/20 border-amber-500/45 hover:bg-amber-500/30"
-                : "bg-white/90 border-amber-300 hover:bg-amber-50 shadow-lg"
-            )}>
-              <Gift className="w-5 h-5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
-            </div>
-            <span className="text-[11px] font-black text-amber-400 drop-shadow tabular-nums">
-              {currentReel.stats.gifts == null ? '—' : currentReel.stats.gifts.toLocaleString()}
-            </span>
-          </button>
+          {!giftsDisabled && (
+            <button
+              type="button"
+              onClick={() => setGiftModal(true)}
+              aria-label="Send a coin gift"
+              className="flex flex-col items-center gap-1 group active:scale-90 transition-transform text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
+            >
+              <div className={cn(
+                "w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center shadow-arvdoul-glow transition-colors",
+                isDark
+                  ? "bg-amber-500/20 border-amber-500/45 hover:bg-amber-500/30"
+                  : "bg-white/90 border-amber-300 hover:bg-amber-50 shadow-lg"
+              )}>
+                <Gift className="w-5 h-5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+              </div>
+              <span className="text-[11px] font-black text-amber-400 drop-shadow tabular-nums">
+                {currentReel.stats.gifts == null ? '—' : currentReel.stats.gifts.toLocaleString()}
+              </span>
+            </button>
+          )}
 
           {/* More Options */}
           <button
@@ -948,7 +1037,7 @@ export default function ReelsScreen() {
                 type="button"
                 onClick={() => handleFollow(currentReel.creator)}
                 className={cn(
-                  "min-h-[34px] px-3.5 rounded-full text-xs font-bold transition-all shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                  "min-h-[40px] px-3.5 rounded-full text-xs font-bold transition-all shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                   currentReel.creator.isFollowing
                     ? "bg-white/15 backdrop-blur-md border-white/20 text-white"
                     : currentReel.creator.requestStatus === 'pending'
@@ -963,6 +1052,12 @@ export default function ReelsScreen() {
               </button>
             )}
           </div>
+
+          {currentReel.commercialDisclosure && (
+            <span className="inline-block px-2 py-0.5 rounded-md bg-white/15 backdrop-blur-md text-[10px] font-bold uppercase tracking-wider text-white/90">
+              Paid partnership
+            </span>
+          )}
 
           {currentReel.title && (
             <div className="space-y-1">

@@ -89,7 +89,7 @@ const VideoTopBar = memo(({
               type="button"
               onClick={() => onTabChange?.(tab.id)}
               aria-pressed={isActive}
-              className={`relative min-h-[40px] px-2.5 sm:px-3.5 text-xs sm:text-sm font-extrabold tracking-wide whitespace-nowrap shrink-0 transition-all flex items-center gap-1 rounded-full ${
+              className={`relative min-h-[44px] px-2.5 sm:px-3.5 text-xs sm:text-sm font-extrabold tracking-wide whitespace-nowrap shrink-0 transition-all flex items-center gap-1 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                 isActive
                   ? isDark ? 'text-white' : 'text-slate-950'
                   : isDark ? 'text-white/65 hover:text-white/95' : 'text-slate-600 hover:text-slate-950'
@@ -130,7 +130,7 @@ const VideoTopBar = memo(({
             whileTap={{ scale: 0.9 }}
             whileHover={{ scale: 1.05 }}
             onClick={onToggleViewMode}
-            className={`w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-all shadow-lg ${iconBtnClass}`}
+            className={`w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-all shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${iconBtnClass}`}
             title={viewMode === 'feed' ? 'Explore Grid View' : 'Sparks Feed'}
             aria-label={viewMode === 'feed' ? 'Switch to Grid view' : 'Switch to Sparks feed'}
           >
@@ -148,7 +148,7 @@ const VideoTopBar = memo(({
             whileTap={{ scale: 0.9 }}
             whileHover={{ scale: 1.05 }}
             onClick={onOpenReels}
-            className={`w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-all shadow-lg ${
+            className={`w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-all shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               isDark
                 ? 'bg-black/45 border-white/20 text-amber-300 hover:text-amber-200 hover:bg-white/15'
                 : 'bg-white/90 border-slate-200/90 text-amber-600 hover:text-amber-700 hover:bg-white'
@@ -165,7 +165,7 @@ const VideoTopBar = memo(({
           whileTap={{ scale: 0.9 }}
           whileHover={{ scale: 1.05 }}
           onClick={onOpenSearch || (() => navigate('/search'))}
-          className={`w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-all shadow-lg ${iconBtnClass}`}
+          className={`w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-all shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${iconBtnClass}`}
           title="Search Sparks"
           aria-label="Search Sparks"
         >
@@ -177,7 +177,7 @@ const VideoTopBar = memo(({
           whileTap={{ scale: 0.9 }}
           whileHover={{ scale: 1.05 }}
           onClick={onCreateVideo || (() => navigate('/create-post?type=video'))}
-          className="relative w-11 h-11 rounded-full border border-white/30 flex items-center justify-center text-white shadow-xl transition-transform"
+          className="relative w-11 h-11 rounded-full border border-white/30 flex items-center justify-center text-white shadow-xl transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           style={{
             background: BRAND_GRADIENT,
             boxShadow: `0 6px 20px ${brandRgba(0.4)}`,

@@ -20,6 +20,7 @@ import { cn } from '../lib/utils';
 import { formatDuration } from '../utils/videoUtils';
 import { Volume2, VolumeX, Loader2, Play, Trash2, Clock, Lock } from 'lucide-react';
 import { LazyImage } from '../components/Shared/LazyImage';
+import RichText from '../components/Shared/RichText.jsx';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
 import {
@@ -309,21 +310,17 @@ export default function VideoDetailScreen() {
   }, [video?.id]);
 
   const handleUnlock = async () => {
-    if (!paywall?.id) return;
+    if (!paywall?.id || unlocking) return;
     setUnlocking(true);
     try {
       await videoService.purchaseVideoAccess(paywall.id);
       toast.success('Spark unlocked');
       setPaywall(null);
-      setLoading(true);
-      const res = await videoService.getVideo(paywall.id, { cacheFirst: false });
-      if (res?.success && res.video) setVideo(res.video);
-      else setError('The Spark could not be opened after unlocking.');
+      setRetryNonce((n) => n + 1);
     } catch (err) {
       toast.error(err?.message || 'Could not unlock this Spark');
     } finally {
       setUnlocking(false);
-      setLoading(false);
     }
   };
 
@@ -402,7 +399,18 @@ export default function VideoDetailScreen() {
           </div>
         )}
         {loading ? (
-          <div className="flex justify-center py-24"><Loader2 className="w-8 h-8 text-arvdoul-purple animate-spin" /></div>
+          <div className="space-y-5 animate-pulse" role="status" aria-label="Loading Spark">
+            <div className={cn('rounded-2xl aspect-video border', isDark ? 'bg-white/[0.06] border-white/10' : 'bg-slate-200/80 border-slate-200')} />
+            <div className={cn('rounded-2xl p-4 border flex items-center gap-3', colors.card)}>
+              <div className="w-11 h-11 rounded-full bg-slate-500/20 shrink-0" />
+              <div className="flex-1 space-y-2">
+                <div className="h-3.5 w-36 rounded bg-slate-500/20" />
+                <div className="h-3 w-24 rounded bg-slate-500/20" />
+              </div>
+              <div className="h-9 w-24 rounded-full bg-slate-500/20" />
+            </div>
+            <div className={cn('rounded-2xl p-4 border h-20', colors.card)} />
+          </div>
         ) : paywall ? (
           <div className={cn('rounded-2xl border p-8 text-center', colors.card)}>
             <Lock className="w-10 h-10 mx-auto mb-3 text-arvdoul-purple" aria-hidden="true" />
@@ -481,19 +489,57 @@ export default function VideoDetailScreen() {
                 type="button"
                 onClick={() => setMuted((m) => !m)}
                 aria-label={muted ? 'Unmute' : 'Mute'}
-                className="absolute top-3 right-3 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-black/55 backdrop-blur text-white"
+                className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-black/55 backdrop-blur text-white hover:bg-black/75 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
               </button>
+              {hls.error && (
+                /permission-denied|access-denied|http\/401|http\/403/i.test(String(hls.errorCode || '')) ||
+                /payment required|access denied|unlock/i.test(String(hls.error || ''))
+              ) && (
+                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md p-6 text-center text-white">
+                  <Lock className="w-9 h-9 text-amber-300 mb-2" aria-hidden="true" />
+                  <p className="text-sm font-bold mb-1">Paid Spark</p>
+                  <p className="text-xs text-white/75 mb-4 max-w-xs">Unlock this Spark to access playback.</p>
+                  <button
+                    type="button"
+                    disabled={unlocking}
+                    onClick={async () => {
+                      const targetId = canonicalId || videoId;
+                      if (!targetId || unlocking) return;
+                      setUnlocking(true);
+                      try {
+                        const info = await videoService.getVideoPaywallInfo(targetId);
+                        if (info) {
+                          setPaywall(info);
+                          return;
+                        }
+                        await videoService.purchaseVideoAccess(targetId);
+                        toast.success('Spark unlocked');
+                        await hls.refreshPlaybackUrl();
+                      } catch (err) {
+                        toast.error(err?.message || 'Could not unlock this Spark');
+                      } finally {
+                        setUnlocking(false);
+                      }
+                    }}
+                    className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                    style={{ background: BRAND_GRADIENT }}
+                  >
+                    {unlocking && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                    <span>{unlocking ? 'Checking…' : 'Unlock Spark'}</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {hls.error && (
-              <div className={cn('rounded-xl p-3 border text-xs flex items-center justify-between', colors.card)}>
+              <div className={cn('rounded-xl p-3 border text-xs flex items-center justify-between gap-3', colors.card)}>
                 <span className="text-red-400 font-medium">{hls.error}</span>
                 <button
                   type="button"
                   onClick={() => hls.refreshPlaybackUrl()}
-                  className="px-3 py-1.5 rounded-lg text-white font-semibold"
+                  className="min-h-[44px] px-4 py-2 rounded-xl text-white font-semibold hover:opacity-90 transition shrink-0"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   Retry Stream
@@ -544,9 +590,25 @@ export default function VideoDetailScreen() {
             <div className={cn('rounded-2xl p-4 border', colors.card)}>
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div className="min-w-0 flex-1">
+                  {video.commercialDisclosure && (
+                    <span className={cn(
+                      'inline-block mb-1.5 text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md',
+                      isDark ? 'bg-white/10 text-white/80' : 'bg-slate-200 text-slate-700'
+                    )}>
+                      Paid partnership
+                    </span>
+                  )}
                   <h2 className={cn('font-bold text-lg', colors.text)}>{video.title || 'Untitled Spark'}</h2>
                   {video.description && (
-                    <p className={cn('text-sm mt-1', colors.secondary)}>{video.description}</p>
+                    <p className={cn('text-sm mt-1 leading-relaxed', colors.secondary)}>
+                      <RichText
+                        text={video.description}
+                        onNavigate={navigate}
+                        mentionClassName={isDark ? 'font-semibold text-sky-400 hover:underline' : 'font-semibold text-sky-600 hover:underline'}
+                        hashtagClassName={isDark ? 'font-semibold text-purple-400 hover:underline' : 'font-semibold text-purple-600 hover:underline'}
+                        linkClassName={isDark ? 'underline text-blue-400 break-all' : 'underline text-blue-600 break-all'}
+                      />
+                    </p>
                   )}
                   <p className={cn('text-xs mt-1.5', colors.secondary)}>
                     {typeof (video.stats?.views ?? video.views) === 'number'
@@ -561,7 +623,7 @@ export default function VideoDetailScreen() {
                     <button
                       type="button"
                       onClick={() => navigate('/video-analytics')}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-90 transition"
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-90 transition"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       Analytics
@@ -570,7 +632,7 @@ export default function VideoDetailScreen() {
                       type="button"
                       onClick={handleDeleteSpark}
                       disabled={deleting}
-                      className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25 flex items-center gap-1.5 disabled:opacity-50"
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25 flex items-center gap-1.5 disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>{deleting ? 'Deleting...' : 'Delete'}</span>
@@ -586,6 +648,7 @@ export default function VideoDetailScreen() {
                 likes={likeCount}
                 comments={video.stats?.comments ?? video.comments ?? null}
                 shares={video.stats?.shares ?? video.shares ?? null}
+                saves={video.stats?.saves ?? video.saves ?? null}
                 gifts={video.stats?.gifts ?? video.gifts ?? null}
                 isLiked={liked}
                 isSaved={saved}
@@ -593,7 +656,7 @@ export default function VideoDetailScreen() {
                 onComment={() => setShowComments(true)}
                 onShare={handleShare}
                 onSave={handleSave}
-                onGift={ownerId ? () => setShowGiftModal(true) : undefined}
+                onGift={ownerId && video?.enableGifts !== false && video?.engagementControls?.gifts !== false ? () => setShowGiftModal(true) : undefined}
                 onMore={handleMore}
               />
             </div>
@@ -657,7 +720,7 @@ export default function VideoDetailScreen() {
               onAdjustCounter={(_target, field, delta) => {
                 setVideo((prev) => {
                   const patch = adjustSparkCounter(prev, field, delta, {
-                    seedIfUnknown: field === 'gifts',
+                    seedIfUnknown: field === 'gifts' || (field === 'comments' && delta > 0),
                   });
                   return patch ? { ...prev, ...patch } : prev;
                 });

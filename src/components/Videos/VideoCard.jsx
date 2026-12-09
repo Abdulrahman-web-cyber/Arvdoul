@@ -10,6 +10,7 @@ import {
   Play, Pause, Volume2, VolumeX, PictureInPicture2, Download, Bookmark,
   Flag, Heart, MessageCircle, Share2, Repeat, Maximize, Music, BadgeCheck,
   Plus, Check, Clock, Sparkles, MoreHorizontal, ChevronRight, Gift, ExternalLink,
+  Lock, BarChart3, Loader2,
 } from 'lucide-react';
 import { useVideoStore } from '../../store/videoStore';
 import { useAuth } from '../../context/AuthContext';
@@ -24,6 +25,7 @@ import VideoSpeedSelector from './VideoSpeedSelector';
 import { toast } from 'sonner';
 import PropTypes from 'prop-types';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import RichText from '../../components/Shared/RichText.jsx';
 
 /**
  * VideoCard - Comprehensive vertical Spark player with ARVDOUL Liquid-Glass design
@@ -63,6 +65,8 @@ const VideoCard = memo(({
   const [isFollowing, setIsFollowing] = useState(Boolean(followedByViewer));
   const [isRequested, setIsRequested] = useState(Boolean(requestPending));
   const [isCaptionExpanded, setIsCaptionExpanded] = useState(false);
+  const [paywallInfo, setPaywallInfo] = useState(null);
+  const [unlocking, setUnlocking] = useState(false);
 
   useEffect(() => {
     setIsFollowing(Boolean(followedByViewer));
@@ -73,6 +77,27 @@ const VideoCard = memo(({
     if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
     if (likeTimeoutRef.current) clearTimeout(likeTimeoutRef.current);
   }, []);
+
+  useEffect(() => {
+    if (!showSettings && !showQualityMenu && !showSpeedMenu) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (showQualityMenu) setShowQualityMenu(false);
+      else if (showSpeedMenu) setShowSpeedMenu(false);
+      else setShowSettings(false);
+    };
+    const onDocClick = () => {
+      setShowSettings(false);
+      setShowQualityMenu(false);
+      setShowSpeedMenu(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('click', onDocClick);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('click', onDocClick);
+    };
+  }, [showSettings, showQualityMenu, showSpeedMenu]);
 
   const {
     volume,
@@ -97,6 +122,12 @@ const VideoCard = memo(({
   const canonicalId = video?.canonicalPostId || video?.id;
   const ownerId = video?.userId || video?.authorId || video?.creator?.id || null;
   const isOwner = Boolean(user?.uid && ownerId && user.uid === ownerId);
+  const giftsDisabled = video?.enableGifts === false || video?.engagementControls?.gifts === false;
+  const commentsDisabled = video?.enableComments === false || video?.engagementControls?.comments === false;
+  const downloadsDisabled = !isOwner && (video?.allowDownload === false || video?.distributionSettings?.allowDownloads === false);
+  const creatorAvatar = video?.creator?.avatar || video?.creator?.photoURL || null;
+  const creatorName = video?.creator?.name || video?.creator?.displayName || 'Video creator';
+  const creatorInitial = (creatorName || video?.creator?.username || '?')[0]?.toUpperCase() || '?';
 
   const hls = useHlsVideo({
     videoRef,
@@ -105,6 +136,49 @@ const VideoCard = memo(({
     quality,
     enabled: Boolean(video && (isActive || !video?.muxPlaybackId)),
   });
+
+  const isAccessDeniedError = Boolean(
+    hls.error && (
+      /permission-denied|access-denied|http\/401|http\/403/i.test(String(hls.errorCode || '')) ||
+      /payment required|access denied|unlock/i.test(String(hls.error || ''))
+    )
+  );
+
+  useEffect(() => {
+    if (!isAccessDeniedError || !canonicalId || paywallInfo) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { getVideoService } = await import('../../services/videoService.js');
+        const info = await getVideoService().getVideoPaywallInfo(canonicalId);
+        if (!cancelled && info) setPaywallInfo(info);
+      } catch {
+        /* fallback price from video.monetization still available */
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isAccessDeniedError, canonicalId, paywallInfo]);
+
+  const handleUnlockPaywall = async (e) => {
+    e.stopPropagation();
+    if (!canonicalId || unlocking) return;
+    if (!user?.uid) {
+      toast.error('Sign in to unlock this Spark');
+      return;
+    }
+    setUnlocking(true);
+    try {
+      const { getVideoService } = await import('../../services/videoService.js');
+      await getVideoService().purchaseVideoAccess(canonicalId);
+      setPaywallInfo(null);
+      toast.success('Spark unlocked');
+      await hls.refreshPlaybackUrl();
+    } catch (err) {
+      toast.error(err?.message || 'Could not unlock this Spark');
+    } finally {
+      setUnlocking(false);
+    }
+  };
 
   // Auto-play when active
   useEffect(() => {
@@ -321,9 +395,9 @@ const VideoCard = memo(({
       className={`relative w-full h-full overflow-hidden select-none flex items-center justify-center lg:pt-3 lg:pb-4 lg:px-4 transition-colors duration-300 ${
         isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
       } ${className}`}
-      onClick={handleContainerClick}
     >
       <div
+        onClick={handleContainerClick}
         className={`relative w-full h-full lg:max-w-[440px] lg:aspect-[9/16] lg:max-h-full lg:rounded-3xl lg:border overflow-hidden flex items-center justify-center ${
           isDark
             ? 'lg:border-white/15 lg:shadow-[0_24px_80px_rgba(0,0,0,0.65)] bg-black'
@@ -359,17 +433,64 @@ const VideoCard = memo(({
           </div>
         )}
 
-        {/* Stream Error Retry Pill */}
+        {/* Inline PPV Paywall or Stream Error Overlay */}
         {hls.error && (
-          <div
-            onClick={(e) => {
-              e.stopPropagation();
-              hls.refreshPlaybackUrl();
-            }}
-            className="absolute top-1/2 -translate-y-1/2 z-30 px-4 py-2.5 rounded-full bg-black/75 backdrop-blur-xl border border-red-400/40 text-white text-xs font-semibold cursor-pointer shadow-xl"
-          >
-            Stream interrupted — Tap to retry
-          </div>
+          isAccessDeniedError ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute inset-x-6 top-1/2 -translate-y-1/2 z-30 rounded-3xl bg-black/80 backdrop-blur-2xl border border-white/15 p-5 text-center text-white shadow-2xl"
+            >
+              <div className="w-11 h-11 rounded-2xl mx-auto mb-3 flex items-center justify-center" style={{ background: BRAND_GRADIENT }}>
+                <Lock className="w-5 h-5 text-white" />
+              </div>
+              <p className="font-bold text-sm mb-1">
+                {paywallInfo?.title || video?.title || 'Paid Spark'}
+              </p>
+              <p className="text-xs text-white/70 mb-4">
+                {(paywallInfo?.price ?? video?.monetization?.price ?? 0) > 0
+                  ? `Unlock full access for ${paywallInfo?.price ?? video?.monetization?.price} coins`
+                  : 'This Spark requires viewer access'}
+              </p>
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleUnlockPaywall}
+                  disabled={unlocking}
+                  className="min-h-[44px] px-4 py-2 rounded-full text-xs font-bold text-white shadow-lg flex items-center gap-1.5 disabled:opacity-60"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  {unlocking && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {unlocking
+                      ? 'Unlocking…'
+                      : ((paywallInfo?.price ?? video?.monetization?.price ?? 0) > 0
+                        ? `Unlock · ${paywallInfo?.price ?? video?.monetization?.price} coins`
+                        : 'Unlock Spark')}
+                  </span>
+                </button>
+                {canonicalId && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/sparks/${canonicalId}`)}
+                    className="min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15"
+                  >
+                    Details
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                hls.refreshPlaybackUrl();
+              }}
+              className="absolute top-1/2 -translate-y-1/2 z-30 min-h-[44px] px-4 py-2.5 rounded-full bg-black/75 backdrop-blur-xl border border-red-400/40 text-white text-xs font-semibold cursor-pointer shadow-xl"
+            >
+              Stream interrupted — Tap to retry
+            </button>
+          )
         )}
 
         {/* Ambient Buffer Indicator */}
@@ -435,26 +556,39 @@ const VideoCard = memo(({
           <>
             {/* Floating Mutual Friends Chip */}
             {video?.mutualFriendsCount > 0 && Array.isArray(video?.mutualFriends) && video.mutualFriends.length > 0 && (
-              <div
+              <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   if (ownerId) navigate(`/profile/${ownerId}/friends`);
                 }}
-                className={`absolute top-4 left-3 sm:left-5 z-20 pointer-events-auto cursor-pointer flex items-center gap-2 px-3 py-1.5 min-h-[40px] rounded-full backdrop-blur-xl border shadow-lg transition-all group ${
+                className={`absolute top-4 left-3 sm:left-5 z-20 pointer-events-auto cursor-pointer flex items-center gap-2 px-3 py-1.5 min-h-[44px] rounded-full backdrop-blur-xl border shadow-lg transition-all group focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   isDark
                     ? 'bg-black/45 border-white/20 hover:bg-black/60 text-white'
                     : 'bg-white/90 border-slate-200/90 hover:bg-white text-slate-900 shadow-[0_8px_24px_rgba(15,23,42,0.12)]'
                 }`}
               >
                 <div className="flex -space-x-1.5 overflow-hidden">
-                  {video.mutualFriends.slice(0, 3).map((friend, i) => (
-                    <LazyImage
-                      key={friend?.id || friend?.uid || i}
-                      src={friend?.avatar || friend?.photoURL || '/assets/default-profile.png'}
-                      alt={friend?.name || friend?.displayName || 'Mutual friend'}
-                      className="w-5 h-5 rounded-full ring-1.5 ring-arvdoul-purple object-cover"
-                    />
-                  ))}
+                  {video.mutualFriends.slice(0, 3).map((friend, i) => {
+                    const fAvatar = friend?.avatar || friend?.photoURL || null;
+                    const fName = friend?.name || friend?.displayName || 'Friend';
+                    return fAvatar ? (
+                      <LazyImage
+                        key={friend?.id || friend?.uid || i}
+                        src={fAvatar}
+                        alt={fName}
+                        className="w-5 h-5 rounded-full ring-1.5 ring-arvdoul-purple object-cover"
+                      />
+                    ) : (
+                      <span
+                        key={friend?.id || friend?.uid || i}
+                        className="w-5 h-5 rounded-full ring-1.5 ring-arvdoul-purple flex items-center justify-center text-[9px] font-bold text-white"
+                        style={{ background: BRAND_GRADIENT }}
+                      >
+                        {fName[0]?.toUpperCase() || '?'}
+                      </span>
+                    );
+                  })}
                 </div>
                 <span className="text-xs font-bold tracking-tight">
                   {video.mutualFriendsCount} mutual friends
@@ -462,7 +596,7 @@ const VideoCard = memo(({
                 <ChevronRight className={`w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform ${
                   isDark ? 'text-white/70' : 'text-slate-600'
                 }`} />
-              </div>
+              </button>
             )}
 
             {/* Right Floating Action Rail */}
@@ -479,14 +613,19 @@ const VideoCard = memo(({
                     e.stopPropagation();
                     if (ownerId) navigate(`/profile/${ownerId}`);
                   }}
-                  className="w-13 h-13 rounded-full p-0.5 shadow-xl ring-2 ring-purple-400/80"
+                  aria-label={`Open ${creatorName} profile`}
+                  className="w-13 h-13 rounded-full p-0.5 shadow-xl ring-2 ring-purple-400/80 overflow-hidden flex items-center justify-center text-white font-bold text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: BRAND_GRADIENT }}
                 >
-                  <LazyImage
-                    src={video?.creator?.avatar || video?.creator?.photoURL || '/assets/default-profile.png'}
-                    alt={video?.creator?.name || video?.creator?.displayName || 'Video creator'}
-                    className="w-full h-full rounded-full object-cover"
-                  />
+                  {creatorAvatar ? (
+                    <LazyImage
+                      src={creatorAvatar}
+                      alt={creatorName}
+                      className="w-full h-full rounded-full object-cover"
+                    />
+                  ) : (
+                    <span>{creatorInitial}</span>
+                  )}
                 </motion.button>
 
                 {!isOwner && (
@@ -494,7 +633,8 @@ const VideoCard = memo(({
                     type="button"
                     whileTap={{ scale: 0.85 }}
                     onClick={handleFollowClick}
-                    className={`absolute -bottom-2 w-6 h-6 rounded-full flex items-center justify-center shadow-lg transition-all ${
+                    aria-label={isFollowing ? 'Unfollow creator' : (isRequested ? 'Cancel follow request' : 'Follow creator')}
+                    className={`absolute -bottom-2 w-6 h-6 rounded-full flex items-center justify-center shadow-lg transition-all after:content-[''] after:absolute after:-inset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                       isFollowing
                         ? 'bg-emerald-500 text-white ring-2 ring-black'
                         : 'text-white ring-2 ring-black'
@@ -549,10 +689,15 @@ const VideoCard = memo(({
                     e.stopPropagation();
                     onComment?.();
                   }}
-                  aria-label="Comments"
-                  className="w-12 h-12 rounded-full bg-white/10 backdrop-blur-xl border border-white/15 flex items-center justify-center text-white hover:bg-white/20 transition-all shadow-lg shadow-black/30"
+                  aria-label={commentsDisabled ? 'Comments disabled by creator' : 'Comments'}
+                  className="relative w-12 h-12 rounded-full bg-white/10 backdrop-blur-xl border border-white/15 flex items-center justify-center text-white hover:bg-white/20 transition-all shadow-lg shadow-black/30"
                 >
                   <MessageCircle className="w-6 h-6 text-white" />
+                  {commentsDisabled && (
+                    <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-slate-900 border border-white/20 flex items-center justify-center">
+                      <Lock className="w-2.5 h-2.5 text-amber-300" />
+                    </span>
+                  )}
                 </motion.button>
                 <span className="text-white text-xs font-bold mt-1 drop-shadow-md tracking-tight">
                   {formatViewCount(video?.comments ?? video?.commentsCount)}
@@ -608,26 +753,28 @@ const VideoCard = memo(({
               </div>
 
               {/* Virtual Coin Gift Button */}
-              <div className="flex flex-col items-center">
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.75 }}
-                  whileHover={{ scale: 1.1 }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onGift?.();
-                  }}
-                  className="w-12 h-12 rounded-full border border-white/30 flex items-center justify-center text-white shadow-xl"
-                  style={{ background: BRAND_GRADIENT }}
-                  title="Send Gift"
-                  aria-label="Send Gift"
-                >
-                  <Gift className="w-6 h-6 text-white" />
-                </motion.button>
-                <span className="text-purple-300 text-xs font-bold mt-1 drop-shadow-md tracking-tight">
-                  {formatViewCount(video?.gifts)}
-                </span>
-              </div>
+              {!giftsDisabled && (
+                <div className="flex flex-col items-center">
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.75 }}
+                    whileHover={{ scale: 1.1 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onGift?.();
+                    }}
+                    className="w-12 h-12 rounded-full border border-white/30 flex items-center justify-center text-white shadow-xl"
+                    style={{ background: BRAND_GRADIENT }}
+                    title="Send Gift or Tip"
+                    aria-label="Send Gift or Tip"
+                  >
+                    <Gift className="w-6 h-6 text-white" />
+                  </motion.button>
+                  <span className="text-purple-300 text-xs font-bold mt-1 drop-shadow-md tracking-tight">
+                    {formatViewCount(video?.gifts)}
+                  </span>
+                </div>
+              )}
 
               {/* More Options Button */}
               <div className="relative">
@@ -738,15 +885,34 @@ const VideoCard = memo(({
                         </button>
                       )}
 
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowSettings(false);
+                            navigate('/video-analytics');
+                          }}
+                          className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
+                            isDark ? 'hover:bg-white/10 text-purple-300' : 'hover:bg-slate-100 text-arvdoul-purple'
+                          }`}
+                        >
+                          <BarChart3 className="w-4 h-4" />
+                          <span>Spark Analytics</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
-                        onClick={handleDownload}
-                        className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
+                        onClick={() => {
+                          if (!downloadsDisabled) handleDownload();
+                        }}
+                        disabled={downloadsDisabled}
+                        className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors disabled:opacity-45 ${
                           isDark ? 'hover:bg-white/10 text-emerald-400' : 'hover:bg-slate-100 text-emerald-600'
                         }`}
                       >
                         <Download className="w-4 h-4" />
-                        <span>Download MP4</span>
+                        <span>{downloadsDisabled ? 'Downloads Off' : 'Download MP4'}</span>
                       </button>
 
                       <button
@@ -804,11 +970,20 @@ const VideoCard = memo(({
                   className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left bg-transparent border-0 p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
                 >
                   <div className="relative shrink-0">
-                    <LazyImage
-                      src={video?.creator?.avatar || video?.creator?.photoURL || '/assets/default-profile.png'}
-                      alt={video?.creator?.name || video?.creator?.displayName || 'Video creator'}
-                      className="w-10 h-10 rounded-full ring-2 ring-arvdoul-purple/80 object-cover"
-                    />
+                    {creatorAvatar ? (
+                      <LazyImage
+                        src={creatorAvatar}
+                        alt={creatorName}
+                        className="w-10 h-10 rounded-full ring-2 ring-arvdoul-purple/80 object-cover"
+                      />
+                    ) : (
+                      <div
+                        className="w-10 h-10 rounded-full ring-2 ring-arvdoul-purple/80 flex items-center justify-center text-white font-bold text-sm"
+                        style={{ background: BRAND_GRADIENT }}
+                      >
+                        {creatorInitial}
+                      </div>
+                    )}
                     {video?.creator?.isVerified && (
                       <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-cyan-400 flex items-center justify-center">
                         <Check className="w-2.5 h-2.5 text-black stroke-[3]" />
@@ -821,7 +996,7 @@ const VideoCard = memo(({
                       <span className={`font-extrabold text-sm sm:text-base tracking-tight truncate ${
                         isDark ? 'text-white' : 'text-slate-950'
                       }`}>
-                        {video?.creator?.name || video?.creator?.displayName || 'Video creator'}
+                        {creatorName}
                       </span>
                       {video?.creator?.isVerified && (
                         <BadgeCheck className="w-4 h-4 text-cyan-400 fill-cyan-400/20 shrink-0" />
@@ -840,7 +1015,7 @@ const VideoCard = memo(({
                     type="button"
                     whileTap={{ scale: 0.92 }}
                     onClick={handleFollowClick}
-                    className={`px-4 py-1.5 rounded-full text-xs font-bold shadow-md transition-all shrink-0 ${
+                    className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-bold shadow-md transition-all shrink-0 ${
                       isFollowing
                         ? isDark
                           ? 'bg-white/20 hover:bg-white/30 text-white'
@@ -854,15 +1029,30 @@ const VideoCard = memo(({
                 )}
               </div>
 
+              {video?.commercialDisclosure && (
+                <div className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md w-fit ${
+                  isDark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-100 text-amber-800'
+                }`}>
+                  Paid partnership
+                </div>
+              )}
+
               {/* Spark Caption & Hashtags */}
               <div className={`text-xs sm:text-sm font-medium leading-relaxed ${
                 isDark ? 'text-white/95' : 'text-slate-800'
               }`}>
                 {video?.description ? (
                   <p>
-                    {isCaptionExpanded
-                      ? video.description
-                      : (video.description.slice(0, 75) + (video.description.length > 75 ? '...' : ''))}
+                    <RichText
+                      text={isCaptionExpanded
+                        ? video.description
+                        : (video.description.slice(0, 75) + (video.description.length > 75 ? '...' : ''))}
+                      onNavigate={navigate}
+                      mentionClassName="text-purple-300 font-semibold hover:underline"
+                      hashtagClassName="text-sky-300 font-semibold hover:underline"
+                      linkClassName="text-sky-300 underline break-all"
+                      stopPropagation
+                    />
                     {video.description.length > 75 && (
                       <button
                         type="button"
@@ -1031,7 +1221,7 @@ const VideoCard = memo(({
               <button
                 type="button"
                 onClick={toggleMute}
-                className="min-w-[40px] min-h-[40px] rounded-full bg-black/45 backdrop-blur-md border border-white/20 text-white hover:bg-white/20 flex items-center justify-center transition-all shrink-0"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-black/45 backdrop-blur-md border border-white/20 text-white hover:bg-white/20 flex items-center justify-center transition-all shrink-0"
                 title={isMuted ? 'Unmute' : 'Mute'}
                 aria-label={isMuted ? 'Unmute' : 'Mute'}
               >

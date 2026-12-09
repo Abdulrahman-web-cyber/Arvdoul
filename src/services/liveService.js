@@ -49,7 +49,16 @@ const LIVE_CONFIG = {
     MAX: 1000,
     STEPS: [5, 10, 20, 50, 100, 200, 500, 1000],
   },
-  CACHE_TTL: 60 * 1000,
+  CATEGORIES: [
+    'General',
+    'Music',
+    'Gaming',
+    'Talk & Q&A',
+    'Education',
+    'Creator',
+    'Lifestyle',
+  ],
+  CACHE_TTL: 2000,
   COMMENTS_LIMIT: 50,
   VIEWERS_LIMIT: 100,
   // Hard ceiling for any single live_streams list read; a streamer with a long
@@ -191,6 +200,7 @@ class UltimateLiveService {
       MAX_COMMENTS_PER_MINUTE: LIVE_CONFIG.MAX_COMMENTS_PER_MINUTE,
       GIFT_TYPES: LIVE_CONFIG.GIFT_TYPES,
       TIPS: LIVE_CONFIG.TIPS,
+      CATEGORIES: LIVE_CONFIG.CATEGORIES,
     };
   }
 
@@ -381,15 +391,41 @@ class UltimateLiveService {
         throw new Error(canStart.reason);
       }
 
-      const { doc, setDoc, serverTimestamp } = await import('firebase/firestore');
+      const { doc, getDoc, setDoc, serverTimestamp } = await import('firebase/firestore');
       const streamId = this._generateStreamId();
       const streamRef = doc(this.firestore, 'live_streams', streamId);
-      
+
+      let userData = {};
+      try {
+        const userSnap = await getDoc(doc(this.firestore, 'users', userId));
+        if (userSnap.exists()) userData = userSnap.data() || {};
+      } catch (e) {
+        logger.warn('[liveService] streamer profile lookup skipped on start', { error: e?.message });
+      }
+
+      const rawTitle = typeof streamData?.title === 'string' ? streamData.title.trim().slice(0, 120) : '';
+      const rawDescription = typeof streamData?.description === 'string' ? streamData.description.trim().slice(0, 500) : '';
+      const rawCategory = typeof streamData?.category === 'string' ? streamData.category.trim() : 'General';
+      const category = LIVE_CONFIG.CATEGORIES.includes(rawCategory) ? rawCategory : 'General';
+      const rawGoal = Number(streamData?.coinGoal);
+      const coinGoal = Number.isFinite(rawGoal) && rawGoal > 0 ? Math.min(100000, Math.round(rawGoal)) : 0;
+
+      const streamerName = userData.displayName || userData.username || streamData?.streamerName || null;
+      const streamerUsername = userData.username || null;
+      const streamerAvatar = userData.photoURL || null;
+      const streamerVerified = Boolean(userData.isVerified || userData.verified);
+
       const stream = {
         id: streamId,
         userId,
-        title: streamData.title || 'Live Stream',
-        description: streamData.description || '',
+        streamerName,
+        streamerUsername,
+        streamerAvatar,
+        streamerVerified,
+        title: rawTitle || 'Live Stream',
+        description: rawDescription,
+        category,
+        pinnedComment: null,
         status: 'live',
         startTime: serverTimestamp(),
         endTime: null,
@@ -408,12 +444,13 @@ class UltimateLiveService {
           coinsEarned: 0,
         },
         monetization: {
-          tipsEnabled: streamData.tipsEnabled ?? true,
-          giftsEnabled: streamData.giftsEnabled ?? true,
-          payPerView: streamData.payPerView ?? false,
-          price: streamData.price ?? 0,
+          tipsEnabled: streamData?.tipsEnabled ?? true,
+          giftsEnabled: streamData?.giftsEnabled ?? true,
+          coinGoal,
+          payPerView: false,
+          price: 0,
         },
-        visibility: streamData.visibility || 'public',
+        visibility: ['public', 'followers', 'private'].includes(streamData?.visibility) ? streamData.visibility : 'public',
         isDeleted: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -433,6 +470,65 @@ class UltimateLiveService {
     } catch (error) {
       logger.error('❌ Start live stream failed:', error);
       throw enhanceError(error, 'Failed to start live stream');
+    }
+  }
+
+  async updateLiveStreamSettings(streamId, userId, updates = {}) {
+    try {
+      await this._ensureInitialized();
+      if (!streamId || !userId) throw new Error('streamId and userId are required.');
+      const { doc, getDoc, updateDoc, serverTimestamp } = await import('firebase/firestore');
+
+      const streamRef = doc(this.firestore, 'live_streams', streamId);
+      const snap = await getDoc(streamRef);
+      if (!snap.exists()) throw new Error('Live stream not found');
+      const current = snap.data();
+      if (current.userId !== userId) throw new Error('Only the host can update stream settings');
+
+      const patch = { updatedAt: serverTimestamp() };
+      if (typeof updates.title === 'string' && updates.title.trim()) {
+        patch.title = updates.title.trim().slice(0, 120);
+      }
+      if (typeof updates.description === 'string') {
+        patch.description = updates.description.trim().slice(0, 500);
+      }
+      if (typeof updates.category === 'string' && LIVE_CONFIG.CATEGORIES.includes(updates.category)) {
+        patch.category = updates.category;
+      }
+      if ('pinnedComment' in updates) {
+        patch.pinnedComment = updates.pinnedComment
+          ? {
+              id: String(updates.pinnedComment.id || ''),
+              userId: String(updates.pinnedComment.userId || ''),
+              displayName: updates.pinnedComment.displayName || null,
+              avatar: updates.pinnedComment.avatar || null,
+              content: String(updates.pinnedComment.content || '').slice(0, 300),
+              pinnedAt: new Date().toISOString(),
+            }
+          : null;
+      }
+      if (updates.monetization && typeof updates.monetization === 'object') {
+        const prevM = current.monetization || {};
+        const nextGoalRaw = updates.monetization.coinGoal;
+        const nextGoal = nextGoalRaw === undefined
+          ? (prevM.coinGoal || 0)
+          : (Number.isFinite(Number(nextGoalRaw)) && Number(nextGoalRaw) > 0
+              ? Math.min(100000, Math.round(Number(nextGoalRaw)))
+              : 0);
+        patch.monetization = {
+          ...prevM,
+          tipsEnabled: updates.monetization.tipsEnabled ?? prevM.tipsEnabled ?? true,
+          giftsEnabled: updates.monetization.giftsEnabled ?? prevM.giftsEnabled ?? true,
+          coinGoal: nextGoal,
+        };
+      }
+
+      await updateDoc(streamRef, patch);
+      this.cache.delete(`stream_${streamId}`);
+      return { success: true, patch };
+    } catch (error) {
+      logger.error('Update live stream settings failed', { error: error?.message, streamId });
+      throw enhanceError(error, 'Failed to update stream settings');
     }
   }
 
@@ -500,11 +596,13 @@ class UltimateLiveService {
     }
   }
 
-  async getLiveStream(streamId) {
+  async getLiveStream(streamId, options = {}) {
     try {
       const cacheKey = `stream_${streamId}`;
-      const cached = this.cache.get(cacheKey);
-      if (cached) return cached;
+      if (!options?.forceFresh) {
+        const cached = this.cache.get(cacheKey);
+        if (cached) return cached;
+      }
 
       await this._ensureInitialized();
       const { doc, getDoc } = await import('firebase/firestore');
@@ -530,7 +628,7 @@ class UltimateLiveService {
       stream.stats = stream.stats || {};
       stream.stats.totalViewers = Math.max(stream.stats.totalViewers || 0, stream.viewerCount || 0);
       
-      this.cache.set(cacheKey, stream);
+      this.cache.set(cacheKey, stream, 2000);
       return stream;
     } catch (error) {
       logger.error('Get live stream failed', { error: error.message, streamId });
@@ -558,7 +656,7 @@ class UltimateLiveService {
       );
       
       const snapshot = await getDocs(q);
-      const streams = snapshot.docs.map(doc => ({
+      let streams = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data(),
         startTime: doc.data().startTime?.toDate?.()?.toISOString(),
@@ -577,12 +675,35 @@ class UltimateLiveService {
       // surfaces). Only applied when a viewer is supplied.
       if (options.viewerId) {
         const hidden = await this._getHiddenAuthors(options.viewerId);
-        if (hidden.size > 0) return streams.filter((s) => !hidden.has(s.userId));
+        if (hidden.size > 0) streams = streams.filter((s) => !hidden.has(s.userId));
+      }
+      // Batch-hydrate host profile metadata for streams missing denormalized host identity.
+      const missingHostIds = Array.from(new Set(
+        streams.filter((s) => s.userId && (!s.streamerName || !s.streamerAvatar)).map((s) => s.userId)
+      ));
+      if (missingHostIds.length > 0) {
+        try {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          const profiles = await getSocialGraphService().hydrateProfiles(missingHostIds);
+          streams = streams.map((s) => {
+            const p = profiles?.get?.(s.userId) || profiles?.[s.userId];
+            if (!p) return s;
+            return {
+              ...s,
+              streamerName: s.streamerName || p.displayName || p.username || null,
+              streamerUsername: s.streamerUsername || p.username || null,
+              streamerAvatar: s.streamerAvatar || p.photoURL || null,
+              streamerVerified: Boolean(s.streamerVerified || p.isVerified),
+            };
+          });
+        } catch {
+          /* non-fatal: cards still render uid fallback if hydration fails */
+        }
       }
       return streams;
     } catch (error) {
       logger.error('❌ Get active live streams failed:', error);
-      return [];
+      throw enhanceError(error, 'Failed to load active live streams.');
     }
   }
 
@@ -781,13 +902,32 @@ class UltimateLiveService {
         const { getSocialGraphService } = await import('./socialGraphService.js');
         hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(viewerId);
       } catch { /* fail open: a graph blip must not empty the list */ }
-      const viewers = snapshot.docs
+      let viewers = snapshot.docs
         .filter((doc) => !hiddenAuthors.has(doc.data().userId))
         .map(doc => ({
           id: doc.id,
           ...doc.data(),
           joinedAt: doc.data().joinedAt?.toDate?.()?.toISOString(),
         }));
+      if (options.hydrate !== false && viewers.length > 0) {
+        try {
+          const { getSocialGraphService } = await import('./socialGraphService.js');
+          const profiles = await getSocialGraphService().hydrateProfiles(viewers.map((v) => v.userId));
+          viewers = viewers.map((v) => {
+            const p = profiles?.get?.(v.userId) || profiles?.[v.userId];
+            if (!p) return v;
+            return {
+              ...v,
+              displayName: p.displayName || p.username || null,
+              username: p.username || null,
+              avatar: p.photoURL || null,
+              isVerified: Boolean(p.isVerified),
+            };
+          });
+        } catch {
+          /* fail open on roster hydration */
+        }
+      }
       const hasMore = snapshot.docs.length === pageSize;
       viewers.nextCursor = hasMore && snapshot.docs.length ? snapshot.docs[snapshot.docs.length - 1].id : null;
       viewers.hasMore = hasMore;
@@ -929,6 +1069,12 @@ class UltimateLiveService {
       // and the streamer was never paid.
       const result = await callFunction(FUNCTIONS.SEND_LIVE_GIFT, { streamId, giftType, idempotencyKey: idemKey });
 
+      this.cache.delete(`stream_${streamId}`);
+      try {
+        const { getMonetizationService } = await import('./monetizationService.js');
+        getMonetizationService()?.invalidateBalanceCache?.(senderId);
+      } catch { /* non-fatal */ }
+
       auditLogger.log('monetization.live_gift', {
         userId: senderId,
         meta: { streamId, recipientId, giftType, coinValue: giftConfig.coinValue },
@@ -936,7 +1082,9 @@ class UltimateLiveService {
 
       return {
         success: true,
+        newBalance: result?.newBalance ?? null,
         gift: {
+          id: result?.giftId || null,
           streamId,
           senderId,
           recipientId,
@@ -955,23 +1103,41 @@ class UltimateLiveService {
   async sendLiveTip(streamId, senderId, amount) {
     try {
       await this._ensureInitialized();
-      if (amount < LIVE_CONFIG.TIPS.MIN || amount > LIVE_CONFIG.TIPS.MAX) {
+      const numericAmount = Math.round(Number(amount));
+      if (!Number.isFinite(numericAmount) || numericAmount < LIVE_CONFIG.TIPS.MIN || numericAmount > LIVE_CONFIG.TIPS.MAX) {
         throw new Error(`Tip amount must be between ${LIVE_CONFIG.TIPS.MIN} and ${LIVE_CONFIG.TIPS.MAX} coins`);
+      }
+
+      const rl = rateLimiter.checkAndHit(`live:tip:${senderId}`, { max: 10, windowMs: 60000 });
+      if (!rl.allowed) {
+        throw errorHandler.enhance(new Error('Too many tips. Please slow down.'), { code: 5001, defaultMessage: 'Too many tips. Please slow down.' });
+      }
+      const idemKey = idempotencyStore.generate('live_tip', [streamId, senderId, String(numericAmount)]);
+      if (!idempotencyStore.checkAndRecord(idemKey, 15000)) {
+        return { success: true, duplicate: true };
       }
 
       // Server-authoritative transfer: the callable resolves the streamer,
       // debits the sender and credits the streamer in one transaction. The
       // previous client path debited the sender and wrote an unreadable
       // `live_tips` row, so the coins vanished.
-      const result = await callFunction(FUNCTIONS.SEND_LIVE_TIP, { streamId, amount });
+      const result = await callFunction(FUNCTIONS.SEND_LIVE_TIP, { streamId, amount: numericAmount, idempotencyKey: idemKey });
+
+      this.cache.delete(`stream_${streamId}`);
+      try {
+        const { getMonetizationService } = await import('./monetizationService.js');
+        getMonetizationService()?.invalidateBalanceCache?.(senderId);
+      } catch { /* non-fatal */ }
 
       return {
         success: true,
+        newBalance: result?.newBalance ?? null,
         tip: {
+          id: result?.tipId || null,
           streamId,
           senderId,
           recipientId: result?.recipientId,
-          amount,
+          amount: numericAmount,
           createdAt: new Date().toISOString(),
         },
       };
@@ -1009,6 +1175,7 @@ class UltimateLiveService {
         totalGifts: data.stats?.totalGifts || 0,
         totalTips: data.stats?.totalTips || 0,
         coinsEarned: data.stats?.coinsEarned || 0,
+        coinGoal: data.monetization?.coinGoal || 0,
         viewerCount,
         duration: data.duration || 0,
       };
@@ -1159,6 +1326,7 @@ export function getLiveService() {
 export const getLiveConfig = () => getLiveService().getLiveConfig();
 export const canStartLive = (userId) => getLiveService().canStartLive(userId);
 export const startLiveStream = (userId, streamData) => getLiveService().startLiveStream(userId, streamData);
+export const updateLiveStreamSettings = (streamId, userId, updates) => getLiveService().updateLiveStreamSettings(streamId, userId, updates);
 export const endLiveStream = (streamId, userId) => getLiveService().endLiveStream(streamId, userId);
 export const getLiveStream = (streamId) => getLiveService().getLiveStream(streamId);
 export const getActiveLiveStreams = (options) => getLiveService().getActiveLiveStreams(options);

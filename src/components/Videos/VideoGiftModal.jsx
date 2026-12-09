@@ -6,7 +6,7 @@ import { logger as __log } from '../../utils/Logger.js';
 import { useState, memo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Sparkles, Zap, Coins, Loader2 } from 'lucide-react';
+import { X, Sparkles, Zap, Coins, Loader2, HeartHandshake } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useAppStore } from '../../store/appStore';
@@ -14,6 +14,8 @@ import { VIRTUAL_GIFTS } from '../../data/videoData';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { toast } from 'sonner';
 import PropTypes from 'prop-types';
+
+const TIP_PRESETS = [10, 25, 100, 250];
 
 const VideoGiftModal = memo(({
   isOpen = false,
@@ -26,11 +28,16 @@ const VideoGiftModal = memo(({
   const { isDark } = useTheme();
   const { user } = useAuth();
   const { currentUser, updateUserProfile } = useAppStore();
+  const [mode, setMode] = useState('gift'); // 'gift' | 'tip'
   const [selectedGift, setSelectedGift] = useState(VIRTUAL_GIFTS[0]);
+  const [tipAmount, setTipAmount] = useState('25');
+  const [tipNote, setTipNote] = useState('');
   const [sending, setSending] = useState(false);
   const [sentAnimation, setSentAnimation] = useState(null);
   const [balance, setBalance] = useState(null);
   const [balanceError, setBalanceError] = useState(false);
+
+  const giftsDisabled = video?.enableGifts === false || video?.engagementControls?.gifts === false;
 
   useEffect(() => {
     if (!isOpen || !user?.uid) return;
@@ -54,22 +61,97 @@ const VideoGiftModal = memo(({
     return () => { cancelled = true; };
   }, [isOpen, user?.uid]);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !sending) {
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, sending, onClose]);
+
   const recipientId = creator?.id || creator?.uid || video?.authorId || video?.userId || null;
+  const parsedTipAmount = Number(tipAmount);
+  const validTipAmount = Number.isFinite(parsedTipAmount) && parsedTipAmount >= 1 && parsedTipAmount <= 500;
+  const activeCost = mode === 'tip' ? (validTipAmount ? Math.round(parsedTipAmount * 100) / 100 : 0) : (selectedGift?.coins || 0);
+
+  const refreshBalance = async () => {
+    if (!user?.uid) return;
+    try {
+      const { getMonetizationService } = await import('../../services/monetizationService.js');
+      const b = await getMonetizationService().getBalance(user.uid);
+      if (typeof b === 'number') {
+        setBalance(b);
+        if (updateUserProfile && currentUser) {
+          updateUserProfile({ coins: b });
+        }
+      }
+    } catch {
+      /* best-effort balance refresh */
+    }
+  };
 
   const handleSend = async () => {
-    if (!selectedGift || sending) return;
+    if (sending || giftsDisabled) return;
     if (!user?.uid) {
-      toast.error('Sign in to send gifts');
+      toast.error('Sign in to support creators');
       return;
     }
     if (!recipientId) {
-      toast.error('Gift recipient unknown');
+      toast.error('Recipient unknown');
       return;
     }
     if (recipientId === user.uid) {
-      toast.error('You cannot gift yourself');
+      toast.error('You cannot send coins to yourself');
       return;
     }
+
+    if (mode === 'tip') {
+      if (!validTipAmount) {
+        toast.error('Enter a tip between 1 and 500 coins');
+        return;
+      }
+      if (balance != null && balance < parsedTipAmount) {
+        toast.error(`Not enough coins! You need ${parsedTipAmount} coins, you have ${balance}.`);
+        return;
+      }
+
+      setSending(true);
+      try {
+        const { getVideoService } = await import('../../services/videoService.js');
+        const targetId = video?.canonicalPostId || video?.id;
+        if (!targetId) throw new Error('Spark unavailable for tipping');
+        const res = await getVideoService().sendTip(targetId, parsedTipAmount, tipNote.trim());
+        if (!res?.success) {
+          throw new Error(res?.message || 'Tip could not be sent');
+        }
+        await refreshBalance();
+        const tipPayload = {
+          emoji: '🪙',
+          name: `${parsedTipAmount} Coin Tip`,
+          coins: parsedTipAmount,
+          isTip: true,
+        };
+        setSentAnimation(tipPayload);
+        onGiftSent?.(tipPayload);
+        toast.success(`Sent ${parsedTipAmount} coin tip to @${creator?.username || creator?.name || 'creator'}!`);
+        setTimeout(() => {
+          setSentAnimation(null);
+          setSending(false);
+          setTipNote('');
+          onClose();
+        }, 1200);
+      } catch (err) {
+        toast.error(err?.message || 'Failed to send tip');
+        setSending(false);
+        setSentAnimation(null);
+      }
+      return;
+    }
+
+    if (!selectedGift) return;
     if (balance != null && balance < selectedGift.coins) {
       toast.error(`Not enough coins! You need ${selectedGift.coins} coins, you have ${balance}.`);
       return;
@@ -79,7 +161,8 @@ const VideoGiftModal = memo(({
     try {
       const { getMonetizationService } = await import('../../services/monetizationService.js');
       const svc = getMonetizationService();
-      const canonicalPostId = video?.canonicalPostId || null;
+      const canonicalPostId =
+        video?.canonicalPostId || (video?._sourceCollection === 'posts' ? video?.id : null);
       const res = canonicalPostId
         ? await svc.sendGift(user.uid, canonicalPostId, selectedGift.type || selectedGift.id)
         : await svc.transferCoins(
@@ -98,16 +181,7 @@ const VideoGiftModal = memo(({
         throw new Error(res?.message || 'Gift could not be sent');
       }
 
-      try {
-        const b = await getMonetizationService().getBalance(user.uid);
-        if (typeof b === 'number') {
-          setBalance(b);
-          if (updateUserProfile && currentUser) {
-            updateUserProfile({ coins: b });
-          }
-        }
-      } catch { /* best-effort balance refresh */ }
-
+      await refreshBalance();
       setSentAnimation(selectedGift);
       onGiftSent?.(selectedGift);
       toast.success(`Sent ${selectedGift.name} to @${creator?.username || creator?.name || 'creator'}!`);
@@ -138,124 +212,227 @@ const VideoGiftModal = memo(({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 60, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl relative overflow-hidden border ${
-              isDark ? 'bg-[#080F2E]/95 border-white/12' : 'bg-white border-gray-200'
+            className={`w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl relative overflow-hidden border ${
+              isDark ? 'bg-[#080F2E]/95 border-white/12' : 'bg-white border-slate-200'
             }`}
           >
             {/* Header */}
-            <div className="flex items-center justify-between mb-5">
+            <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-purple-400" />
-                <h3 className={`font-bold text-lg ${isDark ? 'text-white' : 'text-gray-900'}`}>Send a Gift</h3>
+                <Sparkles className="w-5 h-5 text-arvdoul-purple" />
+                <h3 className={`font-bold text-lg ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  Support Creator
+                </h3>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 disabled={sending}
                 aria-label="Close"
-                className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full ${
-                  isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100'
+                className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                  isDark ? 'text-white/60 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
                 }`}
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Recipient */}
-            <p className={`text-sm mb-4 ${isDark ? 'text-gray-300' : 'text-gray-600'}`}>
-              To{' '}
-              <span className={`font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
-                @{creator?.username || creator?.name || 'creator'}
-              </span>
-            </p>
-
-            {/* Balance */}
-            <div className={`flex items-center justify-between rounded-2xl px-4 py-3 mb-5 ${
-              isDark ? 'bg-black/35 border border-white/10' : 'bg-gray-100 border border-gray-200'
+            {/* Recipient + Balance */}
+            <div className={`flex items-center justify-between rounded-2xl px-4 py-3 mb-4 ${
+              isDark ? 'bg-black/35 border border-white/10' : 'bg-slate-100 border border-slate-200'
             }`}>
-              <span className={`text-xs font-medium ${isDark ? 'text-gray-300' : 'text-gray-600'}`}>Your balance</span>
-              <span className={`text-sm font-bold flex items-center gap-1 ${balanceError ? 'text-red-400' : 'text-amber-500'}`}>
-                <Coins className="w-4 h-4" />
-                {balanceError ? 'Unavailable' : balance == null ? '—' : balance.toLocaleString()}
-              </span>
-            </div>
-
-            {/* Gifts grid */}
-            <div className="grid grid-cols-3 gap-3 mb-6">
-              {VIRTUAL_GIFTS.map((gift) => {
-                const isSelected = selectedGift?.type === gift.type;
-                return (
-                  <motion.button
-                    key={gift.type}
-                    type="button"
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => setSelectedGift(gift)}
-                    className={`p-3 rounded-2xl border text-center transition-colors ${
-                      isSelected
-                        ? 'border-purple-500 bg-purple-500/15'
-                        : isDark
-                          ? 'border-white/10 bg-white/5 hover:border-purple-500/50'
-                          : 'border-gray-200 bg-gray-50 hover:border-purple-400'
-                    }`}
-                  >
-                    <div className="text-2xl mb-1">{gift.emoji}</div>
-                    <div className={`text-[11px] font-semibold truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>{gift.name}</div>
-                    <div className="text-[11px] font-bold text-amber-500 flex items-center justify-center gap-0.5 mt-0.5">
-                      <Coins className="w-3 h-3" /> {gift.coins}
-                    </div>
-                  </motion.button>
-                );
-              })}
-            </div>
-
-            {/* Send or Top-Up */}
-            {balance != null && balance < selectedGift.coins ? (
-              <div className="space-y-2.5">
-                <p className={`text-xs text-center ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
-                  You need {(selectedGift.coins - balance).toLocaleString()} more coins to send {selectedGift.name}.
+              <div className="min-w-0">
+                <p className={`text-[11px] font-medium ${isDark ? 'text-white/55' : 'text-slate-500'}`}>Sending to</p>
+                <p className={`text-sm font-bold truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  @{creator?.username || creator?.name || 'creator'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    navigate('/coins');
-                  }}
-                  className="w-full py-4 min-h-[48px] rounded-2xl font-bold text-white shadow-xl hover:opacity-95 flex items-center justify-center gap-2 cursor-pointer"
-                  style={{ background: BRAND_GRADIENT }}
-                >
-                  <Coins className="w-4 h-4" /> Get More Coins
-                </button>
+              </div>
+              <div className="text-right shrink-0">
+                <p className={`text-[11px] font-medium ${isDark ? 'text-white/55' : 'text-slate-500'}`}>Balance</p>
+                <span className={`text-sm font-bold flex items-center justify-end gap-1 tabular-nums ${balanceError ? 'text-red-400' : 'text-amber-500'}`}>
+                  <Coins className="w-4 h-4" />
+                  {balanceError ? 'Unavailable' : balance == null ? '—' : balance.toLocaleString()}
+                </span>
+              </div>
+            </div>
+
+            {giftsDisabled ? (
+              <div className={`rounded-2xl border p-5 text-center mb-4 ${
+                isDark ? 'bg-white/5 border-white/10 text-white/75' : 'bg-slate-50 border-slate-200 text-slate-600'
+              }`}>
+                <p className="text-sm font-semibold">Gifts and tips are turned off for this Spark by the creator.</p>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={handleSend}
-                disabled={sending || !recipientId || recipientId === user?.uid}
-                className="w-full py-4 min-h-[48px] rounded-2xl font-bold text-white shadow-xl hover:opacity-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
-                style={{ background: BRAND_GRADIENT }}
-              >
-                {sending ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" /> Sending...
-                  </>
+              <>
+                {/* Mode Toggle */}
+                <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-2xl border mb-4 ${
+                  isDark ? 'bg-white/5 border-white/10' : 'bg-slate-100 border-slate-200'
+                }`}>
+                  {[
+                    { id: 'gift', label: 'Virtual Gifts' },
+                    { id: 'tip', label: 'Custom Tip' },
+                  ].map((tab) => {
+                    const active = mode === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setMode(tab.id)}
+                        className={`min-h-[40px] rounded-xl text-xs font-bold transition-all focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                          active
+                            ? 'text-white shadow-sm'
+                            : isDark ? 'text-white/65 hover:text-white' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                        style={active ? { background: BRAND_GRADIENT } : undefined}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {mode === 'gift' ? (
+                  <div className="grid grid-cols-3 gap-3 mb-5">
+                    {VIRTUAL_GIFTS.map((gift) => {
+                      const isSelected = selectedGift?.type === gift.type;
+                      return (
+                        <motion.button
+                          key={gift.type}
+                          type="button"
+                          whileTap={{ scale: 0.95 }}
+                          onClick={() => setSelectedGift(gift)}
+                          className={`p-3 rounded-2xl border text-center transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                            isSelected
+                              ? 'border-arvdoul-purple bg-arvdoul-purple/15'
+                              : isDark
+                                ? 'border-white/10 bg-white/5 hover:border-arvdoul-purple/50'
+                                : 'border-slate-200 bg-slate-50 hover:border-arvdoul-purple/60'
+                          }`}
+                        >
+                          <div className="text-2xl mb-1">{gift.emoji}</div>
+                          <div className={`text-[11px] font-semibold truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>{gift.name}</div>
+                          <div className="text-[11px] font-bold text-amber-500 flex items-center justify-center gap-0.5 mt-0.5 tabular-nums">
+                            <Coins className="w-3 h-3" /> {gift.coins}
+                          </div>
+                        </motion.button>
+                      );
+                    })}
+                  </div>
                 ) : (
-                  <>
-                    <Zap className="w-4 h-4" /> Send {selectedGift.name}
-                  </>
+                  <div className="space-y-3 mb-5">
+                    <div className="grid grid-cols-4 gap-2">
+                      {TIP_PRESETS.map((preset) => {
+                        const selected = Number(tipAmount) === preset;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setTipAmount(String(preset))}
+                            className={`min-h-[42px] rounded-xl text-xs font-bold border transition-colors tabular-nums focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                              selected
+                                ? 'border-arvdoul-purple bg-arvdoul-purple/15 text-amber-400'
+                                : isDark
+                                  ? 'border-white/10 bg-white/5 text-white/85 hover:bg-white/10'
+                                  : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
+                            }`}
+                          >
+                            {preset} 🪙
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div>
+                      <label className={`block text-[11px] font-semibold mb-1 ${isDark ? 'text-white/65' : 'text-slate-600'}`}>
+                        Custom Amount (1–500 coins)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={500}
+                        step={1}
+                        value={tipAmount}
+                        onChange={(e) => setTipAmount(e.target.value)}
+                        aria-label="Tip coin amount"
+                        className={`w-full min-h-[44px] rounded-xl px-3.5 text-sm font-semibold border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                          isDark ? 'bg-white/5 border-white/15 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                        }`}
+                      />
+                    </div>
+
+                    <div>
+                      <label className={`block text-[11px] font-semibold mb-1 ${isDark ? 'text-white/65' : 'text-slate-600'}`}>
+                        Note for creator (optional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={300}
+                        value={tipNote}
+                        onChange={(e) => setTipNote(e.target.value)}
+                        placeholder="Loved this Spark!"
+                        aria-label="Supporter tip message"
+                        className={`w-full min-h-[44px] rounded-xl px-3.5 text-sm border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                          isDark ? 'bg-white/5 border-white/15 text-white placeholder-white/35' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
+                        }`}
+                      />
+                    </div>
+                  </div>
                 )}
-              </button>
+
+                {/* Send or Top-Up */}
+                {balance != null && activeCost > 0 && balance < activeCost ? (
+                  <div className="space-y-2.5">
+                    <p className={`text-xs text-center ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                      You need {(activeCost - balance).toLocaleString()} more coins to send this.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        navigate('/coins');
+                      }}
+                      className="w-full py-4 min-h-[48px] rounded-2xl font-bold text-white shadow-xl hover:opacity-95 flex items-center justify-center gap-2 cursor-pointer"
+                      style={{ background: BRAND_GRADIENT }}
+                    >
+                      <Coins className="w-4 h-4" /> Get More Coins
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSend}
+                    disabled={sending || !recipientId || recipientId === user?.uid || (mode === 'tip' && !validTipAmount)}
+                    className="w-full py-4 min-h-[48px] rounded-2xl font-bold text-white shadow-xl hover:opacity-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                    style={{ background: BRAND_GRADIENT }}
+                  >
+                    {sending ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" /> Sending...
+                      </>
+                    ) : mode === 'tip' ? (
+                      <>
+                        <HeartHandshake className="w-4 h-4" /> Send {validTipAmount ? parsedTipAmount : ''} Coin Tip
+                      </>
+                    ) : (
+                      <>
+                        <Zap className="w-4 h-4" /> Send {selectedGift.name}
+                      </>
+                    )}
+                  </button>
+                )}
+              </>
             )}
 
             {/* Sent animation */}
             {sentAnimation && (
               <motion.div
                 initial={{ scale: 0.5, opacity: 0 }}
-                animate={{ scale: 1.2, opacity: 1 }}
-                className="absolute inset-0 flex items-center justify-center bg-black/75 backdrop-blur-sm"
+                animate={{ scale: 1.15, opacity: 1 }}
+                className="absolute inset-0 flex items-center justify-center bg-black/80 backdrop-blur-sm"
               >
-                <div className="text-center">
+                <div className="text-center px-6">
                   <div className="text-6xl mb-2">{sentAnimation.emoji}</div>
-                  <p className="text-white font-bold">Gift sent!</p>
+                  <p className="text-white font-bold">{sentAnimation.isTip ? 'Tip sent!' : 'Gift sent!'}</p>
                 </div>
               </motion.div>
             )}

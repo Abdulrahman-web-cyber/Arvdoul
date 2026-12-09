@@ -5,7 +5,7 @@
 import React, { useState, useEffect, useCallback, useRef, memo } from "react";
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Video, Play, Smartphone, Flame, Search, Camera, Sparkles, Loader2 } from "lucide-react";
+import { Video, Play, Smartphone, Flame, Search, Camera, Sparkles, Loader2, Film, Lock } from "lucide-react";
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
@@ -19,6 +19,8 @@ import ErrorState from '../design-system/ErrorState.jsx';
 import Button from '../design-system/Button.jsx';
 import { RouteProgressBar } from '../components/Navigation/RouteProgressBar';
 import { LazyImage } from '../components/Shared/LazyImage';
+import { formatDuration } from '../utils/videoUtils.js';
+import { BRAND_GRADIENT } from '../design-system/tokens.js';
 
 /**
  * VideosScreen - World-Class video feed & discovery grid
@@ -161,6 +163,7 @@ const VideosScreen = () => {
         <VideoFeed
           videos={videos}
           loading={loading}
+          loadingMore={loadingMore}
           error={error}
           onLoadMore={loadMoreVideos}
           onRefresh={handleRefresh}
@@ -318,7 +321,7 @@ const GridView = memo(({
                 key={tab.id}
                 type="button"
                 onClick={() => onFeedTypeChange?.(tab.id)}
-                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                className={`min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   feedType === tab.id
                     ? 'bg-arvdoul-gradient text-white shadow-md'
                     : isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
@@ -333,7 +336,22 @@ const GridView = memo(({
       </div>
 
       {/* Grid Items */}
-      {videos.length === 0 && !loading ? (
+      {loading && videos.length === 0 ? (
+        <div
+          role="status"
+          aria-label="Loading Sparks"
+          className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4"
+        >
+          {Array.from({ length: 10 }).map((_, idx) => (
+            <div
+              key={idx}
+              className={`aspect-[9/16] rounded-3xl animate-pulse border ${
+                isDark ? 'bg-white/[0.06] border-white/10' : 'bg-slate-200/80 border-slate-200'
+              }`}
+            />
+          ))}
+        </div>
+      ) : videos.length === 0 ? (
         <EmptyState
           icon={Video}
           title="No videos found"
@@ -346,84 +364,114 @@ const GridView = memo(({
         />
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
-          {videos.map((video, index) => (
-            <motion.button
-              key={video.id}
-              type="button"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ ...spring.card, delay: Math.min(index * 0.03, 0.3) }}
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => onVideoClick(video, index)}
-              className={`w-full text-left relative aspect-[9/16] rounded-3xl overflow-hidden group cursor-pointer shadow-xl border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
-                isDark
-                  ? 'border-white/10 bg-[#080E27]'
-                  : 'border-slate-200/80 bg-slate-200'
-              }`}
-            >
-              <LazyImage
-                src={video.thumbnailUrl || video.thumbnail || '/assets/default-profile.png'}
-                alt={video.title || 'Video'}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                loading="lazy"
-              />
-
-              {/* Gradient Vignette */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
-
-              {/* Quality & Real Duration Badges */}
-              {(video.quality || video.duration) && (
-                <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-10">
-                  {video.quality ? (
-                    <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-black text-cyan-300 border border-white/10 uppercase">
-                      {video.quality}
-                    </span>
-                  ) : <span />}
-                  {video.duration ? (
-                    <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-bold text-white/90 border border-white/10 font-mono tabular-nums">
-                      {video.duration}s
-                    </span>
-                  ) : null}
-                </div>
-              )}
-
-              {/* Play Button Icon on Hover */}
-              <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                <div className="w-12 h-12 rounded-full bg-white/30 backdrop-blur-xl border border-white/40 flex items-center justify-center shadow-xl">
-                  <Play className="w-6 h-6 text-white fill-white translate-x-0.5" />
-                </div>
-              </div>
-
-              {/* Bottom Creator & Video Title Details */}
-              <div className="absolute bottom-3 left-3 right-3 z-10 flex flex-col gap-1">
-                <div className="flex items-center gap-1.5">
+          {videos.map((video, index) => {
+            const thumbSrc = video.thumbnailUrl || video.thumbnail || null;
+            const creatorLabel = video.creator?.name || video.creator?.username || 'Creator';
+            const creatorInitial = creatorLabel.slice(0, 1).toUpperCase();
+            const isPpv = (video.monetization?.type === 'ppv' || video.monetization?.type === 'pay_per_view') && Number(video.monetization?.price) > 0;
+            return (
+              <motion.button
+                key={video.id}
+                type="button"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ ...spring.card, delay: Math.min(index * 0.03, 0.3) }}
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => onVideoClick(video, index)}
+                className={`w-full text-left relative aspect-[9/16] rounded-3xl overflow-hidden group cursor-pointer shadow-xl border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                  isDark
+                    ? 'border-white/10 bg-[#080E27]'
+                    : 'border-slate-200/80 bg-slate-200'
+                }`}
+              >
+                {thumbSrc ? (
                   <LazyImage
-                    src={video.creator?.avatar || '/assets/default-profile.png'}
-                    alt={video.creator?.name || 'Creator'}
-                    className="w-5 h-5 rounded-full object-cover ring-1 ring-white/40"
+                    src={thumbSrc}
+                    alt={video.title || 'Video'}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    loading="lazy"
                   />
-                  {(video.creator?.username || video.creator?.name) && (
-                    <span className="text-white text-xs font-bold truncate drop-shadow-md">
-                      {video.creator?.username ? `@${video.creator.username}` : video.creator.name}
-                    </span>
-                  )}
-                </div>
-
-                {(video.title || video.description) && (
-                  <p className="text-white/90 text-xs font-semibold line-clamp-1 drop-shadow-md">
-                    {video.title || video.description}
-                  </p>
+                ) : (
+                  <div className={`w-full h-full flex items-center justify-center ${isDark ? 'bg-[#0C153A] text-white/40' : 'bg-slate-200 text-slate-500'}`}>
+                    <Film className="w-8 h-8 opacity-50" aria-hidden="true" />
+                  </div>
                 )}
 
-                <div className="flex items-center gap-2 text-[11px] text-white/75 font-medium tabular-nums">
-                  <span>{video.likesFormatted || (video.likes == null ? '—' : video.likes.toLocaleString())} likes</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{video.views == null ? '—' : video.views.toLocaleString()} views</span>
+                {/* Gradient Vignette */}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
+
+                {/* Quality, PPV & Duration Badges */}
+                {(video.quality || video.duration || isPpv) && (
+                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-10">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {video.quality ? (
+                        <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-black text-cyan-300 border border-white/10 uppercase">
+                          {video.quality}
+                        </span>
+                      ) : null}
+                      {isPpv && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/25 backdrop-blur-md text-[10px] font-bold text-amber-200 border border-amber-400/35 inline-flex items-center gap-1">
+                          <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                          {Number(video.monetization.price)} 🪙
+                        </span>
+                      )}
+                    </div>
+                    {video.duration ? (
+                      <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-bold text-white/90 border border-white/10 font-mono tabular-nums shrink-0">
+                        {formatDuration(Number(video.duration))}
+                      </span>
+                    ) : null}
+                  </div>
+                )}
+
+                {/* Play Button Icon on Hover */}
+                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                  <div className="w-12 h-12 rounded-full bg-white/30 backdrop-blur-xl border border-white/40 flex items-center justify-center shadow-xl">
+                    <Play className="w-6 h-6 text-white fill-white translate-x-0.5" />
+                  </div>
                 </div>
-              </div>
-            </motion.button>
-          ))}
+
+                {/* Bottom Creator & Video Title Details */}
+                <div className="absolute bottom-3 left-3 right-3 z-10 flex flex-col gap-1">
+                  <div className="flex items-center gap-1.5">
+                    {video.creator?.avatar ? (
+                      <LazyImage
+                        src={video.creator.avatar}
+                        alt={creatorLabel}
+                        className="w-5 h-5 rounded-full object-cover ring-1 ring-white/40 shrink-0"
+                      />
+                    ) : (
+                      <div
+                        className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white ring-1 ring-white/40 shrink-0"
+                        style={{ background: BRAND_GRADIENT }}
+                        aria-hidden="true"
+                      >
+                        {creatorInitial}
+                      </div>
+                    )}
+                    {(video.creator?.username || video.creator?.name) && (
+                      <span className="text-white text-xs font-bold truncate drop-shadow-md">
+                        {video.creator?.username ? `@${video.creator.username}` : video.creator.name}
+                      </span>
+                    )}
+                  </div>
+
+                  {(video.title || video.description) && (
+                    <p className="text-white/90 text-xs font-semibold line-clamp-1 drop-shadow-md">
+                      {video.title || video.description}
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-2 text-[11px] text-white/75 font-medium tabular-nums">
+                    <span>{video.likesFormatted || (video.likes == null ? '—' : video.likes.toLocaleString())} likes</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{video.views == null ? '—' : video.views.toLocaleString()} views</span>
+                  </div>
+                </div>
+              </motion.button>
+            );
+          })}
         </div>
       )}
 

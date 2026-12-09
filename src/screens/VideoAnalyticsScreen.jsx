@@ -71,13 +71,23 @@ const VideoAnalyticsScreen = () => {
       try {
         setLoading(true);
         setLoadError(null);
-        const [{ default: analyticsService }, { default: videoService }] = await Promise.all([
+        const [
+          { default: analyticsService },
+          { default: videoService },
+          { default: creatorEarningsService },
+          { getMonetizationService },
+        ] = await Promise.all([
           import('../services/analyticsService.js'),
           import('../services/videoService.js'),
+          import('../services/creatorEarningsService.js'),
+          import('../services/monetizationService.js'),
         ]);
-        const [data, sparksRes] = await Promise.all([
+        const monetizationService = getMonetizationService();
+        const [data, sparksRes, ledgerRes, historyRes] = await Promise.all([
           analyticsService.getUserAnalytics(user.uid, timeRange === '7d' ? '7d' : timeRange === '28d' ? '30d' : '90d'),
           videoService.getVideosByUser(user.uid, { viewerId: user.uid, limit: 25 }).catch(() => ({ videos: [] })),
+          creatorEarningsService.getEarningsLedger(100).catch(() => null),
+          monetizationService.getTransactionHistory(user.uid, 100).catch(() => null),
         ]);
         if (cancelled) return;
 
@@ -87,7 +97,7 @@ const VideoAnalyticsScreen = () => {
           mergedMap.set(v.id, {
             id: v.id,
             title: v.title || v.description?.slice(0, 40) || 'Untitled Spark',
-            thumbnail: v.thumbnailUrl || v.thumbnail || '/assets/default-profile.png',
+            thumbnail: v.thumbnailUrl || v.thumbnail || null,
             views: typeof (v.views ?? v.stats?.views) === 'number' ? (v.views ?? v.stats?.views) : null,
             likes: typeof (v.likes ?? v.stats?.likes) === 'number' ? (v.likes ?? v.stats?.likes) : null,
             comments: typeof (v.comments ?? v.stats?.comments) === 'number' ? (v.comments ?? v.stats?.comments) : null,
@@ -104,7 +114,7 @@ const VideoAnalyticsScreen = () => {
           mergedMap.set(p.id, {
             id: p.id,
             title: p.title || p.caption || p.content?.slice(0, 40) || 'Spark',
-            thumbnail: p.thumbnailUrl || (p.media && (p.media[0]?.thumbnailUrl || p.media[0]?.url)) || p.mediaUrl || '/assets/default-profile.png',
+            thumbnail: p.thumbnailUrl || (p.media && (p.media[0]?.thumbnailUrl || p.media[0]?.url)) || p.mediaUrl || null,
             views: typeof (p.stats?.views ?? p.views) === 'number' ? (p.stats?.views ?? p.views) : null,
             likes: typeof (p.stats?.likes ?? p.likeCount) === 'number' ? (p.stats?.likes ?? p.likeCount) : null,
             comments: typeof (p.stats?.comments ?? p.commentCount) === 'number' ? (p.stats?.comments ?? p.commentCount) : null,
@@ -119,6 +129,52 @@ const VideoAnalyticsScreen = () => {
         const summedComments = sumKnownMetric(videosList, (v) => v.comments);
         const summedShares = sumKnownMetric(videosList, (v) => v.shares);
         const summedWatchTime = sumKnownMetric(videosList, (v) => v.watchTime);
+        const summedVideoGifts = sumKnownMetric(videosList, (v) => v.earnings);
+
+        // Real server-backed breakdown from creator_earnings_ledger & coin credit transactions.
+        let ledgerTips = null;
+        let ledgerPpv = null;
+        let ledgerSubs = null;
+        let ledgerGifts = null;
+        if (Array.isArray(ledgerRes?.entries)) {
+          for (const entry of ledgerRes.entries) {
+            if (!entry || entry.sourceType === 'payout') continue;
+            const coins = Number(entry.coinsEquivalent ?? entry.netCoins ?? entry.grossCoins);
+            if (!Number.isFinite(coins)) continue;
+            const src = String(entry.sourceType || '').toLowerCase();
+            if (src === 'tip') ledgerTips = (ledgerTips ?? 0) + coins;
+            else if (src === 'pay_per_view' || src === 'ppv') ledgerPpv = (ledgerPpv ?? 0) + coins;
+            else if (src === 'subscription') ledgerSubs = (ledgerSubs ?? 0) + coins;
+            else if (src === 'gift') ledgerGifts = (ledgerGifts ?? 0) + coins;
+          }
+        }
+
+        let txTips = null;
+        let txPpv = null;
+        let txSubs = null;
+        let txGifts = null;
+        if (Array.isArray(historyRes?.items)) {
+          for (const tx of historyRes.items) {
+            if (!tx || tx.type !== 'credit') continue;
+            const amount = Number(tx.amount);
+            if (!Number.isFinite(amount)) continue;
+            const reason = String(tx.reason || '').toLowerCase();
+            if (reason === 'tip') txTips = (txTips ?? 0) + amount;
+            else if (reason === 'pay_per_view') txPpv = (txPpv ?? 0) + amount;
+            else if (reason === 'subscription') txSubs = (txSubs ?? 0) + amount;
+            else if (reason === 'gift' || reason === 'video_gift') txGifts = (txGifts ?? 0) + amount;
+          }
+        }
+
+        const resolvedTips = ledgerTips ?? txTips;
+        const resolvedPpv = ledgerPpv ?? txPpv;
+        const resolvedSubs = ledgerSubs ?? txSubs;
+        const resolvedGifts = ledgerGifts ?? summedVideoGifts ?? txGifts;
+        const knownCategories = [resolvedTips, resolvedPpv, resolvedSubs, resolvedGifts]
+          .filter((v) => typeof v === 'number' && Number.isFinite(v));
+        const resolvedRevenueTotal = typeof data.coinsEarned === 'number'
+          ? data.coinsEarned
+          : (knownCategories.length > 0 ? knownCategories.reduce((acc, val) => acc + val, 0) : null);
 
         setAnalytics({
           overview: {
@@ -140,11 +196,11 @@ const VideoAnalyticsScreen = () => {
             hasData: Boolean(data.hasData),
           },
           revenue: {
-            total: typeof data.coinsEarned === 'number' ? data.coinsEarned : null,
-            tips: null,
-            subscriptions: null,
-            payPerView: null,
-            gifts: sumKnownMetric(videosList, (v) => v.earnings),
+            total: resolvedRevenueTotal,
+            tips: resolvedTips,
+            subscriptions: resolvedSubs,
+            payPerView: resolvedPpv,
+            gifts: resolvedGifts,
             change: typeof data.changes?.coins === 'number' ? data.changes.coins : null,
           },
           videos: videosList,
@@ -192,7 +248,7 @@ const VideoAnalyticsScreen = () => {
               key={range}
               type="button"
               onClick={() => setTimeRange(range)}
-              className={`px-4 py-2 min-h-[40px] rounded-full text-sm font-medium transition-colors shrink-0 ${
+              className={`px-4 py-2 min-h-[44px] rounded-full text-sm font-medium transition-colors shrink-0 ${
                 timeRange === range
                   ? 'text-white shadow-md'
                   : isDark ? 'bg-white/10 text-white/70 hover:text-white' : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'
@@ -208,7 +264,7 @@ const VideoAnalyticsScreen = () => {
           <button
             type="button"
             onClick={() => navigate('/profile/analytics')}
-            className={`px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
+            className={`px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
               isDark ? 'bg-white/5 border-white/10 text-white/85 hover:bg-white/10' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm'
             }`}
           >
@@ -218,7 +274,7 @@ const VideoAnalyticsScreen = () => {
           <button
             type="button"
             onClick={() => navigate('/sparks')}
-            className={`px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
+            className={`px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
               isDark ? 'bg-white/5 border-white/10 text-white/85 hover:bg-white/10' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm'
             }`}
           >
@@ -250,8 +306,22 @@ const VideoAnalyticsScreen = () => {
       {/* Content */}
       <div className="max-w-5xl mx-auto p-4">
         {!analytics && loading && (
-          <div className={`text-center py-16 ${isDark ? 'text-white/55' : 'text-slate-500'}`} role="status" aria-label="Loading analytics">
-            Loading analytics...
+          <div className="space-y-6 animate-pulse" role="status" aria-label="Loading analytics">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className={`h-32 rounded-2xl border ${
+                    isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
+                  }`}
+                />
+              ))}
+            </div>
+            <div
+              className={`h-64 rounded-3xl border ${
+                isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
+              }`}
+            />
           </div>
         )}
         {!analytics && !loading && loadError && (
@@ -459,11 +529,17 @@ const VideosTab = ({ videos }) => {
               }`}
               aria-label={`Open ${video.title}`}
             >
-              <LazyImage
-                src={video.thumbnail}
-                alt={video.title}
-                className="w-full h-full object-cover"
-              />
+              {video.thumbnail ? (
+                <LazyImage
+                  src={video.thumbnail}
+                  alt={video.title}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center">
+                  <Film className="w-7 h-7 opacity-40" aria-hidden="true" />
+                </div>
+              )}
             </button>
 
             <div className="flex-1 min-w-0">
@@ -478,7 +554,7 @@ const VideosTab = ({ videos }) => {
                 <button
                   type="button"
                   onClick={() => navigate(`/post/${video.id}/analytics`)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 flex items-center gap-1 border transition-colors ${
+                  className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 flex items-center gap-1 border transition-colors ${
                     isDark ? 'bg-white/10 border-white/10 text-white hover:bg-white/15' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
                   }`}
                 >

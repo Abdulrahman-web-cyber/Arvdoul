@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Share2, Bookmark, Download, Flag, Check, MessageCircle,
   Twitter, Facebook, Link as LinkIcon, Plus, Clock, AlertTriangle,
-  EyeOff, Trash2, ExternalLink,
+  EyeOff, Trash2, ExternalLink, BarChart3,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
@@ -58,6 +58,9 @@ const VideoBottomSheet = memo(({
   const canonicalId = video?.canonicalPostId || video?.id;
   const ownerId = video?.authorId || video?.userId || video?.creator?.id || null;
   const isOwner = Boolean(user?.uid && ownerId && user.uid === ownerId);
+  const downloadsDisabled = !isOwner && (
+    video?.allowDownload === false || video?.distributionSettings?.allowDownloads === false
+  );
 
   useEffect(() => {
     if (isOpen) {
@@ -65,6 +68,18 @@ const VideoBottomSheet = memo(({
       setShowCollectionPicker(false);
     }
   }, [isOpen, initialView, video?.id]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (showReportModal) setShowReportModal(false);
+      else if (showCollectionPicker) setShowCollectionPicker(false);
+      else onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, showReportModal, showCollectionPicker, onClose]);
 
   if (!isOpen) return null;
 
@@ -136,7 +151,7 @@ const VideoBottomSheet = memo(({
 
   const handleDownload = async () => {
     if (!video?.id || downloading) return;
-    if (video?.allowDownload === false && !isOwner) {
+    if (downloadsDisabled) {
       toast.error('Creator disabled downloads for this Spark');
       return;
     }
@@ -450,14 +465,35 @@ const VideoBottomSheet = memo(({
 
             <motion.button
               type="button"
-              whileTap={{ scale: 0.98 }}
+              whileTap={downloadsDisabled ? undefined : { scale: 0.98 }}
               onClick={handleDownload}
-              disabled={downloading}
-              className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors ${surfaceBtnClass}`}
+              disabled={downloading || downloadsDisabled}
+              className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors disabled:opacity-50 ${surfaceBtnClass}`}
             >
               <Download className="w-5 h-5 text-emerald-400" />
-              <span className="font-medium">{downloading ? 'Preparing download...' : 'Download Spark'}</span>
+              <span className="font-medium">
+                {downloadsDisabled
+                  ? 'Downloads off by creator'
+                  : downloading
+                    ? 'Preparing download...'
+                    : 'Download Spark'}
+              </span>
             </motion.button>
+
+            {isOwner && (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.98 }}
+                onClick={() => {
+                  onClose();
+                  navigate('/video-analytics');
+                }}
+                className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors ${surfaceBtnClass}`}
+              >
+                <BarChart3 className="w-5 h-5 text-arvdoul-purple" />
+                <span className="font-medium">Spark Creator Analytics</span>
+              </motion.button>
+            )}
 
             {!isOwner && (
               <motion.button
@@ -518,7 +554,8 @@ const VideoBottomSheet = memo(({
                     type="button"
                     whileTap={{ scale: 0.9 }}
                     onClick={() => setShowReportModal(false)}
-                    className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10' : 'bg-gray-100'}`}
+                    aria-label="Back to options"
+                    className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10' : 'bg-gray-100'}`}
                   >
                     <X className={`w-5 h-5 ${isDark ? 'text-white' : 'text-gray-900'}`} />
                   </motion.button>
@@ -595,7 +632,8 @@ const VideoBottomSheet = memo(({
                     type="button"
                     whileTap={{ scale: 0.9 }}
                     onClick={() => setShowCollectionPicker(false)}
-                    className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10' : 'bg-gray-100'}`}
+                    aria-label="Back to options"
+                    className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10' : 'bg-gray-100'}`}
                   >
                     <X className={`w-5 h-5 ${isDark ? 'text-white' : 'text-gray-900'}`} />
                   </motion.button>
