@@ -180,7 +180,8 @@ describe('Audit fixes regression suite', () => {
     }
 
     const createStorySrc = read('src/screens/CreateStory.jsx');
-    expect(createStorySrc).toContain('h-[calc(100dvh-1.5rem)]');
+    expect(createStorySrc).toContain('h-[100dvh]');
+    expect(createStorySrc).toContain('lg:h-[calc(100dvh-2rem)]');
     expect(createStorySrc).toContain("!['adjust', 'overlays', 'freehand', 'poll', 'quiz', 'emoji_slider', 'stickers', 'text', 'link', 'location', 'mention', 'question', 'timer'].includes(activeTool)");
   });
 

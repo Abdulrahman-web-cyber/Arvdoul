@@ -237,3 +237,7 @@ It separates implemented capability (§2) from proposed work.
 Confirmed and repaired: 18 defects (N721–N738), including four Critical (proration coin mint, dead withdrawal cooldown, fake moderation takedown, stale admin claim). The largest revenue leak was the combination of N721 (cash-negative subscription grants), N724 (unrecorded gift commission) and N725 (rewarded-ad payout above ad revenue). Admin mutations now have a single authority (`admins/{uid}`), a server-only support-ticket path, real content removal and a complete pending-report KPI. Stories/Vibes and editors were re-audited; no new confirmed defect was found there beyond the already-fixed batch-6 items.
 
 Status: fixed and automated-test verified. Production verification is still required for Stripe webhooks and the deployed rules/functions.
+
+## Batch 10 checkpoint — post-merge regression recovery
+
+Pulled `origin/main` at `779bd3c3` (28 commits after the previous audit branch). The new main failed 21 suites / 25 tests. Root causes were a mix of real regressions (message paging stopped early, real zero scores collapsed, Vibes fallback missed active rows, sponsored stories had no index, likes overlay omitted sharded fields) and hygiene/test drift (empty catches, `console.error`, raw image, raw colors, undocumented env var, stale guard strings). All are repaired in N739–N749. Full Jest is now 3055 passed / 5 skipped / 3060 total (298 suites), lint is clean and the build passes. No deploy or production data change was made.

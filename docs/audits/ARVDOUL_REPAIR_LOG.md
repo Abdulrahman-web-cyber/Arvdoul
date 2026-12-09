@@ -363,3 +363,15 @@ performed.
 - **Regression suite** — `src/__tests__/platformReliabilityHardening.test.js` (14 assertions); strengthened `revenueLedgerGuard`, `firestoreRulesCompile`, `noFabricatedData`.
 - **Verification** — lint 0 errors/0 warnings; build exit 0; full Jest 3040 passed / 5 skipped / 3045 total (297 suites) after the guard updates.
 - **Remaining risk** — production verification requires deploying the functions/rules and a Stripe test-mode invoice/proration replay. No production data or deployment was touched.
+
+## Batch 10 — post-merge regression recovery
+
+- Baseline pulled from `origin/main` at `779bd3c3`; the new main failed 21 suites / 25 tests.
+- **N739** — `src/services/messagesService.js`: restored `hasMore: fetched.hasMore` so a locally filtered page cannot stop history paging.
+- **N740** — `src/services/feedService.js`: `personalizationScore ?? 0` preserves a real zero instead of collapsing it to absent.
+- **N741** — `src/services/storyService.js`: the public Vibe fallback now queries `expiresAt > now`, not just a recent slice.
+- **N742** — `firestore.indexes.json`: added the sponsored-stories equality index.
+- **N743** — `src/services/firestoreService.js`: likes-total overlay covers the full sharded post field set.
+- **N744–N748** — replaced four empty catches, moved function errors onto the shared logger, used `LazyImage` in `FilterTool`, moved Menu/Poll colors onto tokens, documented `VITE_ADSENSE_SLOT_COINS`.
+- **N749** — updated guard assertions that pinned pre-refactor strings; behavior assertions are equivalent and were not weakened.
+- Verification: full Jest 3055 passed / 5 skipped / 3060 total (298 suites), lint 0/0, build exit 0.

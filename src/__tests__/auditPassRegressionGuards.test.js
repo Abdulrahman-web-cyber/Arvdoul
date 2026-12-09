@@ -197,7 +197,7 @@ describe('server aggregates are written and protected', () => {
   it('a truncated likes sample is reported as unknown, never as a total', () => {
     const svc = read('src/services/firestoreService.js');
     const start = svc.indexOf('getUserTotalPostLikes');
-    const body = svc.slice(start, start + 3000);
+    const body = svc.slice(start, start + 6000);
     expect(body).toMatch(/snap\.size >= effectiveLimit/);
     expect(body).toMatch(/return null;/);
   });
