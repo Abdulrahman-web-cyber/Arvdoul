@@ -38,7 +38,7 @@ const TOKENS = {
       BRAND_GRADIENT,
     brandLine:
       `linear-gradient(90deg, ${tokens.color.brand.pink} 0%, ${tokens.color.brand.violet} 34%, ${tokens.color.brand.indigo} 66%, ${tokens.color.brand.cyan} 100%)`,
-    shadow: `0 20px 48px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 0 28px ${brandRgba(0.14)}`,
+    shadow: "0 20px 48px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.14)",
     iconPrimary: "#FFFFFF",
     iconSecondary: "rgba(255,255,255,0.82)",
     iconActive: "#FFFFFF",
@@ -57,7 +57,7 @@ const TOKENS = {
       BRAND_GRADIENT,
     brandLine:
       `linear-gradient(90deg, ${tokens.color.brand.pink} 0%, ${tokens.color.brand.violet} 34%, ${tokens.color.brand.indigo} 66%, ${tokens.color.brand.cyan} 100%)`,
-    shadow: `0 16px 38px rgba(17, 24, 39, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 22px ${brandRgba(0.08)}`,
+    shadow: "0 16px 38px rgba(17, 24, 39, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.9)",
     iconPrimary: "#111827",
     iconSecondary: "rgba(17,24,39,0.78)",
     iconActive: tokens.color.brand.indigo,

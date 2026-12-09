@@ -488,17 +488,6 @@ const NavigationItem = memo(function NavigationItem({
         focus-visible:ring-2 focus-visible:ring-arvdoul-purple/70
       "
     >
-      {active && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-[8px] h-[34px] w-[58px] -translate-x-1/2 rounded-full"
-          style={{
-            background: dark
-              ? `radial-gradient(circle,${brandRgba(0.16)},transparent 72%)`
-              : `radial-gradient(circle,${brandRgba(0.11)},transparent 72%)`,
-          }}
-        />
-      )}
 
       <span className="relative z-10 flex h-[28px] w-[44px] shrink-0 items-center justify-center group-hover:scale-105 transition-transform duration-200">
         {isProfile && userAvatar ? (
@@ -509,8 +498,8 @@ const NavigationItem = memo(function NavigationItem({
               aria-hidden="true"
               className={`w-[24px] h-[24px] rounded-full object-cover transition-transform duration-200 ${
                 active
-                  ? "ring-2 ring-purple-500 scale-105 shadow-md shadow-purple-500/20"
-                  : "ring-1 ring-slate-400/40 dark:ring-white/20 group-hover:ring-purple-400/60"
+                  ? "ring-2 ring-arvdoul-purple scale-105 shadow-sm shadow-black/20"
+                  : "ring-1 ring-slate-400/40 dark:ring-white/20 group-hover:ring-arvdoul-purple/60"
               }`}
             />
             {user?.isCreator && (

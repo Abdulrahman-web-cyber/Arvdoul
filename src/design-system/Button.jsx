@@ -11,7 +11,7 @@ import { cn } from '../lib/utils.js';
 
 const VARIANTS = {
   primary:
-    'bg-arvdoul-gradient text-white shadow-lg shadow-purple-600/25 hover:shadow-purple-600/40',
+    'bg-arvdoul-gradient text-white shadow-md shadow-black/15 hover:shadow-lg',
   secondary:
     'bg-white/10 dark:bg-white/10 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-white/15 hover:bg-white/20 dark:hover:bg-white/20 backdrop-blur-sm',
   ghost:
@@ -19,9 +19,9 @@ const VARIANTS = {
   outline:
     'border-2 border-indigo-500 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/10',
   destructive:
-    'bg-red-500 text-white hover:bg-red-600 shadow-lg shadow-red-500/25',
+    'bg-red-500 text-white hover:bg-red-600 shadow-md shadow-black/15',
   success:
-    'bg-emerald-500 text-white hover:bg-emerald-600 shadow-lg shadow-emerald-500/25',
+    'bg-emerald-500 text-white hover:bg-emerald-600 shadow-md shadow-black/15',
 };
 
 const SIZES = {

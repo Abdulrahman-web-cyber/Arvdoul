@@ -14,6 +14,10 @@ import { toast } from 'sonner';
 import PropTypes from 'prop-types';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import RichText from '../../components/Shared/RichText.jsx';
+import { CommentsSkeleton } from '../../components/UI/Skeleton.jsx';
+import EmptyState from '../../design-system/EmptyState.jsx';
+import ErrorState from '../../design-system/ErrorState.jsx';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 const EMOJI_PRESETS = ['🔥', '❤️', '👏', '😂', '🚀', '💡', '💯', '🙌'];
 const REPORT_REASONS = [
@@ -34,7 +38,9 @@ const VideoComments = memo(({
 }) => {
   const { isDark } = useTheme();
   const { user, userProfile } = useAuth();
+  const { tier: materialTier, blurEnabled } = useAdaptiveMaterial();
   const inputRef = useRef(null);
+  const loadSeqRef = useRef(0);
   const [comments, setComments] = useState([]);
   const [newComment, setNewComment] = useState('');
   const [replyTo, setReplyTo] = useState(null);
@@ -43,6 +49,7 @@ const VideoComments = memo(({
   const [replyCursorMap, setReplyCursorMap] = useState({});
   const [sortBy, setSortBy] = useState('best');
   const [loading, setLoading] = useState(false);
+  const [hasResolved, setHasResolved] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [hasMore, setHasMore] = useState(false);
@@ -55,6 +62,7 @@ const VideoComments = memo(({
   const targetType = video?._sourceCollection === 'videos' && !video?.canonicalPostId
     ? 'legacy_video'
     : 'post';
+  const expectedCommentsCount = Number(video?.stats?.comments ?? video?.commentsCount ?? video?.comments ?? 0) || 0;
   const creatorOwnerId = video?.userId || video?.authorId || video?.creatorId || video?.creator?.id || null;
 
   const currentUserAvatar = useMemo(() => {
@@ -108,6 +116,7 @@ const VideoComments = memo(({
   }, [creatorOwnerId]);
 
   useEffect(() => {
+    loadSeqRef.current += 1;
     setComments([]);
     setReplyTo(null);
     setNewComment('');
@@ -117,7 +126,15 @@ const VideoComments = memo(({
     setHasMore(false);
     setNextCursor(null);
     setLoadError(null);
+    setHasResolved(false);
   }, [canonicalTargetId]);
+
+  useEffect(() => {
+    if (isOpen && comments.length === 0) {
+      setHasResolved(false);
+      setLoadError(null);
+    }
+  }, [isOpen, comments.length]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -148,6 +165,7 @@ const VideoComments = memo(({
 
   const loadComments = useCallback(async ({ reset = true, cursor = null, silent = false } = {}) => {
     if (!canonicalTargetId) return;
+    const reqSeq = ++loadSeqRef.current;
     if (reset) {
       if (!silent) setLoading(true);
       setLoadError(null);
@@ -158,16 +176,20 @@ const VideoComments = memo(({
       const { getAuthInstance } = await import('../../firebase/firebase.js');
       const auth = await getAuthInstance();
       const viewerUid = auth?.currentUser?.uid || null;
+      if (reqSeq !== loadSeqRef.current) return;
       setCurrentUid(viewerUid);
       const { getCommentService } = await import('../../services/commentService.js');
       const res = await getCommentService().getCommentsByPost(canonicalTargetId, {
         parentId: null,
         limit: 30,
         sortBy,
-        cacheFirst: reset && !cursor && !silent,
+        targetType,
+        expectedCount: expectedCommentsCount > 0 ? expectedCommentsCount : undefined,
+        cacheFirst: reset && !cursor && !silent && expectedCommentsCount === 0,
         viewerId: viewerUid,
         ...(cursor ? { startAfter: cursor } : {}),
       });
+      if (reqSeq !== loadSeqRef.current) return;
       if (res?.success === false) {
         throw new Error(res.error || 'Failed to load comments');
       }
@@ -180,14 +202,21 @@ const VideoComments = memo(({
       setHasMore(Boolean(res.hasMore && res.nextCursor));
       setNextCursor(res.hasMore ? res.nextCursor : null);
     } catch (err) {
+      if (reqSeq !== loadSeqRef.current) return;
       __log.error('Failed to load comments:', err);
       if (reset && !silent) setLoadError(err?.message || 'Failed to load comments');
       if (!silent) toast.error('Failed to load comments');
     } finally {
-      if (reset) setLoading(false);
-      else setLoadingMore(false);
+      if (reqSeq === loadSeqRef.current) {
+        if (reset) {
+          setLoading(false);
+          setHasResolved(true);
+        } else {
+          setLoadingMore(false);
+        }
+      }
     }
-  }, [canonicalTargetId, mapComment, sortBy]);
+  }, [canonicalTargetId, expectedCommentsCount, mapComment, sortBy, targetType]);
 
   useEffect(() => {
     if (!isOpen || !canonicalTargetId) return undefined;
@@ -227,8 +256,9 @@ const VideoComments = memo(({
               return [...pendingLocal, ...mergedIncoming, ...trailing];
             });
             setLoading(false);
+            setHasResolved(true);
           },
-          { parentId: null, limit: 30, viewerId: viewerUid }
+          { parentId: null, limit: 30, targetType, viewerId: viewerUid }
         );
       } catch (err) {
         __log.warn('[VideoComments] live comment subscription skipped', err?.message);
@@ -238,7 +268,7 @@ const VideoComments = memo(({
       cancelled = true;
       if (typeof unsubscribe === 'function') unsubscribe();
     };
-  }, [isOpen, canonicalTargetId, loadComments, mapComment, user?.uid]);
+  }, [isOpen, canonicalTargetId, loadComments, mapComment, targetType, user?.uid]);
 
   const handleLoadMoreComments = useCallback(() => {
     if (!hasMore || loadingMore || !nextCursor) return;
@@ -665,6 +695,9 @@ const VideoComments = memo(({
     }
   });
 
+  const showSkeleton = (loading || !hasResolved) && sortedComments.length === 0 && !loadError;
+  const displayHeaderCount = Math.max(visibleComments.length, expectedCommentsCount);
+
   if (!isOpen) return null;
 
   return (
@@ -682,8 +715,11 @@ const VideoComments = memo(({
           exit={{ y: '100%' }}
           transition={SPRING_ANIMATION.bottomSheet}
           onClick={(e) => e.stopPropagation()}
-          className={`w-full max-w-2xl mx-auto max-h-[85vh] rounded-t-3xl backdrop-blur-2xl border-t shadow-2xl overflow-hidden flex flex-col ${
-            isDark ? 'bg-[#03071B]/95 border-white/12 text-white' : 'bg-[#F6F8FC]/95 border-slate-200 text-slate-900'
+          data-material-tier={materialTier}
+          className={`w-full max-w-2xl mx-auto max-h-[85vh] rounded-t-3xl border-t shadow-2xl overflow-hidden flex flex-col ${
+            blurEnabled
+              ? (isDark ? 'bg-[#03071B]/95 border-white/12 text-white backdrop-blur-2xl' : 'bg-[#F6F8FC]/95 border-slate-200 text-slate-900 backdrop-blur-2xl')
+              : (isDark ? 'bg-[#03071B] border-white/12 text-white' : 'bg-[#F6F8FC] border-slate-200 text-slate-900')
           }`}
         >
           {/* Drag Handle */}
@@ -696,10 +732,10 @@ const VideoComments = memo(({
             <div className="flex items-center gap-3">
               <h2 className={`${isDark ? 'text-white' : 'text-slate-900'} font-extrabold text-base tracking-tight`}>
                 Comments
-                <span className={`ml-2 text-xs font-semibold px-2 py-0.5 rounded-full ${
+                <span className={`ml-2 text-xs font-semibold px-2 py-0.5 rounded-full tabular-nums ${
                   isDark ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30' : 'bg-purple-100 text-purple-700'
                 }`}>
-                  {visibleComments.length}
+                  {displayHeaderCount}
                 </span>
               </h2>
 
@@ -711,7 +747,7 @@ const VideoComments = memo(({
                     key={mode}
                     type="button"
                     onClick={() => setSortBy(mode)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                    className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                       sortBy === mode
                         ? 'text-white shadow-sm'
                         : isDark ? 'text-white/60 hover:text-white' : 'text-slate-600 hover:text-slate-900'
@@ -727,7 +763,7 @@ const VideoComments = memo(({
             <button
               type="button"
               onClick={onClose}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+              className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
                 isDark ? 'bg-white/5 hover:bg-white/10 text-white/70 hover:text-white' : 'bg-slate-200/70 hover:bg-slate-200 text-slate-700'
               }`}
               aria-label="Close comments"
@@ -738,33 +774,35 @@ const VideoComments = memo(({
 
           {/* Comments List */}
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-            {loading && sortedComments.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 gap-3">
-                <div className="w-7 h-7 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
-                <span className={`text-xs font-medium ${isDark ? 'text-white/50' : 'text-slate-500'}`}>Loading conversations...</span>
-              </div>
+            {showSkeleton ? (
+              <CommentsSkeleton isDark={isDark} count={4} />
             ) : loadError && sortedComments.length === 0 ? (
-              <div className="text-center py-12 flex flex-col items-center gap-3">
-                <p className={`${isDark ? 'text-white/85' : 'text-slate-900'} font-bold text-sm`}>Couldn&apos;t load comments</p>
-                <button
-                  type="button"
-                  onClick={() => loadComments({ reset: true })}
-                  className="px-4 py-1.5 rounded-full text-xs font-semibold text-white shadow-md"
-                  style={{ background: BRAND_GRADIENT }}
-                >
-                  Retry
-                </button>
-              </div>
+              <ErrorState
+                title="Couldn't load comments"
+                message="Check your connection and try again."
+                onRetry={() => loadComments({ reset: true })}
+              />
             ) : sortedComments.length === 0 ? (
-              <div className="text-center py-12 flex flex-col items-center gap-2">
-                <div className="w-12 h-12 rounded-2xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
-                  <Sparkles className="w-6 h-6" />
-                </div>
-                <p className={`${isDark ? 'text-white/85' : 'text-slate-900'} font-bold text-sm`}>No comments yet</p>
-                <p className={`${isDark ? 'text-white/50' : 'text-slate-500'} text-xs max-w-xs`}>
-                  Be the first to share your thoughts with the creator!
-                </p>
-              </div>
+              <EmptyState
+                icon={Sparkles}
+                title={expectedCommentsCount > 0 ? 'No visible comments' : 'No comments yet'}
+                description={
+                  expectedCommentsCount > 0
+                    ? 'Replies or hidden comments may not appear here. Refresh to check again.'
+                    : 'Be the first to share your thoughts with the creator!'
+                }
+                action={
+                  expectedCommentsCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => loadComments({ reset: true })}
+                      className="min-h-[44px] px-5 py-2 rounded-full text-xs font-semibold text-white bg-arvdoul-gradient shadow-sm"
+                    >
+                      Refresh comments
+                    </button>
+                  ) : null
+                }
+              />
             ) : (
               <>
                 {sortedComments.map((comment) => (
@@ -788,18 +826,21 @@ const VideoComments = memo(({
                 ))}
                 {hasMore && (
                   <div className="pt-2 flex justify-center">
-                    <button
-                      type="button"
-                      disabled={loadingMore}
-                      onClick={handleLoadMoreComments}
-                      className={`px-4 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                        isDark
-                          ? 'bg-white/5 border-white/15 text-purple-300 hover:bg-white/10'
-                          : 'bg-white border-slate-200 text-purple-600 hover:bg-slate-50'
-                      } disabled:opacity-50`}
-                    >
-                      {loadingMore ? 'Loading more...' : 'Load more comments'}
-                    </button>
+                    {loadingMore ? (
+                      <CommentsSkeleton isDark={isDark} count={2} compact label="Loading more comments..." />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleLoadMoreComments}
+                        className={`min-h-[44px] px-5 py-2 rounded-full text-xs font-semibold border transition-colors ${
+                          isDark
+                            ? 'bg-white/5 border-white/15 text-purple-300 hover:bg-white/10'
+                            : 'bg-white border-slate-200 text-purple-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        Load more comments
+                      </button>
+                    )}
                   </div>
                 )}
               </>
@@ -853,7 +894,7 @@ const VideoComments = memo(({
           <div className={`p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t ${isDark ? 'border-white/10 bg-[#03071B]/95' : 'border-slate-200 bg-white'}`}>
             <div className="flex items-center gap-3">
               <div
-                className="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-xs shadow-md shrink-0 overflow-hidden"
+                className="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-xs shadow-sm shadow-black/20 shrink-0 overflow-hidden"
                 style={{ background: BRAND_GRADIENT }}
               >
                 {currentUserAvatar ? (
@@ -871,7 +912,7 @@ const VideoComments = memo(({
                   onChange={(e) => setNewComment(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
                   placeholder={replyTo ? `Reply to ${replyToLabel}...` : 'Add a comment...'}
-                  className={`w-full text-sm rounded-full pl-4 pr-12 py-2.5 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple border transition-all ${
+                  className={`w-full min-h-[44px] text-sm rounded-full pl-4 pr-12 py-2.5 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple border transition-all ${
                     isDark
                       ? 'bg-white/10 text-white placeholder-white/40 border-white/10'
                       : 'bg-slate-100 text-slate-900 placeholder-slate-500 border-slate-200'
@@ -879,7 +920,7 @@ const VideoComments = memo(({
                   maxLength={500}
                 />
                 {newComment.length > 0 && (
-                  <span className={`absolute right-3 text-[10px] font-mono ${isDark ? 'text-white/40' : 'text-slate-400'}`}>
+                  <span className={`absolute right-3 text-[10px] font-mono tabular-nums ${isDark ? 'text-white/40' : 'text-slate-400'}`}>
                     {500 - newComment.length}
                   </span>
                 )}
@@ -889,7 +930,7 @@ const VideoComments = memo(({
                 whileTap={{ scale: 0.9 }}
                 onClick={handleSubmit}
                 disabled={!newComment.trim() || submitting}
-                className="w-10 h-10 rounded-full flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-lg shrink-0"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-md shadow-black/25 shrink-0 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
                 aria-label="Send comment"
               >
@@ -1046,7 +1087,7 @@ const CommentItem = memo(({
             <Heart
               className={`w-3.5 h-3.5 ${comment.isLiked ? 'fill-red-400 text-red-400 scale-110' : ''}`}
             />
-            <span className="text-xs font-semibold">{comment.likes ?? '—'}</span>
+            <span className="text-xs font-semibold tabular-nums">{comment.likes ?? '—'}</span>
           </button>
 
           {['❤️', '🔥', '👏', '😂'].map((emoji) => {
@@ -1290,7 +1331,7 @@ const CommentItem = memo(({
                           <Heart
                             className={`w-3 h-3 ${reply.isLiked ? 'fill-red-400 text-red-400' : ''}`}
                           />
-                          <span className="text-[10px] font-semibold">{reply.likes ?? '—'}</span>
+                          <span className="text-[10px] font-semibold tabular-nums">{reply.likes ?? '—'}</span>
                         </button>
                         {['❤️', '🔥', '👏', '😂'].map((emoji) => {
                           const count = Number(reply.reactionCounts?.[emoji] || 0);

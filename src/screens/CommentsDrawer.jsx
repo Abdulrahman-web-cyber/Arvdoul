@@ -21,6 +21,10 @@ import storageService from '../services/storageService.js';
 import { triggerHaptic } from '../utils/haptics';
 import { openDB } from 'idb';
 import LoadingSpinner from '../components/Shared/LoadingSpinner.jsx';
+import { CommentsSkeleton } from '../components/UI/Skeleton.jsx';
+import EmptyState from '../design-system/EmptyState.jsx';
+import ErrorState from '../design-system/ErrorState.jsx';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -119,7 +123,7 @@ const useCommentsStore = create(
       getPostState: (postId) =>
         get().commentsByPost[postId] || {
           ids: [], byId: {}, pinnedId: null, hasMore: true, nextCursor: null,
-          loadingInitial: false, loadingMore: false, ranking: 'best',
+          loadingInitial: false, loadingMore: false, hasLoadedOnce: false, ranking: 'best',
         },
 
       setComments: (postId, comments, ranking, pinnedId = null, hasMore = true, nextCursor = null) => {
@@ -167,7 +171,7 @@ const useCommentsStore = create(
           return {
             commentsByPost: {
               ...state.commentsByPost,
-              [postId]: { ids, byId, pinnedId, loadingInitial: false, loadingMore: false, hasMore, nextCursor, ranking },
+              [postId]: { ids, byId, pinnedId, loadingInitial: false, loadingMore: false, hasLoadedOnce: true, hasMore, nextCursor, ranking },
             },
           };
         });
@@ -318,6 +322,13 @@ const useCommentsStore = create(
         });
       },
 
+      setHasLoadedOnce: (postId, value) => {
+        set((state) => {
+          const existing = state.commentsByPost[postId] || get().getPostState(postId);
+          return { commentsByPost: { ...state.commentsByPost, [postId]: { ...existing, hasLoadedOnce: Boolean(value) } } };
+        });
+      },
+
       setLoadingMore: (postId, loading) => {
         set((state) => {
           const existing = state.commentsByPost[postId];
@@ -359,6 +370,7 @@ const useCommentsStore = create(
             ...postEntry,
             loadingInitial: false,
             loadingMore: false,
+            hasLoadedOnce: false,
           };
         }
         return { ownerUid: state.ownerUid, commentsByPost: sanitized };
@@ -372,6 +384,7 @@ const useCommentsStore = create(
             ...postEntry,
             loadingInitial: false,
             loadingMore: false,
+            hasLoadedOnce: false,
           };
         }
         return {
@@ -705,7 +718,7 @@ const VoiceRecorder = memo(({ onRecordingComplete, onCancel }) => {
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        className="flex items-center justify-center w-12 h-12 rounded-full transition-all touch-none bg-arvdoul-gradient text-white shadow-md hover:scale-105 active:scale-95 focus:outline-none relative"
+        className="flex items-center justify-center w-12 h-12 rounded-full transition-all touch-none bg-arvdoul-gradient text-white shadow-md shadow-black/20 hover:scale-105 active:scale-95 focus:outline-none relative"
         style={{ minWidth: '44px', minHeight: '44px' }}
         aria-label="Voice message"
       >
@@ -809,11 +822,11 @@ const CommentComposer = memo(({ onSubmit, loading, placeholder = "Write a commen
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit('text'); } }}
             />
           )}
-          <div className="absolute right-2 bottom-2 flex gap-2">
+          <div className="absolute right-2 bottom-1.5 flex gap-1.5">
             <button
               type="button"
               onClick={() => setIsRecording(true)}
-              className="flex items-center justify-center w-10 h-10 rounded-full bg-arvdoul-gradient text-white shadow-md transition active:scale-95 hover:scale-105 focus:outline-none"
+              className="flex items-center justify-center w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-arvdoul-gradient text-white shadow-md shadow-black/20 transition active:scale-95 hover:scale-105 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
               aria-label="Start voice message"
             >
               <Mic className="w-5 h-5" />
@@ -822,7 +835,7 @@ const CommentComposer = memo(({ onSubmit, loading, placeholder = "Write a commen
               type="button"
               onClick={() => handleSubmit('text')}
               disabled={!content.trim() || loading}
-              className="flex items-center justify-center w-10 h-10 rounded-full bg-arvdoul-gradient text-white disabled:opacity-50 shadow-md transition active:scale-95 hover:scale-105 focus:outline-none"
+              className="flex items-center justify-center w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-arvdoul-gradient text-white disabled:opacity-50 shadow-md shadow-black/20 transition active:scale-95 hover:scale-105 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
               aria-label="Send comment"
             >
               {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
@@ -1283,9 +1296,9 @@ const CommentItem = memo(({
                   expandedReplies={expandedReplies}
                 />
               ))}
-              {loadingReplies && <div className="text-xs text-gray-400 italic py-1">Loading replies...</div>}
+              {loadingReplies && <CommentsSkeleton count={2} compact label="Loading replies..." />}
               {comment.hasMoreReplies && !loadingReplies && (
-                <button onClick={() => onLoadReplies(commentId, true)} className="text-xs text-purple-400 hover:text-purple-600 transition-colors">Load more replies</button>
+                <button type="button" onClick={() => onLoadReplies(commentId, true)} className="min-h-[44px] px-2 text-xs text-purple-400 hover:text-purple-600 transition-colors">Load more replies</button>
               )}
             </div>
           )}
@@ -1317,6 +1330,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   const postId = post?.id;
   const deepLinkedCommentId = searchParams.get('commentId');
 
+  const { tier: materialTier, blurEnabled } = useAdaptiveMaterial();
+
   // ── Store actions ─────────────────────────────────────
   const setComments = useCommentsStore(s => s.setComments);
   const appendComments = useCommentsStore(s => s.appendComments);
@@ -1327,6 +1342,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   const deleteCommentStore = useCommentsStore(s => s.deleteComment);
   const setPinned = useCommentsStore(s => s.setPinned);
   const setLoadingInitial = useCommentsStore(s => s.setLoadingInitial);
+  const setHasLoadedOnce = useCommentsStore(s => s.setHasLoadedOnce);
   const setLoadingMore = useCommentsStore(s => s.setLoadingMore);
   const setRankingStore = useCommentsStore(s => s.setRanking);
 
@@ -1349,6 +1365,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   const [blockedUserIds, setBlockedUserIds] = useState(new Set());
   const [loadMoreError, setLoadMoreError] = useState(false);
   const [initialLoadError, setInitialLoadError] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [replyLoadingMap, setReplyLoadingMap] = useState({});
   const [expandedReplies, setExpandedReplies] = useState(new Set());
 
@@ -1381,6 +1398,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     setSearchResultsState(null);
     setShowSearch(false);
     setReplyTarget(null);
+    setInitialLoadError(false);
+    setIsSyncing(false);
     setRankingLocal(useCommentsStore.getState().getPostState(postId).ranking || 'best');
   }, [postId]);
   useEffect(() => {
@@ -1388,11 +1407,12 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       initialLoadLockRef.current = false;
       revalidatedOnOpenRef.current = false;
       deepLinkScrolledRef.current = false;
-      if (postId && !fetchLockRef.current && useCommentsStore.getState().getPostState(postId).loadingInitial) {
-        setLoadingInitial(postId, false);
+      setInitialLoadError(false);
+      if (postId && !fetchLockRef.current && useCommentsStore.getState().getPostState(postId).ids.length === 0) {
+        setHasLoadedOnce(postId, false);
       }
     }
-  }, [isOpen, postId, setLoadingInitial]);
+  }, [isOpen, postId, setHasLoadedOnce]);
 
   // ── Load blocked users & comment eligibility ────────
   const [commentAccessAllowed, setCommentAccessAllowed] = useState(true);
@@ -1496,6 +1516,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     if (reset && !silent) {
       setLoadingInitial(postId, true);
       setInitialLoadError(false);
+    } else if (reset && silent) {
+      setIsSyncing(true);
     }
     const preservedPinnedId =
       post?.pinnedCommentId ??
@@ -1559,6 +1581,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     } finally {
       if (loadSeqRef.current === reqSeq) {
         if (reset && !silent) setLoadingInitial(postId, false);
+        if (reset && silent && mountedRef.current) setIsSyncing(false);
         if (fetchLockTimeoutRef.current) clearTimeout(fetchLockTimeoutRef.current);
         fetchLockRef.current = false;
         const queuedSort = pendingSortRef.current;
@@ -2249,8 +2272,21 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     [searchResults, sortedRootIds, postState.byId]
   );
 
-  const isLoadingInitial = postState.loadingInitial;
-  const isEmpty = !isLoadingInitial && displayComments.length === 0 && !searchResults && !initialLoadError;
+  const isLoadingInitial = Boolean(
+    isOpen &&
+      postId &&
+      (postState.loadingInitial ||
+        (!postState.hasLoadedOnce &&
+          displayComments.length === 0 &&
+          !initialLoadError &&
+          !searchResults))
+  );
+  const isEmpty =
+    !isLoadingInitial &&
+    Boolean(postState.hasLoadedOnce) &&
+    displayComments.length === 0 &&
+    !searchResults &&
+    !initialLoadError;
   const showRetry = initialLoadError && !isLoadingInitial;
   const isTouchCoarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
   const overscan = isTouchCoarse ? 80 : 200;
@@ -2305,9 +2341,12 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             onDragEnd={handleDragEnd}
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+            data-material-tier={materialTier}
             className={`fixed bottom-0 left-0 right-0 z-[91] rounded-t-3xl shadow-2xl flex flex-col ${
-              isDark ? 'bg-[#080F2E]/95 text-white' : 'bg-[#F6F8FC]/95 text-slate-900'
-            } backdrop-blur-2xl border-t border-slate-200/70 dark:border-white/10`}
+              blurEnabled
+                ? (isDark ? 'bg-[#080F2E]/95 text-white backdrop-blur-2xl' : 'bg-[#F6F8FC]/95 text-slate-900 backdrop-blur-2xl')
+                : (isDark ? 'bg-[#080F2E] text-white' : 'bg-[#F6F8FC] text-slate-900')
+            } border-t border-slate-200/70 dark:border-white/10`}
             style={{ height: `${drawerHeight}vh`, maxHeight: '100vh', paddingBottom: 'env(safe-area-inset-bottom)' }}
           >
             {/* Drag handle */}
@@ -2319,37 +2358,45 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             </div>
 
             {/* Header */}
-            <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/10 flex justify-between items-center">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-full bg-arvdoul-gradient shadow-md">
+            <div className="px-4 py-2.5 border-b border-slate-200/70 dark:border-white/10 flex justify-between items-center gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-2 rounded-full bg-arvdoul-gradient shadow-sm shrink-0">
                   <MessageCircle className="w-5 h-5 text-white" />
                 </div>
-                <div>
-                  <h3 className="font-bold text-lg text-slate-900 dark:text-white">Comments</h3>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-lg text-slate-900 dark:text-white truncate">Comments</h3>
+                    {isSyncing && displayComments.length > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-white/55">
+                        <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                        <span>Syncing</span>
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
                     {(() => {
                       const rawStat = post?.stats?.comments;
                       const loadedLen = rootIds.length;
-                      if (rawStat == null && loadedLen === 0) return '— total';
+                      if (rawStat == null && loadedLen === 0) return isLoadingInitial ? 'Loading…' : '— total';
                       const effectiveTotal = Math.max(Number(rawStat) || 0, loadedLen);
                       return `${formatCount ? formatCount(effectiveTotal) : effectiveTotal} total`;
                     })()}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowSearch(!showSearch)}
                   aria-label="Toggle comment search"
-                  className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                 >
                   <Search className="w-5 h-5" />
                 </button>
                 <select aria-label="Sort comments"
                   value={ranking}
                   onChange={(e) => setRanking(e.target.value)}
-                  className="text-xs bg-white dark:bg-white/10 rounded-full px-2.5 py-1 border border-slate-200/70 dark:border-white/10 text-slate-900 dark:text-white focus:ring-2 focus:ring-arvdoul-purple/50"
+                  className="min-h-[44px] text-xs bg-white dark:bg-white/10 rounded-full px-3 py-1 border border-slate-200/70 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                 >
                   <option value="best">Best</option>
                   <option value="newest">Newest</option>
@@ -2359,7 +2406,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                   type="button"
                   onClick={onClose}
                   aria-label="Close comments"
-                  className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2377,25 +2424,39 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             {/* Content area */}
             <div className="flex-1 min-h-0 flex flex-col relative overflow-hidden">
               {isLoadingInitial && displayComments.length === 0 ? (
-                <div className="flex justify-center items-center h-full">
-                  <LoadingSpinner size="lg" color="purple" />
+                <div className="flex-1 min-h-0 overflow-y-auto">
+                  <CommentsSkeleton isDark={isDark} count={5} />
                 </div>
               ) : showRetry ? (
-                <div className="flex flex-col items-center justify-center h-full text-center p-4">
-                  <AlertTriangle className="w-12 h-12 text-red-500 mb-2" />
-                  <p className="text-gray-600 dark:text-gray-300 mb-4">Failed to load comments</p>
-                  <button
-                    onClick={() => { initialLoadLockRef.current = false; loadComments(true); }}
-                    className="px-6 py-2 bg-purple-600 text-white rounded-full hover:bg-purple-700 transition-colors shadow-md"
-                  >
-                    Retry
-                  </button>
+                <div className="flex-1 flex items-center justify-center">
+                  <ErrorState
+                    title="Couldn't load comments"
+                    message="Check your connection and try again."
+                    onRetry={() => { initialLoadLockRef.current = false; loadComments(true); }}
+                  />
                 </div>
               ) : isEmpty ? (
-                <div className="flex flex-col items-center justify-center h-full text-center p-4">
-                  <MessageCircle className="w-12 h-12 text-gray-400 mb-2" />
-                  <p className="text-gray-500 dark:text-gray-400">No comments yet</p>
-                  <p className="text-xs text-gray-400 mt-1">Be the first to share your thoughts</p>
+                <div className="flex-1 flex items-center justify-center">
+                  <EmptyState
+                    icon={MessageCircle}
+                    title={Number(post?.stats?.comments) > 0 ? 'No visible comments' : 'No comments yet'}
+                    description={
+                      Number(post?.stats?.comments) > 0
+                        ? 'Replies or hidden comments may not appear here. Refresh to check again.'
+                        : 'Be the first to share your thoughts'
+                    }
+                    action={
+                      Number(post?.stats?.comments) > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => { initialLoadLockRef.current = false; loadComments(true); }}
+                          className="min-h-[44px] px-5 py-2 rounded-full bg-arvdoul-gradient text-white text-xs font-semibold shadow-sm"
+                        >
+                          Refresh comments
+                        </button>
+                      ) : null
+                    }
+                  />
                 </div>
               ) : (
                 <div className="flex-1 min-h-0 w-full relative">
@@ -2437,10 +2498,16 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                         )}
                         components={{
                           Footer: () => {
-                            if (postState.loadingMore) return <div className="flex justify-center py-4"><LoadingSpinner size="sm" color="purple" /></div>;
+                            if (postState.loadingMore) {
+                              return (
+                                <div className="px-4 py-2">
+                                  <CommentsSkeleton isDark={isDark} count={2} compact label="Loading more comments..." />
+                                </div>
+                              );
+                            }
                             if (loadMoreError) return (
                               <div className="flex justify-center py-4">
-                                <button onClick={handleLoadMore} className="flex items-center gap-2 text-purple-500 text-sm hover:text-purple-600 transition-colors">
+                                <button type="button" onClick={handleLoadMore} className="min-h-[44px] px-4 flex items-center gap-2 text-purple-500 text-sm hover:text-purple-600 transition-colors">
                                   <RefreshCw className="w-4 h-4" /> Retry
                                 </button>
                               </div>

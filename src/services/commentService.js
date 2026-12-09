@@ -405,7 +405,12 @@ class UltimateCommentService {
 
       if (options.cacheFirst !== false) {
         const cached = this.cache.get(cacheKey);
-        if (cached && Date.now() - cached.timestamp < COMMENTS_CONFIG.CACHE_EXPIRY) {
+        const allowCachedEmpty = options.expectedCount === 0 && (!cached?.comments || cached.comments.length === 0);
+        if (
+          cached &&
+          Date.now() - cached.timestamp < COMMENTS_CONFIG.CACHE_EXPIRY &&
+          ((Array.isArray(cached.comments) && cached.comments.length > 0) || allowCachedEmpty)
+        ) {
           return {
             success: true,
             comments: cached.comments,
@@ -437,13 +442,37 @@ class UltimateCommentService {
 
       let snapshot;
       let usedFallback = false;
+      let firestoreQueryError = null;
       const runSimpleCommentsQuery = async () => {
-        const simpleQ = this.firestoreMethods.query(
-          commentsRef,
-          this.firestoreMethods.where('postId', '==', postId),
-          this.firestoreMethods.limit(COMMENTS_CONFIG.MAX_FETCH_LIMIT)
-        );
-        return this.firestoreMethods.getDocs(simpleQ);
+        const probeFields = ['postId', 'targetId'];
+        if (options.targetType === 'legacy_video' || options.targetType === 'video') {
+          probeFields.push('videoId');
+        } else if (options.targetType === 'story') {
+          probeFields.push('storyId');
+        }
+
+        let lastSnap = { forEach: () => {}, size: 0, empty: true, docs: [] };
+        let firstErr = null;
+        for (const field of probeFields) {
+          try {
+            const simpleQ = this.firestoreMethods.query(
+              commentsRef,
+              this.firestoreMethods.where(field, '==', postId),
+              this.firestoreMethods.limit(COMMENTS_CONFIG.MAX_FETCH_LIMIT)
+            );
+            const snap = await this.firestoreMethods.getDocs(simpleQ);
+            lastSnap = snap;
+            if (snap && !snap.empty) {
+              return snap;
+            }
+          } catch (probeErr) {
+            if (!firstErr) firstErr = probeErr;
+          }
+        }
+        if (firstErr && lastSnap.empty) {
+          throw firstErr;
+        }
+        return lastSnap;
       };
       try {
         const conditions = [
@@ -469,8 +498,8 @@ class UltimateCommentService {
         const q = this.firestoreMethods.query(commentsRef, ...conditions);
         snapshot = await this.firestoreMethods.getDocs(q);
         // Legacy/imported comment docs may omit `isHidden`, `moderationStatus`, or explicit `parentId: null`,
-        // causing the strict compound query to return 0 rows even when post.stats.comments > 0.
-        if (!afterId && snapshot?.empty && options.expectedCount !== 0) {
+        // causing the strict compound query to return 0 rows even when comments exist (or stats lagged at 0).
+        if (!afterId && snapshot?.empty && options.skipEmptyFallback !== true) {
           try {
             const simpleSnap = await runSimpleCommentsQuery();
             if (simpleSnap && !simpleSnap.empty) {
@@ -488,7 +517,8 @@ class UltimateCommentService {
           snapshot = await runSimpleCommentsQuery();
         } catch (innerErr) {
           logger.warn('Simple query error, continuing to local cache:', innerErr.message);
-          snapshot = { forEach: () => {}, size: 0, empty: true };
+          firestoreQueryError = innerErr;
+          snapshot = { forEach: () => {}, size: 0, empty: true, docs: [] };
         }
       }
 
@@ -604,6 +634,15 @@ class UltimateCommentService {
         }
       }
 
+      if (firestoreQueryError && comments.length === 0) {
+        return {
+          success: false,
+          comments: [],
+          error: firestoreQueryError.message || 'Failed to load comments',
+          duration: Date.now() - startTime
+        };
+      }
+
       const viewerHydrationPromise = this._hydrateViewerState(comments, viewerId);
       await this._overlayReactionCounts(comments);
       await viewerHydrationPromise;
@@ -622,15 +661,17 @@ class UltimateCommentService {
         ? (snapshot.docs?.length ? snapshot.docs[snapshot.docs.length - 1].id : (comments[comments.length - 1]?.id || null))
         : null;
 
-      this.cache.set(cacheKey, {
-        comments: processedComments,
-        timestamp: Date.now(),
-        count: processedComments.length,
-        total: snapshot.size,
-        hasMore,
-        nextCursor,
-        lastComment: comments.length > 0 ? comments[comments.length - 1] : null
-      });
+      if (!firestoreQueryError && processedComments.length > 0) {
+        this.cache.set(cacheKey, {
+          comments: processedComments,
+          timestamp: Date.now(),
+          count: processedComments.length,
+          total: snapshot.size,
+          hasMore,
+          nextCursor,
+          lastComment: comments.length > 0 ? comments[comments.length - 1] : null
+        });
+      }
 
       return {
         success: true,
@@ -1473,11 +1514,20 @@ class UltimateCommentService {
           });
         };
 
-        let errorFallbackUsed = false;
+        let fallbackActivated = false;
         const subscribeQuery = (targetQuery, useClientFilter, onError) =>
           this.firestoreMethods.onSnapshot(
             targetQuery,
-            (snapshot) => processSnapshot(snapshot, useClientFilter),
+            (snapshot) => {
+              // If the strict compound query emits empty (e.g. legacy comments missing
+              // moderationStatus/isHidden/parentId:null), promote this single listener
+              // slot to the simple client-filtered query once before emitting empty.
+              if (!useClientFilter && snapshot.empty && !fallbackActivated && !isDisposed) {
+                activateSimpleSubscription();
+                return;
+              }
+              processSnapshot(snapshot, useClientFilter);
+            },
             onError
           );
 
@@ -1490,21 +1540,27 @@ class UltimateCommentService {
           });
         };
 
+        const activateSimpleSubscription = () => {
+          if (fallbackActivated || isDisposed) return false;
+          fallbackActivated = true;
+          try { activeUnsub(); } catch { /* ignore */ }
+          const simpleQ = this.firestoreMethods.query(
+            commentsRef,
+            this.firestoreMethods.where('postId', '==', postId),
+            this.firestoreMethods.limit(COMMENTS_CONFIG.MAX_FETCH_LIMIT)
+          );
+          activeUnsub = subscribeQuery(simpleQ, true, (innerError) => {
+            logger.error(`❌ Comment subscription error for post ${postId}:`, innerError);
+            emitSubscriptionError(innerError);
+          });
+          return true;
+        };
+
         activeUnsub = subscribeQuery(q, false, (error) => {
           logger.warn(`Comment subscription falling back for post ${postId}:`, error?.message);
-          if (!errorFallbackUsed && !isDisposed) {
-            errorFallbackUsed = true;
+          if (!fallbackActivated && !isDisposed) {
             try {
-              const simpleQ = this.firestoreMethods.query(
-                commentsRef,
-                this.firestoreMethods.where('postId', '==', postId),
-                this.firestoreMethods.limit(COMMENTS_CONFIG.MAX_FETCH_LIMIT)
-              );
-              activeUnsub = subscribeQuery(simpleQ, true, (innerError) => {
-                logger.error(`❌ Comment subscription error for post ${postId}:`, innerError);
-                emitSubscriptionError(innerError);
-              });
-              return;
+              if (activateSimpleSubscription()) return;
             } catch { /* fall through to error callback */ }
           }
           emitSubscriptionError(error);

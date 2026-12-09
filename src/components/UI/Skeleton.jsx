@@ -499,6 +499,68 @@ export function SparksSkeleton({ isDark }) {
   );
 }
 
+export function CommentsSkeleton({
+  isDark,
+  count = 5,
+  compact = false,
+  label = 'Loading comments...',
+}) {
+  const dark = resolveIsDark(isDark);
+  const divider = dark ? 'border-white/[0.06]' : 'border-slate-200/80';
+  const block = dark ? 'bg-white/[0.09]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+  const lineWidths = ['w-11/12', 'w-4/5', 'w-3/4'];
+
+  return (
+    <div
+      className={cn('w-full', compact ? 'py-2 space-y-2' : 'px-4 py-3 space-y-3')}
+      aria-busy="true"
+      aria-live="polite"
+      aria-label={label}
+    >
+      {!compact && (
+        <div className="flex items-center gap-2 pb-1">
+          <span
+            aria-hidden="true"
+            className="w-3.5 h-3.5 rounded-full border-2 border-arvdoul-purple/70 border-t-transparent animate-spin shrink-0"
+          />
+          <span className={cn('text-xs font-medium', dark ? 'text-white/60' : 'text-slate-500')}>
+            {label}
+          </span>
+        </div>
+      )}
+      {Array.from({ length: count }).map((_, idx) => (
+        <div
+          key={idx}
+          className={cn(
+            'flex items-start gap-3 pb-3 animate-pulse',
+            idx < count - 1 ? `border-b ${divider}` : ''
+          )}
+        >
+          <div className={cn('w-9 h-9 rounded-full shrink-0', block)} />
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex items-center gap-2">
+              <div className={cn('h-3.5 w-28 rounded-md', block)} />
+              <div className={cn('h-2.5 w-14 rounded-md', blockSoft)} />
+            </div>
+            <div className="space-y-1.5">
+              <div className={cn('h-3.5 rounded-md', lineWidths[idx % lineWidths.length], block)} />
+              {idx % 2 === 0 && <div className={cn('h-3 w-2/3 rounded-md', blockSoft)} />}
+            </div>
+            {!compact && (
+              <div className="flex items-center gap-3 pt-0.5">
+                <div className={cn('h-3 w-10 rounded-md', blockSoft)} />
+                <div className={cn('h-3 w-10 rounded-md', blockSoft)} />
+                <div className={cn('h-3 w-12 rounded-md', blockSoft)} />
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function RouteSkeletonFallback({ pathname = '', isDark }) {
   const dark = resolveIsDark(isDark);
   const path = String(pathname || '').toLowerCase();

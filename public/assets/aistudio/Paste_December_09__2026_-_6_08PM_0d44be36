@@ -1,0 +1,2705 @@
+Worked for 45s
+
+### ARVDOUL
+
+### MASTER PREMIUM EXPERIENCE & ENGINEERING BLUEPRINT
+
+### Final enhanced specification — UI/UX, Liquid Glass, design tokens, seven-item navigation, caching, offline synchronization, performance and platform consistency
+
+Mission: Upgrade the existing Arvdoul application into a distinctive, production-grade digital nation with a powerful liquid-glass interface, exceptional interaction quality, reliable offline functionality and consistent experiences across Web, Android and iOS.
+
+This is an enhancement of the existing platform, not a replacement.
+
+The engineering agent must work with the real repository, identify every existing screen and system, preserve functioning integrations and improve the actual implementation. Nothing in this blueprint authorizes the agent to invent new navigation destinations, replace existing business logic or remove functionality simply because an alternative implementation appears easier.
+
+### 1\. NON-NEGOTIABLE PRODUCT DECISIONS
+
+| Area                  | Final requirement                                         |
+| --------------------- | --------------------------------------------------------- |
+| Existing architecture | Preserve and enhance                                      |
+| Bottom navigation     | Exactly seven existing navigation destinations            |
+| TopAppBar             | One shared, contextual, scroll-responsive system          |
+| Design identity       | Premium Arvdoul liquid glass                              |
+| Glass treatment       | Stronger, more realistic liquid material                  |
+| Glow                  | Absolutely zero glow                                      |
+| Design tokens         | Centralized, comprehensive, semantic token system         |
+| Offline functionality | Comprehensive                                             |
+| Synchronization       | Automatic for eligible operations                         |
+| Cache isolation       | Strict account isolation                                  |
+| Media caching         | Balanced and storage-aware                                |
+| Performance           | Adaptive to device capability                             |
+| Platforms             | Web, Android and iOS                                      |
+| Security              | Server-authoritative permissions and financial operations |
+
+### 1.1 Seven-item navigation is fixed
+
+The existing bottom navigation contains seven navigation destinations.
+
+The previous five-item assumption is incorrect and must not be repeated.
+
+The agent must inspect the actual navigation implementation and establish:
+
+* The exact seven destinations.
+
+* Their existing order.
+
+* Their current labels.
+
+* Their icons.
+
+* Their routes.
+
+* Their selected states.
+
+* Their permission requirements.
+
+* Their notification badges.
+
+* Their interaction behavior.
+
+* Their navigation-stack behavior.
+
+Preserve all seven.
+
+Do not replace them with Home, Search, Create, Notifications and Profile.
+
+Do not invent the names of the remaining destinations.
+
+Do not remove an item because seven destinations are considered visually inconvenient.
+
+Do not silently turn an existing destination into a menu item.
+
+Improve the seven-item navigation's presentation without altering its information architecture.
+
+If the current layout is crowded on narrow phones, develop a responsive seven-item treatment that maintains discoverability, accessibility and the existing destination set.
+
+### 1.2 Zero-glow requirement
+
+This is an absolute visual constraint.
+
+Arvdoul must have no glow effects.
+
+Prohibit:
+
+* Neon glow.
+
+* Colored outer glow.
+
+* Purple or blue halo shadows.
+
+* Glowing borders.
+
+* Glowing icons.
+
+* Glowing text.
+
+* Pulsating light.
+
+* Bloom effects.
+
+* Glowing buttons.
+
+* Animated ambient light.
+
+* Large blurred colored backgrounds used as artificial illumination.
+
+* `box-shadow` treatments intended to simulate emitted light.
+
+* `filter: drop-shadow()` used to generate colored halos.
+
+* `text-shadow` used as illumination.
+
+This does not prohibit natural depth shadows or optical surface reflections.
+
+A glass edge may reflect light. It must not look like a neon light source.
+
+Arvdoul's brand gradient may remain as a color treatment, but it must not emit a surrounding glow.
+
+### 1.3 Stronger liquid material
+
+Do not interpret stronger liquid effects as simply increasing `backdrop-filter: blur()`.
+
+The material should communicate:
+
+* Transparency.
+
+* Surface thickness.
+
+* Refraction.
+
+* Optical distortion.
+
+* Curved edges.
+
+* Internal reflections.
+
+* Specular highlights.
+
+* Layered depth.
+
+* Fluid transitions.
+
+* Interaction-responsive movement.
+
+The result should look like a carefully constructed physical material, not ordinary translucent panels with purple shadows.
+
+### 2\. REPOSITORY DISCOVERY AND PRESERVATION
+
+Before redesigning anything, establish exactly what Arvdoul currently contains.
+
+Known architecture includes React, Vite, Tailwind, React Router, React Query, Zustand, Framer Motion and Firebase services, alongside existing profile, social, media and offline systems.
+
+These are reference points to verify against the current repository.
+
+### 2.1 Required repository audit
+
+Inspect:
+
+Application foundation
+
+* Application entry points.
+
+* Route definitions.
+
+* Protected routes.
+
+* Global layout.
+
+* Application context providers.
+
+* Theme management.
+
+* Global error boundaries.
+
+* Lazy-loading configuration.
+
+* PWA registration.
+
+* Service worker.
+
+* Global styles.
+
+* Responsive breakpoints.
+
+Navigation
+
+* Existing seven-item bottom navigation.
+
+* TopAppBar.
+
+* Contextual tabs.
+
+* Nested navigation.
+
+* Back navigation.
+
+* Modal navigation.
+
+* Deep-link handling.
+
+* Navigation history.
+
+* Scroll restoration.
+
+State and data
+
+* Zustand stores.
+
+* React Query configuration.
+
+* Firestore initialization.
+
+* Authentication state.
+
+* Firestore listeners.
+
+* Service modules.
+
+* IndexedDB implementation.
+
+* OfflineQueue.
+
+* Upload management.
+
+* Media cache.
+
+* Query invalidation.
+
+* Notification synchronization.
+
+Visual architecture
+
+* Existing design tokens.
+
+* Typography.
+
+* Component library.
+
+* Glass materials.
+
+* Buttons.
+
+* Inputs.
+
+* Modals.
+
+* Bottom sheets.
+
+* Cards.
+
+* Skeletons.
+
+* Empty states.
+
+* Error states.
+
+* Animation utilities.
+
+Feature architecture
+
+* Profiles.
+
+* Friends and connections.
+
+* Posts.
+
+* Comments.
+
+* Reactions.
+
+* Home feed.
+
+* Search.
+
+* Vibes.
+
+* Sparks.
+
+* Videos.
+
+* Messaging.
+
+* Communities.
+
+* Groups.
+
+* Notifications.
+
+* Coins.
+
+* Treasury.
+
+* Creator systems.
+
+* Settings.
+
+* Existing auxiliary features.
+
+### 2.2 Preservation rules
+
+* Do not introduce another global state manager.
+
+* Do not duplicate Firebase initialization.
+
+* Do not duplicate services that already own the same operations.
+
+* Do not create a second OfflineQueue.
+
+* Do not create a separate video pipeline where a shared one already exists.
+
+* Do not duplicate Stories and Sparks business logic.
+
+* Do not bypass existing profile capability checks.
+
+* Do not change Firestore schemas without a documented need.
+
+* Do not remove established screens.
+
+* Do not replace Firebase Functions with client-side imitations.
+
+* Do not weaken security rules.
+
+* Do not introduce mock production data.
+
+* Do not create new files unnecessarily when existing modules can be extended cleanly.
+
+Every modification to a shared component must include an investigation of its existing consumers.
+
+### 3\. ARVDOUL DESIGN TOKEN ENGINE
+
+The design token architecture is mandatory.
+
+It must centralize color, surface, optical material, spacing, typography, geometry, motion, responsive behavior and component styling.
+
+No component should independently create its own competing visual system.
+
+### 3.1 Token architecture
+
+Use five levels:
+
+| Level     | Responsibility                                  |
+| --------- | ----------------------------------------------- |
+| Primitive | Raw design values                               |
+| Semantic  | Meaning and visual role                         |
+| Material  | Liquid glass and surface behavior               |
+| Component | Component-specific tokens                       |
+| Adaptive  | Device, accessibility and performance overrides |
+
+### 3.2 Primitive color tokens
+
+Preserve the established Arvdoul palette.
+
+| Token                | Value                 |
+| -------------------- | --------------------- |
+| Dark background      | #03071B               |
+| Light background     | #F6F8FC               |
+| Brand purple         | #8B1EF3               |
+| Brand violet         | #4431F7               |
+| Brand blue           | #055BFB               |
+| Primary dark text    | #FFFFFF               |
+| Secondary dark text  | rgba(255,255,255,.70) |
+| Muted dark text      | rgba(255,255,255,.42) |
+| Primary light text   | #111827               |
+| Secondary light text | rgba(17,24,39,.70)    |
+| Dark border          | rgba(255,255,255,.10) |
+| Light border         | rgba(0,0,0,.09)       |
+
+Keep the Arvdoul gradient:
+
+`#8B1EF3 → #4431F7 → #055BFB`
+
+Use it for appropriate branding and selected controls, not for luminous effects.
+
+### 3.3 Material tokens
+
+These are starting values to validate against actual screenshots and devices.
+
+| Token                  | Suggested value        | Purpose                     |
+| ---------------------- | ---------------------- | --------------------------- |
+| Glass background dark  | rgba(13,20,39,.64)     | Dark control surfaces       |
+| Glass background light | rgba(248,250,255,.66)  | Light control surfaces      |
+| Glass blur subtle      | 12px                   | Less intrusive surfaces     |
+| Glass blur standard    | 20px                   | Main liquid material        |
+| Glass blur deep        | 28px                   | Important floating controls |
+| Glass saturation       | 155%                   | Preserve background color   |
+| Glass edge             | rgba(255,255,255,.20)  | Surface boundary            |
+| Glass edge dark        | rgba(255,255,255,.15)  | Dark theme boundary         |
+| Inner reflection       | rgba(255,255,255,.16)  | Restrained reflection       |
+| Lower reflection       | rgba(255,255,255,.035) | Material thickness          |
+| Neutral depth shadow   | rgba(0,0,0,.22)        | Physical separation         |
+
+There must be no glow token.
+
+Do not create `--glow-primary`, `--glow-purple`, `--glow-blue` or equivalent alternatives.
+
+### 3.4 Geometry tokens
+
+Use a consistent radius and spacing scale.
+
+| Token       | Suggested value |
+| ----------- | --------------- |
+| Radius XS   | 6px             |
+| Radius SM   | 10px            |
+| Radius MD   | 14px            |
+| Radius LG   | 20px            |
+| Radius XL   | 26px            |
+| Radius 2XL  | 32px            |
+| Radius Full | 999px           |
+| Spacing 1   | 4px             |
+| Spacing 2   | 8px             |
+| Spacing 3   | 12px            |
+| Spacing 4   | 16px            |
+| Spacing 5   | 20px            |
+| Spacing 6   | 24px            |
+| Spacing 8   | 32px            |
+| Spacing 10  | 40px            |
+| Spacing 12  | 48px            |
+
+The final values must support the actual component geometry. Do not force every component into identical corner radii.
+
+### 3.5 Typography tokens
+
+Use Inter for the main interface and JetBrains Mono for technical metadata.
+
+Define semantic roles:
+
+* Display.
+
+* Screen title.
+
+* Section title.
+
+* Subsection title.
+
+* Body.
+
+* Body secondary.
+
+* Supporting text.
+
+* Metadata.
+
+* Button label.
+
+* Numeric metrics.
+
+* Technical metadata.
+
+Text must be readable over translucent materials in both themes.
+
+Avoid unnecessary bold text, tiny labels and excessive uppercase metadata.
+
+Numeric metrics should use stable numeral presentation to prevent visual jumping.
+
+### 3.6 Motion tokens
+
+Use consistent motion durations:
+
+| Motion                        | Duration  |
+| ----------------------------- | --------- |
+| Small interaction             | 120–160ms |
+| Standard transition           | 180–240ms |
+| Bottom sheet                  | 240–300ms |
+| Modal                         | 240–320ms |
+| Complex contextual transition | 280–360ms |
+
+Use smooth easing and restrained spring motion.
+
+Preserve the existing Arvdoul motion character where it is already working.
+
+Animations must be interruptible when navigation changes.
+
+Reduced-motion settings must override nonessential motion.
+
+### 3.7 Example centralized token definition
+
+The agent should adapt this to the current design-token architecture rather than blindly adding a second file.
+
+```css
+:root {
+  /* BRAND */
+  --av-brand-purple: #8B1EF3;
+  --av-brand-violet: #4431F7;
+  --av-brand-blue: #055BFB;
+
+  --av-brand-gradient:
+    linear-gradient(
+      110deg,
+      var(--av-brand-purple),
+      var(--av-brand-violet),
+      var(--av-brand-blue)
+    );
+
+  /* DARK THEME */
+  --av-dark-background: #03071B;
+  --av-dark-text: #FFFFFF;
+  --av-dark-text-secondary: rgba(255,255,255,.70);
+  --av-dark-text-muted: rgba(255,255,255,.42);
+  --av-dark-border: rgba(255,255,255,.10);
+
+  /* LIGHT THEME */
+  --av-light-background: #F6F8FC;
+  --av-light-text: #111827;
+  --av-light-text-secondary: rgba(17,24,39,.70);
+  --av-light-border: rgba(0,0,0,.09);
+
+  /* LIQUID GLASS */
+  --av-glass-dark: rgba(13,20,39,.64);
+  --av-glass-light: rgba(248,250,255,.66);
+
+  --av-glass-blur-subtle: 12px;
+  --av-glass-blur-standard: 20px;
+  --av-glass-blur-deep: 28px;
+
+  --av-glass-saturation: 155%;
+  --av-glass-edge: rgba(255,255,255,.20);
+  --av-glass-reflection: rgba(255,255,255,.16);
+
+  /* NATURAL DEPTH - NO GLOW */
+  --av-shadow-contact:
+    0 2px 6px rgba(0,0,0,.14);
+
+  --av-shadow-floating:
+    0 8px 24px rgba(0,0,0,.22);
+
+  /* GEOMETRY */
+  --av-radius-sm: 10px;
+  --av-radius-md: 14px;
+  --av-radius-lg: 20px;
+  --av-radius-xl: 26px;
+  --av-radius-2xl: 32px;
+  --av-radius-pill: 999px;
+
+  /* MOTION */
+  --av-motion-fast: 140ms;
+  --av-motion-normal: 220ms;
+  --av-motion-modal: 280ms;
+
+  --av-ease-standard:
+    cubic-bezier(.2,.7,.2,1);
+}
+```
+
+Add corresponding semantic component tokens and light-theme overrides.
+
+The implementation must avoid conflicting `!important` styles, duplicated definitions and individual screens overriding global material behavior.
+
+### 4\. THE ARVDOUL LIQUID MATERIAL ENGINE
+
+### 4.1 The material must look liquid, not luminous
+
+The strongest visual emphasis should come from optical behavior.
+
+Use the following effects deliberately:
+
+A. Surface curvature
+
+The top and bottom surfaces should create a clear sense of volume through gradients, curvature and edge definition.
+
+B. Edge refraction
+
+Create subtle distortions along the boundary between the foreground material and the content beneath it.
+
+C. Internal reflection
+
+Use carefully positioned reflections to establish thickness.
+
+D. Specular highlights
+
+Use restrained reflections on surfaces, not glowing outer borders.
+
+E. Layered transparency
+
+Different functional layers should produce believable depth without becoming visually opaque.
+
+F. Fluid transitions
+
+Surface movement should feel continuous when controls expand, contract, appear or disappear.
+
+G. Background interaction
+
+Where appropriate, allow the content underneath translucent controls to remain visually perceptible.
+
+H. Material adaptation
+
+The optical treatment should respond to device capability and accessibility preferences.
+
+Apple's Liquid Glass guidance is particularly relevant here: the material is intended to establish a functional navigation and control layer, while content surfaces use appropriate standard materials. It should not turn every content component into an identical glass panel. Apple Developer Documentation +1
+
+### 4.2 Where stronger liquid glass belongs
+
+| Component                       | Material treatment          |
+| ------------------------------- | --------------------------- |
+| TopAppBar                       | Strong liquid glass         |
+| Seven-item bottom navigation    | Strong liquid glass         |
+| Contextual navigation           | Liquid glass                |
+| Primary floating actions        | Crystal-like liquid surface |
+| Menus                           | Frosted liquid material     |
+| Bottom sheets                   | Layered liquid material     |
+| Modals                          | Deep frosted surface        |
+| Search overlay                  | Transparent liquid material |
+| Chat composer                   | Floating liquid surface     |
+| Profile identity elements       | Selective liquid surfaces   |
+| Interactive sliders and toggles | Small liquid controls       |
+
+### 4.3 Content should not become glass clutter
+
+Use content-specific surfaces for:
+
+* Posts.
+
+* Comments.
+
+* Message bubbles.
+
+* Search results.
+
+* Notifications.
+
+* Lists.
+
+* Community discussions.
+
+* Settings.
+
+* Forms.
+
+* Metrics.
+
+Some elements can have subtle translucent or reflective details. However, do not wrap every element in its own glass card.
+
+The material hierarchy must differentiate navigation from content.
+
+### 4.4 Optical rendering constraints
+
+* Avoid nested `backdrop-filter` surfaces.
+
+* Avoid blur across entire long scrolling containers.
+
+* Limit expensive filters to isolated controls.
+
+* Avoid continuous animated distortion.
+
+* Do not use large SVG displacement filters on full-screen interfaces.
+
+* Prefer composited opacity and transform transitions.
+
+* Respect browser support.
+
+* Provide a visually equivalent fallback.
+
+* Maintain text contrast over changing content.
+
+* Avoid unnecessary repainting during scroll.
+
+The desired outcome is stronger optical realism, not maximum GPU consumption.
+
+### 5\. THE SEVEN-ITEM BOTTOM NAVIGATION
+
+This is a core platform element.
+
+The actual seven destinations must remain intact.
+
+### 5.1 Required behavior
+
+* All seven destinations remain available.
+
+* Current order is preserved.
+
+* Existing route identities are preserved.
+
+* Active destination is unmistakable.
+
+* Icons are visually consistent.
+
+* Labels remain discoverable.
+
+* Badges update accurately.
+
+* Deep links select the correct destination.
+
+* Back navigation respects the current destination's stack.
+
+* Navigation context is not unnecessarily destroyed.
+
+* Navigation is safe-area-aware.
+
+* Keyboard presentation is handled correctly.
+
+### 5.2 Visual hierarchy
+
+Use a strong, continuous liquid-glass surface.
+
+The navigation should feel like a single physical surface rather than seven unrelated buttons.
+
+The active item should receive its own material treatment through:
+
+* Surface depth.
+
+* Background differentiation.
+
+* Shape and position.
+
+* Typography.
+
+* Icon presentation.
+
+* Motion.
+
+Do not use a glowing ring, luminous halo or neon indicator.
+
+### Seven-item responsiveness
+
+On narrow screens:
+
+* Preserve the full seven-item information architecture.
+
+* Carefully manage icon and label density.
+
+* Keep actual touch targets usable.
+
+* Prevent accidental activation of adjacent items.
+
+* Avoid horizontal overflow that hides a destination without indicating it.
+
+* Do not reduce the navigation to five items.
+
+* Do not move destinations elsewhere without approval.
+
+A seven-item navigation bar must be tested on the smallest supported viewport, including browser safe areas and Android system insets.
+
+### 5.3 Immersive modes
+
+Vibes, full-screen video, camera and similar experiences may require a temporary navigation presentation.
+
+The agent must identify existing product behavior before deciding when to hide, compact or preserve the navigation.
+
+Do not make the bottom navigation disappear unpredictably.
+
+### 6\. SHARED TOPAPPBAR AND CONTEXTUAL NAVIGATION
+
+The TopAppBar must remain a single shared system.
+
+Screens configure it through existing or appropriately extended screen metadata.
+
+They do not independently duplicate its implementation.
+
+### 6.1 At the top of the screen
+
+Display the existing full header with its actual established dimensions and brand identity.
+
+It must include the context and controls relevant to the current screen.
+
+### 6.2 During scrolling
+
+The header transitions into a more compact and transparent contextual form.
+
+Requirements:
+
+* Smooth size and material transitions.
+
+* No content jumping.
+
+* No sudden layout shifts.
+
+* Clear selected category.
+
+* Correct contextual actions.
+
+* Predictable scroll direction behavior.
+
+* No excessive blur recalculation.
+
+* Correct restoration after navigation.
+
+### 6.3 Contextual configurations
+
+The agent must derive actual categories from existing feature architecture.
+
+Potential screen contexts include:
+
+* Home feed categories.
+
+* Sparks discovery categories.
+
+* Vibes discovery controls.
+
+* Search categories.
+
+* Message inbox filters.
+
+* Notification categories.
+
+* Community discovery filters.
+
+* Profile sections.
+
+Do not put every possible category into every screen.
+
+### 6.4 Header and navigation coordination
+
+The TopAppBar and seven-item bottom navigation must be treated as parts of one global shell.
+
+Their transitions must coordinate with:
+
+* Page scrolling.
+
+* Keyboard opening.
+
+* Modal presentation.
+
+* Bottom sheet presentation.
+
+* Full-screen media.
+
+* Navigation.
+
+* Orientation change.
+
+* Safe-area changes.
+
+* Browser resize.
+
+No screen should display duplicate global headers.
+
+### 7\. COMPLETE ARVDOUL SCREEN AND SYSTEM COVERAGE
+
+This section is an audit scope, not an assertion that every listed route already exists.
+
+The agent must enumerate every actual route, modal, sheet, nested screen and secondary feature from the repository. Existing screens must not be overlooked simply because they are not primary destinations.
+
+### 7.1 Authentication and account lifecycle
+
+* Signup.
+
+* Login.
+
+* Email verification.
+
+* Phone verification.
+
+* Google authentication.
+
+* Apple authentication.
+
+* Account linking.
+
+* Password recovery.
+
+* Password change.
+
+* Session restoration.
+
+* Profile setup.
+
+* Profile completion.
+
+* MFA and authentication security.
+
+* Connected authentication providers.
+
+* Account deletion.
+
+* Logged-out state.
+
+* Authentication error recovery.
+
+Preserve the existing authentication architecture and provider integrations.
+
+### 7.2 Home and discovery
+
+* Home.
+
+* Personalized feed.
+
+* Following content.
+
+* Trending content.
+
+* Explore.
+
+* Topic discovery.
+
+* Creator discovery.
+
+* Search discovery.
+
+* Hashtag or topic results, where supported.
+
+* Saved/bookmarked content.
+
+* Content details.
+
+* Post details.
+
+* Shared content.
+
+* Feed filtering.
+
+* Feed refresh.
+
+* Empty feed.
+
+* Feed loading.
+
+* Feed error.
+
+The recommendation and ranking systems must remain separate from UI presentation.
+
+Do not replace existing personalized ranking logic with arbitrary sorting.
+
+### 7.3 Profile and identity
+
+* Own profile.
+
+* Public profile.
+
+* Private profile.
+
+* Creator profile.
+
+* Friend perspective.
+
+* Follower perspective.
+
+* Profile setup.
+
+* Edit profile.
+
+* Profile photo management.
+
+* Profile details.
+
+* Profile metrics.
+
+* Profile posts.
+
+* Profile media.
+
+* Profile privacy.
+
+* Profile preferences.
+
+* Profile sharing.
+
+* Friends.
+
+* Friend requests.
+
+* Followers.
+
+* Following.
+
+* Blocked accounts.
+
+* Muted accounts, where supported.
+
+Preserve existing friend/creator/level permissions and private-profile rules.
+
+### 7.4 Social graph
+
+* Send connection request.
+
+* Accept request.
+
+* Decline request.
+
+* Cancel outgoing request.
+
+* Remove connection.
+
+* Block.
+
+* Unblock.
+
+* Report.
+
+* Relationship status.
+
+* Connection discovery.
+
+* Shared connections, if supported.
+
+* Friend activity.
+
+* Connection notifications.
+
+* Followers and following visibility.
+
+* Social privacy controls.
+
+Every relationship action must be idempotent and server-authoritative.
+
+### 7.5 Post creation and management
+
+* Text post.
+
+* Image post.
+
+* Video post.
+
+* Audio post.
+
+* Link post.
+
+* Event post.
+
+* Poll.
+
+* Question.
+
+* Story creation.
+
+* Editing.
+
+* Drafts.
+
+* Post preview.
+
+* Media picker.
+
+* Upload manager.
+
+* Audience selection.
+
+* Visibility selection.
+
+* Content editing.
+
+* Post publication.
+
+* Post deletion.
+
+* Post reporting.
+
+* Boost interface.
+
+* Post sharing.
+
+* Bookmarks.
+
+* Comments.
+
+* Comment replies.
+
+* Reaction picker.
+
+* Post activity.
+
+All existing content types and constraints must be preserved.
+
+### 7.6 Vibes and Stories
+
+* Vibes landing page.
+
+* Story groups.
+
+* Story viewer.
+
+* Story composer.
+
+* Camera.
+
+* Media picker.
+
+* Story editing.
+
+* Text overlays.
+
+* Story replies.
+
+* Story reactions.
+
+* Story insights.
+
+* Viewer information where authorized.
+
+* Story archive.
+
+* Story deletion.
+
+* Story expiry.
+
+* Story privacy.
+
+* Story controls.
+
+* Story upload status.
+
+Do not implement a second unrelated story engine.
+
+### 7.7 Sparks and Videos
+
+* Sparks discovery.
+
+* For You.
+
+* Following.
+
+* Trending.
+
+* Explore.
+
+* Video player.
+
+* Video details.
+
+* Video creator profile.
+
+* Video upload.
+
+* Video editing.
+
+* Video thumbnail selection.
+
+* Video comments.
+
+* Video reactions.
+
+* Video sharing.
+
+* Video bookmarks.
+
+* Video history.
+
+* Video discovery.
+
+* Creator video management.
+
+* Video reporting.
+
+* Playback settings.
+
+* Media failure handling.
+
+Consolidate duplicated video pipelines into one canonical underlying infrastructure while preserving distinct feature experiences.
+
+### 7.8 Messaging
+
+* Inbox.
+
+* Individual conversations.
+
+* Group conversations.
+
+* Message requests.
+
+* Message search.
+
+* Conversation details.
+
+* Media gallery.
+
+* Voice messages.
+
+* Voice recording.
+
+* Audio playback.
+
+* Attachments.
+
+* Message replies.
+
+* Message reactions.
+
+* Message forwarding.
+
+* Message editing.
+
+* Message deletion.
+
+* Pinned messages.
+
+* Muted conversations.
+
+* Conversation settings.
+
+* Group management.
+
+* Read receipts.
+
+* Typing indicators.
+
+* Delivery states.
+
+* Voice/video calling, where already supported.
+
+* Call history, where supported.
+
+Presence and typing indicators must remain ephemeral. Do not replay old typing or presence events after reconnection.
+
+### 7.9 Communities and groups
+
+* Community discovery.
+
+* Joined communities.
+
+* Community home.
+
+* Group home.
+
+* Group discovery.
+
+* Invitations.
+
+* Membership requests.
+
+* Member management.
+
+* Member lists.
+
+* Roles.
+
+* Administrators.
+
+* Moderators.
+
+* Community posts.
+
+* Group discussions.
+
+* Announcements.
+
+* Community events.
+
+* Group conversations.
+
+* Moderation actions.
+
+* Community privacy.
+
+* Community settings.
+
+* Group settings.
+
+* Member reports.
+
+* Community notifications.
+
+Maintain strict permission checks.
+
+### 7.10 Notifications and activity
+
+* Notification centre.
+
+* Activity categories.
+
+* Friend request notifications.
+
+* Messages.
+
+* Mentions.
+
+* Reactions.
+
+* Comments.
+
+* Community activity.
+
+* System notifications.
+
+* Mark read.
+
+* Mark all read.
+
+* Notification preferences.
+
+* Push permission.
+
+* Deep-link routing.
+
+* Notification history, where available.
+
+### 7.11 Coins, Treasury and rewards
+
+* Wallet.
+
+* Treasury.
+
+* Coin balance.
+
+* Coin transaction history.
+
+* Earnings.
+
+* Rewards.
+
+* XP.
+
+* Levels.
+
+* Level progression.
+
+* Creator earnings.
+
+* Withdrawal eligibility.
+
+* Withdrawal requests.
+
+* Payout history.
+
+* Coin purchases, if supported.
+
+* Boost purchases.
+
+* Financial confirmations.
+
+* Transaction details.
+
+All financial values must be server-authoritative.
+
+### 7.12 Creator and monetization systems
+
+* Creator dashboard.
+
+* Creator profile tools.
+
+* Content performance.
+
+* Audience metrics.
+
+* Earnings dashboard.
+
+* Monetization settings.
+
+* Boosting.
+
+* Promotional content management.
+
+* Creator analytics.
+
+* Payout configuration.
+
+* Creator eligibility.
+
+* Creator resources.
+
+* Account verification, where supported.
+
+Do not expose new monetization controls unless the backend actually supports the required operation.
+
+### 7.13 Settings and platform management
+
+* Appearance.
+
+* Dark/light themes.
+
+* Language.
+
+* Accessibility.
+
+* Motion preferences.
+
+* Transparency preferences.
+
+* Notification preferences.
+
+* Privacy.
+
+* Account security.
+
+* Connected providers.
+
+* Sessions and devices, where supported.
+
+* Data usage.
+
+* Data saver.
+
+* Media auto-download.
+
+* Offline storage management.
+
+* Cache management.
+
+* Blocked accounts.
+
+* Muted accounts.
+
+* Help.
+
+* Support.
+
+* Feedback.
+
+* Report a problem.
+
+* Legal information.
+
+* About Arvdoul.
+
+The agent must also examine any additional existing systems, screens and secondary interaction surfaces not enumerated here.
+
+The repository and actual product behavior, not this illustrative inventory, determine the complete final coverage.
+
+### 8\. SCREEN HIERARCHY AND PREMIUM UX RULES
+
+Every screen must be individually assessed.
+
+Do not apply the same generic card layout to every route.
+
+### 8.1 Required hierarchy
+
+Each screen must clearly establish:
+
+* Screen context.
+
+* Primary task.
+
+* Primary content.
+
+* Relevant controls.
+
+* Secondary information.
+
+* Supporting metadata.
+
+The hierarchy must be appropriate to the feature.
+
+### Examples
+
+Profile: identity before metrics.
+
+Home: content before decorative surfaces.
+
+Chat: messages before secondary controls.
+
+Wallet: balance and transaction clarity before decoration.
+
+Vibes: story content before viewer chrome.
+
+Sparks: video before unnecessary navigation overlays.
+
+Settings: readable organization before material effects.
+
+### 8.2 Avoid
+
+* Glass containers around everything.
+
+* Repeated card-within-card layouts.
+
+* Excessive empty spaces.
+
+* Conflicting title sizes.
+
+* Random spacing.
+
+* Tiny controls.
+
+* Misaligned icons.
+
+* Arbitrary gradients.
+
+* Dense metadata.
+
+* Inconsistent modal styles.
+
+* Duplicate controls.
+
+* Repeated loading indicators.
+
+* Unexpected content shifts.
+
+### 8.3 Responsive design
+
+Validate at minimum:
+
+* Narrow Android phone.
+
+* Standard Android phone.
+
+* Large phone.
+
+* iPhone-sized viewport.
+
+* Landscape orientation.
+
+* Tablet.
+
+* Desktop.
+
+* Browser zoom.
+
+* Dynamic keyboard display.
+
+Use content-aware layouts rather than merely scaling dimensions.
+
+### 9\. CACHE OWNERSHIP AND DATA ARCHITECTURE
+
+Caching must have an explicit owner, freshness policy, invalidation rule, isolation strategy and eviction rule.
+
+Do not create several caches for the same responsibility.
+
+### 9.1 Four ownership layers
+
+| Layer                 | Owner                                       | Responsibility                                         |
+| --------------------- | ------------------------------------------- | ------------------------------------------------------ |
+| Application assets    | Service worker/browser                      | Versioned static assets                                |
+| Remote server state   | React Query and existing Firestore services | Remote entities and freshness                          |
+| Persistent local data | Existing IndexedDB/offline infrastructure   | Drafts, staged media and queued operations             |
+| Temporary UI state    | Zustand/local state                         | Navigation, transient selections and interaction state |
+
+Use the current architecture's existing ownership rather than introducing competing stores.
+
+### 9.2 Application assets
+
+Cache:
+
+* Hashed JS.
+
+* Hashed CSS.
+
+* Fonts.
+
+* Icons.
+
+* Logos.
+
+* Immutable static assets.
+
+Use versioned caches and a controlled update lifecycle.
+
+Never indiscriminately place authenticated Firestore responses or private user information in the application shell cache.
+
+### 9.3 Server data
+
+Use established React Query services consistently.
+
+Cache:
+
+* Profiles.
+
+* Feed pages.
+
+* Comments.
+
+* Conversations.
+
+* Notifications.
+
+* Community metadata.
+
+* Search suggestions.
+
+* Other existing server entities.
+
+Use stable query keys.
+
+Private query keys must include the appropriate account and visibility context.
+
+Never treat a successful cache lookup as proof of permission.
+
+### 9.4 Persistent local data
+
+Use the existing IndexedDB infrastructure for eligible data such as:
+
+* Post drafts.
+
+* Story drafts.
+
+* Media blobs.
+
+* Pending uploads.
+
+* Pending eligible operations.
+
+* Explicitly retained offline content.
+
+* Account preferences.
+
+* Other existing offline data.
+
+Every private record must be associated with its owner UID and data schema version.
+
+### 9.5 Firestore persistence
+
+Inspect the current Firestore configuration before making changes.
+
+Firestore web persistence is optional and the browser cache is not automatically cleared between sessions. Firestore also documents last-write-wins behavior for multiple changes to the same document. firebase.google.com
+
+The agent must determine:
+
+* Whether persistence is enabled.
+
+* Which documents are cached.
+
+* How the cache behaves during account switching.
+
+* Whether private information can remain locally visible.
+
+* Whether the existing application queue duplicates Firestore's built-in pending writes.
+
+* Whether current query behavior works offline.
+
+* Whether local query performance needs indexes.
+
+Do not enable unlimited persistence without a clear storage and privacy policy.
+
+Do not blindly clear Firestore persistence on logout because it can remove pending writes and requires the instance to be inactive.
+
+### 9.6 Cache freshness
+
+Use policies based on the actual volatility and sensitivity of each data class.
+
+| Data                   | Required behavior                        |
+| ---------------------- | ---------------------------------------- |
+| Static assets          | Long-lived, versioned                    |
+| Public profiles        | Cached with revalidation                 |
+| Own profile            | Short freshness, mutation-driven updates |
+| Feed                   | Paginated, short freshness               |
+| Vibes metadata         | Short-lived, expiry-aware                |
+| Sparks metadata        | Short-lived                              |
+| Conversations          | Persistent recent history, bounded       |
+| Open chat              | Live updates where supported             |
+| Notifications          | Short freshness and event reconciliation |
+| Search suggestions     | Short-lived                              |
+| Community metadata     | Moderate freshness                       |
+| Membership permissions | Revalidate before privileged actions     |
+| Wallet                 | Authoritative refresh                    |
+| Transactions           | Authoritative remote records             |
+
+Cached content must show stale/offline status where its age matters.
+
+### 9.7 Media caching
+
+Use:
+
+* Thumbnails before full images.
+
+* Responsive image sizes.
+
+* Selective full-media caching.
+
+* Limited video prefetch.
+
+* Explicit maximum entries and storage limits.
+
+* Expiration rules.
+
+* Eviction of expendable content.
+
+* Private media authorization.
+
+Never assume a media URL remains valid indefinitely.
+
+Never put private chat media in a shared public cache.
+
+### 9.8 Cache invalidation
+
+| Mutation             | Required update                                    |
+| -------------------- | -------------------------------------------------- |
+| Profile edit         | Update profile views and dependent profile queries |
+| Avatar change        | Refresh image references                           |
+| Privacy change       | Remove inaccessible cached views                   |
+| Friend request       | Update relationship views                          |
+| Friend acceptance    | Update both relationship perspectives              |
+| Create post          | Insert and reconcile post representation           |
+| Edit post            | Update all cached post representations             |
+| Delete post          | Remove accessible copies and references            |
+| Reaction             | Update desired state and reconcile                 |
+| Comment              | Update comment view and count                      |
+| Send message         | Reconcile message and inbox                        |
+| Message edit/delete  | Update conversation history                        |
+| Mark read            | Reconcile unread totals                            |
+| Story creation       | Update story metadata                              |
+| Story expiry         | Remove expired representations                     |
+| Video publication    | Update creator content and eligible feeds          |
+| Community membership | Update access and membership views                 |
+| Role change          | Revalidate privileged controls                     |
+| Notification         | Reconcile activity and unread count                |
+| Wallet operation     | Fetch authoritative balance and transaction state  |
+
+Use targeted updates and invalidation.
+
+Do not clear every cache after a simple reaction or comment.
+
+### 10\. STRICT ACCOUNT-ISOLATED STORAGE
+
+### 10.1 Account partitioning
+
+Private application-owned records must be partitioned by:
+
+* UID.
+
+* Feature.
+
+* Entity ID.
+
+* Schema version.
+
+Examples:
+
+* Drafts for account A.
+
+* Drafts for account B.
+
+* Account A's queued messages.
+
+* Account B's queued messages.
+
+* Account-specific media.
+
+* Account-specific search history.
+
+No cross-account visibility.
+
+### 10.2 Logout
+
+When logging out:
+
+* Stop processing the previous account's queue.
+
+* Detach user-specific listeners.
+
+* Cancel or isolate in-flight private query updates.
+
+* Clear the previous user's transient interface state.
+
+* Close private account views.
+
+* Lock or preserve the previous account's local partition according to policy.
+
+* Prevent another account from accessing the previous user's local data.
+
+Do not blindly delete unsent drafts.
+
+Do not blindly delete pending writes.
+
+### 10.3 Account switch
+
+Before displaying private data:
+
+* Verify the authenticated UID.
+
+* Establish the correct local data partition.
+
+* Restore only the selected account's private information.
+
+* Ensure previous account media and records are not exposed.
+
+* Revalidate current authorization.
+
+### 10.4 Shared device security
+
+Logical UID separation is not equivalent to secure encryption.
+
+Browser IndexedDB does not provide a guarantee against malicious same-origin JavaScript or a compromised device.
+
+The agent must document this limitation and choose the appropriate trusted-device and local-data-retention policy.
+
+### 11\. OFFLINE-FIRST OPERATION
+
+Offline functionality must be comprehensive.
+
+The user should be able to continue using the parts of Arvdoul that have been designed to work locally.
+
+### 11.1 Eligible offline operations
+
+| Operation                   | Required behavior                 |
+| --------------------------- | --------------------------------- |
+| Text draft                  | Save locally                      |
+| Edit draft                  | Save locally                      |
+| Image post preparation      | Save draft and media              |
+| Video post preparation      | Save draft and staged media       |
+| Story preparation           | Save draft                        |
+| Text message                | Queue with stable identity        |
+| Attachment message          | Stage and queue                   |
+| Eligible profile edit       | Queue with explicit pending state |
+| Comment                     | Queue with idempotency            |
+| Reaction                    | Queue desired state               |
+| Bookmark                    | Queue desired state               |
+| Cached profile reading      | Display where still accessible    |
+| Cached conversation reading | Display authorized local history  |
+| Search history              | Local persistence                 |
+| Community post preparation  | Draft                             |
+| Poll preparation            | Draft                             |
+
+### 11.2 Operations that must remain online-authoritative
+
+Do not execute these blindly offline:
+
+* Coin transfers.
+
+* Withdrawals.
+
+* Purchases.
+
+* Payouts.
+
+* Financial reward credits.
+
+* Account deletion.
+
+* Password changes.
+
+* MFA changes.
+
+* Provider linking.
+
+* Privileged moderation actions.
+
+* Permission grants or revocations.
+
+* Security-sensitive account changes.
+
+A draft or preparation step may be possible, but the actual authoritative operation requires the server.
+
+### 11.3 Operation states
+
+Every queued operation must have a clear lifecycle:
+
+* Created locally.
+
+* Persisted.
+
+* Waiting for connectivity.
+
+* Waiting for authentication.
+
+* Waiting for dependency.
+
+* Eligible.
+
+* Processing.
+
+* Uploading.
+
+* Awaiting confirmation.
+
+* Completed.
+
+* Retry required.
+
+* Failed permanently.
+
+* Rejected by server.
+
+* Cancelled.
+
+* Expired.
+
+The interface must distinguish local persistence from server completion.
+
+### 11.4 Queue records
+
+Use the existing queue architecture, extended if necessary.
+
+Each operation should contain:
+
+* Operation ID.
+
+* Owner UID.
+
+* Operation type.
+
+* Entity ID.
+
+* Payload.
+
+* Payload version.
+
+* Idempotency key.
+
+* Dependencies.
+
+* Priority.
+
+* Creation timestamp.
+
+* Retry count.
+
+* Next retry time.
+
+* Current state.
+
+* Last error.
+
+* Expiration rules.
+
+* Media references.
+
+Do not store credentials or authentication tokens inside queue records.
+
+### 11.5 Synchronization behavior
+
+Automatically attempt eligible synchronization when:
+
+* The application starts.
+
+* Authentication is restored.
+
+* Connectivity returns.
+
+* The application resumes.
+
+* A dependency completes.
+
+* A retry becomes eligible.
+
+* The user explicitly retries an operation.
+
+`navigator.onLine` is only a connectivity hint. Confirm actual service availability through requests.
+
+### 11.6 Conflict resolution
+
+Do not apply blind last-write-wins to every Arvdoul operation.
+
+Use operation-specific rules:
+
+| Data              | Conflict policy                          |
+| ----------------- | ---------------------------------------- |
+| Draft body        | Preserve local editing where safe        |
+| Profile fields    | Field-aware reconciliation               |
+| Posts             | Stable identity and server validation    |
+| Reactions         | Desired-state reconciliation             |
+| Friend requests   | Server-authoritative relationship        |
+| Messages          | Stable ID and deduplication              |
+| Membership        | Server-authoritative permission          |
+| Wallet            | Server-authoritative ledger              |
+| Security settings | Reauthentication and server confirmation |
+
+### 11.7 Retry and duplicate prevention
+
+Use exponential backoff with jitter for transient failures.
+
+Never retry permanently rejected operations indefinitely.
+
+Every externally visible write must be safely deduplicated.
+
+For example, a message queued offline must not create two server messages after a timeout and retry.
+
+Use stable client-generated IDs and server-supported idempotency.
+
+### 11.8 Ephemeral operations
+
+Do not queue:
+
+* Typing indicators.
+
+* Temporary presence states.
+
+* Short-lived UI animation events.
+
+* Expired viewer interactions.
+
+* Stale ephemeral signals.
+
+Read receipts should have explicit synchronization semantics and must not generate misleading historical activity.
+
+### 11.9 Browser and iOS background limitations
+
+Do not promise that queued tasks will continue executing while every browser or iOS PWA is closed.
+
+Safari does not support the Background Synchronization API in the same way as browsers that expose that API. The architecture must support foreground synchronization and synchronization when the application is reopened. firebase.google.com
+
+For native applications, add appropriate native background capabilities where supported.
+
+### 12\. MEDIA UPLOADS, STORAGE AND RECOVERY
+
+### 12.1 Upload lifecycle
+
+A publish operation may require:
+
+* Local media validation.
+
+* Local staging.
+
+* Upload initialization.
+
+* Upload progress.
+
+* Upload completion.
+
+* Media reference creation.
+
+* Content publication.
+
+* Server confirmation.
+
+* Cache reconciliation.
+
+* Local cleanup.
+
+Do not mark a post published before its required media and canonical content record are confirmed.
+
+### 12.2 Recovery requirements
+
+Handle:
+
+* Paused upload.
+
+* Cancelled upload.
+
+* Failed upload.
+
+* Partial upload.
+
+* Lost connection.
+
+* Expired authentication.
+
+* App restart.
+
+* Browser refresh.
+
+* Missing local file.
+
+* Storage exhaustion.
+
+* Failed publication after successful upload.
+
+* Orphaned temporary media.
+
+Firebase Storage's web upload API supports pausing, resuming, cancelling and monitoring active resumable upload tasks. However, preserving a task across complete browser termination requires additional application-level recovery design. firebase.google.com
+
+Persist enough local metadata and staged media to recover safely.
+
+Where an original transfer cannot be resumed, restart safely using a stable destination and server-side cleanup of abandoned objects.
+
+### 12.3 Data usage settings
+
+Provide meaningful controls for:
+
+* Auto-download.
+
+* Video prefetch.
+
+* Thumbnail quality.
+
+* Wi-Fi-preferred uploads.
+
+* Mobile-data uploads.
+
+* Storage usage.
+
+* Local media cleanup.
+
+* Offline-content retention.
+
+Do not assume that the user has unlimited storage or bandwidth.
+
+### 13\. LOADING, EMPTY, ERROR AND PENDING STATES
+
+Every screen and important component must have deliberately designed states.
+
+### 13.1 Skeleton rules
+
+Skeletons must replicate the real content hierarchy.
+
+* Feed skeleton resembles a feed.
+
+* Profile skeleton resembles a profile.
+
+* Chat skeleton resembles a conversation.
+
+* Video skeleton reserves the correct viewing area.
+
+* Settings skeleton resembles the actual form.
+
+Avoid universal generic grey rectangles.
+
+Preserve layout dimensions to prevent CLS.
+
+Avoid skeleton animations when cached content already exists.
+
+### 13.2 Loading behavior
+
+Distinguish:
+
+* First load.
+
+* Cached content.
+
+* Background refresh.
+
+* Pagination.
+
+* Upload.
+
+* Message send.
+
+* Media buffering.
+
+* Retry.
+
+* Offline waiting.
+
+* Server confirmation.
+
+Never replace an entire loaded page with a spinner to refresh one small section.
+
+### 13.3 Empty states
+
+Each empty state must explain:
+
+* What is empty.
+
+* Why it may be empty.
+
+* What the user can do next.
+
+* Whether a filter or permission is relevant.
+
+Examples include:
+
+* No conversations.
+
+* No friend requests.
+
+* No saved posts.
+
+* No story available.
+
+* No search results.
+
+* No communities joined.
+
+* No notifications.
+
+* No transaction history.
+
+Use appropriate, restrained illustrations or typography, not decorative glass cards around every empty state.
+
+### 13.4 Error states
+
+Errors need:
+
+* Clear explanation.
+
+* Scope of the failure.
+
+* Retry where safe.
+
+* Recovery path.
+
+* No sensitive internal exception details.
+
+* No false success.
+
+* No repeated error-toast spam.
+
+### 13.5 Interaction state consistency
+
+Use the states appropriate to each operation:
+
+`idle → pressed → pending → confirmed`
+
+Or:
+
+`idle → loading → failed → retrying → confirmed`
+
+Offline queued operations must remain visibly pending.
+
+### 14\. PERFORMANCE ENGINEERING
+
+### 14.1 Core Web Vitals
+
+Use these as web experience targets:
+
+| Metric | Good target        |
+| ------ | ------------------ |
+| LCP    | ≤ 2.5 seconds      |
+| INP    | ≤ 200 milliseconds |
+| CLS    | ≤ 0.1              |
+
+These are established Core Web Vitals thresholds. The agent should measure both controlled test runs and real-user experience where telemetry is available. web.dev
+
+### 14.2 React
+
+* Keep transient state local.
+
+* Prevent unnecessary effects.
+
+* Use profiling before adding memoization.
+
+* Use stable keys.
+
+* Avoid uncontrolled list rendering.
+
+* Virtualize genuinely long lists where appropriate.
+
+* Clean up subscriptions.
+
+* Keep state ownership clear.
+
+* Avoid broad global updates for local interaction.
+
+* Lazy-load expensive feature modules where useful.
+
+React's own guidance cautions against unnecessary Effects and indiscriminate memoization; profile before optimizing. React
+
+### 14.3 Media performance
+
+* Use appropriately sized images.
+
+* Reserve media dimensions.
+
+* Lazy-load below-the-fold media.
+
+* Prioritize important above-the-fold media.
+
+* Load thumbnails before full content.
+
+* Avoid duplicate image downloads.
+
+* Pause off-screen videos.
+
+* Avoid simultaneous unnecessary video sessions.
+
+* Release media resources.
+
+* Revoke unused object URLs.
+
+* Prevent large Blob retention in global state.
+
+### 14.4 Rendering performance
+
+On low-capability devices:
+
+* Reduce simultaneous backdrop filters.
+
+* Use static reflections.
+
+* Disable continuous refraction animation.
+
+* Reduce nested transparency layers.
+
+* Limit animated skeletons.
+
+* Prefer transform and opacity transitions.
+
+* Preserve the same visual hierarchy through simplified materials.
+
+### 14.5 Firebase performance
+
+Audit:
+
+* Duplicate reads.
+
+* N+1 reads.
+
+* Unbounded queries.
+
+* Listener leaks.
+
+* Listeners recreated repeatedly.
+
+* Excessive polling.
+
+* Full-document reads where smaller records are sufficient.
+
+* Incorrect pagination.
+
+* Unnecessary function invocations.
+
+* Repeated identical media downloads.
+
+Optimize reads and writes without weakening correctness.
+
+### 15\. ACCESSIBILITY AND INPUT QUALITY
+
+Use WCAG 2.2 AA as the web accessibility baseline.
+
+The specification includes requirements concerning contrast, focus, keyboard access, target size and non-color-only communication. w3.org +1
+
+Required:
+
+* Keyboard access.
+
+* Visible focus.
+
+* Screen-reader labels.
+
+* Semantic headings.
+
+* Accessible dialogs.
+
+* Logical focus order.
+
+* Correct control roles.
+
+* Adequate contrast.
+
+* Accessible icon buttons.
+
+* Accessible loading feedback.
+
+* Reduced-motion behavior.
+
+* Reduced-transparency behavior.
+
+* Proper alternative text.
+
+Aim for 44 × 44 CSS pixels for primary touch controls where practical. WCAG 2.2 AA's minimum target-size criterion is 24 × 24 CSS pixels subject to its exceptions; the larger target is an Arvdoul usability goal. W3C
+
+For transparency:
+
+* Increase material opacity when needed.
+
+* Ensure readable text.
+
+* Use a solid fallback.
+
+* Do not rely exclusively on a background image to establish contrast.
+
+No animation or material effect should prevent someone from completing a task.
+
+### 16\. PLATFORM-SPECIFIC REQUIREMENTS
+
+Arvdoul should preserve a shared product, identity and data architecture.
+
+### 16.1 Web/PWA
+
+Handle:
+
+* Browser navigation.
+
+* Deep links.
+
+* Service worker updates.
+
+* Browser persistence.
+
+* Storage quotas.
+
+* Permissions.
+
+* Safari compatibility.
+
+* Offline foreground recovery.
+
+* Responsive layout.
+
+### 16.2 Android
+
+Handle:
+
+* Android back.
+
+* System insets.
+
+* Native keyboard.
+
+* Native media picker.
+
+* Native camera.
+
+* Native share.
+
+* Notification permissions and channels.
+
+* App lifecycle.
+
+* Background upload support where available.
+
+### 16.3 iOS
+
+Handle:
+
+* Safe areas.
+
+* Safari and WKWebView behavior.
+
+* Sign in with Apple.
+
+* APNs configuration.
+
+* Native notification behavior.
+
+* Keyboard presentation.
+
+* Swipe-back.
+
+* Background suspension.
+
+* PWA restrictions.
+
+* Native permissions.
+
+* Native lifecycle.
+
+The repository previously inspected did not contain native Android and iOS projects. Do not claim those experiences already exist.
+
+If Capacitor remains the selected native strategy, retain shared React business logic and add native adapters rather than building three independent products.
+
+### 17\. QUALITY ASSURANCE AND REGRESSION
+
+### 17.1 Functional testing
+
+Test all existing core systems affected by changes:
+
+* Authentication.
+
+* Profile setup.
+
+* Profile editing.
+
+* Friends and connections.
+
+* Home feed.
+
+* Posts.
+
+* Comments.
+
+* Reactions.
+
+* Search.
+
+* Vibes.
+
+* Sparks.
+
+* Videos.
+
+* Messaging.
+
+* Communities.
+
+* Groups.
+
+* Notifications.
+
+* Coins.
+
+* Treasury.
+
+* Creator functionality.
+
+* Settings.
+
+### 17.2 Cache testing
+
+Test:
+
+* Cache hit.
+
+* Cache miss.
+
+* Stale cache.
+
+* Cache refresh.
+
+* Mutation invalidation.
+
+* Expiration.
+
+* Storage exhaustion.
+
+* Eviction.
+
+* Account switch.
+
+* Logout.
+
+* Reload.
+
+* Browser restart.
+
+* App upgrade.
+
+* Private data isolation.
+
+### 17.3 Offline testing
+
+Test:
+
+* Application opened offline.
+
+* Cached pages.
+
+* Offline drafts.
+
+* Offline messages.
+
+* Interrupted upload.
+
+* App restart.
+
+* Connectivity restoration.
+
+* Duplicate retry.
+
+* Expired session.
+
+* Account switching.
+
+* Authorization rejection.
+
+* Storage exhaustion.
+
+* Failed dependency.
+
+* Recovery from partial publication.
+
+### 17.4 Visual testing
+
+Test every major screen in:
+
+* Dark mode.
+
+* Light mode.
+
+* Narrow viewport.
+
+* Standard phone.
+
+* Large phone.
+
+* Landscape.
+
+* Tablet.
+
+* Desktop.
+
+Also test:
+
+* Long text.
+
+* Missing avatar.
+
+* Missing media.
+
+* Large media.
+
+* Open keyboard.
+
+* Modal.
+
+* Bottom sheet.
+
+* Full-screen media.
+
+* Reduced motion.
+
+* Reduced transparency.
+
+### 17.5 Accessibility and performance
+
+Run:
+
+* Keyboard tests.
+
+* Screen-reader tests.
+
+* Contrast tests.
+
+* Focus tests.
+
+* Touch-target inspection.
+
+* Reduced-motion tests.
+
+* Performance profiling.
+
+* Memory profiling.
+
+* Network inspection.
+
+* Firebase read/write audit.
+
+### 18\. IMPLEMENTATION PHASES
+
+Work incrementally. Each phase must be completed and verified before moving into dependent refactoring.
+
+| Phase | Scope                                          | Required outcome                                  |
+| ----- | ---------------------------------------------- | ------------------------------------------------- |
+| 0     | Repository and screen audit                    | Complete map of existing architecture             |
+| 1     | Design tokens and liquid material              | Unified zero-glow visual engine                   |
+| 2     | Seven-item navigation and TopAppBar            | Refined shared application shell                  |
+| 3     | Cache ownership and offline foundation         | Reliable account-isolated data architecture       |
+| 4     | Core social screens                            | Improved Home, Profile, Search and creation       |
+| 5     | Stories and video                              | Unified media infrastructure                      |
+| 6     | Messaging, groups and communities              | Complete interaction and synchronization behavior |
+| 7     | Notifications, Treasury and supporting systems | Consistent secondary experiences                  |
+| 8     | Performance and accessibility                  | Measured improvements and defect resolution       |
+| 9     | Cross-platform verification                    | Web, Android and iOS compatibility report         |
+| 10    | Full regression                                | Production release readiness                      |
+
+### Phase 0 deliverables
+
+Before modifying implementation, provide:
+
+* Exact route inventory.
+
+* Exact seven navigation destinations and order.
+
+* TopAppBar architecture.
+
+* Shared component inventory.
+
+* Existing token inventory.
+
+* Existing glass implementation.
+
+* Cache ownership map.
+
+* OfflineQueue capabilities.
+
+* Firestore persistence configuration.
+
+* Media architecture.
+
+* Existing duplicated systems.
+
+* Current errors and regressions.
+
+* Performance baseline.
+
+* Accessibility baseline.
+
+* Risk assessment.
+
+### Every later phase must report
+
+* Files changed.
+
+* Screens affected.
+
+* Services affected.
+
+* Existing functionality preserved.
+
+* Architecture changes.
+
+* Cache changes.
+
+* Offline behavior.
+
+* Tests executed.
+
+* Build results.
+
+* Regressions.
+
+* Performance measurements.
+
+* Remaining limitations.
+
+Do not claim a feature is verified just because a component rendered without errors.
+
+Do not deploy production changes without authorization.
+
+### 19\. FINAL ACCEPTANCE REQUIREMENTS
+
+### ARVDOUL — ENGINEERING ACCEPTANCE STANDARD
+
+Seven-item navigation
+
+All seven existing destinations, their order, routing and behavior are preserved and professionally refined.
+
+Zero-glow liquid glass
+
+Strong optical liquid effects, meaningful refraction, surface thickness, reflections and fluid transitions. Absolutely no glow.
+
+Design token consistency
+
+Every feature uses the centralized Arvdoul token system. No competing per-screen visual systems.
+
+Full-screen coverage
+
+Every existing route, modal, sheet, secondary feature and relevant empty/error state has been audited.
+
+Cache correctness
+
+Clear ownership, explicit freshness, targeted invalidation, bounded media caching and account isolation.
+
+Offline reliability
+
+Eligible work is preserved and automatically synchronized without duplicate operations or false success states.
+
+Security
+
+Private information never crosses account boundaries. Financial and permission-sensitive operations remain server-authoritative.
+
+Performance
+
+Measurable improvements in rendering, loading, network efficiency and memory use.
+
+Accessibility
+
+Usable navigation, controls and content across accessibility preferences and input methods.
+
+Cross-platform consistency
+
+One coherent Arvdoul product with appropriate Web, Android and iOS behaviors.
+
+Production integrity
+
+Existing systems, authentication, Firebase integration, data contracts and feature behavior remain intact unless a justified and tested improvement requires a change.
+
+### FINAL ENGINEERING DIRECTIVE
+
+Build Arvdoul around its actual seven-item navigation and actual existing application architecture.
+
+Make the liquid material substantially stronger through optical depth, refraction, curvature, internal reflection and controlled fluid movement.
+
+Remove glow completely.
+
+Create a centralized and complete design-token system.
+
+Do not overlook secondary screens, nested flows, sheets, dialogs, settings, creator tools, account management, media workflows or the less-visible states that make a production application reliable.
+
+Make every cache intentional. Make every queued operation recoverable. Make every private record account-isolated. Make every significant mutation reconcile with the server. Make every screen responsive, accessible and consistent.
+
+The required result is not a generic social-media redesign. It is the existing Arvdoul platform elevated into a highly refined, premium, liquid-glass digital nation—without sacrificing its functionality, architecture, identity, security or future scalability.

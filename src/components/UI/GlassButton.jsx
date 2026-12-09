@@ -4,7 +4,6 @@ import { memo, useMemo } from "react";
 import { motion } from 'framer-motion';
 import { useTheme } from '../../context/ThemeContext';
 import LoadingSpinner from '../Shared/LoadingSpinner';
-import { brandRgba } from '../../design-system/tokens.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 /**
@@ -60,7 +59,7 @@ const GlassButton = memo(({
   const variantStyles = useMemo(() => {
     const variants = {
       gradient: {
-        base: `bg-arvdoul-gradient text-white font-semibold ${isDark ? 'shadow-lg shadow-purple-900/40' : 'shadow-lg shadow-purple-500/25'}`,
+        base: `bg-arvdoul-gradient text-white font-semibold ${isDark ? 'shadow-lg shadow-black/35' : 'shadow-md shadow-black/15'}`,
         hover: 'hover:brightness-110 hover:shadow-xl',
         active: 'active:scale-95',
       },
@@ -127,7 +126,11 @@ const GlassButton = memo(({
       className={buttonClass}
       style={
         variant === 'gradient' && !disabled && !loading
-          ? { boxShadow: `0 8px 28px ${brandRgba(isDark ? 0.38 : 0.25)}` }
+          ? {
+              boxShadow: isDark
+                ? '0 10px 26px rgba(2, 4, 18, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.24)'
+                : '0 8px 22px rgba(17, 24, 39, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.34)',
+            }
           : undefined
       }
       onClick={disabled || loading ? undefined : onClick}

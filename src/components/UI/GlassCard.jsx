@@ -3,7 +3,6 @@
 import { memo, useMemo } from "react";
 import { motion } from 'framer-motion';
 import { useTheme } from '../../context/ThemeContext';
-import { brandRgba } from '../../design-system/tokens.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 /**
@@ -83,7 +82,11 @@ const GlassCard = memo(({
       role={onClick ? 'button' : undefined}
       tabIndex={onClick && !disabled ? 0 : undefined}
       aria-disabled={disabled}
-      style={glow && isDark ? { boxShadow: `0 25px 80px ${brandRgba(0.16)}` } : undefined}
+      style={
+        glow && isDark
+          ? { boxShadow: '0 24px 64px rgba(2, 4, 18, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12)' }
+          : undefined
+      }
       {...props}
     >
       {children}

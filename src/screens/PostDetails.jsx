@@ -15,6 +15,7 @@ import { useAuthorStanding } from '../hooks/useAuthorStanding';
 import { ArrowLeft, Share2 } from 'lucide-react';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { triggerHaptic } from '../utils/haptics';
+import { CommentsSkeleton } from '../components/UI/Skeleton.jsx';
 
 const CommentsDrawer = React.lazy(() => import('./CommentsDrawer.jsx'));
 const PostOptionsDrawer = React.lazy(() => import('./PostOptionsDrawer.jsx'));
@@ -181,7 +182,38 @@ export default function PostDetails() {
       </motion.div>
 
       {showComments && (
-        <Suspense fallback={<div className="p-4">Loading comments…</div>}>
+        <Suspense
+          fallback={
+            <>
+              <div
+                onClick={() => setShowComments(false)}
+                className="fixed inset-0 bg-black/60 backdrop-blur-xl z-[90]"
+              />
+              <div
+                className={`fixed bottom-0 left-0 right-0 z-[91] h-[85vh] rounded-t-3xl shadow-2xl flex flex-col border-t ${
+                  isDark
+                    ? 'bg-[#080F2E]/95 text-white border-white/10'
+                    : 'bg-[#F6F8FC]/95 text-slate-900 border-slate-200/70'
+                }`}
+              >
+                <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between">
+                  <h3 className="font-bold text-lg">Comments</h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowComments(false)}
+                    aria-label="Close comments"
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10"
+                  >
+                    <span className="text-lg leading-none">×</span>
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto">
+                  <CommentsSkeleton isDark={isDark} count={5} />
+                </div>
+              </div>
+            </>
+          }
+        >
           <CommentsDrawer
             isOpen={showComments}
             onClose={() => setShowComments(false)}

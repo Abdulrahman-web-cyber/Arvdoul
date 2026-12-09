@@ -217,7 +217,7 @@ export default function GIFPicker({ onSelect, onClose }) {
               className={cn(
                 "px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap flex items-center gap-1 transition",
                 isActive
-                  ? "bg-purple-600 text-white shadow-md shadow-purple-500/20"
+                  ? "bg-purple-600 text-white shadow-md shadow-black/20"
                   : "bg-white/5 text-gray-400 hover:text-white hover:bg-white/10"
               )}
             >

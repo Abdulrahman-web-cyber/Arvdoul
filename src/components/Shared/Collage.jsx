@@ -693,7 +693,7 @@ export default function Collage({
               type="button"
               onClick={() => handleExport(true)}
               disabled={selectedImages.length < 2 || isExporting}
-              className="min-h-[44px] px-5 py-2.5 rounded-full hover:opacity-95 text-white text-xs font-bold shadow-lg shadow-purple-600/30 active:scale-95 transition disabled:opacity-40 flex items-center gap-1.5"
+              className="min-h-[44px] px-5 py-2.5 rounded-full hover:opacity-95 text-white text-xs font-bold shadow-lg shadow-black/25 active:scale-95 transition disabled:opacity-40 flex items-center gap-1.5"
               style={{ background: BRAND_GRADIENT }}
             >
               <Sparkles className="w-3.5 h-3.5" />
