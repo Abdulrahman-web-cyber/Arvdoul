@@ -1,6 +1,7 @@
 // src/screens/Menu/MenuScreen.jsx
 
 import { logger as __log } from '../../utils/Logger.js';
+import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -123,7 +124,7 @@ export default function MenuScreen() {
         .then((info) => {
           if (!cancelled && info) setLiveLevelInfo(info);
         })
-        .catch(() => {});
+        .catch(logIgnored('src/screens/Menu/MenuScreen.jsx:126'));
     };
     loadLevel(false);
 
@@ -190,7 +191,7 @@ export default function MenuScreen() {
         title: "Digital Passport",
         desc: "Citizen ID, visas & rank",
         icon: ShieldCheck,
-        accent: "#F59E0B",
+        accent: tokens.color.semantic.warning,
         path: "/passport",
         badge: "ID",
       },
@@ -227,7 +228,7 @@ export default function MenuScreen() {
         title: "Audio Studio",
         desc: "Stems & waveform FX",
         icon: Music,
-        accent: "#10B981",
+        accent: tokens.color.semantic.success,
         path: "/audio-editor",
         badge: "Audio",
       },
@@ -252,7 +253,7 @@ export default function MenuScreen() {
         icon: ShieldCheck,
         label: "Digital Commonwealth Passport",
         description: "Sovereign citizen dossier, diplomatic visas & civic stamps",
-        color: "#F59E0B",
+        color: tokens.color.semantic.warning,
         path: "/passport",
         badge: `Lvl ${levelSummary.level}`,
       },
@@ -292,7 +293,7 @@ export default function MenuScreen() {
         icon: Zap,
         label: "Civic Trust & Reputation",
         description: "Standing score, influence & community trust",
-        color: "#10B981",
+        color: tokens.color.semantic.success,
         path: "/reputation",
         badge: standingScore !== null ? `${Math.round(standingScore)}` : "Rep",
       },
@@ -312,7 +313,7 @@ export default function MenuScreen() {
         icon: Coins,
         label: "Coin Treasury & Top-Up",
         description: "Acquire ARVDOUL Coins, earn from ads & send tips",
-        color: "#F59E0B",
+        color: tokens.color.semantic.warning,
         path: "/coins",
         badge: userCoins !== null ? `${formattedCoins} Coins` : "Coins",
       },
@@ -322,7 +323,7 @@ export default function MenuScreen() {
         icon: Wallet,
         label: "Sovereign Wallet & Ledger",
         description: "Transaction ledger, memberships & creator payouts",
-        color: "#059669",
+        color: tokens.color.semantic.successLight,
         path: "/wallet",
         badge: "Ledger",
       },
@@ -332,7 +333,7 @@ export default function MenuScreen() {
         icon: Trophy,
         label: "Citizen & Creator Rankings",
         description: "Top creators, XP leaders & regional standing",
-        color: "#D97706",
+        color: tokens.color.semantic.warningLight,
         path: "/rankings",
         badge: "Board",
       },
@@ -352,7 +353,7 @@ export default function MenuScreen() {
         icon: Calendar,
         label: "Nation Events & Summits",
         description: "Live town halls, creator meetups & RSVP passes",
-        color: "#10B981",
+        color: tokens.color.semantic.success,
         path: "/event",
         badge: null,
       },
@@ -458,7 +459,7 @@ export default function MenuScreen() {
         icon: TrendingUp,
         label: "Creator Dashboard & Analytics",
         description: "Audience retention, reach & coin revenue breakdown",
-        color: "#10B981",
+        color: tokens.color.semantic.success,
         path: "/creator/dashboard",
         badge: "Stats",
       },
@@ -478,7 +479,7 @@ export default function MenuScreen() {
         icon: Wallet,
         label: "Monetization & Payouts",
         description: "Connect payouts, view settlements & referral revenue",
-        color: "#F59E0B",
+        color: tokens.color.semantic.warning,
         path: "/creator-payout",
         badge: "Earn",
       },
@@ -510,7 +511,7 @@ export default function MenuScreen() {
         icon: Radio,
         label: "Live Audio Spaces",
         description: "Interactive voice lounges with stage speakers",
-        color: "#EF4444",
+        color: tokens.color.semantic.error,
         path: "/spaces",
         badge: "Live",
       },
@@ -530,7 +531,7 @@ export default function MenuScreen() {
         icon: ShoppingBag,
         label: "Creator Marketplace",
         description: "Digital assets, LUTs, audio stems & creative packs",
-        color: "#10B981",
+        color: tokens.color.semantic.success,
         path: "/marketplace",
         badge: "Store",
       },
@@ -560,7 +561,7 @@ export default function MenuScreen() {
         icon: Bell,
         label: "Notifications & Requests",
         description: "Live activity, follow/friend requests & tips",
-        color: "#F59E0B",
+        color: tokens.color.semantic.warning,
         path: "/notifications",
         badge: unreadCounts?.notifications ? `${unreadCounts.notifications}` : null,
       },
@@ -602,7 +603,7 @@ export default function MenuScreen() {
         icon: Shield,
         label: "Privacy & Audience Controls",
         description: "Private profile, visibility scopes & messaging rules",
-        color: "#10B981",
+        color: tokens.color.semantic.success,
         path: "/settings#privacy",
         badge: null,
       },
@@ -612,7 +613,7 @@ export default function MenuScreen() {
         icon: ShieldOff,
         label: "Blocked & Muted Accounts",
         description: "Review and manage safety filters across Arvdoul",
-        color: "#EF4444",
+        color: tokens.color.semantic.error,
         path: "/settings/blocked",
         badge: null,
       },

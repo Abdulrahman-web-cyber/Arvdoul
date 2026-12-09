@@ -18,6 +18,7 @@
 
 import cacheManager from './CacheManager.js';
 import { Logger } from './Logger.js';
+import { logIgnored } from './logIgnored.js';
 
 const COUNTER_SHARDS_COLLECTION = 'counter_shards';
 const SUM_CACHE_TTL_MS = 45 * 1000; // 45s cache for summed counters
@@ -495,7 +496,7 @@ class CountersManager {
                     this._sumCache.delete(bgKey);
                     cacheManager.delete('counters', bgKey);
                     return this.get({ docPath: bgPath, field, fallback: bgFallback });
-                  }).catch(() => {});
+                  }).catch(logIgnored('src/utils/CountersManager.js:498'));
                 }
                 return;
               }

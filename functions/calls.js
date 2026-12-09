@@ -726,7 +726,7 @@ exports.getCallHistory = functions.https.onCall(async (data, context) => {
     return { success: true, calls, ...getIceConfiguration() };
   } catch (err) {
     if (err instanceof functions.https.HttpsError) throw err;
-    console.error('[calls] getCallHistory failed:', err);
+    logger.error('[calls] getCallHistory failed', { error: err?.message || String(err) });
     throw httpError('internal', err?.message || 'Unable to retrieve call history');
   }
 });
