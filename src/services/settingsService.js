@@ -16,6 +16,7 @@
  */
 
 import { logger } from '../utils/Logger.js';
+import { QUEUE_DB } from '../utils/OfflineQueue.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import {
   readWarmSettings,
@@ -224,6 +225,7 @@ class SettingsService {
   /** Batch update (e.g. reset to defaults). */
   async replaceSettings(userId, settings) {
     const merged = mergeSettings(settings);
+    const previous = this._cache.get(this._cacheKey(userId))?.settings || this.getCachedSettings(userId);
     this._cache.set(this._cacheKey(userId), { settings: merged, at: Date.now() });
     writeWarmSettings(userId, merged);
     if (typeof window !== 'undefined') {
@@ -243,6 +245,8 @@ class SettingsService {
       }
       return { success: true, settings: merged };
     } catch (err) {
+      this._cache.set(this._cacheKey(userId), { settings: previous, at: Date.now() });
+      writeWarmSettings(userId, previous);
       throw new Error(`SETTINGS_SAVE_FAILED: ${err.message}`);
     }
   }
@@ -255,8 +259,21 @@ class SettingsService {
    *  - in-memory CacheManager
    * @returns {Promise<{success: boolean, cleared: string[]}>}
    */
-  async clearApplicationCache({ preserveKeys = ['arvdoul_locale'] } = {}) {
+  async clearApplicationCache({
+    preserveKeys = ['arvdoul_locale'],
+    // Pending writes and drafts are user data, not cache. Deleting the offline
+    // queue or a draft DB here silently discarded messages/posts the user had
+    // already composed (and could never be recovered).
+    preserveDatabases = [
+      QUEUE_DB,
+      'arvdoul_story_queue',
+      'arvdoul_create_post_v6',
+      'arvdoul_vibe_drafts',
+      'arvdoul_comments_offline_v63',
+    ],
+  } = {}) {
     const cleared = [];
+    const preservedDbNames = new Set(preserveDatabases);
 
     // 1. localStorage (preserve auth/session/locale)
     try {
@@ -286,7 +303,9 @@ class SettingsService {
         const dbs = await indexedDB.databases();
         await Promise.all(
           dbs
-            .filter((db) => db?.name && !/^firebase|^firestore/i.test(db.name))
+            .filter((db) => db?.name &&
+              !preservedDbNames.has(db.name) &&
+              !/^firebase|^firestore/i.test(db.name))
             .map(
               (db) =>
                 new Promise((resolve) => {

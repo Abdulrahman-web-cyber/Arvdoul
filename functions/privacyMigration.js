@@ -14,6 +14,7 @@
 // Required composite index: none (paged on document id).
 
 const admin = require('firebase-admin');
+const { buildUserSearchTokens } = require('./searchTokens');
 const functions = require('firebase-functions');
 const { logger } = require('./logger');
 const { assertAdmin } = require('./auth');
@@ -37,6 +38,19 @@ const PRIVATE_FIELDS = [
   'lockedCoins',
 ];
 
+// Must stay in step with IDENTITY_INFO_FIELDS in
+// src/services/profileReadModel.js plus `links` in userService.
+const IDENTITY_FIELDS = [
+  'bio', 'location', 'locationCoordinates', 'city', 'country', 'address',
+  'website', 'websiteUrl', 'tagline', 'pronouns', 'profession', 'education',
+  'firstName', 'lastName', 'birthday', 'dob', 'birthDate', 'dateOfBirth',
+  'birthdate', 'gender', 'links',
+];
+
+// Must stay in step with CREATOR_INFO_FIELDS in
+// src/services/profileReadModel.js.
+const CREATOR_FIELDS = ['creatorCategory', 'inquiriesEmail', 'tipMessage'];
+
 const USERS = 'users';
 const PRIVATE = 'users_private';
 const MIGRATION_COLLECTION = 'privacy_migrations';
@@ -53,6 +67,22 @@ function pickPrivateFields(data) {
   return out;
 }
 
+function pickIdentityFields(data) {
+  const out = {};
+  for (const field of IDENTITY_FIELDS) {
+    if (data[field] !== undefined) out[field] = data[field];
+  }
+  return out;
+}
+
+function pickCreatorFields(data) {
+  const out = {};
+  for (const field of CREATOR_FIELDS) {
+    if (data[field] !== undefined) out[field] = data[field];
+  }
+  return out;
+}
+
 /**
  * Backfill and scrub a single user. Returns what was done, so a caller can log
  * or audit the run. Safe to call concurrently: the private write is a merge and
@@ -61,35 +91,77 @@ function pickPrivateFields(data) {
 async function migrateUser(userId) {
   const userRef = db.collection(USERS).doc(userId);
   const privateRef = db.collection(PRIVATE).doc(userId);
-  const [userSnap, privateSnap] = await Promise.all([userRef.get(), privateRef.get()]);
+  const identityRef = userRef.collection('profile_info').doc('details');
+  const creatorRef = userRef.collection('profile_info').doc('creator');
+  const [userSnap, privateSnap, identitySnap, creatorSnap] = await Promise.all([
+    userRef.get(), privateRef.get(), identityRef.get(), creatorRef.get(),
+  ]);
 
   if (!userSnap.exists) return { userId, status: 'missing', copied: 0, scrubbed: 0 };
 
-  const leaked = pickPrivateFields(userSnap.data() || {});
+  const publicData = userSnap.data() || {};
+  const leaked = pickPrivateFields(publicData);
+  const leakedIdentity = pickIdentityFields(publicData);
+  const leakedCreator = pickCreatorFields(publicData);
   const leakedKeys = Object.keys(leaked);
+  const leakedIdentityKeys = Object.keys(leakedIdentity);
+  const leakedCreatorKeys = Object.keys(leakedCreator);
   const existing = privateSnap.exists ? privateSnap.data() || {} : {};
+  const existingIdentity = identitySnap.exists ? identitySnap.data() || {} : {};
+  const existingCreator = creatorSnap.exists ? creatorSnap.data() || {} : {};
 
-  // Never overwrite a value already on the private doc; only fill the gaps so a
-  // newer private write cannot be clobbered by a stale public field.
+  // Never overwrite a value already on the private/subdocument copy; only fill
+  // the gaps so a newer scoped write cannot be clobbered by a stale public field.
   const toCopy = {};
   for (const [key, value] of Object.entries(leaked)) {
     if (existing[key] === undefined) toCopy[key] = value;
   }
+  const identityToCopy = {};
+  for (const [key, value] of Object.entries(leakedIdentity)) {
+    if (existingIdentity[key] === undefined) identityToCopy[key] = value;
+  }
+  const creatorToCopy = {};
+  for (const [key, value] of Object.entries(leakedCreator)) {
+    if (existingCreator[key] === undefined) creatorToCopy[key] = value;
+  }
 
-  const copied = Object.keys(toCopy).length;
-  if (copied > 0) {
+  const copied = Object.keys(toCopy).length + Object.keys(identityToCopy).length + Object.keys(creatorToCopy).length;
+  if (Object.keys(toCopy).length > 0) {
     await privateRef.set(
       { uid: userId, ...toCopy, updatedAt: admin.firestore.FieldValue.serverTimestamp() },
       { merge: true },
     );
   }
+  if (Object.keys(identityToCopy).length > 0) {
+    await identityRef.set(
+      { ...identityToCopy, updatedAt: admin.firestore.FieldValue.serverTimestamp() },
+      { merge: true },
+    );
+  }
+  if (Object.keys(creatorToCopy).length > 0) {
+    await creatorRef.set(
+      { ...creatorToCopy, updatedAt: admin.firestore.FieldValue.serverTimestamp() },
+      { merge: true },
+    );
+  }
 
   let scrubbed = 0;
-  if (leakedKeys.length > 0) {
+  if (leakedKeys.length + leakedIdentityKeys.length + leakedCreatorKeys.length > 0) {
     const deletions = {};
-    for (const key of leakedKeys) deletions[key] = admin.firestore.FieldValue.delete();
+    for (const key of [...leakedKeys, ...leakedIdentityKeys, ...leakedCreatorKeys]) {
+      deletions[key] = admin.firestore.FieldValue.delete();
+    }
+    // Public search tokens may have been derived from a bio/location that was
+    // scoped narrower than EVERYONE. Rebuild them without identity fields so
+    // the scrub does not leave the words behind on the public document.
+    if ((leakedIdentityKeys.length > 0 || leakedCreatorKeys.length > 0)) {
+      deletions.searchTokens = buildUserSearchTokens(publicData, {
+        includeIdentity: false,
+        includeCreatorInfo: (publicData.privacy?.creatorInfo || 'EVERYONE') === 'EVERYONE',
+      });
+    }
     await userRef.update(deletions);
-    scrubbed = leakedKeys.length;
+    scrubbed = leakedKeys.length + leakedIdentityKeys.length + leakedCreatorKeys.length;
   }
 
   const status = copied > 0 || scrubbed > 0 ? 'migrated' : 'clean';
@@ -192,4 +264,4 @@ exports.backfillPrivacyBoundary = functions.https.onCall(async (data, context) =
   return { success: true, ...summary };
 });
 
-exports.__test__ = { PRIVATE_FIELDS, pickPrivateFields, migrateUser, sweep };
+exports.__test__ = { PRIVATE_FIELDS, IDENTITY_FIELDS, CREATOR_FIELDS, pickPrivateFields, pickIdentityFields, pickCreatorFields, migrateUser, sweep };

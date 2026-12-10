@@ -49,9 +49,37 @@ function collectionVars(source) {
   return vars;
 }
 
+/**
+ * Constraint arrays (`const constraints = [where(...), orderBy(...)]`) are
+ * spread into `query(ref, ...constraints)`, so the query body alone has no
+ * where/orderBy text. Resolve the array literal by balanced brackets; without
+ * this the guard silently missed the Sparks Following query and it shipped
+ * without an index.
+ */
+function arrayLiterals(source) {
+  const arrays = new Map();
+  const re = /(?:const|let|var)\s+(\w+)\s*=\s*\[/g;
+  let match;
+  while ((match = re.exec(source))) {
+    const open = re.lastIndex - 1;
+    let depth = 0;
+    let end = -1;
+    for (let i = open; i < source.length; i += 1) {
+      if (source[i] === '[') depth += 1;
+      else if (source[i] === ']') {
+        depth -= 1;
+        if (depth === 0) { end = i; break; }
+      }
+    }
+    if (end > open) arrays.set(match[1], source.slice(open + 1, end));
+  }
+  return arrays;
+}
+
 function extractQueries(source) {
   const found = [];
   const vars = collectionVars(source);
+  const arrays = arrayLiterals(source);
   const re = /query\(/g;
   let match;
   while ((match = re.exec(source))) {
@@ -63,8 +91,14 @@ function extractQueries(source) {
     const collection = inline ? inline[1] : (viaVar ? vars.get(viaVar[1]) : undefined);
     if (!collection) continue;
 
-    const wheres = [...body.matchAll(/where\(\s*['"]([A-Za-z_][\w.]*)['"]\s*,/g)].map(m => m[1]);
-    const orders = [...body.matchAll(/orderBy\(\s*['"]([A-Za-z_][\w.]*)['"]/g)].map(m => m[1]);
+    // Resolve spread constraint arrays so `query(ref, ...constraints)` is
+    // measured with the fields its array actually applies.
+    const expandedBody = body + [...body.matchAll(/\.\.\.(\w+)/g)]
+      .map(([, name]) => arrays.get(name) || '')
+      .join('\n');
+
+    const wheres = [...expandedBody.matchAll(/where\(\s*['"]([A-Za-z_][\w.]*)['"]\s*,/g)].map(m => m[1]);
+    const orders = [...expandedBody.matchAll(/orderBy\(\s*['"]([A-Za-z_][\w.]*)['"]/g)].map(m => m[1]);
     // orderBy('__name__') is implicit in every single-field index, so it never
     // requires a composite index of its own.
     const effectiveOrders = orders.filter(o => o !== '__name__');

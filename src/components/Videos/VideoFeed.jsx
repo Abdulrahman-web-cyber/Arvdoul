@@ -3,6 +3,7 @@
 // Vertical snap Sparks feed with gesture support, interactive modals, and bounded preloading
 
 import { useRef, useState, useEffect, useCallback, useMemo, memo } from 'react';
+import { logIgnored } from '../../utils/logIgnored.js';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSwipeable } from 'react-swipeable';
 import { useVideoStore } from '../../store/videoStore';
@@ -197,7 +198,7 @@ const VideoFeed = memo(({
             });
           }
         })
-        .catch(() => {});
+        .catch(logIgnored('src/components/Videos/VideoFeed.jsx:200'));
     }
   }, [videos, safeIndex]);
 

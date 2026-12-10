@@ -18,7 +18,7 @@ import { logIgnored } from './logIgnored.js';
 
 import { openDB } from 'idb';
 
-const QUEUE_DB = 'arvdoul_offline_queue';
+export const QUEUE_DB = 'arvdoul_offline_queue';
 const QUEUE_STORE = 'operations';
 const META_STORE = 'meta';
 const MAX_ATTEMPTS = 5;

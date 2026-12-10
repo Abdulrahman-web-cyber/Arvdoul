@@ -376,10 +376,10 @@ export default function NotificationsScreen() {
           missingStateIds.push(uid);
         }
       }
-      const uniqueMissingIds = [...new Set(missingStateIds)];
-      if (uniqueMissingIds.length) {
+      const stateIds = [...new Set(missingStateIds)];
+      if (stateIds.length) {
         try {
-          const states = await svc.getFollowStates(user.uid, uniqueMissingIds);
+          const states = await svc.getFollowStates(user.uid, stateIds);
           if (seq !== networkSeqRef.current) return;
           states.forEach((v, k) => { preHydrated[k] = v; });
         } catch (e) {

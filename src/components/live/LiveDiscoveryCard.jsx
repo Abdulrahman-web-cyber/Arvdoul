@@ -1,4 +1,5 @@
 import { Eye, CheckCircle2, Radio } from 'lucide-react';
+import LazyImage from '../Shared/LazyImage.jsx';
 import { formatCount } from '../../lib/searchUtils.jsx';
 import { resolveActorName, resolveAvatarUrl } from '../../services/profileReadModel.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -85,7 +86,7 @@ export default function LiveDiscoveryCard({ stream, isDark, materialTier = 'liqu
         {/* Host Centerpiece */}
         <div className="relative z-10 flex flex-col items-center">
           <div className="relative">
-            <img
+            <LazyImage
               src={avatarUrl}
               alt={hostName}
               className="w-16 h-16 rounded-full object-cover border-2 border-white/25 shadow-lg transition-transform duration-300 group-hover:scale-105"
@@ -123,7 +124,7 @@ export default function LiveDiscoveryCard({ stream, isDark, materialTier = 'liqu
 
       {/* Card Body */}
       <div className="p-4 flex items-start gap-3">
-        <img
+        <LazyImage
           src={avatarUrl}
           alt=""
           aria-hidden="true"

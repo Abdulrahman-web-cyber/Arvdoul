@@ -50,7 +50,7 @@ describe('settings wiring', () => {
   });
 
   test('autoPlayVideos gates the feed autoplay, not just persists', () => {
-    expect(read('src/components/Videos/VideoFeed.jsx')).toMatch(/autoPlay=\{autoPlayEnabled && index === currentIndex\}/);
+    expect(read('src/components/Videos/VideoFeed.jsx')).toMatch(/autoPlay=\{autoPlayEnabled && index === safeIndex\}/);
     expect(read('src/screens/ReelsScreen.jsx')).toMatch(/autoPlay=\{autoPlayEnabled\}/);
     expect(read('src/services/settingsService.js')).toContain('getCachedSettings');
   });

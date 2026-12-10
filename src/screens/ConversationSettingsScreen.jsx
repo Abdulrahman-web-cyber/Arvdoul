@@ -31,7 +31,6 @@ import {
   Eye,
   UserPlus,
   Palette,
-  ShieldCheck,
   Download,
   Clock,
   Trash2,
@@ -42,12 +41,10 @@ import ErrorState from '../design-system/ErrorState.jsx';
 import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
 import { LazyImage } from '../components/Shared/LazyImage.jsx';
 import AddGroupMembersModal from '../components/messaging/AddGroupMembersModal.jsx';
-import SafetyNumberModal from '../components/messaging/SafetyNumberModal.jsx';
 import {
   CHAT_THEMES,
   getConversationThemeId,
   setConversationThemeId,
-  getSafetyVerifiedFingerprint,
 } from '../utils/chatThemes.js';
 import { asArray } from '../utils/collectionShape.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
@@ -91,10 +88,6 @@ export default function ConversationSettingsScreen() {
     user?.uid && conversationId ? getConversationThemeId(user.uid, conversationId) : 'default'
   ));
   const [showAddMembers, setShowAddMembers] = useState(false);
-  const [showSafetyModal, setShowSafetyModal] = useState(false);
-  const [safetyVerified, setSafetyVerified] = useState(() => (
-    user?.uid && conversationId ? Boolean(getSafetyVerifiedFingerprint(user.uid, conversationId)) : false
-  ));
 
   const colors = {
     bg: isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]',
@@ -112,7 +105,6 @@ export default function ConversationSettingsScreen() {
     setDisappearAfter(warmSeed.ephemeral ? Number(warmSeed.disappearAfter || 0) : 0);
     setDisableReceipts(Boolean(warmSeed.disableReadReceipts));
     setSelectedTheme(getConversationThemeId(user?.uid, conversationId));
-    setSafetyVerified(Boolean(getSafetyVerifiedFingerprint(user?.uid, conversationId)));
     setLoading(false);
   }, [warmSeed, user?.uid, conversationId]);
 
@@ -145,7 +137,6 @@ export default function ConversationSettingsScreen() {
         setDisappearAfter(res.conversation.ephemeral ? Number(res.conversation.disappearAfter || 0) : 0);
         setDisableReceipts(Boolean(res.conversation.disableReadReceipts));
         setSelectedTheme(getConversationThemeId(user.uid, conversationId));
-        setSafetyVerified(Boolean(getSafetyVerifiedFingerprint(user.uid, conversationId)));
         patchWarmConversationMeta(user.uid, conversationId, res.conversation);
       } else {
         removeWarmThread(user.uid, conversationId);
@@ -676,32 +667,6 @@ export default function ConversationSettingsScreen() {
               </div>
             </button>
 
-            {/* Safety Code Verification (1:1) */}
-            {directPeerId && (
-              <button
-                type="button"
-                onClick={() => setShowSafetyModal(true)}
-                className={cn('w-full flex items-center gap-3 p-4 rounded-xl transition-opacity hover:opacity-90', colors.card)}
-              >
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
-                  <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-                </div>
-                <div className="flex-1 text-left">
-                  <p className={cn('font-medium text-sm', colors.text)}>
-                    Verify Encryption Safety Code
-                  </p>
-                  <p className={cn('text-xs', colors.secondary)}>
-                    {safetyVerified ? 'Verified on this device' : 'Compare security digits with this contact'}
-                  </p>
-                </div>
-                {safetyVerified && (
-                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-500">
-                    Verified
-                  </span>
-                )}
-              </button>
-            )}
-
             {/* Export Chat Transcript */}
             <button
               type="button"
@@ -833,17 +798,6 @@ export default function ConversationSettingsScreen() {
         }}
       />
 
-      {directPeerId && (
-        <SafetyNumberModal
-          isOpen={showSafetyModal}
-          onClose={() => setShowSafetyModal(false)}
-          conversationId={conversationId}
-          currentUserId={user?.uid}
-          peerUserId={directPeerId}
-          peerName={heroTitle}
-          onVerifiedChange={setSafetyVerified}
-        />
-      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 // src/components/messaging/MessageInput.jsx
 
 import { logger as __log } from '../../utils/Logger.js';
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useAuth } from '../../context/AuthContext';
@@ -32,7 +32,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import EmojiPicker from 'emoji-picker-react';
+const EmojiPicker = lazy(() => import('emoji-picker-react'));
 import GIFPicker from '../Shared/GIFPicker';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import {
@@ -1611,6 +1611,7 @@ const MessageInput = React.memo(
 
         {showEmoji && (
           <div className={cn('max-h-72 overflow-y-auto rounded-2xl border shadow-xl', isDark ? 'border-white/10 bg-[#090F2D]' : 'border-slate-200 bg-white')}>
+            <Suspense fallback={<div className="h-72" aria-hidden="true" />}>
             <EmojiPicker
               theme={isDark ? 'dark' : 'light'}
               onEmojiClick={(e) => {
@@ -1622,6 +1623,7 @@ const MessageInput = React.memo(
                 setShowEmoji(false);
               }}
             />
+            </Suspense>
           </div>
         )}
 

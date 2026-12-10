@@ -31,7 +31,7 @@ const storyService = read('src/services/storyService.js');
 describe('message pagination (N536)', () => {
   test('the message fetch reports whether more rows exist', () => {
     // One bounded page on the canonical collection (N634 removed month shards).
-    expect(messages).toMatch(/return \{ messages, hasMore: snapshot\.docs\.length > limit \};/);
+    expect(messages).toMatch(/return \{ messages, hasMore: rawMessages\.length > limit \};/);
   });
 
   test('the page boundary is inclusive so same-millisecond messages are not skipped', () => {

@@ -9,6 +9,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Coins, Heart, Send, X, AlertCircle, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import creatorEarningsService from '../../services/creatorEarningsService.js';
 import { getMonetizationService } from '../../services/monetizationService.js';
 import { pickDisplayName } from '../../services/profileReadModel.js';
 import { newIdempotencyKey } from '../../utils/IdempotencyKey.js';
@@ -36,7 +37,6 @@ export default function ProfileTipModal({
   // Names are metadata on the transaction record; an unknown party stays
   // undefined rather than being recorded as a fabricated 'Creator'/'Supporter'.
   const recipientName = pickDisplayName([recipient?.displayName, recipient?.username], { fallback: null });
-  const senderName = pickDisplayName([currentUser?.displayName, currentUser?.username], { fallback: null });
   const currentUserId = currentUser?.uid || currentUser?.id;
 
   // Fetch current user's balance
@@ -96,24 +96,19 @@ export default function ProfileTipModal({
 
     setSubmitting(true);
     try {
-      const monetization = getMonetizationService();
       // A tip is a per-intent money action: one stable key for this send, so a
       // retry of the same intent debits once. `Date.now()` would mint a new key
       // on every attempt and double-charge.
       const idempotencyKey = newIdempotencyKey();
-      
-      await monetization.transferCoins(
-        currentUserId,
-        recipientId,
-        effectiveAmount,
-        'creator_tip',
-        {
-          note: note.trim() || undefined,
-          recipientName: recipientName ?? undefined,
-          senderName: senderName ?? undefined,
-        },
-        idempotencyKey
-      );
+
+      await creatorEarningsService.sendTip({
+        recipientUid: recipientId,
+        amount: effectiveAmount,
+        contextType: 'profile',
+        contextId: recipientId,
+        message: note.trim() || '',
+        idempotencyKey,
+      });
 
       setSuccess(true);
       setUserBalance((prev) => Math.max(0, prev - effectiveAmount));

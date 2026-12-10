@@ -29,6 +29,9 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
 const liveService = read('src/services/liveService.js');
 const monetization = read('functions/monetization.js');
+const giftPolicy = read('functions/giftPolicy.js');
+const creatorFinance = read('functions/creatorFinance.js');
+const videoFunctions = read('functions/video.js');
 const callableService = read('src/services/callableService.js');
 const indexJs = read('functions/index.js');
 
@@ -64,20 +67,19 @@ describe('live gifts/tips are server-authoritative transfers, never a client deb
     expect(indexJs).toMatch(/merge\(require\('\.\/monetization\.js'\)\)/);
   });
 
-  test('the server debits the sender and credits the streamer in one ledger entry', () => {
+  test('the server spends purchased coins and credits cash earnings', () => {
     const gift = methodBody(monetization, 'exports.sendLiveGift =');
     const tip = methodBody(monetization, 'exports.sendLiveTip =');
     for (const [body, reason] of [[gift, 'live_gift'], [tip, 'live_tip']]) {
       // Recipient resolved from the stream document, not from client input.
       expect(body).toMatch(/const recipientUid = stream\.userId/);
-      // Real credit, not just a debit.
-      expect(body).toMatch(/recipientNewBalance/);
-      // The recipient balance now lives on users_private (N324), written via
-      // the shared writeCoinBalance helper.
-      expect(body).toMatch(/writeCoinBalance\(t, recipientUid, \{ coins: recipientNewBalance \}\)/);
-      // Double-entry ledger row moves value users:sender -> users:recipient.
-      expect(body).toMatch(new RegExp(`createLedgerEntry\\(t, \`users:\\$\\{senderUid\\}\`, \`users:\\$\\{recipientUid\\}\``));
-      expect(body).toMatch(new RegExp(`reason: '${reason}'`));
+      // Coins are spent through the purchased-allocation engine and the
+      // streamer is credited cash-denominated creator earnings, never a
+      // transferable coin balance.
+      expect(body).toMatch(/settlePurchasedGift\(t, \{/);
+      expect(body).toMatch(/creatorEarningsMinor: settlement\.creatorShareMinor/);
+      expect(body).not.toMatch(/recipientNewBalance/);
+      expect(body).toMatch(new RegExp(`sourceType: '${reason}'`));
     }
   });
 
@@ -91,15 +93,23 @@ describe('live gifts/tips are server-authoritative transfers, never a client deb
 
 describe('the global gift policy is enforced on every gift path (N676)', () => {
   test('the policy helper rejects "none" and requires mutual follows for "friends"', () => {
-    const start = monetization.indexOf('async function assertGiftPolicyAllowed(');
+    const start = giftPolicy.indexOf('async function assertGiftPolicyAllowed(');
     expect(start).toBeGreaterThan(-1);
-    const body = monetization.slice(start, monetization.indexOf('\nexports.sendGift =', start));
+    const body = giftPolicy.slice(start);
     expect(body).toMatch(/whoCanSendGifts \|\| 'everyone'/);
     expect(body).toMatch(/scope === 'none'/);
     expect(body).toMatch(/scope === 'friends'/);
     expect(body).toMatch(/follows\/\$\{senderUid\}_\$\{recipientUid\}/);
     expect(body).toMatch(/follows\/\$\{recipientUid\}_\$\{senderUid\}/);
     expect(body).toMatch(/snaps\.every\(\(snap\) => snap\.exists\)/);
+  });
+
+  test('every gift/tip module uses the one shared policy helper', () => {
+    expect(monetization).toMatch(/require\('\.\/giftPolicy'\)/);
+    expect(creatorFinance).toMatch(/require\('\.\/giftPolicy'\)/);
+    expect(videoFunctions).toMatch(/require\('\.\/giftPolicy'\)/);
+    expect(creatorFinance).toMatch(/assertGiftPolicyAllowed\(recipientUid, senderUid/);
+    expect(videoFunctions).toMatch(/assertGiftPolicyAllowed\(ownerId, uid\)/);
   });
 
   for (const signature of [

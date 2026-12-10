@@ -11,7 +11,7 @@ import { getMonetizationService } from '../../services/monetizationService';
 import PaymentModal from '../../components/Shared/PaymentModal';
 import { Coins, ArrowUpRight, ArrowDownLeft, AlertCircle, Plus, Building, RefreshCw } from "lucide-react";
 import { toast } from 'sonner';
-import { MIN_WITHDRAWAL_COINS, coinsToUsd, formatCoinsAsUsd, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, LEVEL_GATES, getCreatorCapabilities } from '../../shared/levelConfig.cjs';
+import { MIN_CREATOR_PAYOUT_MINOR, formatCoinsAsUsd, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, LEVEL_GATES, getCreatorCapabilities } from '../../shared/levelConfig.cjs';
 import { unknownNumber } from '../../lib/unknownNumber';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { cn } from '../../lib/utils';
@@ -26,10 +26,11 @@ const COIN_PACKAGES = COIN_PACKAGES_CANONICAL.map((pkg, i) => ({
   price: `$${(pkg.priceUsdCents / 100).toFixed(2)}`,
 }));
 
-const MIN_WITHDRAWAL_USD = coinsToUsd(MIN_WITHDRAWAL_COINS).toFixed(2);
+const MIN_CREATOR_PAYOUT_USD = (MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2);
 
-// The canonical gate the server enforces (`functions/monetization.js`
-// requestWithdrawal). Keep both ends reading the shared table.
+// The canonical gate the server enforces (`functions/creatorFinance.js`
+// requestCreatorPayout reads the creator capability gate). Keep both ends
+// reading the shared table.
 const WITHDRAWAL_MIN_LEVEL = LEVEL_GATES.withdrawals;
 
 /**
@@ -51,8 +52,8 @@ function resolveWithdrawEligibility(wallet) {
   return {
     allowed: false,
     reason: hasLevel
-      ? `Withdrawals unlock at Level ${WITHDRAWAL_MIN_LEVEL} (you are Level ${wallet.level}).`
-      : `Withdrawals unlock at Level ${WITHDRAWAL_MIN_LEVEL} (your level is not yet available).`,
+      ? `Cash payouts unlock at Level ${WITHDRAWAL_MIN_LEVEL} (you are Level ${wallet.level}).`
+      : `Cash payouts unlock at Level ${WITHDRAWAL_MIN_LEVEL} (your level is not yet available).`,
   };
 }
 
@@ -78,8 +79,6 @@ export default function WalletScreen() {
   const [activeTab, setActiveTab] = useState('all'); // all | in | out
   const [paymentPkg, setPaymentPkg] = useState(null);
   const [purchasing, setPurchasing] = useState(false);
-  const [withdrawing, setWithdrawing] = useState(false);
-  const [withdrawAmount, setWithdrawAmount] = useState('');
 
   useEffect(() => {
     if (!loading || wallet) {
@@ -153,46 +152,9 @@ export default function WalletScreen() {
     }
   }, [paymentPkg, purchasing, loadWallet]);
 
-  const handleWithdrawal = async (e) => {
-    e.preventDefault();
-    const eligibility = resolveWithdrawEligibility(wallet);
-    if (!eligibility.allowed) {
-      toast.error(eligibility.reason);
-      return;
-    }
-    const amount = Number(withdrawAmount);
-    if (!amount || amount < MIN_WITHDRAWAL_COINS) {
-      toast.error(`Minimum withdrawal amount is ${MIN_WITHDRAWAL_COINS.toLocaleString()} coins ($${MIN_WITHDRAWAL_USD} USD).`);
-      return;
-    }
-    if (wallet?.availableCoins == null) {
-      toast.error('Your available balance could not be verified. Refresh and try again.');
-      return;
-    }
-    if (amount > wallet.availableCoins) {
-      toast.error('Insufficient available coin balance.');
-      return;
-    }
-
-    if (payoutSettings?.status !== 'ready' || !payoutSettings?.stripeAccountId) {
-      toast.error('Connect a Stripe payout account in Creator Payouts first.');
-      navigate('/creator-payout');
-      return;
-    }
-
-    setWithdrawing(true);
-    try {
-      await walletService.requestPayout(user.uid, amount, 'stripe_connected', {
-        stripeAccountId: payoutSettings.stripeAccountId,
-      });
-      toast.success('Withdrawal request submitted for compliance audit.');
-      setWithdrawAmount('');
-      await loadWallet();
-    } catch (err) {
-      toast.error(err?.message || 'Withdrawal failed');
-    } finally {
-      setWithdrawing(false);
-    }
+  const handleWithdrawal = () => {
+    toast.info('Coins are non-cash spending credits. Cash payouts are requested from Creator Earnings.');
+    navigate('/creator-payout');
   };
 
   const filteredTxs = transactions.filter((tx) => {
@@ -347,7 +309,7 @@ export default function WalletScreen() {
               <div className="flex items-baseline gap-2.5 mt-1">
                 <Coins className="w-6 h-6 text-amber-500 self-center shrink-0" />
                 <h2 id="balance-heading" className="text-4xl font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white">
-                  {fmtCoins(wallet?.availableCoins ?? user?.coins)}
+                  {fmtCoins(wallet?.availableCoins)}
                 </h2>
                 <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">Golden Coins</span>
               </div>
@@ -433,7 +395,7 @@ export default function WalletScreen() {
               <span>Creator Payouts</span>
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-              Convert earned creator revenue into fiat currency via Stripe Connect. Minimum threshold: {MIN_WITHDRAWAL_COINS.toLocaleString()} coins (${MIN_WITHDRAWAL_USD} USD).
+              Convert earned creator revenue into fiat currency via Stripe Connect. Minimum payout: ${MIN_CREATOR_PAYOUT_USD} USD.
             </p>
 
             {(() => {
@@ -471,28 +433,18 @@ export default function WalletScreen() {
                 );
               }
               return (
-                <form onSubmit={handleWithdrawal} className="mt-4 flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                  <input
-                    aria-label="Coins to withdraw"
-                    type="number"
-                    min={MIN_WITHDRAWAL_COINS}
-                    step="100"
-                    placeholder={`Coins to withdraw (min ${MIN_WITHDRAWAL_COINS.toLocaleString()})`}
-                    value={withdrawAmount}
-                    onChange={(e) => setWithdrawAmount(e.target.value)}
-                    className={cn(
-                      'min-h-[44px] px-3.5 py-2 rounded-xl border text-xs flex-1 outline-none tabular-nums',
-                      isDark ? 'bg-white/[0.04] border-white/[0.1] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
-                    )}
-                  />
+                <div className="mt-4 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 p-3">
+                  <p className="text-xs text-emerald-800 dark:text-emerald-300">
+                    Coins are non-cash spending credits. Cash payouts are requested from Creator Earnings.
+                  </p>
                   <button
-                    type="submit"
-                    disabled={withdrawing}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                    type="button"
+                    onClick={handleWithdrawal}
+                    className="mt-2 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    {withdrawing ? 'Submitting...' : 'Request Payout'}
+                    Open Creator Earnings
                   </button>
-                </form>
+                </div>
               );
             })()}
           </section>

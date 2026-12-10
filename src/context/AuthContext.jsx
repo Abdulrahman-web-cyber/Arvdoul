@@ -789,7 +789,7 @@ export function AuthProvider({ children }) {
                 if (merged.isProfileComplete === true || merged.profileCompletedAt) {
                   writeWarmProfile(uid, merged);
                 }
-              }).catch(() => { /* private/identity merge is best-effort */ });
+              }).catch(logIgnored('src/context/AuthContext.jsx:792 private/identity merge'));
             }
 
             if (isFirstSnapshot) {

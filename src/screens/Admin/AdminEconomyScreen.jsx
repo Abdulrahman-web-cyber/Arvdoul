@@ -19,9 +19,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { callFunction, FUNCTIONS, fetchAdminStatus } from '../../services/callableService.js';
-import { COINS_PER_DOLLAR, getRankTitle } from '../../services/levelSystemService.js';
 import { formatCoinsAsUsd } from '../../shared/levelConfig.cjs';
 import { unknownNumber } from '../../lib/unknownNumber.js';
+import { logger } from '../../utils/Logger.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
 
@@ -43,18 +43,20 @@ const AdminEconomyScreen = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
   const [searchQuery, setSearchQuery] = useState('');
-  const [payoutFilter, setPayoutFilter] = useState('pending');
+  const [payoutFilter, setPayoutFilter] = useState('awaiting');
 
   const [metrics, setMetrics] = useState({
     circulatingCoins: null,
     treasuryReserveUsd: null,
-    pendingPayoutCoins: null,
-    pendingPayoutCount: null,
-    completedPayoutCoins: null,
+    unspentAllocationMinor: null,
+    pendingCreatorPayoutMinor: null,
+    pendingCreatorPayoutCount: null,
+    paidCreatorPayoutMinor: null,
     monthlyVolumeCoins: null,
   });
 
   const [payouts, setPayouts] = useState([]);
+  const [legacyPayouts, setLegacyPayouts] = useState([]);
   const [payoutsError, setPayoutsError] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [transactionsError, setTransactionsError] = useState(null);
@@ -77,20 +79,29 @@ const AdminEconomyScreen = () => {
         setMetrics({
           circulatingCoins: summary.circulatingCoins,
           treasuryReserveUsd: summary.treasuryReserveUsd,
-          pendingPayoutCoins: summary.pendingPayoutCoins,
-          pendingPayoutCount: summary.pendingPayoutCount,
-          completedPayoutCoins: summary.completedPayoutCoins,
+          unspentAllocationMinor: summary.unspentAllocationMinor,
+          pendingCreatorPayoutMinor: summary.pendingCreatorPayoutMinor,
+          pendingCreatorPayoutCount: summary.pendingCreatorPayoutCount,
+          paidCreatorPayoutMinor: summary.paidCreatorPayoutMinor,
           monthlyVolumeCoins: summary.monthlyVolumeCoins,
         });
       }
 
       try {
-        const rows = await admin.listWithdrawalRequests(100);
-        setPayouts(rows);
+        const res = await callFunction(FUNCTIONS.ADMIN_LIST_CREATOR_PAYOUTS, { status: 'all', limit: 100 });
+        setPayouts(res?.payouts || []);
         setPayoutsError(null);
       } catch (err) {
         setPayoutsError(err?.message || 'Could not load the payout queue.');
         setPayouts([]);
+      }
+
+      try {
+        const rows = await admin.listWithdrawalRequests(50);
+        setLegacyPayouts(rows.filter((r) => r.status === 'pending' || r.status === 'pending_review' || r.status === 'processing'));
+      } catch (err) {
+        logger.warn('Could not load legacy withdrawal requests', { error: err?.message });
+        setLegacyPayouts([]);
       }
 
       try {
@@ -118,17 +129,14 @@ const AdminEconomyScreen = () => {
       const payout = payouts.find((p) => p.id === payoutId);
       if (!payout) return;
 
-      const result = await callFunction(FUNCTIONS.ADMIN_DECIDE_WITHDRAWAL, {
-        withdrawalId: payoutId,
-        action: 'approve',
-      });
+      const result = await callFunction(FUNCTIONS.APPROVE_CREATOR_PAYOUT, { payoutId });
       if (!result?.success) throw new Error(result?.error || 'Settlement failed');
 
       setPayouts((prev) =>
-        prev.map((p) => (p.id === payoutId ? { ...p, status: 'completed', stripePayoutId: result.payoutId } : p))
+        prev.map((p) => (p.id === payoutId ? { ...p, status: 'paid', providerTransferId: result.providerTransferId } : p))
       );
-      const usd = unknownNumber(result.usdAmount);
-      toast.success(usd === null ? 'Payout approved and sent.' : `Payout of $${usd.toFixed(2)} sent.`);
+      const usd = unknownNumber(payout.amountMinor);
+      toast.success(usd === null ? 'Payout approved and sent.' : `Payout of $${(usd / 100).toFixed(2)} sent.`);
       loadData();
     } catch (err) {
       toast.error(err?.message || 'Failed to approve payout request');
@@ -145,9 +153,8 @@ const AdminEconomyScreen = () => {
     if (!reason) return;
 
     try {
-      const result = await callFunction(FUNCTIONS.ADMIN_DECIDE_WITHDRAWAL, {
-        withdrawalId: payoutId,
-        action: 'reject',
+      const result = await callFunction(FUNCTIONS.REJECT_CREATOR_PAYOUT, {
+        payoutId,
         reason,
       });
       if (!result?.success) throw new Error(result?.error || 'Settlement failed');
@@ -163,9 +170,30 @@ const AdminEconomyScreen = () => {
   };
 
   const isAwaitingReview = (status) => status === 'pending' || status === 'pending_review';
+  const handleLegacyDecision = async (withdrawalId, action) => {
+    try {
+      const reason = action === 'reject'
+        ? await prompt({
+          title: 'Rejection reason',
+          description: 'This reason is sent to the creator.',
+          placeholder: 'Reason',
+          confirmText: 'Reject',
+        })
+        : '';
+      if (action === 'reject' && !reason) return;
+      const result = await callFunction(FUNCTIONS.ADMIN_DECIDE_WITHDRAWAL, { withdrawalId, action, reason });
+      if (!result?.success) throw new Error(result?.error || 'Settlement failed');
+      toast.success(action === 'approve' ? 'Legacy withdrawal settled.' : 'Legacy withdrawal rejected.');
+      loadData();
+    } catch (err) {
+      toast.error(err?.message || 'Could not settle the legacy withdrawal.');
+    }
+  };
+
   const filteredPayouts = payouts.filter((p) => {
     if (payoutFilter === 'all') return true;
-    return isAwaitingReview(p.status) ? payoutFilter === 'pending' : p.status === payoutFilter;
+    if (payoutFilter === 'awaiting') return isAwaitingReview(p.status);
+    return p.status === payoutFilter;
   });
 
   const filteredTransactions = transactions.filter((t) => {
@@ -275,7 +303,7 @@ const AdminEconomyScreen = () => {
                   {metrics.treasuryReserveUsd === null ? '—' : `$${metrics.treasuryReserveUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                  Coin liability at {COINS_PER_DOLLAR} coins / $1
+                  Unspent value of purchased coin lots
                 </p>
               </div>
 
@@ -285,12 +313,12 @@ const AdminEconomyScreen = () => {
                   <Clock className="w-4 h-4 text-blue-500" />
                 </div>
                 <div className="text-2xl font-bold tabular-nums">
-                  {metrics.pendingPayoutCount === null ? '—' : metrics.pendingPayoutCount}
+                  {metrics.pendingCreatorPayoutCount === null ? '—' : metrics.pendingCreatorPayoutCount}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                  {metrics.pendingPayoutCoins === null
-                    ? 'Locked coin value unavailable'
-                    : `${metrics.pendingPayoutCoins.toLocaleString()} coins locked`}
+                  {metrics.pendingCreatorPayoutMinor === null
+                    ? 'Pending amount unavailable'
+                    : `$${(metrics.pendingCreatorPayoutMinor / 100).toFixed(2)} in review`}
                 </p>
               </div>
 
@@ -327,11 +355,21 @@ const AdminEconomyScreen = () => {
 
                   <div className="flex items-center justify-between py-3">
                     <div>
-                      <p className="font-medium text-sm">Locked In Payouts</p>
-                      <p className="text-xs text-slate-500">Coins reserved against open requests</p>
+                      <p className="font-medium text-sm">Pending Creator Payouts</p>
+                      <p className="text-xs text-slate-500">Cash earnings held for review</p>
                     </div>
                     <span className="text-xs font-mono font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
-                      {metrics.pendingPayoutCoins === null ? 'Unavailable' : `${metrics.pendingPayoutCoins.toLocaleString()} coins`}
+                      {metrics.pendingCreatorPayoutMinor === null ? 'Unavailable' : `$${(metrics.pendingCreatorPayoutMinor / 100).toFixed(2)}`}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between py-3">
+                    <div>
+                      <p className="font-medium text-sm">30-Day Creator Payouts</p>
+                      <p className="text-xs text-slate-500">Cash paid out to creators</p>
+                    </div>
+                    <span className="text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {metrics.paidCreatorPayoutMinor === null ? 'Unavailable' : `$${(metrics.paidCreatorPayoutMinor / 100).toFixed(2)}`}
                     </span>
                   </div>
 
@@ -387,7 +425,7 @@ const AdminEconomyScreen = () => {
               </div>
 
               <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 rounded-lg">
-                {['pending', 'completed', 'all'].map((status) => (
+                {['awaiting', 'paid', 'all'].map((status) => (
                   <button
                     key={status}
                     type="button"
@@ -410,7 +448,6 @@ const AdminEconomyScreen = () => {
                   <thead className="bg-slate-50 dark:bg-slate-900/60 text-xs uppercase font-semibold text-slate-500 border-b border-slate-200 dark:border-slate-800">
                     <tr>
                       <th className="px-5 py-3.5">Creator</th>
-                      <th className="px-5 py-3.5">Citizenship &amp; Level</th>
                       <th className="px-5 py-3.5">Amount</th>
                       <th className="px-5 py-3.5">Payment Channel</th>
                       <th className="px-5 py-3.5">Risk Evaluation</th>
@@ -421,7 +458,7 @@ const AdminEconomyScreen = () => {
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {filteredPayouts.length === 0 && (
                       <tr>
-                        <td colSpan={7} className="px-5 py-12 text-center text-sm text-slate-500">
+                        <td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-500">
                           {loading
                             ? 'Loading payout queue…'
                             : payoutsError
@@ -433,25 +470,16 @@ const AdminEconomyScreen = () => {
                     {filteredPayouts.map((payout) => (
                       <tr key={payout.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
                         <td className="px-5 py-3.5">
-                          <div className="font-mono text-xs font-semibold">{payout.userId}</div>
+                          <div className="font-mono text-xs font-semibold">{payout.creatorId}</div>
                           <div className="text-xs text-slate-500 font-mono">{payout.id}</div>
                         </td>
-                        <td className="px-5 py-3.5 text-xs">
-                          <span className="font-semibold">{Number.isFinite(payout.level) ? getRankTitle(payout.level) : '—'}</span>
-                          <span aria-hidden="true" className="mx-1 text-slate-400">·</span>
-                          <span className="text-slate-500 tabular-nums">Lvl {payout.level ?? '—'}</span>
-                        </td>
                         <td className="px-5 py-3.5 tabular-nums">
-                          <div className="font-semibold">{asUsd(payout.amount)}</div>
-                          <div className="text-xs text-amber-600">{asCoins(payout.amount)} coins</div>
+                          <div className="font-semibold">${((Number(payout.amountMinor) || 0) / 100).toFixed(2)}</div>
+                          <div className="text-xs text-slate-500">{payout.currency || 'USD'}</div>
                         </td>
                         <td className="px-5 py-3.5 text-xs">
-                          <div className="font-medium">{payout.paymentMethod || '—'}</div>
-                          <div className="text-slate-500">
-                            {payout.paymentDetails?.stripeAccountId
-                              ? `Stripe ${payout.paymentDetails.stripeAccountId}`
-                              : payout.paymentDetails?.accountMask || 'details on file'}
-                          </div>
+                          <div className="font-medium">{payout.provider || 'stripe'}</div>
+                          <div className="text-slate-500 font-mono">{payout.destinationAccountId || '—'}</div>
                         </td>
                         <td className="px-5 py-3.5 text-xs text-slate-600 dark:text-slate-400">
                           <span className="inline-flex items-center gap-1">
@@ -462,7 +490,7 @@ const AdminEconomyScreen = () => {
                         <td className="px-5 py-3.5">
                           <span
                             className={`text-xs font-semibold capitalize ${
-                              payout.status === 'completed'
+                              payout.status === 'paid'
                                 ? 'text-emerald-600 dark:text-emerald-400'
                                 : payout.status === 'rejected'
                                   ? 'text-red-600 dark:text-red-400'
@@ -500,6 +528,41 @@ const AdminEconomyScreen = () => {
                 </table>
               </div>
             </div>
+
+            {legacyPayouts.length > 0 && (
+              <div className="bg-white dark:bg-slate-900 rounded-xl border border-amber-200 dark:border-amber-900/50 overflow-hidden">
+                <div className="px-5 py-4 border-b border-amber-200 dark:border-amber-900/50">
+                  <h3 className="text-sm font-semibold">Legacy coin withdrawal requests</h3>
+                  <p className="text-xs text-slate-500">Settle requests created before the cash-earnings payout migration.</p>
+                </div>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {legacyPayouts.map((row) => (
+                    <div key={row.id} className="px-5 py-3 flex items-center justify-between gap-4 text-sm">
+                      <div>
+                        <div className="font-mono text-xs font-semibold">{row.userId}</div>
+                        <div className="text-xs text-slate-500">{asCoins(row.amount)} coins · {row.id}</div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleLegacyDecision(row.id, 'approve')}
+                          className="px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition cursor-pointer"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleLegacyDecision(row.id, 'reject')}
+                          className="px-3 py-1 text-xs font-semibold bg-slate-100 hover:bg-red-100 text-slate-700 hover:text-red-700 dark:bg-slate-800 dark:hover:bg-red-950/50 dark:text-slate-300 rounded-lg transition cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

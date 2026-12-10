@@ -1,3 +1,9 @@
+> **SUPERSEDED (2026-12-10).** This document is a historical launch-readiness
+> checklist. Several claims below (Cloud Run, PITR, 20k req/s, 43 suites/634
+> tests) do not match the current repository: there is no Dockerfile/Cloud Run
+> config and the tree has 300 test files. The authoritative current record is
+> `docs/audits/REPOSITORY_RECONSTRUCTION_V1.md` plus `docs/ENGINEERING_READINESS.md`.
+
 # ARVDOUL DIGITAL NATION - PRODUCTION LAUNCH READINESS AUDIT
 
 ## Sign-Off Status: ✅ APPROVED FOR PRODUCTION

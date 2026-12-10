@@ -384,19 +384,15 @@ class UltimateSearchService {
     if (!viewerId) return new Set();
     const cached = this.blockCache.get(viewerId);
     if (cached && Date.now() - cached.ts < SEARCH_CONFIG.BLOCK_FILTER.TTL) return cached.ids;
-    try {
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      const graph = getSocialGraphService();
-      // The discovery surfaces share one hidden-author definition: blocks in
-      // BOTH directions plus mutes. Reading only the two block directions let a
-      // muted author keep appearing in search results.
-      const ids = await graph.getHiddenAuthorIds(viewerId);
-      this.blockCache.set(viewerId, { ids, ts: Date.now() });
-      return ids;
-    } catch (err) {
-      logger.debug('[Search] block set unavailable; not filtering', { error: err?.message });
-      return new Set();
-    }
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    const graph = getSocialGraphService();
+    // The discovery surfaces share one hidden-author definition: blocks in
+    // BOTH directions plus mutes. Reading only the two block directions let a
+    // muted author keep appearing in search results. A failure propagates so
+    // search is withheld instead of showing a hidden author.
+    const ids = await graph.getHiddenAuthorIds(viewerId);
+    this.blockCache.set(viewerId, { ids, ts: Date.now() });
+    return ids;
   }
 
   /** Resolve the author of a hit (users use their own id). `type` may be the

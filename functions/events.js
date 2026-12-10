@@ -422,37 +422,42 @@ exports.submitEventFeedback = functions.https.onCall(async (data, context) => {
     throw httpError('invalid-argument', 'Rating must be between 1 and 5.');
   }
   const { ref, data: event } = await requireEvent(eventId);
-  if (!event.attendees?.[uid]) throw httpError('failed-precondition', 'You must be registered to submit feedback.');
+  const attendeeStatus = event.attendees?.[uid]?.status;
+  if (attendeeStatus !== 'registered' && attendeeStatus !== 'checked_in') {
+    throw httpError('failed-precondition', 'You must be registered to submit feedback.');
+  }
 
   const feedbackId = `event_${eventId}_${uid}`;
   const feedbackRef = db.doc(`event_feedback/${feedbackId}`);
-  const existing = await feedbackRef.get();
-  const previous = existing.exists ? Number(existing.data().rating) || 0 : 0;
 
-  // One feedback row per (event, attendee): re-submitting replaces the old
-  // rating so the average cannot be inflated by voting repeatedly.
-  await feedbackRef.set({
-    eventId,
-    userId: uid,
-    rating: numeric,
-    comment: typeof comment === 'string' ? comment.slice(0, 1000) : '',
-    createdAt: existing.exists ? existing.data().createdAt : FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp(),
-  }, { merge: true });
+  // One transaction: two rapid submits used to read the same `previous` rating
+  // and apply the delta twice, skewing the average. The fresh event read also
+  // prevents a stale aggregate write.
+  const feedbackScore = await db.runTransaction(async (tx) => {
+    const [feedbackSnap, eventSnap] = await Promise.all([tx.get(feedbackRef), tx.get(ref)]);
+    const previous = feedbackSnap.exists ? Number(feedbackSnap.data().rating) || 0 : 0;
+    const stats = eventSnap.data()?.stats || {};
+    const previousCount = Number(stats.feedbackCount) || 0;
+    const previousSum = Number(stats.feedbackSum) || 0;
+    const nextCount = previousCount + (feedbackSnap.exists ? 0 : 1);
+    const nextSum = previousSum - previous + numeric;
+    const nextScore = nextCount > 0 ? nextSum / nextCount : 0;
 
-  const sumDelta = numeric - previous;
-  const countDelta = existing.exists ? 0 : 1;
-  await ref.update({
-    'stats.feedbackSum': FieldValue.increment(sumDelta),
-    'stats.feedbackCount': FieldValue.increment(countDelta),
-    updatedAt: FieldValue.serverTimestamp(),
+    tx.set(feedbackRef, {
+      eventId,
+      userId: uid,
+      rating: numeric,
+      comment: typeof comment === 'string' ? comment.slice(0, 1000) : '',
+      createdAt: feedbackSnap.exists ? feedbackSnap.data().createdAt : FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    tx.update(ref, {
+      'stats.feedbackSum': nextSum,
+      'stats.feedbackCount': nextCount,
+      'stats.feedbackScore': nextScore,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return nextScore;
   });
-
-  const fresh = await ref.get();
-  const stats = fresh.data()?.stats || {};
-  const count = Number(stats.feedbackCount) || 0;
-  const sum = Number(stats.feedbackSum) || 0;
-  const feedbackScore = count > 0 ? sum / count : 0;
-  await ref.update({ 'stats.feedbackScore': feedbackScore });
   return { success: true, feedbackScore };
 });

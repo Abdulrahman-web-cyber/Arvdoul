@@ -1,4 +1,5 @@
 import { logger as __log } from '../utils/Logger.js';
+import LazyImage from '../components/Shared/LazyImage.jsx';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/LiveScreen.jsx
 //
@@ -1442,7 +1443,7 @@ export default function LiveScreen() {
                           const isPinned = myStream.pinnedComment?.id && myStream.pinnedComment.id === c.id;
                           return (
                             <div key={c.id || idx} className="text-xs flex items-start gap-2 group">
-                              <img
+                              <LazyImage
                                 src={resolveAvatarUrl(c.avatar, cName, c.userId)}
                                 alt=""
                                 aria-hidden="true"
@@ -1533,7 +1534,7 @@ export default function LiveScreen() {
                         return (
                           <div key={v.id || v.userId} className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-white/[0.04]">
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <img
+                              <LazyImage
                                 src={resolveAvatarUrl(v.avatar, vName, v.userId)}
                                 alt=""
                                 aria-hidden="true"
@@ -1580,7 +1581,7 @@ export default function LiveScreen() {
                   <X className="w-5 h-5" />
                 </button>
 
-                <img
+                <LazyImage
                   src={resolveAvatarUrl(watching.streamerAvatar || watching.userProfile?.photoURL, streamerName(watching), watching.userId)}
                   alt=""
                   aria-hidden="true"
@@ -1691,7 +1692,7 @@ export default function LiveScreen() {
               {!showRemoteVideo && (
                 <div className="text-center max-w-md z-10">
                   <div className="w-24 h-24 mx-auto mb-4 rounded-full p-1" style={{ background: BRAND_GRADIENT }}>
-                    <img
+                    <LazyImage
                       src={resolveAvatarUrl(watching.streamerAvatar || watching.userProfile?.photoURL, streamerName(watching), watching.userId)}
                       alt={streamerName(watching)}
                       className="w-full h-full rounded-full object-cover border-2 border-black"
@@ -1789,7 +1790,7 @@ export default function LiveScreen() {
                   const isHostAuthor = c.userId === watching?.userId;
                   return (
                     <div key={c.id || i} className="text-sm flex items-start gap-2 group">
-                      <img
+                      <LazyImage
                         src={resolveAvatarUrl(c.avatar, cName, c.userId)}
                         alt=""
                         aria-hidden="true"

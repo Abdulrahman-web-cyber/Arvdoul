@@ -22,6 +22,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { buildPostSearchTokens } = require('./searchTokens');
+const { readMutualBlockIds } = require('./graphHelpers');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -36,7 +37,8 @@ const { onCall, onRequest } = functions.https;
 const { pubsub } = functions;
 const logger = functions.logger;
 
-const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
+const { settlePurchasedGift } = require('./creatorFinance');
+const { assertGiftPolicyAllowed } = require('./giftPolicy');
 const { checkRateLimit } = require('./rateLimit');
 const { assertAdmin, checkIsAdmin, getUserIdFromContext } = require('./auth');
 const { awardXpSafe } = require('./xpAward');
@@ -251,67 +253,73 @@ async function evaluateSparkAccess(resolved, uid, isAdmin, options = {}) {
 //  DOUBLE-ENTRY COIN TRANSFER (idempotent, maintains system supply)
 // ----------------------------------------------------------------------
 async function transferCoinsInternal(fromUid, toUid, amount, reason, metadata = {}) {
-  const idempotencyKey = metadata.idempotencyKey || `transfer_${fromUid}_${toUid}_${crypto.randomUUID()}`;
-  const ledgerRef = db.collection('coin_transactions').doc(idempotencyKey);
+  const rawKey = metadata.idempotencyKey
+    || `transfer_${fromUid}_${toUid}_${crypto.randomUUID()}`;
+  const idempotencyKey = String(rawKey).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120)
+    || `transfer_${fromUid}_${toUid}_${crypto.randomUUID()}`;
+  const ledgerRef = db.collection('idempotency_ledger').doc(idempotencyKey);
 
   return db.runTransaction(async (t) => {
     const existing = await t.get(ledgerRef);
-    if (existing.exists) return existing.data().result;
-
-    const fromRef = db.collection('users').doc(fromUid);
-    const toRef = db.collection('users').doc(toUid);
-    const supplyRef = db.collection('system').doc('coin_supply');
-
-    const fromDoc = await t.get(fromRef);
-    const toDoc = await t.get(toRef);
-    await t.get(supplyRef);
-
-    if (!fromDoc.exists) throw new functions.https.HttpsError('not-found', 'Sender not found.');
-    if (!toDoc.exists) throw new functions.https.HttpsError('not-found', 'Recipient not found.');
-
-    const fromBal = await readCoinBalance(t, fromUid, { fallbackToPublic: true });
-    if (fromBal.coins < amount) {
-      throw new functions.https.HttpsError('failed-precondition', 'Insufficient coins.');
+    if (existing.exists) {
+      const prior = existing.data();
+      if (prior.userId !== fromUid) {
+        throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
+      }
+      if (prior.function !== 'transferCoinsInternal') {
+        throw new functions.https.HttpsError(
+          'failed-precondition',
+          'This idempotency key was already used for a different operation.'
+        );
+      }
+      // The ledger row must bind the whole transfer, not only the sender. The
+      // caller writes its own tip/purchase document after this returns, so a
+      // reused key with a different recipient, amount or target would otherwise
+      // create a new transfer record without moving any coins.
+      const contextId = metadata.videoId || metadata.postId || null;
+      if ((prior.toUid != null && prior.toUid !== toUid)
+        || (prior.amount != null && Number(prior.amount) !== Number(amount))
+        || (prior.reason != null && prior.reason !== reason)
+        || (prior.contextId != null && prior.contextId !== contextId)) {
+        throw new functions.https.HttpsError(
+          'failed-precondition',
+          'This idempotency key was already used for a different transfer.'
+        );
+      }
+      return prior.result;
     }
 
-    const toBal = await readCoinBalance(t, toUid, { fallbackToPublic: true });
-    const newFromBalance = fromBal.coins - amount;
-    const newToBalance = toBal.coins + amount;
+    const settlement = await settlePurchasedGift(t, {
+      senderUid: fromUid,
+      recipientUid: toUid,
+      coinUnits: amount,
+      sourceType: reason,
+      sourceId: idempotencyKey,
+      idempotencyKey,
+      metadata,
+    });
 
-    writeCoinBalance(t, fromUid, { coins: newFromBalance, updatedAt: FieldValue.serverTimestamp() });
-    writeCoinBalance(t, toUid, { coins: newToBalance, updatedAt: FieldValue.serverTimestamp() });
-
-    const txId = idempotencyKey;
-    const debitRef = db.collection('coin_transactions').doc(`${txId}_debit`);
-    const creditRef = db.collection('coin_transactions').doc(`${txId}_credit`);
-
-    t.set(debitRef, {
+    const result = {
+      success: true,
+      newFromBalance: settlement.newBalance,
+      // The creator is paid in cash-denominated earnings, not in coins.
+      newToBalance: null,
+      transactionId: settlement.transactionId,
+      creatorEarningsMinor: settlement.creatorShareMinor,
+      currency: settlement.currency,
+    };
+    t.set(ledgerRef, {
+      function: 'transferCoinsInternal',
       userId: fromUid,
-      type: 'debit',
+      toUid,
       amount,
       reason,
-      relatedUserId: toUid,
-      metadata,
-      balanceAfter: newFromBalance,
-      createdAt: FieldValue.serverTimestamp(),
-      transactionId: txId,
-    });
-    t.set(creditRef, {
-      userId: toUid,
-      type: 'credit',
-      amount,
-      reason,
-      relatedUserId: fromUid,
-      metadata,
-      balanceAfter: newToBalance,
-      createdAt: FieldValue.serverTimestamp(),
-      transactionId: txId,
-    });
-
-    t.set(supplyRef, { totalCoins: FieldValue.increment(0) }, { merge: true });
-
-    const result = { success: true, newFromBalance, newToBalance, transactionId: txId };
-    t.set(ledgerRef, { result, processedAt: FieldValue.serverTimestamp(), idempotencyKey }, { merge: true });
+      contextId: metadata.videoId || metadata.postId || null,
+      result,
+      processedAt: FieldValue.serverTimestamp(),
+      idempotencyKey,
+      expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    }, { merge: true });
     return result;
   });
 }
@@ -1391,6 +1399,9 @@ exports.payPerView = onCall(async (data, context) => {
   const primaryData = resolved.postData || resolved.videoData || {};
   const canonicalId = resolved.postId || resolved.mediaId;
   const price = Number(primaryData.monetization?.price || resolved.videoData?.monetization?.price || 0);
+  if (!Number.isInteger(price) || price < 0 || price > 100000) {
+    throw new functions.https.HttpsError('invalid-argument', 'This Spark has an invalid price.');
+  }
   const ownerId = resolved.ownerId;
   if (!ownerId) throw new functions.https.HttpsError('failed-precondition', 'Spark owner missing.');
   if (ownerId === uid) throw new functions.https.HttpsError('invalid-argument', 'Cannot purchase your own Spark');
@@ -1465,9 +1476,9 @@ exports.sendTip = onCall(async (data, context) => {
   const uid = validateAuth(context);
   const { videoId, postId: explicitPostId, amount, message = '', idempotencyKey } = data || {};
   const targetId = explicitPostId || videoId;
-  const safeAmount = Number(amount);
-  if (!targetId || !Number.isFinite(safeAmount) || safeAmount <= 0) {
-    throw new functions.https.HttpsError('invalid-argument', 'videoId and positive amount required');
+  const safeAmount = Math.floor(Number(amount));
+  if (!targetId || !Number.isFinite(safeAmount) || safeAmount <= 0 || safeAmount > 100000) {
+    throw new functions.https.HttpsError('invalid-argument', 'videoId and a positive amount (max 100000 coins) are required.');
   }
 
   await checkRateLimit(uid, 'sendTip', 10, 60000);
@@ -1481,10 +1492,24 @@ exports.sendTip = onCall(async (data, context) => {
   if (ownerId === uid) throw new functions.https.HttpsError('invalid-argument', 'Cannot tip yourself');
 
   try {
-    const key = (typeof idempotencyKey === 'string' && idempotencyKey.length > 0)
-      ? idempotencyKey
-      : `tip_${uid}_${canonicalId}_${crypto.randomUUID()}`;
+    const key = (typeof idempotencyKey === 'string' && idempotencyKey.trim()
+      ? idempotencyKey.trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120)
+      : '') || `tip_${uid}_${canonicalId}_${crypto.randomUUID()}`;
     const safeMessage = typeof message === 'string' ? message.trim().slice(0, 300) : '';
+    const tipRef = db.collection('tips').doc(`tip_${key}`);
+    const existingTip = await tipRef.get();
+    if (existingTip.exists) {
+      const prior = existingTip.data();
+      if (prior.fromUserId !== uid || prior.toUserId !== ownerId
+        || Number(prior.amount) !== safeAmount || prior.videoId !== canonicalId) {
+        throw new functions.https.HttpsError(
+          'failed-precondition',
+          'This idempotency key was already used for a different tip.'
+        );
+      }
+      return { success: true, postId: canonicalId, duplicate: true };
+    }
+    await assertGiftPolicyAllowed(ownerId, uid);
     const transferResult = await transferCoinsInternal(uid, ownerId, safeAmount, 'tip', {
       videoId: canonicalId,
       postId: canonicalId,
@@ -1492,15 +1517,16 @@ exports.sendTip = onCall(async (data, context) => {
       idempotencyKey: key,
     });
 
-    await db.collection('tips').add({
+    await tipRef.set({
       videoId: canonicalId,
       postId: canonicalId,
       fromUserId: uid,
       toUserId: ownerId,
       amount: safeAmount,
       message: safeMessage,
+      idempotencyKey: key,
       createdAt: FieldValue.serverTimestamp(),
-    });
+    }, { merge: true });
 
     await Promise.allSettled([
       enqueuePush(ownerId, {
@@ -1788,15 +1814,11 @@ exports.getVideoRecommendations = onCall(async (data, context) => {
     const video = resolved.postData || resolved.videoData || {};
     const ownerId = resolved.ownerId || video.userId || video.authorId;
 
-    // Mutual block filter (both outgoing and incoming blocks).
-    const hiddenAuthors = new Set();
+    // Mutual block filter (both outgoing and incoming blocks), paginated so a
+    // viewer with more than one page of blocks is still fully filtered.
+    let hiddenAuthors = new Set();
     try {
-      const [outgoing, incoming] = await Promise.all([
-        db.collection('blocks').where('blockerId', '==', uid).get(),
-        db.collection('blocks').where('blockedId', '==', uid).get(),
-      ]);
-      outgoing.docs.forEach((d) => hiddenAuthors.add(d.data().blockedId));
-      incoming.docs.forEach((d) => hiddenAuthors.add(d.data().blockerId));
+      hiddenAuthors = await readMutualBlockIds(uid);
     } catch (err) {
       logger.warn('getVideoRecommendations: block filter unavailable', { error: err.message });
     }

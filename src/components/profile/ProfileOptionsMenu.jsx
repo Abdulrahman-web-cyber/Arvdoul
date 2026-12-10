@@ -21,6 +21,7 @@ import { shareProfile, getProfileUrl, copyToClipboard } from '../../utils/shareU
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { getAdaptiveTuning } from '../../utils/deviceCapabilities.js';
+import { pickHandle } from '../../services/profileReadModel.js';
 
 const REPORT_PRESETS = [
   'Harassment or bullying',
@@ -365,9 +366,9 @@ const ProfileOptionsMenu = ({
             <h2 className="text-[15px] font-bold tracking-tight leading-tight">
               Profile Options
             </h2>
-            {profile?.username && (
+            {pickHandle([profile?.username]) && (
               <p className={cn('text-xs font-medium truncate mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                @{profile.username}
+                @{pickHandle([profile?.username])}
               </p>
             )}
           </div>

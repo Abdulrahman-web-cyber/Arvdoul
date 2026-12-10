@@ -41,7 +41,7 @@ export const LazyImage = forwardRef(function LazyImage({
   className,
   wrapperClassName,
   aspectRatio,
-  loading = 'lazy',
+  loading: loadingProp = 'lazy',
   decoding = 'async',
   priority = false,
   fallback,
@@ -90,14 +90,14 @@ export const LazyImage = forwardRef(function LazyImage({
     onError?.(event);
   };
 
-  const resolvedLoading = priority ? 'eager' : loading;
+  const loading = priority ? 'eager' : loadingProp;
 
   const image = (
     <img
       ref={ref}
       src={src}
       alt={alt}
-      loading={resolvedLoading}
+      loading={loading}
       decoding={decoding}
       fetchPriority={priority ? 'high' : undefined}
       onError={handleError}

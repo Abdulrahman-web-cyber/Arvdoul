@@ -68,10 +68,6 @@ function themeStorageKey(uid, conversationId) {
   return `arvdoul:chat_theme:${uid || 'anon'}:${conversationId}`;
 }
 
-function verifiedStorageKey(uid, conversationId) {
-  return `arvdoul:chat_safety_verified:${uid || 'anon'}:${conversationId}`;
-}
-
 export function getChatThemePreset(themeId) {
   return CHAT_THEMES.find((t) => t.id === themeId) || CHAT_THEMES[0];
 }
@@ -104,46 +100,6 @@ export function setConversationThemeId(uid, conversationId, themeId) {
     // Ignore storage quota issues
   }
   return valid;
-}
-
-export function getSafetyVerifiedFingerprint(uid, conversationId) {
-  if (!conversationId || typeof window === 'undefined') return null;
-  try {
-    return window.localStorage.getItem(verifiedStorageKey(uid, conversationId)) || null;
-  } catch {
-    return null;
-  }
-}
-
-export function setSafetyVerifiedFingerprint(uid, conversationId, safetyNumber) {
-  if (!conversationId || typeof window === 'undefined') return false;
-  try {
-    if (safetyNumber) {
-      window.localStorage.setItem(verifiedStorageKey(uid, conversationId), String(safetyNumber));
-      return true;
-    }
-    window.localStorage.removeItem(verifiedStorageKey(uid, conversationId));
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-export function formatSafetyNumberBlocks(rawHex) {
-  const clean = String(rawHex || '').replace(/[^a-fA-F0-9]/g, '');
-  if (!clean) return [];
-  const blocks = [];
-  for (let i = 0; i < 60 && i + 5 <= clean.length; i += 5) {
-    const chunk = clean.slice(i, i + 5);
-    const num = parseInt(chunk, 16) % 100000;
-    blocks.push(String(num).padStart(5, '0'));
-  }
-  if (blocks.length === 0) {
-    for (let i = 0; i < clean.length; i += 4) {
-      blocks.push(clean.slice(i, i + 4).toUpperCase());
-    }
-  }
-  return blocks;
 }
 
 export function purgeChatPrefsForOwner(uid) {

@@ -11,6 +11,7 @@
 // plane (who the peer is, the call doc, and the ICE candidate subcollection).
 
 import { logger } from '../utils/Logger.js';
+import { logIgnored } from '../utils/logIgnored.js';
 import { pickDisplayName } from './profileReadModel.js';
 import { callFunction, FUNCTIONS, isCallableUnavailableError } from './callableService.js';
 import { CALL_STATES, CALL_TERMINAL_STATES } from '../config/messagingContracts.js';
@@ -364,7 +365,7 @@ class CallService {
     const { readWarmCallHistory, writeWarmCallHistory } = await import('../utils/localContentCache.js');
     const auth = await getAuthInstance().catch(() => null);
     if (typeof auth?.authStateReady === 'function') {
-      await auth.authStateReady().catch(() => {});
+      await auth.authStateReady().catch(logIgnored('src/services/callService.js:367'));
     }
     const selfUid = auth?.currentUser?.uid || null;
 

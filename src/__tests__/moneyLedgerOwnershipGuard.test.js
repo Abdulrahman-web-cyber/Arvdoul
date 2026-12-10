@@ -33,7 +33,19 @@ describe('money ledger ownership', () => {
     expect(checks.length).toBeGreaterThanOrEqual(12);
   });
 
-  test('requestWithdrawal rejects a fractional coin amount', () => {
-    expect(src).toContain('!Number.isInteger(amount)');
+  test('every replayed ledger row is bound to the handler that wrote it', () => {
+    const scoped = src.match(/assertIdempotencyScope\(ledgerSnap\.data\(\)/g) || [];
+    expect(scoped.length).toBeGreaterThanOrEqual(12);
+    expect(src).toContain("assertIdempotencyScope(prior.data(), 'watchAd')");
+  });
+
+  test('the video tip transfer rejects a key issued by another money path', () => {
+    const video = fs.readFileSync(path.join(root, 'functions/video.js'), 'utf8');
+    expect(video).toContain("prior.function !== 'transferCoinsInternal'");
+  });
+
+  test('requestWithdrawal is closed before any coin is locked', () => {
+    expect(src).toContain('Coin withdrawals are disabled');
+    expect(src).toContain('requestCreatorPayout');
   });
 });

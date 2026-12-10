@@ -12,6 +12,7 @@ const { CloudTasksClient } = require('@google-cloud/tasks');
 const { OAuth2Client } = require('google-auth-library');
 const videoIntelligence = require('@google-cloud/video-intelligence').v1;
 const fetch = require('node-fetch');
+const { readAllEdgeIds, readMutualBlockIds } = require('./graphHelpers');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -137,16 +138,17 @@ async function enqueueModerationTask(storyId, gcsUri) {
 async function getCreatorSafetyExclusions(ownerId) {
   const excluded = new Set();
   try {
-    const [blockedByOwner, blockedOwner, restrictedByOwner] = await Promise.all([
-      db.collection('blocks').where('blockerId', '==', ownerId).limit(500).get(),
-      db.collection('blocks').where('blockedId', '==', ownerId).limit(500).get(),
-      db.collection('restricts').where('restricterId', '==', ownerId).limit(500).get(),
+    const [blocked, restricted] = await Promise.all([
+      readMutualBlockIds(ownerId),
+      readAllEdgeIds('restricts', 'restricterId', 'restrictedId', ownerId),
     ]);
-    blockedByOwner.docs.forEach((d) => excluded.add(d.data().blockedId));
-    blockedOwner.docs.forEach((d) => excluded.add(d.data().blockerId));
-    restrictedByOwner.docs.forEach((d) => excluded.add(d.data().restrictedId));
+    blocked.forEach((id) => excluded.add(id));
+    restricted.forEach((id) => excluded.add(id));
   } catch (err) {
-    log('warn', 'Failed reading creator safety exclusions during fanout', { ownerId, error: err.message });
+    // Without the exclusion list the fan-out could deliver to a blocked or
+    // restricted user. Fail the task so it retries instead of leaking.
+    log('error', 'Failed reading creator safety exclusions during fanout', { ownerId, error: err.message });
+    throw err;
   }
   excluded.delete(ownerId);
   return excluded;
@@ -903,18 +905,21 @@ exports.personalizeFeed = functions.https.onCall(async (data, context) => {
   const mutedIds = new Set();
   const restrictedBy = new Set();
   try {
-    const [blocksSnap, blockedMeSnap, mutesSnap, restrictsSnap] = await Promise.all([
-      db.collection('blocks').where('blockerId', '==', userId).limit(300).get(),
-      db.collection('blocks').where('blockedId', '==', userId).limit(300).get(),
-      db.collection('mutes').where('muterId', '==', userId).limit(300).get(),
-      db.collection('restricts').where('restrictedId', '==', userId).limit(300).get(),
+    const [blocked, blockedMe, muted, restricted] = await Promise.all([
+      readAllEdgeIds('blocks', 'blockerId', 'blockedId', userId),
+      readAllEdgeIds('blocks', 'blockedId', 'blockerId', userId),
+      readAllEdgeIds('mutes', 'muterId', 'mutedId', userId),
+      readAllEdgeIds('restricts', 'restrictedId', 'restricterId', userId),
     ]);
-    blocksSnap.docs.forEach(d => blockedIds.add(d.data().blockedId));
-    blockedMeSnap.docs.forEach(d => blockers.add(d.data().blockerId));
-    mutesSnap.docs.forEach(d => mutedIds.add(d.data().mutedId));
-    restrictsSnap.docs.forEach(d => restrictedBy.add(d.data().restricterId));
+    blocked.forEach((id) => blockedIds.add(id));
+    blockedMe.forEach((id) => blockers.add(id));
+    muted.forEach((id) => mutedIds.add(id));
+    restricted.forEach((id) => restrictedBy.add(id));
   } catch (err) {
+    // A personalized feed without the block/mute/restrict filter leaks hidden
+    // creators. Propagate so the callable fails closed and the client retries.
     log('error', 'Failed to load moderation lists', { userId, error: err.message });
+    throw err;
   }
 
   // Followed users (bounded)
@@ -2618,9 +2623,14 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
 
   const blockedSet = new Set();
   const profileMap = new Map();
-  if (candidateIds.length > 0) {
-    const userRefs = candidateIds.slice(0, 60).map((cid) => db.collection('users').doc(cid));
-    const blockRefs = candidateIds.slice(0, 60).flatMap((cid) => [
+  // Hydrate every candidate, not the first 60. A truncated hydrate left the
+  // remaining viewers/reactors unmasked (and unnamed), so a blocked user could
+  // still appear in the creator's insights panel.
+  const HYDRATE_CHUNK = 100;
+  for (let i = 0; i < candidateIds.length; i += HYDRATE_CHUNK) {
+    const chunk = candidateIds.slice(i, i + HYDRATE_CHUNK);
+    const userRefs = chunk.map((cid) => db.collection('users').doc(cid));
+    const blockRefs = chunk.flatMap((cid) => [
       db.doc(`blocks/${uid}_${cid}`),
       db.doc(`blocks/${cid}_${uid}`),
     ]);
@@ -2631,8 +2641,8 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
     userSnaps.forEach((s) => {
       if (s.exists) profileMap.set(s.id, s.data());
     });
-    candidateIds.slice(0, 60).forEach((cid, i) => {
-      if (blockSnaps[i * 2]?.exists || blockSnaps[i * 2 + 1]?.exists) {
+    chunk.forEach((cid, idx) => {
+      if (blockSnaps[idx * 2]?.exists || blockSnaps[idx * 2 + 1]?.exists) {
         blockedSet.add(cid);
       }
     });
@@ -2658,7 +2668,7 @@ exports.getVibeInsights = functions.https.onCall(async (data, context) => {
       replays: Number(stats.replays) || 0,
       totalReactions,
       reactionBreakdown,
-      replies: Number(stats.replies) || rawReplies.length || 0,
+      replies: Number.isFinite(Number(stats.replies)) ? Number(stats.replies) : rawReplies.length,
       shares: Number(stats.shares) || 0,
       gifts: Number(stats.gifts) || 0,
       giftCoins: Number(stats.giftCoins) || 0,

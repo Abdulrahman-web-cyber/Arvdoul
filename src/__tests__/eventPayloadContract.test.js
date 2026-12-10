@@ -105,7 +105,7 @@ describe('event-payload contract', () => {
           'arvdoul:toggle_search_filters',
         ]);
         if (NO_PAYLOAD_OK.has(name)) continue;
-        if (!/detail\s*:/.test(m[0])) offenders.push(`${file}: ${name}`);
+        if (!/\bdetail\b/.test(m[0])) offenders.push(`${file}: ${name}`);
       }
     }
     expect(offenders).toEqual([]);

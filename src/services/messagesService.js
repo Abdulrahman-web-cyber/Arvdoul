@@ -119,10 +119,6 @@ const MESSAGING_CONFIG = {
     TOTAL_SHARD_COUNT: 10,
     CLIENT_SIDE_MAX_PARTICIPANTS: 200,
   },
-  SUPERGROUP: {
-    THRESHOLD: 1000,
-    SHARD_BY_MONTH: true,
-  },
   ENCRYPTION: {
     ENABLED: true,
     KEK_ITERATIONS: 100000,
@@ -325,13 +321,6 @@ class TTLMap {
     this.timeouts.forEach(t => clearTimeout(t));
     this.timeouts.clear();
   }
-}
-
-async function sha256(message) {
-  const msgBuffer = new TextEncoder().encode(message);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
 class OfflineMessageQueue {
@@ -863,14 +852,6 @@ class UltimateMessagingService {
     return key;
   }
 
-  async getSafetyNumber(userId, otherUserId) {
-    const myKey = await this.getUserPublicKey(userId);
-    const theirKey = await this.getUserPublicKey(otherUserId);
-    if (!myKey || !theirKey) throw new Error('Public keys not available');
-    const hash = await sha256(myKey + theirKey);
-    return hash; // Display as numeric blocks for verification
-  }
-
   async sendTypingIndicator(conversationId, userId, isTyping = true) {
     await this.ensureInitialized();
     const typingRef = this.rt.ref(this.rtdb, `${MESSAGING_CONFIG.RTDB_PATHS.TYPING}/${conversationId}/${userId}`);
@@ -1125,8 +1106,10 @@ class UltimateMessagingService {
       ]);
       return new Set([...(blocked.ids || []), ...(blockedBy.ids || [])]);
     } catch (err) {
-      logger.warn('[messagesService] blocked-pair read failed; not filtering inbox', { error: err?.message });
-      return new Set();
+      // The inbox is a safety surface: if the block graph cannot be read, fail
+      // closed instead of showing a blocked pair's conversation.
+      logger.error('[messagesService] blocked-pair read failed; withholding inbox', { error: err?.message });
+      throw err;
     }
   }
 
@@ -1143,7 +1126,10 @@ class UltimateMessagingService {
       const { getSocialGraphService } = await import('./socialGraphService.js');
       const edge = await getSocialGraphService().getRelationship(viewerId, other);
       return Boolean(edge.isBlocking || edge.isBlockedBy);
-    } catch {
+    } catch (err) {
+      // Fail open for the direct thread: a graph blip must not lock a user out
+      // of their own conversation. The block is still enforced on write.
+      logger.warn('[messagesService] direct block gate failed; allowing thread', { error: err?.message });
       return false;
     }
   }
@@ -4297,8 +4283,11 @@ class UltimateMessagingService {
     if (data.status !== 'pending') throw new Error('Request already handled');
 
     if (accept) {
-      // Accepting creates the real direct conversation (deterministic id —
-      // dedupe handled server-side by createConversation).
+      // Create the conversation while the request is still `pending`: the
+      // `conversations` create rule accepts a pending message request as the
+      // recipient's consent. Marking it accepted first made `dmRequestFrom`
+      // false, so accepting a request from a `allowDMs: 'none'` user was
+      // denied by the rules and the request could never be approved.
       const conv = await this.createConversation([data.senderId, data.recipientId]);
       await this.fs.updateDoc(ref, { status: 'accepted', handledAt: this.fs.serverTimestamp() });
       this._invalidateUserConversationsCache(recipientId);
@@ -4532,26 +4521,10 @@ class UltimateMessagingService {
   async _resolveMessageRef(conversationId, conversation, messageId, hintDate = null) {
     const now = hintDate ? new Date(hintDate) : new Date();
     const validBase = Number.isNaN(now.getTime()) ? new Date() : now;
-    const isSupergroup =
-      conversation?.type === 'group' &&
-      (conversation?.participantCount || 0) >= MESSAGING_CONFIG.SUPERGROUP.THRESHOLD;
-    const offsets = isSupergroup ? [0, 1, 2, 3, 4, 5, 6] : [0];
-    const seenPaths = new Set();
-    let firstCandidate = null;
-
-    for (const offset of offsets) {
-      const candidateDate = offset === 0
-        ? validBase
-        : new Date(validBase.getFullYear(), validBase.getMonth() - offset, 15);
-      const subPath = this._getMessageSubcollectionPath(conversationId, conversation, candidateDate);
-      if (seenPaths.has(subPath)) continue;
-      seenPaths.add(subPath);
-      const ref = this.fs.doc(this.firestore, ...subPath.split('/'), messageId);
-      const snap = await this.fs.getDoc(ref);
-      if (!firstCandidate) firstCandidate = { ref, snap, subPath };
-      if (snap.exists()) return { ref, snap, subPath };
-    }
-    return firstCandidate;
+    const subPath = this._getMessageSubcollectionPath(conversationId, conversation, validBase);
+    const ref = this.fs.doc(this.firestore, ...subPath.split('/'), messageId);
+    const snap = await this.fs.getDoc(ref);
+    return { ref, snap, subPath };
   }
 
   async _getMessage(conversationId, messageId, timestamp = null) {
@@ -4565,50 +4538,37 @@ class UltimateMessagingService {
 
   async _getPreviousMessage(conversationId, conversation, afterDate) {
     const baseDate = afterDate instanceof Date && !Number.isNaN(afterDate.getTime()) ? afterDate : new Date();
-    const isSupergroup =
-      conversation?.type === 'group' &&
-      (conversation?.participantCount || 0) >= MESSAGING_CONFIG.SUPERGROUP.THRESHOLD;
-    const offsets = isSupergroup ? [0, 1, 2, 3, 4, 5, 6] : [0];
-    const seenPaths = new Set();
-
-    for (const offset of offsets) {
-      const probeDate = offset === 0
-        ? baseDate
-        : new Date(baseDate.getFullYear(), baseDate.getMonth() - offset, 15);
-      const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conversation, probeDate);
-      if (seenPaths.has(messagesSubPath)) continue;
-      seenPaths.add(messagesSubPath);
-      const messagesRef = this.fs.collection(this.firestore, ...messagesSubPath.split('/'));
-      let snap;
-      try {
-        const q = this.fs.query(
-          messagesRef,
-          this.fs.where('isDeleted', '==', false),
-          this.fs.where('createdAt', '<', this.fs.Timestamp.fromDate(baseDate)),
-          this.fs.orderBy('createdAt', 'desc'),
-          this.fs.limit(1)
-        );
-        snap = await this.fs.getDocs(q);
-      } catch (indexErr) {
-        const code = String(indexErr?.code || '').toLowerCase();
-        const msg = String(indexErr?.message || '').toLowerCase();
-        if (!code.includes('failed-precondition') && !msg.includes('index')) {
-          throw indexErr;
-        }
-        const fallbackQ = this.fs.query(
-          messagesRef,
-          this.fs.where('createdAt', '<', this.fs.Timestamp.fromDate(baseDate)),
-          this.fs.orderBy('createdAt', 'desc'),
-          this.fs.limit(10)
-        );
-        snap = await this.fs.getDocs(fallbackQ);
+    const messagesSubPath = this._getMessageSubcollectionPath(conversationId, conversation, baseDate);
+    const messagesRef = this.fs.collection(this.firestore, ...messagesSubPath.split('/'));
+    let snap;
+    try {
+      const q = this.fs.query(
+        messagesRef,
+        this.fs.where('isDeleted', '==', false),
+        this.fs.where('createdAt', '<', this.fs.Timestamp.fromDate(baseDate)),
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(1)
+      );
+      snap = await this.fs.getDocs(q);
+    } catch (indexErr) {
+      const code = String(indexErr?.code || '').toLowerCase();
+      const msg = String(indexErr?.message || '').toLowerCase();
+      if (!code.includes('failed-precondition') && !msg.includes('index')) {
+        throw indexErr;
       }
-      if (!snap.empty) {
-        for (const docSnap of snap.docs) {
-          const data = docSnap.data() || {};
-          if (!data.isDeleted) {
-            return { id: docSnap.id, ...data };
-          }
+      const fallbackQ = this.fs.query(
+        messagesRef,
+        this.fs.where('createdAt', '<', this.fs.Timestamp.fromDate(baseDate)),
+        this.fs.orderBy('createdAt', 'desc'),
+        this.fs.limit(10)
+      );
+      snap = await this.fs.getDocs(fallbackQ);
+    }
+    if (!snap.empty) {
+      for (const docSnap of snap.docs) {
+        const data = docSnap.data() || {};
+        if (!data.isDeleted) {
+          return { id: docSnap.id, ...data };
         }
       }
     }
@@ -5123,7 +5083,6 @@ class UltimateMessagingService {
       q = this.fs.query(q, this.fs.startAt(this.fs.Timestamp.fromDate(startAfterDate)));
     }
     if (threadId) q = this.fs.query(q, this.fs.where('threadId', '==', threadId));
-    else if (threadId === undefined) q = this.fs.query(q, this.fs.where('threadId', '==', null));
     return q;
   }
 
@@ -5171,10 +5130,13 @@ class UltimateMessagingService {
     );
     try {
       const snapshot = await this.fs.getDocs(pageQuery);
-      const messages = snapshot.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .slice(0, limit);
-      return { messages, hasMore: snapshot.docs.length > limit };
+      const rawMessages = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      // The main thread query deliberately carries no `threadId == null`
+      // filter: legacy messages predate the field and Firestore equality does
+      // not match a missing field. Drop reply rows here so they cannot leak into
+      // the main list; a thread view (`threadId` set) keeps only its replies.
+      const messages = (threadId ? rawMessages : rawMessages.filter((m) => !m.threadId)).slice(0, limit);
+      return { messages, hasMore: rawMessages.length > limit };
     } catch (indexErr) {
       const msg = String(indexErr?.message || '').toLowerCase();
       const code = String(indexErr?.code || '').toLowerCase();
@@ -5541,7 +5503,6 @@ const messagingService = {
   generateUserKeys: (uid, password) => getMessagingService().generateUserKeys(uid, password),
   unlockPrivateKey: (uid, password) => getMessagingService().unlockPrivateKey(uid, password),
   lockPrivateKey: (uid) => getMessagingService().lockPrivateKey(uid),
-  getSafetyNumber: (uid, otherUid) => getMessagingService().getSafetyNumber(uid, otherUid),
   getUserPublicKey: (uid) => getMessagingService().getUserPublicKey(uid),
   viewOnceMessage: (mid, cid, uid, opts) => getMessagingService().viewOnceMessage(mid, cid, uid, opts),
   scheduleMessage: (cid, data, opts) => getMessagingService()._scheduleMessage(cid, data, opts),

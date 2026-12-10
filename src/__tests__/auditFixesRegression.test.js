@@ -332,8 +332,10 @@ describe('Audit fixes regression suite', () => {
     // Level never downgrades and never floors an absent level to a fabricated 1.
     expect(xpAwardSrc).toMatch(/Math\.max\(Number\.isFinite\(storedLevel\) \? storedLevel : 0, after\.level\)/);
     expect(xpAwardSrc).not.toContain('Number(dataDoc.level) || 1');
-    expect(xpAwardSrc).toContain('const nextCoins = privBal.coins + coinReward;');
-    expect(xpAwardSrc).toContain('ledger_entries');
+    // Coins are purchased-only; level-ups award XP and never mint a wallet credit.
+    expect(xpAwardSrc).toContain('const coinReward = 0;');
+    expect(xpAwardSrc).not.toContain("collection('coin_transactions')");
+    expect(xpAwardSrc).not.toContain('ledger_entries');
 
     const levelSysSrc = read('functions/levelSystem.js');
     expect(levelSysSrc).toMatch(/Math\.max\(Number\.isFinite\(storedLevel\) \? storedLevel : 0, expInfo\.level\)/);

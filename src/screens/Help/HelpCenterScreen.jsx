@@ -41,12 +41,12 @@ const FAQ_SECTIONS = [
         a: 'Coin balances refresh automatically after network confirmation. If your balance does not update within 2 minutes, open Wallet > Refresh Balance, then contact billing support if it is still missing.',
       },
       {
-        q: 'How do I earn coins?',
-        a: 'You earn coins from engagement rewards (posts, likes, level-ups), by watching rewarded ads, and by receiving gifts from other citizens.',
+        q: 'How do I get coins?',
+        a: 'Coins are purchased from the coin store and spent on gifts, tips and post boosts. Rewarded ads grant XP, not coins; levels and engagement grant XP and achievements.',
       },
       {
-        q: 'How do withdrawals work?',
-        a: 'Withdrawals unlock from level 10 and are reviewed before payout. Track the status of a request from the Creator Payout screen.',
+        q: 'How do creator payouts work?',
+        a: 'Creators request a cash payout from their available earnings balance. Payouts are reviewed before settlement and tracked from the Creator Payout screen.',
       },
     ],
   },

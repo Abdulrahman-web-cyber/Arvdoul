@@ -53,6 +53,22 @@ function buildSearchTokens(values = [], maxTokens = DEFAULT_MAX_TOKENS) {
   return Array.from(tokens).slice(0, maxTokens);
 }
 
+function buildUserSearchTokens(profile = {}, { includeIdentity = true, includeCreatorInfo = true } = {}) {
+  if (!profile || typeof profile !== 'object') return [];
+  const values = [profile.username, profile.displayName];
+  if (includeCreatorInfo) values.push(profile.creatorCategory);
+  if (includeIdentity) {
+    values.push(
+      profile.firstName,
+      profile.lastName,
+      profile.profession,
+      profile.location,
+      profile.bio,
+    );
+  }
+  return buildSearchTokens(values);
+}
+
 function buildPostSearchTokens(post = {}) {
   if (!post || typeof post !== 'object') return [];
   return buildSearchTokens([
@@ -76,5 +92,6 @@ function buildPostSearchTokens(post = {}) {
 
 module.exports = {
   buildSearchTokens,
+  buildUserSearchTokens,
   buildPostSearchTokens,
 };

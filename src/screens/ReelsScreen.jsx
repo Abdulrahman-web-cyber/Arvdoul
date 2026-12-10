@@ -1,6 +1,7 @@
 // src/screens/ReelsScreen.jsx
 
 import { logger as __log } from '../utils/Logger.js';
+import { logIgnored } from '../utils/logIgnored.js';
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -167,7 +168,7 @@ export default function ReelsScreen() {
       .then((info) => {
         if (!cancelled && info) setReelPaywall(info);
       })
-      .catch(() => {});
+      .catch(logIgnored('src/screens/ReelsScreen.jsx:170'));
     return () => { cancelled = true; };
   }, [currentReel?.id, currentReel?.canonicalPostId, isReelAccessDenied]);
 

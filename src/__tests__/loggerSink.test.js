@@ -49,12 +49,13 @@ describe('Logger remote sink', () => {
     mod.setLogSink(sink, { minLevel: 'warn' });
     const logger = new mod.Logger({ name: 'test', level: 'debug' });
 
-    logger.error('auth failed', { password: 'hunter2', token: 'abc', userId: 'u1' });
+    logger.error('auth failed', { password: 'hunter2', token: 'abc', email: 'a@b.com', userId: 'u1' });
     mod.flushLogSink();
 
     const [entry] = sink.mock.calls[0][0];
     expect(entry.password).toBe('[REDACTED]');
     expect(entry.token).toBe('[REDACTED]');
+    expect(entry.email).toBe('[REDACTED]');
     expect(entry.userId).toBe('u1');
   });
 

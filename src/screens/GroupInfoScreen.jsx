@@ -11,6 +11,7 @@ import storageService from '../services/storageService';
 import { getSocialGraphService } from '../services/socialGraphService';
 import logger from '../utils/Logger.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils';
+import { resolveActorName } from '../services/profileReadModel.js';
 import { cn } from '../lib/utils';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { toast } from 'sonner';
@@ -729,7 +730,7 @@ export default function GroupInfoScreen() {
               {joinRequests.map((req) => (
                 <li key={req.userId} className="flex items-center justify-between gap-2">
                   <span className={cn('text-sm truncate', isDark ? 'text-gray-200' : 'text-slate-700')}>
-                    {req.displayName || 'Member request'}
+                    {resolveActorName([req.displayName, req.username], req.userId)}
                   </span>
                   <span className="flex items-center gap-2 shrink-0">
                     <button

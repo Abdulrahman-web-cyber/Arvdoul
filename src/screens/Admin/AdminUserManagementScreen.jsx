@@ -6,10 +6,10 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   Search, MoreVertical, Ban, CheckCircle, Eye, User,
-  ShieldCheck, XCircle, Clock,
+  ShieldCheck, XCircle, Clock, Unlock,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { listUsers, applyUserAdminAction, fetchAdminStatus } from '../../services/callableService.js';
+import { listUsers, applyUserAdminAction, clearPayoutHold, fetchAdminStatus } from '../../services/callableService.js';
 import { resolveActorName } from '../../services/profileReadModel.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
@@ -35,6 +35,8 @@ const AdminUserManagementScreen = () => {
   const [showUserModal, setShowUserModal] = useState(false);
   const [nextCursor, setNextCursor] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [showPayoutHoldForm, setShowPayoutHoldForm] = useState(false);
+  const [payoutHoldReason, setPayoutHoldReason] = useState('');
 
   useEffect(() => {
     const loadUsers = async () => {
@@ -117,6 +119,23 @@ const AdminUserManagementScreen = () => {
       setShowUserModal(false);
     } catch {
       toast.error('Action failed — check admin permissions.');
+    }
+  };
+
+  const handleClearPayoutHold = async (userId) => {
+    const reason = payoutHoldReason.trim();
+    if (!reason) {
+      toast.error('Enter a reason before clearing the payout hold.');
+      return;
+    }
+    try {
+      await clearPayoutHold(userId, reason);
+      toast.success('Payout hold cleared');
+      setShowPayoutHoldForm(false);
+      setPayoutHoldReason('');
+      setShowUserModal(false);
+    } catch {
+      toast.error('Could not clear the payout hold.');
     }
   };
 
@@ -328,7 +347,48 @@ const AdminUserManagementScreen = () => {
                 <Ban className="w-4 h-4 text-red-600 dark:text-red-400" />
                 <span className="text-sm font-medium text-red-700 dark:text-red-300">Ban User</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setShowPayoutHoldForm(true)}
+                className="w-full flex items-center gap-3 p-3 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 rounded-lg text-left cursor-pointer"
+              >
+                <Unlock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-sm font-medium text-emerald-700 dark:text-emerald-300">Clear Payout Hold</span>
+              </button>
             </div>
+
+            {showPayoutHoldForm && (
+              <div className="mt-4 p-3 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/30">
+                <label htmlFor="payout-hold-reason" className="block text-xs font-medium text-emerald-800 dark:text-emerald-300 mb-1">
+                  Reason for clearing the payout hold
+                </label>
+                <textarea
+                  id="payout-hold-reason"
+                  value={payoutHoldReason}
+                  onChange={(e) => setPayoutHoldReason(e.target.value)}
+                  rows={2}
+                  maxLength={500}
+                  className="w-full p-2 text-sm bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <div className="mt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setShowPayoutHoldForm(false); setPayoutHoldReason(''); }}
+                    className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleClearPayoutHold(selectedUser.id)}
+                    className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer"
+                  >
+                    Confirm
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="mt-5 flex justify-end">
               <button

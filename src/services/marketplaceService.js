@@ -53,13 +53,9 @@ class MarketplaceService {
    */
   async _getHiddenAuthors(viewerId) {
     if (!viewerId) return new Set();
-    try {
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      return await getSocialGraphService().getHiddenAuthorIds(viewerId);
-    } catch (err) {
-      log.warn('Marketplace hidden-author read failed; not filtering', { error: err?.message });
-      return new Set();
-    }
+    // A safety read failure withholds the marketplace rather than showing hidden authors.
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    return getSocialGraphService().getHiddenAuthorIds(viewerId);
   }
 
   async getProducts(category = 'All', viewerId = null) {

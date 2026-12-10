@@ -6,7 +6,6 @@ import { TRANSACTION_STATES } from './levelSystemService.js';
 import { getFirestoreInstance } from '../firebase/firebase.js';
 import { collection, query, where, orderBy, limit, getDocs, doc, getDoc } from 'firebase/firestore';
 import { logger } from '../utils/Logger.js';
-import monetizationService from './monetizationService.js';
 import { PRIVATE_PROFILE_COLLECTION } from '../config/profileContracts.js';
 
 class WalletService {
@@ -131,12 +130,6 @@ class WalletService {
     }
   }
 
-  /**
-   * Submit withdrawal request via monetization engine.
-   */
-  async requestPayout(userId, amountCoins, paymentMethod = 'stripe_connected', paymentDetails = {}) {
-    return monetizationService.requestWithdrawal(userId, amountCoins, paymentMethod, paymentDetails);
-  }
 }
 
 export const walletService = new WalletService();

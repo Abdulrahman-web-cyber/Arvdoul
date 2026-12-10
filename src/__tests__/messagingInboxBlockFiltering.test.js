@@ -138,15 +138,14 @@ test('does NOT drop a muted conversation and keeps group threads', async () => {
   expect(res.conversations.map((c) => c.id).sort()).toEqual(['d_muted', 'g_group']);
 });
 
-test('fails open (returns the inbox) when the block-edge read throws', async () => {
+test('fails closed (withholds the inbox) when the block-edge read throws', async () => {
   seedConversations([
     { id: 'd_any', type: 'direct', participants: ['viewer', 'other'], isActive: true },
   ]);
   listEdges.mockRejectedValueOnce(new Error('graph offline'));
   const svc = primeService(getMessagingService());
 
-  const res = await svc.getUserConversations('viewer', { limit: 20 });
-  expect(res.conversations.map((c) => c.id)).toEqual(['d_any']);
+  await expect(svc.getUserConversations('viewer', { limit: 20 })).rejects.toThrow('graph offline');
 });
 
 test('getMessageRequests hides a pending request from a blocked sender', async () => {

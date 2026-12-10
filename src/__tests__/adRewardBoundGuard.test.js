@@ -45,19 +45,19 @@ describe('watchAd daily budget + reward unit', () => {
     expect(body).toMatch(/enforceDailyLimit\(uid,\s*1,\s*'ad',\s*MAX_ADS_PER_USER_PER_DAY\)/);
   });
 
-  test('one impression pays exactly one advertised unit, whatever the client reports', () => {
+  test('rewarded ads grant XP only, never a client-scaled coin payout', () => {
     const body = watchAdBody();
-    expect(body).toContain('const reward = AD_REWARD_PER_30S;');
-    // Neither the zero-paying shape nor a client-duration-scaled payout may
-    // return: a forged `duration: 120` used to mint 4x the advertised rate.
-    expect(src).not.toContain('Math.max(AD_REWARD_PER_30S, Math.floor(watchedSeconds / 30) * AD_REWARD_PER_30S)');
+    expect(body).toContain("rewardType: 'xp'");
+    expect(body).toContain('coinsAdded: 0');
+    expect(body).toContain('rewardCoins: 0');
+    expect(body).not.toContain('AD_REWARD_PER_30S');
     expect(body).not.toContain('Math.max(1, Math.floor(watchedSeconds / 30)) * AD_REWARD_PER_30S');
-    expect(body).toContain('!Number.isFinite(reportedSeconds)');
+    expect(body).toContain('!Number.isFinite(seconds)');
   });
 
   test('the stored impression records the clamped duration', () => {
     const body = watchAdBody();
-    expect(body).toContain('watchDurationSeconds: watchedSeconds');
+    expect(body).toContain('watchDurationSeconds: Math.min(seconds, 120)');
     expect(body).not.toMatch(/t\.set\(impRef,[\s\S]*watchDurationSeconds,\s*reward/);
   });
 

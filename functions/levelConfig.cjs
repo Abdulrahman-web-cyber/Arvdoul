@@ -15,20 +15,9 @@
 const LEVELS = Array.from({ length: 100 }, (_, i) => {
   const level = i + 1;
   const xpRequired = 50 * level * (level - 1);
-  let coinReward = 0;
-  if (level > 1) {
-    if (level <= 15) {
-      // Preserve exact legacy coin rewards for levels 2-15
-      const legacyRewards = [0, 10, 20, 30, 40, 50, 60, 70, 80, 100, 120, 140, 160, 180, 200];
-      coinReward = legacyRewards[level - 1] || (level * 10);
-    } else {
-      // Progressive scaling for levels 16 to 100
-      coinReward = 200 + (level - 15) * 15;
-      if (level % 10 === 0) coinReward += 100;
-      if (level === 50) coinReward += 500;
-      if (level === 100) coinReward += 2500;
-    }
-  }
+  // Coins are purchased-only spending credits. Levels keep their XP curve,
+  // titles, achievements and perks, but never mint a cash-redeemable balance.
+  const coinReward = 0;
   return { level, xpRequired, coinReward };
 });
 
@@ -901,13 +890,17 @@ function getContributionBand(score = 0) {
 /**
  * Creator Tiers & Classification.
  */
+// Creator tiers describe presentation and product access. The initial
+// commercial revenue share is the same 80/20 policy for every tier so a tier
+// change can never silently rewrite an already-earned transaction. Any future
+// per-tier rate must be a versioned rate record stored on each earning.
 const CREATOR_TIERS = Object.freeze({
-  standard: { id: 'standard', name: 'Standard Citizen', commissionRate: 0.15 },
-  creator: { id: 'creator', name: 'Accredited Creator', commissionRate: 0.12 },
-  advanced: { id: 'advanced', name: 'Advanced Creator', commissionRate: 0.10 },
-  professional: { id: 'professional', name: 'Professional Creator', commissionRate: 0.08 },
-  elite: { id: 'elite', name: 'Elite Creator', commissionRate: 0.06 },
-  partner: { id: 'partner', name: 'Partner Creator', commissionRate: 0.05 },
+  standard: { id: 'standard', name: 'Standard Citizen', commissionRate: 0.20 },
+  creator: { id: 'creator', name: 'Accredited Creator', commissionRate: 0.20 },
+  advanced: { id: 'advanced', name: 'Advanced Creator', commissionRate: 0.20 },
+  professional: { id: 'professional', name: 'Professional Creator', commissionRate: 0.20 },
+  elite: { id: 'elite', name: 'Elite Creator', commissionRate: 0.20 },
+  partner: { id: 'partner', name: 'Partner Creator', commissionRate: 0.20 },
 });
 
 /**
@@ -925,12 +918,12 @@ const TRANSACTION_STATES = Object.freeze({
 });
 
 /**
- * Monetary exchange rate — SINGLE SOURCE OF TRUTH for coin <-> USD conversion.
+ * LEGACY display-only coin reference rate.
  *
- * Coins are denominated in USD at a fixed platform rate. The payout server
- * (functions/monetization.js) and the client payout/analytics screens must both
- * read this value; hardcoding it in a component caused the client to show a
- * different USD figure than the server actually paid out.
+ * Coins are not a cash balance and are not convertible to money. This constant
+ * is retained only for old read models and historical analytics; no payout,
+ * withdrawal or creator earning may be derived from it. New creator earnings
+ * come from the verified purchase allocation that funded the spend.
  */
 const COINS_PER_DOLLAR = 200;
 
@@ -941,6 +934,8 @@ const COINS_PER_DOLLAR = 200;
  * request below this, and the wallet UIs read it for their min/validation so the
  * client can never advertise a lower threshold than the server enforces.
  */
+// Legacy coin-era threshold, kept only so old read models can identify the
+// retired value. Creator cash payouts use MIN_CREATOR_PAYOUT_MINOR below.
 const MIN_WITHDRAWAL_COINS = 5000;
 
 /**
@@ -974,7 +969,7 @@ const GIFT_VALUES = Object.freeze(
  */
 const COIN_PACKAGES = Object.freeze([
   Object.freeze({ id: 'coins_100',  coins: 100,  priceUsdCents: 99 }),
-  Object.freeze({ id: 'coins_500',  coins: 500,  priceUsdCents: 499 }),
+  Object.freeze({ id: 'coins_500',  coins: 500,  priceUsdCents: 479 }),
   Object.freeze({ id: 'coins_1200', coins: 1200, priceUsdCents: 999 }),
   Object.freeze({ id: 'coins_2500', coins: 2500, priceUsdCents: 1999 }),
   Object.freeze({ id: 'coins_5000', coins: 5000, priceUsdCents: 3999 }),
@@ -1007,8 +1002,19 @@ const SUBSCRIPTION_TIERS = Object.freeze({
  */
 const GIFT_PLATFORM_FEE_RATE = 0.2;
 
-/** Coins credited for watching a 30s rewarded ad (server AD_REWARD_PER_30S). */
-const AD_REWARD_COINS = 1;
+/** Creator share of the eligible net monetary value of a purchased-coin gift. */
+const CREATOR_SHARE_RATE = 0.8;
+const CREATOR_SHARE_RATE_VERSION = 1;
+
+/** Creator cash payouts: supported currency and minimum payout in minor units. */
+const CREATOR_PAYOUT_CURRENCIES = Object.freeze(['USD']);
+const MIN_CREATOR_PAYOUT_MINOR = 1000; // USD $10.00
+const MAX_CREATOR_PAYOUT_MINOR = 500000; // USD $5,000.00 per request
+const CREATOR_PAYOUT_HOLD_DAYS = 7;
+const COIN_ALLOCATION_METHOD = 'fifo';
+
+/** Coins credited for watching a 30s rewarded ad. Rewarded ads are non-cash. */
+const AD_REWARD_COINS = 0;
 
 /**
  * Coins charged per day of a paid post promotion (`boostPost`). The server
@@ -1104,7 +1110,9 @@ const formatCoinsAsUsd = (coins, { placeholder = '—' } = {}) =>
  * block and this object in step (guarded by sharedConfigSync.test.js).
  */
 const NEW_USER_DEFAULTS = Object.freeze({
-  coins: 100,
+  // Purchased-only economy: a new account has no spending credits until it
+  // completes a verified purchase.
+  coins: 0,
   level: 1,
   experience: 0,
   experienceToNextLevel: 100,
@@ -1156,6 +1164,13 @@ module.exports = {
   SUBSCRIPTION_TIERS,
   AD_REWARD_COINS,
   GIFT_PLATFORM_FEE_RATE,
+  CREATOR_SHARE_RATE,
+  CREATOR_SHARE_RATE_VERSION,
+  CREATOR_PAYOUT_CURRENCIES,
+  MIN_CREATOR_PAYOUT_MINOR,
+  MAX_CREATOR_PAYOUT_MINOR,
+  CREATOR_PAYOUT_HOLD_DAYS,
+  COIN_ALLOCATION_METHOD,
   BOOST_DAILY_RATE_COINS,
   MAX_ADS_PER_USER_PER_DAY,
   STRIPE_PERCENT_BPS,

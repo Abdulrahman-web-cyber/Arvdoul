@@ -117,6 +117,6 @@ describe('Logger', () => {
     const entry = JSON.parse(logs[0]);
     expect(entry.password).toBe('[REDACTED]');
     expect(entry.apiKey).toBe('[REDACTED]');
-    expect(entry.email).toBe('a@b.c'); // PII flagged, not redacted (privacy-aware)
+    expect(entry.email).toBe('[REDACTED]');
   });
 });

@@ -13,7 +13,7 @@ import { useAppStore } from '../../store/appStore';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { Download, TrendingUp, TrendingDown, Eye, Heart, Coins, Users, Calendar, RefreshCw, Loader2, Wallet, ArrowUpRight, Video } from "lucide-react";
-import { formatCoinsAsUsd, MIN_WITHDRAWAL_COINS } from '../../shared/levelConfig.cjs';
+import { MIN_CREATOR_PAYOUT_MINOR } from '../../shared/levelConfig.cjs';
 import { resolveCreatorFlag } from '../../services/profileReadModel.js';
 import { getLiveService } from '../../services/liveService';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
@@ -379,7 +379,7 @@ export default function CreatorDashboardScreen() {
                       Creator Sovereign Earnings &amp; Payouts
                     </h3>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Balance: <strong className="text-amber-500">{typeof analytics?.coinsEarned === 'number' ? analytics.coinsEarned.toLocaleString() : '—'} coins</strong> ({formatCoinsAsUsd(analytics?.coinsEarned)}) · Min withdrawal: {MIN_WITHDRAWAL_COINS.toLocaleString()} coins
+                      Gift value received: <strong className="text-amber-500">{typeof analytics?.coinsEarned === 'number' ? analytics.coinsEarned.toLocaleString() : '—'} coins</strong> · Cash payout minimum: ${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)} USD
                     </p>
                   </div>
                 </div>

@@ -2,6 +2,7 @@
 
 import { svcLogger } from './ServiceKit.js';
 import { getFirestoreInstance } from '../firebase/firebase.js';
+import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 
 const log = svcLogger('spacesService');
 
@@ -127,13 +128,9 @@ class SpacesService {
    */
   async _getHiddenAuthors(viewerId) {
     if (!viewerId) return new Set();
-    try {
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      return await getSocialGraphService().getHiddenAuthorIds(viewerId);
-    } catch (err) {
-      log.warn('Spaces hidden-author read failed; not filtering', { error: err?.message });
-      return new Set();
-    }
+    // A safety read failure withholds spaces rather than showing hidden authors.
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    return getSocialGraphService().getHiddenAuthorIds(viewerId);
   }
 
   async getActiveSpaces(category = 'All', viewerId = null) {
@@ -270,17 +267,16 @@ class SpacesService {
     }
 
     try {
-      // Double-entry transfer: sender → speaker. The server also bumps the
-      // space's tipsTotalCoins when `reason` is 'space_tip'.
-      const { getMonetizationService } = await import('./monetizationService.js');
-      const monetization = getMonetizationService();
-      const transfer = await monetization.transferCoins(
-        senderId,
-        speakerId,
-        numericAmount,
-        'space_tip',
-        { spaceId }
-      );
+      // Purchased-coin settlement: the speaker is credited in cash-denominated
+      // creator earnings, never in transferable coins.
+      const creatorEarnings = (await import('./creatorEarningsService.js')).default;
+      const transfer = await creatorEarnings.sendTip({
+        recipientUid: speakerId,
+        amount: numericAmount,
+        contextType: 'space',
+        contextId: spaceId,
+        idempotencyKey: newIdempotencyKey(),
+      });
       if (!transfer?.success) {
         return { success: false, error: transfer?.message || 'Tip could not be processed' };
       }

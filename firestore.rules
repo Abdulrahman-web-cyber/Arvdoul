@@ -84,6 +84,16 @@ service cloud.firestore {
     function authoredBy(field) {
       return request.resource.data[field] == uid();
     }
+    // A report is a user-authored queue row. It must start pending and cannot
+    // carry the moderator's decision fields; otherwise a reporter can file a
+    // pre-resolved row (invisible to the pending queue) or a pre-approved one.
+    function reportCreateShape(reporterField) {
+      return isSignedIn() &&
+        request.resource.data[reporterField] == uid() &&
+        request.resource.data.get('status', 'pending') == 'pending' &&
+        !('resolvedBy' in request.resource.data) &&
+        !('resolvedAt' in request.resource.data);
+    }
 
     // ---------- direct-message privacy ----------
     // The recipient's allowDMs preference (users/{uid}.settings.privacy.allowDMs,
@@ -249,6 +259,34 @@ service cloud.firestore {
     function postReadableByViewer() {
       return postDataReadable(resource.data);
     }
+    // A post's subcollections (likes/saves/reactions/gifts) name the users who
+    // interacted with it. They must inherit the parent post's visibility, not
+    // be world-readable: a like row on a private post leaks both the post's
+    // existence and the actor. The parent is resolved once per candidate doc.
+    function postParentReadable(postId) {
+      let postPath = /databases/$(database)/documents/posts/$(postId);
+      return exists(postPath) && postDataReadable(get(postPath).data);
+    }
+    // Reaction totals are aggregate counters, but a non-author may update them
+    // to record their own reaction. Bound the change to one reaction type and
+    // to +/-1 so a client cannot set a 999999 total in a single write.
+    function reactionMapDeltaBounded(oldMap, newMap) {
+      return newMap.diff(oldMap).affectedKeys().hasOnly([
+        '👍', '❤️', '😂', '😮', '😢', '😡', '🔥', '🎉', '👎', '👏', '🚀', '💯'
+      ]) &&
+        newMap.get('👍', 0) >= oldMap.get('👍', 0) - 1 && newMap.get('👍', 0) <= oldMap.get('👍', 0) + 1 &&
+        newMap.get('❤️', 0) >= oldMap.get('❤️', 0) - 1 && newMap.get('❤️', 0) <= oldMap.get('❤️', 0) + 1 &&
+        newMap.get('😂', 0) >= oldMap.get('😂', 0) - 1 && newMap.get('😂', 0) <= oldMap.get('😂', 0) + 1 &&
+        newMap.get('😮', 0) >= oldMap.get('😮', 0) - 1 && newMap.get('😮', 0) <= oldMap.get('😮', 0) + 1 &&
+        newMap.get('😢', 0) >= oldMap.get('😢', 0) - 1 && newMap.get('😢', 0) <= oldMap.get('😢', 0) + 1 &&
+        newMap.get('😡', 0) >= oldMap.get('😡', 0) - 1 && newMap.get('😡', 0) <= oldMap.get('😡', 0) + 1 &&
+        newMap.get('🔥', 0) >= oldMap.get('🔥', 0) - 1 && newMap.get('🔥', 0) <= oldMap.get('🔥', 0) + 1 &&
+        newMap.get('🎉', 0) >= oldMap.get('🎉', 0) - 1 && newMap.get('🎉', 0) <= oldMap.get('🎉', 0) + 1 &&
+        newMap.get('👎', 0) >= oldMap.get('👎', 0) - 1 && newMap.get('👎', 0) <= oldMap.get('👎', 0) + 1 &&
+        newMap.get('👏', 0) >= oldMap.get('👏', 0) - 1 && newMap.get('👏', 0) <= oldMap.get('👏', 0) + 1 &&
+        newMap.get('🚀', 0) >= oldMap.get('🚀', 0) - 1 && newMap.get('🚀', 0) <= oldMap.get('🚀', 0) + 1 &&
+        newMap.get('💯', 0) >= oldMap.get('💯', 0) - 1 && newMap.get('💯', 0) <= oldMap.get('💯', 0) + 1;
+    }
 
     // Rules are not filters: a LIST query is evaluated against its whole
     // potential result set, so a `list` rule must hold for EVERY document the
@@ -329,6 +367,13 @@ service cloud.firestore {
       return resource.data.isDeleted == false &&
         resource.data.status == 'published' &&
         (
+          // Approved followers may list a followed author's followers-only
+          // posts. This mirrors `postDataReadable`'s get() decision; without
+          // it the Following feed could not query the content a follower is
+          // already allowed to open by id.
+          (resource.data.visibility == 'followers' &&
+            isSignedIn() &&
+            followEdgeExists(uid(), resource.data.authorId)) ||
           (resource.data.visibility == 'community' &&
             isSignedIn() &&
             exists(/databases/$(database)/documents/communities/$(resource.data.communityId)) &&
@@ -396,6 +441,24 @@ service cloud.firestore {
         'coins', 'lockedCoins'
       ]);
     }
+    // Descriptive identity gated by `profile.privacy.profileInfo`. It lives in
+    // users/{uid}/profile_info/details so the scope is enforceable; a write to
+    // the signed-in-readable users/{uid} would make it public again (N640).
+    function touchesIdentityInfoFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'bio', 'location', 'locationCoordinates', 'city', 'country', 'address',
+        'website', 'websiteUrl', 'tagline', 'pronouns', 'profession', 'education',
+        'firstName', 'lastName', 'birthday', 'dob', 'birthDate', 'dateOfBirth',
+        'birthdate', 'gender', 'links'
+      ]);
+    }
+    // The creator suite has its own `profile.privacy.creatorInfo` scope and
+    // therefore its own gated subdocument.
+    function touchesCreatorInfoFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'creatorCategory', 'inquiriesEmail', 'tipMessage'
+      ]);
+    }
 
     // ==================== USERS ====================
     match /users/{userId} {
@@ -406,7 +469,12 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
         !request.resource.data.keys().hasAny([
           'email', 'phoneNumber', 'emailVerified', 'phoneVerified',
-          'stripeCustomerId', 'stripeAccountId', 'stripeSubscriptionId'
+          'stripeCustomerId', 'stripeAccountId', 'stripeSubscriptionId',
+          'bio', 'location', 'locationCoordinates', 'city', 'country', 'address',
+          'website', 'websiteUrl', 'tagline', 'pronouns', 'profession', 'education',
+          'firstName', 'lastName', 'birthday', 'dob', 'birthDate', 'dateOfBirth',
+          'birthdate', 'gender', 'links',
+          'creatorCategory', 'inquiriesEmail', 'tipMessage'
         ]) &&
         // Economy/status fields are server-authoritative; on create they must be
         // exactly the new-account defaults (NEW_USER_DEFAULTS in
@@ -447,7 +515,7 @@ service cloud.firestore {
       // field (level, XP, coins, verification, status, roles, ...). Account
       // deletion goes through the deleteUserData callable.
       // Reference: allow update, delete: if isOwner(userId) || isAdmin();
-      allow update: if isOwner(userId) && !touchesServerAuthoritativeFields() && !touchesPrivateProfileFields();
+      allow update: if isOwner(userId) && !touchesServerAuthoritativeFields() && !touchesPrivateProfileFields() && !touchesIdentityInfoFields() && !touchesCreatorInfoFields();
       allow delete: if false;
 
       // Scoped identity card (N640 phase 1). `bio`/`tagline`/`location`/
@@ -458,8 +526,14 @@ service cloud.firestore {
       // FOLLOWERS/CONNECTIONS scope is a real boundary for this copy. The
       // public copy is removed in phase 3 (the 30 reader surfaces migrate
       // first), which is when N640 actually closes.
-      match /profile_info/{docId} {
+      // Two scopes, two documents: the identity card and the creator suite.
+      match /profile_info/details {
         allow read: if isSignedIn() && profileSectionReadable(userId, 'profileInfo', 'EVERYONE');
+        allow create, update: if isOwner(userId);
+        allow delete: if isOwner(userId);
+      }
+      match /profile_info/creator {
+        allow read: if isSignedIn() && profileSectionReadable(userId, 'creatorInfo', 'EVERYONE');
         allow create, update: if isOwner(userId);
         allow delete: if isOwner(userId);
       }
@@ -479,7 +553,7 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly(
           ['uid', 'email', 'phoneNumber', 'emailVerified', 'phoneVerified', 'updatedAt', 'coins']
         ) &&
-        request.resource.data.get('coins', null) == 100 &&
+        request.resource.data.get('coins', null) == 0 &&
         !request.resource.data.keys().hasAny(['lockedCoins']) &&
         request.resource.data.get('emailVerified', false) == (request.auth.token.get('email_verified', false) == true) &&
         request.resource.data.get('phoneVerified', false) == (request.auth.token.get('phone_number', null) != null);
@@ -738,16 +812,35 @@ service cloud.firestore {
               'processingState', 'playbackPolicy', 'audioFingerprint',
               'audioFingerprintStatus', 'viralScore', 'rankingScore', 'videoStats',
               'adReviewStatus', 'paidStats', 'sponsoredMetrics', 'adAttribution', 'monetizationLedgerRef',
-              'poll', 'gifts', 'boostData'
+              'poll', 'gifts', 'boostData',
+              // Identity/visibility are denormalised onto the post for read
+              // gating; an author must not rewrite them to bypass the parent
+              // user's privacy setting or reassign the post to someone else.
+              'authorId', 'authorIsPrivate', 'authorName', 'authorPhoto', 'communityId'
             ])) ||
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'stats', 'updatedAt'
           ])
         ) &&
+        // A soft delete may be set once. Restoring is allowed only for the
+        // author's own user-deleted post (deletePost stamps `deletedBy`); a
+        // moderation takedown cannot be resurrected by the author.
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isDeleted']) ||
+          request.resource.data.isDeleted == true ||
+          (resource.data.isDeleted == true &&
+            resource.data.get('deletedBy', '') == uid())
+        ) &&
         (
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['stats']) ||
-          request.resource.data.get('stats', {}).diff(resource.data.get('stats', {}))
-            .affectedKeys().hasOnly(['reactions'])
+          (
+            request.resource.data.get('stats', {}).diff(resource.data.get('stats', {}))
+              .affectedKeys().hasOnly(['reactions']) &&
+            reactionMapDeltaBounded(
+              resource.data.get('stats', {}).get('reactions', {}),
+              request.resource.data.get('stats', {}).get('reactions', {})
+            )
+          )
         )
       ));
       allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == resource.data.authorId);
@@ -784,6 +877,7 @@ service cloud.firestore {
         // per-post author analytics.
         allow read: if subcollection != 'daily_stats' &&
           subcollection != 'saved_by' &&
+          postParentReadable(postId) &&
           (subcollection != 'answer_votes' ||
             (isSignedIn() && (
               (resource != null && resource.data.userId == uid()) ||
@@ -796,6 +890,7 @@ service cloud.firestore {
           subcollection != 'answer_votes' &&
           subcollection != 'poll_votes' &&
           subcollection != 'saved_by' &&
+          postParentReadable(postId) &&
           (docId == uid() || docId.matches(uid() + '_.*'));
       }
     }
@@ -1014,10 +1109,18 @@ service cloud.firestore {
         request.resource.data.toUserId != uid() &&
         requestId == request.resource.data.fromUserId + '_' + request.resource.data.toUserId &&
         request.resource.data.status == 'pending';
+      // Only the *target* may approve/decline a request; the requester may
+      // withdraw it. The old rule let the requester update the same row, so a
+      // private account's approval gate could be self-granted.
       allow update: if isSignedIn() &&
         request.resource.data.fromUserId == resource.data.fromUserId &&
         request.resource.data.toUserId == resource.data.toUserId &&
-        (resource.data.fromUserId == uid() || resource.data.toUserId == uid());
+        (
+          (resource.data.toUserId == uid() &&
+            request.resource.data.status in ['accepted', 'declined', 'blocked']) ||
+          (resource.data.fromUserId == uid() &&
+            request.resource.data.status == 'cancelled')
+        );
       allow delete: if isSignedIn() &&
         (resource.data.fromUserId == uid() || resource.data.toUserId == uid());
     }
@@ -1223,7 +1326,20 @@ service cloud.firestore {
         request.resource.data.moderationStatus == 'pending' &&
         request.resource.data.isDeleted == false &&
         request.resource.data.get('visibility', 'public') in ['public', 'followers', 'connections', 'close_circle', 'selected', 'private'] &&
-        request.resource.data.get('type', 'image') in ['image', 'video', 'text', 'audio', 'event'];
+        request.resource.data.get('type', 'image') in ['image', 'video', 'text', 'audio', 'event'] &&
+        // Engagement starts at zero. Without this a creator could publish a
+        // story that already has 999999 views/reactions, and the insights
+        // panel would report it as measured reach.
+        request.resource.data.get('stats', {}).get('views', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('uniqueViewers', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('totalReactions', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('shares', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('replies', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('gifts', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('giftCoins', 0) == 0 &&
+        request.resource.data.get('rankingScore', 0) == 0 &&
+        request.resource.data.get('viralScore', 0) == 0 &&
+        request.resource.data.get('score', 0) == 0;
       // The owner may edit their own story (music, collaborators, tagged users,
       // visibility, lifecycle, share stats, soft-delete), but NOT the
       // moderation verdict. Without the exclusion the owner could clear
@@ -1233,7 +1349,14 @@ service cloud.firestore {
       allow update: if isSignedIn() && request.auth.uid == resource.data.userId &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'moderationStatus', 'moderationNotes', 'moderatedAt', 'moderatedBy',
-          'moderationScore', 'reports', 'reportCount', 'userId', 'processingState'
+          'moderationScore', 'reports', 'reportCount', 'userId', 'processingState',
+          // Engagement totals are rolled up from shard counters. Letting the
+          // owner edit them (or a ranking score) fabricates reach and promotes
+          // the story without any viewer activity.
+          'stats', 'views', 'viewCount', 'uniqueViewers', 'totalReactions',
+          'reactionBreakdown', 'shares', 'replies', 'gifts', 'giftCoins',
+          'completions', 'replays', 'reach', 'engagementRate',
+          'rankingScore', 'viralScore', 'score', 'personalizationScore', 'trendingScore'
         ]) &&
         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['isDeleted']) ||
           request.resource.data.isDeleted == true);
@@ -1453,17 +1576,29 @@ service cloud.firestore {
       // `participants` (the non-admin "leave group" path), and only themselves.
       allow update: if isSignedIn() && uid() in resource.data.participants && (
         isConvAdmin() ||
-        (((!('admins' in resource.data) && !('admins' in request.resource.data)) ||
-          request.resource.data.admins == resource.data.admins) &&
-         ((!('roles' in resource.data) && !('roles' in request.resource.data)) ||
-          request.resource.data.roles == resource.data.roles) &&
-         request.resource.data.get('moderators', []) == resource.data.get('moderators', []) &&
-         request.resource.data.get('ownerId', null) == resource.data.get('ownerId', null) &&
-         request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null) &&
-         (
-           request.resource.data.participants == resource.data.participants ||
-           resource.data.participants.removeAll([uid()]) == request.resource.data.participants
-         ))
+        (
+          // A plain member may change only their own conversation state. The
+          // old structural checks left name/photo/type/settings writable by any
+          // participant, so one member could rename or re-skin a group for
+          // everyone (and flip approvalRequired / inviteLink).
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'lastRead', 'lastDelivered', 'mutedBy', 'silencedBy', 'archivedBy',
+            'pinnedBy', 'hiddenFor', 'pinnedMessages', 'isActive',
+            'disableReadReceipts', 'ephemeral', 'disappearAfter',
+            'participants', 'participantCount', 'updatedAt'
+          ]) &&
+          ((!('admins' in resource.data) && !('admins' in request.resource.data)) ||
+            request.resource.data.admins == resource.data.admins) &&
+          ((!('roles' in resource.data) && !('roles' in request.resource.data)) ||
+            request.resource.data.roles == resource.data.roles) &&
+          request.resource.data.get('moderators', []) == resource.data.get('moderators', []) &&
+          request.resource.data.get('ownerId', null) == resource.data.get('ownerId', null) &&
+          request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null) &&
+          (
+            request.resource.data.participants == resource.data.participants ||
+            resource.data.participants.removeAll([uid()]) == request.resource.data.participants
+          )
+        )
       );
       allow delete: if isSignedIn() && (uid() in resource.data.participants && isConvAdmin());
       // A 1:1 conversation may only be opened if the *other* participant's
@@ -1473,6 +1608,12 @@ service cloud.firestore {
       // nowhere) that let anyone open a DM with anyone.
       allow create: if isSignedIn() &&
         uid() in request.resource.data.participants &&
+        // Groups/channels are created by the server-authoritative
+        // `createGroupConversation` callable, which checks every invitee's
+        // whoCanAddToGroups preference. A direct client create is only a 1:1
+        // conversation; allowing >2 here bypassed that consent check and let a
+        // caller force arbitrary users into a group.
+        request.resource.data.participants.size() <= 2 &&
         (
           request.resource.data.participants.size() != 2 ||
           !blockEdgeBetween(request.resource.data.participants[0], request.resource.data.participants[1])
@@ -1517,6 +1658,17 @@ service cloud.firestore {
           uid() in convParticipants() &&
           !(request.resource.data.get('type', 'text') in ['gift_message', 'royal_announcement']) &&
           request.resource.data.get('giftTransactionId', null) == null &&
+          // A sender may not pre-fill read/delivery receipts or seed a
+          // deleted/edited state for other participants. The message starts
+          // unread and undeleted; only each participant's own update may append
+          // their uid to these arrays.
+          (request.resource.data.get('readBy', []) == [] ||
+            request.resource.data.get('readBy', []) == [uid()]) &&
+          (request.resource.data.get('deliveredTo', []) == [] ||
+            request.resource.data.get('deliveredTo', []) == [uid()]) &&
+          request.resource.data.get('deletedFor', []) == [] &&
+          request.resource.data.get('isDeleted', false) == false &&
+          request.resource.data.get('isEdited', false) == false &&
           (
             request.resource.data.senderId == uid() ||
             (
@@ -1686,8 +1838,16 @@ service cloud.firestore {
     match /notifications/{notificationId} {
       // Notifications are created server-side (Cloud Functions); users read
       // and acknowledge their own. No client-side create = no spam vector.
-      allow read, update: if isSignedIn() &&
+      allow read: if isSignedIn() &&
         (resource.data.userId == uid() || resource.data.recipientId == uid());
+      // A recipient may only mark their own notification read. Letting them
+      // rewrite type/title/sender/metadata turned the inbox into a
+      // self-authored trusted record.
+      allow update: if isSignedIn() &&
+        (resource.data.userId == uid() || resource.data.recipientId == uid()) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'isRead', 'read', 'readAt', 'updatedAt'
+        ]);
       allow delete: if isSignedIn() &&
         (resource.data.userId == uid() || resource.data.recipientId == uid());
       allow create: if false;
@@ -1721,8 +1881,6 @@ service cloud.firestore {
       // read their own entries; any client write is rejected.
       allow read: if isSignedIn() && (
         resource.data.userId == uid() ||
-        resource.data.fromUserId == uid() ||
-        resource.data.toUserId == uid() ||
         isAdmin()
       );
       allow create, update, delete: if false;
@@ -1851,7 +2009,48 @@ service cloud.firestore {
       allow write: if false;
     }
     match /creator_earnings_ledger/{entryId} {
+      allow read: if isSignedIn() && (
+        resource.data.creatorId == uid() ||
+        resource.data.creatorUid == uid() ||
+        isAdmin()
+      );
+      allow write: if false;
+    }
+    // Purchased-coin allocations: the authoritative non-cash credit lots. A
+    // client can read its own lots (wallet explanation) but never create or
+    // alter one; only a verified purchase/subscription grant writes here.
+    match /coin_allocations/{allocationId} {
+      allow read: if isSignedIn() && (resource.data.uid == uid() || isAdmin());
+      allow write: if false;
+    }
+    match /payment_orders/{orderId} {
+      allow read: if isSignedIn() && (resource.data.uid == uid() || isAdmin());
+      allow write: if false;
+    }
+    // Creator cash balance projection (pending/available/held/paid).
+    match /creator_balances/{creatorId} {
+      allow read: if isSignedIn() && (creatorId == uid() || isAdmin());
+      allow write: if false;
+    }
+    match /creator_payouts/{payoutId} {
       allow read: if isSignedIn() && (resource.data.creatorId == uid() || isAdmin());
+      allow write: if false;
+    }
+    match /creator_tips/{tipId} {
+      allow read: if isSignedIn() && (
+        resource.data.senderId == uid() ||
+        resource.data.recipientId == uid() ||
+        isAdmin()
+      );
+      allow write: if false;
+    }
+    // Immutable accounting journals. Admin-only read; no client write.
+    match /financial_journals/{journalId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /financial_journal_entries/{entryId} {
+      allow read: if isAdmin();
       allow write: if false;
     }
     match /platform_revenue/{entryId} {
@@ -1971,7 +2170,16 @@ service cloud.firestore {
               resource.data.status == 'live' &&
               resource.data.visibility == 'public')));
       allow create: if isSignedIn() && authoredBy('userId');
-      allow update, delete: if isSignedIn() && request.auth.uid == resource.data.userId;
+      // The host edits presentation/settings and ends the stream; aggregate
+      // fields (`stats`, `viewerCount`, `peakViewers`) are server/counter-owned
+      // and must not be writable, or a host can mint earnings/analytics.
+      allow update: if isSignedIn() && request.auth.uid == resource.data.userId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'description', 'category', 'pinnedComment', 'monetization',
+          'status', 'endTime', 'duration', 'updatedAt', 'visibility',
+          'isDeleted', 'thumbnail', 'coverImage', 'tags', 'settings'
+        ]);
+      allow delete: if isSignedIn() && request.auth.uid == resource.data.userId;
     }
     match /live_viewers/{viewerId} {
       // A viewer's own presence is readable by them, by the stream's host (who
@@ -2048,6 +2256,7 @@ service cloud.firestore {
         // Members may create their own content; only the author (or admin) may edit/delete.
         // Channels are excluded and enforced server-side above.
         allow create: if isSignedIn() && subcollection != 'channels' &&
+          isCommunityMember(communityId) &&
           (request.resource.data.authorId == uid() || request.resource.data.userId == uid());
         allow update, delete: if isSignedIn() && subcollection != 'channels' &&
           (resource.data.authorId == uid() || resource.data.userId == uid() || isAdmin());
@@ -2077,11 +2286,31 @@ service cloud.firestore {
         (resource.data.attendees != null && resource.data.attendees[uid()] != null) ||
         isAdmin()
       );
-      allow create: if isSignedIn() && authoredBy('organizerId');
-      allow update, delete: if isSignedIn() && request.auth.uid == resource.data.organizerId;
+      allow create: if isSignedIn() && authoredBy('organizerId') &&
+        // A new event starts as an empty draft. A client-seeded attendee roster
+        // or stats block would fabricate registrations/feedback before anyone
+        // registered.
+        request.resource.data.get('status', 'draft') == 'draft' &&
+        request.resource.data.get('attendees', {}).keys().size() == 0 &&
+        request.resource.data.get('stats', {}).get('attendeeCount', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('waitlistCount', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('feedbackScore', 0) == 0 &&
+        request.resource.data.get('stats', {}).get('feedbackCount', 0) == 0;
+      // The organizer may edit the event copy, not its counters/roster or
+      // identity. `attendees`/`stats` are written by the registration callable;
+      // allowing them here let an organizer inflate the attendee count or
+      // check guests in directly.
+      allow update: if isSignedIn() && request.auth.uid == resource.data.organizerId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'description', 'coverImage', 'startDate', 'endDate', 'timezone',
+          'location', 'locationLat', 'locationLng', 'type', 'capacity',
+          'tickets', 'communityId', 'schedule', 'media', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && request.auth.uid == resource.data.organizerId;
       match /{subcollection}/{docId} {
         allow read: if eventAttendeeOrOrganizer(eventId);
-        allow create: if isSignedIn() && (request.resource.data.authorId == uid() || request.resource.data.userId == uid());
+        allow create: if isSignedIn() && eventAttendeeOrOrganizer(eventId) &&
+          (request.resource.data.authorId == uid() || request.resource.data.userId == uid());
         allow update, delete: if isSignedIn() && (resource.data.authorId == uid() || resource.data.userId == uid() || isAdmin());
       }
     }
@@ -2194,7 +2423,7 @@ service cloud.firestore {
     // reporterId server-side.
     match /comment_reports/{reportId} {
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       // A reporter must not be able to resolve or rewrite their own report —
       // triage state is a moderator decision, not a client one.
       allow update: if isAdmin();
@@ -2202,7 +2431,7 @@ service cloud.firestore {
     }
     match /user_reports/{reportId} {
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       allow update: if isAdmin();
       allow delete: if isAdmin();
     }
@@ -2211,51 +2440,51 @@ service cloud.firestore {
       // stamps `reporterId`. The old `reportedBy` field name is never written,
       // so keying the rule on it denied a reporter their own read.
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       allow update, delete: if isAdmin();
     }
     // Post/story reports are written by the reportContent callable (Admin SDK),
     // so clients only ever read their own or moderate as admin.
     match /post_reports/{reportId} {
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       allow update, delete: if isAdmin();
     }
     match /story_reports/{reportId} {
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       allow update, delete: if isAdmin();
     }
     match /vibe_reply_reports/{reportId} {
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       allow update, delete: if isAdmin();
     }
     // Ad reports are written by the reportAd callable (Admin SDK) and read by
     // the reporter or a moderator, matching the other report queues.
     match /ad_reports/{reportId} {
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       allow update, delete: if isAdmin();
     }
     match /group_reports/{reportId} {
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       allow update, delete: if isAdmin();
     }
     match /community_reports/{reportId} {
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       allow update, delete: if isAdmin();
     }
     match /channel_reports/{reportId} {
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       allow update, delete: if isAdmin();
     }
     match /call_reports/{reportId} {
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       allow update, delete: if isAdmin();
     }
     match /moderation_logs/{logId} {
@@ -2619,7 +2848,7 @@ service cloud.firestore {
     // ==================== MESSAGE REPORTS ====================
     match /message_reports/{reportId} {
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.reporterId == uid();
+      allow create: if isSignedIn() && request.resource.data.reporterId == uid() && reportCreateShape('reporterId');
       // Triage state is a moderator decision, exactly as in every other report
       // queue: a reporter must not be able to resolve/rewrite their own report.
       allow update: if isAdmin();
@@ -2738,7 +2967,7 @@ service cloud.firestore {
       // Users create review tickets (reports) and can read their own ticket
       // status; status transitions are admin/server-only.
       allow read: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
-      allow create: if isSignedIn() && (request.resource.data.userId == uid() || request.resource.data.reporterId == uid());
+      allow create: if isSignedIn() && (request.resource.data.get('userId', null) == uid() || request.resource.data.get('reporterId', null) == uid()) && (reportCreateShape('userId') || reportCreateShape('reporterId'));
       allow update: if isAdmin();
       allow delete: if isAdmin();
     }
@@ -2756,15 +2985,24 @@ service cloud.firestore {
     // ==================== CREATOR VERIFICATIONS ====================
     match /creator_verifications/{verificationId} {
       allow read: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.userId == uid();
+      // An application always enters the queue pending. A client-supplied
+      // `status: 'approved'` (or a forged reviewer/decision) would skip review.
+      allow create: if isSignedIn() && request.resource.data.userId == uid() &&
+        request.resource.data.get('status', 'pending') == 'pending' &&
+        !('reviewedBy' in request.resource.data) &&
+        !('reviewedAt' in request.resource.data) &&
+        !('decision' in request.resource.data);
       allow update, delete: if isAdmin();
     }
 
     // ==================== PAYOUT REQUESTS ====================
     match /payout_requests/{requestId} {
+      // Legacy collection with no client or function writer. A signed-in user
+      // could create a payout row with any amount, and an admin could flip it
+      // to paid without moving coins or writing an audit entry. Payouts now
+      // live in `withdrawal_requests` and settle through the server callable.
       allow read: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.userId == uid();
-      allow update, delete: if isAdmin();
+      allow write: if false;
     }
 
 
@@ -2797,7 +3035,10 @@ service cloud.firestore {
     // ==================== FEATURE FLAGS ====================
     match /feature_flags/{flagId} {
       allow read: if isSignedIn();
-      allow write: if isAdmin();
+      // Overrides are written only by the admin-gated `setFeatureFlagOverride`
+      // callable, which validates the registry and writes `moderation_logs`.
+      // A direct admin write bypasses both the validation and the audit trail.
+      allow write: if false;
     }
 
     // ==================== SYSTEM HEALTH / TELEMETRY ====================

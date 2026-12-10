@@ -393,6 +393,46 @@ describe('platform systems journeys (rules enforced)', () => {
     await rulesUnit.assertFails(updateDoc(doc(as(BOB), 'withdrawal_requests', 'w1'), { status: 'cancelled' }));
   });
 
+  test('the public users doc refuses the scoped identity fields (N640 phase 2)', async () => {
+    if (!reachable) return;
+    const { doc, setDoc, updateDoc } = fsMod;
+    // A new owner cannot seed a world-readable bio on users/{uid}.
+    await rulesUnit.assertFails(setDoc(doc(as(ALICE), 'users', 'new_uid'), {
+      displayName: 'New', isPrivate: false, accountStatus: 'active', bio: 'public bio',
+    }));
+    // An existing owner cannot move/copy a bio/website/location onto it either.
+    await rulesUnit.assertFails(updateDoc(doc(as(BOB), 'users', BOB), { bio: 'leaked bio' }));
+    await rulesUnit.assertFails(updateDoc(doc(as(BOB), 'users', BOB), { website: 'https://leak.example' }));
+    await rulesUnit.assertFails(updateDoc(doc(as(BOB), 'users', BOB), { links: [] }));
+    await rulesUnit.assertFails(updateDoc(doc(as(BOB), 'users', BOB), { creatorCategory: 'music' }));
+    await rulesUnit.assertFails(updateDoc(doc(as(BOB), 'users', BOB), { inquiriesEmail: 'bob@example.com' }));
+    // Non-identity profile edits still work.
+    await rulesUnit.assertSucceeds(updateDoc(doc(as(BOB), 'users', BOB), { displayName: 'Bobby' }));
+  });
+
+  test('the creator suite is its own scoped boundary (N640)', async () => {
+    if (!reachable) return;
+    const { doc, setDoc, getDoc, serverTimestamp } = fsMod;
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', BOB), {
+        displayName: 'Bob', isPrivate: false, accountStatus: 'active',
+        privacy: { creatorInfo: 'FOLLOWERS' },
+      });
+      await setDoc(doc(ctx.firestore(), 'users', BOB, 'profile_info', 'creator'), {
+        creatorCategory: 'music', inquiriesEmail: 'bob@example.com', updatedAt: serverTimestamp(),
+      });
+    });
+    await rulesUnit.assertFails(getDoc(doc(as(ALICE), 'users', BOB, 'profile_info', 'creator')));
+    await rulesUnit.assertSucceeds(getDoc(doc(as(BOB), 'users', BOB, 'profile_info', 'creator')));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'follows', `${ALICE}_${BOB}`), {
+        followerId: ALICE, followingId: BOB, createdAt: serverTimestamp(),
+      });
+    });
+    const followerView = await rulesUnit.assertSucceeds(getDoc(doc(as(ALICE), 'users', BOB, 'profile_info', 'creator')));
+    expect(followerView.data().inquiriesEmail).toBe('bob@example.com');
+  });
+
   test('the scoped identity card is a real boundary (N640 phase 1)', async () => {
     if (!reachable) return;
     const { doc, setDoc, getDoc, updateDoc, serverTimestamp } = fsMod;

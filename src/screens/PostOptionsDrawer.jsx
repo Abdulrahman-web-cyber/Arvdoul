@@ -10,7 +10,8 @@ import { VIRTUAL_GIFTS } from '../data/videoData';
 import { GIFT_VALUES, BOOST_DAILY_RATE_COINS } from '../shared/levelConfig.cjs';
 import firestoreService from '../services/firestoreService.js';
 import * as userService from '../services/userService.js';
-import { getBalance, sendGift, boostPost, transferCoins, getUserPosition } from '../services/monetizationService.js';
+import { getBalance, sendGift, boostPost, getUserPosition } from '../services/monetizationService.js';
+import creatorEarningsService from '../services/creatorEarningsService.js';
 import feedService from '../services/feedService.js';
 import { callFunction, FUNCTIONS } from '../services/callableService.js';
 import { useTheme } from '../context/ThemeContext';
@@ -700,9 +701,13 @@ export default function PostOptionsDrawer({
     dispatchUI({ type: 'SET_LOADING_ACTION', payload: 'tip' });
     try {
       const idempotencyKey = newIdempotencyKey();
-      const result = await callWithRetry(() =>
-        transferCoins(currentUser.uid, ownerId, amount, 'tip', { postId: safePost.id }, idempotencyKey)
-      );
+      const result = await creatorEarningsService.sendTip({
+        recipientUid: ownerId,
+        amount,
+        contextType: 'post',
+        contextId: safePost.id,
+        idempotencyKey,
+      });
       if (!isValidVersion('tip', version) || !mountedRef.current) return;
       if (result.success) { toast.success(`Tipped ${amount} coins`); debouncedAnalytics('post_option_click', { action: 'tip', postId: safePost.id, amount }); }
       else toast.error(result.error || 'Tip failed');

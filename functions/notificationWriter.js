@@ -110,13 +110,14 @@ async function isBlockedPair(db, senderId, recipientId) {
     );
     return Boolean(outgoing?.exists || incoming?.exists);
   } catch (err) {
-    // Fail open: a graph blip must not stop a legitimate notification.
-    log('WARNING', 'Notification block check failed; allowing write', {
+    // A block must cut the notification channel. If the graph cannot be read,
+    // fail closed rather than deliver a blocked party's notice.
+    log('ERROR', 'Notification block check failed; withholding write', {
       senderId,
       recipientId,
       error: err.message,
     });
-    return false;
+    return true;
   }
 }
 

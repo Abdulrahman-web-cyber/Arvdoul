@@ -54,14 +54,16 @@ describe('feed ranking determinism and cost', () => {
   });
 });
 
-describe('coin ledger integrity', () => {
+describe('purchased-coin ledger integrity', () => {
   const fn = read('functions/monetization.js');
 
-  test('a paid boost leaves system/coin_supply', () => {
-    const boostBlock = fn.slice(fn.indexOf('const newBalance = boostBal.coins - totalCost;'));
-    const window = boostBlock.slice(0, 2000);
-    expect(window).toMatch(/system'\)\.doc\('coin_supply'\)/);
-    expect(window).toMatch(/increment\(-totalCost\)/);
+  test('a paid boost debits purchased-coin allocations, not a fabricated supply counter', () => {
+    const start = fn.indexOf('exports.boostPost');
+    expect(start).toBeGreaterThan(-1);
+    const next = fn.indexOf('exports.', start + 1);
+    const body = fn.slice(start, next === -1 ? undefined : next);
+    expect(body).toContain('spendPurchasedCoins(t, {');
+    expect(body).not.toContain("doc('coin_supply')");
   });
 
   test('self-gifting is rejected, not merely flagged', () => {
@@ -69,10 +71,13 @@ describe('coin ledger integrity', () => {
     expect(fn).not.toMatch(/if \(preAuthorUid && senderUid === preAuthorUid && GIFT_SELF_SEND_FLAG\) \{/);
   });
 
-  test('the ad reward is a fixed unit and rejects a malformed duration', () => {
-    expect(fn).toMatch(/Number\.isFinite\(reportedSeconds\) \|\| reportedSeconds <= 0/);
-    expect(fn).toMatch(/const reward = AD_REWARD_PER_30S;/);
-    expect(fn).not.toMatch(/Math\.max\(1, Math\.floor\(watchedSeconds \/ 30\)\) \* AD_REWARD_PER_30S/);
+  test('rewarded ads grant XP only and never mint coins', () => {
+    const body = fn.slice(fn.indexOf('exports.watchAd'));
+    expect(body).toContain("rewardType: 'xp'");
+    expect(body).toContain('coinsAdded: 0');
+    expect(body).toContain('rewardCoins: 0');
+    expect(body).not.toContain('AD_REWARD_PER_30S');
+    expect(body).not.toContain('coinsAdded: reward');
   });
 
   test('a second live subscription cannot be created over an existing one', () => {
@@ -80,34 +85,21 @@ describe('coin ledger integrity', () => {
     expect(fn).toMatch(/already have an active/);
   });
 
-  test('the per-reason daily cap is atomic and bounded', () => {
-    const addCoins = fn.slice(fn.indexOf('CLIENT_ADD_REASON_LIMITS'));
-    const body = addCoins.slice(0, 12000);
-    expect(body).toMatch(/enforceDailyLimit\(uid, amount, `addcoins_\$\{reason\}`, dailyLimit\.dailyCoins\)/);
-    // The old shape: an unbounded read of every transaction for the day.
-    expect(body).not.toMatch(/\.where\('createdAt', '>=', todayStart\)[\s\S]{0,200}\.get\(\);/);
+  test('the client coin faucet is retired', () => {
+    expect(fn).not.toContain('CLIENT_ADD_REASON_LIMITS');
+    const addCoins = fn.slice(fn.indexOf('exports.addCoins'));
+    expect(addCoins).toContain('Free coin rewards are disabled.');
   });
 });
 
 describe('client-mintable reward reasons', () => {
   const fn = read('functions/monetization.js');
-  const src = fs.readdirSync('src', { recursive: true })
-    .filter((f) => typeof f === 'string' && /\.(js|jsx)$/.test(f) && !f.includes('__tests__'))
-    .map((f) => fs.readFileSync(path.join('src', f), 'utf8'))
-    .join('\n');
 
-  test('every reason the server lets a client mint has a real caller', () => {
-    const block = fn.slice(fn.indexOf('CLIENT_ADD_REASON_LIMITS'));
-    const body = block.slice(0, block.indexOf('};'));
-    const reasons = [...body.matchAll(/^\s{2}([a-z_]+):\s*\{ perTx/gm)].map((m) => m[1]);
-    expect(reasons.length).toBeGreaterThan(0);
-    for (const reason of reasons) {
-      expect(src).toContain(`'${reason}'`);
-    }
+  test('there is no client-mintable reason allowlist', () => {
+    expect(fn).not.toContain('CLIENT_ADD_REASON_LIMITS');
   });
 
   test('the verified ad path is not duplicated by a client-mintable reason', () => {
-    const block = fn.slice(fn.indexOf('CLIENT_ADD_REASON_LIMITS'));
-    expect(block.slice(0, block.indexOf('};'))).not.toContain('watch_ad:');
+    expect(fn).not.toContain('watch_ad:');
   });
 });

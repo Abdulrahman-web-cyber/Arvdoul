@@ -102,18 +102,22 @@ describe('trending ranking (N655)', () => {
     expect(feed).toContain('if (source !== \'sponsored\' && !Number.isFinite(p._score)) {');
   });
 
+  test('the persisted trendingScore is read when the scheduler has written one', () => {
+    expect(feed).toContain('const persistedTrend = Number(p.trendingScore);');
+    expect(feed).toContain("Number.isFinite(persistedTrend) && persistedTrend > 0 ? persistedTrend : computedTrend");
+  });
 });
 
 describe('notification delivery (T19, T20)', () => {
   const fn = read('functions/notifications.js');
 
   test('a push is only queued once a notification record was delivered (T19)', () => {
-    const enqueueAt = fn.indexOf('const enqueuePushTask = async () => {');
+    const enqueueAt = fn.indexOf('const enqueuePushTask = async (resolvedNotificationId = null) => {');
     const writeAt = fn.indexOf('const notificationId = await writeNotification(recipientId');
     expect(enqueueAt).toBeGreaterThan(-1);
     expect(writeAt).toBeGreaterThan(-1);
     // The helper is defined before the inbox decision and called after it.
-    expect(fn).toMatch(/if \(notificationId\) await enqueuePushTask\(\);/);
+    expect(fn).toMatch(/if \(notificationId\) await enqueuePushTask\(notificationId\);/);
     expect(fn).not.toMatch(/const pushQueueRef = db\.collection\('push_queue'\)\.doc\(pushId\);\n\s*await pushQueueRef\.set/);
   });
 

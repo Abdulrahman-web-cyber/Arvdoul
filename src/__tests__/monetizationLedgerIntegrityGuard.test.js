@@ -27,11 +27,47 @@ describe('withdrawals', () => {
   const fn = read('functions/withdrawalSettlement.js');
 
   test('a completed payout settles its lock rows (T06)', () => {
-    const start = fn.indexOf('const lockSnapshot = await t.get(');
+    const start = fn.indexOf('async function settleWithdrawal');
     expect(start).toBeGreaterThan(-1);
-    const txBody = fn.slice(start, start + 14000);
+    const txBody = fn.slice(start, start + 20000);
     expect(txBody).toContain("status: 'settled'");
     expect(txBody).toContain('lockSnapshot.forEach');
+  });
+});
+
+describe('coin purchases', () => {
+  const fn = read('functions/monetization.js');
+
+  test('refund intent is recorded before Stripe moves money (crash-safe)', () => {
+    const fnText = read('functions/monetization.js');
+    const start = fnText.indexOf('async function refundUncreditedCoinPurchase');
+    const body = fnText.slice(start, start + 4000);
+    expect(body.indexOf("status: 'refund_pending'")).toBeGreaterThan(-1);
+    expect(body.indexOf("status: 'refund_pending'")).toBeLessThan(body.indexOf('stripe.refunds.create({'));
+    const ad = read('functions/advertising.js');
+    expect(ad.indexOf("status: 'refund_pending'")).toBeLessThan(ad.indexOf('stripe.refunds.create({'));
+  });
+
+  test('an authorized but unsettled charge is canceled or reconciled', () => {
+    const fnText = read('functions/monetization.js');
+    const start = fnText.indexOf('exports.purchaseCoins');
+    const body = fnText.slice(start, start + 18000);
+    expect(body).toContain('cancelUnsettledPaymentIntent({');
+    expect(body.indexOf('cancelUnsettledPaymentIntent({')).toBeLessThan(body.indexOf("Payment not completed (status:"));
+    const ad = read('functions/advertising.js');
+    expect(ad).toContain('cancelUnsettledAdPayment({');
+  });
+
+  test('a settled charge whose credit fails is refunded, not silently kept (T05)', () => {
+    const start = fn.indexOf('exports.purchaseCoins');
+    expect(start).toBeGreaterThan(-1);
+    const body = fn.slice(start, start + 16000);
+    expect(body).toContain('let result;');
+    expect(body).toContain('catch (grantErr)');
+    expect(body).toContain('refundUncreditedCoinPurchase({');
+    expect(fn).toContain('stripe.refunds.create({');
+    expect(fn).toContain("idempotencyKey: `refund_${key}`");
+    expect(fn).toContain("status: 'refund_failed'");
   });
 });
 

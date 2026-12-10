@@ -64,11 +64,12 @@ describe('withdrawal settlement is provider-aware (static)', () => {
     expect(settlement).toMatch(/terminal: true/);
   });
 
-  test('requestWithdrawal validates the method before locking coins', () => {
+  test('requestWithdrawal is closed before locking coins', () => {
     const monetization = readFile('functions/monetization.js');
-    const body = monetization.slice(monetization.indexOf('exports.requestWithdrawal'));
-    expect(body).toContain('STRIPE_PAYOUT_METHODS.has(paymentMethod)');
-    expect(body).toContain('Unsupported payout method');
+    const start = monetization.indexOf('exports.requestWithdrawal');
+    const body = monetization.slice(start, monetization.indexOf('\nexports.', start + 10));
+    expect(body).toContain('Coin withdrawals are disabled');
+    expect(body).not.toContain('lockedCoins');
   });
 });
 

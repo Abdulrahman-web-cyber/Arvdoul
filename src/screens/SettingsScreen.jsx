@@ -585,6 +585,24 @@ export default function SettingsScreen() {
   // single document) AND mirror to `user_settings/{uid}.notificationPreferences`
   // — the document the server actually reads when dispatching a notification.
   // Without the mirror these switches were inert.
+  // Server-side category preferences live in `user_settings/{uid}` and are read
+  // by `functions/notificationWriter.js#shouldDeliver`. Writing only the
+  // `users/{uid}.settings` mirror left every category toggle inert, so every
+  // switch below must update both documents.
+  const handleNotificationCategory = useCallback(async (category, value) => {
+    const path = `notifications.${category}`;
+    try {
+      await updateSetting(path, value);
+      if (uid) {
+        const { default: notificationsService } = await import('../services/notificationsService.js');
+        await notificationsService.updateUserNotificationPreferences(uid, { [category]: value });
+      }
+    } catch (err) {
+      logger.warn('[Settings] Notification category update failed:', { error: err?.message, category });
+      toast.error(err?.message || 'Could not update notification settings.');
+    }
+  }, [uid, updateSetting]);
+
   const handleNotificationChannel = useCallback(async (path, value) => {
     if (!uid) {
       await updateSetting(path, value);
@@ -986,70 +1004,70 @@ export default function SettingsScreen() {
             label="Direct messages"
             description="Alerts for new one-to-one messages"
             checked={settings?.notifications?.directMessages !== false}
-            onChange={(v) => updateSetting('notifications.directMessages', v)}
+            onChange={(v) => handleNotificationCategory('directMessages', v)}
           />
           <ToggleRow
             icon={Users}
             label="Group messages"
             description="Alerts for group chats and spaces"
             checked={settings?.notifications?.groupMessages !== false}
-            onChange={(v) => updateSetting('notifications.groupMessages', v)}
+            onChange={(v) => handleNotificationCategory('groupMessages', v)}
           />
           <ToggleRow
             icon={AtSign}
             label="Mentions & replies"
             description="When someone mentions or replies to you"
             checked={settings?.notifications?.mentions !== false}
-            onChange={(v) => updateSetting('notifications.mentions', v)}
+            onChange={(v) => handleNotificationCategory('mentions', v)}
           />
           <ToggleRow
             icon={Phone}
             label="Incoming calls"
             description="Voice and video call alerts"
             checked={settings?.notifications?.callNotifications !== false}
-            onChange={(v) => updateSetting('notifications.callNotifications', v)}
+            onChange={(v) => handleNotificationCategory('callNotifications', v)}
           />
           <ToggleRow
             icon={Gift}
             label="Coins & gifts received"
             description="Tips, patronage, and coin transfers"
             checked={settings?.notifications?.giftNotifications !== false}
-            onChange={(v) => updateSetting('notifications.giftNotifications', v)}
+            onChange={(v) => handleNotificationCategory('giftNotifications', v)}
           />
           <ToggleRow
             icon={Users}
             label="Community activity"
             description="New discussions and replies in your communities"
             checked={settings?.notifications?.communityActivity !== false}
-            onChange={(v) => updateSetting('notifications.communityActivity', v)}
+            onChange={(v) => handleNotificationCategory('communityActivity', v)}
           />
           <ToggleRow
             icon={Bell}
             label="Community announcements"
             description="Pinned broadcasts from community admins"
             checked={settings?.notifications?.communityAnnouncements !== false}
-            onChange={(v) => updateSetting('notifications.communityAnnouncements', v)}
+            onChange={(v) => handleNotificationCategory('communityAnnouncements', v)}
           />
           <ToggleRow
             icon={Calendar}
             label="Events & reminders"
             description="Upcoming live streams and community events"
             checked={settings?.notifications?.eventNotifications !== false}
-            onChange={(v) => updateSetting('notifications.eventNotifications', v)}
+            onChange={(v) => handleNotificationCategory('eventNotifications', v)}
           />
           <ToggleRow
             icon={Sparkles}
             label="Creator requests"
             description="Collaboration invites and creator verification updates"
             checked={settings?.notifications?.creatorRequests !== false}
-            onChange={(v) => updateSetting('notifications.creatorRequests', v)}
+            onChange={(v) => handleNotificationCategory('creatorRequests', v)}
           />
           <ToggleRow
             icon={Crown}
             label="Royal & civic announcements"
             description="Platform governance notices and civic rank milestones"
             checked={settings?.notifications?.royalAnnouncements !== false}
-            onChange={(v) => updateSetting('notifications.royalAnnouncements', v)}
+            onChange={(v) => handleNotificationCategory('royalAnnouncements', v)}
           />
         </Section>
 

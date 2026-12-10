@@ -15,11 +15,11 @@ import { useAuth } from '../../context/AuthContext';
 import { getMonetizationService } from '../../services/monetizationService';
 import advertisingService from '../../services/advertisingService';
 import { adMobService, getAdNetworkConfig } from '../../services/adMobService';
-import { AD_REWARD_COINS } from '../../shared/levelConfig.cjs';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { logIgnored } from '../../utils/logIgnored.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { XP_RULES } from '../../shared/levelConfig.cjs';
 
 const adMediaUrl = (ad) => ad?.mediaUrl || ad?.media?.url || ad?.imageUrl || ad?.thumbnailUrl || null;
 const adClickUrl = (ad) => ad?.clickUrl || ad?.destinationUrl || ad?.link || ad?.url || null;
@@ -251,8 +251,8 @@ export default function SponsoredPostCard({
             network: 'admob',
             adUnitId: nativeRes.adUnitId,
           });
-          const coins = rewardResult?.coinsAdded ?? AD_REWARD_COINS;
-          toast.success(`You earned +${coins} Arvdoul Coins!`, {
+          const xp = Number(rewardResult?.xpAwarded) || 0;
+          toast.success(xp > 0 ? `You earned +${xp} XP! Rewarded ads are non-cash.` : 'Ad completed. Daily XP cap reached.', {
             description: 'Reward verified and credited to your balance.',
           });
           return;
@@ -290,9 +290,9 @@ export default function SponsoredPostCard({
     try {
       const svc = getMonetizationService();
       const rewardResult = await svc.watchAd(placement, ad.id, 15);
-      const coins = rewardResult?.coinsAdded ?? AD_REWARD_COINS;
-      toast.success(`You earned +${coins} Arvdoul Coins!`, {
-        description: 'Coins have been deposited directly into your balance.',
+      const xp = Number(rewardResult?.xpAwarded) || 0;
+      toast.success(`You earned +${xp} XP! Rewarded ads are non-cash.`, {
+        description: 'Rewarded ads grant XP only — no cash or coins.',
       });
       setIsWatchingModalOpen(false);
     } catch (err) {
@@ -398,16 +398,16 @@ export default function SponsoredPostCard({
           </div>
 
           <div className="flex items-center gap-2 relative">
-            {/* Rewarded Button: Watch for Coins (only for network ads backed by ads/{adId}) */}
+            {/* Rewarded Button: Watch for XP (only for network ads backed by ads/{adId}) */}
             {!ad.isCampaignAd && (
               <button
                 type="button"
                 onClick={handleStartWatch}
                 className="flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition cursor-pointer tabular-nums"
-                title="Watch full ad to earn coins"
+                title="Watch full ad to earn XP"
               >
                 <Gift className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
-                <span>+{AD_REWARD_COINS} Coins</span>
+                <span>+{XP_RULES.ad_reward_claimed.xp} XP</span>
               </button>
             )}
 
@@ -620,7 +620,7 @@ export default function SponsoredPostCard({
                   )}
                 >
                   <Gift className="w-4 h-4" />
-                  <span>{isClaiming ? "Crediting..." : `Claim +${AD_REWARD_COINS} Golden Coins`}</span>
+                  <span>{isClaiming ? "Claiming..." : `Claim +${XP_RULES.ad_reward_claimed.xp} XP`}</span>
                 </button>
               </div>
             </motion.div>

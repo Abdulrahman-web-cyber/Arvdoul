@@ -44,6 +44,7 @@ export const FUNCTIONS = {
   APPLY_VERIFICATION_DECISION: 'applyVerificationDecision',
   GET_ECONOMY_SUMMARY: 'getEconomySummary',
   ADMIN_DECIDE_WITHDRAWAL: 'adminDecideWithdrawal',
+  ADMIN_CLEAR_PAYOUT_HOLD: 'adminClearPayoutHold',
   ADMIN_LIST_COMMUNITIES: 'adminListCommunities',
   ADMIN_SET_COMMUNITY_VERIFIED: 'adminSetCommunityVerified',
   ADMIN_ISSUE_COMMUNITY_STRIKE: 'adminIssueCommunityStrike',
@@ -215,12 +216,19 @@ export const FUNCTIONS = {
   SPEND_COINS: 'spendCoins',
   TRANSFER_COINS: 'transferCoins',
   SEND_GIFT: 'sendGift',
+  SEND_CREATOR_TIP: 'sendCreatorTip',
   SEND_MESSAGE_GIFT: 'sendMessageGift',
   SEND_VIBE_GIFT: 'sendVibeGift',
   SEND_LIVE_GIFT: 'sendLiveGift',
   SEND_LIVE_TIP: 'sendLiveTip',
   BOOST_POST: 'boostPost',
   REQUEST_WITHDRAWAL: 'requestWithdrawal',
+  GET_CREATOR_CASH_BALANCE: 'getCreatorCashBalance',
+  REQUEST_CREATOR_PAYOUT: 'requestCreatorPayout',
+  GET_CREATOR_PAYOUTS: 'getCreatorPayouts',
+  APPROVE_CREATOR_PAYOUT: 'approveCreatorPayout',
+  REJECT_CREATOR_PAYOUT: 'rejectCreatorPayout',
+  ADMIN_LIST_CREATOR_PAYOUTS: 'adminListCreatorPayouts',
   RECORD_AD_IMPRESSION: 'recordAdImpression',
   GET_SPONSORED_SEARCH_RESULT: 'getSponsoredSearchResult',
   GET_AD: 'getAd',
@@ -410,6 +418,14 @@ export async function applyUserAdminAction(userId, action) {
 }
 
 /**
+ * Admin economy: release a payout hold after a dispute/refund shortfall is
+ * reviewed. The reason is required and audit-logged server-side.
+ */
+export async function clearPayoutHold(userId, reason) {
+  return callFunction(FUNCTIONS.ADMIN_CLEAR_PAYOUT_HOLD, { userId, reason });
+}
+
+/**
  * Admin maintenance: re-sync the denormalised `authorIsPrivate` flag on legacy
  * posts (published before the field existed). Admin-gated and audit-logged
  * server-side; paged/resumable, so it can be re-run until it reports 0 updates.
@@ -429,5 +445,6 @@ export default {
   listAdmins,
   listUsers,
   applyUserAdminAction,
+  clearPayoutHold,
   backfillPostPrivacy,
 };

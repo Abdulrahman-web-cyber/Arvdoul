@@ -22,19 +22,20 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const feed = fs.readFileSync(path.join(root, 'functions/feed.js'), 'utf8');
 const video = fs.readFileSync(path.join(root, 'functions/video.js'), 'utf8');
 const notifications = fs.readFileSync(path.join(root, 'functions/notifications.js'), 'utf8');
+const graphHelpers = fs.readFileSync(path.join(root, 'functions/graphHelpers.js'), 'utf8');
 
 describe('functions/feed.js block filter', () => {
-  test('resolveHiddenAuthorIds reads both block directions', () => {
+  test('resolveHiddenAuthorIds delegates to the mutual block helper', () => {
     const helper = feed.slice(feed.indexOf('async function resolveHiddenAuthorIds'));
     const body = helper.slice(0, helper.indexOf('\n}\n'));
-    expect(body).toContain("where('blockerId', '==', userId)");
-    expect(body).toContain("where('blockedId', '==', userId)");
+    expect(body).toContain('readMutualBlockIds(userId)');
   });
 
-  test('no feed builder reads only the outgoing block direction', () => {
-    const inlineBlockReads = feed.match(/db\.collection\('blocks'\)/g) || [];
-    expect(inlineBlockReads.length).toBe(2); // both directions, inside the helper
-    expect(feed).not.toMatch(/const blockedSnap = await db\.collection\('blocks'\)/);
+  test('the shared helper reads both block directions, paginated', () => {
+    expect(graphHelpers).toContain("readAllEdgeIds('blocks', 'blockerId', 'blockedId'");
+    expect(graphHelpers).toContain("readAllEdgeIds('blocks', 'blockedId', 'blockerId'");
+    expect(graphHelpers).toContain('.limit(pageSize)');
+    expect(graphHelpers).toContain('startAfter(cursor)');
   });
 });
 
@@ -42,8 +43,7 @@ describe('functions/video.js recommendations block filter', () => {
   test('getVideoRecommendations reads both block directions', () => {
     const start = video.indexOf('exports.getVideoRecommendations');
     const body = video.slice(start, video.indexOf('//  14. watermarkVideo'));
-    expect(body).toContain("where('blockerId', '==', uid)");
-    expect(body).toContain("where('blockedId', '==', uid)");
+    expect(body).toContain('readMutualBlockIds(uid)');
   });
 
   test('recommendations exclude hidden authors on both the same-creator and tag paths', () => {

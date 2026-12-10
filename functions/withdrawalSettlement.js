@@ -79,7 +79,7 @@ async function resolvePayoutProvider(withdrawalData) {
  * transaction. Idempotent: a request already in a terminal state is left
  * alone, so a retried approval/rejection cannot double-release.
  */
-async function rejectAndRelease(withdrawalId, withdrawalData, failureReason) {
+async function rejectAndRelease(withdrawalId, withdrawalData, failureReason, { allowSentPayout = false } = {}) {
   const withdrawalRef = db.collection('withdrawal_requests').doc(withdrawalId);
   await db.runTransaction(async (t) => {
     // Firestore transactions require every read BEFORE the first write. The
@@ -88,14 +88,30 @@ async function rejectAndRelease(withdrawalId, withdrawalData, failureReason) {
     // a withdrawal failed and the creator's locked coins stayed stranded.
     const freshSnap = await t.get(withdrawalRef);
     if (!freshSnap.exists) return;
-    const status = freshSnap.data().status;
-    if (status !== 'pending' && status !== 'pending_review') return;
+    const fresh = freshSnap.data();
+    const status = fresh.status;
+    const allowedStatus = status === 'pending' || status === 'pending_review'
+      || (allowSentPayout && status === 'processing');
+    if (!allowedStatus) return;
+    // A payout that already left the platform cannot be rejected by returning
+    // the locked coins: that would pay the creator twice. It must be settled
+    // (idempotent payout retry) or reversed by the provider failure webhook.
+    if (!allowSentPayout && (fresh.stripePayoutId || fresh.providerPayoutId || fresh.payoutMayExist === true)) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        'A payout has already been sent for this withdrawal; wait for its provider status instead of rejecting it.'
+      );
+    }
     const lockSnapshot = await t.get(
       db.collection('coin_transactions')
         .where('metadata.withdrawalId', '==', withdrawalId)
         .where('type', '==', 'withdrawal_lock')
     );
-    writeCoinBalance(t, withdrawalData.userId, { lockedCoins: admin.firestore.FieldValue.increment(-withdrawalData.amount) });
+    const balance = await readCoinBalance(t, withdrawalData.userId, { fallbackToPublic: true });
+    const amount = Math.max(0, Math.round(Number(withdrawalData.amount) || 0));
+    writeCoinBalance(t, withdrawalData.userId, {
+      lockedCoins: Math.max(0, Math.max(0, Number(balance.lockedCoins) || 0) - amount),
+    });
     lockSnapshot.forEach((doc) => t.update(doc.ref, {
       status: 'cancelled',
       cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -212,10 +228,24 @@ async function settleWithdrawal(deps, withdrawalId, action) {
       if (freshSnap.data().status !== 'processing' || freshSnap.data().lockOwner !== serverId) {
         throw new Error('Invalid lock state.');
       }
+      if ((await t.get(db.collection('users_private').doc(withdrawalData.userId))).data()?.payoutHold === true) {
+        throw new functions.https.HttpsError('failed-precondition', 'Payouts on hold.');
+      }
       const bal = await readCoinBalance(t, withdrawalData.userId, { fallbackToPublic: true });
       const balance = bal.coins;
       const locked = bal.lockedCoins;
+      const lockSnapshot = await t.get(
+        db.collection('coin_transactions')
+          .where('metadata.withdrawalId', '==', withdrawalId)
+          .where('type', '==', 'withdrawal_lock')
+      );
       if (locked < withdrawalData.amount || balance < withdrawalData.amount) {
+        if (freshSnap.data().payoutMayExist === true || freshSnap.data().stripePayoutId) {
+          throw new functions.https.HttpsError(
+            'failed-precondition',
+            'This withdrawal has an uncertain payout state; reconcile it before releasing the locked coins.'
+          );
+        }
         const releaseAmount = Math.min(withdrawalData.amount, locked);
         if (releaseAmount > 0) {
           const releasePatch = { lockedCoins: admin.firestore.FieldValue.increment(-releaseAmount) };
@@ -225,6 +255,10 @@ async function settleWithdrawal(deps, withdrawalId, action) {
           }
           writeCoinBalance(t, withdrawalData.userId, releasePatch);
         }
+        lockSnapshot.forEach((doc) => t.update(doc.ref, {
+          status: 'cancelled',
+          cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
+        }));
         t.update(withdrawalRef, {
           status: 'failed',
           failureReason: 'Insufficient balance before payout.',
@@ -246,6 +280,22 @@ async function settleWithdrawal(deps, withdrawalId, action) {
     const usdAmount = coinsToUsd(withdrawalData.amount);
     const stripeAmount = Math.round(usdAmount * 100);
     const stripeIdempotencyKey = `wd_${withdrawalId}`;
+    if (!stripe || typeof stripe.payouts?.create !== 'function') {
+      // No provider call was attempted, so this is a definite non-payout: clear
+      // the lock without marking the payout as possibly existing.
+      await withdrawalRef.update({
+        status: 'pending',
+        processingError: 'Payments are not configured.',
+        lockOwner: admin.firestore.FieldValue.delete(),
+        lockExpiresAt: admin.firestore.FieldValue.delete(),
+      });
+      throw new functions.https.HttpsError('failed-precondition', 'Payments are not configured.');
+    }
+    // Mark the intent before the network call. A crash between Stripe creating
+    // the payout and this document recording its id must not let recovery reset
+    // the request to `pending` and a reject release coins for a payout that
+    // already left the platform.
+    await withdrawalRef.update({ payoutMayExist: true });
     let payout;
     try {
       payout = await stripe.payouts.create(
@@ -253,14 +303,41 @@ async function settleWithdrawal(deps, withdrawalId, action) {
         { idempotencyKey: stripeIdempotencyKey, stripeAccount: provider.accountId }
       );
     } catch (stripeError) {
+      // A request rejection (invalid amount/destination) is a definite
+      // non-payout. A network/API error is ambiguous: the payout may exist, so
+      // the retry must reuse the same idempotency key and a reject must not
+      // return coins while a payout could be in flight.
+      const definiteRejection = stripeError?.type === 'StripeInvalidRequestError'
+        || stripeError?.type === 'StripeCardError';
       await withdrawalRef.update({
         status: 'pending',
         processingError: stripeError.message,
+        ...(definiteRejection
+          ? { payoutMayExist: admin.firestore.FieldValue.delete() }
+          : { payoutMayExist: true }),
         lockOwner: admin.firestore.FieldValue.delete(),
         lockExpiresAt: admin.firestore.FieldValue.delete(),
       });
-      throw new functions.https.HttpsError('unavailable', `Stripe payout failed: ${stripeError.message}`);
+      throw new functions.https.HttpsError(
+        definiteRejection ? 'failed-precondition' : 'unavailable',
+        `Stripe payout failed: ${stripeError.message}`
+      );
     }
+
+    if (!payout || payout.status === 'failed' || payout.status === 'canceled') {
+      // No money left the platform; release the creator's locked coins rather
+      // than leaving the request in a state that retries the same failed
+      // idempotency key forever.
+      await rejectAndRelease(
+        withdrawalId,
+        withdrawalData,
+        `Payout provider returned ${payout?.status || 'no payout'}.`,
+        { allowSentPayout: true },
+      );
+      throw new functions.https.HttpsError('unavailable', 'The payout provider did not complete the payout.');
+    }
+
+    await withdrawalRef.update({ stripePayoutId: payout.id, providerPayoutId: payout.id });
 
     await runTransaction(async (t) => {
       const finalSnap = await t.get(withdrawalRef);
@@ -281,11 +358,12 @@ async function settleWithdrawal(deps, withdrawalId, action) {
           .where('type', '==', 'withdrawal_lock')
       );
 
-      if (currentLocked < withdrawalData.amount || currentBalance < withdrawalData.amount) {
-        t.update(withdrawalRef, { status: 'failed', failureReason: 'Insufficient balance at finalization.' });
-        throw new Error('Insufficient balance.');
-      }
-
+      // The Stripe payout is already sent, so this transaction must never mark
+      // the withdrawal failed: that would leave the creator paid AND locked.
+      // A concurrent admin debit can only shorten the balance; record the
+      // shortfall on the payout and still debit the full amount.
+      const settlementShortfall = Math.max(0, withdrawalData.amount - currentBalance);
+      const lockShortfall = Math.max(0, withdrawalData.amount - currentLocked);
       const finalizePatch = finalBal.data?.coins === undefined
         ? {
             coins: currentBalance - withdrawalData.amount,
@@ -294,10 +372,27 @@ async function settleWithdrawal(deps, withdrawalId, action) {
           }
         : {
             coins: admin.firestore.FieldValue.increment(-withdrawalData.amount),
-            lockedCoins: admin.firestore.FieldValue.increment(-withdrawalData.amount),
+            // Clamp: a concurrent debit can leave less locked than the request;
+            // an increment would drive lockedCoins negative and inflate the
+            // available balance.
+            lockedCoins: Math.max(0, currentLocked - withdrawalData.amount),
             lastWithdrawalCompletedAt: admin.firestore.FieldValue.serverTimestamp(),
           };
       writeCoinBalance(t, withdrawalData.userId, finalizePatch);
+      if (settlementShortfall > 0 || lockShortfall > 0) {
+        t.set(db.collection('admin_notifications').doc(`withdrawal_shortfall_${withdrawalId}`), {
+          type: 'withdrawal_settlement_shortfall',
+          withdrawalId,
+          userId: withdrawalData.userId,
+          amount: withdrawalData.amount,
+          currentBalance,
+          currentLocked,
+          settlementShortfall,
+          lockShortfall,
+          payoutId: payout.id,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+      }
 
       const finalTxRef = db.collection('coin_transactions').doc();
       t.set(finalTxRef, {
@@ -333,9 +428,12 @@ async function settleWithdrawal(deps, withdrawalId, action) {
       t.update(withdrawalRef, {
         status: 'completed',
         stripePayoutId: payout.id,
+        ...(settlementShortfall > 0 ? { settlementShortfall } : {}),
+        ...(lockShortfall > 0 ? { lockShortfall } : {}),
         processedAt: admin.firestore.FieldValue.serverTimestamp(),
         lockOwner: admin.firestore.FieldValue.delete(),
         lockExpiresAt: admin.firestore.FieldValue.delete(),
+        payoutMayExist: admin.firestore.FieldValue.delete(),
       });
     });
 
@@ -346,4 +444,102 @@ async function settleWithdrawal(deps, withdrawalId, action) {
   return rejectAndRelease(withdrawalId, withdrawalData);
 }
 
-module.exports = { settleWithdrawal, STRIPE_PAYOUT_METHODS };
+
+/**
+ * A Stripe payout can fail after `settleWithdrawal` marked the request
+ * completed (bank rejection, closed account, compliance hold). The coins were
+ * already burned and the balance debited, so the failure must be reversed:
+ * restore the creator's coins and supply, and record the request as failed so
+ * it can be requested again. Idempotent on the request status.
+ */
+async function reverseFailedPayout(payoutId, { reason = '', createLedgerEntry } = {}) {
+  if (!payoutId) return { success: false, reason: 'missing payout id' };
+  const query = await db.collection('withdrawal_requests')
+    .where('stripePayoutId', '==', payoutId).limit(1).get();
+  if (query.empty) return { success: false, reason: 'withdrawal not found' };
+  const withdrawalRef = query.docs[0].ref;
+  const withdrawalId = withdrawalRef.id;
+
+  return db.runTransaction(async (t) => {
+    const freshSnap = await t.get(withdrawalRef);
+    if (!freshSnap.exists) return { success: false, reason: 'withdrawal not found' };
+    const withdrawal = freshSnap.data();
+    if (['failed', 'rejected'].includes(withdrawal.status)) {
+      return { success: true, alreadyReversed: true, withdrawalId };
+    }
+
+    const balance = await readCoinBalance(t, withdrawal.userId, { fallbackToPublic: true });
+    const lockSnapshot = await t.get(
+      db.collection('coin_transactions')
+        .where('metadata.withdrawalId', '==', withdrawalId)
+        .where('type', '==', 'withdrawal_lock')
+    );
+    const amount = Math.max(0, Number(withdrawal.amount) || 0);
+    const wasCompleted = withdrawal.status === 'completed';
+
+    if (wasCompleted && amount > 0) {
+      writeCoinBalance(t, withdrawal.userId, {
+        coins: balance.data?.coins === undefined
+          ? balance.coins + amount
+          : admin.firestore.FieldValue.increment(amount),
+      });
+      const txRef = db.collection('coin_transactions').doc();
+      t.set(txRef, {
+        userId: withdrawal.userId,
+        type: 'credit',
+        amount,
+        reason: 'withdrawal_payout_failed',
+        metadata: { withdrawalId, stripePayoutId: payoutId },
+        idempotencyKey: `withdrawal_payout_failed_${payoutId}`,
+        balanceAfter: balance.coins + amount,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+      });
+      if (typeof createLedgerEntry === 'function') {
+        createLedgerEntry(t, 'system:reserve', `users:${withdrawal.userId}`, amount, {
+          reason: 'withdrawal_payout_failed',
+          transactionId: txRef.id,
+          payoutId,
+        });
+      }
+      t.set(db.collection('system').doc('coin_supply'), {
+        totalCoins: admin.firestore.FieldValue.increment(amount),
+      }, { merge: true });
+    } else if (!wasCompleted && amount > 0) {
+      const locked = Math.max(0, Number(balance.lockedCoins) || 0);
+      const releaseAmount = Math.min(amount, locked);
+      if (releaseAmount > 0) {
+        writeCoinBalance(t, withdrawal.userId, {
+          lockedCoins: balance.data?.coins === undefined
+            ? Math.max(0, locked - releaseAmount)
+            : admin.firestore.FieldValue.increment(-releaseAmount),
+        });
+      }
+      lockSnapshot.forEach((doc) => t.update(doc.ref, {
+        status: 'cancelled',
+        cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
+      }));
+    }
+
+    t.update(withdrawalRef, {
+      status: 'failed',
+      failureReason: String(reason || 'Payout provider failed the transfer').slice(0, 500),
+      payoutFailedAt: admin.firestore.FieldValue.serverTimestamp(),
+      ...(wasCompleted ? { payoutReversedAt: admin.firestore.FieldValue.serverTimestamp() } : {}),
+      lockOwner: admin.firestore.FieldValue.delete(),
+      lockExpiresAt: admin.firestore.FieldValue.delete(),
+    });
+    t.set(db.collection('admin_notifications').doc(`withdrawal_payout_failed_${payoutId}`), {
+      type: 'withdrawal_payout_failed',
+      withdrawalId,
+      userId: withdrawal.userId,
+      amount,
+      payoutId,
+      reason: String(reason || '').slice(0, 500),
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return { success: true, withdrawalId, restoredCoins: wasCompleted ? amount : 0 };
+  });
+}
+
+module.exports = { settleWithdrawal, STRIPE_PAYOUT_METHODS, reverseFailedPayout };

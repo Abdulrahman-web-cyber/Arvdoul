@@ -149,17 +149,17 @@ describe('Part 2: Master Blueprint Architecture & Single Source of Truth', () =>
     test('getCreatorCapabilities unlocks core features at Level 1 and scales commission by tier', () => {
       const levelZero = getCreatorCapabilities({ creatorTier: 'NONE', level: 0 });
       expect(levelZero.canMonetize).toBe(false);
-      expect(levelZero.payoutCommissionRate).toBe(0.15);
+      expect(levelZero.payoutCommissionRate).toBe(0.20);
 
       const levelOne = getCreatorCapabilities({ creatorTier: 'NONE', level: 1 });
       expect(levelOne.canMonetize).toBe(true);
       expect(levelOne.canStreamLive).toBe(true);
-      expect(levelOne.payoutCommissionRate).toBe(0.15);
+      expect(levelOne.payoutCommissionRate).toBe(0.20);
 
       const partnerTier = getCreatorCapabilities({ creatorTier: 'partner', level: 10 });
       expect(partnerTier.canMonetize).toBe(true);
       expect(partnerTier.hasPrioritySupport).toBe(true);
-      expect(partnerTier.payoutCommissionRate).toBe(0.05);
+      expect(partnerTier.payoutCommissionRate).toBe(0.20);
     });
   });
 

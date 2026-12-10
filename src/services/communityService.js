@@ -379,13 +379,9 @@ class CommunityService {
    */
   async _getHiddenAuthors(viewerId) {
     if (!viewerId) return new Set();
-    try {
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      return await getSocialGraphService().getHiddenAuthorIds(viewerId);
-    } catch (err) {
-      logger.warn('[Community] hidden-author read failed; not filtering', { error: err?.message });
-      return new Set();
-    }
+    // A safety read failure withholds the list rather than showing hidden authors.
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    return getSocialGraphService().getHiddenAuthorIds(viewerId);
   }
 
   async getCommunityPosts(communityId, options = {}) {

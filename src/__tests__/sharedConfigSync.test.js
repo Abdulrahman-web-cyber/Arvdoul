@@ -102,9 +102,9 @@ describe('shared config single source of truth', () => {
   });
 
   test('the payout server enforces the shared withdrawal minimum', () => {
-    const src = fs.readFileSync(path.join(root, 'functions', 'monetization.js'), 'utf8');
-    expect(src).toContain("require('./levelConfig.cjs').MIN_WITHDRAWAL_COINS");
-    expect(src).toContain('amount < MIN_WITHDRAWAL_COINS');
+    const src = fs.readFileSync(path.join(root, 'functions', 'creatorFinance.js'), 'utf8');
+    expect(src).toContain('MIN_CREATOR_PAYOUT_MINOR');
+    expect(src).toContain('amountMinor < MIN_CREATOR_PAYOUT_MINOR');
   });
 
   test('the users create rule pins the new-account economy defaults', () => {
@@ -173,7 +173,8 @@ describe('shared config single source of truth', () => {
     const monetization = fs.readFileSync(path.join(root, 'functions', 'monetization.js'), 'utf8');
     expect(monetization).toContain("require('./levelConfig.cjs').COIN_PACKAGES_BY_ID");
     expect(monetization).toContain("require('./levelConfig.cjs').SUBSCRIPTION_TIERS");
-    expect(monetization).toContain("require('./levelConfig.cjs').AD_REWARD_COINS");
+    // Rewarded ads grant XP only; there is no coin-reward constant to import.
+    expect(monetization).not.toContain("require('./levelConfig.cjs').AD_REWARD_COINS");
     expect(monetization).not.toContain('coins_1200: { coins: 1200');
     expect(monetization).not.toContain('basic: { priceUsdCents: 499');
 

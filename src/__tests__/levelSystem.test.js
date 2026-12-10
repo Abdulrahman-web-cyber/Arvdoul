@@ -58,10 +58,10 @@ describe('level curve (pure math)', () => {
     expect(getPerksForLevel(5).some((p) => p.title === 'Live Streaming')).toBe(true);
   });
 
-  test('lifetime rewards accumulate coin rewards', () => {
+  test('level rewards never mint coins', () => {
     expect(getLifetimeRewards(1)).toBe(0);
-    expect(getLifetimeRewards(2)).toBe(10);
-    expect(getLifetimeRewards(3)).toBe(30); // 10 + 20
+    expect(getLifetimeRewards(2)).toBe(0);
+    expect(getLifetimeRewards(100)).toBe(0);
   });
 
   test('every registered XP action has a positive award and a cap', () => {

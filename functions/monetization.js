@@ -15,46 +15,39 @@
 // ad_impressions: userId ASC, timestamp ASC
 // fraud_limits: __system__ TTL field = expireAt
 const admin = require('firebase-admin');
+const { assertGiftPolicyAllowed } = require('./giftPolicy');
 const functions = require('firebase-functions');
 const { logger } = require('./logger');
 const Stripe = require('stripe');
 const { v4: uuidv4 } = require('uuid');
 const { enqueuePush } = require('./pushQueue');
 const { getUserIdFromContext, getUserEmail, getRuntimeConfig, checkIsAdmin } = require('./auth');
-const { settleWithdrawal, STRIPE_PAYOUT_METHODS } = require('./withdrawalSettlement');
-const { readCoinBalance, writeCoinBalance, availableFrom } = require('./coinBalance');
+const { settleWithdrawal, reverseFailedPayout } = require('./withdrawalSettlement');
+const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
 const { writeNotification } = require('./notificationWriter');
+const { settlePurchasedGift, spendPurchasedCoins, creditCreatorEarnings } = require('./creatorFinance');
 
 // ----------------------------------------------------------------------
 // CONSTANTS & ENVIRONMENT CONFIG
 // ----------------------------------------------------------------------
 const MAX_COIN_OPERATION = Number(getRuntimeConfig('MAX_COIN_OPERATION', 'monetization.max_coin_operation', 10000)) || 10000;
-const WITHDRAWAL_COOLDOWN_MS = (Number(getRuntimeConfig('WITHDRAWAL_COOLDOWN_HOURS', 'monetization.withdrawal_cooldown_hours', 24)) || 24) * 3600000;
-const MAX_DAILY_WITHDRAWAL_REQUESTS = Number(getRuntimeConfig('MAX_DAILY_WITHDRAWAL_REQUESTS', 'monetization.max_daily_withdrawal_requests', 3)) || 3;
-const MANUAL_REVIEW_THRESHOLD = Number(getRuntimeConfig('MANUAL_REVIEW_THRESHOLD', 'monetization.manual_review_threshold', 50000)) || 50000;
 const SUSPICIOUS_NEW_ACCOUNT_HOURS = 24;
 const GIFT_SELF_SEND_FLAG = true;
-const MIN_WITHDRAWAL_COINS = Number(getRuntimeConfig('MIN_WITHDRAWAL_COINS', 'monetization.min_withdrawal_coins')) || require('./levelConfig.cjs').MIN_WITHDRAWAL_COINS;
 // Per-day coin price of a paid post promotion. Canonical value lives in
 // `levelConfig.cjs` (shared with the client preview); the config override stays
 // available for an operator to change the rate without a code deploy.
 const BOOST_DAILY_RATE = Number(getRuntimeConfig('BOOST_DAILY_RATE', 'app.boost_daily_rate')) ||
   require('./levelConfig.cjs').BOOST_DAILY_RATE_COINS;
 
-// Platform commission on virtual gifts. Creators keep the rest; the split is
-// stored on the earnings record so a future rate change does not rewrite
-// history. A gift is revenue only if the platform retains a margin.
-const GIFT_PLATFORM_FEE_RATE = Number(require('./levelConfig.cjs').GIFT_PLATFORM_FEE_RATE) || 0;
-const splitGiftValue = (gross) => {
-  const fee = Math.max(0, Math.floor(gross * GIFT_PLATFORM_FEE_RATE));
-  return { fee, net: gross - fee };
-};
 
 // ----------------------------------------------------------------------
 // HELPERS
 // ----------------------------------------------------------------------
-const generateIdempotencyKey = (providedKey) =>
-  (providedKey && typeof providedKey === 'string' && providedKey.length > 0) ? providedKey : uuidv4();
+const generateIdempotencyKey = (providedKey) => {
+  if (typeof providedKey !== 'string' || !providedKey.trim()) return uuidv4();
+  const cleaned = providedKey.trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+  return cleaned || uuidv4();
+};
 
 const createFirestoreTransaction = async (updateFn, maxRetries = 5) => {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -108,7 +101,6 @@ const {
   LEVEL_GATES,
   getCreatorCapabilities,
   coinsToUsdCents,
-  usdCentsToCoins,
   computeCashEconomics,
 } = require('./levelConfig.cjs');
 const { awardXpSafe } = require('./xpAward');
@@ -119,6 +111,36 @@ const { awardXpSafe } = require('./xpAward');
 const getTodayKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+};
+
+// A retried request with the same idempotency key must not consume the daily
+// budget a second time. Returns the stored result when the key was processed.
+const existingIdempotentResult = async (ledgerRef, userId, expectedFunction = null) => {
+  const snap = await ledgerRef.get();
+  if (!snap.exists) return null;
+  const data = snap.data();
+  if (data.userId !== userId) {
+    throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
+  }
+  // Idempotency keys share one collection. Without a function binding a key
+  // issued by one money path could replay another path's result (e.g. a
+  // purchase result returned by a tip transfer), bypassing the debit.
+  if (data.function && expectedFunction && data.function !== expectedFunction) {
+    throw new functions.https.HttpsError(
+      'failed-precondition',
+      'This idempotency key was already used for a different operation.'
+    );
+  }
+  return { result: data.result, data };
+};
+
+const assertIdempotencyScope = (data, expectedFunction) => {
+  if (data?.function && data.function !== expectedFunction) {
+    throw new functions.https.HttpsError(
+      'failed-precondition',
+      'This idempotency key was already used for a different operation.'
+    );
+  }
 };
 
 const enforceDailyLimit = async (userId, amount, type, limit) => {
@@ -170,8 +192,11 @@ const checkMutualTransfer = async (senderUid, receiverUid, amount) => {
   const flagInfo = await admin.firestore().runTransaction(async (t) => {
     const snap = await t.get(docRef);
     const data = snap.exists ? snap.data() : { totalAmount: 0, count: 0, lastTs: 0 };
+    const priorTotal = Math.max(0, Number(data.totalAmount) || 0);
+    const priorCount = Math.max(0, Math.round(Number(data.count) || 0));
+    const priorLastTs = Number(data.lastTs) || 0;
     const oneHourAgo = Date.now() - 60 * 60 * 1000;
-    if (data.lastTs < oneHourAgo) {
+    if (priorLastTs < oneHourAgo) {
       t.set(docRef, {
         totalAmount: amount,
         count: 1,
@@ -181,8 +206,8 @@ const checkMutualTransfer = async (senderUid, receiverUid, amount) => {
       }, { merge: true });
       return null;
     }
-    const newTotal = data.totalAmount + amount;
-    const newCount = data.count + 1;
+    const newTotal = priorTotal + amount;
+    const newCount = priorCount + 1;
     t.set(docRef, {
       totalAmount: newTotal,
       count: newCount,
@@ -204,10 +229,6 @@ const checkMutualTransfer = async (senderUid, receiverUid, amount) => {
 // ----------------------------------------------------------------------
 // WALLET LOCKING HELPERS
 // ----------------------------------------------------------------------
-// Balance reads/writes now resolve `users_private/{uid}` (N324): `coins` and
-// `lockedCoins` must never sit on the world-readable `users/{uid}` doc.
-const getAvailableBalance = (privateData) => availableFrom(privateData);
-
 // ----------------------------------------------------------------------
 // ENVIRONMENT & STRIPE
 // ----------------------------------------------------------------------
@@ -240,103 +261,16 @@ const DEFAULT_GIFT_TYPES = require('./levelConfig.cjs').GIFT_VALUES;
 // signed-in client could pull with a bare callable. `watch_ad` was the worst:
 // `watchAd` already pays for a verified impression, so the duplicate reason was
 // pure minting. `clientAddReasonGuard` fails if a new key has no caller.
-const CLIENT_ADD_REASON_LIMITS = {
-  quiz_correct: { perTx: 20, dailyCoins: 100 },
-  profile_complete: { perTx: 100, dailyCoins: 100 },
-};
+
 
 exports.addCoins = functions.https.onCall(async (data, context) => {
-  try {
-    const uid = getUserIdFromContext(context);
-    const { amount, reason, metadata = {}, idempotencyKey } = data;
-    if (!amount || typeof amount !== 'number' || amount <= 0 || amount > MAX_COIN_OPERATION) {
-      throw new functions.https.HttpsError('invalid-argument', `amount must be between 1 and ${MAX_COIN_OPERATION}.`);
-    }
-    const dailyLimit = CLIENT_ADD_REASON_LIMITS[reason];
-    if (!dailyLimit) {
-      throw new functions.https.HttpsError(
-        'permission-denied',
-        `Reason "${reason}" is not allowlisted for client addCoins. Use the dedicated server-side function for this credit.`
-      );
-    }
-    if (amount > dailyLimit.perTx) {
-      throw new functions.https.HttpsError(
-        'invalid-argument',
-        `Amount ${amount} exceeds the per-call ceiling of ${dailyLimit.perTx} for "${reason}".`
-      );
-    }
-    await checkRateLimit(uid, 'addCoins', 10, 60000);
-
-    // Per-reason DAILY COIN-VOLUME CAP. The previous implementation summed
-    // `coin_transactions` in a read *outside* the credit transaction: two
-    // concurrent calls both read the pre-commit total and both passed, so the
-    // cap could be exceeded at will (and the query itself was unbounded).
-    // `enforceDailyLimit` is the atomic, single-document limiter the gift and
-    // ad paths already use.
-    try {
-      await enforceDailyLimit(uid, amount, `addcoins_${reason}`, dailyLimit.dailyCoins);
-    } catch (err) {
-      if (err?.code === 'resource-exhausted') {
-        throw new functions.https.HttpsError(
-          'resource-exhausted',
-          `Daily coin budget reached for "${reason}" (${dailyLimit.dailyCoins} coins/day).`
-        );
-      }
-      if (err instanceof functions.https.HttpsError) throw err;
-      throw new functions.https.HttpsError('internal', 'Reward cap check failed: ' + err.message);
-    }
-
-    const key = generateIdempotencyKey(idempotencyKey);
-    const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
-
-    const result = await createFirestoreTransaction(async (t) => {
-      const ledgerSnap = await t.get(ledgerRef);
-      if (ledgerSnap.exists) {
-        const existing = ledgerSnap.data();
-        if (existing.userId !== uid) {
-          throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
-        }
-        return existing.result;
-      }
-
-      const userRef = admin.firestore().collection('users').doc(uid);
-      const userSnap = await t.get(userRef);
-      if (!userSnap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
-
-      const { coins: oldBalance } = await readCoinBalance(t, uid, { fallbackToPublic: true });
-      const newBalance = oldBalance + amount;
-      writeCoinBalance(t, uid, { coins: newBalance });
-
-      const txRef = admin.firestore().collection('coin_transactions').doc();
-      const txData = {
-        userId: uid, type: 'credit', amount, reason, metadata,
-        idempotencyKey: key, balanceAfter: newBalance,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-      };
-      t.set(txRef, txData);
-
-      createLedgerEntry(t, 'system:coin_supply', `users:${uid}`, amount, { reason, transactionId: txRef.id });
-
-      const resultData = { success: true, newBalance, transactionId: txRef.id };
-      t.set(ledgerRef, {
-        function: 'addCoins',
-        userId: uid,
-        result: resultData,
-        processedAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-      });
-
-      // Incremental supply (O(1))
-      const supplyRef = admin.firestore().collection('system').doc('coin_supply');
-      t.set(supplyRef, { totalCoins: admin.firestore.FieldValue.increment(amount) }, { merge: true });
-
-      return resultData;
-    });
-
-    logEvent('add_coins_success', { uid, amount, newBalance: result.newBalance });
-    return result;
-  } catch (err) { throw handleError(err); }
+  // Free coin faucets are retired. Coins are purchased spending credits only;
+  // XP, levels, achievements and cosmetics remain progression rewards.
+  getUserIdFromContext(context);
+  throw new functions.https.HttpsError(
+    'failed-precondition',
+    'Free coin rewards are disabled. Coins are available only through a verified purchase.'
+  );
 });
 
 // ----------------------------------------------------------------------
@@ -346,8 +280,8 @@ exports.spendCoins = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     const { amount, reason, metadata = {}, idempotencyKey } = data;
-    if (!amount || typeof amount !== 'number' || amount <= 0 || amount > MAX_COIN_OPERATION) {
-      throw new functions.https.HttpsError('invalid-argument', `amount must be between 1 and ${MAX_COIN_OPERATION}.`);
+    if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_COIN_OPERATION) {
+      throw new functions.https.HttpsError('invalid-argument', `amount must be an integer between 1 and ${MAX_COIN_OPERATION}.`);
     }
     await checkRateLimit(uid, 'spendCoins', 10, 60000);
     const key = generateIdempotencyKey(idempotencyKey);
@@ -356,34 +290,44 @@ exports.spendCoins = functions.https.onCall(async (data, context) => {
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
+        assertIdempotencyScope(ledgerSnap.data(), 'spendCoins');
+        const prior = ledgerSnap.data();
         if (ledgerSnap.data().userId !== uid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
-        return ledgerSnap.data().result;
+        return prior.result;
       }
 
       const userRef = admin.firestore().collection('users').doc(uid);
       const userSnap = await t.get(userRef);
       if (!userSnap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
 
-      const { coins: dataCoins, lockedCoins: dataLocked } = await readCoinBalance(t, uid, { fallbackToPublic: true });
-      const available = getAvailableBalance({ coins: dataCoins, lockedCoins: dataLocked });
-      if (available < amount) throw new functions.https.HttpsError('failed-precondition', 'Insufficient available coins (some may be locked).');
-
-      const newBalance = dataCoins - amount;
-      writeCoinBalance(t, uid, { coins: newBalance });
-
-      const txRef = admin.firestore().collection('coin_transactions').doc();
-      t.set(txRef, {
-        userId: uid, type: 'debit', amount, reason, metadata,
-        idempotencyKey: key, balanceAfter: newBalance,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+      const spend = await spendPurchasedCoins(t, {
+        uid,
+        coinUnits: amount,
+        sourceType: reason || 'platform_purchase',
+        sourceId: ledgerRef.id,
+        idempotencyKey: key,
+        metadata,
       });
+      t.set(admin.firestore().collection('platform_revenue').doc(`redemption_${key}`), {
+        type: 'coin_redemption',
+        accountingCategory: 'recognized_deferred_revenue',
+        userId: uid,
+        reason: reason || 'platform_purchase',
+        coinUnits: amount,
+        grossValueMinor: spend.valueMinor,
+        currency: spend.currency,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
 
-      createLedgerEntry(t, `users:${uid}`, 'system:coin_supply', amount, { reason, transactionId: txRef.id });
-
-      const resultData = { success: true, newBalance, transactionId: txRef.id };
+      const resultData = {
+        success: true,
+        newBalance: spend.newBalance,
+        transactionId: spend.transactionId,
+        valueMinor: spend.valueMinor,
+        currency: spend.currency,
+      };
       t.set(ledgerRef, {
         function: 'spendCoins',
         userId: uid,
@@ -391,9 +335,6 @@ exports.spendCoins = functions.https.onCall(async (data, context) => {
         processedAt: admin.firestore.FieldValue.serverTimestamp(),
         expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       });
-
-      t.set(admin.firestore().collection('system').doc('coin_supply'),
-        { totalCoins: admin.firestore.FieldValue.increment(-amount) }, { merge: true });
 
       return resultData;
     });
@@ -407,163 +348,14 @@ exports.spendCoins = functions.https.onCall(async (data, context) => {
 // 3. transferCoins – double‑entry: debit sender, credit receiver
 // ----------------------------------------------------------------------
 exports.transferCoins = functions.https.onCall(async (data, context) => {
-  try {
-    const senderUid = getUserIdFromContext(context);
-    const { toUserId, amount, reason, metadata = {}, idempotencyKey } = data;
-    if (!toUserId || typeof toUserId !== 'string') throw new functions.https.HttpsError('invalid-argument', 'toUserId is required.');
-    if (!amount || typeof amount !== 'number' || amount <= 0 || amount > MAX_COIN_OPERATION) {
-      throw new functions.https.HttpsError('invalid-argument', `amount must be between 1 and ${MAX_COIN_OPERATION}.`);
-    }
-    if (toUserId === senderUid) throw new functions.https.HttpsError('invalid-argument', 'Cannot transfer to yourself.');
-
-    await checkRateLimit(senderUid, 'transferCoins', 5, 60000);
-    await enforceDailyLimit(senderUid, amount, 'transferOut', 100000);
-    await checkNewAccountAbuse(senderUid, amount);
-    await checkMutualTransfer(senderUid, toUserId, amount);
-
-    const key = generateIdempotencyKey(idempotencyKey);
-    const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
-
-    const result = await createFirestoreTransaction(async (t) => {
-      const ledgerSnap = await t.get(ledgerRef);
-      if (ledgerSnap.exists) {
-        if (ledgerSnap.data().userId !== senderUid) {
-          throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
-        }
-        return ledgerSnap.data().result;
-      }
-
-      const senderRef = admin.firestore().collection('users').doc(senderUid);
-      const receiverRef = admin.firestore().collection('users').doc(toUserId);
-      const [senderSnap, receiverSnap] = await Promise.all([t.get(senderRef), t.get(receiverRef)]);
-      if (!senderSnap.exists) throw new functions.https.HttpsError('not-found', 'Sender not found.');
-      if (!receiverSnap.exists) throw new functions.https.HttpsError('not-found', 'Receiver not found.');
-
-      // Space tips also bump the space's running tip total. The client cannot
-      // write `spaces/{id}` (only the host may update it, and a self-tip is
-      // rejected), so the previous client-side `increment` was always denied
-      // and the "Tips" total stayed at 0. Bump it here, in the same settled
-      // transaction, so the aggregate tracks a real transfer.
-      let spaceRef = null;
-      if (reason === 'space_tip' && typeof metadata.spaceId === 'string' && metadata.spaceId) {
-        spaceRef = admin.firestore().collection('spaces').doc(metadata.spaceId);
-        const spaceSnap = await t.get(spaceRef);
-        if (!spaceSnap.exists) spaceRef = null;
-      }
-
-      const senderBal = await readCoinBalance(t, senderUid, { fallbackToPublic: true });
-      const available = getAvailableBalance({ coins: senderBal.coins, lockedCoins: senderBal.lockedCoins });
-      if (available < amount) throw new functions.https.HttpsError('failed-precondition', 'Insufficient available balance.');
-
-      const receiverBal = await readCoinBalance(t, toUserId, { fallbackToPublic: true });
-      const isGift = reason === 'gift';
-      const { fee: platformFee, net: receiverCredit } = isGift
-        ? splitGiftValue(amount)
-        : { fee: 0, net: amount };
-      const senderNewBalance = senderBal.coins - amount;
-      const receiverNewBalance = receiverBal.coins + receiverCredit;
-
-      writeCoinBalance(t, senderUid, { coins: senderNewBalance });
-      writeCoinBalance(t, toUserId, { coins: receiverNewBalance });
-
-      const senderTxRef = admin.firestore().collection('coin_transactions').doc();
-      const receiverTxRef = admin.firestore().collection('coin_transactions').doc();
-      const baseTx = {
-        reason, metadata, idempotencyKey: key,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-      };
-      t.set(senderTxRef, { userId: senderUid, type: 'debit', amount, balanceAfter: senderNewBalance, relatedUserId: toUserId, ...baseTx });
-      t.set(receiverTxRef, { userId: toUserId, type: 'credit', amount: receiverCredit, balanceAfter: receiverNewBalance, relatedUserId: senderUid, ...baseTx });
-
-      createLedgerEntry(t, `users:${senderUid}`, `users:${toUserId}`, receiverCredit, { reason, transactionId: senderTxRef.id });
-      if (platformFee > 0) {
-        createLedgerEntry(t, `users:${senderUid}`, 'platform:gift_commission', platformFee, {
-          reason: 'gift_commission', transactionId: senderTxRef.id,
-        });
-        t.set(admin.firestore().collection('platform_revenue').doc(`gift_${senderTxRef.id}`), {
-          type: 'gift_commission',
-          senderId: senderUid,
-          creatorId: toUserId,
-          grossCoins: amount,
-          feeCoins: platformFee,
-          creatorNetCoins: receiverCredit,
-          currency: 'coins',
-          createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        });
-      }
-      if (isGift) {
-        const giftTxRef = admin.firestore().collection('gift_transactions').doc();
-        t.set(giftTxRef, {
-          senderId: senderUid,
-          receiverId: toUserId,
-          postId: null,
-          giftType: metadata?.giftType || 'gift',
-          value: amount,
-          creatorNetCoins: receiverCredit,
-          platformFeeCoins: platformFee,
-          createdAt: admin.firestore.FieldValue.serverTimestamp(),
-          idempotencyKey: key,
-        });
-        t.set(admin.firestore().collection('creator_earnings_ledger').doc(), {
-          creatorId: toUserId,
-          sourceType: 'gift',
-          sourceId: giftTxRef.id,
-          grossCoins: amount,
-          platformFeeCoins: platformFee,
-          netCoins: receiverCredit,
-          currency: 'coins',
-          createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        });
-        t.set(admin.firestore().collection('users').doc(toUserId), {
-          totalEarned: admin.firestore.FieldValue.increment(receiverCredit),
-          lifetimeCoinsEarned: admin.firestore.FieldValue.increment(receiverCredit),
-        }, { merge: true });
-      }
-
-      if (spaceRef) {
-        t.update(spaceRef, { tipsTotalCoins: admin.firestore.FieldValue.increment(amount) });
-      }
-
-      const resultData = { success: true, senderNewBalance, receiverNewBalance, transactionId: senderTxRef.id };
-      t.set(ledgerRef, {
-        function: 'transferCoins',
-        userId: senderUid,
-        result: resultData,
-        processedAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-      });
-
-      return { ...resultData, _freshCommit: true };
-    });
-
-    const isFreshCommit = Boolean(result?._freshCommit);
-    if (isFreshCommit) {
-      delete result._freshCommit;
-      const transferNotice = {
-        type: 'coin_transfer',
-        senderId: senderUid,
-        title: 'Coins received',
-        message: `You received ${amount} coins from another citizen.`,
-        actionUrl: '/wallet',
-        metadata: { amount, actionUrl: '/wallet' },
-      };
-      // The in-app inbox record is the durable notice; the push is best-effort.
-      writeNotification(toUserId, transferNotice)
-        .catch((e) => logger.warn('Coin transfer inbox notification failed', { error: e.message }));
-      enqueuePush(toUserId, {
-        title: transferNotice.title,
-        body: transferNotice.message,
-        type: transferNotice.type,
-        senderId: senderUid,
-        actionUrl: transferNotice.actionUrl,
-        data: { from: senderUid, amount, actionUrl: transferNotice.actionUrl },
-      }).catch((e) => logger.warn('Coin transfer notification failed', { error: e.message }));
-    }
-
-    logEvent('transfer_coins_success', { sender: senderUid, receiver: toUserId, amount });
-    return result;
-  } catch (err) { throw handleError(err); }
+  // Coins are account-bound and non-transferable. Creator payments use the
+  // cash-denominated gift/tip and payout paths, never a user-to-user wallet
+  // transfer.
+  getUserIdFromContext(context);
+  throw new functions.https.HttpsError(
+    'failed-precondition',
+    'Coin transfers are disabled. Send a gift/tip to support a creator.'
+  );
 });
 
 // ----------------------------------------------------------------------
@@ -575,28 +367,6 @@ exports.transferCoins = functions.https.onCall(async (data, context) => {
  * only in chat), so a "No one" recipient still received post/live gifts and a
  * "Friends" recipient accepted gifts from strangers.
  */
-async function assertGiftPolicyAllowed(recipientUid, senderUid, { recipientData = null, transaction = null } = {}) {
-  if (!recipientUid || !senderUid || recipientUid === senderUid) return;
-  const db = admin.firestore();
-  const data = recipientData
-    ?? (transaction
-      ? (await transaction.get(db.collection('users').doc(recipientUid))).data()
-      : (await db.collection('users').doc(recipientUid).get()).data());
-  const scope = data?.settings?.privacy?.whoCanSendGifts || 'everyone';
-  if (scope === 'none') {
-    throw new functions.https.HttpsError('permission-denied', 'Recipient has disabled incoming gifts.');
-  }
-  if (scope === 'friends') {
-    const refs = [
-      db.doc(`follows/${senderUid}_${recipientUid}`),
-      db.doc(`follows/${recipientUid}_${senderUid}`),
-    ];
-    const snaps = transaction ? await transaction.getAll(...refs) : await db.getAll(...refs);
-    if (!snaps.every((snap) => snap.exists)) {
-      throw new functions.https.HttpsError('permission-denied', 'Only friends can send gifts to this recipient.');
-    }
-  }
-}
 
 exports.sendGift = functions.https.onCall(async (data, context) => {
   try {
@@ -608,15 +378,17 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
     const parsedGiftTypes = typeof rawGiftConfig === 'string' ? (() => { try { return JSON.parse(rawGiftConfig); } catch { return {}; } })() : (rawGiftConfig || {});
     const giftConfig = { ...DEFAULT_GIFT_TYPES, ...parsedGiftTypes };
     const giftValue = giftConfig[giftType];
-    if (!giftValue) throw new functions.https.HttpsError('invalid-argument', `Unknown gift type: ${giftType}`);
-    const { fee: giftPlatformFee, net: giftNet } = splitGiftValue(giftValue);
+    if (!Number.isInteger(giftValue) || giftValue <= 0 || giftValue > MAX_COIN_OPERATION) {
+      throw new functions.https.HttpsError('invalid-argument', `Unknown gift type: ${giftType}`);
+    }
 
     await checkRateLimit(senderUid, 'sendGift', 10, 60000);
-    await enforceDailyLimit(senderUid, giftValue, 'giftSent', 50000);
-    await checkNewAccountAbuse(senderUid, giftValue);
-
     const key = generateIdempotencyKey(idempotencyKey);
     const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
+    const prior = await existingIdempotentResult(ledgerRef, senderUid, 'sendGift');
+    if (prior) return prior.result;
+    await enforceDailyLimit(senderUid, giftValue, 'giftSent', 50000);
+    await checkNewAccountAbuse(senderUid, giftValue);
 
     // Pre-read post author for fraud checks outside the atomic coin transaction.
     const postPreSnap = await admin.firestore().collection('posts').doc(postId).get();
@@ -640,6 +412,7 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
+        assertIdempotencyScope(ledgerSnap.data(), 'sendGift');
         if (ledgerSnap.data().userId !== senderUid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
@@ -649,10 +422,6 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
       const senderRef = admin.firestore().collection('users').doc(senderUid);
       const senderSnap = await t.get(senderRef);
       if (!senderSnap.exists) throw new functions.https.HttpsError('not-found', 'Sender not found.');
-
-      const senderBal = await readCoinBalance(t, senderUid, { fallbackToPublic: true });
-      const available = getAvailableBalance({ coins: senderBal.coins, lockedCoins: senderBal.lockedCoins });
-      if (available < giftValue) throw new functions.https.HttpsError('failed-precondition', 'Insufficient available coins.');
 
       const postRef = admin.firestore().collection('posts').doc(postId);
       const postSnap = await t.get(postRef);
@@ -664,14 +433,6 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
       const authorUid = postData.authorId || postData.userId;
       if (!authorUid) throw new functions.https.HttpsError('internal', 'Post has no author.');
       await assertGiftPolicyAllowed(authorUid, senderUid, { transaction: t });
-
-      const authorBal = (authorUid !== senderUid) ? await readCoinBalance(t, authorUid, { fallbackToPublic: true }) : senderBal;
-
-      const senderNewBalance = senderBal.coins - giftValue;
-      const authorNewBalance = authorBal.coins + giftNet;
-
-      writeCoinBalance(t, senderUid, { coins: senderNewBalance });
-      if (authorUid !== senderUid) writeCoinBalance(t, authorUid, { coins: authorNewBalance });
 
       t.update(postRef, {
         'stats.gifts': admin.firestore.FieldValue.increment(1),
@@ -689,88 +450,44 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
       const giftTxRef = admin.firestore().collection('gift_transactions').doc();
       const nowGiftTS = admin.firestore.FieldValue.serverTimestamp();
       const giftExpireAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
-      t.set(giftTxRef, {
-        senderId: senderUid, receiverId: authorUid, postId, giftType, value: giftValue,
-        createdAt: nowGiftTS,
-        idempotencyKey: key,
-        expireAt: giftExpireAt,
-      });
 
-      const senderTxRef = admin.firestore().collection('coin_transactions').doc();
-      t.set(senderTxRef, {
-        userId: senderUid,
-        type: 'debit',
-        amount: giftValue,
-        reason: 'gift',
-        relatedUserId: authorUid,
+      // The settlement runs inside this transaction: it consumes only verified
+      // purchased-coin allocations and credits the creator's cash-denominated
+      // pending earnings. No recipient coin balance is created.
+      const settlement = await settlePurchasedGift(t, {
+        senderUid,
+        recipientUid: authorUid,
+        coinUnits: giftValue,
+        sourceType: 'post_gift',
+        sourceId: giftTxRef.id,
+        idempotencyKey: key,
         metadata: { postId, giftType },
-        idempotencyKey: key,
-        balanceAfter: senderNewBalance,
+      });
+
+      t.set(giftTxRef, {
+        senderId: senderUid, receiverId: authorUid, postId, giftType,
+        value: giftValue,
+        coinUnits: giftValue,
+        allocatedValueMinor: settlement.eligibleValueMinor,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        platformRevenueMinor: settlement.platformShareMinor,
+        currency: settlement.currency,
+        creatorShareRate: settlement.creatorShareRate || 0.8,
+        rateVersion: settlement.rateVersion || 1,
+        financialStatus: 'settled',
         createdAt: nowGiftTS,
+        idempotencyKey: key,
         expireAt: giftExpireAt,
       });
 
-      if (authorUid !== senderUid) {
-        const authorTxRef = admin.firestore().collection('coin_transactions').doc();
-        t.set(authorTxRef, {
-          userId: authorUid,
-          type: 'credit',
-          amount: giftNet,
-          reason: 'gift_received',
-          relatedUserId: senderUid,
-          metadata: { postId, giftType },
-          idempotencyKey: `${key}_rx`,
-          balanceAfter: authorNewBalance,
-          createdAt: nowGiftTS,
-          expireAt: giftExpireAt,
-        });
-
-        // `creator_earnings_ledger` is the creator-facing earnings record read
-        // by getCreatorEarningsLedger and the post analytics split. Gross, the
-        // platform fee and net are stored together so the payout and revenue
-        // reports reconcile from the same record.
-        t.set(admin.firestore().collection('creator_earnings_ledger').doc(), {
-          creatorId: authorUid,
-          sourceType: 'gift',
-          sourceId: giftTxRef.id,
-          postId,
-          grossCoins: giftValue,
-          platformFeeCoins: giftPlatformFee,
-          netCoins: giftNet,
-          currency: 'coins',
-          createdAt: nowGiftTS,
-          expireAt: giftExpireAt,
-        });
-
-        // Lifetime earnings become real the moment a real credit exists.
-        // `totalEarned` is intentionally not seeded at signup (an unknown is
-        // not zero), so the first gift is what establishes it.
-        t.set(admin.firestore().collection('users').doc(authorUid), {
-          totalEarned: admin.firestore.FieldValue.increment(giftNet),
-          lifetimeCoinsEarned: admin.firestore.FieldValue.increment(giftNet),
-          updatedAt: nowGiftTS,
-        }, { merge: true });
-      }
-
-      createLedgerEntry(t, `users:${senderUid}`, `users:${authorUid}`, giftNet, { reason: 'gift', postId, giftType, transactionId: giftTxRef.id });
-      if (giftPlatformFee > 0) {
-        createLedgerEntry(t, `users:${senderUid}`, 'platform:gift_commission', giftPlatformFee, {
-          reason: 'gift_commission', postId, giftType, transactionId: giftTxRef.id,
-        });
-        t.set(admin.firestore().collection('platform_revenue').doc(`gift_${giftTxRef.id}`), {
-          type: 'gift_commission',
-          senderId: senderUid,
-          creatorId: authorUid,
-          postId,
-          grossCoins: giftValue,
-          feeCoins: giftPlatformFee,
-          creatorNetCoins: giftNet,
-          currency: 'coins',
-          createdAt: nowGiftTS,
-        });
-      }
-
-      const resultData = { success: true, newBalance: senderNewBalance, giftTxId: giftTxRef.id, receiverId: authorUid };
+      const resultData = {
+        success: true,
+        newBalance: settlement.newBalance,
+        giftTxId: giftTxRef.id,
+        receiverId: authorUid,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        currency: settlement.currency,
+      };
       t.set(ledgerRef, {
         function: 'sendGift',
         userId: senderUid,
@@ -848,12 +565,15 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
       : (rawGiftConfig || {});
     const giftConfig = { ...DEFAULT_GIFT_TYPES, ...parsedGiftTypes };
     const giftValue = giftConfig[giftType];
-    if (!giftValue) {
+    if (!Number.isInteger(giftValue) || giftValue <= 0 || giftValue > MAX_COIN_OPERATION) {
       throw new functions.https.HttpsError('invalid-argument', `Unknown gift type: ${giftType}`);
     }
-    const { fee: giftPlatformFee, net: giftNet } = splitGiftValue(giftValue);
 
     await checkRateLimit(senderUid, 'sendMessageGift', 10, 60000);
+    const key = generateIdempotencyKey(idempotencyKey);
+    const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
+    const prior = await existingIdempotentResult(ledgerRef, senderUid, 'sendMessageGift');
+    if (prior) return prior.result;
     await enforceDailyLimit(senderUid, giftValue, 'giftSent', 50000);
     await checkNewAccountAbuse(senderUid, giftValue);
 
@@ -865,14 +585,12 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
       throw new functions.https.HttpsError('permission-denied', 'Gifting is unavailable between blocked accounts.');
     }
 
-    const key = generateIdempotencyKey(idempotencyKey);
-    const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
-
     await checkMutualTransfer(senderUid, recipientId, giftValue);
 
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
+        assertIdempotencyScope(ledgerSnap.data(), 'sendMessageGift');
         if (ledgerSnap.data().userId !== senderUid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
@@ -898,27 +616,23 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
         transaction: t,
       });
 
-      const senderBal = await readCoinBalance(t, senderUid, { fallbackToPublic: true });
-      const available = getAvailableBalance({ coins: senderBal.coins, lockedCoins: senderBal.lockedCoins });
-      if (available < giftValue) {
-        throw new functions.https.HttpsError('failed-precondition', 'Insufficient available coins.');
-      }
-      const recipientBal = await readCoinBalance(t, recipientId, { fallbackToPublic: true });
-
-      const senderNewBalance = senderBal.coins - giftValue;
-      const recipientNewBalance = recipientBal.coins + giftNet;
-      writeCoinBalance(t, senderUid, { coins: senderNewBalance });
-      writeCoinBalance(t, recipientId, { coins: recipientNewBalance });
-
       const senderName = senderSnap.data()?.displayName || senderSnap.data()?.username || 'Citizen';
       const recipientName = recipientSnap.data()?.displayName || recipientSnap.data()?.username || 'Citizen';
       const cleanedNote = typeof note === 'string' ? note.trim().slice(0, 140) : '';
 
       const giftTxRef = admin.firestore().collection('gift_transactions').doc();
-      const senderTxRef = admin.firestore().collection('coin_transactions').doc();
-      const recipientTxRef = admin.firestore().collection('coin_transactions').doc();
       const nowTS = admin.firestore.FieldValue.serverTimestamp();
       const expireAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+
+      const settlement = await settlePurchasedGift(t, {
+        senderUid,
+        recipientUid: recipientId,
+        coinUnits: giftValue,
+        sourceType: 'chat_gift',
+        sourceId: giftTxRef.id,
+        idempotencyKey: key,
+        metadata: { conversationId, giftType },
+      });
 
       t.set(giftTxRef, {
         senderId: senderUid,
@@ -926,62 +640,19 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
         conversationId,
         giftType,
         value: giftValue,
+        coinUnits: giftValue,
+        allocatedValueMinor: settlement.eligibleValueMinor,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        platformRevenueMinor: settlement.platformShareMinor,
+        currency: settlement.currency,
+        creatorShareRate: settlement.creatorShareRate,
+        rateVersion: settlement.rateVersion,
+        financialStatus: 'settled',
         note: cleanedNote,
         createdAt: nowTS,
         idempotencyKey: key,
         expireAt,
       });
-
-      t.set(senderTxRef, {
-        userId: senderUid,
-        type: 'debit',
-        amount: giftValue,
-        balanceAfter: senderNewBalance,
-        relatedUserId: recipientId,
-        reason: 'chat_gift_sent',
-        metadata: { conversationId, giftType, giftTxId: giftTxRef.id },
-        idempotencyKey: key,
-        createdAt: nowTS,
-        expireAt,
-      });
-      t.set(recipientTxRef, {
-        userId: recipientId,
-        type: 'credit',
-        amount: giftNet,
-        balanceAfter: recipientNewBalance,
-        relatedUserId: senderUid,
-        reason: 'chat_gift_received',
-        metadata: { conversationId, giftType, giftTxId: giftTxRef.id },
-        idempotencyKey: key,
-        createdAt: nowTS,
-        expireAt,
-      });
-
-      createLedgerEntry(t, `users:${senderUid}`, `users:${recipientId}`, giftNet, {
-        reason: 'chat_gift',
-        conversationId,
-        giftType,
-        transactionId: giftTxRef.id,
-      });
-      if (giftPlatformFee > 0) {
-        createLedgerEntry(t, `users:${senderUid}`, 'platform:gift_commission', giftPlatformFee, {
-          reason: 'gift_commission', conversationId, giftType, transactionId: giftTxRef.id,
-        });
-        t.set(admin.firestore().collection('platform_revenue').doc(`gift_${giftTxRef.id}`), {
-          type: 'gift_commission', senderId: senderUid, creatorId: recipientId,
-          conversationId, grossCoins: giftValue, feeCoins: giftPlatformFee,
-          creatorNetCoins: giftNet, currency: 'coins', createdAt: nowTS,
-        });
-      }
-      t.set(admin.firestore().collection('creator_earnings_ledger').doc(), {
-        creatorId: recipientId, sourceType: 'gift', sourceId: giftTxRef.id,
-        conversationId, grossCoins: giftValue, platformFeeCoins: giftPlatformFee,
-        netCoins: giftNet, currency: 'coins', createdAt: nowTS, expireAt,
-      });
-      t.set(admin.firestore().collection('users').doc(recipientId), {
-        totalEarned: admin.firestore.FieldValue.increment(giftNet),
-        lifetimeCoinsEarned: admin.firestore.FieldValue.increment(giftNet),
-      }, { merge: true });
 
       const msgRef = convRef.collection('messages').doc();
       const messageText = `Sent a ${giftType} gift (${giftValue} coins) to ${recipientName}`;
@@ -1027,12 +698,13 @@ exports.sendMessageGift = functions.https.onCall(async (data, context) => {
 
       const resultData = {
         success: true,
-        newBalance: senderNewBalance,
-        receiverNewBalance: recipientNewBalance,
+        newBalance: settlement.newBalance,
         giftTxId: giftTxRef.id,
         messageId: msgRef.id,
         receiverId: recipientId,
         senderName,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        currency: settlement.currency,
       };
 
       t.set(ledgerRef, {
@@ -1089,7 +761,7 @@ exports.boostPost = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     const { postId, days, idempotencyKey } = data;
-    if (!postId || !days || typeof days !== 'number' || days <= 0 || days > 30) {
+    if (!postId || !Number.isInteger(days) || days <= 0 || days > 30) {
       throw new functions.https.HttpsError('invalid-argument', 'postId and days (1‑30) required.');
     }
 
@@ -1104,19 +776,23 @@ exports.boostPost = functions.https.onCall(async (data, context) => {
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
+        assertIdempotencyScope(ledgerSnap.data(), 'boostPost');
+        const prior = ledgerSnap.data();
         if (ledgerSnap.data().userId !== uid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
-        return ledgerSnap.data().result;
+        if ((prior.postId && prior.postId !== postId) || (prior.days && Number(prior.days) !== days)) {
+          throw new functions.https.HttpsError(
+            'failed-precondition',
+            'This idempotency key was already used for a different boost.'
+          );
+        }
+        return prior.result;
       }
 
       const userRef = admin.firestore().collection('users').doc(uid);
       const userSnap = await t.get(userRef);
       if (!userSnap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
-
-      const boostBal = await readCoinBalance(t, uid, { fallbackToPublic: true });
-      const available = getAvailableBalance({ coins: boostBal.coins, lockedCoins: boostBal.lockedCoins });
-      if (available < totalCost) throw new functions.https.HttpsError('failed-precondition', 'Insufficient available coins.');
 
       const postRef = admin.firestore().collection('posts').doc(postId);
       const postSnap = await t.get(postRef);
@@ -1129,42 +805,38 @@ exports.boostPost = functions.https.onCall(async (data, context) => {
       if (postAuthorId !== uid) throw new functions.https.HttpsError('permission-denied', 'Only the post owner can boost.');
       // Only an *active* boost blocks a new one; an expired promotion must be
       // re-purchasable (the old check blocked the post forever).
-      const priorExpiresAt = boostPostData.boostData?.boostExpiresAt;
+      const storedBoostExpiry = boostPostData.boostData?.boostExpiresAt;
+      const priorExpiresAt = typeof storedBoostExpiry === 'number'
+        ? storedBoostExpiry
+        : (storedBoostExpiry?.toMillis?.() ?? 0);
       const boostStillActive = boostPostData.boostData?.isBoosted === true &&
-        (typeof priorExpiresAt !== 'number' || priorExpiresAt > Date.now());
+        (!priorExpiresAt || priorExpiresAt > Date.now());
       if (boostStillActive) throw new functions.https.HttpsError('failed-precondition', 'Post is already boosted.');
 
-      const newBalance = boostBal.coins - totalCost;
-      writeCoinBalance(t, uid, { coins: newBalance });
-
-      const txRef = admin.firestore().collection('coin_transactions').doc();
-      t.set(txRef, {
-        userId: uid, type: 'debit', amount: totalCost, reason: 'post_boost',
-        metadata: { postId, days }, idempotencyKey: key, balanceAfter: newBalance,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+      const spend = await spendPurchasedCoins(t, {
+        uid,
+        coinUnits: totalCost,
+        sourceType: 'post_boost',
+        sourceId: ledgerRef.id,
+        idempotencyKey: key,
+        metadata: { postId, days },
       });
+      const newBalance = spend.newBalance;
 
-      createLedgerEntry(t, `users:${uid}`, 'system:coin_supply', totalCost, { reason: 'post_boost', postId, transactionId: txRef.id });
-
-      // The burn must also leave the supply counter, or `auditCoins` reports
-      // drift after every boost and buries real drift in false positives.
-      t.set(admin.firestore().collection('system').doc('coin_supply'),
-        { totalCoins: admin.firestore.FieldValue.increment(-totalCost) }, { merge: true });
-
-      const boostGrossUsdCents = coinsToUsdCents(totalCost);
-      const boostServingCostCents = boostGrossUsdCents > 0 ? Math.max(1, Math.ceil(boostGrossUsdCents * 0.1)) : 0;
-      t.set(admin.firestore().collection('platform_revenue').doc(`boost_${txRef.id}`), {
+      const boostServingCostCents = spend.valueMinor > 0
+        ? Math.max(1, Math.ceil(spend.valueMinor * 0.1))
+        : 0;
+      t.set(admin.firestore().collection('platform_revenue').doc(`boost_${spend.transactionId}`), {
         type: 'post_boost',
-        accountingCategory: 'coin_sink_revenue',
+        accountingCategory: 'coin_redemption_service',
         userId: uid,
         postId,
         days,
         grossCoins: totalCost,
-        grossUsdCents: boostGrossUsdCents,
+        grossValueMinor: spend.valueMinor,
         servingCostCents: boostServingCostCents,
-        netProfitCents: boostGrossUsdCents - boostServingCostCents,
-        currency: 'coins',
+        netProfitCents: spend.valueMinor - boostServingCostCents,
+        currency: spend.currency,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
 
@@ -1189,6 +861,8 @@ exports.boostPost = functions.https.onCall(async (data, context) => {
       t.set(ledgerRef, {
         function: 'boostPost',
         userId: uid,
+        postId,
+        days,
         result: resultData,
         processedAt: admin.firestore.FieldValue.serverTimestamp(),
         expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
@@ -1206,152 +880,17 @@ exports.boostPost = functions.https.onCall(async (data, context) => {
 // 6. requestWithdrawal – with wallet locking, cooldown, daily cap, review
 // ----------------------------------------------------------------------
 exports.requestWithdrawal = functions.https.onCall(async (data, context) => {
-  try {
-    const uid = getUserIdFromContext(context);
-    const { amount, paymentMethod, paymentDetails, idempotencyKey } = data;
-    // Coins are an integer unit; a fractional amount would flow into
-    // lockedCoins, the ledger and the USD payout. Reject it at the boundary.
-    if (!amount || typeof amount !== 'number' || !Number.isInteger(amount) || amount <= 0 || amount > MAX_COIN_OPERATION * 5) {
-      throw new functions.https.HttpsError('invalid-argument', `amount must be a whole number between 1 and ${MAX_COIN_OPERATION * 5}.`);
-    }
-    if (amount < MIN_WITHDRAWAL_COINS) {
-      throw new functions.https.HttpsError('invalid-argument', `Minimum withdrawal is ${MIN_WITHDRAWAL_COINS} coins.`);
-    }
-    if (!paymentMethod || !paymentDetails) throw new functions.https.HttpsError('invalid-argument', 'paymentMethod and paymentDetails required.');
-    // Reject an unpayable method at request time, before any coins are locked.
-    // PayPal has no settlement integration and any other non-Stripe method
-    // cannot be paid out; queueing such a request would lock the creator's
-    // coins behind a payout that can never be sent.
-    if (!STRIPE_PAYOUT_METHODS.has(paymentMethod)) {
-      throw new functions.https.HttpsError(
-        'invalid-argument',
-        `Unsupported payout method "${paymentMethod}". Withdrawals settle to a connected Stripe payout account.`
-      );
-    }
-
-    const configuredMinLevel = Number(getRuntimeConfig('WITHDRAWAL_MIN_LEVEL', 'app.withdrawal_min_level')) || LEVEL_GATES.withdrawals;
-    const userRef = admin.firestore().collection('users').doc(uid);
-    const userSnap = await userRef.get();
-    if (!userSnap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
-    const userData = userSnap.data();
-    // The withdrawal gate is the canonical capability helper, not a bare level
-    // comparison, so a verified or partner/elite creator is admitted exactly as
-    // the client advertises. An operator may still raise the level floor via
-    // config, which can only tighten the gate.
-    const capabilities = getCreatorCapabilities(userData);
-    if (!capabilities.canWithdraw) {
-      throw new functions.https.HttpsError('failed-precondition', `Withdrawals unlock at Level ${LEVEL_GATES.withdrawals}.`);
-    }
-    if (configuredMinLevel > LEVEL_GATES.withdrawals && (userData.level || 0) < configuredMinLevel) {
-      throw new functions.https.HttpsError('failed-precondition', `Minimum level ${configuredMinLevel} required.`);
-    }
-
-    const privateSnap = await admin.firestore().collection('users_private').doc(uid).get();
-    const privateData = privateSnap.exists ? privateSnap.data() : {};
-    // Legacy fallback (pre-migration accounts) so a balance is not under-read.
-    const available = availableFrom(
-      privateData.coins === undefined ? { ...privateData, coins: userData.coins, lockedCoins: privateData.lockedCoins ?? userData.lockedCoins } : privateData
-    );
-    if (available < amount) throw new functions.https.HttpsError('failed-precondition', 'Insufficient available coins (some may be locked).');
-
-    // Completion stamps the PRIVATE balance doc (withdrawalSettlement writes
-    // through coinBalance). Reading the public profile always saw `undefined`,
-    // so the cooldown never fired.
-    const lastCompletedTs = privateData.lastWithdrawalCompletedAt ?? userData.lastWithdrawalCompletedAt;
-    const lastWithdrawalCompletedAt =
-      typeof lastCompletedTs?.toMillis === 'function'
-        ? lastCompletedTs.toMillis()
-        : (Number(lastCompletedTs) || 0);
-    if (Date.now() - lastWithdrawalCompletedAt < WITHDRAWAL_COOLDOWN_MS) {
-      throw new functions.https.HttpsError('failed-precondition', 'Please wait before requesting another withdrawal.');
-    }
-
-    const today = getTodayKey();
-    const dailyDocRef = admin.firestore().collection('fraud_limits').doc(`wd_${uid}_${today}`);
-    try {
-      await admin.firestore().runTransaction(async (t) => {
-        const snap = await t.get(dailyDocRef);
-        const count = snap.exists ? (snap.data().count || 0) : 0;
-        if (count >= MAX_DAILY_WITHDRAWAL_REQUESTS) throw new Error('DAILY_LIMIT');
-        t.set(dailyDocRef, { count: admin.firestore.FieldValue.increment(1), expireAt: new Date(Date.now() + 48 * 60 * 60 * 1000) }, { merge: true });
-      });
-    } catch (err) {
-      if (err instanceof functions.https.HttpsError) throw err;
-      if (err?.message === 'DAILY_LIMIT') {
-        throw new functions.https.HttpsError('resource-exhausted', 'Daily withdrawal request limit reached.');
-      }
-      throw new functions.https.HttpsError('internal', 'Could not verify daily withdrawal limit.');
-    }
-
-    // The request cap is exactly 5 * MAX_COIN_OPERATION, which equals the
-    // default review threshold; a strict `>` made review unreachable.
-    const requiresReview = amount >= MANUAL_REVIEW_THRESHOLD;
-    const key = generateIdempotencyKey(idempotencyKey);
-    const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
-    const withdrawalRef = admin.firestore().collection('withdrawal_requests').doc();
-
-    // Lock the coins, write the request, the lock transaction and the
-    // idempotency record in ONE transaction. Previously the ledger was read
-    // before the lock and written after it, so a retried request re-locked the
-    // same coins (double lock, and a second withdrawal row for one intent).
-    const resultData = await createFirestoreTransaction(async (t) => {
-      const ledgerSnap = await t.get(ledgerRef);
-      if (ledgerSnap.exists) {
-        if (ledgerSnap.data().userId !== uid) {
-          throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
-        }
-        return ledgerSnap.data().result;
-      }
-
-      const freshBal = await readCoinBalance(t, uid, { fallbackToPublic: true });
-      const freshAvailable = getAvailableBalance({ coins: freshBal.coins, lockedCoins: freshBal.lockedCoins });
-      if (freshAvailable < amount) throw new functions.https.HttpsError('failed-precondition', 'Insufficient coins at lock time.');
-
-      const lockPatch = { lockedCoins: admin.firestore.FieldValue.increment(amount) };
-      if (freshBal.data?.coins === undefined) {
-        lockPatch.coins = freshBal.coins;
-        lockPatch.lockedCoins = freshBal.lockedCoins + amount;
-      }
-      writeCoinBalance(t, uid, lockPatch);
-      t.set(withdrawalRef, {
-        userId: uid, amount, paymentMethod, paymentDetails,
-        status: requiresReview ? 'pending_review' : 'pending',
-        idempotencyKey: key,
-        createdAt: serverTS(),
-      });
-
-      const lockTxRef = admin.firestore().collection('coin_transactions').doc();
-      t.set(lockTxRef, {
-        userId: uid, type: 'withdrawal_lock', amount, reason: 'withdrawal_request',
-        metadata: { withdrawalId: withdrawalRef.id },
-        idempotencyKey: key,
-        balanceAfter: freshBal.coins,
-        createdAt: serverTS(),
-        expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-      });
-
-      const res = { success: true, withdrawalId: withdrawalRef.id, requiresReview };
-      t.set(ledgerRef, {
-        function: 'requestWithdrawal',
-        userId: uid,
-        result: res,
-        processedAt: serverTS(),
-        expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-      });
-      return res;
-    });
-
-    await admin.firestore().collection('admin_notifications').add({
-      type: 'new_withdrawal', userId: uid, amount,
-      withdrawalId: withdrawalRef.id, requiresReview,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-
-    logEvent('withdrawal_requested', { uid, amount, withdrawalId: withdrawalRef.id });
-    return resultData;
-  } catch (err) { throw handleError(err); }
+  // The coin-era withdrawal route is retired. Creator payouts draw only from
+  // cash-denominated available earnings (requestCreatorPayout).
+  getUserIdFromContext(context);
+  throw new functions.https.HttpsError(
+    'failed-precondition',
+    'Coin withdrawals are disabled. Creator payouts are requested from your cash earnings balance.'
+  );
 });
 
+// ----------------------------------------------------------------------
+// 6b. Creator cash payouts live in functions/creatorFinance.js.
 // ----------------------------------------------------------------------
 // 7. processWithdrawal (admin HTTPS) – distributed lock, coin‑to‑fiat conversion
 // ----------------------------------------------------------------------
@@ -1552,6 +1091,7 @@ async function _applyStripeReversal({
   objectId,
   customerId = null,
   paymentIntentId = null,
+  invoiceId = null,
   refundAmountCents = 0,
   reason = '',
   metadata = {},
@@ -1566,15 +1106,87 @@ async function _applyStripeReversal({
     if (!custSnap.empty) userId = custSnap.docs[0].id;
   }
 
+  // Resolve the exact purchased-coin lot behind this charge. The legacy
+  // `usdCentsToCoins` display rate (200 coins/$1) is not the purchase rate
+  // (~100 coins/$1), so converting a refund at that rate claws back roughly
+  // twice the coins the buyer received. A refund must reverse the lot it paid
+  // for, never a fabricated conversion.
+  let clawbackCoinsRequested = 0;
+  let allocationResolved = false;
+  let allocationRefToVoid = null;
+  let adDepositRef = null;
+  let adDepositAdvertiserId = null;
+  try {
+    if (paymentIntentId) {
+      const orderSnap = await db.collection('payment_orders')
+        .where('providerPaymentId', '==', paymentIntentId).limit(1).get();
+      if (!orderSnap.empty) {
+        const order = orderSnap.docs[0].data();
+        const allocSnap = await db.collection('coin_allocations')
+          .where('providerPaymentId', '==', paymentIntentId).limit(1).get();
+        if (!allocSnap.empty) {
+          const alloc = allocSnap.docs[0].data();
+          const originalCoins = Math.max(0, Math.round(Number(alloc.originalCoins) || 0));
+          const paidMinor = Math.max(0, Math.round(Number(order.amountMinor) || 0));
+          clawbackCoinsRequested = paidMinor > 0
+            ? Math.min(originalCoins, Math.round((originalCoins * reversalCents) / paidMinor))
+            : originalCoins;
+          allocationResolved = true;
+          allocationRefToVoid = allocSnap.docs[0].ref;
+        }
+      }
+    }
+    if (!allocationResolved && invoiceId) {
+      const allocSnap = await db.collection('coin_allocations').doc(`alloc_sub_invoice_${invoiceId}`).get();
+      if (allocSnap.exists) {
+        const alloc = allocSnap.data();
+        const originalCoins = Math.max(0, Math.round(Number(alloc.originalCoins) || 0));
+        const paidMinor = Math.max(0, Math.round(Number(alloc.grossPurchaseMinor) || 0));
+        clawbackCoinsRequested = paidMinor > 0
+          ? Math.min(originalCoins, Math.round((originalCoins * reversalCents) / paidMinor))
+          : originalCoins;
+        allocationResolved = true;
+        allocationRefToVoid = allocSnap.ref;
+      }
+    }
+    // An ad-account deposit has no coin allocation, but a refund/chargeback
+    // must still remove the unspent ad credit or the advertiser keeps both the
+    // cash and the balance.
+    if (!allocationResolved && paymentIntentId) {
+      const adSnap = await db.collection('ad_billing_ledger')
+        .where('stripePaymentIntentId', '==', paymentIntentId).limit(5).get();
+      const deposit = adSnap.docs.find((d) => d.data().type === 'deposit');
+      if (deposit) {
+        adDepositRef = deposit.ref;
+        adDepositAdvertiserId = deposit.data().advertiserId || null;
+        allocationResolved = true;
+      }
+    }
+  } catch (resolveErr) {
+    logger.warn('Could not resolve funding source for reversal', {
+      eventType, objectId, error: resolveErr?.message,
+    });
+  }
+
   const revRef = db.collection('platform_revenue').doc(`reversal_${eventType}_${objectId}`);
-  const clawbackCoinsRequested = usdCentsToCoins(reversalCents);
 
   await createFirestoreTransaction(async (t) => {
     const revSnap = await t.get(revRef);
     if (revSnap.exists) return;
+    // Read the lot before any write so a refunded purchase can no longer back
+    // a future gift with cash the buyer already got back.
+    const allocTxSnap = allocationRefToVoid ? await t.get(allocationRefToVoid) : null;
+    const adAccountRef = adDepositRef && adDepositAdvertiserId
+      ? db.collection('ad_accounts').doc(adDepositAdvertiserId)
+      : null;
+    const adAccountSnap = adAccountRef ? await t.get(adAccountRef) : null;
 
     let coinsClawedBack = 0;
     let unrecoveredCoins = clawbackCoinsRequested;
+    let allocationCoinsVoided = 0;
+    let allocationValueVoided = 0;
+    let adDepositReversedCents = 0;
+    let unrecoveredAdCents = 0;
 
     if (userId) {
       const { coins: currentCoins, lockedCoins } = await readCoinBalance(t, userId, { fallbackToPublic: true });
@@ -1606,21 +1218,84 @@ async function _applyStripeReversal({
         }, { merge: true });
       }
 
-      if (isDispute || unrecoveredCoins > 0) {
+      if (allocTxSnap?.exists) {
+        const alloc = allocTxSnap.data();
+        const remainingCoins = Math.max(0, Math.round(Number(alloc.remainingCoins) || 0));
+        const remainingValueMinor = Math.max(0, Math.round(Number(alloc.remainingValueMinor) || 0));
+        const voidCoins = Math.min(remainingCoins, clawbackCoinsRequested);
+        const voidValue = remainingCoins > 0
+          ? Math.floor((remainingValueMinor * voidCoins) / remainingCoins)
+          : 0;
+        if (voidCoins > 0) {
+          allocationCoinsVoided = voidCoins;
+          allocationValueVoided = voidValue;
+          t.update(allocationRefToVoid, {
+            remainingCoins: remainingCoins - voidCoins,
+            remainingValueMinor: Math.max(0, remainingValueMinor - voidValue),
+            refundedAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            version: admin.firestore.FieldValue.increment(1),
+          });
+        }
+      }
+
+      if (adAccountRef) {
+        const currentAdBalance = adAccountSnap?.exists
+          ? Math.max(0, Number(adAccountSnap.data()?.balanceCents) || 0)
+          : 0;
+        adDepositReversedCents = Math.min(currentAdBalance, reversalCents);
+        unrecoveredAdCents = Math.max(0, reversalCents - adDepositReversedCents);
+        if (adDepositReversedCents > 0) {
+          t.update(adAccountRef, {
+            balanceCents: currentAdBalance - adDepositReversedCents,
+            refundedCents: admin.firestore.FieldValue.increment(adDepositReversedCents),
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+          t.set(db.collection('ad_billing_ledger').doc(), {
+            advertiserId: adDepositAdvertiserId,
+            campaignId: null,
+            type: 'refund_reversal',
+            amountCents: -adDepositReversedCents,
+            currency: 'USD',
+            balanceAfterCents: currentAdBalance - adDepositReversedCents,
+            stripePaymentIntentId: paymentIntentId,
+            reason: reason || eventType,
+            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+        }
+      }
+
+      // A dispute, an unrecovered coin shortfall, or a refunded ad deposit
+      // that was already spent blocks payouts until reviewed.
+      const shouldHold = isDispute || unrecoveredCoins > 0 || unrecoveredAdCents > 0;
+      if (shouldHold) {
+        const holdSource = isDispute
+          ? `dispute_${objectId}`
+          : `reversal_${eventType}_${objectId}`;
         t.set(db.collection('users_private').doc(userId), {
           payoutHold: true,
+          payoutHoldSources: admin.firestore.FieldValue.arrayUnion(holdSource),
           disputeHoldReason: reason || eventType,
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
+      }
+      if (shouldHold || !allocationResolved) {
         t.set(db.collection('admin_notifications').doc(`rev_${eventType}_${objectId}`), {
-          type: isDispute ? 'stripe_dispute_alert' : 'stripe_refund_shortfall',
+          type: isDispute
+            ? 'stripe_dispute_alert'
+            : (allocationResolved ? 'stripe_refund_shortfall' : 'stripe_refund_unresolved'),
           userId,
           objectId,
           paymentIntentId,
+          invoiceId,
           reversalCents,
+          allocationResolved,
           clawbackCoinsRequested,
           coinsClawedBack,
           unrecoveredCoins,
+          adDepositReversedCents,
+          unrecoveredAdCents,
+          payoutHoldApplied: shouldHold,
           reason: reason || eventType,
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
         });
@@ -1637,13 +1312,99 @@ async function _applyStripeReversal({
       paymentIntentId: paymentIntentId || null,
       grossCents: -reversalCents,
       netProfitCents: -reversalCents,
+      allocationResolved,
       clawbackCoinsRequested,
       coinsClawedBack,
       unrecoveredCoins,
+      adDepositReversedCents,
+      unrecoveredAdCents,
+      advertiserId: adDepositAdvertiserId,
+      allocationId: allocationRefToVoid?.id || null,
+      allocationCoinsVoided,
+      allocationValueVoided,
       currency: 'usd',
       reason: reason || eventType,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     });
+  });
+}
+
+async function restoreDisputeClawback(dispute) {
+  const db = admin.firestore();
+  const revRef = db.collection('platform_revenue').doc(`reversal_dispute_${dispute.id}`);
+  await db.runTransaction(async (t) => {
+    const revSnap = await t.get(revRef);
+    if (!revSnap.exists) return;
+    const rev = revSnap.data();
+    if (rev.restoredAt) return;
+    const uid = rev.userId;
+    const coins = Math.max(0, Math.round(Number(rev.coinsClawedBack) || 0));
+    const allocRef = rev.allocationId ? db.collection('coin_allocations').doc(rev.allocationId) : null;
+    const allocSnap = allocRef ? await t.get(allocRef) : null;
+    const balance = uid ? await readCoinBalance(t, uid, { fallbackToPublic: true }) : null;
+    const adRestoreCents = Math.max(0, Math.round(Number(rev.adDepositReversedCents) || 0));
+    const advertiserId = rev.advertiserId || null;
+    const adAccRef = advertiserId && adRestoreCents > 0
+      ? db.collection('ad_accounts').doc(advertiserId)
+      : null;
+    const adAccSnap = adAccRef ? await t.get(adAccRef) : null;
+
+    if (uid && coins > 0) {
+      const newBalance = balance.coins + coins;
+      writeCoinBalance(t, uid, { coins: newBalance });
+      const txRef = db.collection('coin_transactions').doc();
+      t.set(txRef, {
+        userId: uid,
+        type: 'credit',
+        amount: coins,
+        reason: 'dispute_won_restore',
+        metadata: { disputeId: dispute.id },
+        idempotencyKey: `dispute_won_${dispute.id}`,
+        balanceAfter: newBalance,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+      });
+      createLedgerEntry(t, 'system:coin_supply', `users:${uid}`, coins, {
+        reason: 'dispute_won_restore',
+        transactionId: txRef.id,
+      });
+      t.set(db.collection('system').doc('coin_supply'), {
+        totalCoins: admin.firestore.FieldValue.increment(coins),
+      }, { merge: true });
+    }
+
+    const voidCoins = Math.max(0, Math.round(Number(rev.allocationCoinsVoided) || 0));
+    if (allocSnap?.exists && voidCoins > 0) {
+      t.update(allocRef, {
+        remainingCoins: admin.firestore.FieldValue.increment(voidCoins),
+        remainingValueMinor: admin.firestore.FieldValue.increment(
+          Math.max(0, Math.round(Number(rev.allocationValueVoided) || 0))
+        ),
+        refundedAt: admin.firestore.FieldValue.delete(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        version: admin.firestore.FieldValue.increment(1),
+      });
+    }
+
+    if (adAccRef && adAccSnap?.exists) {
+        const adBalance = Math.max(0, Number(adAccSnap.data()?.balanceCents) || 0);
+        t.update(adAccRef, {
+          balanceCents: adBalance + adRestoreCents,
+          refundedCents: admin.firestore.FieldValue.increment(-adRestoreCents),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        t.set(db.collection('ad_billing_ledger').doc(), {
+          advertiserId,
+          campaignId: null,
+          type: 'dispute_won_restore',
+          amountCents: adRestoreCents,
+          currency: 'USD',
+          balanceAfterCents: adBalance + adRestoreCents,
+          reason: 'dispute_won_restore',
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+    }
+    t.update(revRef, { restoredAt: admin.firestore.FieldValue.serverTimestamp() });
   });
 }
 
@@ -1686,22 +1447,33 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
         const subRef = db.collection('subscriptions').doc(userId);
         const subSnap = await subRef.get();
         const subData = subSnap.exists ? subSnap.data() : {};
-        // Ignore an invoice for a superseded Stripe subscription.
-        if (subData.stripeSubscriptionId && subscriptionId && subData.stripeSubscriptionId !== subscriptionId) {
+        // Only an invoice for the subscription this account actually owns may
+        // move revenue or grant coins. A one-off invoice (or an invoice for a
+        // superseded subscription) must not create a phantom active plan.
+        if (!subscriptionId || !subData.stripeSubscriptionId
+          || subData.stripeSubscriptionId !== subscriptionId) {
           break;
         }
+        const billingReason = invoice.billing_reason || '';
+        const invoiceSettled = invoice.paid === true || Number(invoice.amount_paid || 0) > 0;
+        // A zero-total invoice (100% discount/credit) is settled but paid no
+        // cash; it must not mint the paid monthly coin grant.
+        const invoicePaid = Number(invoice.amount_paid || 0) > 0;
+        if (!invoiceSettled) break;
+        const periodEnd = Number(invoice.lines?.data?.[0]?.period?.end || invoice.period_end || 0);
         await subRef.set({
           status: 'active',
           latestInvoice: invoice.id,
+          ...(periodEnd ? { currentPeriodEnd: admin.firestore.Timestamp.fromMillis(periodEnd * 1000) } : {}),
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
         const tier = subData.tier;
         const coinAmount = SUBSCRIPTION_TIERS[tier]?.coinsPerMonth || subData.coinsPerMonth || 0;
-        const billingReason = invoice.billing_reason || '';
-        const invoicePaid = invoice.paid === true || Number(invoice.amount_paid || 0) > 0;
-        const grantsCoins = invoicePaid
-          && (billingReason === 'subscription_cycle' || billingReason === 'manual');
-        const invoiceGrossCents = Number(invoice.amount_paid || 0);
+        const grantsCoins = billingReason === 'subscription_cycle' || billingReason === 'manual';
+        // Revenue excludes sales tax; tax collected is a pass-through liability.
+        const invoiceGrossCents = Number(
+          invoice.subtotal_excluding_tax ?? invoice.subtotal ?? invoice.amount_paid ?? 0
+        );
         const subCoinLiabilityCents = invoicePaid && coinAmount > 0
           ? coinsToUsdCents(coinAmount)
           : 0;
@@ -1718,7 +1490,8 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
           tier: subData.tier || null,
           invoiceId: invoice.id,
           subscriptionId: subscriptionId || null,
-          grossCents: Number(invoice.amount_paid || 0),
+          grossCents: invoiceGrossCents,
+          taxCents: Math.max(0, Number(invoice.tax || 0)),
           stripeFeeCents: subEcon.stripeFeeCents,
           reserveCents: subEcon.reserveCents,
           coinLiabilityCents: subEcon.coinsLiabilityCents,
@@ -1734,21 +1507,24 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
         // invoice with a different event id.
         const invoiceKey = `invoice_${invoice.id}`;
         const invoiceLedgerRef = db.collection('idempotency_ledger').doc(invoiceKey);
-        if (coinAmount > 0 && grantsCoins) {
+        if (coinAmount > 0 && grantsCoins && invoicePaid) {
           // Grant idempotently, keyed on the Stripe invoice id so redelivered
           // webhook events can never double-credit.
           const ledgerRef = invoiceLedgerRef;
           const granted = await createFirestoreTransaction(async (t) => {
             const ledgerSnap = await t.get(ledgerRef);
             if (ledgerSnap.exists) return false;
-            await creditSubscriptionCoins(t, {
+            const creditedBalance = await creditSubscriptionCoins(t, {
               userId, tier, coinsPerMonth: coinAmount, idempotencyKey: invoiceKey,
+              grossPurchaseMinor: invoiceGrossCents, invoiceId: invoice.id,
             });
             t.set(ledgerRef, {
               function: 'stripeWebhook', userId, result: { success: true, coins: coinAmount },
               processedAt: serverTS(), expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
             });
-            return true;
+            // An existing allocation means this invoice was already granted
+            // (e.g. the first month was credited by createSubscription).
+            return creditedBalance !== null;
           });
           if (granted) {
             await enqueuePush(userId, {
@@ -1769,7 +1545,13 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
       const failedQuery = await db.collection('users_private')
         .where('stripeCustomerId', '==', invoice.customer).limit(1).get();
       if (!failedQuery.empty) {
-        await db.collection('subscriptions').doc(failedQuery.docs[0].id).set({
+        const subRef = db.collection('subscriptions').doc(failedQuery.docs[0].id);
+        const subSnap = await subRef.get();
+        const storedId = subSnap.exists ? subSnap.data().stripeSubscriptionId : null;
+        // A failed one-off invoice, or a failure on a superseded subscription,
+        // must not revoke the user's current entitlement.
+        if (!invoice.subscription || !storedId || storedId !== invoice.subscription) break;
+        await subRef.set({
           status: 'past_due',
           lastPaymentFailedAt: admin.firestore.FieldValue.serverTimestamp(),
           lastFailedInvoice: invoice.id || null,
@@ -1786,10 +1568,14 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
       const updatedQuery = await db.collection('users_private')
         .where('stripeCustomerId', '==', subscription.customer).limit(1).get();
       if (!updatedQuery.empty) {
+        const subRef = db.collection('subscriptions').doc(updatedQuery.docs[0].id);
+        const subSnap = await subRef.get();
+        const storedId = subSnap.exists ? subSnap.data().stripeSubscriptionId : null;
+        if (!storedId || !subscription.id || storedId !== subscription.id) break;
         const rawStatus = String(subscription.status || 'inactive');
         const status = rawStatus === 'trialing' ? 'active' : rawStatus;
         const periodEnd = Number(subscription.current_period_end || 0);
-        await db.collection('subscriptions').doc(updatedQuery.docs[0].id).set({
+        await subRef.set({
           status,
           cancelAtPeriodEnd: Boolean(subscription.cancel_at_period_end),
           ...(periodEnd ? { currentPeriodEnd: admin.firestore.Timestamp.fromMillis(periodEnd * 1000) } : {}),
@@ -1846,7 +1632,11 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
       const delQuery = await db.collection('users_private')
         .where('stripeCustomerId', '==', subscription.customer).limit(1).get();
       if (!delQuery.empty) {
-        await db.collection('subscriptions').doc(delQuery.docs[0].id).set({
+        const subRef = db.collection('subscriptions').doc(delQuery.docs[0].id);
+        const subSnap = await subRef.get();
+        const storedId = subSnap.exists ? subSnap.data().stripeSubscriptionId : null;
+        if (!storedId || !subscription.id || storedId !== subscription.id) break;
+        await subRef.set({
           status: 'canceled',
           endedAt: admin.firestore.FieldValue.serverTimestamp(),
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1857,17 +1647,42 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
 
     case 'charge.refunded': {
       const charge = event.data.object || {};
-      await _applyStripeReversal({
-        db,
-        eventType: 'refund',
-        objectId: charge.id,
-        customerId: charge.customer || null,
-        paymentIntentId: charge.payment_intent || null,
-        refundAmountCents: Number(charge.amount_refunded || charge.amount || 0),
-        reason: charge.refunds?.data?.[0]?.reason || 'charge_refunded',
-        metadata: charge.metadata || {},
-        isDispute: false,
-      });
+      // A charge can be refunded in several partial events. Apply every refund
+      // id in the payload (each reversal is idempotent on the refund id), not
+      // only the newest: out-of-order or missed webhook deliveries must not
+      // leave an earlier partial refund unaccounted for.
+      const refunds = Array.isArray(charge.refunds?.data) ? charge.refunds.data : [];
+      if (refunds.length > 0) {
+        for (const refund of refunds) {
+          await _applyStripeReversal({
+            db,
+            eventType: 'refund',
+            objectId: refund.id,
+            customerId: charge.customer || null,
+            paymentIntentId: charge.payment_intent || null,
+            invoiceId: charge.invoice || null,
+            refundAmountCents: Number(refund.amount ?? 0),
+            reason: refund.reason || 'charge_refunded',
+            metadata: charge.metadata || {},
+            isDispute: false,
+          });
+        }
+      } else {
+        // Minimal webhook payloads may omit the refund list; fall back to the
+        // charge-level total, keyed on the charge.
+        await _applyStripeReversal({
+          db,
+          eventType: 'refund',
+          objectId: charge.id,
+          customerId: charge.customer || null,
+          paymentIntentId: charge.payment_intent || null,
+          invoiceId: charge.invoice || null,
+          refundAmountCents: Number(charge.amount_refunded ?? charge.amount ?? 0),
+          reason: 'charge_refunded',
+          metadata: charge.metadata || {},
+          isDispute: false,
+        });
+      }
       break;
     }
 
@@ -1900,6 +1715,61 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
           netProfitCents: wonCents,
           currency: dispute.currency || 'usd',
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+        await restoreDisputeClawback(dispute);
+        if (dispute.customer) {
+          const wonQuery = await db.collection('users_private')
+            .where('stripeCustomerId', '==', dispute.customer).limit(1).get();
+          if (!wonQuery.empty) {
+            const privateRef = wonQuery.docs[0].ref;
+            await db.runTransaction(async (t) => {
+              const privateSnap = await t.get(privateRef);
+              if (!privateSnap.exists) return;
+              const current = privateSnap.data() || {};
+              const sources = Array.isArray(current.payoutHoldSources)
+                ? current.payoutHoldSources
+                : null;
+              // Legacy holds have no source list; leave them for admin review.
+              if (!sources) return;
+              const remaining = sources.filter((source) => source !== `dispute_${dispute.id}`);
+              const patch = {
+                payoutHoldSources: remaining,
+                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+              };
+              if (remaining.length === 0) {
+                patch.payoutHold = false;
+                patch.payoutHoldClearedAt = admin.firestore.FieldValue.serverTimestamp();
+                patch.disputeHoldReason = admin.firestore.FieldValue.delete();
+              }
+              t.set(privateRef, patch, { merge: true });
+            });
+          }
+        }
+      }
+      break;
+    }
+
+    case 'payout.failed':
+    case 'payout.canceled': {
+      const payout = event.data.object || {};
+      const result = await reverseFailedPayout(payout.id, {
+        reason: payout.failure_message || payout.failure_code || event.type,
+        createLedgerEntry,
+      });
+      logger.info('Stripe payout failure processed', {
+        payoutId: payout.id, withdrawalId: result.withdrawalId || null, reversed: !!result.success,
+      });
+      break;
+    }
+
+    case 'payout.paid': {
+      const payout = event.data.object || {};
+      const paidQuery = await db.collection('withdrawal_requests')
+        .where('stripePayoutId', '==', payout.id).limit(1).get();
+      if (!paidQuery.empty) {
+        await paidQuery.docs[0].ref.set({
+          providerPayoutStatus: 'paid',
+          payoutPaidAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
       }
       break;
@@ -2005,7 +1875,6 @@ exports.recoverStuckWithdrawals = functions.pubsub.schedule('every 5 minutes').o
 const COIN_PACKAGES = require('./levelConfig.cjs').COIN_PACKAGES_BY_ID;
 const SUBSCRIPTION_TIERS = require('./levelConfig.cjs').SUBSCRIPTION_TIERS;
 
-const AD_REWARD_PER_30S = require('./levelConfig.cjs').AD_REWARD_COINS;
 const MAX_ADS_PER_USER_PER_DAY = require('./levelConfig.cjs').MAX_ADS_PER_USER_PER_DAY;
 const serverTS = () => admin.firestore.FieldValue.serverTimestamp();
 
@@ -2015,11 +1884,28 @@ const serverTS = () => admin.firestore.FieldValue.serverTimestamp();
  * webhook (renewals) so the ledger shape can never diverge between them.
  * Must run inside a Firestore transaction; idempotencyKey makes retries safe.
  */
-async function creditSubscriptionCoins(t, { userId, tier, coinsPerMonth, idempotencyKey }) {
+async function creditSubscriptionCoins(t, { userId, tier, coinsPerMonth, idempotencyKey, grossPurchaseMinor = null, invoiceId = null }) {
   if (!coinsPerMonth || coinsPerMonth <= 0) return null;
   const userRef = admin.firestore().collection('users').doc(userId);
   const userSnap = await t.get(userRef);
   if (!userSnap.exists) return null;
+
+  // A subscription grant is paid credits, not a free faucet. It creates the
+  // same verified allocation a one-off purchase does, funded by the
+  // subscription price, so a later gift can pay a creator without inventing
+  // cash. The deterministic allocation id makes a webhook retry a no-op.
+  // Invoice-keyed id when available so a refund/dispute can resolve the exact
+  // purchased lot; falls back to the idempotency key for legacy callers.
+  const allocationRef = admin.firestore().collection('coin_allocations')
+    .doc(invoiceId ? `alloc_sub_invoice_${invoiceId}` : `alloc_sub_${idempotencyKey}`);
+  const allocationSnap = await t.get(allocationRef);
+  if (allocationSnap.exists) return null;
+
+  const tierConfig = SUBSCRIPTION_TIERS[tier] || {};
+  const grossMinor = Math.max(0, Math.round(Number(grossPurchaseMinor ?? tierConfig.priceUsdCents) || 0));
+  const econ = computeCashEconomics({ grossUsdCents: grossMinor, coinsLiabilityCents: 0 });
+  const eligibleNetValueMinor = Math.max(0, grossMinor - econ.stripeFeeCents - econ.reserveCents);
+
   const { coins: oldBalance } = await readCoinBalance(t, userId, { fallbackToPublic: true });
   const newBalance = oldBalance + coinsPerMonth;
   writeCoinBalance(t, userId, { coins: newBalance });
@@ -2027,15 +1913,53 @@ async function creditSubscriptionCoins(t, { userId, tier, coinsPerMonth, idempot
   const txRef = admin.firestore().collection('coin_transactions').doc();
   t.set(txRef, {
     userId, type: 'credit', amount: coinsPerMonth, reason: 'subscription',
-    metadata: { tier }, idempotencyKey,
+    metadata: { tier, ...(invoiceId ? { invoiceId } : {}) }, idempotencyKey,
     balanceAfter: newBalance, createdAt: serverTS(),
     expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
   });
-  createLedgerEntry(t, 'system:coin_supply', `users:${userId}`, coinsPerMonth, {
-    reason: 'subscription', transactionId: txRef.id,
+  t.set(allocationRef, {
+    uid: userId,
+    purchaseId: `sub_${idempotencyKey}`,
+    provider: 'stripe',
+    providerPaymentId: null,
+    originalCoins: coinsPerMonth,
+    remainingCoins: coinsPerMonth,
+    currency: 'USD',
+    grossPurchaseMinor: grossMinor,
+    taxMinor: 0,
+    processingFeeMinor: econ.stripeFeeCents,
+    reserveMinor: econ.reserveCents,
+    eligibleNetValueMinor,
+    remainingValueMinor: eligibleNetValueMinor,
+    purchaseStatus: 'settled',
+    allocationMethod: 'fifo',
+    catalogueVersion: 1,
+    productId: `subscription_${tier}`,
+    storefront: 'stripe_subscription',
+    createdAt: serverTS(),
+    updatedAt: serverTS(),
+    version: 1,
+  });
+  t.set(admin.firestore().collection('coin_ledger').doc(), {
+    uid: userId,
+    transactionId: txRef.id,
+    allocationId: allocationRef.id,
+    coinUnits: coinsPerMonth,
+    valueMinor: eligibleNetValueMinor,
+    currency: 'USD',
+    entryType: 'subscription_grant',
+    direction: 'credit',
+    sourceType: 'subscription',
+    sourceId: allocationRef.id,
+    idempotencyKey,
+    createdAt: serverTS(),
+    schemaVersion: 1,
   });
   const supplyRef = admin.firestore().collection('system').doc('coin_supply');
-  t.set(supplyRef, { totalCoins: admin.firestore.FieldValue.increment(coinsPerMonth) }, { merge: true });
+  t.set(supplyRef, {
+    totalCoins: admin.firestore.FieldValue.increment(coinsPerMonth),
+    purchasedCoins: admin.firestore.FieldValue.increment(coinsPerMonth),
+  }, { merge: true });
   return newBalance;
 }
 
@@ -2065,6 +1989,112 @@ async function getOrCreateStripeCustomer(uid) {
 // supplied; otherwise records the order for a provider callback.
 // Idempotent + double-entry ledger + rate limited.
 // ---------------------------------------------------------------
+/**
+ * A `confirm: true` PaymentIntent can return without settling (3DS required,
+ * manual capture, or async processing). Never leave an authorized/processing
+ * charge without either a credit or a refund: cancel the intent, and if Stripe
+ * refuses because it already settled, record a reconciliation row so support
+ * can refund it.
+ */
+async function cancelUnsettledPaymentIntent({ stripe, paymentIntent, reconciliationRef, fields }) {
+  if (!paymentIntent) return;
+  const status = paymentIntent.status;
+  if (!['requires_action', 'requires_capture', 'processing'].includes(status)) return;
+  try {
+    await stripe.paymentIntents.cancel(paymentIntent.id);
+  } catch (cancelErr) {
+    await reconciliationRef.set({
+      ...fields,
+      status: 'unsettled_payment',
+      paymentIntentStatus: status,
+      paymentIntentId: paymentIntent.id,
+      cancelError: String(cancelErr?.message || '').slice(0, 500),
+      updatedAt: serverTS(),
+    }, { merge: true }).catch((writeErr) => {
+      logger.error('Unsettled payment reconciliation write failed', {
+        paymentIntentId: paymentIntent.id, error: writeErr?.message,
+      });
+    });
+    throw new functions.https.HttpsError(
+      'internal',
+      'Your payment could not be finalized and is being reconciled. Support has been notified.'
+    );
+  }
+}
+
+/**
+ * A card payment settled but the Firestore credit failed. Refund the
+ * PaymentIntent and record the outcome; if the refund itself fails, leave a
+ * manual-review row so the buyer is not silently out of pocket.
+ */
+async function refundUncreditedCoinPurchase({ stripe, uid, key, packageId, paymentIntent, reason }) {
+  const reconciliationRef = admin.firestore().collection('payment_reconciliation').doc(`coin_${key}`);
+  // A concurrent retry may have committed the grant after this call's
+  // transaction failed. Never refund a purchase whose ledger row exists.
+  const [ledgerSnap, orderSnap, allocationSnap] = await Promise.all([
+    admin.firestore().collection('idempotency_ledger').doc(key).get(),
+    admin.firestore().collection('payment_orders').doc(`po_${key}`).get(),
+    admin.firestore().collection('coin_allocations').doc(`alloc_${key}`).get(),
+  ]);
+  if (ledgerSnap.exists || orderSnap.exists || allocationSnap.exists) {
+    logger.warn('Skipping coin purchase refund: grant already committed', { uid, key });
+    return false;
+  }
+  const base = {
+    type: 'coin_purchase_uncredited',
+    userId: uid,
+    packageId,
+    idempotencyKey: key,
+    stripePaymentIntentId: paymentIntent?.id || null,
+    amountCents: paymentIntent?.amount || null,
+    reason: String(reason || '').slice(0, 500),
+    updatedAt: serverTS(),
+  };
+  // Record the refund intent BEFORE moving money. If the process dies between
+  // the Stripe refund and the final reconciliation write, a retry must see the
+  // pending row and refuse to credit the (already refunded) charge.
+  try {
+    await reconciliationRef.set({ ...base, status: 'refund_pending' }, { merge: true });
+  } catch (writeErr) {
+    logger.error('Coin purchase refund reconciliation could not be recorded; refund not attempted', {
+      uid, key, error: writeErr?.message,
+    });
+    throw new functions.https.HttpsError(
+      'internal',
+      'Your payment succeeded but the coins could not be credited and the refund is being reconciled. Support has been notified.'
+    );
+  }
+  let refund;
+  try {
+    refund = await stripe.refunds.create({
+      payment_intent: paymentIntent.id,
+      reason: 'requested_by_customer',
+      metadata: { userId: uid, packageId, idempotencyKey: key, cause: 'coin_credit_failed' },
+    }, { idempotencyKey: `refund_${key}` });
+  } catch (refundErr) {
+    logger.error('Coin purchase refund failed; manual review required', {
+      uid, packageId, paymentIntentId: paymentIntent?.id, error: refundErr?.message,
+    });
+    await reconciliationRef.set({
+      ...base,
+      status: 'refund_failed',
+      refundError: String(refundErr?.message || '').slice(0, 500),
+    }, { merge: true }).catch((writeErr) => {
+      logger.error('Coin purchase reconciliation write failed', { uid, key, error: writeErr?.message });
+    });
+    return false;
+  }
+  // The refund is the money movement; a failed reconciliation write must not
+  // turn a completed refund into a reported refund failure.
+  await reconciliationRef.set(
+    { ...base, status: 'refunded', refundId: refund?.id || null },
+    { merge: true }
+  ).catch((writeErr) => {
+    logger.error('Coin purchase reconciliation write failed after refund', { uid, key, error: writeErr?.message });
+  });
+  return true;
+}
+
 exports.purchaseCoins = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
@@ -2082,6 +2112,32 @@ exports.purchaseCoins = functions.https.onCall(async (data, context) => {
     await checkRateLimit(uid, 'purchaseCoins', 5, 60000);
     const key = generateIdempotencyKey(data.idempotencyKey);
     const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
+    const prior = await existingIdempotentResult(ledgerRef, uid, 'purchaseCoins');
+    if (prior) {
+      if (prior.data?.packageId && prior.data.packageId !== packageId) {
+        throw new functions.https.HttpsError(
+          'failed-precondition',
+          'This idempotency key was already used for a different coin package.'
+        );
+      }
+      return prior.result;
+    }
+
+    // A purchase that failed to credit was refunded (or flagged for manual
+    // review). Reusing its idempotency key must never grant coins against that
+    // refunded charge: Stripe returns the original succeeded PaymentIntent for
+    // the same `pi_${key}`.
+    const reconciliationSnap = await admin.firestore()
+      .collection('payment_reconciliation').doc(`coin_${key}`).get();
+    if (reconciliationSnap.exists) {
+      const status = reconciliationSnap.data()?.status;
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        status === 'refund_failed' || status === 'unsettled_payment' || status === 'refund_pending'
+          ? 'This payment is under manual review. Support has been notified.'
+          : 'This payment was refunded because the coins could not be credited. Please start a new purchase.'
+      );
+    }
 
     // Charge the card BEFORE opening the transaction. A Stripe network call
     // inside the `createFirestoreTransaction` callback runs on every SDK retry
@@ -2106,71 +2162,202 @@ exports.purchaseCoins = functions.https.onCall(async (data, context) => {
     // throw), and an async method returns `processing` — crediting either
     // would mint coins the user never paid for.
     if (!paymentIntent || paymentIntent.status !== 'succeeded') {
+      await cancelUnsettledPaymentIntent({
+        stripe,
+        paymentIntent,
+        reconciliationRef: admin.firestore().collection('payment_reconciliation').doc(`coin_${key}`),
+        fields: { type: 'coin_purchase_unsettled', userId: uid, idempotencyKey: key, amountCents: pkg.priceUsdCents },
+      });
       throw new functions.https.HttpsError(
         'failed-precondition',
         `Payment not completed (status: ${paymentIntent?.status || 'unknown'}). Please complete authentication and try again.`
       );
     }
 
-    const result = await createFirestoreTransaction(async (t) => {
-      const ledgerSnap = await t.get(ledgerRef);
-      if (ledgerSnap.exists) {
-        if (ledgerSnap.data().userId !== uid) {
+    let result;
+    try {
+      result = await createFirestoreTransaction(async (t) => {
+        const ledgerSnap = await t.get(ledgerRef);
+        if (ledgerSnap.exists) {
+          assertIdempotencyScope(ledgerSnap.data(), 'purchaseCoins');
+          if (ledgerSnap.data().userId !== uid) {
+            throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
+          }
+          return ledgerSnap.data().result;
+        }
+
+        const userRef = admin.firestore().collection('users').doc(uid);
+        const userSnap = await t.get(userRef);
+        if (!userSnap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
+
+        const { coins: oldBalance } = await readCoinBalance(t, uid, { fallbackToPublic: true });
+        const newBalance = oldBalance + pkg.coins;
+        writeCoinBalance(t, uid, { coins: newBalance });
+
+        const txRef = admin.firestore().collection('coin_transactions').doc();
+        t.set(txRef, {
+          userId: uid, type: 'credit', amount: pkg.coins, reason: 'purchase',
+          metadata: { packageId, platform: deviceMetadata.platform || 'web', charged: !!paymentMethodId },
+          idempotencyKey: key, balanceAfter: newBalance,
+          createdAt: serverTS(), expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+        });
+        createLedgerEntry(t, 'system:coin_supply', `users:${uid}`, pkg.coins, { reason: 'purchase', transactionId: txRef.id });
+
+        const coinEcon = computeCashEconomics({
+          grossUsdCents: pkg.priceUsdCents,
+          // Purchased credits are deferred revenue, not an immediate expense.
+          // The real liability is the unspent allocation tracked below.
+          coinsLiabilityCents: 0,
+        });
+        // The eligible creator-sharing basis is the settled cash after the
+        // payment processor fee and the platform's chargeback/infra reserve.
+        // Every later gift consumes a slice of this exact lot, so a creator is
+        // never paid from a promotional coin or a fixed coin-to-cash rate.
+        const eligibleNetValueMinor = Math.max(
+          0,
+          pkg.priceUsdCents - coinEcon.stripeFeeCents - coinEcon.reserveCents
+        );
+        const allocationRef = admin.firestore().collection('coin_allocations').doc(`alloc_${key}`);
+        t.set(allocationRef, {
+          uid,
+          purchaseId: `po_${key}`,
+          provider: 'stripe',
+          providerPaymentId: paymentIntent.id,
+          originalCoins: pkg.coins,
+          remainingCoins: pkg.coins,
+          currency: 'USD',
+          grossPurchaseMinor: pkg.priceUsdCents,
+          taxMinor: 0,
+          processingFeeMinor: coinEcon.stripeFeeCents,
+          reserveMinor: coinEcon.reserveCents,
+          eligibleNetValueMinor,
+          remainingValueMinor: eligibleNetValueMinor,
+          purchaseStatus: 'settled',
+          allocationMethod: 'fifo',
+          catalogueVersion: 1,
+          productId: packageId,
+          storefront: deviceMetadata.platform || 'web',
+          createdAt: serverTS(),
+          updatedAt: serverTS(),
+          version: 1,
+        });
+        t.set(admin.firestore().collection('payment_orders').doc(`po_${key}`), {
+          uid,
+          productId: packageId,
+          productType: 'coin_package',
+          provider: 'stripe',
+          providerPaymentId: paymentIntent.id,
+          storefront: deviceMetadata.platform || 'web',
+          currency: 'USD',
+          amountMinor: pkg.priceUsdCents,
+          taxMinor: 0,
+          feeMinor: coinEcon.stripeFeeCents,
+          netSettledMinor: eligibleNetValueMinor,
+          status: 'verified',
+          catalogueVersion: 1,
+          idempotencyKey: key,
+          createdAt: serverTS(),
+          verifiedAt: serverTS(),
+        });
+        t.set(admin.firestore().collection('coin_ledger').doc(), {
+          uid,
+          transactionId: txRef.id,
+          allocationId: allocationRef.id,
+          coinUnits: pkg.coins,
+          valueMinor: eligibleNetValueMinor,
+          currency: 'USD',
+          entryType: 'purchase',
+          direction: 'credit',
+          sourceType: 'coin_purchase',
+          sourceId: allocationRef.id,
+          idempotencyKey: key,
+          createdAt: serverTS(),
+          schemaVersion: 1,
+        });
+        const resultData = {
+          success: true,
+          newBalance,
+          coinsAdded: pkg.coins,
+          transactionId: txRef.id,
+          allocationId: allocationRef.id,
+          eligibleNetValueMinor,
+        };
+        t.set(ledgerRef, {
+          function: 'purchaseCoins', userId: uid, packageId, result: resultData,
+          processedAt: serverTS(), expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        });
+        const supplyRef = admin.firestore().collection('system').doc('coin_supply');
+        t.set(supplyRef, {
+          totalCoins: admin.firestore.FieldValue.increment(pkg.coins),
+          purchasedCoins: admin.firestore.FieldValue.increment(pkg.coins),
+        }, { merge: true });
+        // Real cash revenue, recorded in the same transaction as the coin grant
+        // so a credited purchase can never be missing from the ledger.
+        t.set(admin.firestore().collection('platform_revenue').doc(`coin_${key}`), {
+          type: 'coin_purchase',
+          accountingCategory: 'recognized_gross',
+          userId: uid,
+          packageId,
+          grossCents: pkg.priceUsdCents,
+          stripeFeeCents: coinEcon.stripeFeeCents,
+          reserveCents: coinEcon.reserveCents,
+          purchasedCreditLiabilityMinor: eligibleNetValueMinor,
+          netRevenueCents: coinEcon.netRevenueCents,
+          netProfitCents: coinEcon.netProfitCents,
+          marginBps: coinEcon.marginBps,
+          currency: 'usd',
+          stripePaymentIntentId: paymentIntent.id,
+          idempotencyKey: key,
+          createdAt: serverTS(),
+          // No TTL: a financial record is retained, never expired by Firestore.
+        });
+        return resultData;
+      });
+    } catch (grantErr) {
+      // An ambiguous transaction commit can throw after the grant committed.
+      // The ledger row is the authority: report success instead of refunding a
+      // purchase whose coins are already in the buyer's balance.
+      let committedSnap;
+      try {
+        committedSnap = await ledgerRef.get();
+      } catch (readErr) {
+        logger.error('Coin purchase outcome unknown after transaction error', { uid, key, error: readErr?.message });
+        throw new functions.https.HttpsError(
+          'internal',
+          'Your purchase is being reconciled. Please contact support if the coins do not appear.'
+        );
+      }
+      if (committedSnap.exists) {
+        if (committedSnap.data().userId !== uid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
-        return ledgerSnap.data().result;
+        logger.warn('Coin purchase committed despite transaction error', { uid, key });
+        return committedSnap.data().result;
       }
-
-      const userRef = admin.firestore().collection('users').doc(uid);
-      const userSnap = await t.get(userRef);
-      if (!userSnap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
-
-      const { coins: oldBalance } = await readCoinBalance(t, uid, { fallbackToPublic: true });
-      const newBalance = oldBalance + pkg.coins;
-      writeCoinBalance(t, uid, { coins: newBalance });
-
-      const txRef = admin.firestore().collection('coin_transactions').doc();
-      t.set(txRef, {
-        userId: uid, type: 'credit', amount: pkg.coins, reason: 'purchase',
-        metadata: { packageId, platform: deviceMetadata.platform || 'web', charged: !!paymentMethodId },
-        idempotencyKey: key, balanceAfter: newBalance,
-        createdAt: serverTS(), expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-      });
-      createLedgerEntry(t, 'system:coin_supply', `users:${uid}`, pkg.coins, { reason: 'purchase', transactionId: txRef.id });
-
-      const resultData = { success: true, newBalance, coinsAdded: pkg.coins, transactionId: txRef.id };
-      t.set(ledgerRef, {
-        function: 'purchaseCoins', userId: uid, result: resultData,
-        processedAt: serverTS(), expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-      });
-      const supplyRef = admin.firestore().collection('system').doc('coin_supply');
-      t.set(supplyRef, { totalCoins: admin.firestore.FieldValue.increment(pkg.coins) }, { merge: true });
-      const coinEcon = computeCashEconomics({
-        grossUsdCents: pkg.priceUsdCents,
-        coinsLiabilityCents: coinsToUsdCents(pkg.coins),
-      });
-      // Real cash revenue, recorded in the same transaction as the coin grant
-      // so a credited purchase can never be missing from the ledger.
-      t.set(admin.firestore().collection('platform_revenue').doc(`coin_${key}`), {
-        type: 'coin_purchase',
-        accountingCategory: 'recognized_gross',
-        userId: uid,
+      const refunded = await refundUncreditedCoinPurchase({
+        stripe,
+        uid,
+        key,
         packageId,
-        grossCents: pkg.priceUsdCents,
-        stripeFeeCents: coinEcon.stripeFeeCents,
-        reserveCents: coinEcon.reserveCents,
-        coinLiabilityCents: coinEcon.coinsLiabilityCents,
-        netRevenueCents: coinEcon.netRevenueCents,
-        netProfitCents: coinEcon.netProfitCents,
-        marginBps: coinEcon.marginBps,
-        currency: 'usd',
-        stripePaymentIntentId: paymentIntent.id,
-        idempotencyKey: key,
-        createdAt: serverTS(),
-        // No TTL: a financial record is retained, never expired by Firestore.
+        paymentIntent,
+        reason: grantErr?.message || 'coin credit failed',
       });
-      return resultData;
-    });
+      if (!refunded) {
+        // The refund helper refuses to refund a committed grant. Re-read the
+        // ledger and report the real success instead of a false failure.
+        const committed = await ledgerRef.get().catch(() => null);
+        if (committed?.exists && committed.data().userId === uid) {
+          return committed.data().result;
+        }
+      }
+      logEvent('purchase_coins_uncredited', { uid, packageId, refunded, error: grantErr?.message });
+      throw new functions.https.HttpsError(
+        refunded ? 'aborted' : 'internal',
+        refunded
+          ? 'Your payment was refunded because the coins could not be credited. Please try again.'
+          : 'Your payment succeeded but the coins could not be credited. Support has been notified.'
+      );
+    }
 
     logEvent('purchase_coins_success', { uid, packageId, newBalance: result.newBalance });
     return result;
@@ -2187,7 +2374,7 @@ exports.getSubscriptionStatus = functions.https.onCall(async (data, context) => 
     const snap = await admin.firestore().collection('subscriptions').doc(uid).get();
     if (!snap.exists) return { success: true, active: false, tier: null, subscription: null };
     const sub = snap.data();
-    const active = sub.status === 'active';
+    const active = sub.status === 'active' || sub.status === 'trialing';
     return {
       success: true,
       active,
@@ -2201,9 +2388,90 @@ exports.getSubscriptionStatus = functions.https.onCall(async (data, context) => 
   } catch (err) { throw handleError(err); }
 });
 
-exports.createSubscription = functions.https.onCall(async (data, context) => {
+/**
+ * A Stripe subscription was created but its Firestore grant did not commit.
+ * Stop future billing and refund the first paid invoice so the buyer is not
+ * charged for a subscription the app never recorded.
+ */
+async function rollbackUncreditedSubscription({ stripe, uid, key, subscriptionId }) {
+  const reconciliationRef = admin.firestore().collection('payment_reconciliation').doc(`sub_${key}`);
+  const base = {
+    type: 'subscription_uncredited',
+    userId: uid,
+    idempotencyKey: key,
+    stripeSubscriptionId: subscriptionId,
+    updatedAt: serverTS(),
+  };
+  // Record the rollback intent before touching Stripe. A retry of the same
+  // idempotency key must never create a second subscription while this one is
+  // being canceled/refunded.
+  await reconciliationRef.set({ ...base, status: 'rollback_pending' }, { merge: true }).catch((writeErr) => {
+    logger.error('Subscription rollback reconciliation write failed before rollback', {
+      uid, key, error: writeErr?.message,
+    });
+  });
+  let invoiceId = null;
+  let refunded = false;
+  let cancelError = null;
+  let refundError = null;
   try {
-    const uid = getUserIdFromContext(context);
+    const sub = await stripe.subscriptions.retrieve(subscriptionId);
+    invoiceId = typeof sub.latest_invoice === 'string'
+      ? sub.latest_invoice
+      : (sub.latest_invoice?.id || null);
+  } catch (retrieveErr) {
+    cancelError = retrieveErr;
+  }
+  if (!cancelError) {
+    try {
+      await stripe.subscriptions.cancel(subscriptionId, { prorate: false, invoice_now: false });
+    } catch (cancelErr) {
+      cancelError = cancelErr;
+    }
+  }
+  // Refund the first invoice even when cancellation failed: the buyer must not
+  // keep paying for a subscription the app never recorded.
+  if (invoiceId) {
+    try {
+      const invoice = await stripe.invoices.retrieve(invoiceId);
+      const paymentIntentId = typeof invoice?.payment_intent === 'string'
+        ? invoice.payment_intent
+        : (invoice?.payment_intent?.id || null);
+      if (invoice?.status === 'paid' && Number(invoice.amount_paid || 0) > 0 && paymentIntentId) {
+        await stripe.refunds.create({
+          payment_intent: paymentIntentId,
+          reason: 'requested_by_customer',
+          metadata: { userId: uid, cause: 'subscription_credit_failed', idempotencyKey: key },
+        }, { idempotencyKey: `sub_refund_${key}` });
+        refunded = true;
+      }
+    } catch (refundErr) {
+      refundError = refundErr;
+    }
+  }
+  const failure = cancelError || refundError;
+  if (failure) {
+    logger.error('Subscription rollback failed; manual review required', {
+      uid, key, subscriptionId, error: failure?.message,
+      cancelError: cancelError?.message || null,
+      refundError: refundError?.message || null,
+    });
+  }
+  await reconciliationRef.set({
+    ...base,
+    status: failure ? 'rollback_failed' : 'rolled_back',
+    invoiceId,
+    refunded,
+    ...(failure ? { error: String(failure?.message || '').slice(0, 500) } : {}),
+  }, { merge: true }).catch((writeErr) => {
+    logger.error('Subscription reconciliation write failed', { uid, key, error: writeErr?.message });
+  });
+}
+
+exports.createSubscription = functions.https.onCall(async (data, context) => {
+  let subscriptionKey = null, subscriptionUid = null, createdStripeSubscriptionId = null, stripeForRollback = null;
+  try {
+    const uid = subscriptionUid = getUserIdFromContext(context);
     const { tier, paymentMethodId } = data;
     const tierCfg = SUBSCRIPTION_TIERS[tier];
     if (!tierCfg) throw new functions.https.HttpsError('invalid-argument', 'Invalid subscription tier.');
@@ -2217,8 +2485,72 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
     }
     await checkRateLimit(uid, 'createSubscription', 5, 60000);
     const key = generateIdempotencyKey(data.idempotencyKey);
+    subscriptionKey = key;
     const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
+    const prior = await existingIdempotentResult(ledgerRef, uid, 'createSubscription');
+    if (prior) {
+      if (prior.data?.tier && prior.data.tier !== tier) {
+        throw new functions.https.HttpsError(
+          'failed-precondition',
+          'This idempotency key was already used for a different subscription tier.'
+        );
+      }
+      return prior.result;
+    }
+    // A rolled-back/refunded subscription attempt must never be replayed under
+    // the same key (Stripe idempotency keys expire, so a later retry could
+    // create a second, real subscription).
+    const subscriptionReconciliationSnap = await admin.firestore()
+      .collection('payment_reconciliation').doc(`sub_${key}`).get();
+    if (subscriptionReconciliationSnap.exists) {
+      const status = subscriptionReconciliationSnap.data()?.status;
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        status === 'rollback_failed'
+          ? 'This subscription attempt is under manual review. Support has been notified.'
+          : 'This subscription attempt was rolled back. Please start a new subscription.'
+      );
+    }
+    // Stripe retries must reuse the same keys, or a transient failure creates a
+    // second price/subscription that bills invisibly.
+    const priceRequestOptions = { idempotencyKey: `sub_price_${key}` };
+    const subscriptionRequestOptions = { idempotencyKey: `sub_create_${key}` };
 
+    // One live subscription per user. Check before creating a Stripe Price so a
+    // retry cannot leave an orphaned price, and a second tap cannot create a
+    // second Stripe subscription that bills invisibly.
+    const existingSubSnap = await admin.firestore().collection('subscriptions').doc(uid).get();
+    const existingStatus = existingSubSnap.exists ? existingSubSnap.data().status : null;
+    // Any live Stripe subscription still bills. Only a canceled/ended one may
+    // be replaced; otherwise a past-due user could start a second subscription
+    // and be charged twice.
+    if (existingSubSnap.exists && !['canceled', 'inactive', 'ended', 'incomplete_expired'].includes(existingStatus)) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        `You already have an active subscription (${existingStatus || 'live'} ${existingSubSnap.data().tier || ''}). Cancel it before starting a new one.`
+      );
+    }
+
+    // Serialize subscription creation per account. Two concurrent requests
+    // with different idempotency keys would otherwise both pass the duplicate
+    // check, create two Stripe subscriptions and grant two first-month coin
+    // lots. The lock is short-lived and self-heals after ten minutes.
+    const lockRef = admin.firestore().collection('subscription_locks').doc(uid);
+    const lockPayload = { userId: uid, idempotencyKey: key, createdAt: serverTS() };
+    try {
+      await lockRef.create(lockPayload);
+    } catch (lockErr) {
+      if (lockErr?.code !== 6 && !/already exists/i.test(lockErr?.message || '')) throw lockErr;
+      const existingLock = await lockRef.get();
+      const startedAt = existingLock.data()?.createdAt?.toMillis?.() || 0;
+      if (Date.now() - startedAt < 10 * 60 * 1000) {
+        throw new functions.https.HttpsError('aborted', 'A subscription is already being created for this account.');
+      }
+      await lockRef.delete();
+      await lockRef.create(lockPayload);
+    }
+
+    try {
     // All Stripe network calls run BEFORE the transaction. Supply explicit
     // Stripe idempotency keys derived from `key` so a transient retry never
     // creates duplicate prices or subscriptions.
@@ -2227,7 +2559,7 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
       currency: 'usd',
       recurring: { interval: 'month' },
       product_data: { name: `Arvdoul ${tier.charAt(0).toUpperCase() + tier.slice(1)}` },
-    }, { idempotencyKey: `sub_price_${key}` });
+    }, priceRequestOptions);
     const customer = await getOrCreateStripeCustomer(uid);
     try {
       await stripe.paymentMethods.attach(paymentMethodId, { customer: customer.id }, { idempotencyKey: `sub_pm_${key}` });
@@ -2239,23 +2571,18 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
     await stripe.customers.update(customer.id, { invoice_settings: { default_payment_method: paymentMethodId } });
     // `error_if_incomplete` charges the first invoice off-session and THROWS
     // if the card cannot be charged (declined, needs 3DS).
-    // One live subscription per user. Without this check a second tap (fresh
-    // idempotency key) created a SECOND Stripe subscription, overwrote
-    // subscriptions/{uid}, and left the first one billing invisibly — the app
-    // could neither show nor cancel it.
-    const existingSubSnap = await admin.firestore().collection('subscriptions').doc(uid).get();
-    if (existingSubSnap.exists && existingSubSnap.data().status === 'active') {
-      throw new functions.https.HttpsError(
-        'failed-precondition',
-        `You already have an active ${existingSubSnap.data().tier || ''} subscription. Cancel it before starting a new one.`
-      );
-    }
     const sub = await stripe.subscriptions.create({
       customer: customer.id,
       items: [{ price: price.id }],
       payment_behavior: 'error_if_incomplete',
       metadata: { userId: uid, tier },
-    }, { idempotencyKey: `sub_create_${key}` });
+    }, subscriptionRequestOptions);
+    if (sub?.id) {
+      // Arm rollback before the status check: an `incomplete` subscription is
+      // still a real Stripe object and must be canceled, not orphaned.
+      createdStripeSubscriptionId = sub.id;
+      stripeForRollback = stripe;
+    }
     if (!sub || (sub.status !== 'active' && sub.status !== 'trialing')) {
       throw new functions.https.HttpsError(
         'failed-precondition',
@@ -2270,6 +2597,7 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
+        assertIdempotencyScope(ledgerSnap.data(), 'createSubscription');
         if (ledgerSnap.data().userId !== uid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
@@ -2278,23 +2606,35 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
 
       const subRef = admin.firestore().collection('subscriptions').doc(uid);
 
-      // Credit first month coins FIRST (same double-entry path as purchases).
-      // `creditSubscriptionCoins` reads `users/{uid}`; a `t.set()` before that
-      // read would violate Firestore's read-before-write rule and throw, so the
-      // read must precede the subscription-doc write.
-      await creditSubscriptionCoins(t, {
-        userId: uid, tier, coinsPerMonth: tierCfg.coinsPerMonth, idempotencyKey: `${key}_first`,
-      });
+      // A trial has no payment, so it must not receive the paid monthly grant.
+      // Stripe's `error_if_incomplete` guarantees an `active` first invoice was
+      // actually charged; a later trial-to-paid invoice is handled by the
+      // `invoice.payment_succeeded` webhook.
+      const firstMonthPaid = sub.status === 'active';
+      if (firstMonthPaid) {
+        // Credit first month coins FIRST (same double-entry path as purchases).
+        // `creditSubscriptionCoins` reads `users/{uid}`; a `t.set()` before that
+        // read would violate Firestore's read-before-write rule and throw, so the
+        // read must precede the subscription-doc write.
+        await creditSubscriptionCoins(t, {
+          userId: uid, tier, coinsPerMonth: tierCfg.coinsPerMonth, idempotencyKey: `${key}_first`,
+          grossPurchaseMinor: tierCfg.priceUsdCents, invoiceId: latestInvoiceId,
+        });
+      }
 
+      const periodEnd = Number(sub.current_period_end || 0);
       t.set(subRef, {
-        userId: uid, tier, status: 'active', cancelAtPeriodEnd: false,
+        userId: uid, tier, status: sub.status === 'trialing' ? 'trialing' : 'active',
+        cancelAtPeriodEnd: false,
         coinsPerMonth: tierCfg.coinsPerMonth,
         latestInvoice: latestInvoiceId,
-        currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        currentPeriodEnd: periodEnd
+          ? new Date(periodEnd * 1000)
+          : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
         stripeSubscriptionId, createdAt: serverTS(), updatedAt: serverTS(),
       });
 
-      if (latestInvoiceId) {
+      if (firstMonthPaid && latestInvoiceId) {
         const subEcon = computeCashEconomics({
           grossUsdCents: tierCfg.priceUsdCents,
           coinsLiabilityCents: coinsToUsdCents(tierCfg.coinsPerMonth),
@@ -2321,7 +2661,7 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
 
       const resultData = { success: true, tier, stripeSubscriptionId };
       t.set(ledgerRef, {
-        function: 'createSubscription', userId: uid, result: resultData,
+        function: 'createSubscription', userId: uid, tier, result: resultData,
         processedAt: serverTS(), expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       });
       return resultData;
@@ -2329,7 +2669,41 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
 
     logEvent('subscription_created', { uid, tier });
     return result;
-  } catch (err) { throw handleError(err); }
+    } finally {
+      await lockRef.delete().catch((lockErr) => {
+        logger.warn('Subscription lock cleanup failed', { uid, error: lockErr?.message });
+      });
+    }
+  } catch (err) {
+    if (subscriptionKey) {
+      let committedSnap;
+      try {
+        committedSnap = await admin.firestore().collection('idempotency_ledger').doc(subscriptionKey).get();
+      } catch (readErr) {
+        // Unknown outcome: never cancel/refund a subscription whose grant may
+        // already be committed. Leave it for reconciliation.
+        logger.error('Subscription outcome unknown after error', {
+          uid: subscriptionUid, key: subscriptionKey, error: readErr?.message,
+        });
+        throw handleError(err);
+      }
+      if (committedSnap.exists) {
+        if (committedSnap.data().userId !== subscriptionUid) {
+          throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
+        }
+        return committedSnap.data().result;
+      }
+      if (createdStripeSubscriptionId && stripeForRollback) {
+        await rollbackUncreditedSubscription({
+          stripe: stripeForRollback,
+          uid: subscriptionUid,
+          key: subscriptionKey,
+          subscriptionId: createdStripeSubscriptionId,
+        });
+      }
+    }
+    throw handleError(err);
+  }
 });
 
 exports.cancelSubscription = functions.https.onCall(async (data, context) => {
@@ -2337,6 +2711,8 @@ exports.cancelSubscription = functions.https.onCall(async (data, context) => {
     const uid = getUserIdFromContext(context);
     const key = generateIdempotencyKey(data.idempotencyKey);
     const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
+    const prior = await existingIdempotentResult(ledgerRef, uid, 'cancelSubscription');
+    if (prior) return prior.result;
 
     // Read the subscription + schedule cancel_at_period_end in Stripe BEFORE the
     // transaction so a Firestore conflict retry never fires duplicate Stripe calls.
@@ -2344,19 +2720,32 @@ exports.cancelSubscription = functions.https.onCall(async (data, context) => {
     const subSnap = await subRef.get();
     if (!subSnap.exists) throw new functions.https.HttpsError('not-found', 'No active subscription.');
     const stripeSubscriptionId = subSnap.data().stripeSubscriptionId;
+    const cancelPatch = { cancelAtPeriodEnd: true };
+    const stillInPeriod = (periodEnd) => Boolean(
+      periodEnd && !Number.isNaN(periodEnd.getTime()) && periodEnd.getTime() > Date.now()
+    );
     const stripe = getStripe();
-    if (stripeSubscriptionId && stripe) {
+    if (stripeSubscriptionId) {
+      if (!stripe) {
+        throw new functions.https.HttpsError('failed-precondition', 'Payments are not configured; the subscription cannot be canceled.');
+      }
       try {
         await stripe.subscriptions.update(stripeSubscriptionId, { cancel_at_period_end: true });
       } catch (stripeErr) {
-        // Non-fatal: still mark cancelAtPeriodEnd locally; Stripe webhook reconciles.
+        // Do not report a cancellation Stripe did not accept: the next invoice
+        // would still bill the user.
         logEvent('stripe_cancel_failed', { uid, error: stripeErr.message });
+        throw new functions.https.HttpsError(
+          'unavailable',
+          'The payment provider could not cancel the subscription. Please retry.'
+        );
       }
     }
 
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
+        assertIdempotencyScope(ledgerSnap.data(), 'cancelSubscription');
         if (ledgerSnap.data().userId !== uid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
@@ -2366,14 +2755,15 @@ exports.cancelSubscription = functions.https.onCall(async (data, context) => {
       if (!freshSub.exists) throw new functions.https.HttpsError('not-found', 'No active subscription.');
       const subData = freshSub.data() || {};
       const periodEnd = subData.currentPeriodEnd?.toDate?.() || (subData.currentPeriodEnd ? new Date(subData.currentPeriodEnd) : null);
-      const stillInPeriod = periodEnd && !Number.isNaN(periodEnd.getTime()) && periodEnd.getTime() > Date.now();
       // Keep status `'active'` while `cancelAtPeriodEnd: true` until the billing
       // period expires and Stripe's `customer.subscription.deleted` webhook sets
       // `status: 'canceled'`.
-      const nextStatus = subData.status === 'active' && stillInPeriod ? 'active' : 'canceled';
+      const nextStatus = (subData.status === 'active' || subData.status === 'trialing') && stillInPeriod(periodEnd)
+        ? subData.status
+        : 'canceled';
       t.update(subRef, {
         status: nextStatus,
-        cancelAtPeriodEnd: true,
+        ...cancelPatch,
         canceledAt: serverTS(),
         updatedAt: serverTS(),
       });
@@ -2430,7 +2820,6 @@ exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
     const uid = getUserIdFromContext(context);
     const { countryCode = 'US', returnUrl } = data || {};
     await checkRateLimit(uid, 'createPayoutAccount', 5, 60000);
-    await assertCreatorStanding(uid);
     const stripe = getStripe();
     if (!stripe) throw new functions.https.HttpsError('failed-precondition', 'Payouts are not configured yet.');
 
@@ -2440,6 +2829,9 @@ exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
       payoutSettingsRef.get(),
     ]);
     if (!userSnap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
+    if (!getCreatorCapabilities(userSnap.data()).canWithdraw) {
+      throw new functions.https.HttpsError('failed-precondition', 'Withdrawals are not unlocked for this account yet.');
+    }
 
     const existingSettings = settingsSnap.exists ? (settingsSnap.data() || {}) : {};
     let accountId = existingSettings.stripeAccountId || null;
@@ -2450,7 +2842,7 @@ exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
         email: await getUserEmail(uid),
         capabilities: { transfers: { requested: true } },
         metadata: { userId: uid },
-      });
+      }, { idempotencyKey: `payout_account_${uid}` });
       accountId = account.id;
     }
 
@@ -2468,6 +2860,12 @@ exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
       onboardingUrl: link.url,
       updatedAt: serverTS(),
     }, { merge: true });
+    // Keep the private pointer in step for older readers; payout_settings
+    // remains the canonical onboarding record.
+    await admin.firestore().collection('users_private').doc(uid).set(
+      { stripeAccountId: accountId },
+      { merge: true }
+    );
 
     logEvent('payout_account_created', { uid, accountId, reused: Boolean(existingSettings.stripeAccountId) });
     return { success: true, onboardingUrl: link.url, accountId };
@@ -2536,16 +2934,14 @@ exports.getAd = functions.https.onCall(async (data, context) => {
 exports.watchAd = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
-    const { placement, adId, watchDurationSeconds } = data;
+    const { placement, adId, watchDurationSeconds, idempotencyKey } = data || {};
     if (!adId || !placement) throw new functions.https.HttpsError('invalid-argument', 'adId and placement are required.');
-    if (!watchDurationSeconds || watchDurationSeconds < 5) {
+    const seconds = Number(watchDurationSeconds);
+    if (!Number.isFinite(seconds) || seconds < 5) {
       throw new functions.https.HttpsError('invalid-argument', 'watchDurationSeconds must be >= 5.');
     }
     await checkRateLimit(uid, 'watchAd', 20, 60000);
 
-    // Rewarded ads must map to a real, active campaign. Without this check a
-    // client could mint coins by inventing an adId, since the reward below is
-    // granted unconditionally.
     const adSnap = await admin.firestore().collection('ads').doc(adId).get();
     const ad = adSnap.exists ? adSnap.data() : null;
     const now = new Date();
@@ -2555,123 +2951,90 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
       throw new functions.https.HttpsError('not-found', 'Ad campaign not found or inactive.');
     }
 
-    // Daily cap, applied only once the campaign is proven real so an invalid
-    // adId cannot burn the caller's budget. The per-minute rate limit alone
-    // lets an account claim 20 ads/min all day, each minting coins; this
-    // consumes the shared daily ad budget (the same lever the client shows).
+    const key = generateIdempotencyKey(idempotencyKey);
+    const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
+    // A retry of the same claim must not consume the daily ad budget again.
+    const prior = await ledgerRef.get();
+    if (prior.exists) {
+      if (prior.data().userId !== uid) {
+        throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
+      }
+      assertIdempotencyScope(prior.data(), 'watchAd');
+      return prior.data().result;
+    }
     await enforceDailyLimit(uid, 1, 'ad', MAX_ADS_PER_USER_PER_DAY);
 
-    // Clamp the client-supplied watch time so a forged duration cannot inflate
-    // the reward beyond a real rewarded-ad session, then floor the reward at
-    // one full reward. The advertised rate is "AD_REWARD_PER_30S coins per 30s"
-    // (CoinsScreen / SponsoredPostCard render the same 30s unit), so a
-    // sub-30s claim must still pay exactly one unit — the old
-    // `Math.max(REWARD, floor(s/30)*REWARD)` paid the floor of a shorter
-    // window, i.e. zero, contradicting the displayed "+N coins per 30s".
-    // A rewarded ad is a fixed 30s unit; paying per client-reported seconds let
-    // a forged `duration: 120` mint 4x the advertised rate, and a missing value
-    // produced NaN (the balance write then failed outright). One verified
-    // impression = one unit, and the daily-cap argument below is the unit count.
-    const MAX_AD_WATCH_SECONDS = 120;
-    const reportedSeconds = Number(watchDurationSeconds);
-    if (!Number.isFinite(reportedSeconds) || reportedSeconds <= 0) {
-      throw new functions.https.HttpsError('invalid-argument', 'watchDurationSeconds must be a positive number.');
-    }
-    const watchedSeconds = Math.min(reportedSeconds, MAX_AD_WATCH_SECONDS);
-    const reward = AD_REWARD_PER_30S;
-    const key = generateIdempotencyKey(data.idempotencyKey);
-    const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
-    const adRef = admin.firestore().collection('ads').doc(adId);
-
+    let alreadyProcessed = false;
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
+        assertIdempotencyScope(ledgerSnap.data(), 'watchAd');
         if (ledgerSnap.data().userId !== uid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
+        alreadyProcessed = true;
         return ledgerSnap.data().result;
       }
 
-      const [userSnap, adTxSnap] = await Promise.all([
-        t.get(admin.firestore().collection('users').doc(uid)),
-        t.get(adRef),
-      ]);
-      if (!userSnap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
+      const adTxSnap = await t.get(admin.firestore().collection('ads').doc(adId));
       const adTxData = adTxSnap.exists ? adTxSnap.data() : ad;
-      const coinLiabilityCents = Math.max(1, coinsToUsdCents(reward));
       const estimatedAdRevenueCents = Math.max(
-        coinLiabilityCents + 1,
-        Number(adTxData?.revenuePerViewCents) || (adTxData?.ecpmCents ? Math.round(Number(adTxData.ecpmCents) / 1000) : 2)
+        1,
+        Number(adTxData?.revenuePerViewCents) || (adTxData?.ecpmCents ? Math.round(Number(adTxData.ecpmCents) / 1000) : 1)
       );
       const campaignBudgetCents = Number(adTxData?.budgetCents || 0);
       const campaignSpentCents = Number(adTxData?.spentCents || 0);
       if (campaignBudgetCents > 0 && campaignSpentCents + estimatedAdRevenueCents > campaignBudgetCents) {
-        throw new functions.https.HttpsError('failed-precondition', 'Ad campaign reward budget exhausted.');
+        throw new functions.https.HttpsError('failed-precondition', 'Ad campaign budget exhausted.');
       }
-
-      const { coins: oldBalance } = await readCoinBalance(t, uid, { fallbackToPublic: true });
-      const newBalance = oldBalance + reward;
-      writeCoinBalance(t, uid, { coins: newBalance });
-      t.set(
-        admin.firestore().collection('system').doc('coin_supply'),
-        { totalCoins: admin.firestore.FieldValue.increment(reward) },
-        { merge: true }
-      );
-
       if (adTxSnap.exists && campaignBudgetCents > 0) {
-        t.update(adRef, {
-          spentCents: admin.firestore.FieldValue.increment(estimatedAdRevenueCents),
-        });
+        t.update(adTxSnap.ref, { spentCents: admin.firestore.FieldValue.increment(estimatedAdRevenueCents) });
       }
-
-      t.set(admin.firestore().collection('platform_revenue').doc(`watch_${key}`), {
-        type: 'ad_reward_spread',
-        accountingCategory: 'reward_spread',
-        userId: uid,
-        adId,
-        placement,
-        coinsGranted: reward,
-        grossCents: estimatedAdRevenueCents,
-        coinLiabilityCents,
-        netProfitCents: estimatedAdRevenueCents - coinLiabilityCents,
-        currency: 'usd',
-        createdAt: serverTS(),
-      });
 
       const impRef = admin.firestore().collection('ad_impressions').doc();
       t.set(impRef, {
-        userId: uid, adId, placement, watchDurationSeconds: watchedSeconds, reward,
-        createdAt: serverTS(), expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+        userId: uid,
+        adId,
+        placement,
+        watchDurationSeconds: Math.min(seconds, 120),
+        // Rewarded advertising is non-cash. It never mints coins or creates a
+        // creator cash liability; the reward is the XP award below.
+        rewardCoins: 0,
+        createdAt: serverTS(),
+        expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
       });
-      const txRef = admin.firestore().collection('coin_transactions').doc();
-      t.set(txRef, {
-        userId: uid, type: 'credit', amount: reward, reason: 'ad_reward',
-        metadata: { adId, placement }, idempotencyKey: key, balanceAfter: newBalance,
-        createdAt: serverTS(), expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+      t.set(admin.firestore().collection('platform_revenue').doc(`watch_${key}`), {
+        type: 'ad_reward_non_cash',
+        accountingCategory: 'ad_delivery',
+        userId: uid,
+        adId,
+        placement,
+        grossCents: estimatedAdRevenueCents,
+        coinsGranted: 0,
+        currency: 'usd',
+        createdAt: serverTS(),
       });
-      createLedgerEntry(t, 'system:coin_supply', `users:${uid}`, reward, { reason: 'ad_reward', transactionId: txRef.id });
-
-      const resultData = { success: true, coinsAdded: reward, newBalance };
+      const resultData = { success: true, coinsAdded: 0, xpAwarded: 0, rewardType: 'xp' };
       t.set(ledgerRef, {
-        function: 'watchAd', userId: uid, result: resultData,
-        processedAt: serverTS(), expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        function: 'watchAd',
+        userId: uid,
+        result: resultData,
+        processedAt: serverTS(),
+        expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       });
       return resultData;
     });
 
-    logEvent('ad_rewarded', { uid, adId, reward });
-    // Claiming a rewarded ad grants XP (idempotent per ad impression key).
-    await awardXpSafe(uid, 'ad_reward_claimed', { source: key });
+    if (!alreadyProcessed) {
+      const xpResult = await awardXpSafe(uid, 'ad_reward_claimed', { source: `ad_${adId}` });
+      result.xpAwarded = Number(xpResult?.xpAwarded) || 0;
+      // Persist the real award so a retry reports what was credited instead of 0.
+      await ledgerRef.set({ result }, { merge: true });
+    }
     return result;
   } catch (err) { throw handleError(err); }
 });
 
-// ---------------------------------------------------------------
-// VIDEO EVENTS — status pipeline callbacks (created → processed →
-// moderated → watermarked). Processing/moderation/playbackId transitions are
-// server/admin-authoritative so owners cannot self-approve moderation or forge
-// playback IDs.
-// ---------------------------------------------------------------
 exports.processVideoEvent = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
@@ -2792,6 +3155,7 @@ exports.purchaseMarketplaceItem = functions.https.onCall(async (data, context) =
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
+        assertIdempotencyScope(ledgerSnap.data(), 'purchaseMarketplaceItem');
         if (ledgerSnap.data().userId !== uid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
@@ -2808,7 +3172,9 @@ exports.purchaseMarketplaceItem = functions.https.onCall(async (data, context) =
       }
 
       const price = Number(product.priceCoins) || 0;
-      if (price <= 0) throw new functions.https.HttpsError('invalid-argument', 'Product has no valid coin price.');
+      if (!Number.isInteger(price) || price <= 0 || price > MAX_COIN_OPERATION) {
+        throw new functions.https.HttpsError('invalid-argument', 'Product has no valid coin price.');
+      }
 
       const sellerId = product.creatorId || null;
       if (!sellerId) throw new functions.https.HttpsError('failed-precondition', 'This listing has no seller and cannot be purchased.');
@@ -2817,48 +3183,27 @@ exports.purchaseMarketplaceItem = functions.https.onCall(async (data, context) =
       const userRef = db.collection('users').doc(uid);
       const userSnap = await t.get(userRef);
       if (!userSnap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
-      const buyerBal = await readCoinBalance(t, uid, { fallbackToPublic: true });
-      const available = getAvailableBalance({ coins: buyerBal.coins, lockedCoins: buyerBal.lockedCoins });
-      if (available < price) {
-        throw new functions.https.HttpsError('failed-precondition', `Insufficient Arvdoul Coins. You need ${price} coins, but have ${available}.`);
-      }
-
       const sellerRef = db.collection('users').doc(sellerId);
       const sellerSnap = await t.get(sellerRef);
       if (!sellerSnap.exists) throw new functions.https.HttpsError('failed-precondition', 'The seller account is unavailable.');
 
-      // 1. Move the coins buyer -> seller. The marketplace is 0% fee (see
-      //    MarketplaceScreen copy), so the seller receives the full price and
-      //    total supply is unchanged. The old path debited the buyer and
-      //    burned the coins from system/coin_supply, so every purchase
-      //    destroyed value and the seller was never paid.
-      const sellerBal = await readCoinBalance(t, sellerId, { fallbackToPublic: true });
-      const newBalance = buyerBal.coins - price;
-      const sellerNewBalance = sellerBal.coins + price;
-      writeCoinBalance(t, uid, { coins: newBalance, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
-      writeCoinBalance(t, sellerId, { coins: sellerNewBalance, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
-
-      const txRef = db.collection('coin_transactions').doc();
-      t.set(txRef, {
-        userId: uid, type: 'debit', amount: price,
-        reason: 'marketplace_purchase',
-        relatedUserId: sellerId,
+      const spend = await spendPurchasedCoins(t, {
+        uid,
+        coinUnits: price,
+        sourceType: 'marketplace_purchase',
+        sourceId: key,
+        idempotencyKey: key,
         metadata: { productId, productTitle: product.title || '' },
-        idempotencyKey: key, balanceAfter: newBalance,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       });
-      const saleRef = db.collection('coin_transactions').doc();
-      t.set(saleRef, {
-        userId: sellerId, type: 'credit', amount: price,
-        reason: 'marketplace_sale',
-        relatedUserId: uid,
-        metadata: { productId, productTitle: product.title || '', orderId: key },
-        idempotencyKey: `${key}_seller`, balanceAfter: sellerNewBalance,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+      const earning = creditCreatorEarnings(t, {
+        creatorUid: sellerId,
+        valueMinor: spend.valueMinor,
+        currency: spend.currency,
+        sourceType: 'marketplace_sale',
+        sourceId: key,
+        metadata: { productId, productTitle: product.title || '' },
       });
-      createLedgerEntry(t, `users:${uid}`, `users:${sellerId}`, price, { reason: 'marketplace_purchase', transactionId: txRef.id });
+      const newBalance = spend.newBalance;
 
       // 2. Stock + sales
       t.update(productRef, {
@@ -2877,6 +3222,9 @@ exports.purchaseMarketplaceItem = functions.https.onCall(async (data, context) =
         sellerId,
         purchasedAt: admin.firestore.FieldValue.serverTimestamp(),
         amountPaidCoins: price,
+        amountPaidMinor: earning.eligibleValueMinor,
+        sellerEarningsMinor: earning.creatorShareMinor,
+        currency: earning.currency,
         downloadUrl: product.downloadUrl || null,
         status: 'Completed',
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -2887,7 +3235,7 @@ exports.purchaseMarketplaceItem = functions.https.onCall(async (data, context) =
         success: true,
         order: { id: orderRef.id, ...orderData, purchasedAt: new Date().toISOString() },
         newBalance,
-        transactionId: txRef.id,
+        transactionId: spend.transactionId,
       };
       t.set(ledgerRef, {
         function: 'purchaseMarketplaceItem',
@@ -2933,17 +3281,17 @@ exports.sendLiveGift = functions.https.onCall(async (data, context) => {
 
     // Price comes ONLY from the shared table — a client cannot name the cost.
     const giftValue = DEFAULT_GIFT_TYPES[giftType];
-    if (!giftValue) {
+    if (!Number.isInteger(giftValue) || giftValue <= 0 || giftValue > MAX_COIN_OPERATION) {
       throw new functions.https.HttpsError('invalid-argument', `Unknown gift type: ${giftType}`);
     }
-    const { fee: giftPlatformFee, net: giftNet } = splitGiftValue(giftValue);
 
     await checkRateLimit(senderUid, 'sendLiveGift', 30, 60000);
-    await enforceDailyLimit(senderUid, giftValue, 'giftSent', 50000);
-    await checkNewAccountAbuse(senderUid, giftValue);
-
     const key = generateIdempotencyKey(idempotencyKey);
     const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
+    const prior = await existingIdempotentResult(ledgerRef, senderUid, 'sendLiveGift');
+    if (prior) return prior.result;
+    await enforceDailyLimit(senderUid, giftValue, 'giftSent', 50000);
+    await checkNewAccountAbuse(senderUid, giftValue);
 
     // Fraud gate runs before the transaction (the helper opens its own
     // transaction, and Firestore does not allow nested transactions).
@@ -2955,6 +3303,7 @@ exports.sendLiveGift = functions.https.onCall(async (data, context) => {
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
+        assertIdempotencyScope(ledgerSnap.data(), 'sendLiveGift');
         if (ledgerSnap.data().userId !== senderUid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
@@ -2978,12 +3327,6 @@ exports.sendLiveGift = functions.https.onCall(async (data, context) => {
         throw new functions.https.HttpsError('invalid-argument', 'Cannot gift your own stream.');
       }
 
-      const senderBal = await readCoinBalance(t, senderUid, { fallbackToPublic: true });
-      const available = getAvailableBalance({ coins: senderBal.coins, lockedCoins: senderBal.lockedCoins });
-      if (available < giftValue) {
-        throw new functions.https.HttpsError('failed-precondition', 'Insufficient available coins.');
-      }
-
       const recipientRef = admin.firestore().collection('users').doc(recipientUid);
       const recipientSnap = await t.get(recipientRef);
       if (!recipientSnap.exists) throw new functions.https.HttpsError('not-found', 'Streamer not found.');
@@ -2992,74 +3335,50 @@ exports.sendLiveGift = functions.https.onCall(async (data, context) => {
         transaction: t,
       });
 
-      const recipientBal = await readCoinBalance(t, recipientUid, { fallbackToPublic: true });
-      const senderNewBalance = senderBal.coins - giftValue;
-      const recipientNewBalance = recipientBal.coins + giftNet;
-      writeCoinBalance(t, senderUid, { coins: senderNewBalance });
-      writeCoinBalance(t, recipientUid, { coins: recipientNewBalance });
-
       t.update(streamRef, {
         'stats.totalGifts': admin.firestore.FieldValue.increment(1),
-        'stats.coinsEarned': admin.firestore.FieldValue.increment(giftNet),
+        'stats.coinsEarned': admin.firestore.FieldValue.increment(giftValue),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
 
       const giftRef = admin.firestore().collection('live_gifts').doc();
       const liveGiftTS = admin.firestore.FieldValue.serverTimestamp();
+      const settlement = await settlePurchasedGift(t, {
+        senderUid,
+        recipientUid,
+        coinUnits: giftValue,
+        sourceType: 'live_gift',
+        sourceId: giftRef.id,
+        idempotencyKey: key,
+        metadata: { streamId, giftType },
+      });
       t.set(giftRef, {
         streamId,
         senderId: senderUid,
         recipientId: recipientUid,
         giftType,
         coinValue: giftValue,
-        creatorNetCoins: giftNet,
-        platformFeeCoins: giftPlatformFee,
+        coinUnits: giftValue,
+        allocatedValueMinor: settlement.eligibleValueMinor,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        platformRevenueMinor: settlement.platformShareMinor,
+        currency: settlement.currency,
+        creatorShareRate: settlement.creatorShareRate,
+        rateVersion: settlement.rateVersion,
+        financialStatus: 'settled',
         idempotencyKey: key,
         createdAt: liveGiftTS,
       });
 
-      const txRef = admin.firestore().collection('coin_transactions').doc();
-      const rxTxRef = admin.firestore().collection('coin_transactions').doc();
-      const liveGiftExpireAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
-      t.set(txRef, {
-        userId: senderUid, type: 'debit', amount: giftValue, reason: 'live_gift',
-        relatedUserId: recipientUid, metadata: { streamId, giftType },
-        idempotencyKey: key, balanceAfter: senderNewBalance,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: liveGiftExpireAt,
-      });
-      t.set(rxTxRef, {
-        userId: recipientUid, type: 'credit', amount: giftNet, reason: 'live_gift',
-        relatedUserId: senderUid, metadata: { streamId, giftType },
-        idempotencyKey: `${key}_rx`, balanceAfter: recipientNewBalance,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: liveGiftExpireAt,
-      });
-
-      createLedgerEntry(t, `users:${senderUid}`, `users:${recipientUid}`, giftNet, {
-        reason: 'live_gift', streamId, giftType, transactionId: giftRef.id,
-      });
-      if (giftPlatformFee > 0) {
-        createLedgerEntry(t, `users:${senderUid}`, 'platform:gift_commission', giftPlatformFee, {
-          reason: 'gift_commission', streamId, giftType, transactionId: giftRef.id,
-        });
-        t.set(admin.firestore().collection('platform_revenue').doc(`gift_${giftRef.id}`), {
-          type: 'gift_commission', senderId: senderUid, creatorId: recipientUid,
-          streamId, grossCoins: giftValue, feeCoins: giftPlatformFee,
-          creatorNetCoins: giftNet, currency: 'coins', createdAt: liveGiftTS,
-        });
-      }
-      t.set(admin.firestore().collection('creator_earnings_ledger').doc(), {
-        creatorId: recipientUid, sourceType: 'gift', sourceId: giftRef.id,
-        streamId, grossCoins: giftValue, platformFeeCoins: giftPlatformFee,
-        netCoins: giftNet, currency: 'coins', createdAt: liveGiftTS,
-      });
-      t.set(admin.firestore().collection('users').doc(recipientUid), {
-        totalEarned: admin.firestore.FieldValue.increment(giftNet),
-        lifetimeCoinsEarned: admin.firestore.FieldValue.increment(giftNet),
-      }, { merge: true });
-
-      const resultData = { success: true, newBalance: senderNewBalance, giftId: giftRef.id, recipientId: recipientUid, coinValue: giftValue };
+      const resultData = {
+        success: true,
+        newBalance: settlement.newBalance,
+        giftId: giftRef.id,
+        recipientId: recipientUid,
+        coinValue: giftValue,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        currency: settlement.currency,
+      };
       t.set(ledgerRef, {
         function: 'sendLiveGift',
         userId: senderUid,
@@ -3110,16 +3429,17 @@ exports.sendLiveTip = functions.https.onCall(async (data, context) => {
     if (!streamId || typeof streamId !== 'string') {
       throw new functions.https.HttpsError('invalid-argument', 'streamId is required.');
     }
-    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < LIVE_TIP_MIN || amount > LIVE_TIP_MAX) {
-      throw new functions.https.HttpsError('invalid-argument', `amount must be between ${LIVE_TIP_MIN} and ${LIVE_TIP_MAX}.`);
+    if (!Number.isInteger(amount) || amount < LIVE_TIP_MIN || amount > LIVE_TIP_MAX) {
+      throw new functions.https.HttpsError('invalid-argument', `amount must be an integer between ${LIVE_TIP_MIN} and ${LIVE_TIP_MAX}.`);
     }
 
     await checkRateLimit(senderUid, 'sendLiveTip', 10, 60000);
-    await enforceDailyLimit(senderUid, amount, 'tipSent', 50000);
-    await checkNewAccountAbuse(senderUid, amount);
-
     const key = generateIdempotencyKey(idempotencyKey);
     const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
+    const prior = await existingIdempotentResult(ledgerRef, senderUid, 'sendLiveTip');
+    if (prior) return prior.result;
+    await enforceDailyLimit(senderUid, amount, 'tipSent', 50000);
+    await checkNewAccountAbuse(senderUid, amount);
 
     // Fraud gate before the transaction (nested transactions are invalid).
     const streamPre = await admin.firestore().collection('live_streams').doc(streamId).get();
@@ -3130,6 +3450,7 @@ exports.sendLiveTip = functions.https.onCall(async (data, context) => {
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
+        assertIdempotencyScope(ledgerSnap.data(), 'sendLiveTip');
         if (ledgerSnap.data().userId !== senderUid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
@@ -3153,12 +3474,6 @@ exports.sendLiveTip = functions.https.onCall(async (data, context) => {
         throw new functions.https.HttpsError('invalid-argument', 'Cannot tip your own stream.');
       }
 
-      const senderBal = await readCoinBalance(t, senderUid, { fallbackToPublic: true });
-      const available = getAvailableBalance({ coins: senderBal.coins, lockedCoins: senderBal.lockedCoins });
-      if (available < amount) {
-        throw new functions.https.HttpsError('failed-precondition', 'Insufficient available coins.');
-      }
-
       const recipientRef = admin.firestore().collection('users').doc(recipientUid);
       const recipientSnap = await t.get(recipientRef);
       if (!recipientSnap.exists) throw new functions.https.HttpsError('not-found', 'Streamer not found.');
@@ -3167,12 +3482,6 @@ exports.sendLiveTip = functions.https.onCall(async (data, context) => {
         transaction: t,
       });
 
-      const recipientBal = await readCoinBalance(t, recipientUid, { fallbackToPublic: true });
-      const senderNewBalance = senderBal.coins - amount;
-      const recipientNewBalance = recipientBal.coins + amount;
-      writeCoinBalance(t, senderUid, { coins: senderNewBalance });
-      writeCoinBalance(t, recipientUid, { coins: recipientNewBalance });
-
       t.update(streamRef, {
         'stats.totalTips': admin.firestore.FieldValue.increment(1),
         'stats.coinsEarned': admin.firestore.FieldValue.increment(amount),
@@ -3180,55 +3489,42 @@ exports.sendLiveTip = functions.https.onCall(async (data, context) => {
       });
 
       const tipRef = admin.firestore().collection('live_tips').doc();
+      const liveTipTS = admin.firestore.FieldValue.serverTimestamp();
+      const settlement = await settlePurchasedGift(t, {
+        senderUid,
+        recipientUid,
+        coinUnits: amount,
+        sourceType: 'live_tip',
+        sourceId: tipRef.id,
+        idempotencyKey: key,
+        metadata: { streamId },
+      });
       t.set(tipRef, {
         streamId,
         senderId: senderUid,
         recipientId: recipientUid,
         amount,
+        coinUnits: amount,
+        allocatedValueMinor: settlement.eligibleValueMinor,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        platformRevenueMinor: settlement.platformShareMinor,
+        currency: settlement.currency,
+        creatorShareRate: settlement.creatorShareRate,
+        rateVersion: settlement.rateVersion,
+        financialStatus: 'settled',
         idempotencyKey: key,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-
-      const txRef = admin.firestore().collection('coin_transactions').doc();
-      const rxTxRef = admin.firestore().collection('coin_transactions').doc();
-      const liveTipExpireAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
-      t.set(txRef, {
-        userId: senderUid, type: 'debit', amount, reason: 'live_tip',
-        relatedUserId: recipientUid, metadata: { streamId },
-        idempotencyKey: key, balanceAfter: senderNewBalance,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: liveTipExpireAt,
-      });
-      t.set(rxTxRef, {
-        userId: recipientUid, type: 'credit', amount, reason: 'live_tip',
-        relatedUserId: senderUid, metadata: { streamId },
-        idempotencyKey: `${key}_rx`, balanceAfter: recipientNewBalance,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: liveTipExpireAt,
-      });
-
-      const liveTipTS = admin.firestore.FieldValue.serverTimestamp();
-      t.set(admin.firestore().collection('creator_earnings_ledger').doc(), {
-        creatorId: recipientUid,
-        sourceType: 'tip',
-        sourceId: tipRef.id,
-        streamId,
-        grossCoins: amount,
-        platformFeeCoins: 0,
-        netCoins: amount,
-        currency: 'coins',
         createdAt: liveTipTS,
       });
-      t.set(admin.firestore().collection('users').doc(recipientUid), {
-        totalEarned: admin.firestore.FieldValue.increment(amount),
-        lifetimeCoinsEarned: admin.firestore.FieldValue.increment(amount),
-      }, { merge: true });
 
-      createLedgerEntry(t, `users:${senderUid}`, `users:${recipientUid}`, amount, {
-        reason: 'live_tip', streamId, transactionId: tipRef.id,
-      });
-
-      const resultData = { success: true, newBalance: senderNewBalance, tipId: tipRef.id, recipientId: recipientUid, amount };
+      const resultData = {
+        success: true,
+        newBalance: settlement.newBalance,
+        tipId: tipRef.id,
+        recipientId: recipientUid,
+        amount,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        currency: settlement.currency,
+      };
       t.set(ledgerRef, {
         function: 'sendLiveTip',
         userId: senderUid,
@@ -3313,15 +3609,18 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
       : (rawGiftConfig || {});
     const giftConfig = { ...DEFAULT_GIFT_TYPES, ...parsedGiftTypes };
     const giftValue = giftConfig[giftType];
-    if (!giftValue || typeof giftValue !== 'number' || giftValue <= 0) {
+    if (!Number.isInteger(giftValue) || giftValue <= 0 || giftValue > MAX_COIN_OPERATION) {
       throw new functions.https.HttpsError('invalid-argument', `Unknown gift type: ${giftType}`);
     }
 
     await checkRateLimit(senderUid, 'sendVibeGift', 10, 60000);
+    const key = generateIdempotencyKey(idempotencyKey);
+    const db = admin.firestore();
+    const ledgerRef = db.collection('idempotency_ledger').doc(key);
+    const prior = await existingIdempotentResult(ledgerRef, senderUid, 'sendVibeGift');
+    if (prior) return prior.result;
     await enforceDailyLimit(senderUid, giftValue, 'giftSent', 50000);
     await checkNewAccountAbuse(senderUid, giftValue);
-
-    const db = admin.firestore();
     const preStorySnap = await db.collection('stories').doc(vibeId).get();
     if (!preStorySnap.exists) {
       throw new functions.https.HttpsError('not-found', 'Vibe not found.');
@@ -3350,12 +3649,10 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
       throw new functions.https.HttpsError('permission-denied', 'Gifts are restricted on this Vibe.');
     }
 
-    const key = generateIdempotencyKey(idempotencyKey);
-    const ledgerRef = db.collection('idempotency_ledger').doc(key);
-
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
       if (ledgerSnap.exists) {
+        assertIdempotencyScope(ledgerSnap.data(), 'sendVibeGift');
         if (ledgerSnap.data().userId !== senderUid) {
           throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
         }
@@ -3394,20 +3691,6 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
         transaction: t,
       });
 
-      const senderBal = await readCoinBalance(t, senderUid, { fallbackToPublic: true });
-      const available = getAvailableBalance({ coins: senderBal.coins, lockedCoins: senderBal.lockedCoins });
-      if (available < giftValue) {
-        throw new functions.https.HttpsError('failed-precondition', 'Insufficient available coins.');
-      }
-
-      const { fee: giftPlatformFee, net: giftNet } = splitGiftValue(giftValue);
-      const creatorBal = await readCoinBalance(t, creatorUid, { fallbackToPublic: true });
-      const senderNewBalance = senderBal.coins - giftValue;
-      const creatorNewBalance = creatorBal.coins + giftNet;
-
-      writeCoinBalance(t, senderUid, { coins: senderNewBalance });
-      writeCoinBalance(t, creatorUid, { coins: creatorNewBalance });
-
       t.update(storyRef, {
         'stats.gifts': admin.firestore.FieldValue.increment(1),
         'stats.giftCoins': admin.firestore.FieldValue.increment(giftValue),
@@ -3417,6 +3700,16 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
       const giftRecordRef = storyRef.collection('gifts').doc();
       const senderData = senderSnap.data() || {};
       const vibeGiftTS = admin.firestore.FieldValue.serverTimestamp();
+      const giftTxRef = db.collection('gift_transactions').doc();
+      const settlement = await settlePurchasedGift(t, {
+        senderUid,
+        recipientUid: creatorUid,
+        coinUnits: giftValue,
+        sourceType: 'vibe_gift',
+        sourceId: giftTxRef.id,
+        idempotencyKey: key,
+        metadata: { vibeId, giftType },
+      });
       t.set(giftRecordRef, {
         senderId: senderUid,
         senderName: senderData.displayName || senderData.username || null,
@@ -3425,13 +3718,18 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
         vibeId,
         giftType,
         coins: giftValue,
-        creatorNetCoins: giftNet,
-        platformFeeCoins: giftPlatformFee,
+        coinUnits: giftValue,
+        allocatedValueMinor: settlement.eligibleValueMinor,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        platformRevenueMinor: settlement.platformShareMinor,
+        currency: settlement.currency,
+        creatorShareRate: settlement.creatorShareRate,
+        rateVersion: settlement.rateVersion,
+        financialStatus: 'settled',
         idempotencyKey: key,
         createdAt: vibeGiftTS,
       });
 
-      const giftTxRef = db.collection('gift_transactions').doc();
       t.set(giftTxRef, {
         senderId: senderUid,
         receiverId: creatorUid,
@@ -3440,92 +3738,30 @@ exports.sendVibeGift = functions.https.onCall(async (data, context) => {
         giftContext: 'vibe',
         giftType,
         value: giftValue,
-        creatorNetCoins: giftNet,
-        platformFeeCoins: giftPlatformFee,
+        coinUnits: giftValue,
+        allocatedValueMinor: settlement.eligibleValueMinor,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        platformRevenueMinor: settlement.platformShareMinor,
+        currency: settlement.currency,
+        creatorShareRate: settlement.creatorShareRate,
+        rateVersion: settlement.rateVersion,
+        financialStatus: 'settled',
         createdAt: vibeGiftTS,
         idempotencyKey: key,
         expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       });
 
-      const coinTxRef = db.collection('coin_transactions').doc();
-      const creatorTxRef = db.collection('coin_transactions').doc();
-      const vibeGiftExpireAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
-      t.set(coinTxRef, {
-        userId: senderUid,
-        type: 'debit',
-        amount: giftValue,
-        reason: 'vibe_gift',
-        relatedUserId: creatorUid,
-        metadata: { vibeId, giftType },
-        idempotencyKey: key,
-        balanceAfter: senderNewBalance,
-        createdAt: vibeGiftTS,
-        expireAt: vibeGiftExpireAt,
-      });
-      t.set(creatorTxRef, {
-        userId: creatorUid,
-        type: 'credit',
-        amount: giftNet,
-        reason: 'vibe_gift_received',
-        relatedUserId: senderUid,
-        metadata: { vibeId, giftType },
-        idempotencyKey: `${key}_rx`,
-        balanceAfter: creatorNewBalance,
-        createdAt: vibeGiftTS,
-        expireAt: vibeGiftExpireAt,
-      });
-
-      createLedgerEntry(t, `users:${senderUid}`, `users:${creatorUid}`, giftNet, {
-        reason: 'vibe_gift',
-        vibeId,
-        giftType,
-        transactionId: giftTxRef.id,
-      });
-      if (giftPlatformFee > 0) {
-        createLedgerEntry(t, `users:${senderUid}`, 'platform:gift_commission', giftPlatformFee, {
-          reason: 'gift_commission',
-          vibeId,
-          giftType,
-          transactionId: giftTxRef.id,
-        });
-        t.set(db.collection('platform_revenue').doc(`gift_${giftTxRef.id}`), {
-          type: 'gift_commission',
-          senderId: senderUid,
-          creatorId: creatorUid,
-          vibeId,
-          grossCoins: giftValue,
-          feeCoins: giftPlatformFee,
-          creatorNetCoins: giftNet,
-          currency: 'coins',
-          createdAt: vibeGiftTS,
-        });
-      }
-      t.set(db.collection('creator_earnings_ledger').doc(), {
-        creatorId: creatorUid,
-        sourceType: 'gift',
-        sourceId: giftTxRef.id,
-        vibeId,
-        grossCoins: giftValue,
-        platformFeeCoins: giftPlatformFee,
-        netCoins: giftNet,
-        currency: 'coins',
-        createdAt: vibeGiftTS,
-        expireAt: vibeGiftExpireAt,
-      });
-      t.set(db.collection('users').doc(creatorUid), {
-        totalEarned: admin.firestore.FieldValue.increment(giftNet),
-        lifetimeCoinsEarned: admin.firestore.FieldValue.increment(giftNet),
-      }, { merge: true });
-
       const resultData = {
         success: true,
-        newBalance: senderNewBalance,
+        newBalance: settlement.newBalance,
         giftTxId: giftTxRef.id,
         giftId: giftRecordRef.id,
         receiverId: creatorUid,
         vibeId,
         giftType,
         coinValue: giftValue,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        currency: settlement.currency,
       };
       t.set(ledgerRef, {
         function: 'sendVibeGift',

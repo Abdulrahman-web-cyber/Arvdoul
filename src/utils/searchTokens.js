@@ -60,18 +60,26 @@ export function buildSearchTokens(values = [], { maxTokens = DEFAULT_MAX_TOKENS 
   return Array.from(tokens).slice(0, maxTokens);
 }
 
-export function buildUserSearchTokens(profile = {}) {
+export function buildUserSearchTokens(profile = {}, { includeIdentity = true, includeCreatorInfo = true } = {}) {
   if (!profile || typeof profile !== 'object') return [];
-  return buildSearchTokens([
+  const values = [
     profile.username,
     profile.displayName,
-    profile.firstName,
-    profile.lastName,
-    profile.profession,
-    profile.creatorCategory,
-    profile.location,
-    profile.bio,
-  ]);
+  ];
+  if (includeCreatorInfo) values.push(profile.creatorCategory);
+  // The descriptive identity fields live in the scope-gated profile_info
+  // subdocument. Their tokens must not be copied onto the public users doc
+  // when `profile.privacy.profileInfo` is narrower than EVERYONE (N640).
+  if (includeIdentity) {
+    values.push(
+      profile.firstName,
+      profile.lastName,
+      profile.profession,
+      profile.location,
+      profile.bio,
+    );
+  }
+  return buildSearchTokens(values);
 }
 
 export function buildPostSearchTokens(post = {}) {

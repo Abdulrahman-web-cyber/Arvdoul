@@ -67,6 +67,13 @@ jest.unstable_mockModule('../firebase/firebase.js', () => ({
   auth: { currentUser: { uid: 'owner' } },
   storage: {},
 }));
+// `userService` imports the app-lifetime `offlineQueue` singleton, whose
+// constructor opens a BroadcastChannel (a MessagePort) that keeps the Node test
+// process alive. The queue is not under test here.
+jest.unstable_mockModule('../utils/OfflineQueue.js', () => ({
+  offlineQueue: { enqueue: async () => {}, process: async () => {} },
+  OfflineQueue: class {},
+}));
 
 // Block edges: `blocked` = viewer -> other, `blocked_by` = other -> viewer.
 const listEdges = jest.fn(async (_uid, kind) => ({ ids: globalThis.__edges?.[kind] || [] }));

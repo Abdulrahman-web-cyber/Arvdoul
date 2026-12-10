@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Gift, Coins, Sparkles, X, ArrowUpRight, Loader2 } from 'lucide-react';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { formatCount } from '../../lib/searchUtils.jsx';
-import { formatCoinsAsUsd } from '../../shared/levelConfig.cjs';
+import { CREATOR_SHARE_RATE, formatCoinsAsUsd } from '../../shared/levelConfig.cjs';
 
 export default function LiveMonetizationSheet({
   open,
@@ -220,7 +220,7 @@ export default function LiveMonetizationSheet({
               <div className="flex items-center justify-between gap-3 pt-0.5">
                 <p className="text-[11px] text-slate-400 tabular-nums">
                   {tipInRange
-                    ? `100% creator net (${formatCoinsAsUsd(numericTip)} value)`
+                    ? `Creator receives ${Math.round(CREATOR_SHARE_RATE * 100)}% (${formatCoinsAsUsd(numericTip)} value)`
                     : `Enter ${tipMin}–${tipMax.toLocaleString()} coins`}
                 </p>
                 <button
