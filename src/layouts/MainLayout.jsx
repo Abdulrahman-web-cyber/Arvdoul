@@ -11,6 +11,7 @@ import { LayoutChromeProvider, useLayoutChrome } from "../context/LayoutChromeCo
 import { UnifiedSyncProgressBar } from "../components/Navigation/RouteProgressBar.jsx";
 import { cn } from "../lib/utils";
 import { brandCanvasBackground } from "../design-system/tokens.js";
+import { toast } from "sonner";
 
 /** Accept only same-origin, in-app paths from an event payload. */
 function safeInternalPath(url) {
@@ -39,6 +40,9 @@ function MainLayoutShell({ children }) {
   // dispatches `arvdoul:navigate` with the target URL; without this listener
   // the click focused the tab but never moved — the notification was a dead
   // link.
+  const locationPathRef = useRef(location.pathname);
+  locationPathRef.current = location.pathname;
+
   useEffect(() => {
     const handleNavigate = (event) => {
       const path = safeInternalPath(event?.detail?.url);
@@ -50,10 +54,27 @@ function MainLayoutShell({ children }) {
         if (path) navigate(path);
       }
     };
+    const handleForegroundNotification = (event) => {
+      const detail = event?.detail;
+      if (!detail) return;
+      const curPath = locationPathRef.current || "";
+      if (detail.conversationId && curPath === `/messages/${detail.conversationId}`) return;
+      if (curPath === "/notifications" && detail.type !== "incoming_call") return;
+      const targetUrl = safeInternalPath(detail.actionUrl) || (detail.conversationId ? `/messages/${detail.conversationId}` : "/notifications");
+      toast.info(detail.title || "New notification", {
+        description: detail.message || undefined,
+        action: {
+          label: "View",
+          onClick: () => navigate(targetUrl),
+        },
+      });
+    };
     window.addEventListener("arvdoul:navigate", handleNavigate);
+    window.addEventListener("arvdoul:foreground-notification", handleForegroundNotification);
     navigator?.serviceWorker?.addEventListener?.("message", handleSwMessage);
     return () => {
       window.removeEventListener("arvdoul:navigate", handleNavigate);
+      window.removeEventListener("arvdoul:foreground-notification", handleForegroundNotification);
       navigator?.serviceWorker?.removeEventListener?.("message", handleSwMessage);
     };
   }, [navigate]);

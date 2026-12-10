@@ -5,7 +5,7 @@
 import React, { useState, useEffect, useCallback, useRef, memo } from "react";
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Video, Play, Smartphone, Flame, Search, Camera, Sparkles, Loader2, Film, Lock } from "lucide-react";
+import { Video, Play, Smartphone, Flame, Search, Camera, Sparkles, Loader2, Film, Lock, Coins } from "lucide-react";
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
@@ -22,6 +22,7 @@ import { LazyImage } from '../components/Shared/LazyImage';
 import { formatDuration } from '../utils/videoUtils.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import SponsoredPostCard from '../components/Ads/SponsoredPostCard.jsx';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 
 /**
  * VideosScreen - World-Class video feed & discovery grid
@@ -226,6 +227,7 @@ const GridView = memo(({
 }) => {
   const { isDark, spring } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
 
   if (error && videos.length === 0) {
     return (
@@ -308,7 +310,13 @@ const GridView = memo(({
         </div>
 
         {/* Tab Filters */}
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl w-fit max-w-full overflow-x-auto bg-slate-200/80 dark:bg-white/5 border border-slate-200 dark:border-white/10 backdrop-blur-xl">
+        <div className={`flex items-center gap-1.5 p-1 rounded-2xl w-fit max-w-full overflow-x-auto border ${
+          blurEnabled
+            ? 'bg-slate-200/80 dark:bg-white/5 border-slate-200 dark:border-white/10 backdrop-blur-xl'
+            : isDark
+            ? 'bg-[#0B1435] border-white/[0.12]'
+            : 'bg-slate-100 border-slate-200'
+        }`}>
           {[
             { id: 'sparks', label: 'Sparks', icon: Sparkles },
             { id: 'friends', label: 'Friends' },
@@ -379,11 +387,11 @@ const GridView = memo(({
               <motion.button
                 key={video.id}
                 type="button"
-                initial={{ opacity: 0, y: 15 }}
+                initial={motionEnabled ? { opacity: 0, y: 15 } : false}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ ...spring.card, delay: Math.min(index * 0.03, 0.3) }}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
+                transition={motionEnabled ? { ...spring.card, delay: Math.min(index * 0.03, 0.3) } : { duration: 0 }}
+                whileHover={motionEnabled ? { scale: 1.02 } : undefined}
+                whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                 onClick={() => onVideoClick(video, index)}
                 className={`w-full text-left relative aspect-[9/16] rounded-3xl overflow-hidden group cursor-pointer shadow-xl border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
                   isDark
@@ -412,19 +420,26 @@ const GridView = memo(({
                   <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-10">
                     <div className="flex items-center gap-1.5 min-w-0">
                       {video.quality ? (
-                        <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-black text-cyan-300 border border-white/10 uppercase">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black text-cyan-300 border border-white/10 uppercase ${
+                          blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-[#03071B]/90'
+                        }`}>
                           {video.quality}
                         </span>
                       ) : null}
                       {isPpv && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/25 backdrop-blur-md text-[10px] font-bold text-amber-200 border border-amber-400/35 inline-flex items-center gap-1">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold text-amber-200 border border-amber-400/35 inline-flex items-center gap-1 tabular-nums ${
+                          blurEnabled ? 'bg-amber-500/25 backdrop-blur-md' : 'bg-[#1D1506]/90'
+                        }`}>
                           <Lock className="w-2.5 h-2.5" aria-hidden="true" />
-                          {Number(video.monetization.price)} 🪙
+                          <Coins className="w-2.5 h-2.5 text-amber-300" aria-hidden="true" />
+                          <span>{Number(video.monetization.price)}</span>
                         </span>
                       )}
                     </div>
                     {video.duration ? (
-                      <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-bold text-white/90 border border-white/10 font-mono tabular-nums shrink-0">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold text-white/90 border border-white/10 font-mono tabular-nums shrink-0 ${
+                        blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-[#03071B]/90'
+                      }`}>
                         {formatDuration(Number(video.duration))}
                       </span>
                     ) : null}
@@ -433,7 +448,9 @@ const GridView = memo(({
 
                 {/* Play Button Icon on Hover */}
                 <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                  <div className="w-12 h-12 rounded-full bg-white/30 backdrop-blur-xl border border-white/40 flex items-center justify-center shadow-xl">
+                  <div className={`w-12 h-12 rounded-full border border-white/40 flex items-center justify-center shadow-xl ${
+                    blurEnabled ? 'bg-white/30 backdrop-blur-xl' : 'bg-[#03071B]/80'
+                  }`}>
                     <Play className="w-6 h-6 text-white fill-white translate-x-0.5" />
                   </div>
                 </div>

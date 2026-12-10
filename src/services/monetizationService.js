@@ -459,20 +459,10 @@ class MonetizationService {
   }
 
   async _isActuallyOnline() {
-    if (hasWindow && !navigator.onLine) return false;
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
-      const res = await fetch('https://firestore.googleapis.com/v1/projects/-/databases/(default)/documents', {
-        method: 'HEAD',
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-      return res.ok || res.status === 403;
-    } catch {
+    if (hasWindow && typeof navigator !== 'undefined' && navigator.onLine === false) {
       return false;
     }
+    return true;
   }
 
   // Returns a number when the balance is known, `null` when it could not be

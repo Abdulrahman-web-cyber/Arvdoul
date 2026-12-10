@@ -303,14 +303,14 @@ export default function WalletScreen() {
             isDark ? 'bg-purple-500/15 border-purple-500/40' : 'bg-purple-50 border-purple-300'
           )}>
             <span className="text-[10px] font-bold uppercase tracking-wider text-purple-500 block">Active Ledger</span>
-            <span className="text-xs font-bold text-slate-900 dark:text-white block truncate mt-0.5">Virtual Coins</span>
+            <span className="text-xs font-bold text-slate-900 dark:text-white block truncate mt-0.5">Golden Coins</span>
           </div>
           <button
             type="button"
             onClick={() => navigate('/creator-payout')}
             className={cn(
               'p-3 rounded-2xl border text-left transition-colors cursor-pointer',
-              isDark ? 'bg-[#080F2E] border-white/[0.08] hover:border-purple-500/40' : 'bg-white border-slate-200 hover:border-purple-300'
+              isDark ? 'bg-[#0B1435] border-white/[0.11] hover:border-purple-500/40' : 'bg-white border-slate-200 hover:border-purple-300'
             )}
           >
             <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">Ledger 2</span>
@@ -321,7 +321,7 @@ export default function WalletScreen() {
             onClick={() => navigate('/ads/billing')}
             className={cn(
               'p-3 rounded-2xl border text-left transition-colors cursor-pointer',
-              isDark ? 'bg-[#080F2E] border-white/[0.08] hover:border-purple-500/40' : 'bg-white border-slate-200 hover:border-purple-300'
+              isDark ? 'bg-[#0B1435] border-white/[0.11] hover:border-purple-500/40' : 'bg-white border-slate-200 hover:border-purple-300'
             )}
           >
             <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">Ledger 3</span>
@@ -335,21 +335,21 @@ export default function WalletScreen() {
           className={cn(
             'p-6 sm:p-8 rounded-3xl border transition-all',
             isDark
-              ? 'bg-[#080F2E] border-white/[0.08] shadow-xl'
+              ? 'bg-[#0B1435] border-white/[0.11] shadow-xl'
               : 'bg-white border-slate-200/90 shadow-sm'
           )}
         >
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-600 dark:text-purple-400">
-                Available Reserve
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-500 dark:text-amber-400">
+                Available Golden Reserve
               </span>
               <div className="flex items-baseline gap-2.5 mt-1">
                 <Coins className="w-6 h-6 text-amber-500 self-center shrink-0" />
                 <h2 id="balance-heading" className="text-4xl font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white">
                   {fmtCoins(wallet?.availableCoins ?? user?.coins)}
                 </h2>
-                <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">Coins</span>
+                <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">Golden Coins</span>
               </div>
             </div>
 
@@ -406,7 +406,7 @@ export default function WalletScreen() {
                 onClick={() => setPaymentPkg(pkg)}
                 className={cn(
                   'p-4 rounded-2xl border text-left flex flex-col justify-between transition-all cursor-pointer',
-                  isDark ? 'bg-[#080F2E] border-white/[0.08] hover:border-purple-500/60' : 'bg-white border-slate-200 hover:border-purple-400 shadow-sm'
+                  isDark ? 'bg-[#0B1435] border-white/[0.11] hover:border-purple-500/60' : 'bg-white border-slate-200 hover:border-purple-400 shadow-sm'
                 )}
               >
                 <div>
@@ -426,7 +426,7 @@ export default function WalletScreen() {
         {wallet?.monetizationEligible && (
           <section aria-labelledby="payout-heading" className={cn(
             'p-6 rounded-2xl border',
-            isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200/90 shadow-sm'
+            isDark ? 'bg-[#0B1435] border-white/[0.11]' : 'bg-white border-slate-200/90 shadow-sm'
           )}>
             <h3 id="payout-heading" className="text-base font-bold flex items-center gap-2 text-slate-900 dark:text-white">
               <Building className="w-4 h-4 text-emerald-500" />
@@ -506,7 +506,7 @@ export default function WalletScreen() {
             </h3>
             <div className={cn(
               'flex rounded-xl p-0.5 border',
-              isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200'
+              isDark ? 'bg-[#0B1435] border-white/[0.11]' : 'bg-white border-slate-200'
             )}>
               {['all', 'in', 'out'].map((tab) => (
                 <button
@@ -530,7 +530,7 @@ export default function WalletScreen() {
 
           <div className={cn(
             'rounded-2xl border divide-y',
-            isDark ? 'bg-[#080F2E] border-white/[0.08] divide-white/[0.06]' : 'bg-white border-slate-200 divide-slate-100 shadow-sm'
+            isDark ? 'bg-[#0B1435] border-white/[0.11] divide-white/[0.06]' : 'bg-white border-slate-200 divide-slate-100 shadow-sm'
           )}>
             {filteredTxs.map((tx) => {
               // An unreadable amount renders as an explicit unavailable state

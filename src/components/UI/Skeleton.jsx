@@ -37,10 +37,10 @@ export const Skeleton = ({ className, height, width, style, isDark, ...props }) 
 export function ConnectionsSkeleton({ isDark, count = 6, includeHeader = false }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-white/[0.025] border-white/[0.08]'
+    ? 'bg-[#0B1435] border-white/[0.11]'
     : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+  const block = dark ? 'bg-white/[0.11]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-slate-100';
 
   return (
     <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Loading connections">
@@ -366,10 +366,10 @@ export function StoriesSkeleton({ isDark, count = 5, standalone = false }) {
 export function NotificationsSkeleton({ isDark, count = 6 }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-white/[0.03] border-white/[0.07]'
+    ? 'bg-[#0B1435] border-white/[0.11]'
     : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+  const block = dark ? 'bg-white/[0.11]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-slate-100';
 
   return (
     <div className="space-y-2.5 animate-pulse" aria-busy="true" aria-label="Loading notifications">
@@ -390,10 +390,10 @@ export function NotificationsSkeleton({ isDark, count = 6 }) {
 export function ConversationsSkeleton({ isDark, count = 7 }) {
   const dark = resolveIsDark(isDark);
   const surface = dark
-    ? 'bg-white/[0.03] border-white/[0.07]'
+    ? 'bg-[#0B1435] border-white/[0.11]'
     : 'bg-white border-slate-200/80 shadow-sm';
-  const block = dark ? 'bg-white/[0.08]' : 'bg-slate-200/85';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-slate-100';
+  const block = dark ? 'bg-white/[0.11]' : 'bg-slate-200/85';
+  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-slate-100';
 
   return (
     <div className="space-y-2 animate-pulse" aria-busy="true" aria-label="Loading conversations">

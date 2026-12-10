@@ -49,6 +49,7 @@ import SparkModals from '../components/Videos/SparkModals.jsx';
 import { ArvdoulEmblem } from '../components/Shared/ArvdoulLogo';
 import { LazyImage } from '../components/Shared/LazyImage';
 import RichText from '../components/Shared/RichText.jsx';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 
 export default function ReelsScreen() {
   const navigate = useNavigate();
@@ -58,6 +59,7 @@ export default function ReelsScreen() {
 
   const { isDark } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
 
   const [activeTab, setActiveTab] = useState('forYou'); // 'following' | 'forYou'
   const [currentReelIndex, setCurrentReelIndex] = useState(0);
@@ -544,8 +546,12 @@ export default function ReelsScreen() {
   const creatorFallbackName = currentReel.creator.name || (currentReel.creator.id ? `user ${String(currentReel.creator.id).slice(0, 6)}` : '');
   const hasLongCaption = Boolean(currentReel.title && currentReel.title.length > 90);
   const railPillClass = isDark
-    ? "bg-[#03071B]/50 border-white/15 text-white hover:bg-[#03071B]/75"
-    : "bg-white/85 border-white/90 text-slate-900 hover:bg-white shadow-lg";
+    ? (blurEnabled
+        ? "bg-[#03071B]/50 border-white/15 text-white hover:bg-[#03071B]/75 backdrop-blur-xl"
+        : "bg-[#0B1435]/90 border-white/20 text-white hover:bg-[#0B1435]")
+    : (blurEnabled
+        ? "bg-white/85 border-white/90 text-slate-900 hover:bg-white shadow-lg backdrop-blur-xl"
+        : "bg-white border-slate-200 text-slate-900 hover:bg-slate-50 shadow-lg");
 
   return (
     <div className={cn(
@@ -553,13 +559,12 @@ export default function ReelsScreen() {
       isDark ? "bg-[#03071B]" : "bg-[#F6F8FC]"
     )}>
       {/* Subtle desktop theater ambiance */}
-      <div
-        aria-hidden="true"
-        className={cn(
-          "hidden lg:block pointer-events-none absolute w-[520px] h-[520px] rounded-full blur-3xl",
-          isDark ? "bg-arvdoul-purple/10" : "bg-arvdoul-purple/10"
-        )}
-      />
+      {blurEnabled && (
+        <div
+          aria-hidden="true"
+          className="hidden lg:block pointer-events-none absolute w-[520px] h-[520px] rounded-full blur-3xl bg-arvdoul-purple/10"
+        />
+      )}
 
       <div
         onKeyDown={(e) => {
@@ -645,46 +650,71 @@ export default function ReelsScreen() {
           />
 
           {/* Double Tap Heart Burst Animation */}
-          <AnimatePresence>
-            {showHeartBurst && (
-              <motion.div
-                initial={{ scale: 0.3, opacity: 0 }}
-                animate={{ scale: 1.3, opacity: 1 }}
-                exit={{ scale: 1.8, opacity: 0 }}
-                transition={{ duration: 0.6 }}
-                className="absolute z-30 pointer-events-none text-rose-500 drop-shadow-[0_0_24px_rgba(244,63,94,0.85)]"
-              >
-                <Heart className="w-28 h-28 fill-current" />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {motionEnabled ? (
+            <AnimatePresence>
+              {showHeartBurst && (
+                <motion.div
+                  initial={{ scale: 0.3, opacity: 0 }}
+                  animate={{ scale: 1.3, opacity: 1 }}
+                  exit={{ scale: 1.8, opacity: 0 }}
+                  transition={{ duration: 0.6 }}
+                  className="absolute z-30 pointer-events-none text-rose-500 drop-shadow-[0_0_24px_rgba(244,63,94,0.85)]"
+                >
+                  <Heart className="w-28 h-28 fill-current" />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          ) : showHeartBurst && (
+            <div className="absolute z-30 pointer-events-none text-rose-500">
+              <Heart className="w-28 h-28 fill-current" />
+            </div>
+          )}
 
           {/* Transient Single-Tap Play/Pause Feedback */}
-          <AnimatePresence>
-            {tapFeedback && isPlaying && (
-              <motion.div
-                key={tapFeedback}
-                initial={{ scale: 0.75, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 1.2, opacity: 0 }}
-                transition={{ duration: 0.25 }}
-                aria-hidden="true"
-                className="absolute z-20 w-16 h-16 rounded-full bg-[#03071B]/55 backdrop-blur-xl border border-white/20 flex items-center justify-center text-white pointer-events-none"
-              >
-                {tapFeedback === 'pause' ? (
-                  <Pause className="w-7 h-7 fill-current" />
-                ) : (
-                  <Play className="w-7 h-7 ml-0.5 fill-current" />
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {motionEnabled ? (
+            <AnimatePresence>
+              {tapFeedback && isPlaying && (
+                <motion.div
+                  key={tapFeedback}
+                  initial={{ scale: 0.75, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 1.2, opacity: 0 }}
+                  transition={{ duration: 0.25 }}
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute z-20 w-16 h-16 rounded-full border border-white/20 flex items-center justify-center text-white pointer-events-none",
+                    blurEnabled ? "bg-[#03071B]/55 backdrop-blur-xl" : "bg-[#0B1435]/90"
+                  )}
+                >
+                  {tapFeedback === 'pause' ? (
+                    <Pause className="w-7 h-7 fill-current" />
+                  ) : (
+                    <Play className="w-7 h-7 ml-0.5 fill-current" />
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          ) : tapFeedback && isPlaying && (
+            <div
+              aria-hidden="true"
+              className="absolute z-20 w-16 h-16 rounded-full bg-[#0B1435]/90 border border-white/20 flex items-center justify-center text-white pointer-events-none"
+            >
+              {tapFeedback === 'pause' ? (
+                <Pause className="w-7 h-7 fill-current" />
+              ) : (
+                <Play className="w-7 h-7 ml-0.5 fill-current" />
+              )}
+            </div>
+          )}
 
           {/* HLS Stream Recovery / PPV Lock Overlay */}
           {hls.error && isReelAccessDenied ? (
             <div
               onClick={(e) => e.stopPropagation()}
-              className="absolute z-30 mx-6 max-w-[310px] rounded-3xl bg-[#03071B]/85 backdrop-blur-2xl border border-white/15 p-5 text-center text-white shadow-2xl space-y-3"
+              className={cn(
+                "absolute z-30 mx-6 max-w-[310px] rounded-3xl border border-white/15 p-5 text-center text-white shadow-2xl space-y-3",
+                blurEnabled ? "bg-[#03071B]/85 backdrop-blur-2xl" : "bg-[#0B1435]"
+              )}
             >
               <div className="w-11 h-11 mx-auto rounded-2xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center">
                 <Lock className="w-5 h-5 text-amber-300" aria-hidden="true" />
@@ -705,7 +735,7 @@ export default function ReelsScreen() {
                   className="min-h-[44px] px-4 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   style={{ background: BRAND_GRADIENT }}
                 >
-                  {unlockingReel && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                  {unlockingReel && <Loader2 className={cn("w-3.5 h-3.5", motionEnabled && "animate-spin")} aria-hidden="true" />}
                   <span>
                     {unlockingReel
                       ? 'Unlocking…'
@@ -728,7 +758,10 @@ export default function ReelsScreen() {
                 e.stopPropagation();
                 hls.refreshPlaybackUrl();
               }}
-              className="absolute z-30 min-h-[44px] px-4 py-2.5 rounded-full bg-black/75 backdrop-blur-xl border border-red-400/40 text-white text-xs font-semibold shadow-xl hover:bg-black/90 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className={cn(
+                "absolute z-30 min-h-[44px] px-4 py-2.5 rounded-full border border-red-400/40 text-white text-xs font-semibold shadow-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                blurEnabled ? "bg-black/75 backdrop-blur-xl hover:bg-black/90" : "bg-[#0B1435] hover:bg-[#101C47]"
+              )}
             >
               Stream interrupted — Tap to retry
             </button>
@@ -738,9 +771,12 @@ export default function ReelsScreen() {
           {hls.isBuffering && !hls.error && (
             <div
               aria-hidden="true"
-              className="absolute z-20 pointer-events-none w-12 h-12 rounded-full bg-black/45 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-2xl"
+              className={cn(
+                "absolute z-20 pointer-events-none w-12 h-12 rounded-full border border-white/20 flex items-center justify-center shadow-2xl",
+                blurEnabled ? "bg-black/45 backdrop-blur-md" : "bg-[#0B1435]/90"
+              )}
             >
-              <div className="w-6 h-6 rounded-full border-2 border-arvdoul-purple border-t-transparent animate-spin" />
+              <div className={cn("w-6 h-6 rounded-full border-2 border-arvdoul-purple border-t-transparent", motionEnabled && "animate-spin")} />
             </div>
           )}
 
@@ -754,7 +790,10 @@ export default function ReelsScreen() {
                 triggerTapFeedback(true);
               }}
               aria-label="Play reel"
-              className="absolute z-20 w-16 h-16 rounded-full bg-[#03071B]/65 backdrop-blur-xl border border-white/25 flex items-center justify-center text-white shadow-2xl hover:scale-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className={cn(
+                "absolute z-20 w-16 h-16 rounded-full border border-white/25 flex items-center justify-center text-white shadow-2xl hover:scale-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                blurEnabled ? "bg-[#03071B]/65 backdrop-blur-xl" : "bg-[#0B1435]/90"
+              )}
             >
               <Play className="w-8 h-8 ml-1 fill-current" />
             </button>
@@ -769,7 +808,10 @@ export default function ReelsScreen() {
                 type="button"
                 aria-label="Back to videos"
                 onClick={() => navigate(-1)}
-                className="min-w-[44px] min-h-[44px] rounded-full bg-[#03071B]/50 backdrop-blur-xl border border-white/15 flex items-center justify-center hover:bg-[#03071B]/75 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className={cn(
+                  "min-w-[44px] min-h-[44px] rounded-full border border-white/15 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                  blurEnabled ? "bg-[#03071B]/50 backdrop-blur-xl hover:bg-[#03071B]/75" : "bg-[#0B1435]/90 hover:bg-[#0B1435]"
+                )}
               >
                 <ArrowLeft className="w-4 h-4 text-white" aria-hidden="true" />
               </button>
@@ -777,7 +819,10 @@ export default function ReelsScreen() {
                 type="button"
                 aria-label="Open Arvdoul Sparks"
                 onClick={() => navigate('/sparks')}
-                className="min-w-[44px] min-h-[44px] rounded-full bg-[#03071B]/45 backdrop-blur-xl border border-white/15 flex items-center justify-center hover:bg-[#03071B]/70 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className={cn(
+                  "min-w-[44px] min-h-[44px] rounded-full border border-white/15 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                  blurEnabled ? "bg-[#03071B]/45 backdrop-blur-xl hover:bg-[#03071B]/70" : "bg-[#0B1435]/90 hover:bg-[#0B1435]"
+                )}
               >
                 <ArvdoulEmblem size={24} theme="dark" />
               </button>
@@ -799,11 +844,18 @@ export default function ReelsScreen() {
               >
                 Following
                 {activeTab === 'following' && (
-                  <motion.span
-                    layoutId="reelTab"
-                    className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full"
-                    style={{ background: BRAND_GRADIENT }}
-                  />
+                  motionEnabled ? (
+                    <motion.span
+                      layoutId="reelTab"
+                      className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full"
+                      style={{ background: BRAND_GRADIENT }}
+                    />
+                  ) : (
+                    <span
+                      className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full"
+                      style={{ background: BRAND_GRADIENT }}
+                    />
+                  )
                 )}
               </button>
 
@@ -821,11 +873,18 @@ export default function ReelsScreen() {
               >
                 For You
                 {activeTab === 'forYou' && (
-                  <motion.span
-                    layoutId="reelTab"
-                    className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full shadow-arvdoul-glow"
-                    style={{ background: BRAND_GRADIENT }}
-                  />
+                  motionEnabled ? (
+                    <motion.span
+                      layoutId="reelTab"
+                      className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full shadow-arvdoul-glow"
+                      style={{ background: BRAND_GRADIENT }}
+                    />
+                  ) : (
+                    <span
+                      className="absolute bottom-1.5 inset-x-1 h-0.5 rounded-full shadow-arvdoul-glow"
+                      style={{ background: BRAND_GRADIENT }}
+                    />
+                  )
                 )}
               </button>
             </div>
@@ -836,7 +895,10 @@ export default function ReelsScreen() {
                 type="button"
                 onClick={() => navigate('/search')}
                 aria-label="Search reels"
-                className="min-w-[44px] min-h-[44px] rounded-full bg-[#03071B]/50 backdrop-blur-xl border border-white/15 flex items-center justify-center hover:bg-[#03071B]/75 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className={cn(
+                  "min-w-[44px] min-h-[44px] rounded-full border border-white/15 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                  blurEnabled ? "bg-[#03071B]/50 backdrop-blur-xl hover:bg-[#03071B]/75" : "bg-[#0B1435]/90 hover:bg-[#0B1435]"
+                )}
               >
                 <Search className="w-4 h-4 text-white" aria-hidden="true" />
               </button>
@@ -845,7 +907,10 @@ export default function ReelsScreen() {
                 type="button"
                 onClick={() => navigate('/create-story')}
                 aria-label="Create Story"
-                className="min-w-[44px] min-h-[44px] rounded-full bg-[#03071B]/50 backdrop-blur-xl border border-white/15 flex items-center justify-center hover:bg-[#03071B]/75 transition-colors relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className={cn(
+                  "min-w-[44px] min-h-[44px] rounded-full border border-white/15 flex items-center justify-center transition-colors relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                  blurEnabled ? "bg-[#03071B]/50 backdrop-blur-xl hover:bg-[#03071B]/75" : "bg-[#0B1435]/90 hover:bg-[#0B1435]"
+                )}
               >
                 <Camera className="w-4 h-4 text-white" aria-hidden="true" />
                 <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-arvdoul-glow-magenta text-white text-[9px] font-black flex items-center justify-center shadow" aria-hidden="true">
@@ -907,7 +972,7 @@ export default function ReelsScreen() {
             className="flex flex-col items-center gap-1 group active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
             <div className={cn(
-              "w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-colors",
+              "w-11 h-11 rounded-full border flex items-center justify-center transition-colors",
               currentReel.isLiked ? "bg-rose-500/25 border-rose-500/70 text-rose-500" : railPillClass
             )}>
               <Heart className={cn("w-5 h-5", currentReel.isLiked && "fill-current text-rose-500")} aria-hidden="true" />
@@ -924,7 +989,7 @@ export default function ReelsScreen() {
             aria-label={commentsDisabled ? 'Comments (turned off)' : 'Comments'}
             className="flex flex-col items-center gap-1 group active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
-            <div className={cn("relative w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-colors", railPillClass)}>
+            <div className={cn("relative w-11 h-11 rounded-full border flex items-center justify-center transition-colors", railPillClass)}>
               <MessageCircle className="w-5 h-5" aria-hidden="true" />
               {commentsDisabled && (
                 <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-slate-900 border border-white/25 flex items-center justify-center">
@@ -944,7 +1009,7 @@ export default function ReelsScreen() {
             aria-label="Share reel"
             className="flex flex-col items-center gap-1 group active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
-            <div className={cn("w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-colors", railPillClass)}>
+            <div className={cn("w-11 h-11 rounded-full border flex items-center justify-center transition-colors", railPillClass)}>
               <Share2 className="w-5 h-5" aria-hidden="true" />
             </div>
             <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
@@ -960,7 +1025,7 @@ export default function ReelsScreen() {
             className="flex flex-col items-center gap-1 group active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
           >
             <div className={cn(
-              "w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center transition-colors",
+              "w-11 h-11 rounded-full border flex items-center justify-center transition-colors",
               currentReel.isSaved ? "bg-amber-500/25 border-amber-500/70 text-amber-400" : railPillClass
             )}>
               <Bookmark className={cn("w-5 h-5", currentReel.isSaved && "fill-current text-amber-400")} aria-hidden="true" />
@@ -979,7 +1044,8 @@ export default function ReelsScreen() {
               className="flex flex-col items-center gap-1 group active:scale-90 transition-transform text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
             >
               <div className={cn(
-                "w-11 h-11 rounded-full backdrop-blur-xl border flex items-center justify-center shadow-arvdoul-glow transition-colors",
+                "w-11 h-11 rounded-full border flex items-center justify-center shadow-arvdoul-glow transition-colors",
+                blurEnabled && "backdrop-blur-xl",
                 isDark
                   ? "bg-amber-500/20 border-amber-500/45 hover:bg-amber-500/30"
                   : "bg-white/90 border-amber-300 hover:bg-amber-50 shadow-lg"
@@ -998,7 +1064,7 @@ export default function ReelsScreen() {
             onClick={() => setSheetView('report')}
             aria-label="More options"
             className={cn(
-              "min-w-[44px] min-h-[44px] rounded-full backdrop-blur-xl border flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+              "min-w-[44px] min-h-[44px] rounded-full border flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
               railPillClass
             )}
           >
@@ -1037,11 +1103,11 @@ export default function ReelsScreen() {
                 type="button"
                 onClick={() => handleFollow(currentReel.creator)}
                 className={cn(
-                  "min-h-[40px] px-3.5 rounded-full text-xs font-bold transition-all shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                  "min-h-[44px] px-3.5 rounded-full text-xs font-bold transition-all shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                   currentReel.creator.isFollowing
-                    ? "bg-white/15 backdrop-blur-md border-white/20 text-white"
+                    ? (blurEnabled ? "bg-white/15 backdrop-blur-md border-white/20 text-white" : "bg-[#0B1435]/90 border-white/20 text-white")
                     : currentReel.creator.requestStatus === 'pending'
-                      ? "bg-white/15 backdrop-blur-md border-white/20 text-white/90"
+                      ? (blurEnabled ? "bg-white/15 backdrop-blur-md border-white/20 text-white/90" : "bg-[#0B1435]/90 border-white/20 text-white/90")
                       : "text-white border-transparent shadow-md"
                 )}
                 style={!currentReel.creator.isFollowing && currentReel.creator.requestStatus !== 'pending' ? { background: BRAND_GRADIENT } : undefined}
@@ -1054,7 +1120,10 @@ export default function ReelsScreen() {
           </div>
 
           {currentReel.commercialDisclosure && (
-            <span className="inline-block px-2 py-0.5 rounded-md bg-white/15 backdrop-blur-md text-[10px] font-bold uppercase tracking-wider text-white/90">
+            <span className={cn(
+              "inline-block px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider text-white/90",
+              blurEnabled ? "bg-white/15 backdrop-blur-md" : "bg-[#0B1435]/90 border border-white/15"
+            )}>
               Paid partnership
             </span>
           )}
@@ -1094,7 +1163,10 @@ export default function ReelsScreen() {
                     key={tag}
                     type="button"
                     onClick={() => navigate(`/search?q=${encodeURIComponent(`#${cleanTag}`)}`)}
-                    className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 backdrop-blur-md text-[11px] font-bold text-white/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className={cn(
+                      "px-2 py-0.5 rounded-lg text-[11px] font-bold text-white/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                      blurEnabled ? "bg-white/10 hover:bg-white/20 backdrop-blur-md" : "bg-[#0B1435]/85 hover:bg-[#0B1435] border border-white/15"
+                    )}
                   >
                     #{cleanTag}
                   </button>
@@ -1105,7 +1177,10 @@ export default function ReelsScreen() {
 
           {/* Music Track Pill */}
           {currentReel.music && (
-            <div className="inline-flex items-center gap-2 max-w-full px-3 py-1.5 rounded-full bg-white/[0.12] backdrop-blur-xl border border-white/15 text-xs">
+            <div className={cn(
+              "inline-flex items-center gap-2 max-w-full px-3 py-1.5 rounded-full border border-white/15 text-xs",
+              blurEnabled ? "bg-white/[0.12] backdrop-blur-xl" : "bg-[#0B1435]/90"
+            )}>
               <Music className="w-3.5 h-3.5 text-arvdoul-purple flex-shrink-0" aria-hidden="true" />
               <span className="truncate text-[11px] font-semibold text-white/95">{currentReel.music}</span>
               <div className="flex items-center gap-0.5 flex-shrink-0 pl-1" aria-hidden="true">
@@ -1202,9 +1277,10 @@ export default function ReelsScreen() {
           disabled={currentReelIndex === 0}
           aria-label="Previous reel"
           className={cn(
-            "w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none backdrop-blur-xl border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+            "w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+            blurEnabled && "backdrop-blur-xl",
             isDark
-              ? "bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-white"
+              ? (blurEnabled ? "bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-white" : "bg-[#0B1435] hover:bg-[#101C47] border-white/20 text-white")
               : "bg-white/95 hover:bg-white border-slate-200/90 text-slate-900 shadow-lg"
           )}
         >
@@ -1213,7 +1289,7 @@ export default function ReelsScreen() {
         <span className={cn(
           "text-[11px] font-bold tabular-nums px-2.5 py-1 rounded-full border",
           isDark
-            ? "text-white/60 bg-white/[0.05] border-white/10"
+            ? (blurEnabled ? "text-white/60 bg-white/[0.05] border-white/10" : "text-white/80 bg-[#0B1435] border-white/15")
             : "text-slate-700 bg-white/90 border-slate-200/90 shadow-sm"
         )}>
           {currentReelIndex + 1} / {reels.length}
@@ -1224,9 +1300,10 @@ export default function ReelsScreen() {
           disabled={currentReelIndex >= reels.length - 1}
           aria-label="Next reel"
           className={cn(
-            "w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none backdrop-blur-xl border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+            "w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+            blurEnabled && "backdrop-blur-xl",
             isDark
-              ? "bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-white"
+              ? (blurEnabled ? "bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-white" : "bg-[#0B1435] hover:bg-[#101C47] border-white/20 text-white")
               : "bg-white/95 hover:bg-white border-slate-200/90 text-slate-900 shadow-lg"
           )}
         >

@@ -8,7 +8,11 @@ import { loadStripe } from '@stripe/stripe-js/pure';
 import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
-import { Loader2, X, CreditCard, Lock } from 'lucide-react';
+import { Loader2, X, CreditCard, Lock, Coins } from 'lucide-react';
+import { useTheme } from '../../context/ThemeContext';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { cn } from '../../lib/utils';
 
 const PUBLISHABLE_KEY = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || null;
 let stripePromise = null;
@@ -16,21 +20,21 @@ if (PUBLISHABLE_KEY) {
   stripePromise = loadStripe(PUBLISHABLE_KEY);
 }
 
-const CARD_OPTIONS = {
-  style: {
-    base: {
-      fontSize: '16px',
-      color: '#fff',
-      '::placeholder': { color: '#9ca3af' },
-    },
-    invalid: { color: '#f87171' },
-  },
-};
-
-function CheckoutForm({ amountLabel, onSubmit, onCancel }) {
+function CheckoutForm({ amountLabel, onSubmit, onCancel, isDark }) {
   const stripe = useStripe();
   const elements = useElements();
   const [processing, setProcessing] = useState(false);
+
+  const cardOptions = {
+    style: {
+      base: {
+        fontSize: '16px',
+        color: isDark ? '#F8FAFC' : '#0F172A',
+        '::placeholder': { color: isDark ? '#94A3B8' : '#64748B' },
+      },
+      invalid: { color: '#F87171' },
+    },
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -53,25 +57,33 @@ function CheckoutForm({ amountLabel, onSubmit, onCancel }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="rounded-xl bg-gray-800 border border-gray-700 p-4">
-        <CardElement options={CARD_OPTIONS} />
+      <div className={cn(
+        "rounded-xl border p-4",
+        isDark ? "bg-white/[0.04] border-white/[0.12]" : "bg-slate-50 border-slate-200"
+      )}>
+        <CardElement options={cardOptions} />
       </div>
-      <div className="flex items-center gap-2 text-xs text-gray-400">
-        <Lock className="w-3.5 h-3.5" /> Secured by Stripe — card details never touch Arvdoul servers.
+      <div className={cn("flex items-center gap-2 text-xs", isDark ? "text-slate-400" : "text-slate-600")}>
+        <Lock className="w-3.5 h-3.5 shrink-0" />
+        <span>Secured checkout — card details never touch Arvdoul servers.</span>
       </div>
       <div className="flex gap-3 pt-1">
         <button
           type="button"
           onClick={onCancel}
           disabled={processing}
-          className="flex-1 py-3 rounded-xl bg-white/10 font-semibold disabled:opacity-50"
+          className={cn(
+            "flex-1 min-h-[44px] py-3 rounded-xl font-semibold text-sm disabled:opacity-50 cursor-pointer",
+            isDark ? "bg-white/10 text-white hover:bg-white/15" : "bg-slate-100 text-slate-800 hover:bg-slate-200"
+          )}
         >
           Cancel
         </button>
         <button
           type="submit"
           disabled={processing || !stripe}
-          className="flex-1 py-3 rounded-xl bg-arvdoul-gradient text-white font-bold disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-arvdoul-purple/20"
+          className="flex-1 min-h-[44px] py-3 rounded-xl text-white font-bold text-sm disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+          style={{ background: BRAND_GRADIENT }}
         >
           {processing ? <Loader2 className="w-5 h-5 animate-spin" /> : <CreditCard className="w-5 h-5" />}
           {processing ? 'Processing…' : `Pay ${amountLabel}`}
@@ -82,6 +94,10 @@ function CheckoutForm({ amountLabel, onSubmit, onCancel }) {
 }
 
 export default function PaymentModal({ open, title, amountLabel, onConfirm, onClose }) {
+  const { theme } = useTheme();
+  const isDark = theme !== 'light';
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose?.();
     if (open) window.addEventListener('keydown', onKey);
@@ -92,33 +108,65 @@ export default function PaymentModal({ open, title, amountLabel, onConfirm, onCl
     <AnimatePresence>
       {open && (
         <motion.div
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          initial={motionEnabled ? { opacity: 0 } : false}
+          animate={{ opacity: 1 }}
+          exit={motionEnabled ? { opacity: 0 } : { opacity: 1 }}
+          transition={motionEnabled ? undefined : { duration: 0 }}
+          className={cn(
+            "fixed inset-0 z-[70] flex items-center justify-center p-4",
+            blurEnabled ? "bg-black/75 backdrop-blur-sm" : "bg-black/80"
+          )}
           onClick={onClose}
         >
           <motion.div
-            initial={{ scale: 0.94, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.94, y: 20 }}
-            className="w-full max-w-md rounded-2xl bg-gray-900 border border-gray-700 p-6"
+            initial={motionEnabled ? { scale: 0.94, y: 20 } : false}
+            animate={{ scale: 1, y: 0 }}
+            exit={motionEnabled ? { scale: 0.94, y: 20 } : { opacity: 1 }}
+            transition={motionEnabled ? undefined : { duration: 0 }}
+            className={cn(
+              "w-full max-w-md rounded-2xl border p-6 shadow-2xl",
+              isDark ? "bg-[#0B1435] border-white/[0.14] text-white" : "bg-white border-slate-200 text-slate-900"
+            )}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between mb-5">
-              <h2 className="text-lg font-bold text-white">{title}</h2>
-              <button type="button" onClick={onClose} aria-label="Close" className="p-2 rounded-full hover:bg-white/10 text-gray-400">
+            <div className="flex items-center justify-between mb-5 gap-3">
+              <h2 className="text-lg font-bold truncate">{title}</h2>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className={cn(
+                  "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer",
+                  isDark ? "hover:bg-white/10 text-slate-400 hover:text-white" : "hover:bg-slate-100 text-slate-500 hover:text-slate-900"
+                )}
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {!PUBLISHABLE_KEY ? (
-              <div className="text-center py-6">
-                <p className="text-amber-400 font-semibold mb-2">Payments are not configured yet</p>
-                <p className="text-sm text-gray-400">
-                  Set <code className="bg-white/10 px-1.5 py-0.5 rounded">VITE_STRIPE_PUBLISHABLE_KEY</code> to enable card
-                  purchases. You can still earn coins by watching ads.
-                </p>
+              <div className="text-center py-4 space-y-4">
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
+                  <Coins className="w-6 h-6" />
+                </div>
+                <div className="space-y-1.5">
+                  <p className="text-amber-500 font-bold text-base">Card checkout unavailable right now</p>
+                  <p className={cn("text-sm leading-relaxed", isDark ? "text-slate-300" : "text-slate-600")}>
+                    You can continue earning Arvdoul Golden Coins directly by watching sponsored clips or receiving creator gifts.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full min-h-[44px] py-2.5 rounded-xl text-sm font-bold text-white cursor-pointer"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Got it
+                </button>
               </div>
             ) : (
               <Elements stripe={stripePromise}>
-                <CheckoutForm amountLabel={amountLabel} onSubmit={onConfirm} onCancel={onClose} />
+                <CheckoutForm amountLabel={amountLabel} onSubmit={onConfirm} onCancel={onClose} isDark={isDark} />
               </Elements>
             )}
           </motion.div>

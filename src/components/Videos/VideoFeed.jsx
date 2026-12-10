@@ -20,6 +20,7 @@ import { TopAppLoadingBanner } from '../Navigation/RouteProgressBar';
 import { SparksSkeleton } from '../UI/Skeleton.jsx';
 import { getAdaptiveTuning, getDeviceCapabilities } from '../../utils/deviceCapabilities.js';
 import { writeWarmSparks } from '../../utils/localContentCache.js';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import {
   useSparkViewTracking,
   useSparkCreatorFollowMap,
@@ -51,6 +52,7 @@ const VideoFeed = memo(({
 }) => {
   const containerRef = useRef(null);
   const { isDark } = useTheme();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const {
     currentIndex: storeIndex,
     setCurrentIndex: storeSetIndex,
@@ -412,9 +414,11 @@ const VideoFeed = memo(({
             onClick={() => scrollToIndex(currentIndex - 1)}
             disabled={currentIndex === 0}
             aria-label="Previous Spark"
-            className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none backdrop-blur-xl border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+            className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+              blurEnabled ? 'backdrop-blur-xl' : ''
+            } ${
               isDark
-                ? 'bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-white'
+                ? 'bg-[#0B1435] hover:bg-white/[0.15] border-white/15 text-white'
                 : 'bg-white/95 hover:bg-white border-slate-200/90 text-slate-900 shadow-lg'
             }`}
           >
@@ -422,7 +426,7 @@ const VideoFeed = memo(({
           </button>
           <span className={`text-[11px] font-bold tabular-nums px-2.5 py-1 rounded-full border ${
             isDark
-              ? 'text-white/70 bg-white/[0.06] border-white/10'
+              ? 'text-white/70 bg-[#0B1435] border-white/15'
               : 'text-slate-700 bg-white/95 border-slate-200/90 shadow-sm'
           }`}>
             {currentIndex + 1} / {videos.length}
@@ -432,9 +436,11 @@ const VideoFeed = memo(({
             onClick={() => scrollToIndex(currentIndex + 1)}
             disabled={currentIndex >= videos.length - 1}
             aria-label="Next Spark"
-            className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none backdrop-blur-xl border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+            className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+              blurEnabled ? 'backdrop-blur-xl' : ''
+            } ${
               isDark
-                ? 'bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-white'
+                ? 'bg-[#0B1435] hover:bg-white/[0.15] border-white/15 text-white'
                 : 'bg-white/95 hover:bg-white border-slate-200/90 text-slate-900 shadow-lg'
             }`}
           >
@@ -457,10 +463,12 @@ const VideoFeed = memo(({
       <AnimatePresence>
         {error && (
           <motion.div
-            initial={{ opacity: 0 }}
+            initial={motionEnabled ? { opacity: 0 } : false}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className={`absolute inset-0 flex flex-col items-center justify-center backdrop-blur-2xl p-8 z-30 ${
+            exit={motionEnabled ? { opacity: 0 } : { opacity: 1 }}
+            className={`absolute inset-0 flex flex-col items-center justify-center p-8 z-30 ${
+              blurEnabled ? 'backdrop-blur-2xl' : ''
+            } ${
               isDark ? 'bg-[#03071B]/95' : 'bg-[#F6F8FC]/95'
             }`}
           >

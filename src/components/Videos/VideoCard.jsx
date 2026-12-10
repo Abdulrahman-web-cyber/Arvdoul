@@ -26,6 +26,7 @@ import { toast } from 'sonner';
 import PropTypes from 'prop-types';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import RichText from '../../components/Shared/RichText.jsx';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 /**
  * VideoCard - Comprehensive vertical Spark player with ARVDOUL Liquid-Glass design
@@ -116,6 +117,7 @@ const VideoCard = memo(({
 
   const { user } = useAuth();
   const { isDark = true } = useTheme() || {};
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const navigate = useNavigate();
   const [followBusy, setFollowBusy] = useState(false);
 
@@ -551,7 +553,7 @@ const VideoCard = memo(({
             >
               <div className="relative">
                 <Heart className="w-24 h-24 text-red-500 fill-red-500 filter drop-shadow-[0_0_25px_rgba(239,68,68,0.9)]" />
-                <Sparkles className="w-8 h-8 text-amber-300 absolute -top-2 -right-2 animate-bounce" />
+                <Sparkles className={`w-8 h-8 text-amber-300 absolute -top-2 -right-2 ${motionEnabled ? 'animate-bounce' : ''}`} />
               </div>
             </motion.div>
           )}
@@ -567,10 +569,10 @@ const VideoCard = memo(({
                   e.stopPropagation();
                   if (ownerId) navigate(`/profile/${ownerId}/friends`);
                 }}
-                className={`absolute top-4 left-3 sm:left-5 z-20 pointer-events-auto cursor-pointer flex items-center gap-2 px-3 py-1.5 min-h-[44px] rounded-full backdrop-blur-xl border shadow-lg transition-all group focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                className={`absolute top-4 left-3 sm:left-5 z-20 pointer-events-auto cursor-pointer flex items-center gap-2 px-3 py-1.5 min-h-[44px] rounded-full border shadow-lg transition-all group focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                   isDark
-                    ? 'bg-black/45 border-white/20 hover:bg-black/60 text-white'
-                    : 'bg-white/90 border-slate-200/90 hover:bg-white text-slate-900 shadow-[0_8px_24px_rgba(15,23,42,0.12)]'
+                    ? (blurEnabled ? 'bg-black/45 backdrop-blur-xl border-white/20 hover:bg-black/60 text-white' : 'bg-[#0B1435] border-white/20 text-white')
+                    : (blurEnabled ? 'bg-white/90 backdrop-blur-xl border-slate-200/90 hover:bg-white text-slate-900 shadow-[0_8px_24px_rgba(15,23,42,0.12)]' : 'bg-white border-slate-200 text-slate-900 shadow-lg')
                 }`}
               >
                 <div className="flex -space-x-1.5 overflow-hidden">
@@ -658,17 +660,21 @@ const VideoCard = memo(({
               <div className="flex flex-col items-center">
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.75 }}
-                  whileHover={{ scale: 1.1 }}
+                  whileTap={motionEnabled ? { scale: 0.75 } : undefined}
+                  whileHover={motionEnabled ? { scale: 1.1 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
                     onLike?.();
                   }}
                   aria-label="Like Spark"
-                  className={`w-12 h-12 rounded-full flex items-center justify-center backdrop-blur-xl border transition-all shadow-lg ${
+                  className={`w-12 h-12 rounded-full flex items-center justify-center border transition-all shadow-lg ${
+                    blurEnabled ? 'backdrop-blur-xl' : ''
+                  } ${
                     video?.isLiked
                       ? 'bg-red-500/30 border-red-500/60 shadow-red-500/40'
-                      : 'bg-white/10 border-white/15 hover:bg-white/20'
+                      : blurEnabled
+                      ? 'bg-white/10 border-white/15 hover:bg-white/20'
+                      : 'bg-[#03071B]/80 border-white/20 hover:bg-[#0B1435]'
                   }`}
                 >
                   <Heart
@@ -688,14 +694,18 @@ const VideoCard = memo(({
               <div className="flex flex-col items-center">
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.75 }}
-                  whileHover={{ scale: 1.1 }}
+                  whileTap={motionEnabled ? { scale: 0.75 } : undefined}
+                  whileHover={motionEnabled ? { scale: 1.1 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
                     onComment?.();
                   }}
                   aria-label={commentsDisabled ? 'Comments disabled by creator' : 'Comments'}
-                  className="relative w-12 h-12 rounded-full bg-white/10 backdrop-blur-xl border border-white/15 flex items-center justify-center text-white hover:bg-white/20 transition-all shadow-lg shadow-black/30"
+                  className={`relative w-12 h-12 rounded-full border flex items-center justify-center text-white transition-all shadow-lg shadow-black/30 ${
+                    blurEnabled
+                      ? 'bg-white/10 backdrop-blur-xl border-white/15 hover:bg-white/20'
+                      : 'bg-[#03071B]/80 border-white/20 hover:bg-[#0B1435]'
+                  }`}
                 >
                   <MessageCircle className="w-6 h-6 text-white" />
                   {commentsDisabled && (
@@ -713,14 +723,18 @@ const VideoCard = memo(({
               <div className="flex flex-col items-center">
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.75 }}
-                  whileHover={{ scale: 1.1 }}
+                  whileTap={motionEnabled ? { scale: 0.75 } : undefined}
+                  whileHover={motionEnabled ? { scale: 1.1 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
                     onShare?.();
                   }}
                   aria-label="Share Spark"
-                  className="w-12 h-12 rounded-full bg-white/10 backdrop-blur-xl border border-white/15 flex items-center justify-center text-white hover:bg-white/20 transition-all shadow-lg shadow-black/30"
+                  className={`w-12 h-12 rounded-full border flex items-center justify-center text-white transition-all shadow-lg shadow-black/30 ${
+                    blurEnabled
+                      ? 'bg-white/10 backdrop-blur-xl border-white/15 hover:bg-white/20'
+                      : 'bg-[#03071B]/80 border-white/20 hover:bg-[#0B1435]'
+                  }`}
                 >
                   <Share2 className="w-6 h-6 text-white" />
                 </motion.button>
@@ -733,17 +747,21 @@ const VideoCard = memo(({
               <div className="flex flex-col items-center">
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.75 }}
-                  whileHover={{ scale: 1.1 }}
+                  whileTap={motionEnabled ? { scale: 0.75 } : undefined}
+                  whileHover={motionEnabled ? { scale: 1.1 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
                     onSave?.();
                   }}
                   aria-label="Save Spark"
-                  className={`w-12 h-12 rounded-full flex items-center justify-center backdrop-blur-xl border transition-all shadow-lg ${
+                  className={`w-12 h-12 rounded-full flex items-center justify-center border transition-all shadow-lg ${
+                    blurEnabled ? 'backdrop-blur-xl' : ''
+                  } ${
                     video?.isSaved
                       ? 'bg-amber-500/30 border-amber-500/60 shadow-amber-500/40'
-                      : 'bg-white/10 border-white/15 hover:bg-white/20'
+                      : blurEnabled
+                      ? 'bg-white/10 border-white/15 hover:bg-white/20'
+                      : 'bg-[#03071B]/80 border-white/20 hover:bg-[#0B1435]'
                   }`}
                 >
                   <Bookmark
@@ -762,8 +780,8 @@ const VideoCard = memo(({
                 <div className="flex flex-col items-center">
                   <motion.button
                     type="button"
-                    whileTap={{ scale: 0.75 }}
-                    whileHover={{ scale: 1.1 }}
+                    whileTap={motionEnabled ? { scale: 0.75 } : undefined}
+                    whileHover={motionEnabled ? { scale: 1.1 } : undefined}
                     onClick={(e) => {
                       e.stopPropagation();
                       onGift?.();
@@ -785,14 +803,16 @@ const VideoCard = memo(({
               <div className="relative">
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.85 }}
+                  whileTap={motionEnabled ? { scale: 0.85 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
                     setShowSettings((prev) => !prev);
                     setShowQualityMenu(false);
                     setShowSpeedMenu(false);
                   }}
-                  className="w-11 h-11 rounded-full bg-black/45 backdrop-blur-xl border border-white/15 flex items-center justify-center text-white/90 hover:text-white transition-all shadow-md"
+                  className={`w-11 h-11 rounded-full border flex items-center justify-center text-white/90 hover:text-white transition-all shadow-md ${
+                    blurEnabled ? 'bg-black/45 backdrop-blur-xl border-white/15' : 'bg-[#03071B]/85 border-white/20'
+                  }`}
                   title="More Options"
                   aria-label="More Options"
                 >
@@ -803,13 +823,15 @@ const VideoCard = memo(({
                 <AnimatePresence>
                   {showSettings && (
                     <motion.div
-                      initial={{ opacity: 0, scale: 0.9, x: 20 }}
+                      initial={motionEnabled ? { opacity: 0, scale: 0.9, x: 20 } : false}
                       animate={{ opacity: 1, scale: 1, x: 0 }}
-                      exit={{ opacity: 0, scale: 0.9, x: 20 }}
-                      className={`absolute right-14 bottom-0 backdrop-blur-2xl border rounded-3xl p-3 flex flex-col gap-1.5 min-w-[216px] shadow-2xl z-50 ${
+                      exit={motionEnabled ? { opacity: 0, scale: 0.9, x: 20 } : { opacity: 1 }}
+                      className={`absolute right-14 bottom-0 border rounded-3xl p-3 flex flex-col gap-1.5 min-w-[216px] shadow-2xl z-50 ${
+                        blurEnabled ? 'backdrop-blur-2xl' : ''
+                      } ${
                         isDark
-                          ? 'bg-[#080F2E]/95 border-white/15 text-white'
-                          : 'bg-white/95 border-slate-200/90 text-slate-900 shadow-[0_18px_50px_rgba(15,23,42,0.18)]'
+                          ? 'bg-[#0B1435] border-white/15 text-white'
+                          : 'bg-white border-slate-200/90 text-slate-900 shadow-[0_18px_50px_rgba(15,23,42,0.18)]'
                       }`}
                       onClick={(e) => e.stopPropagation()}
                     >

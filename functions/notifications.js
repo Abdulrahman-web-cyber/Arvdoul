@@ -233,6 +233,9 @@ async function processPushTask(docRef, taskData, pushId) {
         },
         data: {
           pushId: String(pushId || ''),
+          notificationId: String(payload.notificationId || payload.data?.notificationId || ''),
+          title: String(payload.title || 'New Notification'),
+          body: String(payload.body || payload.message || 'Open Arvdoul to see what happened.'),
           type: String(payload.type || 'general'),
           targetId: payload.targetId ? String(payload.targetId) : '',
           conversationId: payload.conversationId ? String(payload.conversationId) : '',
@@ -656,15 +659,18 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
   // Deferred: the inbox write decides whether this notification is delivered at
   // all (DND, category opt-out). Enqueueing first sent a push for a record that
   // was then never written, and the callable still reported success.
-  const enqueuePushTask = async () => {
+  const enqueuePushTask = async (resolvedNotificationId = null) => {
     if (!pushEnabled) return;
     // `set` overwrote a completed task with the same deterministic id, so a
     // replayed call re-sent a push that had already been delivered. Create
     // only when the task does not exist yet.
+    const queuePayload = resolvedNotificationId
+      ? { ...payload, notificationId: resolvedNotificationId }
+      : payload;
     try {
       await db.collection('push_queue').doc(pushId).create({
         userId: recipientId,
-        payload,
+        payload: queuePayload,
         status: 'pending',
         retries: 0,
         nextRetryAt: new Date(),
@@ -700,13 +706,13 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
       actionUrl,
     });
 
-    if (notificationId) await enqueuePushTask();
+    if (notificationId) await enqueuePushTask(notificationId);
 
     log('INFO', 'Notification created', { pushId, notificationId, recipientId, type: notificationData.type, pushEnabled, inAppEnabled });
     return { success: true, pushId, notificationId, pushEnabled, inAppEnabled };
   }
 
-  await enqueuePushTask();
+  await enqueuePushTask(null);
   log('INFO', 'Notification created', { pushId, recipientId, type: notificationData.type, pushEnabled, inAppEnabled });
   return { success: true, pushId, notificationId: null, pushEnabled, inAppEnabled };
 });

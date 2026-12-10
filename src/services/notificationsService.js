@@ -431,7 +431,7 @@ class UltimateNotificationsService {
         this.offlineQueue = new OfflineNotificationQueue(this);
 
         // Auth listener
-        this.authMethods.onAuthStateChanged(this.auth, async (user) => {
+        const syncPushSession = async (user) => {
           if (user && hasWindow) {
             if (this.messaging && hasNotification && Notification.permission === 'granted') {
               await this._refreshPushToken(user.uid);
@@ -448,7 +448,12 @@ class UltimateNotificationsService {
               this._pushMessageUnsub = null;
             }
           }
-        });
+        };
+        this.authMethods.onAuthStateChanged(this.auth, syncPushSession);
+        const existingAuthUser = this.authMethods.getCurrentUser?.();
+        if (existingAuthUser?.uid) {
+          void syncPushSession(existingAuthUser);
+        }
 
         // Dedupe cache cleanup
         this.dedupeCleanupInterval = setInterval(() => {
@@ -800,7 +805,7 @@ class UltimateNotificationsService {
   //  PUSH TOKEN MANAGEMENT (with service worker)
   async requestPushPermission(userId) {
     await this.ensureInitialized();
-    if (!hasNotification) throw new Error('Notifications not supported');
+    if (!hasNotification) throw new Error('Notifications not supported on this browser');
     if (!this.messaging) {
       try {
         this.messaging = await getMessagingInstance();
@@ -808,24 +813,30 @@ class UltimateNotificationsService {
         this.messaging = null;
       }
     }
-    if (!this.messaging || !this.messagingMethods) throw new Error('Push messaging unavailable');
-    const supported = await this.messagingMethods.isSupported();
-    if (!supported) throw new Error('FCM not supported');
     const permission = await Notification.requestPermission();
-    if (permission === 'granted') {
-      // `public/sw.js` is the single app-shell worker and already carries the
-      // `push`/`notificationclick` handlers. Registering a second worker at the
-      // default scope (`firebase-messaging-sw.js`) replaces it, disabling the
-      // update banner, precache and background sync. Bind FCM to the one worker.
-      const token = await this._getFreshPushToken();
-      if (token) {
-        await this._savePushToken(userId, token);
-        this._setupPushMessageListener();
-        return { success: true, permission, token };
-      }
-      throw new Error('Failed to get FCM token');
+    if (permission !== 'granted') {
+      return { success: false, permission };
     }
-    return { success: false, permission };
+
+    const supported = this.messaging && this.messagingMethods
+      ? await this.messagingMethods.isSupported().catch(() => false)
+      : false;
+    if (!supported) {
+      return { success: true, permission: 'granted', token: null, tokenUnavailable: true };
+    }
+
+    // `public/sw.js` is the single app-shell worker and already carries the
+    // `push`/`notificationclick` handlers. Registering a second worker at the
+    // default scope (`firebase-messaging-sw.js`) replaces it, disabling the
+    // update banner, precache and background sync. Bind FCM to the one worker.
+    const token = await this._getFreshPushToken().catch(() => null);
+    this._setupPushMessageListener();
+    if (token) {
+      await this._savePushToken(userId, token);
+      this._startPeriodicTokenRefresh(userId);
+      return { success: true, permission, token };
+    }
+    return { success: true, permission: 'granted', token: null, tokenUnavailable: true };
   }
 
   async _getFreshPushToken() {
@@ -954,20 +965,41 @@ class UltimateNotificationsService {
     return { success: true };
   }
 
+  _emitForegroundNotification(detail) {
+    if (!hasWindow || typeof window.dispatchEvent !== 'function' || !detail) return;
+    const dedupeId = detail.id ? `fg_${detail.id}` : `fg_${detail.type || 'alert'}_${detail.conversationId || detail.title || Date.now()}`;
+    if (this.dedupeCache.has(dedupeId)) return;
+    this.dedupeCache.set(dedupeId, Date.now());
+    window.dispatchEvent(new CustomEvent('arvdoul:foreground-notification', { detail }));
+  }
+
   _setupPushMessageListener() {
     if (!this.messaging || !this.messagingMethods?.onMessage) return;
     if (typeof this._pushMessageUnsub === 'function') return;
     this._pushMessageUnsub = this.messagingMethods.onMessage(this.messaging, (payload) => {
       const title = payload?.notification?.title || payload?.data?.title;
       const body = payload?.notification?.body || payload?.data?.body || payload?.data?.message || '';
+      const notifId = payload?.data?.notificationId || payload?.data?.pushId || Date.now().toString();
+      const actionUrl = this._validateActionUrl(payload?.data?.click_action || payload?.data?.url);
+      const pushType = payload?.data?.type || 'general';
+      const convId = payload?.data?.conversationId || null;
       if (title || body || payload?.data?.notificationId) {
         if (title || body) {
           this._showNativeNotification({
-            id: payload.data?.notificationId || Date.now().toString(),
+            id: notifId,
+            type: pushType,
             title: title || 'New notification',
             message: body,
-            actionUrl: this._validateActionUrl(payload.data?.click_action || payload.data?.url),
+            actionUrl,
             actions: this._safeParseActions(payload.data?.actions),
+          });
+          this._emitForegroundNotification({
+            id: notifId,
+            type: pushType,
+            title: title || 'New notification',
+            message: body,
+            actionUrl,
+            conversationId: convId,
           });
         }
         const currentUid = this.authMethods?.getCurrentUser?.()?.uid;
@@ -977,8 +1009,6 @@ class UltimateNotificationsService {
         // The inbox is not mounted on most screens, so its snapshot listener
         // cannot announce a new unread. Refresh the nav badge here too.
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-          const pushType = payload?.data?.type || '';
-          const convId = payload?.data?.conversationId || null;
           window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming', {
             detail: { delta: 1, type: pushType, conversationId: convId },
           }));
@@ -1152,6 +1182,17 @@ class UltimateNotificationsService {
             }
             if (hasWindow && typeof window.dispatchEvent === 'function') {
               window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
+            }
+            const firstUnread = added.find((n) => n && n.read === false);
+            if (firstUnread) {
+              this._emitForegroundNotification({
+                id: firstUnread.id,
+                type: firstUnread.type || 'general',
+                title: firstUnread.title || 'New notification',
+                message: firstUnread.message || '',
+                actionUrl: firstUnread.actionUrl || '/notifications',
+                conversationId: firstUnread.metadata?.conversationId || firstUnread.conversationId || null,
+              });
             }
             playUiSound('notification');
           }

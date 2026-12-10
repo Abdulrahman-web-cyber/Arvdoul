@@ -1079,7 +1079,7 @@ export default function HomeScreen() {
       // Only claim a coin amount the server actually reported. `coinsAdded` is
       // absent on a non-credit result, and `?? 0` would announce "+0 Coins".
       if (typeof result?.coinsAdded === 'number') {
-        toast.success(`🎉 Claimed +${result.coinsAdded} Coins from Sponsored Ad!`);
+        toast.success(`Claimed +${result.coinsAdded} Golden Coins from Sponsored Ad!`);
       } else {
         toast.success('Reward credited!');
       }
@@ -2135,7 +2135,7 @@ export default function HomeScreen() {
                               triggerHaptic('light');
                               setIsFilterShelfOpen(prev => !prev);
                             }}
-                            className="min-h-[44px] sm:min-h-[38px] flex items-center gap-2 px-3.5 py-2 rounded-xl bg-arvdoul-purple/10 dark:bg-arvdoul-purple/20 border border-arvdoul-purple/30 text-arvdoul-purple dark:text-purple-200 font-bold text-xs transition-all hover:border-arvdoul-purple/50 cursor-pointer"
+                            className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl bg-arvdoul-purple/10 dark:bg-arvdoul-purple/20 border border-arvdoul-purple/30 text-arvdoul-purple dark:text-purple-200 font-bold text-xs transition-all hover:border-arvdoul-purple/50 cursor-pointer"
                           >
                             <span className="truncate max-w-[130px]">{activeCategoryObj.label}</span>
                             <motion.span
@@ -2156,8 +2156,8 @@ export default function HomeScreen() {
                                 triggerHaptic('light');
                                 navigate('/coins');
                               }}
-                              className="min-h-[44px] sm:min-h-[38px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold tabular-nums transition-colors cursor-pointer"
-                              title="Arvdoul Coins Balance"
+                              className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold tabular-nums transition-colors cursor-pointer"
+                              title="Arvdoul Golden Coins Balance"
                             >
                               <Coins className="w-3.5 h-3.5 text-amber-500" />
                               <span>{userCoins === null ? '—' : userCoins.toLocaleString()}</span>
@@ -2170,8 +2170,8 @@ export default function HomeScreen() {
                                 triggerHaptic('medium');
                                 handleOpenRewardAd();
                               }}
-                              className="min-h-[44px] sm:min-h-[38px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold tabular-nums shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
-                              title="Watch Sponsored Ad for Free Coins"
+                              className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold tabular-nums shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
+                              title="Watch Sponsored Ad for Golden Coins"
                             >
                               <Gift className="w-3.5 h-3.5" />
                               <span className="hidden sm:inline">+{AD_REWARD_COINS}</span>
@@ -2194,7 +2194,7 @@ export default function HomeScreen() {
                                 "p-3 rounded-2xl border border-purple-500/20 shadow-lg space-y-2",
                                 tuning.enableBackdropBlur
                                   ? "bg-white/95 dark:bg-[#080F2E]/95 backdrop-blur-xl"
-                                  : "bg-white dark:bg-[#080F2E]"
+                                  : "bg-white dark:bg-[#0B1435]"
                               )}>
                                 <div className="flex items-center justify-between pb-1 border-b border-gray-100 dark:border-white/5">
                                   <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
@@ -2204,7 +2204,7 @@ export default function HomeScreen() {
                                     type="button"
                                     aria-label="Close feed view selector"
                                     onClick={() => setIsFilterShelfOpen(false)}
-                                    className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-white rounded-xl cursor-pointer"
+                                    className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-white rounded-xl cursor-pointer"
                                   >
                                     <ChevronUp className="w-4 h-4" />
                                   </button>
@@ -2391,7 +2391,7 @@ export default function HomeScreen() {
                 initial={tuning.enableComplexMotion ? { scale: 0.92, y: 20 } : false}
                 animate={{ scale: 1, y: 0 }}
                 exit={tuning.enableComplexMotion ? { scale: 0.92, y: 20 } : { scale: 1 }}
-                className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#080F2E] border border-purple-500/25 p-6 shadow-2xl space-y-4 text-center"
+                className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#0B1435] border border-purple-500/30 p-6 shadow-2xl space-y-4 text-center"
               >
                 <div className="w-14 h-14 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-white mx-auto shadow-lg shadow-arvdoul-purple/25">
                   <Coins className="w-7 h-7" />
@@ -2402,7 +2402,7 @@ export default function HomeScreen() {
                     {rewardAdLoading
                       ? 'Loading sponsor…'
                       : rewardAd
-                        ? <>Watch this sponsor to earn <span className="font-bold text-amber-500">+{AD_REWARD_COINS} Coins</span> for tips and post boosts!</>
+                        ? <>Watch this sponsor to earn <span className="font-bold text-amber-500">+{AD_REWARD_COINS} Golden Coins</span> for tips and post boosts!</>
                         : 'No sponsored ads are available right now. Please check back soon.'}
                   </p>
                 </div>
@@ -2419,8 +2419,8 @@ export default function HomeScreen() {
                 )}
                 <div className="pt-2 flex items-center justify-center gap-3">
                   {adWatchSeconds > 0 ? (
-                    <div className="w-full min-h-[44px] py-2.5 rounded-2xl bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 font-bold text-xs flex items-center justify-center gap-2">
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-purple-500" />
+                    <div className="w-full min-h-[44px] py-2.5 rounded-2xl bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 font-bold text-xs flex items-center justify-center gap-2 tabular-nums">
+                      <RefreshCw className={cn("w-3.5 h-3.5 text-purple-500", tuning.enableComplexMotion && "animate-spin")} />
                       Reward unlocks in {adWatchSeconds}s...
                     </div>
                   ) : (
@@ -2431,7 +2431,7 @@ export default function HomeScreen() {
                       className="w-full min-h-[44px] py-2.5 rounded-2xl bg-arvdoul-gradient text-white font-bold text-xs shadow-lg shadow-arvdoul-purple/25 hover:opacity-95 transition-opacity cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <Gift className="w-4 h-4" />
-                      {isClaimingCoins ? 'Crediting Coins...' : 'Claim Coins Now'}
+                      {isClaimingCoins ? 'Crediting Golden Coins...' : 'Claim Golden Coins'}
                     </button>
                   )}
                 </div>
@@ -2466,7 +2466,7 @@ export default function HomeScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/rankings')}
-                className="min-h-[36px] px-2 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline flex items-center gap-1 cursor-pointer"
+                className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>Leaderboard</span>
                 <ArrowRight className="w-3 h-3" aria-hidden="true" />
@@ -2536,7 +2536,7 @@ export default function HomeScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/spaces')}
-                className="min-h-[36px] px-2 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline flex items-center gap-1 cursor-pointer"
+                className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>Open Spaces</span>
                 <ArrowRight className="w-3 h-3" aria-hidden="true" />
@@ -2578,7 +2578,7 @@ export default function HomeScreen() {
                   <button
                     type="button"
                     onClick={() => navigate('/spaces')}
-                    className="min-h-[36px] px-2 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline shrink-0 cursor-pointer"
+                    className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline shrink-0 cursor-pointer"
                   >
                     Start one
                   </button>

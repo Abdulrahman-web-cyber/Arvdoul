@@ -53,6 +53,7 @@ import { ConnectionsSkeleton, NotificationsSkeleton } from '../components/UI/Ske
 import { readWarmNotifications, writeWarmNotifications } from '../utils/localContentCache.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { LazyImage } from '../components/Shared/LazyImage';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 
 const FILTERS = [
   { id: 'All', label: 'All' },
@@ -90,6 +91,7 @@ export default function NotificationsScreen() {
   const { user, loading: authLoading } = useAuth();
   const { theme } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
+  const { blurEnabled } = useAdaptiveMaterial();
   const isDark = theme !== 'light';
 
   const [mainTab, setMainTab] = useState(() => {
@@ -340,40 +342,54 @@ export default function NotificationsScreen() {
       }
 
       const svc = getUserService();
-      const [f, g, r, fr] = await Promise.allSettled([
+      const [f, g, r, fr, recSettled] = await Promise.allSettled([
         svc.getFollowers(targetUid, { limit: 50 }),
         svc.getFollowing(targetUid, { limit: 50 }),
         svc.getFriendRequests(targetUid, 'received'),
         svc.getFollowRequests(targetUid),
+        typeof svc.getFriendRecommendations === 'function'
+          ? svc.getFriendRecommendations(targetUid, 6)
+          : Promise.resolve({ success: false, recommendations: [] }),
       ]);
       if (seq !== networkSeqRef.current) return;
-      const recResult = await svc.getFriendRecommendations(targetUid, 6).catch(() => ({ success: false, recommendations: [] }));
-      if (seq !== networkSeqRef.current) return;
-      const recList = recResult.recommendations || [];
+      const recResult = recSettled.status === 'fulfilled' ? recSettled.value : { recommendations: [] };
+      const recList = recResult?.recommendations || [];
       setRecommended(recList);
       const followerList = f.status === 'fulfilled' ? f.value.followers || [] : [];
       const followingList = g.status === 'fulfilled' ? g.value.following || [] : [];
       setFollowers(followerList);
       setFollowing(followingList);
 
-      const stateIds = [...new Set(
-        [...followerList, ...followingList, ...recList].map((u) => u?.id || u?.uid).filter(Boolean)
-      )];
-      if (stateIds.length) {
+      const preHydrated = {};
+      const missingStateIds = [];
+      for (const row of [...followerList, ...followingList, ...recList]) {
+        const uid = row?.id || row?.uid;
+        if (!uid || uid === targetUid) continue;
+        if (typeof row.isFollowing === 'boolean') {
+          preHydrated[uid] = {
+            isFollowing: Boolean(row.isFollowing),
+            isFollower: Boolean(row.isFollower),
+            isMutualFriend: Boolean(row.isMutualFriend),
+            requestStatus: row.requestStatus ?? null,
+          };
+        } else if (!preHydrated[uid]) {
+          missingStateIds.push(uid);
+        }
+      }
+      const uniqueMissingIds = [...new Set(missingStateIds)];
+      if (uniqueMissingIds.length) {
         try {
-          const states = await svc.getFollowStates(user.uid, stateIds);
+          const states = await svc.getFollowStates(user.uid, uniqueMissingIds);
           if (seq !== networkSeqRef.current) return;
-          const asObject = {};
-          states.forEach((v, k) => { asObject[k] = v; });
-          setFollowStates(asObject);
+          states.forEach((v, k) => { preHydrated[k] = v; });
         } catch (e) {
           if (seq === networkSeqRef.current) {
             __log.warn('[Notifications] follow-state hydration failed', e?.message);
           }
         }
-      } else {
-        setFollowStates({});
       }
+      setFollowStates(preHydrated);
+
       if (r.status === 'fulfilled') {
         setRequests(Array.isArray(r.value) ? r.value : r.value.requests || []);
         setRequestsLoaded(true);
@@ -384,15 +400,21 @@ export default function NotificationsScreen() {
       const rawFollowRequests = fr.status === 'fulfilled' ? (fr.value?.requests || []) : [];
       setFollowRequests(rawFollowRequests);
       if (fr.status === 'fulfilled') setFollowRequestsLoaded(true);
-      if (rawFollowRequests.length) {
+      const unhydratedFollowIds = rawFollowRequests
+        .filter((item) => !item?.fromUser && item?.fromUserId)
+        .map((item) => item.fromUserId);
+      if (unhydratedFollowIds.length) {
         try {
           const profiles = await socialGraphService.hydrateProfiles(
-            rawFollowRequests.map((item) => item.fromUserId),
+            unhydratedFollowIds,
             { viewerId: targetUid }
           );
           if (seq !== networkSeqRef.current) return;
           const byId = new Map(profiles.map((p) => [p.uid || p.id, p]));
-          setFollowRequests(rawFollowRequests.map((item) => ({ ...item, fromUser: byId.get(item.fromUserId) || null })));
+          setFollowRequests(rawFollowRequests.map((item) => ({
+            ...item,
+            fromUser: item.fromUser || byId.get(item.fromUserId) || null,
+          })));
         } catch (err) {
           if (seq === networkSeqRef.current) {
             __log.warn('[Notifications] follow-request profile hydration failed', err?.message);
@@ -678,10 +700,14 @@ export default function NotificationsScreen() {
       const res = await notificationsService.requestPushPermission(user.uid);
       if (res?.success || Notification.permission === 'granted') {
         setPushStatus('granted');
-        toast.success("Push notifications enabled");
+        toast.success(
+          res?.tokenUnavailable
+            ? 'In-app & browser alerts enabled. Background device push activates once web push keys are configured.'
+            : 'Push notifications enabled'
+        );
       } else {
         setPushStatus(Notification.permission);
-        toast.info("Push notification permission was not granted.");
+        toast.info('Push notification permission was not granted.');
       }
     } catch (err) {
       __log.error(err);
@@ -2228,7 +2254,11 @@ export default function NotificationsScreen() {
             {pushStatus === 'default' && !dismissPushBanner && (
               <div className={cn(
                 "p-4 rounded-2xl border flex items-center justify-between gap-3",
-                isDark ? "bg-white/[0.03] backdrop-blur-2xl border-purple-500/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-purple-200"
+                isDark
+                  ? (blurEnabled
+                      ? "bg-white/[0.03] backdrop-blur-2xl border-purple-500/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                      : "bg-[#0B1435] border-purple-500/35")
+                  : "bg-white border-purple-200"
               )}>
                 <div className="flex items-center gap-3 min-w-0">
                   <div className={cn(

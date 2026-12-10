@@ -284,11 +284,10 @@ const PMS_CSS = `
   --v:200,43,255;--b:0,136,255;--gold:245,196,81;--gold2:217,145,14;
   --tx:#F5F7FF;--tx2:#B4BFDE;--link:#8EC3FF;--focus:#7DB6FF;
   --err:#FCA5A5;--err-bg:rgba(239,68,68,.10);--err-bd:rgba(239,68,68,.30);
-  --base:rgba(255,255,255,.025);--solid:#03071B;
+  --base:rgba(255,255,255,.035);--solid:#0B1435;--rim-bd:rgba(255,255,255,.14);--lite-bd:rgba(255,255,255,.16);
   --spec:.12;--spec2:.03;--cv:.08;--cb:.12;--cg:.18;--gloss:.045;--blur:20px;
   --shadow:0 14px 26px -22px rgba(0,0,0,.48),0 2px 6px -3px rgba(0,0,0,.20);
-  --inset:inset 0 1px 1px rgba(255,255,255,.15),inset 0 -10px 16px -14px rgba(var(--b),.20),inset 0 0 14px rgba(130,110,255,.04);
-  --rim:linear-gradient(140deg,rgba(255,255,255,.24),rgba(255,255,255,.06) 30%,rgba(255,255,255,.02) 56%,rgba(var(--b),.26));
+  --inset:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -10px 16px -14px rgba(var(--b),.18);
   --rim-gold:linear-gradient(140deg,rgba(255,232,163,.54),rgba(var(--gold),.26) 34%,rgba(var(--gold),.10) 62%,rgba(var(--gold),.48));
   --chip:linear-gradient(160deg,rgba(255,255,255,.12),rgba(255,255,255,.03));--chip-rim:rgba(255,255,255,.12);
   --coin:#FDE68A;--gold-tx:#FDE68A;--sk:rgba(255,255,255,.07);
@@ -298,11 +297,10 @@ const PMS_CSS = `
   --gold:217,145,14;--gold2:180,104,6;
   --tx:#121A3A;--tx2:#4B5679;--link:var(--arv-brand-blue);--focus:var(--arv-brand-blue);
   --err:#B91C1C;--err-bg:rgba(239,68,68,.08);--err-bd:rgba(239,68,68,.28);
-  --base:rgba(255,255,255,.8);--solid:#FFFFFF;
+  --base:rgba(255,255,255,.86);--solid:#FFFFFF;--rim-bd:rgba(30,45,105,.12);--lite-bd:rgba(30,45,105,.13);
   --spec:.5;--spec2:.2;--cv:.07;--cb:.11;--cg:.22;--gloss:.4;
   --shadow:0 16px 26px -22px rgba(40,50,150,.34),0 1px 3px -1px rgba(30,40,110,.10);
-  --inset:inset 0 1px 1px #fff,inset 0 -10px 16px -14px rgba(var(--b),.14),inset 0 0 14px rgba(255,255,255,.5);
-  --rim:linear-gradient(140deg,rgba(255,255,255,.95),rgba(35,49,84,.13) 32%,rgba(35,49,84,.09) 58%,rgba(var(--b),.30));
+  --inset:inset 0 1px 0 #fff,inset 0 -10px 16px -14px rgba(var(--b),.12);
   --rim-gold:linear-gradient(140deg,#FFFBEB,rgba(var(--gold),.36) 36%,rgba(var(--gold),.18) 64%,rgba(var(--gold),.46));
   --chip:linear-gradient(160deg,#FFFFFF,rgba(240,243,255,.78));--chip-rim:rgba(35,49,84,.12);
   --coin:#92580A;--gold-tx:#784505;--sk:rgba(35,49,84,.07);
@@ -315,11 +313,9 @@ const PMS_CSS = `
     radial-gradient(70% 70% at 104% 120%,rgba(var(--b),var(--cb)) 0%,transparent 64%),
     radial-gradient(60% 70% at -6% 120%,rgba(var(--v),var(--cv)) 0%,transparent 62%),
     linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01));
-  position:relative;isolation:isolate;border:1px solid transparent;border-radius:24px;
-  background:var(--layers),var(--base);background-origin:border-box;box-shadow:var(--shadow),var(--inset);
+  position:relative;isolation:isolate;border:1px solid var(--rim-bd);border-radius:24px;
+  background:var(--layers),var(--base);background-origin:border-box;background-clip:padding-box;box-shadow:var(--shadow),var(--inset);
   -webkit-backdrop-filter:blur(var(--blur)) saturate(180%);backdrop-filter:blur(var(--blur)) saturate(180%)}
-.pms-glass::before{content:"";position:absolute;inset:-1px;padding:1px;border-radius:inherit;pointer-events:none;background:var(--rim);
-  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude}
 .pms-glass::after{content:"";position:absolute;z-index:-1;left:0;right:0;top:0;height:56%;border-radius:inherit;pointer-events:none;
   background:radial-gradient(70% 100% at 50% 0%,rgba(255,255,255,var(--gloss)),rgba(255,255,255,0) 72%)}
 .pms-glass[data-tier="subtle"]{--blur:14px;--spec:.12;--cv:.07;--cb:.10;--gloss:.04;border-radius:22px}
@@ -332,21 +328,22 @@ const PMS_CSS = `
 @media (prefers-reduced-transparency:reduce){
   .pms-glass,.pms-btn.pms-glass{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--layers),var(--solid);background-origin:border-box}
 }
-.pms[data-lite="true"] .pms-glass,.pms[data-lite="true"] .pms-btn.pms-glass{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--layers),var(--solid);background-origin:border-box}
+.pms[data-lite="true"] .pms-glass,.pms[data-lite="true"] .pms-btn.pms-glass{-webkit-backdrop-filter:none;backdrop-filter:none;border-color:var(--lite-bd);background:var(--solid);box-shadow:0 4px 14px -6px rgba(0,0,0,.35)}
+.pms[data-lite="true"][data-theme="light"] .pms-glass,.pms[data-lite="true"][data-theme="light"] .pms-btn.pms-glass{box-shadow:0 4px 12px -4px rgba(15,23,42,.08)}
 .pms[data-lite="true"] .pms-glass::after{display:none}
 
 /* signature action + glass action */
 .pms-btn{position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;
-  border:1px solid rgba(255,255,255,.3);border-radius:16px;font:inherit;font-size:14px;font-weight:700;line-height:1;color:#fff;cursor:pointer;
+  border:1px solid rgba(255,255,255,.28);border-radius:16px;font:inherit;font-size:14px;font-weight:700;line-height:1;color:#fff;cursor:pointer;
   background:
     radial-gradient(130% 95% at 16% -28%,rgba(255,255,255,.55) 0%,rgba(255,255,255,.08) 36%,transparent 58%),
     radial-gradient(80% 70% at 102% 122%,rgba(var(--b),.5) 0%,transparent 62%),
     var(--pms-brand);
-  background-origin:border-box;
-  box-shadow:0 16px 28px -14px rgba(68,49,247,.7),inset 0 1px 1px rgba(255,255,255,.6),inset 0 -10px 16px -10px rgba(5,20,120,.55);
+  background-origin:border-box;background-clip:padding-box;
+  box-shadow:0 14px 24px -14px rgba(68,49,247,.65),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px -10px rgba(5,20,120,.55);
   transition:transform .15s,filter .15s}
 /* glass variant: restores the glass surface that the signature rule above would otherwise override */
-.pms-btn.pms-glass{color:var(--tx);border-color:transparent;border-radius:14px;
+.pms-btn.pms-glass{color:var(--tx);border-color:var(--rim-bd);border-radius:14px;
   background:var(--layers),var(--base);background-origin:border-box;box-shadow:var(--shadow),var(--inset)}
 .pms-btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .pms-btn:active:not(:disabled){transform:scale(.97)}
@@ -1434,19 +1431,26 @@ export default function ProfileMyScreen() {
     };
   }, [isSyncing]);
 
-  const shell = (children, extraClass) => (
-    <ErrorBoundary>
-      <div
-        className={cn('pms relative isolate w-full', extraClass)}
-        data-theme={isDark ? 'dark' : 'light'}
-        data-lite={isLiteMode ? 'true' : 'false'}
-        style={SHELL_STYLE}
-      >
-        <style>{PMS_CSS}</style>
-        {children}
-      </div>
-    </ErrorBoundary>
-  );
+  const shell = (children, extraClass) => {
+    if (typeof document !== 'undefined' && !document.getElementById('arvdoul-pms-styles')) {
+      const styleEl = document.createElement('style');
+      styleEl.id = 'arvdoul-pms-styles';
+      styleEl.textContent = PMS_CSS;
+      document.head.appendChild(styleEl);
+    }
+    return (
+      <ErrorBoundary>
+        <div
+          className={cn('pms relative isolate w-full', extraClass)}
+          data-theme={isDark ? 'dark' : 'light'}
+          data-lite={isLiteMode ? 'true' : 'false'}
+          style={SHELL_STYLE}
+        >
+          {children}
+        </div>
+      </ErrorBoundary>
+    );
+  };
 
   // --- Gate: authentication ---------------------------------------------
   if (!currentUserId) {
@@ -1698,7 +1702,7 @@ export default function ProfileMyScreen() {
                 <span className="pms-treasury-main">
                   <span className="pms-coin" aria-hidden="true"><Coins /></span>
                   <span className="pms-treasury-text">
-                    <span className="pms-eyebrow">Coins Treasury</span>
+                    <span className="pms-eyebrow">Golden Coins Treasury</span>
                     <span className="pms-balance">
                       {treasuryBalance !== null ? (
                         <>

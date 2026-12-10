@@ -156,15 +156,49 @@ button, [role="button"] {
 /* ---------------------------------------------------------------------------
  * LOW-END / LITE MODE PERFORMANCE & CRISP SOLID SURFACES
  * Eliminates expensive GPU/software backdrop-filter compositing, continuous
- * idle pulse/shimmer animations, and washed-out alpha-over-dark surfaces.
+ * idle pulse/shimmer animations, heavy multi-layer shadows, and washed-out
+ * low-alpha overlays on #03071B / #F6F8FC.
  * ------------------------------------------------------------------------- */
 html.arvdoul-lite-mode [class*="backdrop-blur"] {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 html.arvdoul-lite-mode .shimmer,
-html.arvdoul-lite-mode .animate-pulse {
+html.arvdoul-lite-mode .animate-pulse,
+html.arvdoul-lite-mode .animate-bounce,
+html.arvdoul-lite-mode .animate-ping {
   animation: none !important;
+}
+html.arvdoul-lite-mode .animate-in {
+  animation-duration: 0.01ms !important;
+}
+
+/* Crisp dark-mode card/sheet elevations so translucent glass never melts into #03071B */
+html.dark.arvdoul-lite-mode :where(.bg-white\/\[0\.02\], .bg-white\/\[0\.025\], .bg-white\/\[0\.03\], .bg-white\/\[0\.04\], .bg-white\/\[0\.05\], .bg-white\/\[0\.06\], .dark\:bg-white\/\[0\.02\], .dark\:bg-white\/\[0\.025\], .dark\:bg-white\/\[0\.03\], .dark\:bg-white\/\[0\.04\], .dark\:bg-white\/\[0\.05\], .dark\:bg-white\/\[0\.06\], .dark\:bg-white\/5) {
+  background-color: #0B1435 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+html.dark.arvdoul-lite-mode :where(.bg-\[\#03071B\]\/70, .bg-\[\#03071B\]\/75, .bg-\[\#03071B\]\/80, .bg-\[\#03071B\]\/85, .bg-\[\#03071B\]\/90, .bg-\[\#03071B\]\/95, .dark\:bg-\[\#03071B\]\/70, .dark\:bg-\[\#03071B\]\/75, .dark\:bg-\[\#03071B\]\/80, .dark\:bg-\[\#03071B\]\/85, .dark\:bg-\[\#03071B\]\/90, .dark\:bg-\[\#03071B\]\/95) {
+  background-color: #060D24 !important;
+}
+html.dark.arvdoul-lite-mode :where(.bg-\[\#050a24\]\/80, .bg-\[\#050a24\]\/90, .bg-\[\#050a24\]\/95, .bg-\[\#060A1E\]\/90, .bg-\[\#060A1E\]\/95, .bg-\[\#080E2B\]\/90, .bg-\[\#080F2E\]\/70, .bg-\[\#080F2E\]\/75, .bg-\[\#080F2E\]\/80, .bg-\[\#080F2E\]\/85, .bg-\[\#080F2E\]\/90, .bg-\[\#080F2E\]\/95, .dark\:bg-\[\#080F2E\]\/70, .dark\:bg-\[\#080F2E\]\/75, .dark\:bg-\[\#080F2E\]\/80, .dark\:bg-\[\#080F2E\]\/85, .dark\:bg-\[\#080F2E\]\/90, .dark\:bg-\[\#080F2E\]\/95) {
+  background-color: #0A1332 !important;
+}
+html.dark.arvdoul-lite-mode :where(.bg-black\/40, .bg-black\/50, .bg-black\/60) {
+  background-color: rgba(3, 7, 27, 0.90) !important;
+}
+
+/* Crisp light-mode opaque bars/cards without blur */
+html:not(.dark).arvdoul-lite-mode :where(.bg-white\/70, .bg-white\/75, .bg-white\/80, .bg-white\/85, .bg-white\/90, .bg-white\/95) {
+  background-color: #FFFFFF !important;
+}
+html:not(.dark).arvdoul-lite-mode :where(.bg-\[\#F6F8FC\]\/80, .bg-\[\#F6F8FC\]\/85, .bg-\[\#F6F8FC\]\/90, .bg-\[\#F6F8FC\]\/95, .bg-slate-50\/80, .bg-slate-50\/90) {
+  background-color: #F6F8FC !important;
+}
+
+/* Lightweight shadow elevation on low-end GPUs */
+html.arvdoul-lite-mode :where(.shadow-2xl, .shadow-xl) {
+  box-shadow: 0 8px 20px rgba(2, 6, 23, 0.24) !important;
 }
 html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast {
   -webkit-backdrop-filter: none !important;

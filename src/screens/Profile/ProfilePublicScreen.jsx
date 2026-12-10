@@ -32,6 +32,7 @@ import { PROFILE_TABS } from '../../config/profileContracts.js';
 import { LEVEL_GATES } from '../../shared/levelConfig.cjs';
 import { unknownNumber } from '../../lib/unknownNumber';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 // Modular Profile Components
 import ProfileHeroSection from '../../components/profile/ProfileHeroSection';
@@ -68,6 +69,10 @@ export default function ProfilePublicScreen() {
   const routeUserId = userId ? String(userId).replace(/^@/, '').trim() : '';
   const { theme } = useTheme();
   const isDark = theme === 'dark';
+  const { blurEnabled } = useAdaptiveMaterial();
+  const stateCardDarkClass = blurEnabled
+    ? "bg-white/[0.03] backdrop-blur-2xl border-white/[0.1] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+    : "bg-[#0B1435] border-white/[0.14]";
 
   // Read state authoritatively from Profile Store
   const storeProfile = useProfileStore((state) => state.profile);
@@ -818,7 +823,7 @@ export default function ProfilePublicScreen() {
       )}>
         <div className={cn(
           "max-w-md w-full p-8 rounded-2xl border text-center space-y-4 shadow-xl",
-          isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200"
+          isDark ? stateCardDarkClass : "bg-white border-slate-200"
         )}>
           <div className="w-16 h-16 mx-auto rounded-full bg-amber-500/10 text-amber-600 flex items-center justify-center">
             <ShieldAlert className="w-8 h-8" />
@@ -848,7 +853,7 @@ export default function ProfilePublicScreen() {
       )}>
         <div className={cn(
           "max-w-md w-full p-8 rounded-2xl border text-center space-y-4 shadow-xl",
-          isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200"
+          isDark ? stateCardDarkClass : "bg-white border-slate-200"
         )}>
           <div className="w-16 h-16 mx-auto rounded-full bg-red-500/10 text-red-500 flex items-center justify-center">
             <UserX className="w-8 h-8" />
@@ -886,7 +891,7 @@ export default function ProfilePublicScreen() {
       )}>
         <div className={cn(
           "max-w-md w-full p-8 rounded-2xl border text-center space-y-4 shadow-xl",
-          isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200"
+          isDark ? stateCardDarkClass : "bg-white border-slate-200"
         )}>
           <div className="w-16 h-16 mx-auto rounded-full bg-slate-500/10 text-slate-500 flex items-center justify-center">
             <ShieldAlert className="w-8 h-8" />
@@ -917,7 +922,7 @@ export default function ProfilePublicScreen() {
       )}>
         <div className={cn(
           "max-w-md w-full p-8 rounded-2xl border text-center space-y-4 shadow-xl",
-          isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200"
+          isDark ? stateCardDarkClass : "bg-white border-slate-200"
         )}>
           <div className="w-16 h-16 mx-auto rounded-full bg-arvdoul-purple/10 text-arvdoul-purple flex items-center justify-center">
             {storeError ? <ShieldAlert className="w-8 h-8" /> : <UserX className="w-8 h-8" />}
@@ -968,7 +973,7 @@ export default function ProfilePublicScreen() {
       )}>
         <div className={cn(
           "max-w-md w-full p-8 rounded-2xl border text-center space-y-4 shadow-xl",
-          isDark ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200"
+          isDark ? stateCardDarkClass : "bg-white border-slate-200"
         )}>
           <div className="w-16 h-16 mx-auto rounded-full bg-slate-500/10 text-slate-500 flex items-center justify-center">
             <ShieldAlert className="w-8 h-8" />

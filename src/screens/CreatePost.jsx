@@ -1866,7 +1866,7 @@ const LauncherGrid = React.memo(() => {
                     type="button"
                     onClick={() => startAdPost(adFormat.id)}
                     onPointerEnter={() => preloadEditor(adFormat.id)}
-                    className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white/85 dark:bg-white/[0.06] hover:border-arvdoul-purple/60 text-xs font-semibold text-slate-800 dark:text-white transition-all cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white/85 dark:bg-white/[0.06] hover:border-arvdoul-purple/60 text-xs font-semibold text-slate-800 dark:text-white transition-all cursor-pointer whitespace-nowrap"
                   >
                     {adFormat.label}
                   </button>

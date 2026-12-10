@@ -604,15 +604,22 @@ export default function SettingsScreen() {
       if (channel === 'push' && value) {
         const permission = await notificationsService.requestPushPermission(uid);
         if (!permission?.success) {
-          toast.error('Browser notifications are blocked. Allow them in your browser settings.');
+          toast.error(
+            permission?.permission === 'denied'
+              ? 'Browser notifications are blocked. Allow them in your browser settings.'
+              : 'Notification permission was not granted.'
+          );
           return;
+        }
+        if (permission?.tokenUnavailable) {
+          toast.info('In-app & browser alerts enabled. Background push activates when web push keys are active.');
         }
       }
       await updateSetting(path, value);
       await notificationsService.updateUserNotificationPreferences(uid, { [channel]: value });
     } catch (err) {
       logger.warn('[Settings] Notification channel update failed:', { error: err?.message, channel });
-      toast.error('Could not update notification settings.');
+      toast.error(err?.message || 'Could not update notification settings.');
     }
   }, [uid, updateSetting]);
 

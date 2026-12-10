@@ -84,23 +84,47 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     };
   }, [targetUserId]);
 
-  const [targetProfile, setTargetProfile] = useState(null);
+  const initialWarmSeed = useMemo(() => {
+    if (!targetUserId) return null;
+    const warmPub = !routeIsOwner ? readWarmPublicProfile(currentUserId, targetUserId) : null;
+    const preUid = routeIsOwner && currentUserId
+      ? currentUserId
+      : (warmPub?.uid || warmPub?.id || targetUserId);
+    const wc = preUid ? readWarmConnections(currentUserId || 'anon', preUid) : null;
+    const capsOk = Boolean(
+      routeIsOwner || (
+        wc?.capabilities &&
+        !wc.capabilities.isBlocked &&
+        (wc.capabilities.canViewFollowers || wc.capabilities.canViewFollowing || wc.capabilities.canViewFriends)
+      )
+    );
+    const seedProfile = routeIsOwner && currentUserId
+      ? ((userProfile?.uid === currentUserId ? userProfile : null) || readWarmProfile(currentUserId))
+      : warmPub;
+    return {
+      profile: seedProfile || null,
+      conns: capsOk ? wc : null,
+      caps: routeIsOwner ? { canViewFollowers: true, canViewFollowing: true, canViewFriends: true, canMessage: true } : (capsOk ? wc?.capabilities || null : null),
+    };
+  }, [targetUserId, routeIsOwner, currentUserId, userProfile]);
+
+  const [targetProfile, setTargetProfile] = useState(() => initialWarmSeed?.profile || null);
   const resolvedTargetUid = targetProfile?.id || targetProfile?.uid || targetUserId;
   const isOwner = Boolean(currentUserId && (resolvedTargetUid === currentUserId || targetUserId === currentUserId));
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshNonce, setRefreshNonce] = useState(0);
 
-  // Lists & cursor pagination state
-  const [followers, setFollowers] = useState([]);
-  const [following, setFollowing] = useState([]);
-  const [friends, setFriends] = useState([]);
-  const [suggestions, setSuggestions] = useState([]);
-  const [receivedFriendRequests, setReceivedFriendRequests] = useState([]);
-  const [followRequests, setFollowRequests] = useState([]);
+  // Lists & cursor pagination state (seeded from warm cache for instant frame-1 paint)
+  const [followers, setFollowers] = useState(() => (Array.isArray(initialWarmSeed?.conns?.followers) ? initialWarmSeed.conns.followers : []));
+  const [following, setFollowing] = useState(() => (Array.isArray(initialWarmSeed?.conns?.following) ? initialWarmSeed.conns.following : []));
+  const [friends, setFriends] = useState(() => (Array.isArray(initialWarmSeed?.conns?.friends) ? initialWarmSeed.conns.friends : []));
+  const [suggestions, setSuggestions] = useState(() => (Array.isArray(initialWarmSeed?.conns?.suggestions) ? initialWarmSeed.conns.suggestions : []));
+  const [receivedFriendRequests, setReceivedFriendRequests] = useState(() => (Array.isArray(initialWarmSeed?.conns?.receivedFriendRequests) ? initialWarmSeed.conns.receivedFriendRequests : []));
+  const [followRequests, setFollowRequests] = useState(() => (Array.isArray(initialWarmSeed?.conns?.followRequests) ? initialWarmSeed.conns.followRequests : []));
   const [viewerMutuals, setViewerMutuals] = useState([]);
   const [viewerMutualsTotal, setViewerMutualsTotal] = useState(0);
   const [viewerMutualsTruncated, setViewerMutualsTruncated] = useState(false);
-  const [discoverLoaded, setDiscoverLoaded] = useState(false);
+  const [discoverLoaded, setDiscoverLoaded] = useState(() => Boolean(Array.isArray(initialWarmSeed?.conns?.suggestions) && initialWarmSeed.conns.suggestions.length > 0));
   const [requestBusyIds, setRequestBusyIds] = useState(() => new Set());
   const [sentFriendIds, setSentFriendIds] = useState(() => new Set());
   const [friendBusyIds, setFriendBusyIds] = useState(() => new Set());
@@ -125,15 +149,6 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   const [cursors, setCursors] = useState({ followers: null, following: null, friends: null });
   const [hasMore, setHasMore] = useState({ followers: false, following: false, friends: false });
   const [loadingMoreTab, setLoadingMoreTab] = useState(null);
-
-  const [loading, setLoading] = useState(true);
-  const [permissionDenied, setPermissionDenied] = useState(false);
-  const [loadError, setLoadError] = useState(null);
-  const [tabErrors, setTabErrors] = useState({ followers: null, following: null, friends: null, discover: null, requests: null });
-  // Capability map resolved once from the engine. Each tab has its own scope
-  // (`followersList` / `followingList` / `friendsList`), so a viewer denied one
-  // list must not reach another through a shared screen-level gate.
-  const [capabilities, setCapabilities] = useState(null);
 
   const ownerProfile = isOwner && userProfile?.uid === currentUserId ? userProfile : null;
   const rawLvl = targetProfile?.level ?? (isOwner ? (ownerProfile?.level ?? currentUser?.level) : null);
@@ -161,6 +176,25 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   }, [propInitialTab, location.pathname, location.search, isCreatorOrAdvanced, isOwner]);
 
   const [activeTab, setActiveTab] = useState(propInitialTab || derivedInitialTab);
+  const [loading, setLoading] = useState(() => {
+    const wc = initialWarmSeed?.conns;
+    const tab = propInitialTab || derivedInitialTab;
+    if (!wc) return true;
+    return !(
+      (tab === 'followers' && Array.isArray(wc.followers) && wc.followers.length > 0) ||
+      (tab === 'following' && Array.isArray(wc.following) && wc.following.length > 0) ||
+      (tab === 'friends' && Array.isArray(wc.friends) && wc.friends.length > 0) ||
+      (tab === 'discover' && Array.isArray(wc.suggestions) && wc.suggestions.length > 0) ||
+      (tab === 'requests' && ((Array.isArray(wc.receivedFriendRequests) && wc.receivedFriendRequests.length > 0) || (Array.isArray(wc.followRequests) && wc.followRequests.length > 0)))
+    );
+  });
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [loadError, setLoadError] = useState(null);
+  const [tabErrors, setTabErrors] = useState({ followers: null, following: null, friends: null, discover: null, requests: null });
+  // Capability map resolved once from the engine. Each tab has its own scope
+  // (`followersList` / `followingList` / `friendsList`), so a viewer denied one
+  // list must not reach another through a shared screen-level gate.
+  const [capabilities, setCapabilities] = useState(() => initialWarmSeed?.caps || null);
   const lastRouteSyncKeyRef = useRef('');
   const loadedTabsRef = useRef(new Set());
   const lazyLoadGenRef = useRef(0);
@@ -556,6 +590,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
 
         let profile = null;
         let preloadedSlice = null;
+        let preloadedRel = undefined;
 
         if (routeIsOwner && currentUserId) {
           const seedWarm = readWarmProfile(currentUserId);
@@ -599,10 +634,48 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             preloadedSlice = { initialFetchTab: ownerInitialTab, slice: sliceRes.value };
           }
         } else {
-          profile = await userService.getUserProfile(targetUserId, currentUserId);
+          const looksLikeUid = Boolean(preResolvedTargetUid && (preResolvedTargetUid !== targetUserId || !String(targetUserId).includes(' ')));
+          const canParallelRel = Boolean(currentUserId && looksLikeUid && preResolvedTargetUid !== currentUserId);
+          const canParallelSlice = Boolean(
+            warmPublicCapsOk &&
+            usableWarmConns?.capabilities &&
+            ['followers', 'following', 'friends'].includes(currentRequestedTab) &&
+            (
+              (currentRequestedTab === 'followers' && usableWarmConns.capabilities.canViewFollowers) ||
+              (currentRequestedTab === 'following' && usableWarmConns.capabilities.canViewFollowing) ||
+              (currentRequestedTab === 'friends' && usableWarmConns.capabilities.canViewFriends)
+            )
+          );
+          const [profRes, relRes, pubSliceRes] = await Promise.allSettled([
+            userService.getUserProfile(targetUserId, currentUserId),
+            canParallelRel ? userService.getRelationshipState(currentUserId, preResolvedTargetUid) : Promise.resolve(undefined),
+            canParallelSlice
+              ? fetchTabSlice({
+                  tab: currentRequestedTab,
+                  userService,
+                  resolvedUid: preResolvedTargetUid,
+                  resolvedIsOwner: false,
+                  caps: usableWarmConns.capabilities,
+                  hasWarmConns,
+                  warmConns: usableWarmConns,
+                })
+              : Promise.resolve(null),
+          ]);
           if (!isMounted) return;
+          if (profRes.status === 'rejected') throw profRes.reason;
+          profile = profRes.value;
           if (profile && !profile.isBlocked) {
             writeWarmPublicProfile(currentUserId, targetUserId, profile);
+          }
+          if (relRes.status === 'fulfilled') {
+            preloadedRel = relRes.value;
+          }
+          if (pubSliceRes.status === 'fulfilled' && pubSliceRes.value) {
+            preloadedSlice = {
+              initialFetchTab: currentRequestedTab,
+              preResolvedUid: preResolvedTargetUid,
+              slice: pubSliceRes.value,
+            };
           }
         }
 
@@ -615,7 +688,9 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         const resolvedUid = resolvedProfile.id || resolvedProfile.uid || targetUserId;
         const resolvedIsOwner = Boolean(currentUserId && resolvedUid === currentUserId);
         const rel = currentUserId && !resolvedIsOwner
-          ? await userService.getRelationshipState(currentUserId, resolvedUid)
+          ? (preloadedRel !== undefined && resolvedUid === preResolvedTargetUid
+              ? preloadedRel
+              : await userService.getRelationshipState(currentUserId, resolvedUid))
           : { isOwner: resolvedIsOwner };
 
         if (!isMounted) return;
@@ -666,7 +741,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           ? currentRequestedTab
           : (['followers', 'following', 'friends', 'requests', 'discover'].find((k) => allowedOnMount[k]) || 'friends');
 
-        const slice = preloadedSlice && preloadedSlice.initialFetchTab === initialFetchTab
+        const slice = preloadedSlice &&
+          preloadedSlice.initialFetchTab === initialFetchTab &&
+          (!preloadedSlice.preResolvedUid || preloadedSlice.preResolvedUid === resolvedUid) &&
+          allowedOnMount[initialFetchTab]
           ? preloadedSlice.slice
           : await fetchTabSlice({
             tab: initialFetchTab,
@@ -721,7 +799,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
             .catch(() => null);
         }
 
-        const withState = Array.isArray(slice.list) && slice.list.length > 0
+        const needsFollowHydration = Array.isArray(slice.list) && slice.list.some(
+          (u) => !u?.isMutualFriend && (typeof u?.isFollowing !== 'boolean' || typeof u?.isFollower !== 'boolean')
+        );
+        const withState = needsFollowHydration
           ? await hydrateFollowStates(userService, [slice.list])
           : (list) => list;
         if (!isMounted) return;
@@ -929,7 +1010,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         }
         loadedTabsRef.current.add(activeTab);
         setTabErrors((prev) => ({ ...prev, [activeTab]: null }));
-        const withState = Array.isArray(slice.list) && slice.list.length > 0
+        const needsLazyHydration = Array.isArray(slice.list) && slice.list.some(
+          (u) => !u?.isMutualFriend && (typeof u?.isFollowing !== 'boolean' || typeof u?.isFollower !== 'boolean')
+        );
+        const withState = needsLazyHydration
           ? await hydrateFollowStates(userService, [slice.list])
           : (list) => list;
         if (!active || targetKeyRef.current !== requestedTargetId || lazyLoadGenRef.current !== gen) return;

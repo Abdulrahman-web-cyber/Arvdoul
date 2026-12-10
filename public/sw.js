@@ -132,6 +132,7 @@ self.addEventListener('fetch', (event) => {
 // as a background push. Without this listener the post was a no-op and
 // foreground notifications never appeared.
 self.addEventListener('message', (event) => {
+  if (event.origin && event.origin !== self.location.origin) return;
   if (event.data?.type !== 'SHOW_NOTIFICATION') return;
   const payload = event.data.payload || {};
   const title = payload.title || 'Arvdoul';
@@ -139,7 +140,11 @@ self.addEventListener('message', (event) => {
     body: payload.message || payload.body || 'You have a new notification',
     icon: '/icons/icon.png',
     badge: '/icons/icon.png',
-    data: { url: safeNotificationUrl(payload.actionUrl) },
+    data: {
+      url: safeNotificationUrl(payload.actionUrl),
+      notificationId: payload.id || null,
+      type: payload.type || 'general',
+    },
     tag: payload.id ? `arvdoul-${payload.id}` : undefined,
   };
   if (Array.isArray(payload.actions) && payload.actions.length > 0) {

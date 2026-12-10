@@ -114,10 +114,10 @@ export default function CoinsScreen() {
   const isDark = theme === 'dark' || theme === 'midnight';
   const colors = {
     bg: isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]',
-    card: isDark ? 'bg-[#080F2E]' : 'bg-white shadow-sm',
-    border: isDark ? 'border-white/[0.08]' : 'border-slate-200/90',
+    card: isDark ? 'bg-[#0B1435]' : 'bg-white shadow-sm',
+    border: isDark ? 'border-white/[0.11]' : 'border-slate-200/90',
     text: isDark ? 'text-white' : 'text-slate-900',
-    secondary: isDark ? 'text-slate-400' : 'text-slate-600',
+    secondary: isDark ? 'text-slate-300' : 'text-slate-600',
   };
 
   const balanceSeqRef = useRef(0);
@@ -548,15 +548,29 @@ export default function CoinsScreen() {
                   <div className={cn("text-xs mt-0.5", colors.secondary)}>Withdrawal minimum</div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={openShareModal}
-                className="w-full min-h-[44px] px-5 py-2.5 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-2 shadow-md hover:opacity-95 transition-opacity cursor-pointer"
-                style={{ background: BRAND_GRADIENT }}
-              >
-                <Send className="w-4 h-4 shrink-0" />
-                <span>Share / Send Coins</span>
-              </button>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  onClick={openShareModal}
+                  className="flex-1 min-h-[44px] px-5 py-2.5 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-2 shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  <Send className="w-4 h-4 shrink-0" />
+                  <span>Send Golden Coins</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/wallet')}
+                  className={cn(
+                    "min-h-[44px] px-4 py-2.5 rounded-2xl text-xs font-bold border flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap",
+                    colors.border,
+                    isDark ? "bg-white/[0.06] text-white hover:bg-white/[0.12]" : "bg-slate-100 text-slate-900 hover:bg-slate-200"
+                  )}
+                >
+                  <History className="w-4 h-4 shrink-0" />
+                  <span>Wallet Ledger</span>
+                </button>
+              </div>
             </div>
           </div>
         </motion.div>
@@ -637,7 +651,7 @@ export default function CoinsScreen() {
           <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
             <div>
               <h2 className={cn("text-xl font-extrabold tracking-tight", colors.text)}>Arvdoul Pro</h2>
-              <p className={cn("text-xs", colors.secondary)}>Monthly coin allocation memberships</p>
+              <p className={cn("text-xs", colors.secondary)}>Monthly Golden Coin allocation memberships</p>
             </div>
             {currentSub && (
               <div className="flex items-center gap-2 flex-wrap">
@@ -648,7 +662,7 @@ export default function CoinsScreen() {
                   <button
                     type="button"
                     onClick={() => setConfirmingCancelSub(true)}
-                    className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+                    className="min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
                   >
                     Cancel renewal
                   </button>
@@ -659,7 +673,7 @@ export default function CoinsScreen() {
                       type="button"
                       disabled={cancelingSub}
                       onClick={handleCancelSubscription}
-                      className="text-xs font-bold px-2.5 py-1 rounded-lg bg-rose-600 text-white hover:bg-rose-500 disabled:opacity-50 cursor-pointer"
+                      className="min-h-[44px] text-xs font-bold px-3.5 py-2 rounded-xl bg-rose-600 text-white hover:bg-rose-500 disabled:opacity-50 cursor-pointer"
                     >
                       {cancelingSub ? 'Canceling…' : 'Confirm cancel'}
                     </button>
@@ -667,7 +681,7 @@ export default function CoinsScreen() {
                       type="button"
                       disabled={cancelingSub}
                       onClick={() => setConfirmingCancelSub(false)}
-                      className={cn("text-xs font-semibold px-2.5 py-1 rounded-lg border cursor-pointer", colors.border, colors.secondary)}
+                      className={cn("min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border cursor-pointer", colors.border, colors.secondary)}
                     >
                       Keep
                     </button>
@@ -856,7 +870,7 @@ export default function CoinsScreen() {
                 const sign = isCredit ? '+' : '-';
                 const amountLabel = amount == null ? '—' : `${sign}${amount.toLocaleString()}`;
                 return (
-                <div key={tx.id} className={cn("flex items-center justify-between p-3.5 rounded-xl border", isDark ? "bg-white/[0.02] border-white/[0.06]" : "bg-slate-50/70 border-slate-200/80")}>
+                <div key={tx.id} className={cn("flex items-center justify-between p-3.5 rounded-xl border", isDark ? "bg-[#08102C] border-white/[0.1]" : "bg-slate-50/70 border-slate-200/80")}>
                   <div className="flex items-center gap-3 min-w-0">
                     <div className={cn(
                       "w-9 h-9 rounded-full flex items-center justify-center shrink-0",
@@ -973,7 +987,7 @@ export default function CoinsScreen() {
             onClick={(e) => e.stopPropagation()}
             className={cn(
               "w-full max-w-md rounded-3xl border p-5 sm:p-6 shadow-2xl space-y-4",
-              isDark ? "bg-[#080F2E] border-white/12 text-white" : "bg-white border-slate-200 text-slate-900"
+              isDark ? "bg-[#0B1435] border-white/[0.14] text-white" : "bg-white border-slate-200 text-slate-900"
             )}
           >
             <div className="flex items-center justify-between gap-2">
@@ -986,10 +1000,10 @@ export default function CoinsScreen() {
                 </span>
                 <div>
                   <h3 id="share-coins-modal-title" className="text-base font-extrabold">
-                    Share Coins
+                    Send Golden Coins
                   </h3>
                   <p className={cn("text-xs tabular-nums", colors.secondary)}>
-                    Available: {typeof balance === 'number' ? balance.toLocaleString() : '—'} coins
+                    Available: {typeof balance === 'number' ? balance.toLocaleString() : '—'} Golden Coins
                   </p>
                 </div>
               </div>
@@ -1035,7 +1049,7 @@ export default function CoinsScreen() {
                     <button
                       type="button"
                       onClick={() => setSelectedRecipient(null)}
-                      className="min-h-[36px] px-3 rounded-xl text-xs font-semibold text-purple-600 dark:text-purple-400 hover:bg-purple-500/10 cursor-pointer"
+                      className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-purple-600 dark:text-purple-400 hover:bg-purple-500/10 cursor-pointer"
                     >
                       Change
                     </button>
@@ -1110,7 +1124,7 @@ export default function CoinsScreen() {
               {/* Amount */}
               <div className="space-y-2">
                 <label htmlFor="share-coins-amount" className="block text-xs font-semibold">
-                  Amount (Coins)
+                  Amount (Golden Coins)
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {[25, 50, 100, 250, 500].map((preset) => {
@@ -1121,11 +1135,11 @@ export default function CoinsScreen() {
                         type="button"
                         onClick={() => setShareAmount(String(preset))}
                         className={cn(
-                          "min-h-[36px] px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer tabular-nums",
+                          "min-h-[44px] px-3.5 rounded-xl text-xs font-bold border transition-all cursor-pointer tabular-nums",
                           active
                             ? "text-white border-transparent shadow-sm"
                             : isDark
-                            ? "bg-white/[0.04] border-white/10 text-slate-200 hover:bg-white/10"
+                            ? "bg-white/[0.06] border-white/[0.12] text-slate-200 hover:bg-white/10"
                             : "bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200"
                         )}
                         style={active ? { background: BRAND_GRADIENT } : undefined}
@@ -1189,7 +1203,7 @@ export default function CoinsScreen() {
                   style={{ background: BRAND_GRADIENT }}
                 >
                   {sharingCoins ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  <span>{sharingCoins ? 'Sending…' : 'Send Coins'}</span>
+                  <span>{sharingCoins ? 'Sending…' : 'Send Golden Coins'}</span>
                 </button>
               </div>
             </form>

@@ -2,7 +2,7 @@ import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/app/AppBootstrap.jsx
 
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { BrowserRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { MotionConfig } from 'framer-motion';
@@ -223,6 +223,13 @@ const ThemedToaster = () => {
  * Main App Bootstrap Component
  */
 export default function AppBootstrap() {
+  const [liteMotion, setLiteMotion] = useState(() => getAdaptiveTuning().isLiteMode);
+
+  useEffect(() => {
+    const syncMotion = () => setLiteMotion(getAdaptiveTuning().isLiteMode);
+    window.addEventListener('arvdoul-litemode-change', syncMotion);
+    return () => window.removeEventListener('arvdoul-litemode-change', syncMotion);
+  }, []);
 
   return (
     <HelmetProvider>
@@ -239,9 +246,9 @@ export default function AppBootstrap() {
               {/* Promise-based confirmation primitive (replaces window.confirm);
                   must wrap every screen that calls `useConfirm()`. */}
               <ConfirmProvider>
-                {/* Global motion policy: every Framer Motion animation respects
-                    prefers-reduced-motion (WCAG 2.2 2.3.3). */}
-                <MotionConfig reducedMotion="user">
+                {/* Global motion policy: respects prefers-reduced-motion AND forces
+                    reduced motion when Lite Mode / low-end device heuristics trigger. */}
+                <MotionConfig reducedMotion={liteMotion ? 'always' : 'user'}>
                   <Suspense fallback={null}>
                     <AppRoutes />
                   </Suspense>
