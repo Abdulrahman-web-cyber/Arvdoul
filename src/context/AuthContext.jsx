@@ -1693,10 +1693,28 @@ export function AuthProvider({ children }) {
         );
         if (needsSetup) {
           markOnboardingRequired(result.user?.uid, { method: 'apple' });
+          AuthStorageManager.set('pending_profile_creation', {
+            userId: result.user.uid,
+            method: 'apple',
+            userData: result.user,
+            timestamp: Date.now(),
+            emailVerified: Boolean(result.user?.emailVerified),
+            requiresProfile: true
+          });
+          toast.success('Welcome to Arvdoul! Complete your profile.');
         } else {
           clearOnboardingRequired();
+          toast.success('Welcome back!');
         }
         return result;
+      } catch (error) {
+        __log.error('❌ Native Apple auth error:', { code: error?.code || null });
+        if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
+          const errorMessage = error?.message || normalizeFirebaseError(error);
+          debouncedToast(errorMessage, 'error');
+          setError(errorMessage);
+        }
+        throw error;
       } finally {
         if (isMounted.current) setIsSignupInProgress(false);
         navigationLock.current = false;
@@ -1718,7 +1736,7 @@ export function AuthProvider({ children }) {
           phoneNumber: result.phoneNumber,
           sentAt: Date.now()
         });
-        toast.success(`✅ Code sent to ${result.phoneNumber}`);
+        toast.success(`Code sent to ${result.phoneNumber}`);
         return result;
       } catch (error) {
         __log.error('❌ Phone verification failed:', error);

@@ -202,8 +202,8 @@ const SearchSuggestions = memo(({
               {[...Array(3)].map((_, i) => (
                 <motion.div
                   key={i}
-                  animate={{ opacity: [0.3, 1, 0.3] }}
-                  transition={{ duration: 1, repeat: Infinity, delay: i * 0.2 }}
+                  animate={motionEnabled ? { opacity: [0.3, 1, 0.3] } : { opacity: 0.7 }}
+                  transition={motionEnabled ? { duration: 1, repeat: Infinity, delay: i * 0.2 } : { duration: 0 }}
                   className="w-2 h-2 rounded-full bg-arvdoul-gradient"
                 />
               ))}

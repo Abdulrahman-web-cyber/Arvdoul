@@ -11,6 +11,7 @@ import {
   MoreHorizontal,
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { formatViewCount } from "../../utils/videoUtils";
 import PropTypes from 'prop-types';
 
@@ -35,6 +36,7 @@ const VideoActionRail = memo(({
   className = '',
 }) => {
   const { isDark = true } = useTheme() || {};
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
 
   const circleClass = isDark
     ? 'bg-white/10 border-white/10 hover:bg-white/15'
@@ -48,12 +50,14 @@ const VideoActionRail = memo(({
       {/* Like */}
       <motion.button
         type="button"
-        whileTap={{ scale: 0.8 }}
+        whileTap={motionEnabled ? { scale: 0.8 } : undefined}
         onClick={onLike}
         aria-label={isLiked ? "Unlike video" : "Like video"}
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
-        <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
+        <div className={`w-12 h-12 rounded-full border flex items-center justify-center transition-colors ${
+          blurEnabled ? 'backdrop-blur-md' : ''
+        } ${
           isLiked
             ? 'bg-red-500/15 border-red-500/40'
             : circleClass
@@ -70,12 +74,12 @@ const VideoActionRail = memo(({
       {/* Comment */}
       <motion.button
         type="button"
-        whileTap={{ scale: 0.8 }}
+        whileTap={motionEnabled ? { scale: 0.8 } : undefined}
         onClick={onComment}
         aria-label="Comment on video"
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
-        <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${circleClass}`}>
+        <div className={`w-12 h-12 rounded-full ${blurEnabled ? 'backdrop-blur-md' : ''} border flex items-center justify-center transition-colors ${circleClass}`}>
           <MessageCircle className={`w-6 h-6 ${iconColor}`} />
         </div>
         <span className={`text-xs font-semibold tabular-nums ${countColor}`}>{formatViewCount(comments)}</span>
@@ -84,12 +88,12 @@ const VideoActionRail = memo(({
       {/* Share */}
       <motion.button
         type="button"
-        whileTap={{ scale: 0.8 }}
+        whileTap={motionEnabled ? { scale: 0.8 } : undefined}
         onClick={onShare}
         aria-label="Share Spark"
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
-        <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${circleClass}`}>
+        <div className={`w-12 h-12 rounded-full ${blurEnabled ? 'backdrop-blur-md' : ''} border flex items-center justify-center transition-colors ${circleClass}`}>
           <Share2 className={`w-6 h-6 ${iconColor}`} />
         </div>
         <span className={`text-xs font-semibold tabular-nums ${countColor}`}>{formatViewCount(shares)}</span>
@@ -98,12 +102,14 @@ const VideoActionRail = memo(({
       {/* Save */}
       <motion.button
         type="button"
-        whileTap={{ scale: 0.8 }}
+        whileTap={motionEnabled ? { scale: 0.8 } : undefined}
         onClick={onSave}
         aria-label={isSaved ? 'Remove saved Spark' : 'Save Spark'}
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
-        <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
+        <div className={`w-12 h-12 rounded-full border flex items-center justify-center transition-colors ${
+          blurEnabled ? 'backdrop-blur-md' : ''
+        } ${
           isSaved
             ? 'bg-amber-500/15 border-amber-500/40'
             : circleClass
@@ -123,12 +129,14 @@ const VideoActionRail = memo(({
       {typeof onGift === 'function' && (
         <motion.button
           type="button"
-          whileTap={{ scale: 0.8 }}
+          whileTap={motionEnabled ? { scale: 0.8 } : undefined}
           onClick={onGift}
           aria-label="Send coin gift or tip"
           className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
         >
-          <div className="w-12 h-12 rounded-full backdrop-blur-md border bg-amber-500/15 border-amber-500/35 hover:bg-amber-500/25 flex items-center justify-center transition-colors">
+          <div className={`w-12 h-12 rounded-full border bg-amber-500/15 border-amber-500/35 hover:bg-amber-500/25 flex items-center justify-center transition-colors ${
+            blurEnabled ? 'backdrop-blur-md' : ''
+          }`}>
             <Gift className="w-6 h-6 text-amber-500" />
           </div>
           <span className={`text-xs font-semibold tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
@@ -140,12 +148,12 @@ const VideoActionRail = memo(({
       {/* More */}
       <motion.button
         type="button"
-        whileTap={{ scale: 0.8 }}
+        whileTap={motionEnabled ? { scale: 0.8 } : undefined}
         onClick={onMore}
         aria-label="More options"
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
-        <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${circleClass}`}>
+        <div className={`w-12 h-12 rounded-full ${blurEnabled ? 'backdrop-blur-md' : ''} border flex items-center justify-center transition-colors ${circleClass}`}>
           <MoreHorizontal className={`w-6 h-6 ${iconColor}`} />
         </div>
         <span className={`text-xs font-semibold ${countColor}`}>More</span>

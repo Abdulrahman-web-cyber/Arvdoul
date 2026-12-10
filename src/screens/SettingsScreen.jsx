@@ -1695,7 +1695,7 @@ export default function SettingsScreen() {
                         type="button"
                         onClick={() => handleRevokeDeviceSession(sid)}
                         disabled={revokingDeviceId === sid}
-                        className="px-3 py-1.5 rounded-xl text-xs font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50 min-h-[38px] shrink-0"
+                        className="px-3 py-2 rounded-xl text-xs font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50 min-h-[44px] shrink-0"
                       >
                         {revokingDeviceId === sid ? 'Revoking…' : 'Revoke'}
                       </button>
@@ -1764,7 +1764,7 @@ export default function SettingsScreen() {
                       type="button"
                       onClick={() => handleUnlinkProvider(id)}
                       disabled={providerBusy}
-                      className="px-3 py-1.5 rounded-xl text-xs font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50 min-h-[38px] shrink-0"
+                      className="px-3 py-2 rounded-xl text-xs font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50 min-h-[44px] shrink-0"
                     >
                       Disconnect
                     </button>
@@ -1808,7 +1808,7 @@ export default function SettingsScreen() {
                     type="button"
                     onClick={() => handleReauthAndRetry('password')}
                     disabled={providerBusy || !reauthPassword}
-                    className="w-full py-2.5 rounded-xl text-xs font-bold bg-arvdoul-gradient text-white disabled:opacity-50 min-h-[42px]"
+                    className="w-full py-2.5 rounded-xl text-xs font-bold bg-arvdoul-gradient text-white disabled:opacity-50 min-h-[44px]"
                   >
                     Confirm Password &amp; Continue
                   </button>
@@ -1819,10 +1819,29 @@ export default function SettingsScreen() {
                   type="button"
                   onClick={() => handleReauthAndRetry('google.com')}
                   disabled={providerBusy}
-                  className="w-full py-2.5 rounded-xl text-xs font-bold border border-gray-300 dark:border-white/15 hover:bg-gray-100 dark:hover:bg-white/5 min-h-[42px]"
+                  className="w-full py-2.5 rounded-xl text-xs font-bold border border-gray-300 dark:border-white/15 hover:bg-gray-100 dark:hover:bg-white/5 min-h-[44px]"
                 >
                   Confirm with Google &amp; Continue
                 </button>
+              )}
+              {linkedProviders.some((p) => p.providerId === 'apple.com') && (
+                <button
+                  type="button"
+                  onClick={() => handleReauthAndRetry('apple.com')}
+                  disabled={providerBusy}
+                  className={cn(
+                    'w-full py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 min-h-[44px] transition-opacity disabled:opacity-60',
+                    isDark ? 'bg-white text-black hover:bg-slate-100' : 'bg-black text-white hover:bg-neutral-900'
+                  )}
+                >
+                  <AppleIcon size={16} />
+                  <span>Confirm with Apple &amp; Continue</span>
+                </button>
+              )}
+              {!linkedProviders.some((p) => p.providerId === 'password' || p.providerId === 'google.com' || p.providerId === 'apple.com') && (
+                <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                  For your security, please sign out and sign back in with your primary method, then return here to update your connected sign-in methods.
+                </p>
               )}
             </div>
           )}

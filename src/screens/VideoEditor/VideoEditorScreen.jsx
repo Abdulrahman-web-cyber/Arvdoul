@@ -9,6 +9,8 @@ import { Layers as LayersIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import localforage from 'localforage';
 import { useTheme } from '../../context/ThemeContext';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { INITIAL_TRACKS, RESOLUTION_PRESETS } from "./constants";
 
 import EditorHeader from './components/EditorHeader';
@@ -219,6 +221,7 @@ export default function VideoEditorScreen() {
   const location = useLocation();
   const initialMediaLoaded = useRef(false);
   const { isDark } = useTheme();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
 
   // Project State — honest default: the editor opens empty. The user names
   // their own project; we never present a pre-made demo project.
@@ -1009,7 +1012,7 @@ export default function VideoEditorScreen() {
   };
 
   return (
-    <div className={`flex flex-col h-[100dvh] w-full overflow-hidden select-none font-sans ${isDark ? 'bg-gray-950 text-white' : 'bg-slate-50 text-gray-900'}`}>
+    <div className={`flex flex-col h-[100dvh] w-full overflow-hidden select-none font-sans ${isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'}`}>
       {/* 1. Studio Header */}
       <EditorHeader
         projectName={projectName}
@@ -1029,7 +1032,7 @@ export default function VideoEditorScreen() {
       />
 
       {/* 2. Main Center Work Area (Preview Canvas + Optional Layers Drawer) */}
-      <div className={`relative flex-1 min-h-0 flex overflow-hidden ${isDark ? 'bg-gradient-to-b from-gray-950 via-gray-900 to-black' : 'bg-gradient-to-b from-gray-100 via-gray-50 to-slate-200'}`}>
+      <div className={`relative flex-1 min-h-0 flex overflow-hidden ${isDark ? 'bg-gradient-to-b from-[#03071B] via-[#060C28] to-[#020514]' : 'bg-gradient-to-b from-[#F6F8FC] via-slate-50 to-slate-200'}`}>
         {/* Center Preview Viewport */}
         <div className="flex-1 flex flex-col p-2 sm:p-3 relative overflow-hidden min-h-0">
           <PreviewCanvas
@@ -1063,11 +1066,16 @@ export default function VideoEditorScreen() {
             type="button"
             onClick={() => setIsLayersPanelOpen((v) => !v)}
             title="Toggle layers panel"
-            className={`absolute top-4 right-4 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold backdrop-blur-md border transition-colors ${
+            className={`absolute top-4 right-4 z-40 flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold border transition-colors ${
+              blurEnabled ? 'backdrop-blur-md' : ''
+            } ${
               isLayersPanelOpen
-                ? 'bg-purple-600/80 border-purple-400/60 text-white'
-                : 'bg-black/50 border-white/20 text-gray-200 hover:bg-black/70'
+                ? 'border-transparent text-white shadow-lg'
+                : isDark
+                  ? 'bg-black/55 border-white/20 text-gray-200 hover:bg-black/75'
+                  : 'bg-white/95 border-slate-200 text-slate-800 hover:bg-white shadow-sm'
             }`}
+            style={isLayersPanelOpen ? { background: BRAND_GRADIENT } : undefined}
           >
             <LayersIcon className="w-3.5 h-3.5" />
             Layers
@@ -1078,11 +1086,13 @@ export default function VideoEditorScreen() {
         <AnimatePresence>
           {isLayersPanelOpen && (
             <motion.div
-              initial={{ x: 280, opacity: 0 }}
+              initial={motionEnabled ? { x: 280, opacity: 0 } : false}
               animate={{ x: 0, opacity: 1 }}
-              exit={{ x: 280, opacity: 0 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              className={`absolute right-0 top-0 bottom-0 z-30 w-72 sm:w-80 p-3 backdrop-blur-2xl border-l shadow-2xl ${isDark ? 'bg-gray-950/90 border-white/10' : 'bg-white/95 border-gray-200'}`}
+              exit={motionEnabled ? { x: 280, opacity: 0 } : undefined}
+              transition={motionEnabled ? { type: 'spring', damping: 25, stiffness: 200 } : { duration: 0 }}
+              className={`absolute right-0 top-0 bottom-0 z-30 w-72 sm:w-80 p-3 border-l shadow-2xl ${
+                blurEnabled ? 'backdrop-blur-2xl' : ''
+              } ${isDark ? 'bg-[#080F2E]/95 border-white/10' : 'bg-white/95 border-slate-200'}`}
             >
               <LayersPanel
                 layers={layers}
@@ -1103,7 +1113,7 @@ export default function VideoEditorScreen() {
       </div>
 
       {/* 3. Timeline Toolbar (Timecode, Undo, Redo, Magnet, Split, Delete, Zoom) */}
-      <div className={`px-3 sm:px-4 py-1.5 border-t ${isDark ? 'bg-gray-950 border-white/10' : 'bg-white border-gray-200'}`}>
+      <div className={`px-3 sm:px-4 py-1.5 border-t ${isDark ? 'bg-[#03071B] border-white/10' : 'bg-white border-slate-200'}`}>
         <TimelineToolbar
           canUndo={historyIndex > 0}
           canRedo={historyIndex < history.length - 1}
@@ -1121,7 +1131,7 @@ export default function VideoEditorScreen() {
       </div>
 
       {/* 4. Multi-Track Timeline (Text, Stickers, Video Clips, Audio Waveforms) */}
-      <div className={`h-44 sm:h-52 border-t border-b overflow-hidden relative ${isDark ? 'bg-gray-950/95 border-white/10' : 'bg-slate-100/90 border-gray-200'}`}>
+      <div className={`h-44 sm:h-52 border-t border-b overflow-hidden relative ${isDark ? 'bg-[#080F2E]/95 border-white/10' : 'bg-[#F6F8FC] border-slate-200'}`}>
         <MultiTrackTimeline
           tracks={tracks}
           clips={clips}
@@ -1140,7 +1150,7 @@ export default function VideoEditorScreen() {
       </div>
 
       {/* 5. Horizontal Action Ribbon (Trim, Split, Transition, Filters, Adjust, Audio, Text, Stickers, AI...) */}
-      <div className={`px-3 sm:px-4 py-1.5 border-b ${isDark ? 'bg-gray-950 border-white/10' : 'bg-white border-gray-200'}`}>
+      <div className={`px-3 sm:px-4 py-1.5 border-b ${isDark ? 'bg-[#03071B] border-white/10' : 'bg-white border-slate-200'}`}>
         <ActionRibbon
           activeTool={activeTool}
           onSelectTool={setActiveTool}
@@ -1148,7 +1158,7 @@ export default function VideoEditorScreen() {
       </div>
 
       {/* 6. Context-Sensitive Sub Panel (Trim Subpanel vs Filter/Adjust/Text/Audio Panel) */}
-      <div className={`px-3 sm:px-4 py-2 min-h-[100px] max-h-48 overflow-y-auto ${isDark ? 'bg-gray-950/90' : 'bg-slate-50/95'}`}>
+      <div className={`px-3 sm:px-4 py-2 min-h-[100px] max-h-48 overflow-y-auto ${isDark ? 'bg-[#03071B]/95' : 'bg-[#F6F8FC]'}`}>
         {activeTool === 'trim' || activeTool === 'split' ? (
           <TrimSubPanel
             selectedClip={selectedClip}

@@ -416,9 +416,11 @@ const SearchScreen = memo(() => {
       case 'live':
         navigate('/live');
         break;
-      case 'hashtag':
-        handleSuggestionSelect(`#${item.hashtag || item.value || item.label || ''}`);
+      case 'hashtag': {
+        const tag = String(item.hashtag || item.value || item.label || '').replace(/^#/, '').trim();
+        if (tag) handleSuggestionSelect(`#${tag}`);
         break;
+      }
       default:
         if (targetId) navigate(`/post/${targetId}`);
         break;
@@ -570,7 +572,10 @@ const SearchScreen = memo(() => {
           title="Trending Now"
           items={Array.isArray(trending) ? trending : (trending?.hashtags || [])}
           loading={loadingTrending}
-          onItemClick={(item) => handleSuggestionSelect(`#${item.hashtag || item.label}`)}
+          onItemClick={(item) => {
+            const tag = String(item?.hashtag || item?.value || item?.label || item?.name || '').replace(/^#/, '').trim();
+            if (tag) handleSuggestionSelect(`#${tag}`);
+          }}
         />
 
         <CreatorCarousel
@@ -692,7 +697,7 @@ const SearchScreen = memo(() => {
                   onClick={() => handleCategoryClick(cat.id)}
                   style={isSelected ? { background: ARVDOUL_GRADIENT, boxShadow: `0 6px 16px -6px ${brandRgba(0.45)}` } : undefined}
                   className={cn(
-                    "min-h-[44px] sm:min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all shrink-0 cursor-pointer border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple",
+                    "min-h-[44px] flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all shrink-0 cursor-pointer border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple",
                     isSelected
                       ? "text-white border-transparent"
                       : isDark
@@ -764,7 +769,7 @@ const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark, blur
         type="button"
         onClick={onClear}
         className={cn(
-          'min-h-[40px] text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer transition-colors',
+          'min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer transition-colors',
           isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-purple-300' : 'bg-white border border-slate-200 hover:bg-slate-100 text-arvdoul-indigo shadow-sm'
         )}
       >
@@ -795,7 +800,7 @@ const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark, blur
             type="button"
             onClick={() => onRemove(item)}
             aria-label={`Remove recent search ${item}`}
-            className="min-w-[40px] min-h-[44px] pr-1.5 flex items-center justify-center text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-w-[44px] min-h-[44px] pr-1.5 flex items-center justify-center text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -808,7 +813,7 @@ const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark, blur
 RecentSearches.displayName = 'RecentSearches';
 
 const ForYouSection = memo(({ isDark, onSelect }) => {
-  const { motionEnabled } = useAdaptiveMaterial();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   return (
   <div className="mb-6">
     <div className="flex items-center gap-2 mb-4">
@@ -850,7 +855,10 @@ const ForYouSection = memo(({ isDark, onSelect }) => {
             style={item.key === 'videos' ? { background: ARVDOUL_GRADIENT } : undefined}
           />
           <div className="absolute inset-0 flex items-center justify-center z-10">
-            <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center text-white shadow-lg">
+            <div className={cn(
+              'w-12 h-12 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center text-white shadow-lg',
+              blurEnabled && 'backdrop-blur-md'
+            )}>
               {item.key === 'videos' ? (
                 <Film className="w-6 h-6" aria-hidden="true" />
               ) : item.key === 'people' ? (

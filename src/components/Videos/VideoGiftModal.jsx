@@ -6,9 +6,10 @@ import { logger as __log } from '../../utils/Logger.js';
 import { useState, memo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Sparkles, Zap, Coins, Loader2, HeartHandshake } from 'lucide-react';
+import { X, Sparkles, Zap, Coins, Loader2, HeartHandshake, Gift } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { useAppStore } from '../../store/appStore';
 import { VIRTUAL_GIFTS } from '../../data/videoData';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -27,6 +28,7 @@ const VideoGiftModal = memo(({
   const navigate = useNavigate();
   const { isDark } = useTheme();
   const { user } = useAuth();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const { currentUser, updateUserProfile } = useAppStore();
   const [mode, setMode] = useState('gift'); // 'gift' | 'tip'
   const [selectedGift, setSelectedGift] = useState(VIRTUAL_GIFTS[0]);
@@ -87,6 +89,7 @@ const VideoGiftModal = memo(({
         if (updateUserProfile && currentUser) {
           updateUserProfile({ coins: b });
         }
+        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { balance: b } }));
       }
     } catch {
       /* best-effort balance refresh */
@@ -129,7 +132,6 @@ const VideoGiftModal = memo(({
         }
         await refreshBalance();
         const tipPayload = {
-          emoji: '🪙',
           name: `${parsedTipAmount} Coin Tip`,
           coins: parsedTipAmount,
           isTip: true,
@@ -201,16 +203,16 @@ const VideoGiftModal = memo(({
     <AnimatePresence>
       {isOpen && (
         <motion.div
-          initial={{ opacity: 0 }}
+          initial={motionEnabled ? { opacity: 0 } : false}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm"
+          exit={motionEnabled ? { opacity: 0 } : undefined}
+          className={`fixed inset-0 z-[120] flex items-end sm:items-center justify-center bg-black/75 ${blurEnabled ? 'backdrop-blur-sm' : ''}`}
           onClick={sending ? undefined : onClose}
         >
           <motion.div
-            initial={{ y: 60, opacity: 0 }}
+            initial={motionEnabled ? { y: 60, opacity: 0 } : false}
             animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 60, opacity: 0 }}
+            exit={motionEnabled ? { y: 60, opacity: 0 } : undefined}
             onClick={(e) => e.stopPropagation()}
             className={`w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl relative overflow-hidden border ${
               isDark ? 'bg-[#080F2E]/95 border-white/12' : 'bg-white border-slate-200'
@@ -278,7 +280,7 @@ const VideoGiftModal = memo(({
                         key={tab.id}
                         type="button"
                         onClick={() => setMode(tab.id)}
-                        className={`min-h-[40px] rounded-xl text-xs font-bold transition-all focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                        className={`min-h-[44px] rounded-xl text-xs font-bold transition-all focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
                           active
                             ? 'text-white shadow-sm'
                             : isDark ? 'text-white/65 hover:text-white' : 'text-slate-600 hover:text-slate-900'
@@ -299,7 +301,7 @@ const VideoGiftModal = memo(({
                         <motion.button
                           key={gift.type}
                           type="button"
-                          whileTap={{ scale: 0.95 }}
+                          whileTap={motionEnabled ? { scale: 0.95 } : undefined}
                           onClick={() => setSelectedGift(gift)}
                           className={`p-3 rounded-2xl border text-center transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
                             isSelected
@@ -328,7 +330,7 @@ const VideoGiftModal = memo(({
                             key={preset}
                             type="button"
                             onClick={() => setTipAmount(String(preset))}
-                            className={`min-h-[42px] rounded-xl text-xs font-bold border transition-colors tabular-nums focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                            className={`min-h-[44px] flex items-center justify-center gap-1 rounded-xl text-xs font-bold border transition-colors tabular-nums focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
                               selected
                                 ? 'border-arvdoul-purple bg-arvdoul-purple/15 text-amber-400'
                                 : isDark
@@ -336,7 +338,8 @@ const VideoGiftModal = memo(({
                                   : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
                             }`}
                           >
-                            {preset} 🪙
+                            <span>{preset}</span>
+                            <Coins className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                           </button>
                         );
                       })}
@@ -426,12 +429,16 @@ const VideoGiftModal = memo(({
             {/* Sent animation */}
             {sentAnimation && (
               <motion.div
-                initial={{ scale: 0.5, opacity: 0 }}
-                animate={{ scale: 1.15, opacity: 1 }}
-                className="absolute inset-0 flex items-center justify-center bg-black/80 backdrop-blur-sm"
+                initial={motionEnabled ? { scale: 0.5, opacity: 0 } : false}
+                animate={motionEnabled ? { scale: 1.15, opacity: 1 } : { scale: 1, opacity: 1 }}
+                className={`absolute inset-0 flex items-center justify-center bg-black/80 ${blurEnabled ? 'backdrop-blur-sm' : ''}`}
               >
                 <div className="text-center px-6">
-                  <div className="text-6xl mb-2">{sentAnimation.emoji}</div>
+                  {sentAnimation.isTip ? (
+                    <Coins className="w-14 h-14 text-amber-400 mx-auto mb-2" />
+                  ) : (
+                    <Gift className="w-14 h-14 text-amber-400 mx-auto mb-2" />
+                  )}
                   <p className="text-white font-bold">{sentAnimation.isTip ? 'Tip sent!' : 'Gift sent!'}</p>
                 </div>
               </motion.div>

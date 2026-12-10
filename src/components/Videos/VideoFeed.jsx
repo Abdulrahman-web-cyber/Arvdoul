@@ -76,6 +76,8 @@ const VideoFeed = memo(({
     return rawVideos.filter((v) => v?.id && !blocked.has(v.id));
   }, [rawVideos, notInterestedIds]);
 
+  const safeIndex = videos.length > 0 ? Math.min(currentIndex, videos.length - 1) : 0;
+
   // Restore scroll position when returning from GridView with a selected video index.
   useEffect(() => {
     if (!containerRef.current || videos.length === 0) return;
@@ -87,7 +89,15 @@ const VideoFeed = memo(({
     }
   }, [storeIndex, videos.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const activeVideoId = videos[currentIndex]?.id;
+  useEffect(() => {
+    if (videos.length > 0 && currentIndex >= videos.length) {
+      const clamped = videos.length - 1;
+      setCurrentIndex(clamped);
+      storeSetIndex(clamped);
+    }
+  }, [videos.length, currentIndex, storeSetIndex]);
+
+  const activeVideoId = videos[safeIndex]?.id;
   useSparkViewTracking(
     activeVideoId,
     user?.uid,
@@ -121,7 +131,7 @@ const VideoFeed = memo(({
     [onCreatorFollowStateChange, setInternalCreatorFollowState]
   );
 
-  const currentVideo = videos[currentIndex] || videos[0] || null;
+  const currentVideo = videos[safeIndex] || videos[0] || null;
   const activeModalVideo = selectedVideo
     ? videos.find((v) => v.id === selectedVideo.id) || selectedVideo
     : currentVideo;
@@ -137,7 +147,7 @@ const VideoFeed = memo(({
     const maxWindow = skipPreload ? 0 : Math.min(2, tuning.maxCachedVideos || 2);
     const wanted = [];
     for (let offset = 0; offset < maxWindow; offset++) {
-      if (videos[currentIndex + offset]) wanted.push(videos[currentIndex + offset]);
+      if (videos[safeIndex + offset]) wanted.push(videos[safeIndex + offset]);
     }
     const wantedIds = new Set(wanted.map((v) => v.id));
 
@@ -162,7 +172,7 @@ const VideoFeed = memo(({
     }
 
     // Single-lookahead Mux signed URL warm prefetch so swiping to next Spark starts immediately
-    const nextVid = videos[currentIndex + 1];
+    const nextVid = videos[safeIndex + 1];
     const nextCacheKey = nextVid?.canonicalPostId || nextVid?.id || null;
     const isNextPaid = nextVid?.monetization?.type === 'ppv' || nextVid?.monetization?.type === 'pay_per_view';
     if (
@@ -189,7 +199,7 @@ const VideoFeed = memo(({
         })
         .catch(() => {});
     }
-  }, [videos, currentIndex]);
+  }, [videos, safeIndex]);
 
   useEffect(() => {
     const preloaders = preloadRef.current;
@@ -236,27 +246,27 @@ const VideoFeed = memo(({
 
       if (e.key === 'ArrowDown' || e.key === 'j') {
         e.preventDefault();
-        scrollToIndex(currentIndex + 1);
+        scrollToIndex(safeIndex + 1);
       } else if (e.key === 'ArrowUp' || e.key === 'k') {
         e.preventDefault();
-        scrollToIndex(currentIndex - 1);
+        scrollToIndex(safeIndex - 1);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentIndex, scrollToIndex, showComments, showShareSheet, showGiftModal, showReportSheet]);
+  }, [safeIndex, scrollToIndex, showComments, showShareSheet, showGiftModal, showReportSheet]);
 
   const handlers = useSwipeable({
     vertical: true,
     onSwipedUp: () => {
-      if (currentIndex < videos.length - 1) {
-        scrollToIndex(currentIndex + 1);
+      if (safeIndex < videos.length - 1) {
+        scrollToIndex(safeIndex + 1);
       }
     },
     onSwipedDown: () => {
-      if (currentIndex > 0) {
-        scrollToIndex(currentIndex - 1);
+      if (safeIndex > 0) {
+        scrollToIndex(safeIndex - 1);
       }
     },
     trackMouse: false,
@@ -375,8 +385,8 @@ const VideoFeed = memo(({
             >
               <VideoCard
                 video={video}
-                isActive={index === currentIndex}
-                autoPlay={autoPlayEnabled && index === currentIndex}
+                isActive={index === safeIndex}
+                autoPlay={autoPlayEnabled && index === safeIndex}
                 followedByViewer={Boolean(followStates.get(video.userId || video.authorId || video.creator?.id)?.isFollowing)}
                 requestPending={followStates.get(video.userId || video.authorId || video.creator?.id)?.requestStatus === 'pending'}
                 onLike={() => handleLike(video)}
@@ -394,11 +404,13 @@ const VideoFeed = memo(({
             </div>
           ))
         ) : !loading && !error ? (
-          <EmptyState onRefresh={onRefresh} isDark={isDark} />
+          <EmptyState onRefresh={onRefresh} isDark={isDark} motionEnabled={motionEnabled} />
         ) : null}
 
         {loadingMore && videos.length > 0 && (
-          <div className={`h-24 flex items-center justify-center backdrop-blur-xl ${
+          <div className={`h-24 flex items-center justify-center ${
+            blurEnabled ? 'backdrop-blur-xl' : ''
+          } ${
             isDark ? 'bg-black/80' : 'bg-[#F6F8FC]/90'
           }`}>
             <Loader2 className="w-8 h-8 text-arvdoul-purple animate-spin" />
@@ -411,8 +423,8 @@ const VideoFeed = memo(({
         <div className="hidden lg:flex flex-col items-center gap-3 fixed right-8 top-1/2 -translate-y-1/2 z-30">
           <button
             type="button"
-            onClick={() => scrollToIndex(currentIndex - 1)}
-            disabled={currentIndex === 0}
+            onClick={() => scrollToIndex(safeIndex - 1)}
+            disabled={safeIndex === 0}
             aria-label="Previous Spark"
             className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               blurEnabled ? 'backdrop-blur-xl' : ''
@@ -429,12 +441,12 @@ const VideoFeed = memo(({
               ? 'text-white/70 bg-[#0B1435] border-white/15'
               : 'text-slate-700 bg-white/95 border-slate-200/90 shadow-sm'
           }`}>
-            {currentIndex + 1} / {videos.length}
+            {safeIndex + 1} / {videos.length}
           </span>
           <button
             type="button"
-            onClick={() => scrollToIndex(currentIndex + 1)}
-            disabled={currentIndex >= videos.length - 1}
+            onClick={() => scrollToIndex(safeIndex + 1)}
+            disabled={safeIndex >= videos.length - 1}
             aria-label="Next Spark"
             className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               blurEnabled ? 'backdrop-blur-xl' : ''
@@ -477,7 +489,7 @@ const VideoFeed = memo(({
             <p className={`text-center mb-6 max-w-sm text-sm ${isDark ? 'text-white/60' : 'text-slate-600'}`}>{error}</p>
             <motion.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={motionEnabled ? { scale: 0.95 } : undefined}
               onClick={onRefresh}
               className="flex items-center gap-2 px-6 py-3 min-h-[44px] rounded-full text-white font-bold text-sm shadow-xl"
               style={{ background: BRAND_GRADIENT }}
@@ -523,7 +535,7 @@ const VideoFeed = memo(({
 
 VideoFeed.displayName = 'VideoFeed';
 
-const EmptyState = memo(({ onRefresh, isDark }) => (
+const EmptyState = memo(({ onRefresh, isDark, motionEnabled = true }) => (
   <div className={`h-full flex flex-col items-center justify-center p-8 text-center ${
     isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
   }`}>
@@ -538,7 +550,7 @@ const EmptyState = memo(({ onRefresh, isDark }) => (
     </p>
     <motion.button
       type="button"
-      whileTap={{ scale: 0.95 }}
+      whileTap={motionEnabled ? { scale: 0.95 } : undefined}
       onClick={onRefresh}
       className="px-6 py-3 min-h-[44px] rounded-full text-white font-bold text-sm shadow-lg"
       style={{ background: BRAND_GRADIENT }}
@@ -552,6 +564,7 @@ EmptyState.displayName = 'EmptyState';
 EmptyState.propTypes = {
   onRefresh: PropTypes.func,
   isDark: PropTypes.bool,
+  motionEnabled: PropTypes.bool,
 };
 
 VideoFeed.propTypes = {

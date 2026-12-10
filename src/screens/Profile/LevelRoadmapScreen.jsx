@@ -26,6 +26,7 @@ import { useProfileStore } from '../../store/profileStore';
 import { getUserService } from '../../services/userService.js';
 import { BRAND_GRADIENT, brandHexRgba, tokens } from '../../design-system/tokens.js';
 import { CitizenTierIcon, PerkIcon } from '../../components/Shared/ProgressionIcons.jsx';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import {
   LEVEL_PERKS,
   CITIZEN_TIERS,
@@ -78,7 +79,7 @@ const RoyalEligibilityChecklist = memo(function RoyalEligibilityChecklist({
             <div
               key={row.label}
               className={cn(
-                'px-3 py-2 rounded-xl border flex items-center justify-between gap-2 tabular-nums backdrop-blur-md',
+                'px-3 py-2 rounded-xl border flex items-center justify-between gap-2 tabular-nums',
                 met
                   ? isDark
                     ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-300'
@@ -110,6 +111,7 @@ export default function LevelRoadmapScreen() {
   const { user: authUser, userProfile: authUserProfile } = useAuth();
   const { hasTopAppBar } = useLayoutChrome();
   const isDark = theme === 'dark' || theme === 'midnight';
+  const { blurEnabled, tier } = useAdaptiveMaterial();
 
   const storeProfile = useProfileStore((s) => s.profile);
 
@@ -250,8 +252,8 @@ export default function LevelRoadmapScreen() {
   const progressPct = unknownNumber(levelInfo?.progress);
 
   const glassCard = isDark
-    ? 'bg-white/[0.025] border-white/[0.08] backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_12px_28px_-16px_rgba(0,0,0,0.5)]'
-    : 'bg-white/85 border-slate-200/80 backdrop-blur-xl shadow-[0_8px_24px_-14px_rgba(30,41,90,0.16),inset_0_1px_0_rgba(255,255,255,0.95)]';
+    ? cn('bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_12px_28px_-16px_rgba(0,0,0,0.5)]', blurEnabled ? 'backdrop-blur-2xl' : '')
+    : cn('bg-white/90 border-slate-200/80 shadow-[0_8px_24px_-14px_rgba(30,41,90,0.16),inset_0_1px_0_rgba(255,255,255,0.95)]', blurEnabled ? 'backdrop-blur-xl' : '');
 
   const tabs = [
     { id: 'levels', label: 'Levels & Unlocks', icon: Zap },
@@ -261,6 +263,7 @@ export default function LevelRoadmapScreen() {
 
   return (
     <div
+      data-material-tier={tier}
       className={cn(
         'min-h-screen w-full transition-colors pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]',
         isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
@@ -305,7 +308,7 @@ export default function LevelRoadmapScreen() {
                 onClick={() => handleTabSelect(tab.id)}
                 style={isSelected && tab.id !== 'royals' ? { background: BRAND_GRADIENT } : undefined}
                 className={cn(
-                  'flex-1 min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  'flex-1 min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isSelected
                     ? tab.id === 'royals'
                       ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-[0_8px_20px_-8px_rgba(245,158,11,0.55),inset_0_1px_0_rgba(255,255,255,0.45)]'
@@ -332,7 +335,7 @@ export default function LevelRoadmapScreen() {
               type="button"
               onClick={() => fetchTargetProfile({ force: true })}
               className={cn(
-                'inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                'inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'bg-white/[0.06] border-white/[0.12] text-white hover:bg-white/[0.10]' : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
               )}
             >
@@ -641,7 +644,7 @@ export default function LevelRoadmapScreen() {
                 type="button"
                 onClick={() => navigate(passportUrl)}
                 style={{ background: BRAND_GRADIENT }}
-                className="min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-[0_10px_22px_-10px_rgba(68,49,247,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-[0_10px_22px_-10px_rgba(68,49,247,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <span>View Passport</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />

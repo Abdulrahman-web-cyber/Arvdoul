@@ -4,7 +4,7 @@ import { logger as __log } from '../../utils/Logger.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   Sparkles,
   Radio,
@@ -46,6 +46,11 @@ import {
   Landmark,
   ShieldOff,
   Activity,
+  FolderOpen,
+  BarChart3,
+  Wifi,
+  GitMerge,
+  Star,
 } from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
@@ -69,6 +74,9 @@ import {
   getCitizenTier,
   getRankTitle,
 } from "../../services/levelSystemService.js";
+import { useAdaptiveMaterial } from "../../hooks/useAdaptiveMaterial.js";
+import { fetchAdminStatus } from "../../services/callableService.js";
+import { readWarmAdminStatus, writeWarmAdminStatus } from "../../utils/localContentCache.js";
 import { tokens, BRAND_GRADIENT, brandCanvasBackground } from "../../design-system/tokens.js";
 import { LazyImage } from "../../components/Shared/LazyImage";
 import { Dialog } from "../../components/UI/Dialog.jsx";
@@ -99,11 +107,13 @@ export default function MenuScreen() {
   const { currentUser } = useAppStore();
   const unreadCounts = useNavBadges();
   const aiStudioEnabled = useFeatureFlag("ai.studio");
+  const { tier: materialTier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
 
   const [activeCategory, setActiveCategory] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [liveLevelInfo, setLiveLevelInfo] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const activeUser = useMemo(() => {
     if (userProfile && currentUser) return { ...user, ...userProfile, ...currentUser };
@@ -141,6 +151,25 @@ export default function MenuScreen() {
       window.removeEventListener("arvdoul:xp_updated", onXpChange);
       window.removeEventListener("arvdoul:level_up", onXpChange);
     };
+  }, [activeUid]);
+
+  useEffect(() => {
+    if (!activeUid) {
+      setIsAdmin(false);
+      return undefined;
+    }
+    let cancelled = false;
+    const warm = readWarmAdminStatus(activeUid);
+    if (warm === false) setIsAdmin(false);
+    fetchAdminStatus()
+      .then((allowed) => {
+        writeWarmAdminStatus(activeUid, Boolean(allowed));
+        if (!cancelled) setIsAdmin(Boolean(allowed));
+      })
+      .catch(() => {
+        if (!cancelled) setIsAdmin(false);
+      });
+    return () => { cancelled = true; };
   }, [activeUid]);
 
   const userDisplayName = resolveActorName(
@@ -328,6 +357,16 @@ export default function MenuScreen() {
         badge: "Ledger",
       },
       {
+        id: "subscription",
+        category: "community",
+        icon: Star,
+        label: "Arvdoul Plus & Subscriptions",
+        description: "Manage memberships, creator subscriptions & perks",
+        color: tokens.color.brand.violet,
+        path: "/subscription",
+        badge: "Plus",
+      },
+      {
         id: "rankings",
         category: "community",
         icon: Trophy,
@@ -442,6 +481,26 @@ export default function MenuScreen() {
         color: tokens.color.brand.blue,
         path: "/ads",
         badge: "Ads",
+      },
+      {
+        id: "create-ad-campaign",
+        category: "creator",
+        icon: PlusCircle,
+        label: "Create Ad Campaign",
+        description: "Build sponsored feed, Sparks & search promotions",
+        color: tokens.color.brand.violet,
+        path: "/ads/create",
+        badge: "New",
+      },
+      {
+        id: "video-analytics",
+        category: "creator",
+        icon: BarChart3,
+        label: "Spark & Video Analytics",
+        description: "Watch-time retention, completion & velocity trends",
+        color: tokens.color.brand.cyan,
+        path: "/video-analytics",
+        badge: "Sparks",
       },
       {
         id: "brand-partnerships",
@@ -566,14 +625,44 @@ export default function MenuScreen() {
         badge: unreadCounts?.notifications ? `${unreadCounts.notifications}` : null,
       },
       {
+        id: "search",
+        category: "social",
+        icon: Search,
+        label: "Global Search & Discovery",
+        description: "Find citizens, Sparks, posts, communities & events",
+        color: tokens.color.brand.blue,
+        path: "/search",
+        badge: "Explore",
+      },
+      {
+        id: "live",
+        category: "social",
+        icon: Radio,
+        label: "Live Broadcasts & Streams",
+        description: "Watch real-time creator broadcasts or go live",
+        color: tokens.color.semantic.error,
+        path: "/live",
+        badge: "Live",
+      },
+      {
         id: "saved",
         category: "social",
         icon: Bookmark,
-        label: "Saved Posts & Collections",
-        description: "Curated bookmarks and personal media folders",
+        label: "Saved Posts & Bookmarks",
+        description: "Review bookmarked posts, Sparks and audio notes",
         color: tokens.color.brand.violet,
         path: "/saved",
         badge: null,
+      },
+      {
+        id: "collections",
+        category: "social",
+        icon: FolderOpen,
+        label: "Collections & Folders",
+        description: "Organize saved content into private themed folders",
+        color: tokens.color.brand.indigo,
+        path: "/collections",
+        badge: "Folders",
       },
 
       // System & Governance
@@ -632,11 +721,45 @@ export default function MenuScreen() {
         category: "system",
         icon: Activity,
         label: "Data Saver & Cache",
-        description: "Manage Lite Mode, media prefetch & offline queues",
+        description: "Inspect browser storage, clear cache & export GDPR data",
         color: tokens.color.brand.blue,
         path: "/settings/data-usage",
         badge: null,
       },
+      {
+        id: "offline-sync",
+        category: "system",
+        icon: Wifi,
+        label: "Offline Sync & Connection",
+        description: "Monitor connectivity and drain pending offline writes",
+        color: tokens.color.semantic.success,
+        path: "/offline",
+        badge: null,
+      },
+      {
+        id: "sync-conflicts",
+        category: "system",
+        icon: GitMerge,
+        label: "Sync Conflict Manager",
+        description: "Inspect or discard queued local offline operations",
+        color: tokens.color.brand.indigo,
+        path: "/conflicts",
+        badge: null,
+      },
+      ...(isAdmin
+        ? [
+            {
+              id: "admin-console",
+              category: "system",
+              icon: ShieldCheck,
+              label: "Admin Governance Console",
+              description: "Moderation queue, verifications, flags & audit logs",
+              color: tokens.color.semantic.warning,
+              path: "/admin",
+              badge: "Admin",
+            },
+          ]
+        : []),
       {
         id: "help",
         category: "system",
@@ -653,6 +776,7 @@ export default function MenuScreen() {
     aiStudioEnabled,
     activeTitleId,
     formattedCoins,
+    isAdmin,
     isCreator,
     levelSummary.level,
     levelSummary.rankTitle,
@@ -693,6 +817,7 @@ export default function MenuScreen() {
 
   return (
     <div
+      data-material-tier={materialTier}
       className={cn(
         "min-h-screen transition-colors duration-200",
         isDark ? "text-white" : "text-slate-900"
@@ -702,13 +827,16 @@ export default function MenuScreen() {
       <div className="relative z-10 max-w-4xl mx-auto px-4 py-6 pb-28">
         {/* Citizen Passport Identity Card */}
         <motion.section
-          initial={{ opacity: 0, y: -12 }}
+          initial={motionEnabled ? { opacity: 0, y: -12 } : false}
           animate={{ opacity: 1, y: 0 }}
           aria-label="Citizen identity summary"
           className={cn(
-            "mb-6 p-5 rounded-3xl backdrop-blur-2xl border shadow-xl transition-colors",
+            "mb-6 p-5 rounded-3xl border shadow-xl transition-colors",
+            blurEnabled && "backdrop-blur-2xl",
             isDark
-              ? "bg-white/[0.03] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+              ? (blurEnabled
+                  ? "bg-white/[0.03] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                  : "bg-[#080F2E] border-white/[0.08]")
               : "bg-white border-slate-200/80 shadow-slate-900/5"
           )}
         >
@@ -908,9 +1036,10 @@ export default function MenuScreen() {
         <section
           aria-label="Coins and Creator Monetization"
           className={cn(
-            "mb-7 p-4 sm:p-5 rounded-3xl border backdrop-blur-xl",
+            "mb-7 p-4 sm:p-5 rounded-3xl border",
+            blurEnabled && "backdrop-blur-xl",
             isDark
-              ? "bg-white/[0.03] border-amber-500/25 shadow-lg shadow-black/20"
+              ? (blurEnabled ? "bg-white/[0.03] border-amber-500/25 shadow-lg shadow-black/20" : "bg-[#080F2E] border-amber-500/25 shadow-lg shadow-black/20")
               : "bg-white border-amber-200/90 shadow-sm"
           )}
         >
@@ -964,9 +1093,10 @@ export default function MenuScreen() {
         <div className="mb-6 space-y-3">
           <div
             className={cn(
-              "flex items-center gap-2.5 px-4 min-h-[46px] rounded-2xl border backdrop-blur-xl transition-colors",
+              "flex items-center gap-2.5 px-4 min-h-[46px] rounded-2xl border transition-colors",
+              blurEnabled && "backdrop-blur-xl",
               isDark
-                ? "bg-white/[0.03] border-white/10 focus-within:border-arvdoul-purple/50"
+                ? (blurEnabled ? "bg-white/[0.03] border-white/10 focus-within:border-arvdoul-purple/50" : "bg-[#080F2E] border-white/10 focus-within:border-arvdoul-purple/50")
                 : "bg-white border-slate-200 focus-within:border-arvdoul-purple"
             )}
           >
@@ -986,7 +1116,7 @@ export default function MenuScreen() {
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="text-xs font-bold text-slate-400 hover:text-arvdoul-purple dark:hover:text-white min-h-[36px] px-2 cursor-pointer"
+                className="text-xs font-bold text-slate-400 hover:text-arvdoul-purple dark:hover:text-white min-h-[44px] px-3 cursor-pointer"
               >
                 Clear
               </button>
@@ -1022,8 +1152,8 @@ export default function MenuScreen() {
 
         {/* Hub Directory Grid */}
         <motion.div
-          variants={containerVariants}
-          initial="hidden"
+          variants={motionEnabled ? containerVariants : undefined}
+          initial={motionEnabled ? "hidden" : false}
           animate="visible"
           className="grid grid-cols-1 sm:grid-cols-2 gap-3"
         >
@@ -1033,12 +1163,15 @@ export default function MenuScreen() {
               <motion.button
                 type="button"
                 key={item.id}
-                variants={itemVariants}
+                variants={motionEnabled ? itemVariants : undefined}
                 onClick={() => navigate(item.path)}
                 className={cn(
-                  "p-4 rounded-2xl border backdrop-blur-xl flex items-center justify-between gap-3 cursor-pointer group text-left transition-all min-h-[76px]",
+                  "p-4 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer group text-left transition-all min-h-[76px]",
+                  blurEnabled && "backdrop-blur-xl",
                   isDark
-                    ? "bg-white/[0.03] border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-white/[0.05]"
+                    ? (blurEnabled
+                        ? "bg-white/[0.03] border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-white/[0.05]"
+                        : "bg-[#080F2E] border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-[#0B143D]")
                     : "bg-white border-slate-200/80 hover:border-arvdoul-purple/40 shadow-sm"
                 )}
               >
@@ -1095,7 +1228,7 @@ export default function MenuScreen() {
             <button
               type="button"
               onClick={() => setSearchQuery("")}
-              className="mt-3 text-xs text-arvdoul-purple dark:text-purple-300 font-bold hover:underline min-h-[36px] px-3 cursor-pointer"
+              className="mt-3 text-xs text-arvdoul-purple dark:text-purple-300 font-bold hover:underline min-h-[44px] px-4 cursor-pointer"
             >
               Reset Search Filter
             </button>
@@ -1174,8 +1307,6 @@ export default function MenuScreen() {
           </div>
         </div>
       </Dialog>
-
-      <AnimatePresence />
     </div>
   );
 }

@@ -40,7 +40,7 @@ const VideoComments = memo(({
   const navigate = useNavigate();
   const { isDark } = useTheme();
   const { user, userProfile } = useAuth();
-  const { tier: materialTier, blurEnabled } = useAdaptiveMaterial();
+  const { tier: materialTier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const inputRef = useRef(null);
   const loadSeqRef = useRef(0);
   const [comments, setComments] = useState([]);
@@ -748,17 +748,17 @@ const VideoComments = memo(({
   return (
     <AnimatePresence>
       <motion.div
-        initial={{ opacity: 0 }}
+        initial={motionEnabled ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-sm flex justify-end flex-col"
+        exit={motionEnabled ? { opacity: 0 } : undefined}
+        className={`fixed inset-0 z-[120] bg-black/60 flex justify-end flex-col ${blurEnabled ? 'backdrop-blur-sm' : ''}`}
         onClick={onClose}
       >
         <motion.div
-          initial={{ y: '100%' }}
+          initial={motionEnabled ? { y: '100%' } : false}
           animate={{ y: 0 }}
-          exit={{ y: '100%' }}
-          transition={SPRING_ANIMATION.bottomSheet}
+          exit={motionEnabled ? { y: '100%' } : undefined}
+          transition={motionEnabled ? SPRING_ANIMATION.bottomSheet : { duration: 0 }}
           onClick={(e) => e.stopPropagation()}
           data-material-tier={materialTier}
           style={{
@@ -795,7 +795,7 @@ const VideoComments = memo(({
                     key={mode}
                     type="button"
                     onClick={() => setSortBy(mode)}
-                    className={`min-h-[40px] px-3 py-1 rounded-lg text-xs font-semibold transition-all focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                    className={`min-h-[44px] px-3 py-1 rounded-lg text-xs font-semibold transition-all focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
                       sortBy === mode
                         ? 'text-white shadow-sm'
                         : isDark ? 'text-white/60 hover:text-white' : 'text-slate-600 hover:text-slate-900'
@@ -858,6 +858,7 @@ const VideoComments = memo(({
                     key={comment.id}
                     comment={comment}
                     isDark={isDark}
+                    motionEnabled={motionEnabled}
                     currentUid={currentUid}
                     forceExpandReplies={expandedReplyParentId === comment.id}
                     loadingReplies={Boolean(loadingRepliesMap[comment.id])}
@@ -910,7 +911,7 @@ const VideoComments = memo(({
                 type="button"
                 onClick={() => setReplyTo(null)}
                 aria-label="Cancel reply"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-purple-400 hover:text-purple-300 rounded-full"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-purple-400 hover:text-purple-300 rounded-full"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -940,7 +941,7 @@ const VideoComments = memo(({
                     key={emoji}
                     type="button"
                     onClick={() => handleEmojiClick(emoji)}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-full text-sm transition-transform hover:scale-110 active:scale-95 flex-shrink-0 ${
+                    className={`min-h-[44px] px-3 py-1 rounded-full text-sm transition-transform hover:scale-110 active:scale-95 flex-shrink-0 ${
                       isDark ? 'bg-white/5 hover:bg-white/15' : 'bg-white hover:bg-slate-100 border border-slate-200'
                     }`}
                   >
@@ -986,7 +987,7 @@ const VideoComments = memo(({
                   </div>
                   <motion.button
                     type="button"
-                    whileTap={{ scale: 0.9 }}
+                    whileTap={motionEnabled ? { scale: 0.9 } : undefined}
                     onClick={handleSubmit}
                     disabled={!newComment.trim() || submitting}
                     className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-md shadow-black/25 shrink-0 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
@@ -1010,6 +1011,7 @@ VideoComments.displayName = 'VideoComments';
 const CommentItem = memo(({
   comment,
   isDark,
+  motionEnabled = true,
   currentUid,
   forceExpandReplies = false,
   loadingReplies = false,
@@ -1337,9 +1339,9 @@ const CommentItem = memo(({
         <AnimatePresence>
           {showReplies && (replies.length > 0 || loadingReplies) && (
             <motion.div
-              initial={{ height: 0, opacity: 0 }}
+              initial={motionEnabled ? { height: 0, opacity: 0 } : false}
               animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
+              exit={motionEnabled ? { height: 0, opacity: 0 } : undefined}
               className={`mt-3 pl-3 border-l space-y-3 ${isDark ? 'border-white/10' : 'border-slate-200'}`}
             >
               {replies.map((reply) => {
@@ -1588,6 +1590,7 @@ CommentItem.displayName = 'CommentItem';
 CommentItem.propTypes = {
   comment: PropTypes.object.isRequired,
   isDark: PropTypes.bool,
+  motionEnabled: PropTypes.bool,
   currentUid: PropTypes.string,
   forceExpandReplies: PropTypes.bool,
   loadingReplies: PropTypes.bool,

@@ -7,8 +7,9 @@ import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useRef, useEffect, memo } from "react";
 import { motion } from "framer-motion";
 import { X, Scissors, Sparkles, Type, Music, Gauge, Image, Calendar, Check, Play, Pause, Upload, Trash2 } from "lucide-react";
-import { useTheme } from '../../context/ThemeContext';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { useSuppressBottomNav } from '../../context/LayoutChromeContext.jsx';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { formatDuration } from "../../utils/videoUtils";
 import { toast } from 'sonner';
 import PropTypes from 'prop-types';
@@ -24,7 +25,7 @@ const VideoEditor = memo(({
   maxDuration = 90,
 }) => {
   useSuppressBottomNav(true);
-  const { isDark } = useTheme();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const videoRef = useRef(null);
   const audioInputRef = useRef(null);
   const [videoUrl, setVideoUrl] = useState(null);
@@ -260,18 +261,19 @@ const VideoEditor = memo(({
 
   return (
     <motion.div
-      initial={{ opacity: 0 }}
+      initial={motionEnabled ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className={`fixed inset-0 z-[120] flex flex-col ${isDark ? 'bg-black text-white' : 'bg-slate-950 text-white'}`}
+      exit={motionEnabled ? { opacity: 0 } : undefined}
+      className="fixed inset-0 z-[120] flex flex-col bg-[#03071B] text-white"
     >
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b border-white/10">
         <motion.button
-          whileTap={{ scale: 0.9 }}
+          type="button"
+          whileTap={motionEnabled ? { scale: 0.9 } : undefined}
           onClick={onCancel}
           aria-label="Cancel editing"
-          className="p-2 rounded-full bg-white/10 hover:bg-white/20"
+          className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
         >
           <X className="w-6 h-6 text-white" />
         </motion.button>
@@ -279,9 +281,11 @@ const VideoEditor = memo(({
         <h1 className="text-white font-bold text-lg">Edit Video</h1>
 
         <motion.button
-          whileTap={{ scale: 0.9 }}
+          type="button"
+          whileTap={motionEnabled ? { scale: 0.9 } : undefined}
           onClick={handleSave}
-          className="px-4 py-2 rounded-full bg-gradient-to-r from-purple-500 to-pink-500 text-white font-semibold flex items-center gap-2"
+          className="min-h-[44px] px-4 py-2 rounded-full text-white font-semibold flex items-center gap-2"
+          style={{ background: BRAND_GRADIENT }}
         >
           <Check className="w-4 h-4" />
           Save
@@ -300,7 +304,7 @@ const VideoEditor = memo(({
             togglePlay();
           }
         }}
-        className="flex-1 relative flex items-center justify-center bg-black cursor-pointer"
+        className="flex-1 relative flex items-center justify-center bg-[#03071B] cursor-pointer"
       >
         {videoUrl ? (
           <video
@@ -321,7 +325,9 @@ const VideoEditor = memo(({
 
         {/* Play/Pause Overlay */}
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div className={`w-16 h-16 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center transition-opacity ${isPlaying ? 'opacity-0 hover:opacity-100' : 'opacity-100'}`}>
+          <div className={`w-16 h-16 rounded-full bg-black/50 flex items-center justify-center transition-opacity ${
+            blurEnabled ? 'backdrop-blur-md' : ''
+          } ${isPlaying ? 'opacity-0 hover:opacity-100' : 'opacity-100'}`}>
             {isPlaying ? (
               <Pause className="w-8 h-8 text-white fill-white" />
             ) : (
@@ -409,7 +415,7 @@ const VideoEditor = memo(({
           {filters.map((f) => (
             <motion.button
               key={f.id}
-              whileTap={{ scale: 0.95 }}
+              whileTap={motionEnabled ? { scale: 0.95 } : undefined}
               onClick={() => setFilter(f.id)}
               className={`p-3 rounded-xl border-2 transition-colors ${
                 filter === f.id
@@ -417,7 +423,7 @@ const VideoEditor = memo(({
                   : 'border-white/10 bg-white/5'
               }`}
             >
-              <div className="aspect-video rounded-lg bg-gradient-to-br from-purple-500 to-pink-500 mb-2" style={{ filter: f.css }} />
+              <div className="aspect-video rounded-lg mb-2" style={{ background: BRAND_GRADIENT, filter: f.css }} />
               <span className="text-white text-xs">{f.name}</span>
             </motion.button>
           ))}
@@ -427,7 +433,7 @@ const VideoEditor = memo(({
       {activeTab === 'text' && (
         <div className="px-4 pb-4 space-y-4">
           <motion.button
-            whileTap={{ scale: 0.95 }}
+            whileTap={motionEnabled ? { scale: 0.95 } : undefined}
             onClick={addTextOverlay}
             className="w-full p-4 rounded-xl border-2 border-dashed border-white/20 text-white/80 flex items-center justify-center gap-2"
           >
@@ -452,9 +458,10 @@ const VideoEditor = memo(({
                   className="w-8 h-8 rounded cursor-pointer"
                 />
                 <button
+                  type="button"
                   onClick={() => removeTextOverlay(overlay.id)}
                   aria-label="Remove text overlay"
-                  className="text-red-400"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-red-400 hover:bg-red-500/10"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -475,7 +482,8 @@ const VideoEditor = memo(({
             className="hidden"
           />
           <motion.button
-            whileTap={{ scale: 0.97 }}
+            type="button"
+            whileTap={motionEnabled ? { scale: 0.97 } : undefined}
             onClick={() => audioInputRef.current?.click()}
             className="w-full p-4 rounded-xl border-2 border-dashed border-white/20 hover:border-purple-400 text-white/80 flex items-center justify-center gap-2"
           >
@@ -486,7 +494,7 @@ const VideoEditor = memo(({
           {selectedTrack ? (
             <div className="p-3.5 rounded-xl bg-purple-500/15 border border-purple-500/40 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0" style={{ background: BRAND_GRADIENT }}>
                   <Music className="w-5 h-5 text-white" />
                 </div>
                 <div className="min-w-0">
@@ -495,9 +503,10 @@ const VideoEditor = memo(({
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedTrack(null)}
                 aria-label="Remove audio track"
-                className="p-2 rounded-lg text-rose-400 hover:bg-rose-500/10"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/10"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -513,7 +522,7 @@ const VideoEditor = memo(({
           {speedOptions.map((opt) => (
             <motion.button
               key={opt.value}
-              whileTap={{ scale: 0.95 }}
+              whileTap={motionEnabled ? { scale: 0.95 } : undefined}
               onClick={() => setPlaybackSpeed(opt.value)}
               className={`p-3 rounded-xl text-center transition-colors ${
                 playbackSpeed === opt.value
@@ -535,7 +544,7 @@ const VideoEditor = memo(({
               {coverFrames.map((frame) => (
                 <motion.button
                   key={frame.timeSec}
-                  whileTap={{ scale: 0.95 }}
+                  whileTap={motionEnabled ? { scale: 0.95 } : undefined}
                   onClick={() => setCoverFrame(frame)}
                   className={`relative aspect-video rounded-lg bg-white/10 border-2 overflow-hidden ${
                     coverFrame?.timeSec === frame.timeSec ? 'border-purple-500' : 'border-transparent'
@@ -575,13 +584,14 @@ const VideoEditor = memo(({
       )}
 
       {/* Bottom Navigation */}
-      <div className="flex border-t border-white/10 bg-black/90 backdrop-blur-xl">
+      <div className={`flex border-t border-white/10 bg-[#03071B]/95 ${blurEnabled ? 'backdrop-blur-xl' : ''}`}>
         {tabs.map((tab) => (
           <motion.button
             key={tab.id}
-            whileTap={{ scale: 0.95 }}
+            type="button"
+            whileTap={motionEnabled ? { scale: 0.95 } : undefined}
             onClick={() => setActiveTab(tab.id)}
-            className={`flex-1 flex flex-col items-center gap-1 py-3 transition-colors ${
+            className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-1 py-2.5 transition-colors ${
               activeTab === tab.id ? 'text-purple-400' : 'text-white/50'
             }`}
           >

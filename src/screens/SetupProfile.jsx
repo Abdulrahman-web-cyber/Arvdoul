@@ -1041,9 +1041,10 @@ export default function SetupProfile() {
     }
 
     const avatar = signupData.photoURL || stateData.photoURL || user?.photoURL || "";
-    const authProvider = signupData.authProvider || stateData.authProvider || stateMethod || user?.authProvider || "email";
+    const rawProvider = signupData.authProvider || stateData.authProvider || stateMethod || user?.authProvider || "email";
+    const normalizedProvider = rawProvider === "apple.com" ? "apple" : rawProvider === "google.com" ? "google" : rawProvider;
     const identifier = signupData.phoneNumber || signupData.email || stateData.phoneNumber || stateData.email || user?.phoneNumber || user?.email || "";
-    return { displayName, username, avatar, authProvider, identifier };
+    return { displayName, username, avatar, authProvider: normalizedProvider, identifier };
   }, [buildDisplayName, signupData, stateData, stateMethod, step1FromState, user, isPrivateRelayEmail]);
 
   const [displayName, setDisplayName] = useState(() => getInitials().displayName);
@@ -1184,7 +1185,7 @@ export default function SetupProfile() {
       localStorage.removeItem("signup_data_persist");
       clearOnboardingRequired();
       setProfileComplete(true);
-      toast.success("🎉 Profile setup complete!");
+      toast.success("Profile setup complete!");
       setTimeout(() => navigate("/home", { replace: true, state: { welcomeMessage: true } }), 500);
     } catch (error) {
       const errorCode = error?.code || error?.cause?.code || 'unknown';
@@ -1263,7 +1264,7 @@ export default function SetupProfile() {
       localStorage.removeItem("signup_data_persist");
       clearOnboardingRequired();
       setProfileComplete(true);
-      toast.success("🎉 Profile setup complete!");
+      toast.success("Profile setup complete!");
       setTimeout(() => navigate("/home", { replace: true, state: { welcomeMessage: true } }), 500);
     } catch (err) {
       const errorCode = err?.code || err?.cause?.code || 'unknown';

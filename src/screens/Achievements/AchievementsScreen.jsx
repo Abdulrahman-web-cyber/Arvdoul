@@ -169,7 +169,7 @@ export default function AchievementsScreen() {
             type="button"
             onClick={handleEvaluate}
             disabled={evaluating}
-            className="min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-semibold transition-opacity hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-semibold transition-opacity hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             style={{ background: BRAND_GRADIENT }}
           >
             <Sparkles className={`w-3.5 h-3.5 ${evaluating ? 'animate-spin' : ''}`} />
@@ -183,7 +183,7 @@ export default function AchievementsScreen() {
             <button
               type="button"
               onClick={() => loadAchievements({ forceProfile: true })}
-              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${isDark ? 'border-white/15 bg-white/10 text-white' : 'border-rose-200 bg-white text-rose-700'}`}
+              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${isDark ? 'border-white/15 bg-white/10 text-white' : 'border-rose-200 bg-white text-rose-700'}`}
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Retry</span>
@@ -265,7 +265,7 @@ export default function AchievementsScreen() {
                   key={mode}
                   type="button"
                   onClick={() => setFilterMode(mode)}
-                  className={`min-h-[36px] text-xs capitalize px-3 py-1.5 rounded-xl whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`min-h-[44px] text-xs capitalize px-3 py-1.5 rounded-xl whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     filterMode === mode
                       ? isDark
                         ? 'bg-purple-500/20 text-purple-200 font-semibold'

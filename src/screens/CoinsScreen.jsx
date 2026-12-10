@@ -231,6 +231,7 @@ export default function CoinsScreen() {
       const res = await svc.purchaseCoins(paymentPkg.id, paymentMethodId);
       if (res?.success) {
         toast.success(`+${res?.coinsAdded ?? paymentPkg.coins} coins added to your account`);
+        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
         await loadBalance();
         await loadTransactions();
       } else if (res?.offlineQueued) {
@@ -281,6 +282,7 @@ export default function CoinsScreen() {
       if (res?.success) {
         setCurrentSub({ tier: subTier.id, status: 'active' });
         toast.success(`Subscribed to ${subTier.name}! Coins granted.`);
+        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
         await Promise.all([loadBalance(), loadTransactions(), loadSubscriptionStatus()]);
       } else {
         toast.error(res?.message || 'Subscription failed.');
@@ -398,6 +400,7 @@ export default function CoinsScreen() {
       const res = await svc.watchAd('feed', ad.id, 30, {}, adWatchKeyRef.current);
       if (res?.success) {
         toast.success(`+${res.coinsAdded ?? AD_REWARD_COINS} coins earned!`);
+        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
         await Promise.all([loadBalance(), loadTransactions()]);
       }
     } catch (err) {

@@ -10,6 +10,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useTheme } from '@context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import videoService from '../services/videoService';
 import useHlsVideo from '../hooks/useHlsVideo.js';
@@ -38,6 +39,7 @@ export default function VideoDetailScreen() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { theme } = useTheme();
+  const { blurEnabled } = useAdaptiveMaterial();
   const { hasTopAppBar } = useLayoutChrome();
   const isDark = theme === 'dark';
 
@@ -479,7 +481,7 @@ export default function VideoDetailScreen() {
               >
                 {!isPlaying && (
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="w-16 h-16 rounded-full bg-black/55 backdrop-blur flex items-center justify-center">
+                    <div className={cn('w-16 h-16 rounded-full bg-black/55 flex items-center justify-center', blurEnabled && 'backdrop-blur')}>
                       <Play className="w-8 h-8 text-white ml-1" />
                     </div>
                   </div>
@@ -489,7 +491,10 @@ export default function VideoDetailScreen() {
                 type="button"
                 onClick={() => setMuted((m) => !m)}
                 aria-label={muted ? 'Unmute' : 'Mute'}
-                className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-black/55 backdrop-blur text-white hover:bg-black/75 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className={cn(
+                  'absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  blurEnabled && 'backdrop-blur'
+                )}
               >
                 {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
               </button>
@@ -497,7 +502,7 @@ export default function VideoDetailScreen() {
                 /permission-denied|access-denied|http\/401|http\/403/i.test(String(hls.errorCode || '')) ||
                 /payment required|access denied|unlock/i.test(String(hls.error || ''))
               ) && (
-                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md p-6 text-center text-white">
+                <div className={cn('absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 p-6 text-center text-white', blurEnabled && 'backdrop-blur-md')}>
                   <Lock className="w-9 h-9 text-amber-300 mb-2" aria-hidden="true" />
                   <p className="text-sm font-bold mb-1">Paid Spark</p>
                   <p className="text-xs text-white/75 mb-4 max-w-xs">Unlock this Spark to access playback.</p>
@@ -560,7 +565,7 @@ export default function VideoDetailScreen() {
                         type="button"
                         onClick={() => jumpToChapter(sec)}
                         className={cn(
-                          'px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors',
+                          'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors',
                           isDark
                             ? 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
                             : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-900'
@@ -685,13 +690,15 @@ export default function VideoDetailScreen() {
                           key={item.id}
                           type="button"
                           onClick={() => navigate(`/sparks/${item.canonicalPostId || item.id}`)}
-                          className="text-left group"
+                          className="text-left group focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
                         >
                           <div className={cn('aspect-video rounded-xl overflow-hidden border', isDark ? 'bg-black/40 border-white/10' : 'bg-slate-100 border-slate-200')}>
                             {thumb ? (
                               <LazyImage src={thumb} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                             ) : (
-                              <div className="w-full h-full flex items-center justify-center"><Play className="w-6 h-6 text-white/60" /></div>
+                              <div className="w-full h-full flex items-center justify-center">
+                                <Play className={cn('w-6 h-6', isDark ? 'text-white/60' : 'text-slate-400')} />
+                              </div>
                             )}
                           </div>
                           <p className={cn('mt-1.5 text-xs font-semibold line-clamp-2', colors.text)}>{item.title || 'Untitled'}</p>

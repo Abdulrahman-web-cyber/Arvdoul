@@ -6,12 +6,13 @@
 
 import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useCallback } from "react";
-import { brandCanvasBackground } from '../design-system/tokens.js';
+import { BRAND_GRADIENT, brandCanvasBackground } from '../design-system/tokens.js';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useTheme } from '@context/ThemeContext';
 import { useAuth } from '@context/AuthContext';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { cn } from '../lib/utils';
 import {
   ArrowLeft, HardDrive, Database, Download, Trash2, RefreshCw,
@@ -30,6 +31,7 @@ export default function DataUsageScreen() {
   const navigate = useNavigate();
   const { theme, isDark: resolvedIsDark } = useTheme();
   const { user } = useAuth();
+  const { tier: materialTier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const isDark = typeof resolvedIsDark === 'boolean' ? resolvedIsDark : theme !== 'light';
 
   const [usage, setUsage] = useState({ used: null, quota: null, supported: true });
@@ -156,165 +158,169 @@ export default function DataUsageScreen() {
     ? Object.values(cacheEntries).reduce((a, b) => a + b, 0)
     : null;
 
+  const cardSurface = isDark
+    ? (blurEnabled ? "bg-[#080F2E]/85 backdrop-blur-xl border-white/[0.09]" : "bg-[#080F2E] border-white/[0.09]")
+    : "bg-white border-slate-200/90 shadow-sm";
+  const primaryText = isDark ? "text-white" : "text-slate-900";
+  const mutedText = isDark ? "text-slate-400" : "text-slate-500";
+
   return (
-    <div className="min-h-screen pb-20" style={{
-      background: brandCanvasBackground(isDark),
-    }}>
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="p-4"
-      >
-        <div className="flex items-center gap-4 mb-4">
-          <button
-            onClick={() => navigate(-1)}
-            className={cn("p-2 rounded-full", isDark ? "hover:bg-white/10" : "hover:bg-black/5")}
-          >
-            <ArrowLeft className="w-6 h-6" />
-          </button>
-          <h1 className={cn("text-2xl font-display font-bold", isDark ? "text-white" : "text-gray-900")}>
-            Data Usage
-          </h1>
-        </div>
-
-        {/* Total Usage Card — REAL browser storage numbers */}
-        <div className={cn(
-          "rounded-arvdoul-xl p-6 mb-4",
-          "bg-arvdoul-surface backdrop-blur-md border border-arvdoul-border"
-        )}>
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-arvdoul-gradient flex items-center justify-center">
-                <HardDrive className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <p className="text-arvdoul-text-secondary text-sm">Local Storage Used</p>
-                <p className="text-3xl font-bold text-white">{usedText || '—'}</p>
-              </div>
-            </div>
-            <div className="text-right">
-              <p className="text-arvdoul-text-secondary text-sm">{quotaText ? `of ${quotaText} quota` : 'quota unknown'}</p>
-              {percent !== null && (
-                <p className="text-lg font-semibold text-arvdoul-purple">{percent}%</p>
-              )}
-            </div>
-          </div>
-
-          {/* Progress Bar */}
-          <div className={cn(
-            "h-3 rounded-full overflow-hidden",
-            isDark ? "bg-white/10" : "bg-gray-200"
-          )}>
-            <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${percent === null ? 0 : percent}%` }}
-              transition={{ duration: 0.8, ease: "easeOut" }}
-              className="h-full bg-arvdoul-gradient"
-            />
-          </div>
-          {!usage.supported && (
-            <p className="text-xs text-arvdoul-text-secondary mt-3">
-              Storage estimates are not available in this browser — nothing is invented.
-            </p>
-          )}
-        </div>
-      </motion.div>
-
-      {/* Cache Management — REAL entries from the Cache API */}
-      <div className="px-4 mb-6">
-        <h2 className={cn("text-lg font-semibold mb-3", isDark ? "text-white" : "text-gray-900")}>
-          Cache & Offline Data
-        </h2>
-        <div className={cn(
-          "flex items-center justify-between p-3 rounded-arvdoul-lg",
-          "bg-arvdoul-surface/50 border border-arvdoul-border/50"
-        )}>
-          <div className="flex items-center gap-3">
-            <div className={cn("p-2 rounded-lg bg-white/5 text-arvdoul-text-secondary")}>
-              <Database className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="text-arvdoul-text-secondary block text-sm">Cached requests</span>
-              <span className="text-white text-sm font-medium">
-                {cacheCount === null ? '—' : `${cacheCount} entries`}
-                {cacheEntries && Object.keys(cacheEntries).length > 0
-                  ? ` (${Object.keys(cacheEntries).join(', ')})`
-                  : ''}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <motion.button
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.98 }}
-          onClick={handleClearCache}
-          disabled={clearing}
-          className={cn(
-            "w-full mt-4 py-3 rounded-arvdoul-md",
-            "border border-red-500/30 text-red-400",
-            "hover:bg-red-500/10 transition-colors",
-            "flex items-center justify-center gap-2"
-          )}
+    <div
+      data-material-tier={materialTier}
+      className={cn("min-h-screen pb-24 transition-colors", primaryText)}
+      style={{ background: brandCanvasBackground(isDark) }}
+    >
+      <div className="max-w-2xl mx-auto px-4 pt-4">
+        <motion.div
+          initial={motionEnabled ? { opacity: 0, y: -12 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-6"
         >
-          {clearing ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Trash2 className="w-5 h-5" />}
-          {clearing ? 'Clearing...' : 'Clear All Cache'}
-        </motion.button>
-        <p className="text-xs text-arvdoul-text-secondary mt-2">
-          Clears localStorage (your session stays signed in), IndexedDB databases, in-memory caches and the Cache API.
-        </p>
-      </div>
+          <div className="flex items-center gap-3 mb-4">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              aria-label="Go back"
+              className={cn(
+                "min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center border transition-colors cursor-pointer",
+                isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-white" : "bg-white border-slate-200 hover:bg-slate-100 text-slate-900"
+              )}
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <h1 className={cn("text-2xl font-display font-bold", primaryText)}>
+              Data Usage
+            </h1>
+          </div>
 
-      {/* Data Export — REAL GDPR export via Cloud Function */}
-      <div className="px-4">
-        <h2 className={cn("text-lg font-semibold mb-3", isDark ? "text-white" : "text-gray-900")}>
-          Your Data
-        </h2>
-        <div className={cn(
-          "rounded-arvdoul-lg p-4",
-          "bg-arvdoul-surface border border-arvdoul-border"
-        )}>
-          <div className="flex items-start gap-3 mb-4">
-            <AlertTriangle className="w-5 h-5 text-yellow-400 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="text-white font-medium">Download Your Data</p>
-              <p className="text-sm text-arvdoul-text-secondary">
-                Calls the exportUserData Cloud Function and downloads the returned JSON
-                (account, posts, reels, stories and more). Requires the function to be deployed.
+          {/* Total Usage Card — REAL browser storage numbers */}
+          <div className={cn("rounded-3xl border p-6 mb-4", cardSurface)}>
+            <div className="flex items-center justify-between gap-4 mb-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-md"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  <HardDrive className="w-6 h-6" />
+                </div>
+                <div className="min-w-0">
+                  <p className={cn("text-xs font-semibold uppercase tracking-wider", mutedText)}>Local Storage Used</p>
+                  <p className={cn("text-3xl font-black tabular-nums", primaryText)}>{usedText || '—'}</p>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <p className={cn("text-xs", mutedText)}>{quotaText ? `of ${quotaText} quota` : 'quota unknown'}</p>
+                {percent !== null && (
+                  <p className="text-lg font-extrabold text-arvdoul-purple tabular-nums">{percent}%</p>
+                )}
+              </div>
+            </div>
+
+            {/* Progress Bar */}
+            <div className={cn(
+              "h-3 rounded-full overflow-hidden",
+              isDark ? "bg-white/10" : "bg-slate-200"
+            )}>
+              <motion.div
+                initial={motionEnabled ? { width: 0 } : false}
+                animate={{ width: `${percent === null ? 0 : percent}%` }}
+                transition={{ duration: motionEnabled ? 0.6 : 0, ease: "easeOut" }}
+                className="h-full rounded-full"
+                style={{ background: BRAND_GRADIENT }}
+              />
+            </div>
+            {!usage.supported && (
+              <p className={cn("text-xs mt-3", mutedText)}>
+                Storage estimates are not available in this browser.
               </p>
+            )}
+          </div>
+        </motion.div>
+
+        {/* Cache Management — REAL entries from the Cache API */}
+        <div className="mb-6">
+          <h2 className={cn("text-base font-bold mb-3", primaryText)}>
+            Cache &amp; Offline Data
+          </h2>
+          <div className={cn("flex items-center justify-between p-4 rounded-2xl border", cardSurface)}>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className={cn(
+                "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
+                isDark ? "bg-white/5 text-slate-300" : "bg-slate-100 text-slate-600"
+              )}>
+                <Database className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <span className={cn("block text-xs", mutedText)}>Cached requests</span>
+                <span className={cn("text-sm font-semibold truncate block", primaryText)}>
+                  {cacheCount === null ? '—' : `${cacheCount} entries`}
+                  {cacheEntries && Object.keys(cacheEntries).length > 0
+                    ? ` (${Object.keys(cacheEntries).join(', ')})`
+                    : ''}
+                </span>
+              </div>
             </div>
           </div>
 
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={handleExportData}
-            disabled={exporting}
+          <button
+            type="button"
+            onClick={handleClearCache}
+            disabled={clearing}
             className={cn(
-              "w-full py-3 rounded-arvdoul-md",
-              "bg-arvdoul-gradient text-white font-medium",
-              "shadow-arvdoul-button flex items-center justify-center gap-2",
-              "disabled:opacity-60 disabled:cursor-not-allowed"
+              "w-full mt-3 min-h-[44px] py-2.5 px-4 rounded-2xl font-semibold text-sm border transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50",
+              isDark
+                ? "border-rose-500/35 text-rose-400 hover:bg-rose-500/10"
+                : "border-rose-200 text-rose-600 bg-rose-50/70 hover:bg-rose-100"
             )}
           >
-            {exporting ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Download className="w-5 h-5" />}
-            {exporting ? 'Exporting...' : 'Request Data Export'}
-          </motion.button>
+            {clearing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+            <span>{clearing ? 'Clearing...' : 'Clear All Cache'}</span>
+          </button>
+          <p className={cn("text-xs mt-2 leading-relaxed", mutedText)}>
+            Clears localStorage (your session stays signed in), IndexedDB databases, in-memory caches and the Cache API.
+          </p>
+        </div>
 
-          {lastExport && (
-            <div className="mt-4 flex items-center gap-2 text-xs text-emerald-400">
-              <CheckCircle className="w-4 h-4" />
-              <span>Last export downloaded: {lastExport.size} ({lastExport.at})</span>
+        {/* Data Export — REAL GDPR export via Cloud Function */}
+        <div>
+          <h2 className={cn("text-base font-bold mb-3", primaryText)}>
+            Your Data
+          </h2>
+          <div className={cn("rounded-3xl border p-5", cardSurface)}>
+            <div className="flex items-start gap-3 mb-4">
+              <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
+              <div>
+                <p className={cn("font-bold text-sm", primaryText)}>Download Your Data</p>
+                <p className={cn("text-xs mt-1 leading-relaxed", mutedText)}>
+                  Calls the exportUserData Cloud Function and downloads the returned JSON (account, posts, reels, stories and more).
+                </p>
+              </div>
             </div>
-          )}
 
-          <div className="mt-3 flex items-start gap-2 text-xs text-arvdoul-text-secondary">
-            <FileJson className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>
-              GDPR Article 20 (data portability): the export contains everything the server
-              stores for your account. No placeholder — if the function is not deployed you
-              will see an explicit error instead of a fake success message.
-            </span>
+            <button
+              type="button"
+              onClick={handleExportData}
+              disabled={exporting}
+              className="w-full min-h-[48px] py-3 px-4 rounded-2xl text-white text-sm font-bold shadow-md hover:opacity-95 transition-opacity flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              style={{ background: BRAND_GRADIENT }}
+            >
+              {exporting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              <span>{exporting ? 'Exporting...' : 'Request Data Export'}</span>
+            </button>
+
+            {lastExport && (
+              <div className="mt-4 flex items-center gap-2 text-xs text-emerald-500 font-semibold">
+                <CheckCircle className="w-4 h-4 shrink-0" />
+                <span>Last export downloaded: {lastExport.size} ({lastExport.at})</span>
+              </div>
+            )}
+
+            <div className={cn("mt-3 flex items-start gap-2 text-xs", mutedText)}>
+              <FileJson className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                GDPR Article 20 (data portability): the export contains everything stored on the server for your account.
+              </span>
+            </div>
           </div>
         </div>
       </div>

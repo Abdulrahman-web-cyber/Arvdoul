@@ -12,6 +12,8 @@ import { toast } from 'sonner';
 import { HelpCircle, Search, ChevronDown, Send, LifeBuoy, Loader2, MessageCircle, BookOpen, Shield, Coins } from "lucide-react";
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { BRAND_GRADIENT, brandCanvasBackground } from '../../design-system/tokens.js';
 import { getSupportTicketService } from '../../services/supportTicketService.js';
 import { CREATOR_VERIFICATION_REQUIREMENTS } from '../../config/profileContracts.js';
 import ErrorState from '../../design-system/ErrorState.jsx';
@@ -89,6 +91,7 @@ const FAQ_SECTIONS = [
 export default function HelpCenterScreen() {
   const { isDark } = useTheme();
   const { user } = useAuth();
+  const { motionEnabled } = useAdaptiveMaterial();
 
   const [search, setSearch] = useState('');
   const [openIndex, setOpenIndex] = useState(null);
@@ -166,21 +169,21 @@ export default function HelpCenterScreen() {
     }
   };
 
-  const card = isDark ? 'bg-gray-900/70 border-gray-800' : 'bg-white/90 border-gray-200';
-  const text = isDark ? 'text-white' : 'text-gray-900';
-  const muted = isDark ? 'text-gray-400' : 'text-gray-600';
+  const card = isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200/90 shadow-sm';
+  const text = isDark ? 'text-white' : 'text-slate-900';
+  const muted = isDark ? 'text-slate-400' : 'text-slate-600';
 
   return (
-    <div className={`min-h-screen pb-20 ${isDark ? 'bg-[#060816]' : 'bg-gradient-to-b from-slate-50 to-white'}`}>
+    <div className="min-h-screen pb-24 transition-colors" style={{ background: brandCanvasBackground(isDark) }}>
       <main className="max-w-2xl mx-auto px-4 py-4 space-y-6">
-        <div className={`rounded-2xl border p-4 flex items-center gap-3 ${card}`}>
+        <div className={`rounded-2xl border px-4 py-2 flex items-center gap-3 min-h-[48px] ${card}`}>
           <Search className={`w-5 h-5 ${muted}`} />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search help articles…"
             aria-label="Search help articles"
-            className={`flex-1 bg-transparent outline-none text-sm ${text} placeholder:text-gray-500`}
+            className={`flex-1 bg-transparent outline-none text-sm ${text} placeholder:text-slate-500`}
           />
         </div>
 
@@ -189,19 +192,20 @@ export default function HelpCenterScreen() {
         ) : (
           filteredSections.map((section) => (
             <section key={section.title} className={`rounded-2xl border overflow-hidden ${card}`}>
-              <div className={`px-4 py-3 flex items-center gap-2 border-b ${isDark ? 'border-gray-800' : 'border-gray-100'}`}>
-                <section.icon className="w-4 h-4 text-violet-500" />
+              <div className={`px-4 py-3 flex items-center gap-2 border-b ${isDark ? 'border-white/[0.08]' : 'border-slate-100'}`}>
+                <section.icon className="w-4 h-4 text-arvdoul-purple" />
                 <h2 className={`font-semibold text-sm ${text}`}>{section.title}</h2>
               </div>
               {section.items.map((item) => {
                 const key = `${section.title}:${item.q}`;
                 const isOpen = openIndex === key;
                 return (
-                  <div key={key} className={`border-b last:border-b-0 ${isDark ? 'border-gray-800' : 'border-gray-100'}`}>
+                  <div key={key} className={`border-b last:border-b-0 ${isDark ? 'border-white/[0.08]' : 'border-slate-100'}`}>
                     <button
+                      type="button"
                       onClick={() => setOpenIndex(isOpen ? null : key)}
                       aria-expanded={isOpen}
-                      className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left"
+                      className="w-full min-h-[44px] px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
                     >
                       <span className={`text-sm font-medium ${text}`}>{item.q}</span>
                       <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''} ${muted}`} />
@@ -209,9 +213,9 @@ export default function HelpCenterScreen() {
                     <AnimatePresence initial={false}>
                       {isOpen && (
                         <motion.p
-                          initial={{ height: 0, opacity: 0 }}
+                          initial={motionEnabled ? { height: 0, opacity: 0 } : false}
                           animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
+                          exit={motionEnabled ? { height: 0, opacity: 0 } : undefined}
                           className={`px-4 pb-3 text-sm leading-relaxed overflow-hidden ${muted}`}
                         >
                           {item.a}
@@ -225,13 +229,13 @@ export default function HelpCenterScreen() {
           ))
         )}
 
-        <Link to="/community" className="flex items-center gap-2 text-sm text-violet-500 hover:underline">
+        <Link to="/community" className="min-h-[44px] inline-flex items-center gap-2 text-sm text-arvdoul-purple hover:underline">
           <BookOpen className="w-4 h-4" /> Read the community guidelines
         </Link>
 
         <section className={`rounded-2xl border p-5 ${card}`}>
           <div className="flex items-center gap-2 mb-4">
-            <MessageCircle className="w-4 h-4 text-violet-500" />
+            <MessageCircle className="w-4 h-4 text-arvdoul-purple" />
             <h2 className={`font-semibold ${text}`}>Contact support</h2>
           </div>
           <form onSubmit={handleSubmit} className="space-y-3">
@@ -241,7 +245,7 @@ export default function HelpCenterScreen() {
               placeholder="Subject"
               aria-label="Ticket subject"
               maxLength={120}
-              className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none focus:border-violet-500 ${isDark ? 'bg-black/30 border-gray-700' : 'bg-white border-gray-300'} ${text}`}
+              className={`w-full min-h-[44px] rounded-xl border px-3 py-2.5 text-sm outline-none focus:border-arvdoul-purple ${isDark ? 'bg-black/30 border-white/15' : 'bg-white border-slate-300'} ${text}`}
             />
             <textarea
               value={message}
@@ -250,12 +254,13 @@ export default function HelpCenterScreen() {
               aria-label="Ticket message"
               rows={4}
               maxLength={4000}
-              className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none focus:border-violet-500 resize-none ${isDark ? 'bg-black/30 border-gray-700' : 'bg-white border-gray-300'} ${text}`}
+              className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none focus:border-arvdoul-purple resize-none ${isDark ? 'bg-black/30 border-white/15' : 'bg-white border-slate-300'} ${text}`}
             />
             <button
               type="submit"
               disabled={submitting || !user?.uid}
-              className="w-full rounded-xl py-3 text-sm font-bold bg-gradient-to-r from-violet-600 to-fuchsia-500 text-white hover:opacity-95 disabled:opacity-50 flex items-center justify-center gap-2"
+              className="w-full min-h-[48px] rounded-xl py-3 text-sm font-bold text-white hover:opacity-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+              style={{ background: BRAND_GRADIENT }}
             >
               {submitting ? <><Loader2 className="w-4 h-4 animate-spin" /> Filing…</> : <><Send className="w-4 h-4" /> File ticket</>}
             </button>

@@ -253,7 +253,7 @@ export default function AdvertisingDashboardScreen() {
           <button
             type="button"
             onClick={loadDashboard}
-            className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold flex items-center gap-1.5"
+            className="min-h-[44px] px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold flex items-center gap-1.5"
           >
             <Icons.RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Refresh</span>
@@ -272,7 +272,7 @@ export default function AdvertisingDashboardScreen() {
             <button
               type="button"
               onClick={loadDashboard}
-              className="min-h-[40px] px-4 py-2 rounded-xl text-white text-xs font-semibold"
+              className="min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-semibold"
               style={{ background: BRAND_GRADIENT }}
             >
               Retry
@@ -288,7 +288,7 @@ export default function AdvertisingDashboardScreen() {
             <button
               type="button"
               onClick={() => navigate('/ads/create')}
-              className="min-h-[42px] px-5 py-2 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              className="min-h-[44px] px-5 py-2 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5"
               style={{ background: BRAND_GRADIENT }}
             >
               <Icons.Plus className="w-4 h-4" aria-hidden="true" />
@@ -440,7 +440,7 @@ export default function AdvertisingDashboardScreen() {
                 type="button"
                 aria-label="Close edit campaign modal"
                 onClick={() => setEditing(null)}
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-white/10"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-white/10"
               >
                 <Icons.X className="w-4 h-4" />
               </button>

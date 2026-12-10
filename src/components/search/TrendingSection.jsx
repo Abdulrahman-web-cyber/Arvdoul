@@ -180,7 +180,7 @@ const HashtagContent = memo(({ item, isDark }) => (
         'font-semibold truncate',
         isDark ? 'text-white' : 'text-slate-900'
       )}>
-        #{item.hashtag || item.label || item.name}
+        #{String(item.hashtag || item.value || item.label || item.name || '').replace(/^#/, '')}
       </span>
     </div>
     <div className={cn(

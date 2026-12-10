@@ -9,6 +9,8 @@ import { Bookmark, Trash2, Search, Grid, List, Share2, Play, CheckSquare, Square
 import { toast } from 'sonner';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { BRAND_GRADIENT, brandCanvasBackground } from '../design-system/tokens.js';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { pickDisplayName, deriveHandle, resolveAvatarUrl } from '../services/profileReadModel.js';
 import { cn } from '../lib/utils';
@@ -74,9 +76,9 @@ function mapSavedVideo(v, i) {
 
 export default function SavedScreen() {
   const navigate = useNavigate();
-  const { theme } = useTheme();
+  const { isDark } = useTheme();
   const { user } = useAuth();
-  const isDark = theme !== 'light';
+  const { tier: materialTier, blurEnabled } = useAdaptiveMaterial();
 
   const [items, setItems] = useState([]);
   const [savedLoading, setSavedLoading] = useState(true);
@@ -252,70 +254,84 @@ export default function SavedScreen() {
   };
 
   return (
-    <div className={cn(
-      "min-h-screen pb-24 transition-colors duration-200",
-      isDark ? "bg-[#0B0F17] text-white" : "bg-gray-50 text-gray-900"
-    )}>
+    <div
+      data-material-tier={materialTier}
+      className={cn(
+        "min-h-screen pb-24 transition-colors duration-200",
+        isDark ? "text-white" : "text-slate-900"
+      )}
+      style={{ background: brandCanvasBackground(isDark) }}
+    >
       {/* Main Container */}
-      <main className="max-w-5xl mx-auto px-4 pt-2">
+      <main className="max-w-5xl mx-auto px-4 pt-3">
         {/* In-page toolbar (TopAppBar handles main app title and back navigation) */}
         <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
           <div className="flex items-center gap-2">
-            <Bookmark className="w-5 h-5 text-purple-400 fill-purple-400/20" />
+            <Bookmark className="w-5 h-5 text-arvdoul-purple fill-arvdoul-purple/20" />
             <span className="font-bold text-sm text-slate-700 dark:text-slate-200">Saved Items</span>
-            <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-400 text-xs font-bold">
+            <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-500 dark:text-purple-300 text-xs font-bold tabular-nums">
               {items.length}
             </span>
           </div>
 
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => navigate('/collections')}
               className={cn(
-                "hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold text-xs border transition-all cursor-pointer",
-                isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-gray-300" : "bg-white border-gray-200 hover:bg-gray-100 text-gray-700"
+                "flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl font-semibold text-xs border transition-all cursor-pointer",
+                isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-slate-200" : "bg-white border-slate-200 hover:bg-slate-100 text-slate-700"
               )}
             >
-              <Folder className="w-3.5 h-3.5 text-purple-400" />
+              <Folder className="w-4 h-4 text-arvdoul-purple" />
               <span>Folders</span>
             </button>
 
             <button
+              type="button"
               onClick={() => {
                 setIsSelectMode(!isSelectMode);
                 setSelectedIds([]);
               }}
               className={cn(
-                "px-3 py-1.5 rounded-xl font-semibold text-xs border transition-all cursor-pointer",
+                "px-3.5 min-h-[44px] rounded-xl font-semibold text-xs border transition-all cursor-pointer",
                 isSelectMode
-                  ? "bg-purple-600 border-purple-500 text-white"
-                  : isDark ? "bg-white/5 border-white/10 text-gray-300" : "bg-white border-gray-200 text-gray-700"
+                  ? "border-transparent text-white shadow-sm"
+                  : isDark ? "bg-white/5 border-white/10 text-slate-200" : "bg-white border-slate-200 text-slate-700"
               )}
+              style={isSelectMode ? { background: BRAND_GRADIENT } : undefined}
             >
               {isSelectMode ? 'Cancel' : 'Select'}
             </button>
 
-            <div className="flex items-center rounded-xl p-0.5 border border-white/10 bg-white/5">
+            <div className={cn(
+              "flex items-center rounded-xl p-0.5 border",
+              isDark ? "border-white/10 bg-white/5" : "border-slate-200 bg-white"
+            )}>
               <button
+                type="button"
                 onClick={() => setViewMode('grid')}
                 aria-pressed={viewMode === 'grid'}
                 aria-label="Grid view"
                 className={cn(
-                  "p-1.5 rounded-lg transition-all cursor-pointer",
-                  viewMode === 'grid' ? "bg-purple-600 text-white" : "text-gray-400"
+                  "min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center transition-all cursor-pointer",
+                  viewMode === 'grid' ? "text-white" : "text-slate-400"
                 )}
+                style={viewMode === 'grid' ? { background: BRAND_GRADIENT } : undefined}
                 title="Grid View"
               >
                 <Grid className="w-4 h-4" />
               </button>
               <button
+                type="button"
                 onClick={() => setViewMode('list')}
                 aria-pressed={viewMode === 'list'}
                 aria-label="List view"
                 className={cn(
-                  "p-1.5 rounded-lg transition-all cursor-pointer",
-                  viewMode === 'list' ? "bg-purple-600 text-white" : "text-gray-400"
+                  "min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center transition-all cursor-pointer",
+                  viewMode === 'list' ? "text-white" : "text-slate-400"
                 )}
+                style={viewMode === 'list' ? { background: BRAND_GRADIENT } : undefined}
                 title="List View"
               >
                 <List className="w-4 h-4" />
@@ -326,15 +342,16 @@ export default function SavedScreen() {
         {/* Search & Type Filters */}
         <div className="flex flex-col sm:flex-row gap-3 mb-4">
           <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input aria-label="Search saved titles, tags, creators..."
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              aria-label="Search saved titles, tags, creators..."
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search saved titles, tags, creators..."
               className={cn(
-                "w-full pl-10 pr-4 py-2.5 rounded-2xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/40",
-                isDark ? "bg-white/5 border-white/10 text-white placeholder-gray-500" : "bg-white border-gray-200 text-gray-900 placeholder-gray-400"
+                "w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-2xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/40",
+                isDark ? "bg-white/5 border-white/10 text-white placeholder-slate-500" : "bg-white border-slate-200 text-slate-900 placeholder-slate-400"
               )}
             />
           </div>
@@ -342,15 +359,17 @@ export default function SavedScreen() {
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
             {TYPE_FILTERS.map((tf) => (
               <button
+                type="button"
                 key={tf.id}
                 onClick={() => setActiveTypeFilter(tf.id)}
                 aria-pressed={activeTypeFilter === tf.id}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold shrink-0 transition-all border",
+                  "flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl text-xs font-bold shrink-0 transition-all border cursor-pointer",
                   activeTypeFilter === tf.id
-                    ? "bg-purple-600 border-purple-500 text-white shadow-md shadow-purple-500/20"
-                    : isDark ? "bg-white/5 border-white/10 text-gray-400 hover:text-white" : "bg-white border-gray-200 text-gray-600 hover:text-black"
+                    ? "border-transparent text-white shadow-md"
+                    : isDark ? "bg-white/5 border-white/10 text-slate-300 hover:text-white" : "bg-white border-slate-200 text-slate-600 hover:text-slate-900"
                 )}
+                style={activeTypeFilter === tf.id ? { background: BRAND_GRADIENT } : undefined}
               >
                 {tf.icon && <tf.icon className="w-3.5 h-3.5" aria-hidden="true" />}
                 {tf.label}
@@ -361,14 +380,18 @@ export default function SavedScreen() {
 
         {/* Batch Selection Action Bar */}
         {isSelectMode && selectedIds.length > 0 && (
-          <div className="mb-4 p-3 rounded-2xl bg-purple-600 text-white flex items-center justify-between shadow-xl">
-            <span className="text-xs font-bold ml-2">
+          <div
+            className="mb-4 p-3 rounded-2xl text-white flex items-center justify-between shadow-xl"
+            style={{ background: BRAND_GRADIENT }}
+          >
+            <span className="text-xs font-bold ml-2 tabular-nums">
               {selectedIds.length} item{selectedIds.length > 1 ? 's' : ''} selected
             </span>
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={handleDeleteSelected}
-                className="px-3.5 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-xs font-bold flex items-center gap-1.5 transition-all"
+                className="min-h-[44px] px-4 rounded-xl bg-white/20 hover:bg-white/30 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Delete</span>
@@ -411,8 +434,10 @@ export default function SavedScreen() {
             </p>
             {items.length > 0 && (
               <button
+                type="button"
                 onClick={() => { setActiveTypeFilter('all'); setSearchQuery(''); }}
-                className="mt-2 px-4 py-2 rounded-xl text-xs font-bold bg-purple-600 hover:bg-purple-500 text-white transition-all"
+                className="mt-2 px-4 min-h-[44px] rounded-xl text-xs font-bold text-white transition-opacity hover:opacity-95 cursor-pointer"
+                style={{ background: BRAND_GRADIENT }}
               >
                 Clear filters
               </button>
@@ -425,6 +450,8 @@ export default function SavedScreen() {
               return (
                 <div
                   key={item.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     if (isSelectMode) {
                       handleToggleSelect(item.id);
@@ -434,9 +461,18 @@ export default function SavedScreen() {
                         : `/post/${item.id}`);
                     }
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (isSelectMode) handleToggleSelect(item.id);
+                      else navigate(item.source === 'video' || item.type === 'video'
+                        ? `/sparks/${item.canonicalPostId || item.id}`
+                        : `/post/${item.id}`);
+                    }
+                  }}
                   className={cn(
-                    "group relative aspect-square rounded-2xl overflow-hidden cursor-pointer border transition-all duration-200 shadow-md",
-                    isSelected ? "ring-4 ring-purple-500 border-purple-500" : isDark ? "bg-gray-900 border-white/10" : "bg-white border-gray-200"
+                    "group relative aspect-square rounded-2xl overflow-hidden cursor-pointer border transition-all duration-200 shadow-md focus:outline-none focus:ring-2 focus:ring-arvdoul-purple",
+                    isSelected ? "ring-4 ring-purple-500 border-purple-500" : isDark ? "bg-[#080F2E] border-white/10" : "bg-white border-slate-200"
                   )}
                 >
                   {item.thumbnail ? (
@@ -458,14 +494,17 @@ export default function SavedScreen() {
                           item.type === 'image' ? <ImageIcon className="w-4 h-4" /> :
                           <FileText className="w-4 h-4" />}
                       </div>
-                      <p className="text-xs font-semibold line-clamp-4 leading-relaxed opacity-90">
+                      <p className="text-xs font-semibold line-clamp-3 leading-relaxed opacity-90 pb-8">
                         {item.title}
                       </p>
                     </div>
                   )}
 
                   {/* Type Badge */}
-                  <div className="absolute top-2.5 left-2.5 p-1 rounded-lg bg-black/60 backdrop-blur-md text-white text-[10px] font-bold flex items-center gap-1">
+                  <div className={cn(
+                    "absolute top-2.5 left-2.5 p-1.5 rounded-lg text-white text-[10px] font-bold flex items-center gap-1",
+                    blurEnabled ? "bg-black/60 backdrop-blur-md" : "bg-black/80"
+                  )}>
                     {item.type === 'video' && <Play className="w-3 h-3 fill-white" />}
                     {item.type === 'audio' && <Music className="w-3 h-3" />}
                     {item.type === 'image' && <ImageIcon className="w-3 h-3" />}
@@ -483,27 +522,31 @@ export default function SavedScreen() {
                     </div>
                   )}
 
-                  {/* Hover Overlay */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-3 text-white">
+                  {/* Always-accessible footer scrim + controls (works on touch & desktop) */}
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex flex-col justify-end p-2.5 pt-8 text-white">
                     <p className="text-xs font-bold line-clamp-1">{item.title}</p>
-                    <div className="flex items-center justify-between text-[11px] text-gray-300 mt-1">
-                      {item.author.username && <span>@{item.author.username}</span>}
-                      <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-between text-[11px] text-gray-300 mt-1 gap-1">
+                      <span className="truncate">{item.author.username ? `@${item.author.username}` : (item.savedAt || '')}</span>
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             handleShare(item);
                           }}
-                          className="hover:text-purple-300"
+                          aria-label={`Share ${item.title}`}
+                          className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center hover:bg-white/15 hover:text-purple-300 cursor-pointer"
                         >
                           <Share2 className="w-3.5 h-3.5" />
                         </button>
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             handleRemoveItem(item.id, item.title);
                           }}
-                          className="hover:text-rose-400"
+                          aria-label={`Remove ${item.title} from saved`}
+                          className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center hover:bg-white/15 hover:text-rose-400 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

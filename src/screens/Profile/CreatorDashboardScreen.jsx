@@ -169,7 +169,7 @@ export default function CreatorDashboardScreen() {
                 type="button"
                 onClick={() => handleTimeframeChange(tf)}
                 className={cn(
-                  'min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer tabular-nums',
+                  'min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer tabular-nums',
                   timeframe === tf
                     ? 'text-white shadow-sm'
                     : 'bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10'
@@ -186,7 +186,7 @@ export default function CreatorDashboardScreen() {
               type="button"
               onClick={() => navigate('/video-analytics')}
               className={cn(
-                'min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap',
+                'min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap',
                 'bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200'
               )}
             >
@@ -200,7 +200,7 @@ export default function CreatorDashboardScreen() {
               aria-label="Refresh Analytics"
               title="Refresh Analytics"
               className={cn(
-                'min-h-[38px] min-w-[38px] p-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center',
+                'min-h-[44px] min-w-[44px] p-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center',
                 'bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/10',
                 loading && 'opacity-50'
               )}
@@ -213,7 +213,7 @@ export default function CreatorDashboardScreen() {
               aria-label="Export Analytics JSON"
               title="Export Analytics JSON"
               className={cn(
-                'min-h-[38px] min-w-[38px] p-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center',
+                'min-h-[44px] min-w-[44px] p-2 rounded-xl transition-colors cursor-pointer flex items-center justify-center',
                 'bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/10'
               )}
             >
@@ -330,7 +330,8 @@ export default function CreatorDashboardScreen() {
                     key={metric.key}
                     className={cn(
                       'p-4 rounded-2xl',
-                      'bg-white dark:bg-white/[0.025] backdrop-blur-2xl',
+                      'bg-white dark:bg-white/[0.025]',
+                      blurEnabled ? 'backdrop-blur-2xl' : '',
                       'border border-slate-200/80 dark:border-white/[0.08] shadow-sm'
                     )}
                   >
@@ -388,7 +389,7 @@ export default function CreatorDashboardScreen() {
                   type="button"
                   onClick={() => navigate('/coins')}
                   className={cn(
-                    'flex-1 sm:flex-none min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold transition border cursor-pointer whitespace-nowrap',
+                    'flex-1 sm:flex-none min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition border cursor-pointer whitespace-nowrap',
                     theme === 'dark'
                       ? 'border-white/10 hover:bg-white/10 text-white'
                       : 'border-slate-300 hover:bg-white text-slate-800'
@@ -399,7 +400,7 @@ export default function CreatorDashboardScreen() {
                 <button
                   type="button"
                   onClick={() => navigate('/wallet')}
-                  className="flex-1 sm:flex-none min-h-[40px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+                  className="flex-1 sm:flex-none min-h-[44px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <Wallet className="w-3.5 h-3.5" />
@@ -449,7 +450,8 @@ export default function CreatorDashboardScreen() {
             {/* Daily Stats Chart */}
             <div className={cn(
               'p-4 sm:p-5 rounded-2xl',
-              'bg-white dark:bg-white/[0.025] backdrop-blur-2xl',
+              'bg-white dark:bg-white/[0.025]',
+              blurEnabled ? 'backdrop-blur-2xl' : '',
               'border border-slate-200/80 dark:border-white/[0.08] shadow-sm'
             )}>
               <h3 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white mb-4">
@@ -487,7 +489,8 @@ export default function CreatorDashboardScreen() {
             {typeof analytics?.growthRate === 'number' && (
               <div className={cn(
                 'p-4 rounded-2xl',
-                'bg-white dark:bg-white/[0.025] backdrop-blur-2xl',
+                'bg-white dark:bg-white/[0.025]',
+                blurEnabled ? 'backdrop-blur-2xl' : '',
                 'border border-slate-200/80 dark:border-white/[0.08] shadow-sm'
               )}>
                 <div className="flex items-center justify-between">
@@ -521,7 +524,8 @@ export default function CreatorDashboardScreen() {
                 value renders unknown. */}
             <div className={cn(
               'p-4 rounded-2xl',
-              'bg-white dark:bg-white/[0.025] backdrop-blur-2xl',
+              'bg-white dark:bg-white/[0.025]',
+              blurEnabled ? 'backdrop-blur-2xl' : '',
               'border border-slate-200/80 dark:border-white/[0.08] shadow-sm'
             )}>
               <div className="flex items-center justify-between">

@@ -10,6 +10,8 @@ import { FolderOpen, Plus, Trash2, Folder, Lock, X, FolderPlus } from "lucide-re
 import { toast } from 'sonner';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { BRAND_GRADIENT, brandCanvasBackground } from '../design-system/tokens.js';
 import ErrorState from '../design-system/ErrorState.jsx';
 import EmptyState from '../design-system/EmptyState.jsx';
 import { cn } from '../lib/utils';
@@ -18,9 +20,9 @@ import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { LazyImage } from '../components/Shared/LazyImage';
 
 export default function CollectionsScreen() {
-  const { theme } = useTheme();
-  const isDark = theme !== 'light';
+  const { isDark } = useTheme();
   const { user } = useAuth();
+  const { tier: materialTier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const confirm = useConfirm();
 
   const [collections, setCollections] = useState([]);
@@ -72,6 +74,15 @@ export default function CollectionsScreen() {
     return () => { cancelled = true; };
   }, [user?.uid, reloadNonce]);
 
+  useEffect(() => {
+    if (!showCreateModal) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setShowCreateModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showCreateModal]);
+
   // Create Collection ( persists via collectionsService)
   const handleCreateCollection = async (e) => {
     e.preventDefault();
@@ -86,7 +97,7 @@ export default function CollectionsScreen() {
         description: newDesc.trim() || 'Custom curated collection',
       });
       if (!res.success) throw new Error(res.error || 'Failed to create');
-      toast.success(`Created collection "${newTitle}"! 📁`);
+      toast.success(`Created collection "${newTitle.trim()}"`);
       setNewTitle('');
       setNewDesc('');
       setShowCreateModal(false);
@@ -167,27 +178,33 @@ export default function CollectionsScreen() {
   };
 
   return (
-    <div className={cn(
-      "min-h-screen pb-24 transition-colors duration-200",
-      isDark ? "bg-[#0B0F17] text-white" : "bg-gray-50 text-gray-900"
-    )}>
+    <div
+      data-material-tier={materialTier}
+      className={cn(
+        "min-h-screen pb-24 transition-colors duration-200",
+        isDark ? "text-white" : "text-slate-900"
+      )}
+      style={{ background: brandCanvasBackground(isDark) }}
+    >
       {/* Main Grid */}
-      <main className="max-w-5xl mx-auto px-4 pt-2">
+      <main className="max-w-5xl mx-auto px-4 pt-3">
         {/* In-page toolbar (TopAppBar handles main app title and back navigation) */}
         <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
           <div>
             <div className="flex items-center gap-2">
-              <FolderOpen className="w-5 h-5 text-purple-400" />
+              <FolderOpen className="w-5 h-5 text-arvdoul-purple" />
               <span className="font-bold text-sm text-slate-800 dark:text-slate-100">Collections Folders</span>
             </div>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className={cn("text-xs mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
               Organize your saved posts, sparks and creative audio presets into personal folders.
             </p>
           </div>
 
           <button
+            type="button"
             onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-purple-600 to-indigo-600 text-white hover:opacity-95 shadow-md shadow-purple-500/20 cursor-pointer active:scale-95 transition-all"
+            className="flex items-center gap-1.5 px-4 min-h-[44px] rounded-xl font-bold text-xs text-white hover:opacity-95 shadow-md cursor-pointer active:scale-95 transition-all"
+            style={{ background: BRAND_GRADIENT }}
           >
             <Plus className="w-4 h-4" />
             <span>New Folder</span>
@@ -197,17 +214,18 @@ export default function CollectionsScreen() {
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
           {/* Create New Folder Card */}
           <button
+            type="button"
             onClick={() => setShowCreateModal(true)}
             className={cn(
               "group aspect-[4/3] rounded-3xl border-2 border-dashed flex flex-col items-center justify-center p-6 text-center transition-all cursor-pointer",
-              isDark ? "border-white/15 bg-white/[0.02] hover:border-purple-500/50 hover:bg-purple-500/5" : "border-gray-300 bg-white hover:border-purple-500 hover:bg-purple-50"
+              isDark ? "border-white/15 bg-white/[0.02] hover:border-purple-500/50 hover:bg-purple-500/5" : "border-slate-300 bg-white hover:border-purple-500 hover:bg-purple-50"
             )}
           >
             <div className="w-12 h-12 rounded-2xl bg-purple-500/20 flex items-center justify-center text-purple-400 mb-3 group-hover:scale-110 transition-transform">
               <FolderPlus className="w-6 h-6" />
             </div>
             <h3 className="font-bold text-sm">Create New Folder</h3>
-            <p className="text-xs text-gray-400 mt-1">Group assets by theme</p>
+            <p className={cn("text-xs mt-1", isDark ? "text-slate-400" : "text-slate-500")}>Group assets by theme</p>
           </button>
 
           {/* Loading skeletons — the empty grid below would otherwise read as
@@ -218,7 +236,7 @@ export default function CollectionsScreen() {
               aria-hidden="true"
               className={cn(
                 "aspect-[4/3] rounded-3xl border animate-pulse",
-                isDark ? "bg-white/[0.04] border-white/10" : "bg-gray-100 border-gray-200"
+                isDark ? "bg-white/[0.04] border-white/10" : "bg-slate-200 border-slate-200"
               )}
             />
           ))}
@@ -227,10 +245,18 @@ export default function CollectionsScreen() {
           {!loading && collections.map((c) => (
             <div
               key={c.id}
+              role="button"
+              tabIndex={0}
               onClick={() => openCollection(c)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  openCollection(c);
+                }
+              }}
               className={cn(
-                "group relative aspect-[4/3] rounded-3xl overflow-hidden cursor-pointer border transition-all duration-300 shadow-lg flex flex-col justify-end p-5",
-                isDark ? "bg-gray-900 border-white/10" : "bg-white border-gray-200"
+                "group relative aspect-[4/3] rounded-3xl overflow-hidden cursor-pointer border transition-all duration-300 shadow-lg flex flex-col justify-end p-5 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple",
+                isDark ? "bg-[#080F2E] border-white/10" : "bg-white border-slate-200"
               )}
             >
               {/* Cover Background */}
@@ -242,9 +268,12 @@ export default function CollectionsScreen() {
               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/10" />
 
               {/* Badges Top Bar */}
-              <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between z-10">
+              <div className="absolute top-3 left-3 right-3 flex items-center justify-between z-10">
                 <span
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-bold text-white border border-white/10"
+                  className={cn(
+                    "flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold text-white border border-white/10",
+                    blurEnabled ? "bg-black/60 backdrop-blur-md" : "bg-black/80"
+                  )}
                   title="Folders are private to your account."
                 >
                   <Lock className="w-3 h-3 text-amber-400" />
@@ -252,14 +281,19 @@ export default function CollectionsScreen() {
                 </span>
 
                 <button
+                  type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     handleDeleteCollection(c.id, c.title);
                   }}
-                  className="p-1.5 rounded-full bg-black/60 backdrop-blur-md text-gray-300 hover:text-rose-400 transition-colors"
+                  aria-label={`Delete folder ${c.title}`}
+                  className={cn(
+                    "min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-gray-200 hover:text-rose-400 transition-colors cursor-pointer",
+                    blurEnabled ? "bg-black/60 backdrop-blur-md" : "bg-black/80"
+                  )}
                   title="Delete Folder"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
 
@@ -282,39 +316,42 @@ export default function CollectionsScreen() {
         <AnimatePresence>
           {openFolder && (
             <motion.div
-              initial={{ opacity: 0, y: 24 }}
+              initial={motionEnabled ? { opacity: 0, y: 24 } : false}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 24 }}
+              exit={motionEnabled ? { opacity: 0, y: 24 } : undefined}
               className={cn(
                 'mt-6 rounded-3xl border p-4',
-                isDark ? 'bg-white/[0.03] border-white/10' : 'bg-white border-gray-200'
+                isDark ? 'bg-[#080F2E] border-white/10' : 'bg-white border-slate-200 shadow-sm'
               )}
               role="region"
               aria-label={`Contents of ${openFolder.title}`}
             >
               <div className="flex items-center justify-between mb-3">
                 <h2 className="font-bold text-sm flex items-center gap-2">
-                  <Folder className="w-4 h-4 text-purple-400" />
+                  <Folder className="w-4 h-4 text-arvdoul-purple" />
                   {openFolder.title}
                 </h2>
                 <button
                   type="button"
                   onClick={() => setOpenFolder(null)}
                   aria-label="Close folder"
-                  className="p-1.5 rounded-full hover:bg-white/10"
+                  className={cn(
+                    "min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center cursor-pointer",
+                    isDark ? "hover:bg-white/10" : "hover:bg-slate-100"
+                  )}
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {folderLoading && (
-                <p className="text-xs text-gray-400">Loading folder contents…</p>
+                <p className={cn("text-xs", isDark ? "text-slate-400" : "text-slate-500")}>Loading folder contents…</p>
               )}
               {!folderLoading && folderError && (
                 <p className="text-xs text-rose-400">{folderError}</p>
               )}
               {!folderLoading && !folderError && folderItems.length === 0 && (
-                <p className="text-xs text-gray-400">
+                <p className={cn("text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
                   Nothing saved in this folder yet. Save a post or Spark into it to see it here.
                 </p>
               )}
@@ -327,7 +364,7 @@ export default function CollectionsScreen() {
                       key={item.id}
                       className={cn(
                         'flex items-center gap-3 rounded-2xl px-3 py-2',
-                        isDark ? 'bg-white/[0.04]' : 'bg-gray-50'
+                        isDark ? 'bg-white/[0.04]' : 'bg-slate-50'
                       )}
                     >
                       <span className="flex-1 min-w-0 truncate text-xs font-medium">{label}</span>
@@ -335,9 +372,9 @@ export default function CollectionsScreen() {
                         type="button"
                         onClick={() => handleRemoveItem(item)}
                         aria-label={`Remove ${label} from ${openFolder.title}`}
-                        className="p-1.5 rounded-full text-gray-400 hover:text-rose-400"
+                        className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-slate-400 hover:text-rose-400 cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </li>
                   );
@@ -370,68 +407,88 @@ export default function CollectionsScreen() {
       {/* Create Modal */}
       <AnimatePresence>
         {showCreateModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div
+            onClick={() => setShowCreateModal(false)}
+            className={cn(
+              "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70",
+              blurEnabled && "backdrop-blur-sm"
+            )}
+          >
             <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
+              initial={motionEnabled ? { scale: 0.94, opacity: 0 } : false}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
+              exit={motionEnabled ? { scale: 0.94, opacity: 0 } : undefined}
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Create Collection Folder"
               className={cn(
                 "w-full max-w-md p-6 rounded-3xl border shadow-2xl space-y-4",
-                isDark ? "bg-[#111622] border-white/15 text-white" : "bg-white border-gray-200 text-gray-900"
+                isDark ? "bg-[#080F2E] border-white/15 text-white" : "bg-white border-slate-200 text-slate-900"
               )}
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 font-bold text-lg">
-                  <FolderPlus className="w-5 h-5 text-purple-400" />
+                  <FolderPlus className="w-5 h-5 text-arvdoul-purple" />
                   <span>Create Collection Folder</span>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="p-1.5 rounded-full hover:bg-white/10"
+                  aria-label="Close modal"
+                  className={cn(
+                    "min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center cursor-pointer",
+                    isDark ? "hover:bg-white/10 text-slate-300" : "hover:bg-slate-100 text-slate-600"
+                  )}
                 >
-                  <X className="w-5 h-5 text-gray-400" />
+                  <X className="w-5 h-5" />
                 </button>
               </div>
 
               <form onSubmit={handleCreateCollection} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1.5">
+                  <label className={cn("block text-xs font-bold uppercase tracking-wider mb-1.5", isDark ? "text-slate-400" : "text-slate-600")}>
                     Folder Name
                   </label>
-                  <input aria-label="e.g. 3D Spatial Shaders, Audio Loops"
+                  <input
+                    aria-label="Folder name"
                     type="text"
                     required
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="e.g. 3D Spatial Shaders, Audio Loops"
+                    placeholder="e.g. Inspiration, Audio Loops"
                     className={cn(
-                      "w-full px-4 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple",
-                      isDark ? "bg-white/5 border-white/10 text-white" : "bg-white border-gray-300 text-gray-900"
+                      "w-full min-h-[44px] px-4 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple",
+                      isDark ? "bg-white/5 border-white/10 text-white" : "bg-white border-slate-300 text-slate-900"
                     )}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1.5">
+                  <label className={cn("block text-xs font-bold uppercase tracking-wider mb-1.5", isDark ? "text-slate-400" : "text-slate-600")}>
                     Description (Optional)
                   </label>
-                  <input aria-label="Short summary of folder contents..."
+                  <input
+                    aria-label="Folder description"
                     type="text"
                     value={newDesc}
                     onChange={(e) => setNewDesc(e.target.value)}
                     placeholder="Short summary of folder contents..."
                     className={cn(
-                      "w-full px-4 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple",
-                      isDark ? "bg-white/5 border-white/10 text-white" : "bg-white border-gray-300 text-gray-900"
+                      "w-full min-h-[44px] px-4 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple",
+                      isDark ? "bg-white/5 border-white/10 text-white" : "bg-white border-slate-300 text-slate-900"
                     )}
                   />
                 </div>
 
-                <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-white/5 border border-white/10">
-                  <Lock className="w-4 h-4 text-amber-400" />
+                <div className={cn(
+                  "flex items-center gap-2.5 p-3 rounded-2xl border",
+                  isDark ? "bg-white/5 border-white/10" : "bg-slate-50 border-slate-200"
+                )}>
+                  <Lock className="w-4 h-4 text-amber-500 shrink-0" />
                   <div>
                     <p className="text-xs font-bold">Private to your account</p>
-                    <p className="text-[11px] text-gray-400">
+                    <p className={cn("text-[11px]", isDark ? "text-slate-400" : "text-slate-600")}>
                       Folders are stored in your account. Nothing here is published to other users.
                     </p>
                   </div>
@@ -442,15 +499,16 @@ export default function CollectionsScreen() {
                     type="button"
                     onClick={() => setShowCreateModal(false)}
                     className={cn(
-                      "flex-1 py-2.5 rounded-xl font-bold text-xs transition-all",
-                      isDark ? "bg-white/10 text-gray-300 hover:bg-white/20" : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                      "flex-1 min-h-[44px] py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer",
+                      isDark ? "bg-white/10 text-slate-200 hover:bg-white/20" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                     )}
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-gradient-to-r from-purple-600 to-indigo-600 text-white hover:opacity-95 shadow-md shadow-purple-500/20"
+                    className="flex-1 min-h-[44px] py-2.5 rounded-xl font-bold text-xs text-white hover:opacity-95 shadow-md cursor-pointer"
+                    style={{ background: BRAND_GRADIENT }}
                   >
                     Create Folder
                   </button>

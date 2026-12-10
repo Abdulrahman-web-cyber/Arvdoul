@@ -12,6 +12,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { SPRING_ANIMATION, REPORT_REASONS, generateShareUrl } from '../../utils/videoUtils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { unknownNumber } from '../../lib/unknownNumber.js';
@@ -41,6 +42,7 @@ const VideoBottomSheet = memo(({
 }) => {
   const { isDark } = useTheme();
   const { user } = useAuth();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const navigate = useNavigate();
   const [showReportModal, setShowReportModal] = useState(initialView === 'report');
   const [reportReason, setReportReason] = useState('');
@@ -325,19 +327,21 @@ const VideoBottomSheet = memo(({
   return (
     <AnimatePresence>
       <motion.div
-        initial={{ opacity: 0 }}
+        initial={motionEnabled ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[120] bg-black/65 backdrop-blur-sm flex items-end justify-center"
+        exit={motionEnabled ? { opacity: 0 } : undefined}
+        className={`fixed inset-0 z-[120] bg-black/65 flex items-end justify-center ${blurEnabled ? 'backdrop-blur-sm' : ''}`}
         onClick={onClose}
       >
         <motion.div
-          initial={{ y: '100%' }}
+          initial={motionEnabled ? { y: '100%' } : false}
           animate={{ y: 0 }}
-          exit={{ y: '100%' }}
-          transition={SPRING_ANIMATION.bottomSheet}
+          exit={motionEnabled ? { y: '100%' } : undefined}
+          transition={motionEnabled ? SPRING_ANIMATION.bottomSheet : { duration: 0 }}
           onClick={(e) => e.stopPropagation()}
-          className={`relative w-full max-w-xl rounded-t-3xl backdrop-blur-2xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] border-t shadow-2xl max-h-[85vh] overflow-y-auto ${
+          className={`relative w-full max-w-xl rounded-t-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] border-t shadow-2xl max-h-[85vh] overflow-y-auto ${
+            blurEnabled ? 'backdrop-blur-2xl' : ''
+          } ${
             isDark ? 'bg-[#080F2E]/95 border-white/12' : 'bg-white/95 border-gray-200'
           }`}
         >
@@ -346,7 +350,7 @@ const VideoBottomSheet = memo(({
             <h2 className={`font-bold text-lg ${isDark ? 'text-white' : 'text-gray-900'}`}>Share Spark</h2>
             <motion.button
               type="button"
-              whileTap={{ scale: 0.9 }}
+              whileTap={motionEnabled ? { scale: 0.9 } : undefined}
               onClick={onClose}
               aria-label="Close options"
               className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10 hover:bg-white/15' : 'bg-gray-100 hover:bg-gray-200'}`}
@@ -359,7 +363,7 @@ const VideoBottomSheet = memo(({
           <div className="grid grid-cols-4 gap-3 mb-5">
             <motion.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={motionEnabled ? { scale: 0.95 } : undefined}
               onClick={handleCopyLink}
               className={`flex flex-col items-center gap-2 p-3.5 rounded-2xl transition-colors ${surfaceBtnClass}`}
             >
@@ -377,7 +381,7 @@ const VideoBottomSheet = memo(({
 
             <motion.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={motionEnabled ? { scale: 0.95 } : undefined}
               onClick={() => handleExternalShare('twitter')}
               className={`flex flex-col items-center gap-2 p-3.5 rounded-2xl transition-colors ${surfaceBtnClass}`}
             >
@@ -389,7 +393,7 @@ const VideoBottomSheet = memo(({
 
             <motion.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={motionEnabled ? { scale: 0.95 } : undefined}
               onClick={() => handleExternalShare('facebook')}
               className={`flex flex-col items-center gap-2 p-3.5 rounded-2xl transition-colors ${surfaceBtnClass}`}
             >
@@ -401,7 +405,7 @@ const VideoBottomSheet = memo(({
 
             <motion.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={motionEnabled ? { scale: 0.95 } : undefined}
               onClick={() => handleExternalShare('whatsapp')}
               className={`flex flex-col items-center gap-2 p-3.5 rounded-2xl transition-colors ${surfaceBtnClass}`}
             >
@@ -416,7 +420,7 @@ const VideoBottomSheet = memo(({
           <div className="space-y-2">
             <motion.button
               type="button"
-              whileTap={{ scale: 0.98 }}
+              whileTap={motionEnabled ? { scale: 0.98 } : undefined}
               onClick={handleShare}
               className="w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl text-white font-semibold shadow-lg"
               style={{ background: BRAND_GRADIENT }}
@@ -428,7 +432,7 @@ const VideoBottomSheet = memo(({
             {canonicalId && (
               <motion.button
                 type="button"
-                whileTap={{ scale: 0.98 }}
+                whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                 onClick={() => {
                   onClose();
                   navigate(`/sparks/${canonicalId}`);
@@ -442,7 +446,7 @@ const VideoBottomSheet = memo(({
 
             <motion.button
               type="button"
-              whileTap={{ scale: 0.98 }}
+              whileTap={motionEnabled ? { scale: 0.98 } : undefined}
               onClick={handleSave}
               disabled={saving}
               className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors ${surfaceBtnClass}`}
@@ -454,7 +458,7 @@ const VideoBottomSheet = memo(({
 
             <motion.button
               type="button"
-              whileTap={{ scale: 0.98 }}
+              whileTap={motionEnabled ? { scale: 0.98 } : undefined}
               onClick={openCollectionPicker}
               className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors ${surfaceBtnClass}`}
             >
@@ -465,7 +469,7 @@ const VideoBottomSheet = memo(({
 
             <motion.button
               type="button"
-              whileTap={downloadsDisabled ? undefined : { scale: 0.98 }}
+              whileTap={downloadsDisabled || !motionEnabled ? undefined : { scale: 0.98 }}
               onClick={handleDownload}
               disabled={downloading || downloadsDisabled}
               className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors disabled:opacity-50 ${surfaceBtnClass}`}
@@ -483,7 +487,7 @@ const VideoBottomSheet = memo(({
             {isOwner && (
               <motion.button
                 type="button"
-                whileTap={{ scale: 0.98 }}
+                whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                 onClick={() => {
                   onClose();
                   navigate('/video-analytics');
@@ -498,7 +502,7 @@ const VideoBottomSheet = memo(({
             {!isOwner && (
               <motion.button
                 type="button"
-                whileTap={{ scale: 0.98 }}
+                whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                 onClick={handleNotInterested}
                 className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors ${surfaceBtnClass}`}
               >
@@ -510,7 +514,7 @@ const VideoBottomSheet = memo(({
             {isOwner ? (
               <motion.button
                 type="button"
-                whileTap={{ scale: 0.98 }}
+                whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                 onClick={handleDeleteSpark}
                 disabled={deleting}
                 className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors text-red-400 ${
@@ -523,7 +527,7 @@ const VideoBottomSheet = memo(({
             ) : (
               <motion.button
                 type="button"
-                whileTap={{ scale: 0.98 }}
+                whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                 onClick={() => setShowReportModal(true)}
                 className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors text-red-400 ${surfaceBtnClass}`}
               >
@@ -537,10 +541,12 @@ const VideoBottomSheet = memo(({
           <AnimatePresence>
             {showReportModal && (
               <motion.div
-                initial={{ opacity: 0 }}
+                initial={motionEnabled ? { opacity: 0 } : false}
                 animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className={`absolute inset-0 rounded-t-3xl backdrop-blur-2xl p-6 flex flex-col ${
+                exit={motionEnabled ? { opacity: 0 } : undefined}
+                className={`absolute inset-0 rounded-t-3xl p-6 flex flex-col ${
+                  blurEnabled ? 'backdrop-blur-2xl' : ''
+                } ${
                   isDark ? 'bg-[#080F2E]/95' : 'bg-white/95'
                 }`}
                 onClick={(e) => e.stopPropagation()}
@@ -552,7 +558,7 @@ const VideoBottomSheet = memo(({
                   </h2>
                   <motion.button
                     type="button"
-                    whileTap={{ scale: 0.9 }}
+                    whileTap={motionEnabled ? { scale: 0.9 } : undefined}
                     onClick={() => setShowReportModal(false)}
                     aria-label="Back to options"
                     className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10' : 'bg-gray-100'}`}
@@ -570,7 +576,7 @@ const VideoBottomSheet = memo(({
                     <motion.button
                       key={reason.value}
                       type="button"
-                      whileTap={{ scale: 0.98 }}
+                      whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                       onClick={() => setReportReason(reason.value)}
                       className={`w-full flex items-center gap-3 p-4 rounded-xl transition-colors ${
                         reportReason === reason.value
@@ -600,7 +606,7 @@ const VideoBottomSheet = memo(({
 
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.98 }}
+                  whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                   onClick={submitReport}
                   disabled={!reportReason || reporting}
                   className="w-full p-4 min-h-[48px] rounded-2xl bg-gradient-to-r from-red-500 to-red-600 text-white font-semibold disabled:opacity-50"
@@ -615,10 +621,12 @@ const VideoBottomSheet = memo(({
           <AnimatePresence>
             {showCollectionPicker && (
               <motion.div
-                initial={{ opacity: 0 }}
+                initial={motionEnabled ? { opacity: 0 } : false}
                 animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className={`absolute inset-0 rounded-t-3xl backdrop-blur-2xl p-6 flex flex-col ${
+                exit={motionEnabled ? { opacity: 0 } : undefined}
+                className={`absolute inset-0 rounded-t-3xl p-6 flex flex-col ${
+                  blurEnabled ? 'backdrop-blur-2xl' : ''
+                } ${
                   isDark ? 'bg-[#080F2E]/95' : 'bg-white/95'
                 }`}
                 onClick={(e) => e.stopPropagation()}
@@ -630,7 +638,7 @@ const VideoBottomSheet = memo(({
                   </h2>
                   <motion.button
                     type="button"
-                    whileTap={{ scale: 0.9 }}
+                    whileTap={motionEnabled ? { scale: 0.9 } : undefined}
                     onClick={() => setShowCollectionPicker(false)}
                     aria-label="Back to options"
                     className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full ${isDark ? 'bg-white/10' : 'bg-gray-100'}`}
@@ -653,10 +661,10 @@ const VideoBottomSheet = memo(({
                   />
                   <motion.button
                     type="button"
-                    whileTap={{ scale: 0.95 }}
+                    whileTap={motionEnabled ? { scale: 0.95 } : undefined}
                     onClick={createCollectionAndAdd}
                     disabled={!newCollectionName.trim() || collectionBusy}
-                    className="px-4 py-2.5 min-h-[42px] rounded-xl text-white text-sm font-semibold disabled:opacity-50"
+                    className="px-4 py-2.5 min-h-[44px] rounded-xl text-white text-sm font-semibold disabled:opacity-50"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     Create
@@ -675,10 +683,10 @@ const VideoBottomSheet = memo(({
                       <motion.button
                         key={col.id}
                         type="button"
-                        whileTap={{ scale: 0.98 }}
+                        whileTap={motionEnabled ? { scale: 0.98 } : undefined}
                         onClick={() => addToCollection(col.id)}
                         disabled={collectionBusy}
-                        className={`w-full flex items-center justify-between p-4 rounded-xl transition-colors disabled:opacity-50 ${
+                        className={`w-full min-h-[44px] flex items-center justify-between p-4 rounded-xl transition-colors disabled:opacity-50 ${
                           isDark ? 'bg-white/5 hover:bg-white/10 text-white' : 'bg-black/[0.04] hover:bg-black/10 text-gray-900'
                         }`}
                       >

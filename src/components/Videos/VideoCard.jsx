@@ -182,6 +182,12 @@ const VideoCard = memo(({
     }
   };
 
+  useEffect(() => {
+    if (!isActive || hls.error || (!hls.src && !video?.muxPlaybackId && !video?.videoUrl && !video?.url)) {
+      setIsLoading(false);
+    }
+  }, [isActive, hls.error, hls.src, video?.muxPlaybackId, video?.videoUrl, video?.url]);
+
   // Auto-play when active
   useEffect(() => {
     if (!videoRef.current) return;
@@ -201,6 +207,7 @@ const VideoCard = memo(({
     } else if (!isActive) {
       videoRef.current.pause();
       setIsPlaying(false);
+      setIsLoading(false);
       setShowSettings(false);
       setShowQualityMenu(false);
       setShowSpeedMenu(false);
@@ -434,7 +441,9 @@ const VideoCard = memo(({
 
         {/* Owner-only Processing Status Badge */}
         {isOwner && video?.processingState && video.processingState !== 'PUBLISHED' && (
-          <div className="absolute top-4 left-4 z-20 px-3 py-1.5 rounded-full bg-amber-500/20 backdrop-blur-xl border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center gap-1.5">
+          <div className={`absolute top-4 left-4 z-20 px-3 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 ${
+            blurEnabled ? 'backdrop-blur-xl' : ''
+          }`}>
             <Clock className="w-3.5 h-3.5" />
             <span>Status: {video.processingState.replace(/_/g, ' ')}</span>
           </div>
@@ -445,7 +454,9 @@ const VideoCard = memo(({
           isAccessDeniedError ? (
             <div
               onClick={(e) => e.stopPropagation()}
-              className="absolute inset-x-6 top-1/2 -translate-y-1/2 z-30 rounded-3xl bg-black/80 backdrop-blur-2xl border border-white/15 p-5 text-center text-white shadow-2xl"
+              className={`absolute inset-x-6 top-1/2 -translate-y-1/2 z-30 rounded-3xl border border-white/15 p-5 text-center text-white shadow-2xl ${
+                blurEnabled ? 'bg-black/80 backdrop-blur-2xl' : 'bg-[#080F2E]/95'
+              }`}
             >
               <div className="w-11 h-11 rounded-2xl mx-auto mb-3 flex items-center justify-center" style={{ background: BRAND_GRADIENT }}>
                 <Lock className="w-5 h-5 text-white" />
@@ -493,7 +504,9 @@ const VideoCard = memo(({
                 e.stopPropagation();
                 hls.refreshPlaybackUrl();
               }}
-              className="absolute top-1/2 -translate-y-1/2 z-30 min-h-[44px] px-4 py-2.5 rounded-full bg-black/75 backdrop-blur-xl border border-red-400/40 text-white text-xs font-semibold cursor-pointer shadow-xl"
+              className={`absolute top-1/2 -translate-y-1/2 z-30 min-h-[44px] px-4 py-2.5 rounded-full border border-red-400/40 text-white text-xs font-semibold cursor-pointer shadow-xl ${
+                blurEnabled ? 'bg-black/75 backdrop-blur-xl' : 'bg-[#080F2E]/95'
+              }`}
             >
               Stream interrupted — Tap to retry
             </button>
@@ -502,14 +515,16 @@ const VideoCard = memo(({
 
         {/* Ambient Buffer Indicator */}
         <AnimatePresence>
-          {(isLoading || hls.isBuffering) && !hls.error && (
+          {isActive && (isLoading || hls.isBuffering) && !hls.error && Boolean(hls.src || video?.muxPlaybackId || video?.videoUrl || video?.url) && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.8 }}
+              initial={motionEnabled ? { opacity: 0, scale: 0.8 } : false}
               animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.8 }}
+              exit={motionEnabled ? { opacity: 0, scale: 0.8 } : undefined}
               className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
             >
-              <div className="w-12 h-12 rounded-full bg-black/45 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-2xl">
+              <div className={`w-12 h-12 rounded-full border border-white/20 flex items-center justify-center shadow-2xl ${
+                blurEnabled ? 'bg-black/45 backdrop-blur-md' : 'bg-[#03071B]/80'
+              }`}>
                 <div className="w-6 h-6 rounded-full border-2 border-purple-400 border-t-transparent animate-spin" />
               </div>
             </motion.div>
@@ -520,13 +535,15 @@ const VideoCard = memo(({
         <AnimatePresence>
           {showCenterIcon && (
             <motion.div
-              initial={{ scale: 0.5, opacity: 0 }}
-              animate={{ scale: 1.1, opacity: 1 }}
-              exit={{ scale: 1.4, opacity: 0 }}
-              transition={{ duration: 0.4, ease: 'easeOut' }}
+              initial={motionEnabled ? { scale: 0.5, opacity: 0 } : false}
+              animate={{ scale: motionEnabled ? 1.1 : 1, opacity: 1 }}
+              exit={motionEnabled ? { scale: 1.4, opacity: 0 } : undefined}
+              transition={motionEnabled ? { duration: 0.4, ease: 'easeOut' } : { duration: 0 }}
               className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
             >
-              <div className="p-6 rounded-full bg-black/50 backdrop-blur-2xl border border-white/20 shadow-2xl">
+              <div className={`p-6 rounded-full border border-white/20 shadow-2xl ${
+                blurEnabled ? 'bg-black/50 backdrop-blur-2xl' : 'bg-[#03071B]/85'
+              }`}>
                 {isPlaying ? (
                   <Play className="w-12 h-12 text-white fill-white translate-x-0.5" />
                 ) : (
@@ -541,10 +558,10 @@ const VideoCard = memo(({
         <AnimatePresence>
           {showLikeAnimation && (
             <motion.div
-              initial={{ scale: 0, opacity: 0, rotate: -15 }}
-              animate={{ scale: [0, 1.4, 1.1], opacity: [0, 1, 0], rotate: [0, 12, -8] }}
-              exit={{ scale: 1.8, opacity: 0 }}
-              transition={{ duration: 0.85, ease: 'easeOut' }}
+              initial={motionEnabled ? { scale: 0, opacity: 0, rotate: -15 } : false}
+              animate={motionEnabled ? { scale: [0, 1.4, 1.1], opacity: [0, 1, 0], rotate: [0, 12, -8] } : { scale: 1, opacity: 1 }}
+              exit={motionEnabled ? { scale: 1.8, opacity: 0 } : undefined}
+              transition={motionEnabled ? { duration: 0.85, ease: 'easeOut' } : { duration: 0.25 }}
               className="absolute pointer-events-none z-30"
               style={{
                 left: likeCoords.x > 0 ? likeCoords.x - 48 : 'calc(50% - 48px)',
@@ -615,7 +632,7 @@ const VideoCard = memo(({
               <div className="relative mb-1 flex flex-col items-center">
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.92 }}
+                  whileTap={motionEnabled ? { scale: 0.92 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (ownerId) navigate(`/profile/${ownerId}`);
@@ -638,7 +655,7 @@ const VideoCard = memo(({
                 {!isOwner && (
                   <motion.button
                     type="button"
-                    whileTap={{ scale: 0.85 }}
+                    whileTap={motionEnabled ? { scale: 0.85 } : undefined}
                     onClick={handleFollowClick}
                     aria-label={isFollowing ? 'Unfollow creator' : (isRequested ? 'Cancel follow request' : 'Follow creator')}
                     className={`absolute -bottom-2 w-6 h-6 rounded-full flex items-center justify-center shadow-lg transition-all after:content-[''] after:absolute after:-inset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
@@ -841,7 +858,7 @@ const VideoCard = memo(({
                           setShowQualityMenu(!showQualityMenu);
                           setShowSpeedMenu(false);
                         }}
-                        className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
+                        className={`min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
                           isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                         }`}
                       >
@@ -855,7 +872,7 @@ const VideoCard = memo(({
                           setShowSpeedMenu(!showSpeedMenu);
                           setShowQualityMenu(false);
                         }}
-                        className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
+                        className={`min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
                           isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                         }`}
                       >
@@ -866,7 +883,7 @@ const VideoCard = memo(({
                       <button
                         type="button"
                         onClick={toggleLoop}
-                        className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
+                        className={`min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
                           isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                         }`}
                       >
@@ -877,7 +894,7 @@ const VideoCard = memo(({
                       <button
                         type="button"
                         onClick={handleFullscreen}
-                        className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
+                        className={`min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
                           isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
                         }`}
                       >
@@ -888,7 +905,7 @@ const VideoCard = memo(({
                       <button
                         type="button"
                         onClick={handlePiP}
-                        className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
+                        className={`min-h-[44px] flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
                           isDark ? 'hover:bg-white/10 text-white/80' : 'hover:bg-slate-100 text-slate-700'
                         }`}
                       >
@@ -903,7 +920,7 @@ const VideoCard = memo(({
                             setShowSettings(false);
                             navigate(`/sparks/${canonicalId}`);
                           }}
-                          className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
+                          className={`min-h-[44px] flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
                             isDark ? 'hover:bg-white/10 text-blue-300' : 'hover:bg-slate-100 text-blue-600'
                           }`}
                         >
@@ -919,7 +936,7 @@ const VideoCard = memo(({
                             setShowSettings(false);
                             navigate('/video-analytics');
                           }}
-                          className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
+                          className={`min-h-[44px] flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
                             isDark ? 'hover:bg-white/10 text-purple-300' : 'hover:bg-slate-100 text-arvdoul-purple'
                           }`}
                         >
@@ -934,7 +951,7 @@ const VideoCard = memo(({
                           if (!downloadsDisabled) handleDownload();
                         }}
                         disabled={downloadsDisabled}
-                        className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors disabled:opacity-45 ${
+                        className={`min-h-[44px] flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors disabled:opacity-45 ${
                           isDark ? 'hover:bg-white/10 text-emerald-400' : 'hover:bg-slate-100 text-emerald-600'
                         }`}
                       >
@@ -948,7 +965,7 @@ const VideoCard = memo(({
                           setShowSettings(false);
                           onReport?.();
                         }}
-                        className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
+                        className={`min-h-[44px] flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
                           isDark ? 'hover:bg-white/10 text-red-400' : 'hover:bg-slate-100 text-red-600'
                         }`}
                       >
@@ -983,10 +1000,12 @@ const VideoCard = memo(({
 
             {/* Floating Left Creator Card */}
             <div
-              className={`absolute bottom-[146px] lg:bottom-16 left-3 sm:left-4 right-20 max-w-[330px] z-20 pointer-events-auto backdrop-blur-2xl border rounded-3xl p-3.5 flex flex-col gap-2 text-left transition-colors ${
+              className={`absolute bottom-[146px] lg:bottom-16 left-3 sm:left-4 right-20 max-w-[330px] z-20 pointer-events-auto border rounded-3xl p-3.5 flex flex-col gap-2 text-left transition-colors ${
+                blurEnabled ? 'backdrop-blur-2xl' : ''
+              } ${
                 isDark
-                  ? 'bg-black/50 border-white/15 text-white shadow-2xl'
-                  : 'bg-white/90 border-white/80 text-slate-900 shadow-[0_12px_32px_rgba(15,23,42,0.18)]'
+                  ? (blurEnabled ? 'bg-black/50 border-white/15 text-white shadow-2xl' : 'bg-[#080F2E]/95 border-white/15 text-white shadow-2xl')
+                  : (blurEnabled ? 'bg-white/90 border-white/80 text-slate-900 shadow-[0_12px_32px_rgba(15,23,42,0.18)]' : 'bg-white border-slate-200 text-slate-900 shadow-[0_12px_32px_rgba(15,23,42,0.18)]')
               }`}
               onClick={(e) => e.stopPropagation()}
             >
@@ -1040,9 +1059,9 @@ const VideoCard = memo(({
                 {!isOwner && (
                   <motion.button
                     type="button"
-                    whileTap={{ scale: 0.92 }}
+                    whileTap={motionEnabled ? { scale: 0.92 } : undefined}
                     onClick={handleFollowClick}
-                    className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-bold shadow-md transition-all shrink-0 ${
+                    className={`min-h-[44px] px-4 py-1.5 rounded-full text-xs font-bold shadow-md transition-all shrink-0 ${
                       isFollowing
                         ? isDark
                           ? 'bg-white/20 hover:bg-white/30 text-white'
@@ -1099,15 +1118,16 @@ const VideoCard = memo(({
                     {video.hashtags.map((tag) => {
                       const clean = String(tag).startsWith('#') ? String(tag) : `#${tag}`;
                       return (
-                        <span
+                        <button
                           key={clean}
+                          type="button"
                           onClick={() => navigate(`/search?q=${encodeURIComponent(clean.replace(/^#/, ''))}`)}
-                          className={`font-bold text-xs cursor-pointer transition-colors ${
+                          className={`font-bold text-xs cursor-pointer transition-colors rounded px-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                             isDark ? 'text-purple-300 hover:text-purple-200' : 'text-arvdoul-blue hover:text-arvdoul-purple'
                           }`}
                         >
                           {clean}
-                        </span>
+                        </button>
                       );
                     })}
                   </div>
@@ -1142,39 +1162,40 @@ const VideoCard = memo(({
                 <div className={`flex items-center justify-between gap-2 pt-1 border-t ${
                   isDark ? 'border-white/10' : 'border-slate-200/80'
                 }`}>
-                  <div
+                  <button
+                    type="button"
                     onClick={() => navigate(`/search?q=${encodeURIComponent(video.audio.title)}`)}
-                    className="flex items-center gap-2 cursor-pointer group min-w-0"
+                    className="flex items-center gap-2 cursor-pointer group min-w-0 min-h-[36px] rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
-                    <Music className="w-3.5 h-3.5 text-arvdoul-purple group-hover:rotate-12 transition-transform" />
+                    <Music className="w-3.5 h-3.5 text-arvdoul-purple group-hover:rotate-12 transition-transform shrink-0" />
                     <span className={`text-xs font-semibold truncate max-w-[200px] sm:max-w-[240px] ${
                       isDark ? 'text-white/90' : 'text-slate-800'
                     }`}>
                       {video.audio.title}
                     </span>
-                  </div>
+                  </button>
 
                   <div className={`flex items-end gap-0.5 px-2 py-1 rounded-lg border h-5 shrink-0 ${
                     isDark ? 'bg-slate-900/70 border-white/15' : 'bg-slate-100 border-slate-200'
                   }`}>
                     <motion.div
-                      animate={{ height: isPlaying ? ['25%', '100%', '40%'] : '30%' }}
-                      transition={{ duration: 0.5, repeat: Infinity, ease: 'easeInOut' }}
+                      animate={{ height: motionEnabled && isPlaying ? ['25%', '100%', '40%'] : '30%' }}
+                      transition={{ duration: 0.5, repeat: motionEnabled && isPlaying ? Infinity : 0, ease: 'easeInOut' }}
                       className="w-1 bg-cyan-400 rounded-full"
                     />
                     <motion.div
-                      animate={{ height: isPlaying ? ['85%', '20%', '95%'] : '50%' }}
-                      transition={{ duration: 0.45, repeat: Infinity, ease: 'easeInOut', delay: 0.1 }}
+                      animate={{ height: motionEnabled && isPlaying ? ['85%', '20%', '95%'] : '50%' }}
+                      transition={{ duration: 0.45, repeat: motionEnabled && isPlaying ? Infinity : 0, ease: 'easeInOut', delay: 0.1 }}
                       className="w-1 bg-arvdoul-purple rounded-full"
                     />
                     <motion.div
-                      animate={{ height: isPlaying ? ['40%', '90%', '30%'] : '25%' }}
-                      transition={{ duration: 0.6, repeat: Infinity, ease: 'easeInOut', delay: 0.2 }}
+                      animate={{ height: motionEnabled && isPlaying ? ['40%', '90%', '30%'] : '25%' }}
+                      transition={{ duration: 0.6, repeat: motionEnabled && isPlaying ? Infinity : 0, ease: 'easeInOut', delay: 0.2 }}
                       className="w-1 bg-arvdoul-blue rounded-full"
                     />
                     <motion.div
-                      animate={{ height: isPlaying ? ['70%', '30%', '80%'] : '45%' }}
-                      transition={{ duration: 0.55, repeat: Infinity, ease: 'easeInOut', delay: 0.15 }}
+                      animate={{ height: motionEnabled && isPlaying ? ['70%', '30%', '80%'] : '45%' }}
+                      transition={{ duration: 0.55, repeat: motionEnabled && isPlaying ? Infinity : 0, ease: 'easeInOut', delay: 0.15 }}
                       className="w-1 bg-arvdoul-indigo rounded-full"
                     />
                   </div>
@@ -1248,7 +1269,9 @@ const VideoCard = memo(({
               <button
                 type="button"
                 onClick={toggleMute}
-                className="min-w-[44px] min-h-[44px] rounded-full bg-black/45 backdrop-blur-md border border-white/20 text-white hover:bg-white/20 flex items-center justify-center transition-all shrink-0"
+                className={`min-w-[44px] min-h-[44px] rounded-full border border-white/20 text-white hover:bg-white/20 flex items-center justify-center transition-all shrink-0 ${
+                  blurEnabled ? 'bg-black/45 backdrop-blur-md' : 'bg-[#03071B]/80'
+                }`}
                 title={isMuted ? 'Unmute' : 'Mute'}
                 aria-label={isMuted ? 'Unmute' : 'Mute'}
               >

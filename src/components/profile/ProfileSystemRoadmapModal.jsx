@@ -11,9 +11,12 @@ import React, { memo, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { X, Crown, ShieldCheck, CheckCircle2, Lock, ArrowRight, Zap, Landmark } from "lucide-react";
+import { X, Crown, ShieldCheck, CheckCircle2, Lock, ArrowRight, Zap, Landmark, Award, Star } from "lucide-react";
 import { cn } from '../../lib/utils';
 import { unknownNumber } from '../../lib/unknownNumber.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { CitizenTierIcon, PerkIcon } from '../Shared/ProgressionIcons.jsx';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { LEVEL_PERKS, CITIZEN_TIERS, ROYAL_ELIGIBILITY, getRankTitle, getCitizenTier, getRoyalEligibility, getLevelInfo } from "../../shared/levelConfig.cjs";
 
 // The royal checklist renders straight from the shared ROYAL_ELIGIBILITY rule
@@ -75,6 +78,7 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
 }) {
   const navigate = useNavigate();
   const isDark = theme === 'dark' || theme === 'midnight';
+  const { blurEnabled, motionEnabled, tier } = useAdaptiveMaterial();
   const [activeTab, setActiveTab] = useState(initialTab);
 
   // Synchronize initialTab if changed on open
@@ -136,7 +140,7 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
     return { minLevel: tier.minLevel ?? null, minDays: tier.minDays ?? null };
   }, []);
   const meetsLevelRequirement = currentLevel !== null && citizenCriteria.minLevel !== null && currentLevel >= citizenCriteria.minLevel;
-  const meetsDaysRequirement = citizenCriteria.minDays !== null && activeDays >= citizenCriteria.minDays;
+  const meetsDaysRequirement = activeDays !== null && citizenCriteria.minDays !== null && activeDays >= citizenCriteria.minDays;
   const isFullCitizen = meetsLevelRequirement && meetsDaysRequirement;
 
   if (!isOpen) return null;
@@ -146,14 +150,17 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
 
   const modal = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[9999] flex flex-col overflow-hidden">
+      <div className="fixed inset-0 z-[9999] flex flex-col overflow-hidden" data-material-tier={tier}>
         {/* Backdrop */}
         <motion.div
-          initial={{ opacity: 0 }}
+          initial={motionEnabled ? { opacity: 0 } : false}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          exit={motionEnabled ? { opacity: 0 } : undefined}
           onClick={onClose}
-          className="fixed inset-0 bg-black/80 backdrop-blur-md"
+          className={cn(
+            "fixed inset-0 bg-black/80",
+            blurEnabled ? "backdrop-blur-md" : ""
+          )}
         />
 
         {/* Full-Screen Modal Window */}
@@ -161,10 +168,10 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
           role="dialog"
           aria-modal="true"
           aria-label="Arvdoul Progression & Citizenship Roadmap"
-          initial={{ opacity: 0, y: 18 }}
+          initial={motionEnabled ? { opacity: 0, y: 18 } : false}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 18 }}
-          transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+          exit={motionEnabled ? { opacity: 0, y: 18 } : undefined}
+          transition={motionEnabled ? { type: 'spring', damping: 28, stiffness: 320 } : { duration: 0 }}
           className={cn(
             "relative w-full h-full max-w-none max-h-none rounded-none border-0 flex flex-col overflow-hidden z-10 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]",
             isDark
@@ -176,18 +183,21 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
           <div className={cn(
             "border-b shrink-0",
             isDark
-              ? "border-white/10 bg-gradient-to-r from-purple-950/30 via-indigo-950/20 to-transparent"
-              : "border-slate-200 bg-gradient-to-r from-purple-50/80 via-indigo-50/40 to-transparent"
+              ? "border-white/10 bg-[#080F2E]/85"
+              : "border-slate-200 bg-white/90"
           )}>
             <div className="w-full max-w-4xl mx-auto p-4 sm:p-6 flex items-start justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-arvdoul-purple to-arvdoul-blue flex items-center justify-center text-white shadow-lg shadow-purple-500/25 shrink-0">
+                <div
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-purple-500/25 shrink-0"
+                  style={{ background: BRAND_GRADIENT }}
+                >
                   {activeTab === 'royals' ? (
-                    <Crown className="w-6 h-6 text-amber-300" />
+                    <Crown className="w-6 h-6 text-amber-300" aria-hidden="true" />
                   ) : activeTab === 'citizenship' ? (
-                    <ShieldCheck className="w-6 h-6 text-cyan-300" />
+                    <ShieldCheck className="w-6 h-6 text-cyan-200" aria-hidden="true" />
                   ) : (
-                    <Zap className="w-6 h-6 text-white" />
+                    <Zap className="w-6 h-6 text-white" aria-hidden="true" />
                   )}
                 </div>
                 <div>
@@ -222,28 +232,30 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
               <button
                 type="button"
                 onClick={() => setActiveTab('levels')}
+                style={activeTab === 'levels' ? { background: BRAND_GRADIENT } : undefined}
                 className={cn(
-                  "flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer",
+                  "flex-1 min-h-[44px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer",
                   activeTab === 'levels'
-                    ? "bg-purple-600 text-white shadow-md shadow-purple-500/30"
+                    ? "text-white shadow-md shadow-purple-500/30"
                     : isDark ? "text-slate-400 hover:bg-white/5" : "text-slate-600 hover:bg-slate-100"
                 )}
               >
-                <Zap className="w-3.5 h-3.5" />
+                <Zap className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Levels & Unlocks</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('citizenship')}
+                style={activeTab === 'citizenship' ? { background: BRAND_GRADIENT } : undefined}
                 className={cn(
-                  "flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer",
+                  "flex-1 min-h-[44px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer",
                   activeTab === 'citizenship'
-                    ? "bg-purple-600 text-white shadow-md shadow-purple-500/30"
+                    ? "text-white shadow-md shadow-purple-500/30"
                     : isDark ? "text-slate-400 hover:bg-white/5" : "text-slate-600 hover:bg-slate-100"
                 )}
               >
-                <ShieldCheck className="w-3.5 h-3.5" />
+                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Citizenship & Passport</span>
               </button>
 
@@ -251,13 +263,13 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                 type="button"
                 onClick={() => setActiveTab('royals')}
                 className={cn(
-                  "flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer",
+                  "flex-1 min-h-[44px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer",
                   activeTab === 'royals'
                     ? "bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-md shadow-amber-500/30"
                     : isDark ? "text-slate-400 hover:bg-white/5" : "text-slate-600 hover:bg-slate-100"
                 )}
               >
-                <Crown className="w-3.5 h-3.5" />
+                <Crown className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Royal Family</span>
               </button>
             </div>
@@ -313,18 +325,21 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                 {/* Current Standing Hero Banner */}
                 <div className={cn(
                   "p-4 sm:p-5 rounded-2xl border flex flex-col sm:flex-row items-center justify-between gap-4",
-                  isDark ? "bg-white/[0.03] border-white/10" : "bg-purple-50/50 border-purple-100"
+                  isDark ? "bg-[#080F2E]/90 border-white/10" : "bg-white border-purple-100 shadow-sm"
                 )}>
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-purple-600 text-white flex items-center justify-center font-black text-lg shadow-lg">
+                    <div
+                      className="w-12 h-12 rounded-2xl text-white flex items-center justify-center font-black text-lg shadow-lg shrink-0"
+                      style={{ background: BRAND_GRADIENT }}
+                    >
                       {currentLevel !== null ? currentLevel : "—"}
                     </div>
                     <div>
-                      <div className="text-xs text-purple-400 font-bold uppercase tracking-wider font-mono">Current Standing</div>
+                      <div className="text-xs text-purple-600 dark:text-purple-400 font-bold uppercase tracking-wider font-mono">Current Standing</div>
                       <div className="text-base font-black text-slate-900 dark:text-white">
                         {currentLevel !== null ? `Level ${currentLevel} • ${currentRankTitle}` : 'Civic Standing Initializing'}
                       </div>
-                      <div className="text-xs text-slate-400">
+                      <div className="text-xs text-slate-600 dark:text-slate-400">
                         {currentXp == null ? 'XP not yet recorded' : `${currentXp.toLocaleString()} XP earned across Arvdoul`}
                       </div>
                     </div>
@@ -332,13 +347,13 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
 
                   <div className="w-full sm:w-48 text-right space-y-1">
                     <div className="flex justify-between text-[11px] font-bold">
-                      <span className="text-slate-400">Next Level</span>
-                      <span className="text-cyan-400">{levelInfo.progress == null ? '—' : levelInfo.nextLevelXp ? `${levelInfo.nextLevelXp.toLocaleString()} XP` : 'Max'}</span>
+                      <span className="text-slate-600 dark:text-slate-400">Next Level</span>
+                      <span className="text-cyan-600 dark:text-cyan-400">{levelInfo.progress == null ? '—' : levelInfo.nextLevelXp ? `${levelInfo.nextLevelXp.toLocaleString()} XP` : 'Max'}</span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
                       <div
-                        className="h-full bg-gradient-to-r from-purple-500 to-cyan-400 rounded-full"
-                        style={{ width: `${unknownNumber(levelInfo.progress) ?? 0}%` }}
+                        className="h-full rounded-full"
+                        style={{ width: `${unknownNumber(levelInfo.progress) ?? 0}%`, background: BRAND_GRADIENT }}
                       />
                     </div>
                   </div>
@@ -346,13 +361,13 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
 
                 {/* Normative Level Perks List */}
                 <div className="space-y-3">
-                  <h3 className="text-sm font-extrabold tracking-wide uppercase text-slate-400 font-mono">
+                  <h3 className="text-sm font-extrabold tracking-wide uppercase text-slate-600 dark:text-slate-400 font-mono">
                     Perks & Privileges by Level
                   </h3>
 
                   <div className="grid grid-cols-1 gap-2.5">
                     {LEVEL_PERKS.map((perk) => {
-                      const isUnlocked = currentLevel >= perk.minLevel;
+                      const isUnlocked = currentLevel !== null && currentLevel >= perk.minLevel;
                       return (
                         <div
                           key={`${perk.minLevel}-${perk.title}`}
@@ -364,7 +379,14 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                           )}
                         >
                           <div className="flex items-start gap-3">
-                            <span className="text-2xl shrink-0 mt-0.5">{perk.icon}</span>
+                            <div className={cn(
+                              "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5",
+                              isUnlocked
+                                ? isDark ? "bg-purple-500/15 border-purple-400/30 text-purple-300" : "bg-purple-50 border-purple-200 text-purple-700"
+                                : isDark ? "bg-white/[0.04] border-white/[0.08] text-slate-400" : "bg-white border-slate-200 text-slate-500"
+                            )}>
+                              <PerkIcon minLevel={perk.minLevel} title={perk.title} className="w-4 h-4" />
+                            </div>
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="font-bold text-sm text-slate-900 dark:text-white">
@@ -373,13 +395,13 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                                 <span className={cn(
                                   "text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border",
                                   isUnlocked
-                                    ? "bg-purple-500/20 text-purple-300 border-purple-500/40"
-                                    : "bg-slate-500/10 text-slate-400 border-slate-500/20"
+                                    ? "bg-purple-500/20 text-purple-700 dark:text-purple-300 border-purple-500/40"
+                                    : "bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/20"
                                 )}>
                                   Level {perk.minLevel}
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
                                 {perk.description}
                               </p>
                             </div>
@@ -387,12 +409,12 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
 
                           <div className="shrink-0 mt-1">
                             {isUnlocked ? (
-                              <div className="flex items-center gap-1 text-emerald-400 font-bold text-xs">
+                              <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold text-xs">
                                 <CheckCircle2 className="w-4 h-4" />
                                 <span className="hidden sm:inline">Active</span>
                               </div>
                             ) : (
-                              <div className="flex items-center gap-1 text-slate-400 font-bold text-xs">
+                              <div className="flex items-center gap-1 text-slate-500 dark:text-slate-400 font-bold text-xs">
                                 <Lock className="w-3.5 h-3.5" />
                                 <span className="hidden sm:inline">Lvl {perk.minLevel}</span>
                               </div>
@@ -429,8 +451,13 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                       </p>
                     </div>
 
-                    {currentCitizenTier?.icon && (
-                      <span className="text-3xl shrink-0">{currentCitizenTier.icon}</span>
+                    {currentCitizenTier && (
+                      <div className={cn(
+                        "w-11 h-11 rounded-xl border flex items-center justify-center shrink-0",
+                        isDark ? "bg-cyan-500/15 border-cyan-400/30 text-cyan-300" : "bg-cyan-50 border-cyan-200 text-cyan-700"
+                      )}>
+                        <CitizenTierIcon tier={currentCitizenTier.tier} className="w-5 h-5" />
+                      </div>
                     )}
                   </div>
 
@@ -466,15 +493,15 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                 {/* Digital Passport Card CTA */}
                 <div className={cn(
                   "p-4 rounded-2xl border flex items-center justify-between gap-4",
-                  isDark ? "bg-white/[0.03] border-white/10" : "bg-slate-50 border-slate-200"
+                  isDark ? "bg-white/[0.03] border-white/10" : "bg-white border-slate-200 shadow-sm"
                 )}>
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-purple-600/20 text-purple-400 flex items-center justify-center font-bold">
-                      <ShieldCheck className="w-5 h-5" />
+                    <div className="w-10 h-10 rounded-xl bg-purple-600/20 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold">
+                      <ShieldCheck className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div>
                       <div className="text-sm font-black">Digital Nation Passport</div>
-                      <div className="text-xs text-slate-400">
+                      <div className="text-xs text-slate-600 dark:text-slate-400">
                         {isFullCitizen
                           ? "Official Stamp Active • Full Democratic Jurisdiction"
                           : `Resident Dossier • Reach Level ${citizenCriteria.minLevel} with ${citizenCriteria.minDays} active days to Stamp`}
@@ -488,25 +515,26 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                       onClose();
                       navigate(passportUrl);
                     }}
-                    className="py-2 px-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer shadow-md"
+                    style={{ background: BRAND_GRADIENT }}
+                    className="min-h-[44px] py-2 px-4 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 transition-opacity hover:opacity-95 shrink-0 cursor-pointer shadow-md"
                   >
                     <span>View Passport</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
 
                 {/* All 6 Citizenship Tiers */}
                 <div className="space-y-3">
-                  <h3 className="text-sm font-extrabold tracking-wide uppercase text-slate-400 font-mono">
+                  <h3 className="text-sm font-extrabold tracking-wide uppercase text-slate-600 dark:text-slate-400 font-mono">
                     The 6 Sovereign Citizenship Tiers
                   </h3>
 
                   <div className="space-y-2.5">
-                    {CITIZEN_TIERS.map((tier) => {
-                      const isReached = currentLevel >= tier.minLevel && activeDays >= tier.minDays;
+                    {CITIZEN_TIERS.map((tierItem) => {
+                      const isReached = currentLevel !== null && activeDays !== null && currentLevel >= tierItem.minLevel && activeDays >= tierItem.minDays;
                       return (
                         <div
-                          key={tier.tier}
+                          key={tierItem.tier}
                           className={cn(
                             "p-3.5 rounded-2xl border flex items-start justify-between gap-3",
                             isReached
@@ -515,25 +543,32 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                           )}
                         >
                           <div className="flex items-start gap-3">
-                            <span className="text-2xl mt-0.5">{tier.icon}</span>
+                            <div className={cn(
+                              "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5",
+                              isReached
+                                ? isDark ? "bg-cyan-500/15 border-cyan-400/30 text-cyan-300" : "bg-cyan-50 border-cyan-200 text-cyan-700"
+                                : isDark ? "bg-white/[0.04] border-white/[0.08] text-slate-400" : "bg-white border-slate-200 text-slate-500"
+                            )}>
+                              <CitizenTierIcon tier={tierItem.tier} className="w-4 h-4" />
+                            </div>
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="font-bold text-sm text-slate-900 dark:text-white">
-                                  {tier.tier}
+                                  {tierItem.tier}
                                 </span>
-                                <span className="text-[10px] font-mono text-cyan-400 font-bold">
-                                  Level {tier.minLevel} • {tier.minDays} Active Days
+                                <span className="text-[10px] font-mono text-cyan-700 dark:text-cyan-400 font-bold">
+                                  Level {tierItem.minLevel} • {tierItem.minDays} Active Days
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                                {tier.description}
+                              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                                {tierItem.description}
                               </p>
                             </div>
                           </div>
 
                           <div className="shrink-0 mt-1">
                             {isReached ? (
-                              <CheckCircle2 className="w-4 h-4 text-cyan-400" />
+                              <CheckCircle2 className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
                             ) : (
                               <Lock className="w-3.5 h-3.5 text-slate-500" />
                             )}
@@ -569,8 +604,8 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                       </p>
                     </div>
 
-                    <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-3xl shrink-0">
-                      👑
+                    <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0 text-amber-500 dark:text-amber-300">
+                      <Crown className="w-6 h-6" aria-hidden="true" />
                     </div>
                   </div>
                 </div>
@@ -580,11 +615,13 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                   "p-5 rounded-2xl border space-y-4",
                   dukeEligibility.eligible
                     ? (isDark ? "bg-purple-950/30 border-purple-500/40" : "bg-purple-50 border-purple-200")
-                    : (isDark ? "bg-white/[0.02] border-white/10" : "bg-slate-50 border-slate-200")
+                    : (isDark ? "bg-white/[0.02] border-white/10" : "bg-white border-slate-200")
                 )}>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
-                      <span className="text-2xl">👑</span>
+                      <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-600 dark:text-purple-300 shrink-0">
+                        <Crown className="w-5 h-5" aria-hidden="true" />
+                      </div>
                       <div>
                         <h4 className="text-base font-black text-slate-900 dark:text-white">
                           Duke / Duchess of Arvdoul
@@ -599,7 +636,7 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                       "text-xs font-bold px-2.5 py-1 rounded-full border",
                       dukeEligibility.eligible
                         ? "bg-purple-500/20 text-purple-700 dark:text-purple-300 border-purple-500/40"
-                        : isDark ? "bg-white/5 text-slate-400 border-white/10" : "bg-white text-slate-600 border-slate-200"
+                        : isDark ? "bg-white/5 text-slate-400 border-white/10" : "bg-slate-50 text-slate-600 border-slate-200"
                     )}>
                       {dukeEligibility.eligible ? "Eligible / Active" : "In Progress"}
                     </span>
@@ -613,11 +650,11 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                     <ul className="text-xs space-y-1.5 text-slate-600 dark:text-slate-400">
                       <li className="flex items-center gap-2">
                         <CheckCircle2 className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400 shrink-0" />
-                        <span><strong>👑 Royal Family badge</strong> on your profile, opening this standing panel.</span>
+                        <span><strong>Royal Family badge</strong> on your profile, opening this standing panel.</span>
                       </li>
                       <li className="flex items-center gap-2">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400 shrink-0" />
-                        <span><strong>⚜️ Duke / Duchess title</strong> presented on your profile across the app.</span>
+                        <Award className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400 shrink-0" />
+                        <span><strong>Duke / Duchess title</strong> presented on your profile across the app.</span>
                       </li>
                       <li className="flex items-center gap-2">
                         <CheckCircle2 className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400 shrink-0" />
@@ -642,11 +679,13 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                   "p-5 rounded-2xl border space-y-4",
                   kingEligibility.eligible
                     ? (isDark ? "bg-amber-950/30 border-amber-500/40" : "bg-amber-50 border-amber-200")
-                    : (isDark ? "bg-white/[0.02] border-white/10" : "bg-slate-50 border-slate-200")
+                    : (isDark ? "bg-white/[0.02] border-white/10" : "bg-white border-slate-200")
                 )}>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
-                      <span className="text-2xl">👑</span>
+                      <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-300 shrink-0">
+                        <Crown className="w-5 h-5" aria-hidden="true" />
+                      </div>
                       <div>
                         <h4 className="text-base font-black text-slate-900 dark:text-white">
                           King / Queen of Arvdoul
@@ -661,7 +700,7 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                       "text-xs font-bold px-2.5 py-1 rounded-full border",
                       kingEligibility.eligible
                         ? "bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40"
-                        : isDark ? "bg-white/5 text-slate-400 border-white/10" : "bg-white text-slate-600 border-slate-200"
+                        : isDark ? "bg-white/5 text-slate-400 border-white/10" : "bg-slate-50 text-slate-600 border-slate-200"
                     )}>
                       {kingEligibility.eligible ? "Eligible / Monarch" : "In Progress"}
                     </span>
@@ -674,12 +713,12 @@ export const ProfileSystemRoadmapModal = memo(function ProfileSystemRoadmapModal
                     </div>
                     <ul className="text-xs space-y-1.5 text-slate-600 dark:text-slate-400">
                       <li className="flex items-center gap-2">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
-                        <span><strong>👑 King / Queen title</strong> presented on your profile across the app.</span>
+                        <Crown className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
+                        <span><strong>King / Queen title</strong> presented on your profile across the app.</span>
                       </li>
                       <li className="flex items-center gap-2">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
-                        <span><strong>⭐ Supreme Sovereign standing</strong> recorded in your citizenship passport.</span>
+                        <Star className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
+                        <span><strong>Supreme Sovereign standing</strong> recorded in your citizenship passport.</span>
                       </li>
                     </ul>
                   </div>

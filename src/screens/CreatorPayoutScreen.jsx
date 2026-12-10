@@ -8,7 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '@context/ThemeContext';
 import { cn } from '../lib/utils';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
-import { Banknote, DollarSign, TrendingUp, ShieldCheck, CreditCard, Sparkles, Clock, ArrowUpRight, RefreshCw, Wallet, Link2, Tag, Copy, Loader2 } from "lucide-react";
+import { Banknote, DollarSign, TrendingUp, ShieldCheck, CreditCard, Sparkles, Clock, ArrowUpRight, RefreshCw, Wallet, Link2, Tag, Copy, Loader2, ExternalLink, CheckCircle2 } from "lucide-react";
 import { getMonetizationService } from '../services/monetizationService';
 import { getAnalyticsService } from '../services/analyticsService';
 import creatorEarningsService from '../services/creatorEarningsService';
@@ -16,6 +16,7 @@ import { copyToClipboard } from '../utils/shareUtils';
 import { coinsToUsd, formatCoinsAsUsd, MIN_WITHDRAWAL_COINS } from '../shared/levelConfig.cjs';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { resolveCreatorFlag } from '../services/profileReadModel.js';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { logger } from '../utils/Logger.js';
 
 // The earnings breakdown must come from the real coin ledger, never a fixed
@@ -53,6 +54,7 @@ export default function CreatorPayoutScreen() {
   const { user, userProfile, authInitialized } = useAuth();
   const { theme } = useTheme();
   const isDark = theme === 'dark' || theme === 'midnight';
+  const { blurEnabled, motionEnabled, tier } = useAdaptiveMaterial();
 
   const creatorLevel = userProfile?.level ?? user?.level ?? null;
   const isCreator = resolveCreatorFlag(userProfile || {}, user || {}, creatorLevel);
@@ -74,6 +76,7 @@ export default function CreatorPayoutScreen() {
   const [lifetimeWithdrawnCoins, setLifetimeWithdrawnCoins] = useState(null);
   const [stripeConnected, setStripeConnected] = useState(false);
   const [payoutAccountId, setPayoutAccountId] = useState(null);
+  const [onboardingUrl, setOnboardingUrl] = useState(null);
   const [connectingStripe, setConnectingStripe] = useState(false);
 
   // Server Creator Earnings Ledger + Affiliate Links & Promo Codes
@@ -235,9 +238,8 @@ export default function CreatorPayoutScreen() {
       const returnUrl = `${window.location.origin}/creator-payout`;
       const result = await getMonetizationService().createPayoutAccount('US', returnUrl);
       if (result?.onboardingUrl) {
-        // Real Stripe-hosted onboarding — send the creator there.
-        window.open(result.onboardingUrl, '_blank', 'noopener');
-        toast.info('Complete onboarding in the Stripe window that just opened.');
+        setOnboardingUrl(result.onboardingUrl);
+        toast.info('Your Stripe onboarding link is ready below.');
       } else if (!result?.success && !result?.accountId) {
         toast.error(result?.message || 'Could not create the payout account. Is the Cloud Function deployed?');
         return;
@@ -250,7 +252,10 @@ export default function CreatorPayoutScreen() {
         const connected = settings?.status === 'ready';
         setStripeConnected(connected);
         setPayoutAccountId(settings?.stripeAccountId || null);
-        if (connected) toast.success('Payout account connected');
+        if (connected) {
+          setOnboardingUrl(null);
+          toast.success('Payout account connected');
+        }
       } catch {
         // Status stays as previously loaded; the reload will reconcile.
       }
@@ -310,10 +315,13 @@ export default function CreatorPayoutScreen() {
   const progressPercent = balance == null ? 0 : Math.min(100, Math.round((balance / MIN_WITHDRAWAL_COINS) * 100));
 
   return (
-    <div className={cn(
-      "min-h-screen pb-24 transition-colors",
-      isDark ? "bg-[#03071B] text-white" : "bg-[#F6F8FC] text-slate-900"
-    )}>
+    <div
+      data-material-tier={tier}
+      className={cn(
+        "min-h-screen pb-24 transition-colors",
+        isDark ? "bg-[#03071B] text-white" : "bg-[#F6F8FC] text-slate-900"
+      )}
+    >
       <main className="max-w-4xl mx-auto px-4 py-4 sm:py-6 space-y-6">
         {/* In-page utility bar (TopAppBar handles main app title and back navigation) */}
         <div className="flex items-center justify-between gap-3">
@@ -328,7 +336,7 @@ export default function CreatorPayoutScreen() {
             type="button"
             onClick={loadData}
             className={cn(
-              "min-h-[40px] px-3.5 py-2 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0",
+              "min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0",
               isDark ? "border-white/[0.1] bg-[#080F2E] hover:bg-white/[0.06] text-slate-200" : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
             )}
           >
@@ -449,16 +457,62 @@ export default function CreatorPayoutScreen() {
               onClick={handleConnectStripe}
               disabled={connectingStripe || stripeConnected}
               className={cn(
-                "min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0",
+                "min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5",
                 stripeConnected
                   ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
                   : "text-white hover:opacity-95 active:scale-95"
               )}
               style={!stripeConnected ? { background: BRAND_GRADIENT } : undefined}
             >
-              {connectingStripe ? 'Connecting...' : stripeConnected ? '✓ Connected' : 'Connect Stripe'}
+              {connectingStripe ? (
+                <span>Connecting...</span>
+              ) : stripeConnected ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Connected</span>
+                </>
+              ) : (
+                <span>Connect Stripe</span>
+              )}
             </button>
           </div>
+
+          {onboardingUrl && !stripeConnected && (
+            <div className={cn(
+              "mt-4 pt-4 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3",
+              isDark ? "border-white/[0.08]" : "border-slate-200"
+            )}>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Complete your Stripe Express verification, then tap Refresh above once finished.
+              </p>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={onboardingUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ background: BRAND_GRADIENT }}
+                  className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 hover:opacity-95"
+                >
+                  <span>Continue Stripe Onboarding</span>
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                </a>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await copyToClipboard(onboardingUrl);
+                    toast.success('Stripe onboarding link copied');
+                  }}
+                  aria-label="Copy Stripe onboarding link"
+                  className={cn(
+                    "min-h-[44px] min-w-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer",
+                    isDark ? "border-white/[0.12] bg-white/[0.05] text-slate-200" : "border-slate-200 bg-slate-50 text-slate-700"
+                  )}
+                >
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Breakdown Stats */}
@@ -626,7 +680,7 @@ export default function CreatorPayoutScreen() {
                 type="submit"
                 disabled={creatingLink}
                 style={{ background: BRAND_GRADIENT }}
-                className="w-full py-2.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {creatingLink && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{creatingLink ? 'Creating…' : 'Create Affiliate Link'}</span>
@@ -649,7 +703,7 @@ export default function CreatorPayoutScreen() {
                         await copyToClipboard(lnk.destinationUrl);
                         toast.success('Affiliate URL copied');
                       }}
-                      className="p-2 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                      className="min-h-[44px] min-w-[44px] p-2 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer shrink-0 flex items-center justify-center"
                     >
                       <Copy className="w-3.5 h-3.5" />
                     </button>
@@ -677,7 +731,7 @@ export default function CreatorPayoutScreen() {
                   onChange={(e) => setPromoForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
                   placeholder="ARVDOUL20"
                   className={cn(
-                    "px-3.5 py-2 rounded-xl border text-xs font-mono uppercase outline-none",
+                    "min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-mono uppercase outline-none",
                     isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
                   )}
                 />
@@ -688,7 +742,7 @@ export default function CreatorPayoutScreen() {
                   onChange={(e) => setPromoForm((f) => ({ ...f, discountText: e.target.value }))}
                   placeholder="20% off first order"
                   className={cn(
-                    "px-3.5 py-2 rounded-xl border text-xs outline-none",
+                    "min-h-[44px] px-3.5 py-2 rounded-xl border text-xs outline-none",
                     isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
                   )}
                 />
@@ -697,7 +751,7 @@ export default function CreatorPayoutScreen() {
                 type="submit"
                 disabled={creatingPromo}
                 style={{ background: BRAND_GRADIENT }}
-                className="w-full py-2.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {creatingPromo && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{creatingPromo ? 'Creating…' : 'Create Promo Code'}</span>
@@ -713,10 +767,10 @@ export default function CreatorPayoutScreen() {
                       await copyToClipboard(pc.code);
                       toast.success(`Copied ${pc.code}`);
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs font-mono font-bold text-amber-500 flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs font-mono font-bold text-amber-500 flex items-center gap-1.5 cursor-pointer"
                   >
                     <span>{pc.code}</span>
-                    {pc.discountText && <span className="font-sans font-normal text-slate-400">· {pc.discountText}</span>}
+                    {pc.discountText && <span className="font-sans font-normal text-slate-500 dark:text-slate-400">· {pc.discountText}</span>}
                   </button>
                 ))}
               </div>
@@ -764,24 +818,25 @@ export default function CreatorPayoutScreen() {
       {/* Payout Request Modal */}
       <AnimatePresence>
         {requestModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className={cn("fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70", blurEnabled ? "backdrop-blur-sm" : "")}>
             <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
+              initial={motionEnabled ? { scale: 0.95, opacity: 0 } : false}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
+              exit={motionEnabled ? { scale: 0.95, opacity: 0 } : undefined}
+              transition={motionEnabled ? undefined : { duration: 0 }}
               className={cn(
-                "w-full max-w-md rounded-arvdoul-xl border p-6 shadow-2xl",
-                isDark ? "bg-arvdoul-surface border-arvdoul-border text-white" : "bg-white border-slate-200 text-slate-900"
+                "w-full max-w-md rounded-2xl border p-6 shadow-2xl",
+                isDark ? "bg-[#080F2E] border-white/[0.12] text-white" : "bg-white border-slate-200 text-slate-900"
               )}
             >
               <h2 className="text-lg font-bold font-display mb-1">Request Creator Payout</h2>
-              <p className="text-xs text-arvdoul-text-secondary mb-4">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
                 Withdraw coins to your connected Stripe payout account. PayPal is not supported.
               </p>
 
               <form onSubmit={handleRequestPayout} className="space-y-4">
                 {!stripeConnected && (
-                  <div className="flex items-start gap-2 rounded-arvdoul-sm border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-400">
+                  <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-500 dark:text-amber-300">
                     <CreditCard className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
                     <span>Connect a Stripe payout account before you can withdraw.</span>
                   </div>
@@ -799,12 +854,12 @@ export default function CreatorPayoutScreen() {
                     onChange={(e) => setWithdrawAmount(e.target.value)}
                     placeholder={`Min: ${MIN_WITHDRAWAL_COINS}`}
                     className={cn(
-                      "w-full px-3.5 py-2.5 rounded-arvdoul-sm text-xs border outline-none",
-                      isDark ? "bg-black/30 border-arvdoul-border text-white" : "bg-slate-50 border-slate-300"
+                      "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs border outline-none",
+                      isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
                     )}
                   />
                   {withdrawAmount && (
-                    <p className="text-[11px] text-emerald-400 mt-1">
+                    <p className="text-[11px] text-emerald-500 dark:text-emerald-400 mt-1">
                       Estimated payout: ${coinsToUsd(withdrawAmount).toFixed(2)} USD
                     </p>
                   )}
@@ -815,8 +870,8 @@ export default function CreatorPayoutScreen() {
                     type="button"
                     onClick={() => setRequestModal(false)}
                     className={cn(
-                      "flex-1 py-2.5 rounded-arvdoul-sm text-xs font-bold border",
-                      isDark ? "border-arvdoul-border hover:bg-white/5" : "border-slate-200 hover:bg-slate-50"
+                      "flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold border cursor-pointer",
+                      isDark ? "border-white/[0.12] hover:bg-white/5" : "border-slate-200 hover:bg-slate-50"
                     )}
                   >
                     Cancel
@@ -825,7 +880,7 @@ export default function CreatorPayoutScreen() {
                     type="submit"
                     disabled={submitting}
                     style={{ background: BRAND_GRADIENT }}
-                    className="flex-1 py-2.5 rounded-arvdoul-sm text-xs font-bold text-white hover:brightness-110 active:scale-95 disabled:opacity-50 cursor-pointer"
+                    className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold text-white hover:brightness-110 active:scale-95 disabled:opacity-50 cursor-pointer"
                   >
                     {submitting ? 'Processing...' : 'Confirm Withdrawal'}
                   </button>

@@ -12,11 +12,26 @@ import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
 import { pickDisplayName } from '../services/profileReadModel.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
-import { Coins, Loader2, Send } from 'lucide-react';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { Coins, Loader2, Send, Heart, Crown, Gem, Rocket, Sparkles, Gift } from 'lucide-react';
 
 import { VIRTUAL_GIFTS as GIFTS } from '../data/videoData';
 import { LazyImage } from '../components/Shared/LazyImage';
 import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
+
+const GIFT_ICON_MAP = {
+  heart: Heart,
+  crown: Crown,
+  diamond: Gem,
+  rocket: Rocket,
+  galaxy: Sparkles,
+};
+
+function renderGiftIcon(gift, className = 'w-6 h-6') {
+  const key = String(gift?.type || gift?.id || '').toLowerCase();
+  const Icon = GIFT_ICON_MAP[key] || Gift;
+  return <Icon className={className} aria-hidden="true" />;
+}
 
 export default function GiftScreen() {
   const { userId } = useParams();
@@ -25,6 +40,7 @@ export default function GiftScreen() {
   const { theme } = useTheme();
   const isDark = theme !== 'light';
   const isSelfGift = Boolean(user?.uid && userId === user.uid);
+  const { blurEnabled, motionEnabled, tier } = useAdaptiveMaterial();
 
   const [recipient, setRecipient] = useState(null);
   const [balance, setBalance] = useState(null);
@@ -36,8 +52,8 @@ export default function GiftScreen() {
   const colors = {
     bg: isDark ? 'bg-[#03071B] text-slate-100' : 'bg-[#F6F8FC] text-slate-900',
     card: isDark
-      ? 'bg-white/[0.03] backdrop-blur-2xl border-white/[0.08]'
-      : 'bg-white/95 backdrop-blur-xl border-slate-200/90 shadow-sm',
+      ? cn('bg-white/[0.03] border-white/[0.08]', blurEnabled ? 'backdrop-blur-2xl' : '')
+      : cn('bg-white/95 border-slate-200/90 shadow-sm', blurEnabled ? 'backdrop-blur-xl' : ''),
     text: isDark ? 'text-white' : 'text-slate-900',
     secondary: isDark ? 'text-slate-400' : 'text-slate-600',
   };
@@ -106,8 +122,9 @@ export default function GiftScreen() {
         { giftType: selected.type || selected.id, giftName: selected.name }
       );
       if (res?.success) {
-        toast.success(`${selected.emoji} ${selected.name} sent to ${recipient.name}!`);
+        toast.success(`${selected.name} sent to ${recipient.name}!`);
         setBalance((b) => (b == null ? null : Math.max(0, b - selected.coins)));
+        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
       } else {
         toast.error(res?.message || 'Gift could not be sent.');
       }
@@ -119,12 +136,12 @@ export default function GiftScreen() {
   };
 
   return (
-    <div className={cn('min-h-screen pb-16 transition-colors', colors.bg)}>
+    <div data-material-tier={tier} className={cn('min-h-screen pb-16 transition-colors', colors.bg)}>
       <ScreenHeader
         title="Send Gift"
         onBack={() => navigate(-1)}
         actions={
-          <div className={cn('flex items-center gap-1.5 text-sm font-semibold tabular-nums px-3 py-1.5 rounded-xl border', colors.card, colors.text)}>
+          <div className={cn('min-h-[44px] flex items-center gap-1.5 text-sm font-semibold tabular-nums px-3 py-1.5 rounded-xl border', colors.card, colors.text)}>
             <Coins className="w-4 h-4 text-amber-500" aria-hidden="true" />
             <span>
               {balanceLoading
@@ -160,24 +177,32 @@ export default function GiftScreen() {
 
         {/* Gift picker */}
         <div className="grid grid-cols-3 gap-3 mb-6">
-          {GIFTS.map((g) => (
-            <motion.button
-              key={g.id || g.type}
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              onClick={() => setSelected(g)}
-              className={cn(
-                'min-h-[104px] rounded-2xl p-4 border transition-all cursor-pointer flex flex-col items-center justify-center',
-                selected.id === g.id
-                  ? 'border-purple-500 bg-purple-500/15 shadow-lg'
-                  : colors.card
-              )}
-            >
-              <div className="text-3xl mb-1">{g.emoji}</div>
-              <p className={cn('text-sm font-semibold', colors.text)}>{g.name}</p>
-              <p className="text-xs text-amber-500 font-semibold tabular-nums">{g.coins} coins</p>
-            </motion.button>
-          ))}
+          {GIFTS.map((g) => {
+            const isSelected = selected.id === g.id || selected.type === g.type;
+            return (
+              <motion.button
+                key={g.id || g.type}
+                type="button"
+                whileTap={motionEnabled ? { scale: 0.95 } : undefined}
+                onClick={() => setSelected(g)}
+                className={cn(
+                  'min-h-[108px] rounded-2xl p-4 border transition-all cursor-pointer flex flex-col items-center justify-center gap-1.5',
+                  isSelected
+                    ? 'border-purple-500 bg-purple-500/15 shadow-lg'
+                    : colors.card
+                )}
+              >
+                <div className={cn(
+                  'w-10 h-10 rounded-xl flex items-center justify-center',
+                  isSelected ? 'text-purple-400 bg-purple-500/20' : 'text-amber-500 bg-amber-500/10'
+                )}>
+                  {renderGiftIcon(g, 'w-5 h-5')}
+                </div>
+                <p className={cn('text-sm font-semibold', colors.text)}>{g.name}</p>
+                <p className="text-xs text-amber-500 font-semibold tabular-nums">{g.coins} coins</p>
+              </motion.button>
+            );
+          })}
         </div>
 
         {/* Send */}
@@ -189,7 +214,7 @@ export default function GiftScreen() {
           className="min-h-[48px] w-full py-3.5 rounded-2xl font-bold text-white shadow-lg flex items-center justify-center gap-2 transition hover:brightness-110 disabled:opacity-50 cursor-pointer"
         >
           {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
-          <span>{sending ? 'Sending…' : `Send ${selected.emoji} (${selected.coins} coins)`}</span>
+          <span>{sending ? 'Sending…' : `Send ${selected.name} (${selected.coins} coins)`}</span>
         </button>
       </main>
     </div>

@@ -1346,7 +1346,10 @@ const UltimateAppleAuth = React.memo(({ onSuccess, onError, step1Data, onGoToLog
               type="button"
               onClick={onGoToLogin}
               style={{
-                padding: "7px 12px",
+                display: "inline-flex",
+                alignItems: "center",
+                minHeight: 44,
+                padding: "0 14px",
                 borderRadius: 10,
                 border: "1px solid currentColor",
                 background: "transparent",
@@ -1368,7 +1371,8 @@ const UltimateAppleAuth = React.memo(({ onSuccess, onError, step1Data, onGoToLog
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
-                padding: "6px 12px",
+                minHeight: 44,
+                padding: "0 14px",
                 borderRadius: 999,
                 fontSize: 12,
                 fontWeight: 700,

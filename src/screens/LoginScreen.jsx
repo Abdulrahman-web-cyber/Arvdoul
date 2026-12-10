@@ -1015,7 +1015,7 @@ const UltimateAppleAuth = React.memo(({ onSuccess, onError, onSwitchMethod, load
               <button
                 type="button"
                 className="av2-btn-alt"
-                style={{ width: "auto", minHeight: 38, padding: "0 12px", fontSize: 12 }}
+                style={{ width: "auto", minHeight: 44, padding: "0 14px", fontSize: 12 }}
                 onClick={() => onSwitchMethod('email')}
               >
                 Sign in with Email
@@ -1023,10 +1023,18 @@ const UltimateAppleAuth = React.memo(({ onSuccess, onError, onSwitchMethod, load
               <button
                 type="button"
                 className="av2-btn-alt"
-                style={{ width: "auto", minHeight: 38, padding: "0 12px", fontSize: 12 }}
+                style={{ width: "auto", minHeight: 44, padding: "0 14px", fontSize: 12 }}
                 onClick={() => onSwitchMethod('google')}
               >
                 Sign in with Google
+              </button>
+              <button
+                type="button"
+                className="av2-btn-alt"
+                style={{ width: "auto", minHeight: 44, padding: "0 14px", fontSize: 12 }}
+                onClick={() => onSwitchMethod('phone')}
+              >
+                Sign in with Phone
               </button>
             </div>
           )}
@@ -1039,7 +1047,8 @@ const UltimateAppleAuth = React.memo(({ onSuccess, onError, onSwitchMethod, load
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
-                padding: "6px 12px",
+                minHeight: 44,
+                padding: "0 14px",
                 borderRadius: 999,
                 fontSize: 12,
                 fontWeight: 700,

@@ -142,14 +142,22 @@ const CreatorCard = memo(({
 
   return (
     <motion.div
+      role="button"
+      tabIndex={0}
       initial={motionEnabled ? { opacity: 0, y: 14 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={motionEnabled ? { delay: index * 0.04 } : { duration: 0 }}
       whileHover={motionEnabled ? { y: -4 } : undefined}
       whileTap={motionEnabled ? { scale: 0.98 } : undefined}
       onClick={handleClick}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof Element && e.target.closest('button, a'))) {
+          e.preventDefault();
+          handleClick();
+        }
+      }}
       className={cn(
-        'flex-shrink-0 w-[192px] h-[252px] rounded-3xl overflow-hidden',
+        'flex-shrink-0 w-[192px] h-[252px] rounded-3xl overflow-hidden focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
         blurEnabled && 'backdrop-blur-2xl',
         'border snap-start cursor-pointer transition-shadow duration-300',
         isDark

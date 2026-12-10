@@ -32,6 +32,7 @@ import GlassButton from '../components/UI/GlassButton';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { LazyImage } from '../components/Shared/LazyImage';
 import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 
 const sumKnownMetric = (list, selector) => {
   let seen = false;
@@ -362,6 +363,7 @@ const VideoAnalyticsScreen = () => {
  */
 const OverviewTab = ({ analytics }) => {
   const { isDark } = useTheme();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const { overview } = analytics;
 
   const num = (v, fmt = formatViewCount) => (v === null || v === undefined ? '—' : fmt(v));
@@ -420,10 +422,10 @@ const OverviewTab = ({ analytics }) => {
         {stats.map((stat, index) => (
           <motion.div
             key={stat.label}
-            initial={{ opacity: 0, y: 20 }}
+            initial={motionEnabled ? { opacity: 0, y: 20 } : false}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.05 }}
-            className={`p-4 rounded-2xl border backdrop-blur-xl ${
+            transition={motionEnabled ? { delay: index * 0.05 } : { duration: 0 }}
+            className={`p-4 rounded-2xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
               isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
             }`}
           >
@@ -488,6 +490,7 @@ const OverviewTab = ({ analytics }) => {
  */
 const VideosTab = ({ videos }) => {
   const { isDark } = useTheme();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const navigate = useNavigate();
 
   return (
@@ -514,10 +517,10 @@ const VideosTab = ({ videos }) => {
         videos.map((video, index) => (
           <motion.div
             key={video.id}
-            initial={{ opacity: 0, y: 20 }}
+            initial={motionEnabled ? { opacity: 0, y: 20 } : false}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.05 }}
-            className={`p-4 rounded-2xl border backdrop-blur-xl flex flex-col sm:flex-row gap-4 ${
+            transition={motionEnabled ? { delay: index * 0.05 } : { duration: 0 }}
+            className={`p-4 rounded-2xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}flex flex-col sm:flex-row gap-4 ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
             }`}
           >
@@ -624,6 +627,7 @@ const VideosTab = ({ videos }) => {
  */
 const AudienceTab = ({ audience }) => {
   const { isDark } = useTheme();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const hasAnyDemographics =
     audience.demographics.age.length > 0 ||
     audience.demographics.gender.length > 0 ||
@@ -644,9 +648,10 @@ const AudienceTab = ({ audience }) => {
   return (
     <div className="space-y-6">
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={motionEnabled ? { opacity: 0, y: 20 } : false}
         animate={{ opacity: 1, y: 0 }}
-        className={`p-6 rounded-3xl border backdrop-blur-xl ${
+        transition={motionEnabled ? undefined : { duration: 0 }}
+        className={`p-6 rounded-3xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
           isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
         }`}
       >
@@ -657,9 +662,9 @@ const AudienceTab = ({ audience }) => {
               <span className={`w-16 text-sm ${isDark ? 'text-white/60' : 'text-slate-600'}`}>{item.range}</span>
               <div className={`flex-1 h-3 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-slate-200'}`}>
                 <motion.div
-                  initial={{ width: 0 }}
+                  initial={motionEnabled ? { width: 0 } : false}
                   animate={{ width: `${item.percentage}%` }}
-                  transition={{ duration: 0.5 }}
+                  transition={motionEnabled ? { duration: 0.5 } : { duration: 0 }}
                   className="h-full rounded-full"
                   style={{ background: ARVDOUL_GRADIENT }}
                 />
@@ -671,10 +676,10 @@ const AudienceTab = ({ audience }) => {
       </motion.div>
 
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={motionEnabled ? { opacity: 0, y: 20 } : false}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className={`p-6 rounded-3xl border backdrop-blur-xl ${
+        transition={motionEnabled ? { delay: 0.1 } : { duration: 0 }}
+        className={`p-6 rounded-3xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
           isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
         }`}
       >
@@ -695,10 +700,10 @@ const AudienceTab = ({ audience }) => {
       </motion.div>
 
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={motionEnabled ? { opacity: 0, y: 20 } : false}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        className={`p-6 rounded-3xl border backdrop-blur-xl ${
+        transition={motionEnabled ? { delay: 0.2 } : { duration: 0 }}
+        className={`p-6 rounded-3xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
           isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
         }`}
       >
@@ -722,6 +727,7 @@ const AudienceTab = ({ audience }) => {
  */
 const RevenueTab = ({ revenue }) => {
   const { isDark } = useTheme();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const navigate = useNavigate();
   const { user } = useAuth();
   const [payout, setPayout] = useState({ loading: true, settings: null, pendingCoins: null, lastPayoutCoins: null });
@@ -782,9 +788,10 @@ const RevenueTab = ({ revenue }) => {
   return (
     <div className="space-y-6">
       <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
+        initial={motionEnabled ? { opacity: 0, scale: 0.95 } : false}
         animate={{ opacity: 1, scale: 1 }}
-        className={`p-8 rounded-3xl border backdrop-blur-xl text-center ${
+        transition={motionEnabled ? undefined : { duration: 0 }}
+        className={`p-8 rounded-3xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}text-center ${
           isDark ? 'bg-white/5 border-purple-500/30' : 'bg-white border-purple-200 shadow-sm'
         }`}
       >
@@ -810,10 +817,10 @@ const RevenueTab = ({ revenue }) => {
         {revenueItems.map((item, index) => (
           <motion.div
             key={item.label}
-            initial={{ opacity: 0, y: 20 }}
+            initial={motionEnabled ? { opacity: 0, y: 20 } : false}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.05 }}
-            className={`p-4 rounded-2xl border backdrop-blur-xl ${
+            transition={motionEnabled ? { delay: index * 0.05 } : { duration: 0 }}
+            className={`p-4 rounded-2xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
               isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
             }`}
           >
@@ -831,10 +838,10 @@ const RevenueTab = ({ revenue }) => {
       </div>
 
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={motionEnabled ? { opacity: 0, y: 20 } : false}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        className={`p-6 rounded-3xl border backdrop-blur-xl ${
+        transition={motionEnabled ? { delay: 0.2 } : { duration: 0 }}
+        className={`p-6 rounded-3xl border ${blurEnabled ? 'backdrop-blur-xl ' : ''}${
           isDark ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200 shadow-sm'
         }`}
       >

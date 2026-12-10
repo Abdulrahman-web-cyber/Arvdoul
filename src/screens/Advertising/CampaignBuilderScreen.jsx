@@ -195,7 +195,7 @@ export default function CampaignBuilderScreen() {
             <button
               type="button"
               onClick={() => navigate('/ads/billing')}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-500 text-white font-semibold"
+              className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-amber-500 text-white font-semibold"
             >
               Fund Ad Account
             </button>
