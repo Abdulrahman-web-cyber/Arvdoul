@@ -146,17 +146,9 @@ export function handleFirestoreError(error, operationType, path) {
   const errInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: user?.uid ?? null,
-      email: user?.email ?? null,
-      emailVerified: user?.emailVerified ?? null,
       isAnonymous: user?.isAnonymous ?? null,
       tenantId: user?.tenantId ?? null,
-      providerInfo: (user?.providerData || []).map((p) => ({
-        providerId: p.providerId,
-        displayName: p.displayName,
-        email: p.email,
-        photoUrl: p.photoURL,
-      })),
+      providerIds: (user?.providerData || []).map((p) => p.providerId),
     },
     operationType,
     path,

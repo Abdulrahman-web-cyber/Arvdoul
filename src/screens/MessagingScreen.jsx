@@ -1078,7 +1078,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           user?.uid
         )?.catch?.(() => {});
       })
-      .catch(() => {});
+      .catch(logIgnored('src/screens/MessagingScreen.jsx:1081'));
   }, [user?.uid]);
 
   const handleOpenInboxAd = useCallback((adItem) => {
@@ -1093,7 +1093,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
           user?.uid
         )?.catch?.(() => {});
       })
-      .catch(() => {});
+      .catch(logIgnored('src/screens/MessagingScreen.jsx:1081'));
 
     const rawUrl = String(adItem?.clickUrl || adItem?._adData?.clickUrl || '').trim();
     if (rawUrl.startsWith('/')) {

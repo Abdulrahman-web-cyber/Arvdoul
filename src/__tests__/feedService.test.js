@@ -251,10 +251,9 @@ describe('feedService - hidden authors (block + mute)', () => {
     expect(globalThis.__graphMock.getHiddenAuthorIds).toHaveBeenCalledWith('viewer');
   });
 
-  test('a failed graph read hides nobody (fails open, no throw)', async () => {
+  test('a failed graph read withholds the feed (fails closed, no empty set)', async () => {
     globalThis.__graphMock = { getHiddenAuthorIds: jest.fn(async () => { throw new Error('offline'); }) };
-    const hidden = await svc()._getHiddenAuthorsCached('viewer-2');
-    expect(hidden.size).toBe(0);
+    await expect(svc()._getHiddenAuthorsCached('viewer-2')).rejects.toThrow('Safety graph unavailable');
   });
 
   test('invalidateBlockCache drops the cached hidden set so a new block applies at once', async () => {

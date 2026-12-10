@@ -24,7 +24,7 @@ describe('video feed wiring', () => {
   test('VideoFeed records a view for the on-screen video', () => {
     const src = read('src/components/Videos/VideoFeed.jsx');
     expect(src).toContain('videoService.recordVideoView');
-    expect(src).toMatch(/videos\[currentIndex\]\?\.id/);
+    expect(src).toMatch(/videos\[safeIndex\]\?\.id/);
   });
 
   test('VideoFeed resolves the viewer follow state and passes it down', () => {

@@ -16,7 +16,7 @@ describe('platform revenue ledger', () => {
 
   test('subscription invoices record revenue idempotently by Stripe invoice id', () => {
     expect(monetization).toMatch(/collection\('platform_revenue'\)\.doc\(`invoice_\$\{invoice\.id\}`\)/);
-    expect(monetization).toMatch(/grossCents:\s*Number\(invoice\.amount_paid \|\| 0\)/);
+    expect(monetization).toMatch(/grossCents:\s*invoiceGrossCents/);
   });
 
   test('revenue records are retained, never expired by a Firestore TTL', () => {

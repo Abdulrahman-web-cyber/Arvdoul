@@ -140,11 +140,14 @@ class UltimateCommentService {
     if (explicitViewerId) return explicitViewerId;
     try {
       const { getAuthInstance } = await import('../firebase/firebase.js');
+      if (typeof getAuthInstance !== 'function') return null;
       const auth = await getAuthInstance();
       return auth?.currentUser?.uid || null;
     } catch (err) {
-      logger.warn('Comment viewer resolution failed; not filtering', { error: err?.message });
-      return null;
+      // Without a viewer we cannot prove the block/mute filter. Withhold the
+      // comment read rather than returning unfiltered content.
+      logger.error('Comment viewer resolution failed; withholding comments', { error: err?.message });
+      throw err;
     }
   }
 
@@ -154,13 +157,9 @@ class UltimateCommentService {
    */
   async _getHiddenAuthors(viewerId) {
     if (!viewerId) return new Set();
-    try {
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      return await getSocialGraphService().getHiddenAuthorIds(viewerId);
-    } catch (err) {
-      logger.warn('Comment hidden-author read failed; not filtering', { error: err?.message });
-      return new Set();
-    }
+    // A safety read failure must withhold comments, not show unfiltered ones.
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    return getSocialGraphService().getHiddenAuthorIds(viewerId);
   }
 
   async createComment(postId, userId, content, options = {}) {
@@ -1755,7 +1754,10 @@ class UltimateCommentService {
     if (!viewerId || !Array.isArray(comments) || comments.length === 0) return comments;
     const now = Date.now();
     const { doc, getDoc } = this.firestoreMethods;
-    const targetComments = comments.slice(0, 50);
+    // Hydrate every rendered comment, not the first 50. Comments past the cut
+    // showed an unliked state even when the viewer had liked them, and the next
+    // tap then toggled the wrong direction.
+    const targetComments = comments;
 
     await Promise.all(
       targetComments.map(async (c) => {

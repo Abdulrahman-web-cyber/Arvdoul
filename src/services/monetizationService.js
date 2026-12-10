@@ -832,7 +832,7 @@ class MonetizationService {
           return {
             success: true,
             receipt: {
-              id: result.data.receiptId || `cf_${Date.now()}`,
+              id: result.data.receiptId || result.data.transactionId || result.data.allocationId,
               provider: 'stripe',
               serverVerified: true,
               packageId,
@@ -865,7 +865,7 @@ class MonetizationService {
         return {
           success: true,
           receipt: {
-            id: result.data.receiptId || `cf_${Date.now()}`,
+            id: result.data.receiptId || result.data.transactionId || result.data.allocationId,
             provider: 'stripe',
             serverVerified: true,
             packageId,

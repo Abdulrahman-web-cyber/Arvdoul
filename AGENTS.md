@@ -586,10 +586,23 @@ eligibility live in exactly ONE hand-edited file: `src/shared/levelConfig.cjs`
   `permission-denied`. `gift_received` is credited **only** inside `sendGift`
   (the only path that can prove a gift) — do not re-add a client-side award.
   `xpWiring.test.js` guards this.
-- The shared config also owns the economy constants: `COINS_PER_DOLLAR` and
-  `MIN_WITHDRAWAL_COINS`. The wallet/payout screens read them and
-  `functions/monetization.js` `requestWithdrawal` enforces
-  `MIN_WITHDRAWAL_COINS` server-side — never hardcode a payout rate or minimum.
+- The shared config also owns the economy constants: `COINS_PER_DOLLAR`,
+  `MIN_CREATOR_PAYOUT_MINOR` and `MAX_CREATOR_PAYOUT_MINOR`. Coins are
+  non-cash purchased credits: `requestWithdrawal` and `transferCoins` are retired
+  and `addCoins` refuses every client faucet. Creator payouts are cash-only,
+  requested from `creator_balances.availableMinor` through
+  `requestCreatorPayout`; never reintroduce a coin->cash withdrawal, a
+  client-mintable free-coin reason, or a hardcoded payout minimum in a screen.
+- **The admin payout queue reads `creator_payouts`.** `AdminEconomyScreen` loads
+  `ADMIN_LIST_CREATOR_PAYOUTS`, approves through `APPROVE_CREATOR_PAYOUT` and
+  rejects through `REJECT_CREATOR_PAYOUT` (all `assertAdmin`-gated). A payout
+  holds `availableMinor` in `heldMinor` until approval, then moves to
+  `paidMinor`; rejection returns it to `availableMinor`. `withdrawal_requests`
+  is legacy only and is settled from a separate legacy section through
+  `ADMIN_DECIDE_WITHDRAWAL`; do not point the main queue back at it.
+- **Rewarded ads grant XP, never coins.** `watchAd` records `coinsAdded: 0` and
+  returns the real `xpAwarded` from `awardXpSafe`; the sponsored card must not
+  advertise a coin reward.
 - `BOOST_DAILY_RATE_COINS` owns the per-day coin price of a paid post
   promotion. `functions/monetization.js#boostPost` debits it (a
   `functions.config().app.boost_daily_rate` override is still honoured) and
@@ -725,16 +738,29 @@ at debug level with its origin, so "it says it worked but nothing happened" is
 diagnosable instead of invisible. Do not add a new empty catch; do not widen the
 guard.
 
-## Profile privacy scopes are not a data boundary yet
-`users/{uid}` is readable by any signed-in client, and the scoped identity
-fields (`bio`, `tagline`, `location`, `website`, `links`) live on that document.
-`profile.privacy.<section>` is applied only by
-`profileReadModel.projectProfileForViewer`, so a direct `getDoc` reads a
-FOLLOWERS-scoped bio that the UI would have masked (N640). Do not describe the
-scope as a security boundary in docs or UI copy until the fields move to a
-subcollection guarded by `profileSectionReadable` and every reader
-(`AboutScreen`, `passportService`, search hydration) is migrated. The graph
-*list* scopes (`followersList`, `followingList`) are already enforced in rules.
+## The profile identity card is a data boundary
+`users/{uid}` is readable by any signed-in client, so the descriptive identity
+card (`bio`, `tagline`, `location`, `locationCoordinates`, `website`,
+`websiteUrl`, `city`, `country`, `address`, `pronouns`, `profession`,
+`education`, `firstName`, `lastName`, birth-date aliases, `gender`, `links`)
+lives only in `users/{uid}/profile_info/details`. Its read calls
+`profileSectionReadable(userId, 'profileInfo', 'EVERYONE')`, so
+`profile.privacy.profileInfo` is enforced by the rules, not only by
+`profileReadModel.projectProfileForViewer` (N640). `userService` splits those
+fields off every public create/update (`PROFILE_IDENTITY_FIELDS`; do not write
+them to `users/{uid}`), `firestore.rules` rejects them on the public doc
+(`touchesIdentityInfoFields`), and `functions/privacyMigration.js` backfills
+then scrubs legacy copies. The creator suite (`creatorCategory`,
+`inquiriesEmail`, `tipMessage`) lives in `users/{uid}/profile_info/creator`,
+gated by `creatorInfo`, and `getUserProfile` merges both scoped docs
+(server-side relations still decide), so `AboutScreen`, `passportService` and
+search hydrate through the existing service. User search tokens must not copy
+bio/location/profession/creatorCategory onto the public document while their
+scope is narrower than EVERYONE (`buildUserSearchTokens({ includeIdentity,
+includeCreatorInfo })`). `profilePiiBoundary.test.js` and
+`platformSystemsJourneys.test.js` (emulator) fail if a field returns to the
+public document. The graph *list* scopes (`followersList`, `followingList`) were
+already enforced in rules.
 
 ## Gift privacy is enforced by every coin-gift path
 `settings.privacy.whoCanSendGifts` (`everyone` | `friends` | `none`) is read by
@@ -1187,6 +1213,13 @@ subscription per shard is ten persistent listeners per inbox mount. Use
   the `profileStore` binding still holds the real service, so `loadPosts` hits Firestore and
   the assertions observe an empty page (N524). When a service case depends on a mock, assert
   the mock is live (`jest.isMockFunction(...)`) or inject the dependency.
+- Keep `jest` and `babel-jest` at 30.5.2 or newer. Jest 30.4.2's ESM loader races a
+  dynamic `import()` against a CJS `require()` of `src/store/*.js` and fails
+  `uiModulesLoad` with "Cannot require() ES Module ... concurrently". React Router 7
+  passes the full suite on Jest 30.5.2 (6.x is in a high-severity advisory).
+- `package.json` overrides `cross-spawn` to 7.1.2: the 7.0.0-7.1.0 range is a
+  critical Windows command-injection advisory. 8.x is ESM-only and breaks the
+  CommonJS tooling, so stay on 7.1.2.
 - `src/services/*` exports a **facade** (`commentService`, `messagesService`, …) whose methods
   delegate to an instance from `getXService()`. Assigning `service.firestoreMethods = …` or
   `service._privateMethod = …` on the facade changes nothing. Resolve the instance first,
@@ -1419,3 +1452,25 @@ the optional-call form.
   bytes go to IndexedDB and the snapshot stores an `idb://` handle; `blob:`/
   `data:` URLs are rehydrated on load. Persisting a raw `blob:` URL creates a
   project that is dead on reload.
+
+## Server-side graph reads, budgets and lifecycle caps (N774-N783)
+- `functions/graphHelpers.js#readAllEdgeIds` pages `blocks`/`mutes`/`restricts`
+  to exhaustion (500 per request, `startAfter` cursor). Never reintroduce a
+  single `.limit(500)` safety read: it silently stops hiding after the 500th
+  edge. `readMutualBlockIds` is the both-direction block set.
+- `functions/ai.js` reserves the maximum request cost transactionally before the
+  provider call and settles to the real token cost; a failure releases the
+  reservation. A read-only pre-flight lets concurrent requests all pass the cap.
+- `deleteUserData` pages every directional edge collection (follows, blocks,
+  friend/follow requests, mutes, restricts) to exhaustion or offloads the
+  remainder; a fixed 1000-row read leaves orphaned blocks that hide content
+  forever.
+- A question caps at `MAX_ANSWERS` (200): answers live in one post array that
+  every vote/edit rewrites, so an uncapped array eventually exceeds the 1 MiB
+  document limit.
+- Collaboration publish honours `settings.requireReview`; review only accepts a
+  `pending_review` version and publish only an `approved` one.
+- Post separated analytics queries `creator_earnings_ledger` by `postId`, not by
+  filtering the creator's latest 50 rows.
+- The callable-unavailable `markAllAsRead` fallback pages every unread row; a
+  single 100-row page subtracted the whole shard counter over real unread rows.

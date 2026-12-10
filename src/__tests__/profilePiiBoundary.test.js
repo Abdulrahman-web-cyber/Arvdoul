@@ -17,6 +17,8 @@ import {
   SERVER_AUTHORITATIVE_FIELDS,
   splitProfileFields,
 } from '../config/profileContracts.js';
+import { IDENTITY_INFO_FIELDS, CREATOR_INFO_FIELDS } from '../services/profileReadModel.js';
+import { buildUserSearchTokens } from '../utils/searchTokens.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
@@ -84,6 +86,50 @@ describe('firestore.rules PII boundary', () => {
     for (const field of PRIVATE_PROFILE_FIELDS) {
       expect(rules).toContain(`'${field}'`);
     }
+  });
+
+  test('search tokens do not copy a scoped bio onto the public doc (N640)', () => {
+    const profile = {
+      username: 'ada', displayName: 'Ada Lovelace', bio: 'secret diagnosis',
+      profession: 'secret employer', location: 'secret city',
+    };
+    const publicTokens = buildUserSearchTokens(profile, { includeIdentity: false });
+    expect(publicTokens).toContain('ada');
+    expect(publicTokens.join(' ')).not.toMatch(/secret|diagnosis|employer/);
+    const fullTokens = buildUserSearchTokens(profile, { includeIdentity: true });
+    expect(fullTokens.join(' ')).toMatch(/secret/);
+    const userServiceSrc = fs.readFileSync(path.join(ROOT, 'src/services/userService.js'), 'utf8');
+    expect(userServiceSrc).toContain('includeIdentity: (profile.privacy?.profileInfo');
+  });
+
+  test('the scoped identity card is kept off the public users doc (N640)', () => {
+    const block = blockFor('users');
+    expect(block).toContain('!touchesIdentityInfoFields()');
+    expect(block).toContain('!touchesCreatorInfoFields()');
+    for (const field of ['bio', 'location', 'website', 'links', 'tagline']) {
+      expect(rules).toContain(`'${field}'`);
+    }
+    const userServiceSrc = fs.readFileSync(path.join(ROOT, 'src/services/userService.js'), 'utf8');
+    expect(userServiceSrc).toContain('PROFILE_IDENTITY_FIELDS');
+    expect(userServiceSrc).toContain("doc(this.firestore, 'users', userId, 'profile_info', 'details')");
+    expect(userServiceSrc).toContain('delete publicUpdates[field]');
+    const migration = fs.readFileSync(path.join(ROOT, 'functions/privacyMigration.js'), 'utf8');
+    for (const field of ['bio', 'location', 'website', 'links', 'tagline']) {
+      expect(migration).toContain(`'${field}'`);
+    }
+    // The server migration must copy exactly the client's scoped identity set.
+    const identityBlock = migration.slice(
+      migration.indexOf('const IDENTITY_FIELDS = ['),
+      migration.indexOf('];', migration.indexOf('const IDENTITY_FIELDS = [')),
+    );
+    const listed = [...identityBlock.matchAll(/'([A-Za-z]+)'/g)].map((m) => m[1]).sort();
+    expect(listed).toEqual([...IDENTITY_INFO_FIELDS, 'links'].sort());
+    const creatorBlock = migration.slice(
+      migration.indexOf('const CREATOR_FIELDS = ['),
+      migration.indexOf('];', migration.indexOf('const CREATOR_FIELDS = [')),
+    );
+    const creatorListed = [...creatorBlock.matchAll(/'([A-Za-z]+)'/g)].map((m) => m[1]).sort();
+    expect(creatorListed).toEqual([...CREATOR_INFO_FIELDS].sort());
   });
 
   test('the rules helper lists exactly the contract private fields', () => {

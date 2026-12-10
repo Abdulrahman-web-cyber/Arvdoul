@@ -208,7 +208,7 @@ describe('likes - notification + XP wiring', () => {
         return await fn(tx);
       },
     };
-    svc.cache = { delete: () => {} };
+    svc.cache = { get: () => null, set: () => {}, delete: () => {} };
     svc.ensureInitialized = async () => {};
     const { countersManager } = await import('../utils/CountersManager.js');
     jest.spyOn(countersManager, 'incrementInTransaction').mockResolvedValue();

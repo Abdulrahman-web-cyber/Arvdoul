@@ -14,7 +14,15 @@ import { offlineQueue } from '../utils/OfflineQueue.js';
 import { PROFILE_CONSTRAINTS, validateProfileUpdate, PRIVATE_PROFILE_FIELDS, PRIVATE_PROFILE_COLLECTION, splitProfileFields } from "../config/profileContracts.js";
 import { AVATAR_PALETTES } from '../utils/avatarUtils.js';
 import { resolveCapabilities, canReadPresence } from './profileCapabilityEngine.js';
-import { projectProfileForViewer, resolveActorName, IDENTITY_INFO_FIELDS } from './profileReadModel.js';
+import { projectProfileForViewer, resolveActorName, IDENTITY_INFO_FIELDS, CREATOR_INFO_FIELDS } from './profileReadModel.js';
+
+// Descriptive identity that must not live on the signed-in-readable
+// `users/{uid}` document. `profile_info/details` is gated by the
+// `profile.privacy.profileInfo` scope in firestore.rules.
+const PROFILE_IDENTITY_FIELDS = Object.freeze([...IDENTITY_INFO_FIELDS, 'links']);
+// Creator-suite fields have their own `profile.privacy.creatorInfo` scope and
+// therefore their own gated subdocument.
+const PROFILE_CREATOR_FIELDS = Object.freeze([...CREATOR_INFO_FIELDS]);
 import { socialGraphService } from './socialGraphService.js';
 import {
   invalidateWarmConnections,
@@ -670,6 +678,14 @@ class ProfessionalUserService {
         3000,
         null
       ),
+      creatorInfoPromise: this._raceTimeout(
+        getDoc(doc(this.firestore, 'users', uidForReads, 'profile_info', 'creator')).catch((e) => {
+          logger.debug('creator_info read skipped (scope denied)', { userId: uidForReads, error: e?.message });
+          return null;
+        }),
+        3000,
+        null
+      ),
       ownerPresencePromise: (requesterId && isOwnerForReads)
         ? this._raceTimeout(
             getDoc(doc(this.firestore, 'user_presence', uidForReads)).catch((e) => {
@@ -749,12 +765,13 @@ class ProfessionalUserService {
       full
     );
 
-    const [privateSnap, , relationEdge, auth, profileInfoSnap, ownerPresenceSnap] = await Promise.all([
+    const [privateSnap, , relationEdge, auth, profileInfoSnap, creatorInfoSnap, ownerPresenceSnap] = await Promise.all([
       sideReads.privatePromise,
       countersPromise,
       sideReads.relationPromise,
       parallelAuthPromise,
       sideReads.profileInfoPromise,
+      sideReads.creatorInfoPromise,
       sideReads.ownerPresencePromise,
     ]);
 
@@ -788,6 +805,12 @@ class ProfessionalUserService {
         if (infoData[field] !== undefined) full[field] = infoData[field];
       }
     }
+    if (creatorInfoSnap?.exists?.()) {
+      const creatorData = creatorInfoSnap.data() || {};
+      for (const field of CREATOR_INFO_FIELDS) {
+        if (creatorData[field] !== undefined) full[field] = creatorData[field];
+      }
+    }
 
     let authUser = null;
     if (auth?.currentUser && (auth.currentUser.uid === targetUid || requesterId === targetUid)) {
@@ -805,11 +828,14 @@ class ProfessionalUserService {
           ? authUser.displayName
           : (full.email ? full.email.split('@')[0] : `user ${String(targetUid).slice(0, 6)}`);
 
+    // Never synthesize a `user_<uid>` handle: `profileReadModel.isPlaceholderHandle`
+    // rejects it, so a caller that bypasses the projection would render a fake
+    // identity. Leave it empty and let the projection supply a fallback label.
     full.username = (full.username && !full.username.startsWith('user_'))
       ? full.username
       : (isSelfUser && authUser?.email?.split('@')[0])
         ? authUser.email.split('@')[0]
-        : (full.email ? full.email.split('@')[0] : (full.displayName?.toLowerCase().replace(/[^a-z0-9_]/g, '') || (full.username && !full.username.startsWith('user_') ? full.username : `user_${String(targetUid).slice(0, 6)}`)));
+        : (full.email ? full.email.split('@')[0] : (full.displayName?.toLowerCase().replace(/[^a-z0-9_]/g, '') || ''));
 
     full.photoURL = this.getAvatarUrl(targetUid, full.displayName || full.username, full.photoURL);
 
@@ -1056,7 +1082,10 @@ class ProfessionalUserService {
       emailVerified: Boolean(profileData.emailVerified),
       phoneVerified: Boolean(profileData.phoneVerified)
     };
-    profile.searchTokens = buildUserSearchTokens(profile);
+    profile.searchTokens = buildUserSearchTokens(profile, {
+      includeIdentity: (profile.privacy?.profileInfo || 'EVERYONE') === 'EVERYONE',
+      includeCreatorInfo: (profile.privacy?.creatorInfo || 'EVERYONE') === 'EVERYONE',
+    });
 
     // The users_private rules compare these booleans against ID-token claims,
     // not the User object's potentially stale metadata. Refresh and read the
@@ -1104,11 +1133,27 @@ class ProfessionalUserService {
     const usernameDoc = doc(this.firestore, 'usernames', username);
     const privateDoc = doc(this.firestore, PRIVATE_PROFILE_COLLECTION, userId);
     const presenceDoc = doc(this.firestore, 'user_presence', userId);
+    const profileInfoDoc = doc(this.firestore, 'users', userId, 'profile_info', 'details');
+    const creatorInfoDoc = doc(this.firestore, 'users', userId, 'profile_info', 'creator');
 
     const runCreateTransaction = async () => {
       // Split the payload after each claim sync: PII (email, phone, verification
       // flags, coins) goes to users_private/{uid}, while users/{uid} stays PII-free.
       const { publicFields, privateFields } = splitProfileFields(profile);
+      const identityFields = {};
+      for (const field of PROFILE_IDENTITY_FIELDS) {
+        if (publicFields[field] !== undefined) {
+          identityFields[field] = publicFields[field];
+          delete publicFields[field];
+        }
+      }
+      const creatorFields = {};
+      for (const field of PROFILE_CREATOR_FIELDS) {
+        if (publicFields[field] !== undefined) {
+          creatorFields[field] = publicFields[field];
+          delete publicFields[field];
+        }
+      }
 
       await runTransaction(this.firestore, async (transaction) => {
         // Execute ALL reads first before any writes
@@ -1141,15 +1186,15 @@ class ProfessionalUserService {
           if (publicFields.firstName !== undefined) userUpdate.firstName = publicFields.firstName;
           if (publicFields.lastName !== undefined) userUpdate.lastName = publicFields.lastName;
           if (publicFields.username !== undefined && publicFields.username) userUpdate.username = publicFields.username;
-          if (publicFields.bio !== undefined) userUpdate.bio = publicFields.bio;
-          if (publicFields.website !== undefined) userUpdate.website = publicFields.website;
-          if (publicFields.location !== undefined) userUpdate.location = publicFields.location;
-          if (publicFields.gender !== undefined) userUpdate.gender = publicFields.gender;
-          if (publicFields.dob !== undefined) userUpdate.dob = publicFields.dob;
           if (publicFields.photoURL !== undefined && publicFields.photoURL) userUpdate.photoURL = publicFields.photoURL;
-          userUpdate.searchTokens = buildUserSearchTokens({
+          const mergedForTokens = {
             ...(existingUser.data() || {}),
             ...publicFields,
+            ...identityFields,
+          };
+          userUpdate.searchTokens = buildUserSearchTokens(mergedForTokens, {
+            includeIdentity: (mergedForTokens.privacy?.profileInfo || 'EVERYONE') === 'EVERYONE',
+            includeCreatorInfo: (mergedForTokens.privacy?.creatorInfo || 'EVERYONE') === 'EVERYONE',
           });
           if (oldUsernameDoc && existingOldUsernameSnap?.exists() && existingOldUsernameSnap.data()?.userId === userId) {
             transaction.delete(oldUsernameDoc);
@@ -1157,6 +1202,12 @@ class ProfessionalUserService {
           transaction.update(userDoc, userUpdate);
         } else {
           transaction.set(userDoc, publicFields);
+        }
+        if (Object.keys(identityFields).length > 0) {
+          transaction.set(profileInfoDoc, { ...identityFields, updatedAt: serverTimestamp() }, { merge: true });
+        }
+        if (Object.keys(creatorFields).length > 0) {
+          transaction.set(creatorInfoDoc, { ...creatorFields, updatedAt: serverTimestamp() }, { merge: true });
         }
 
         const safePrivateData = {
@@ -1345,59 +1396,70 @@ class ProfessionalUserService {
       }
     }
 
-    const SEARCHABLE_USER_KEYS = ['username', 'displayName', 'firstName', 'lastName', 'bio', 'location', 'profession', 'creatorCategory'];
+    const SEARCHABLE_USER_KEYS = ['username', 'displayName', 'firstName', 'lastName', 'bio', 'location', 'profession', 'creatorCategory', 'privacy', 'inquiriesEmail', 'tipMessage'];
     const touchesSearchable = Boolean(resolvedRenamedUsername) || SEARCHABLE_USER_KEYS.some((k) => sanitizedUpdates[k] !== undefined);
     let searchTokensUpdate = null;
     if (touchesSearchable) {
       const existingProfile = await this.getUserProfile(userId, userId).catch(() => null);
-      searchTokensUpdate = buildUserSearchTokens({
+      const mergedForTokens = {
         ...(existingProfile || {}),
         ...sanitizedUpdates,
         ...(resolvedRenamedUsername ? { username: resolvedRenamedUsername } : {}),
+      };
+      searchTokensUpdate = buildUserSearchTokens(mergedForTokens, {
+        includeIdentity: (mergedForTokens.privacy?.profileInfo || 'EVERYONE') === 'EVERYONE',
+        includeCreatorInfo: (mergedForTokens.privacy?.creatorInfo || 'EVERYONE') === 'EVERYONE',
       });
     }
 
     const userRef = doc(this.firestore, 'users', userId);
+    const profileInfoRef = doc(this.firestore, 'users', userId, 'profile_info', 'details');
+    const creatorInfoRef = doc(this.firestore, 'users', userId, 'profile_info', 'creator');
+    const identityUpdates = {};
+    const creatorUpdates = {};
+    const publicUpdates = { ...sanitizedUpdates };
+    for (const field of PROFILE_IDENTITY_FIELDS) {
+      if (publicUpdates[field] !== undefined) {
+        identityUpdates[field] = publicUpdates[field];
+        delete publicUpdates[field];
+      }
+    }
+    for (const field of PROFILE_CREATOR_FIELDS) {
+      if (publicUpdates[field] !== undefined) {
+        creatorUpdates[field] = publicUpdates[field];
+        delete publicUpdates[field];
+      }
+    }
+    // The identity card is a scope-gated subdocument; `users/{uid}` stays free
+    // of it so a raw getDoc cannot bypass `profile.privacy.profileInfo`.
+    if (Object.keys(identityUpdates).length > 0) {
+      const { setDoc } = await import('firebase/firestore');
+      const identityWrites = {};
+      for (const [field, value] of Object.entries(identityUpdates)) {
+        // An explicit clear (hidden/country-only location) deletes the field.
+        identityWrites[field] = value === null ? deleteField() : value;
+      }
+      await setDoc(profileInfoRef, { ...identityWrites, updatedAt: serverTimestamp() }, { merge: true });
+    }
+    if (Object.keys(creatorUpdates).length > 0) {
+      const { setDoc } = await import('firebase/firestore');
+      const creatorWrites = {};
+      for (const [field, value] of Object.entries(creatorUpdates)) {
+        creatorWrites[field] = value === null ? deleteField() : value;
+      }
+      await setDoc(creatorInfoRef, { ...creatorWrites, updatedAt: serverTimestamp() }, { merge: true });
+    }
+
     const updatePayload = {
-      ...sanitizedUpdates,
+      ...publicUpdates,
       ...(searchTokensUpdate ? { searchTokens: searchTokensUpdate } : {}),
       updatedAt: serverTimestamp()
       // `lastActive` is intentionally NOT written here — presence lives in
       // `user_presence/{uid}` (see updateLastActive) so the `presence` scope can
       // be enforced by the rules (N321).
     };
-    // A null `locationCoordinates` is an explicit clear (privacy switched to
-    // hidden/country_only) — delete the field rather than storing null.
-    if (sanitizedUpdates.locationCoordinates === null) {
-      updatePayload.locationCoordinates = deleteField();
-    }
-    if (Object.keys(sanitizedUpdates).length > 0 || searchTokensUpdate) {
+    if (Object.keys(publicUpdates).length > 0 || searchTokensUpdate) {
       await updateDoc(userRef, updatePayload);
-    }
-
-    // N640: the `profileInfo` scope is only enforceable where the rules can see
-    // the field, so the identity card is also written to
-    // `users/{uid}/profile_info/details`, whose read is gated by
-    // `profileSectionReadable`. Best-effort: the public document remains the
-    // source until phase 3 migrates every reader.
-    const identityUpdates = {};
-    for (const field of IDENTITY_INFO_FIELDS) {
-      if (sanitizedUpdates[field] !== undefined) identityUpdates[field] = sanitizedUpdates[field];
-    }
-    if (Object.keys(identityUpdates).length > 0) {
-      try {
-        const { setDoc } = await import('firebase/firestore');
-        await setDoc(
-          doc(this.firestore, 'users', userId, 'profile_info', 'details'),
-          { ...identityUpdates, updatedAt: serverTimestamp() },
-          { merge: true }
-        );
-      } catch (profileInfoErr) {
-        logger.warn('profile_info dual-write failed (public profile already saved)', {
-          userId,
-          error: profileInfoErr?.message,
-        });
-      }
     }
 
     // Keep Firebase Auth current user in sync if displayName or short http(s) photoURL changed
@@ -3142,7 +3204,6 @@ class ProfessionalUserService {
     await updateDoc(doc(this.firestore, 'users', userId), {
       isProfileComplete: true, profileCompletedAt: serverTimestamp()
     });
-    await this.addCoins(userId, 100, 'profile_complete');
     this._invalidateUserCache(userId, { preserveSafety: true, skipFeedInvalidation: true, emitConnectionsMutated: false });
     return { success: true };
   }

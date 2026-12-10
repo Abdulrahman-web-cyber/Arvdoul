@@ -55,11 +55,11 @@ describe('notificationsService block/mute filtering', () => {
     expect(getHiddenAuthorIds).not.toHaveBeenCalled();
   });
 
-  test('_getHiddenSenders fails open (empty set) when the graph read throws', async () => {
+  test('_getHiddenSenders fails closed when the graph read throws', async () => {
     getHiddenAuthorIds.mockRejectedValue(new Error('offline'));
     const svc = getNotificationsService();
     svc.hiddenSendersCache.clear();
-    expect((await svc._getHiddenSenders('viewer-err')).size).toBe(0);
+    await expect(svc._getHiddenSenders('viewer-err')).rejects.toThrow('offline');
   });
 
   test('_filterHiddenSenders drops hidden senders but keeps system notifications', () => {

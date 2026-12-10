@@ -90,7 +90,6 @@ import {
   CheckCheck,
   Check,
   UserPlus,
-  ShieldCheck,
 } from "lucide-react";
 import { REPORT_REASONS } from '../utils/videoUtils';
 import { pickDisplayName } from '../services/profileReadModel.js';
@@ -98,7 +97,6 @@ import { format, isSameDay } from "date-fns";
 import { LazyImage } from '../components/Shared/LazyImage';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import AddGroupMembersModal from '../components/messaging/AddGroupMembersModal.jsx';
-import SafetyNumberModal from '../components/messaging/SafetyNumberModal.jsx';
 import {
   CHAT_THEME_EVENT,
   getConversationThemeId,
@@ -258,7 +256,6 @@ export default function ChatScreen() {
   const [runningConvAction, setRunningConvAction] = useState(false);
   const [exportingChat, setExportingChat] = useState(false);
   const [showAddMembersModal, setShowAddMembersModal] = useState(false);
-  const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [chatThemeId, setChatThemeId] = useState(() => getConversationThemeId(uidSeed, conversationId));
   const [lightboxMediaId, setLightboxMediaId] = useState(null);
   const [droppedFiles, setDroppedFiles] = useState(null);
@@ -778,7 +775,7 @@ export default function ChatScreen() {
         if (res?.success && res.conversation) {
           setConversation(res.conversation);
         }
-      }).catch(() => {});
+      }).catch(logIgnored('src/screens/ChatScreen.jsx:781'));
     };
     window.addEventListener('arvdoul:conversation-updated', onConvUpdated);
     return () => {
@@ -3244,20 +3241,6 @@ export default function ChatScreen() {
               </button>
             </div>
 
-            {otherParticipants.length === 1 && (
-              <button
-                type="button"
-                onClick={() => setShowSafetyModal(true)}
-                className={cn(
-                  'w-full min-h-[44px] mb-4 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/15' : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                )}
-              >
-                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                <span>Verify Encryption Safety Code</span>
-              </button>
-            )}
-
             {conversation?.type === 'group' && canInviteMembers && (
               <button
                 type="button"
@@ -4365,16 +4348,6 @@ export default function ChatScreen() {
         }}
       />
 
-      {otherParticipants.length === 1 && (
-        <SafetyNumberModal
-          isOpen={showSafetyModal}
-          onClose={() => setShowSafetyModal(false)}
-          conversationId={conversationId}
-          currentUserId={uid}
-          peerUserId={otherParticipants[0]}
-          peerName={title}
-        />
-      )}
     </div>
   );
 }

@@ -49,7 +49,7 @@ describe('N505 — content images load through LazyImage', () => {
 
   test('the LazyImage primitive defaults to lazy + async decode', () => {
     const s = fs.readFileSync(path.join(srcDir, 'components/Shared/LazyImage.jsx'), 'utf8');
-    expect(s).toContain("loading = 'lazy'");
+    expect(s).toContain("loading: loadingProp = 'lazy'");
     expect(s).toContain("decoding = 'async'");
     expect(s).toContain('loading={loading}');
     expect(s).toContain('decoding={decoding}');

@@ -26,6 +26,10 @@ const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
 
 const MAX_ANSWER_LENGTH = 5000;
+// Answers live in one array on the post document; every vote/edit rewrites it.
+// Without a cap a question could grow past Firestore's 1 MiB document limit,
+// which makes the post permanently unwritable (no answer, edit or vote).
+const MAX_ANSWERS = 200;
 
 function stripHtml(value) {
   return String(value || '').replace(/<[^>]*>/g, '').trim();
@@ -156,6 +160,9 @@ exports.addAnswer = functions.https.onCall(async (data, context) => {
         throw new functions.https.HttpsError('failed-precondition', 'This question is closed');
       }
       const answers = normaliseAnswers(question.answers);
+      if (answers.length >= MAX_ANSWERS) {
+        throw new functions.https.HttpsError('failed-precondition', 'This question has reached its answer limit');
+      }
       answers.push({
         id: answerId,
         userId: uid,

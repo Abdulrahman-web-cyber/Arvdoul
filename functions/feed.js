@@ -16,6 +16,7 @@ const db = admin.firestore();
 db.settings({ ignoreUndefinedProperties: true });
 
 const { assertAdmin } = require('./auth');
+const { readMutualBlockIds } = require('./graphHelpers');
 
 // ----------------------------------------------------------------------
 // CONSTANTS
@@ -43,15 +44,7 @@ const STUCK_TASK_TIMEOUT_MS = 10 * 60 * 1000;
  */
 async function resolveHiddenAuthorIds(userId) {
   if (!userId) return new Set();
-  const [outgoing, incoming] = await Promise.all([
-    db.collection('blocks').where('blockerId', '==', userId).get(),
-    db.collection('blocks').where('blockedId', '==', userId).get(),
-  ]);
-  const ids = new Set();
-  outgoing.docs.forEach((d) => ids.add(d.data().blockedId));
-  incoming.docs.forEach((d) => ids.add(d.data().blockerId));
-  ids.delete(userId);
-  return ids;
+  return readMutualBlockIds(userId);
 }
 
 async function commitBatchWithRetry(batch, maxRetries = 5) {

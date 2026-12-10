@@ -376,7 +376,13 @@ exports.reviewCollaborationContent = functions.https.onCall(async (data, context
     : decision === 'changes_requested' ? REVIEW_STATES.CHANGES_REQUESTED
       : REVIEW_STATES.DRAFT;
   const versionRef = db.doc(`collaboration_projects/${projectId}/content/${versionId}`);
-  if (!(await versionRef.get()).exists) throw httpError('not-found', 'Content version not found.');
+  const versionSnap = await versionRef.get();
+  if (!versionSnap.exists) throw httpError('not-found', 'Content version not found.');
+  // A review decision only applies to a version actually submitted for review;
+  // otherwise a reviewer could silently rewrite a draft/published state.
+  if (versionSnap.data().state !== REVIEW_STATES.PENDING_REVIEW) {
+    throw httpError('failed-precondition', 'This version is not awaiting review.');
+  }
   await versionRef.update({
     state,
     reviewedBy: uid,
@@ -392,9 +398,16 @@ exports.publishCollaborationContent = functions.https.onCall(async (data, contex
   await checkRateLimit(uid, 'publishCollaborationContent', 30, 60000);
 
   const { projectId, versionId } = data || {};
-  await requirePermission(projectId, uid, 'content.publish');
+  const { data: project } = await requirePermission(projectId, uid, 'content.publish');
   const versionRef = db.doc(`collaboration_projects/${projectId}/content/${versionId}`);
-  if (!(await versionRef.get()).exists) throw httpError('not-found', 'Content version not found.');
+  const versionSnap = await versionRef.get();
+  if (!versionSnap.exists) throw httpError('not-found', 'Content version not found.');
+  // `settings.requireReview` is the project's review policy. Publishing from
+  // the callable previously skipped it entirely, so an editor could push a
+  // draft that no reviewer ever approved.
+  if (project.settings?.requireReview !== false && versionSnap.data().state !== REVIEW_STATES.APPROVED) {
+    throw httpError('failed-precondition', 'This version must be approved before it can be published.');
+  }
   await versionRef.update({
     state: REVIEW_STATES.PUBLISHED,
     publishedBy: uid,

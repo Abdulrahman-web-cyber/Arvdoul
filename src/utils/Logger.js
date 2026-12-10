@@ -14,7 +14,7 @@ export const LOG_LEVELS = { debug: 10, info: 20, warn: 30, error: 40, fatal: 50 
 // Keys whose values are redacted entirely.
 const REDACT_KEYS = /password|passwd|secret|token|api[_-]?key|authorization|auth|cookie|credential|private[_-]?key|refresh[_-]?token/i;
 
-// Keys that carry PII - value kept but flagged (privacy-aware logging).
+// Keys that carry PII - redact the value like a secret.
 const PII_KEYS = /email|phone|mobile|ip[_-]?address|address|ssn|dob|birthdate/i;
 
 let GLOBAL_CORRELATION_ID = null;
@@ -104,7 +104,7 @@ export function getCorrelationId() {
 }
 
 function sanitizeValue(key, value) {
-  if (REDACT_KEYS.test(key)) return '[REDACTED]';
+  if (REDACT_KEYS.test(key) || PII_KEYS.test(key)) return '[REDACTED]';
   return value;
 }
 

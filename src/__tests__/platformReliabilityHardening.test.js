@@ -19,6 +19,7 @@ const require = createRequire(import.meta.url);
 
 describe('monetization revenue safety', () => {
   const monetization = read('functions/monetization.js');
+  const creatorFinance = read('functions/creatorFinance.js');
   const config = require('../../src/shared/levelConfig.cjs');
 
   test('subscription grants are worth less than their cash price at the payout rate', () => {
@@ -41,9 +42,12 @@ describe('monetization revenue safety', () => {
     expect(monetization).toContain('invoice.paid === true || Number(invoice.amount_paid || 0) > 0');
   });
 
-  test('manual review is reachable and the cooldown reads the private balance doc', () => {
-    expect(monetization).toContain('const requiresReview = amount >= MANUAL_REVIEW_THRESHOLD;');
-    expect(monetization).toContain('privateData.lastWithdrawalCompletedAt');
+  test('creator payouts are reviewed and held from cash earnings, not coins', () => {
+    expect(monetization).toContain('Coin withdrawals are disabled.');
+    expect(monetization).not.toContain('lastWithdrawalCompletedAt');
+    expect(creatorFinance).toContain("status: 'pending_review'");
+    expect(creatorFinance).toContain('heldMinor');
+    expect(creatorFinance).toContain('creator_payouts');
   });
 
   test('failed renewals and subscription updates revoke entitlement', () => {
@@ -54,11 +58,11 @@ describe('monetization revenue safety', () => {
     expect(monetization).toContain("case 'account.application.deauthorized'");
   });
 
-  test('every gift path keeps a platform commission and records creator earnings', () => {
-    expect(monetization).toContain('const splitGiftValue = (gross)');
-    expect(monetization).toContain("platform:gift_commission");
-    expect(monetization.match(/creator_earnings_ledger/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(monetization.match(/splitGiftValue\(giftValue\)/g)?.length).toBeGreaterThanOrEqual(4);
+  test('every gift path records creator cash earnings and platform revenue', () => {
+    expect(creatorFinance).toContain('creator_earnings_ledger');
+    expect(creatorFinance).toContain('platform_revenue');
+    expect(creatorFinance).toContain('creditCreatorEarnings');
+    expect(monetization.match(/settlePurchasedGift\(/g)?.length).toBeGreaterThanOrEqual(3);
   });
 
   test('rewarded ads keep a small, capped payout', () => {

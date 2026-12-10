@@ -73,7 +73,7 @@
     "react-loading-skeleton": "^3.5.0",
     "react-markdown": "^10.1.0",
     "react-modal": "^3.16.3",
-    "react-router-dom": "^6.30.4",
+    "react-router-dom": "^7.18.7",
     "react-select": "^5.10.2",
     "react-swipeable": "^7.0.2",
     "react-virtuoso": "^4.18.7",
@@ -103,7 +103,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.0.2",
     "autoprefixer": "^10.4.16",
-    "babel-jest": "^30.4.1",
+    "babel-jest": "^30.5.2",
     "eslint": "^9.39.2",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react": "^7.37.5",
@@ -111,7 +111,7 @@
     "fake-indexeddb": "^6.2.5",
     "firebase-admin": "^12.7.0",
     "firebase-tools": "^15.32.1",
-    "jest": "^30.4.2",
+    "jest": "^30.5.2",
     "jest-axe": "^11.0.0",
     "jest-environment-jsdom": "^30.4.1",
     "jsdom": "^30.0.1",
@@ -124,6 +124,7 @@
   },
   "overrides": {
     "@grpc/grpc-js": "^1.14.7",
-    "websocket-driver": "^0.8.3"
+    "websocket-driver": "^0.8.3",
+    "cross-spawn": "7.1.2"
   }
 }

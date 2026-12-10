@@ -492,7 +492,8 @@ exports.sendNotification = functions.https.onCall(async (data, context) => {
       return { success: false, skipped: true, reason: 'blocked' };
     }
   } catch (err) {
-    log('WARNING', 'Block check failed; allowing notification', { senderId, recipientId, error: err.message });
+    log('ERROR', 'Block check failed; withholding notification', { senderId, recipientId, error: err.message });
+    throw new functions.https.HttpsError('unavailable', 'Unable to verify notification permissions');
   }
 
   // Recipient cap: at most N notifications from the same sender per hour.

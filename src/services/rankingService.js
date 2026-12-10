@@ -120,13 +120,9 @@ class RankingService {
    */
   async _getHiddenAuthors(userId) {
     if (!userId) return new Set();
-    try {
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      return await getSocialGraphService().getHiddenAuthorIds(userId);
-    } catch (err) {
-      logger.warn('[RankingService] hidden-author read failed; not filtering', { error: err?.message });
-      return new Set();
-    }
+    // A safety read failure withholds the board rather than showing hidden users.
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    return getSocialGraphService().getHiddenAuthorIds(userId);
   }
 
   _isHidden(hidden, id, viewerId) {

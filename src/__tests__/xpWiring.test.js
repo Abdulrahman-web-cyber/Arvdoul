@@ -24,7 +24,9 @@ describe('XP award wiring', () => {
   test('the server XP routine is a single shared helper', () => {
     const helper = read('functions/xpAward.js');
     expect(helper).toContain('async function awardXp');
-    expect(helper).toContain('getLevelUpReward');
+    expect(helper).not.toContain('getLevelUpReward');
+    // Levels are progression only; no coin reward is minted on level-up.
+    expect(helper).not.toContain('coins:');
     // The callable delegates instead of duplicating the transaction.
     expect(read('functions/levelSystem.js')).toContain("require('./xpAward')");
   });

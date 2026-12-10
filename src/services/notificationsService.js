@@ -676,15 +676,22 @@ class UltimateNotificationsService {
     } catch (err) {
       if (this._isCallableUnavailableError?.(err)) {
         const notifsRef = this.fs.collection(this.firestore, 'users', userId, 'notifications');
-        const unreadSnap = await this.fs.getDocs(
-          this.fs.query(notifsRef, this.fs.where('read', '==', false), this.fs.limit(100))
-        );
-        if (!unreadSnap.empty) {
+        // Mark every unread row, not the first 100. The old single page left the
+        // rest unread while the shard adjustment still subtracted the whole
+        // counter, so "mark all read" showed a zero badge over real unread rows.
+        let updated = 0;
+        for (;;) {
+          const unreadSnap = await this.fs.getDocs(
+            this.fs.query(notifsRef, this.fs.where('read', '==', false), this.fs.limit(400))
+          );
+          if (unreadSnap.empty) break;
           const batch = this.fs.writeBatch(this.firestore);
           unreadSnap.docs.forEach((d) => {
             batch.update(d.ref, { read: true, readAt: this.fs.serverTimestamp() });
           });
           await batch.commit();
+          updated += unreadSnap.size;
+          if (unreadSnap.size < 400) break;
         }
         // Capture current shard sum as baseline so subsequent new unread arrivals
         // immediately increment above 0 instead of being suppressed for 10 minutes.
@@ -701,13 +708,13 @@ class UltimateNotificationsService {
           }
         }
         this._writeUnreadAdjustment(userId, {
-          zeroedAt: unreadSnap.size < 100 ? Date.now() : 0,
+          zeroedAt: Date.now(),
           baselineTotal,
           delta: 0,
         });
         this._invalidateUserCache(userId);
         this._notifyCountChanged();
-        return { success: true, fallback: true, updated: unreadSnap.size };
+        return { success: true, fallback: true, updated };
       }
       throw enhanceError(err, 'Failed to mark all notifications as read');
     }
@@ -1433,18 +1440,14 @@ class UltimateNotificationsService {
     if (!userId) return new Set();
     const cached = this.hiddenSendersCache.get(userId);
     if (cached) return cached;
-    try {
-      // Blocks only would leave a muted sender's notifications in the inbox;
-      // the spine's hidden set is blocked + blocked_by + muted.
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      const resolved = await getSocialGraphService().getHiddenAuthorIds(userId);
-      const hidden = resolved instanceof Set ? resolved : new Set(resolved || []);
-      this.hiddenSendersCache.set(userId, hidden);
-      return hidden;
-    } catch (err) {
-      logger.warn('[Notifications] hidden-sender read failed; not filtering', { error: err?.message });
-      return new Set();
-    }
+    // Blocks only would leave a muted sender's notifications in the inbox; the
+    // spine's hidden set is blocked + blocked_by + muted. A failure propagates
+    // so the inbox is withheld rather than showing a hidden sender.
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    const resolved = await getSocialGraphService().getHiddenAuthorIds(userId);
+    const hidden = resolved instanceof Set ? resolved : new Set(resolved || []);
+    this.hiddenSendersCache.set(userId, hidden);
+    return hidden;
   }
 
   /** Drop notifications authored by a hidden sender (system notifications have

@@ -13,7 +13,8 @@ import { getMonetizationService } from '../services/monetizationService';
 import { getAnalyticsService } from '../services/analyticsService';
 import creatorEarningsService from '../services/creatorEarningsService';
 import { copyToClipboard } from '../utils/shareUtils';
-import { coinsToUsd, formatCoinsAsUsd, MIN_WITHDRAWAL_COINS } from '../shared/levelConfig.cjs';
+import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
+import { MIN_CREATOR_PAYOUT_MINOR } from '../shared/levelConfig.cjs';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { resolveCreatorFlag } from '../services/profileReadModel.js';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
@@ -70,10 +71,9 @@ export default function CreatorPayoutScreen() {
   }, [authInitialized, user, userProfile, creatorKnown, isCreator, navigate]);
 
   const [loading, setLoading] = useState(true);
-  const [balance, setBalance] = useState(null);
+  const [cashBalance, setCashBalance] = useState(null);
   const [payouts, setPayouts] = useState([]);
   const [earnings, setEarnings] = useState({ gifts: null, ads: null, other: null });
-  const [lifetimeWithdrawnCoins, setLifetimeWithdrawnCoins] = useState(null);
   const [stripeConnected, setStripeConnected] = useState(false);
   const [payoutAccountId, setPayoutAccountId] = useState(null);
   const [onboardingUrl, setOnboardingUrl] = useState(null);
@@ -100,21 +100,21 @@ export default function CreatorPayoutScreen() {
     try {
       const monSvc = getMonetizationService();
       const anaSvc = getAnalyticsService();
-      const [balRes, histRes, earnRes, spendRes, ledgerRes, assetsRes] = await Promise.allSettled([
-        monSvc.getAvailableBalance(user.uid),
+      const [histRes, earnRes, ledgerRes, assetsRes, cashRes, payoutRes] = await Promise.allSettled([
         monSvc.getTransactionHistory(user.uid, 20),
         anaSvc?.getCoinEarningHistory?.(user.uid, 200),
-        anaSvc?.getCoinSpendingHistory?.(user.uid, 200),
         creatorEarningsService.getEarningsLedger(30),
         creatorEarningsService.listAffiliateAssets(),
+        creatorEarningsService.getCashBalance(),
+        creatorEarningsService.getPayouts(25),
       ]);
 
-      if (balRes.status === 'fulfilled') {
-        const b = balRes.value;
-        const resolved = typeof b === 'number' ? b : (b?.coins ?? b?.balance ?? null);
-        setBalance(resolved == null ? null : Number(resolved));
+      if (cashRes.status === 'fulfilled' && cashRes.value?.success) {
+        setCashBalance(cashRes.value);
       }
-      if (histRes.status === 'fulfilled' && Array.isArray(histRes.value?.items)) {
+      if (payoutRes.status === 'fulfilled' && Array.isArray(payoutRes.value?.payouts)) {
+        setPayouts(payoutRes.value.payouts);
+      } else if (histRes.status === 'fulfilled' && Array.isArray(histRes.value?.items)) {
         setPayouts(histRes.value.items.filter(tx => tx.type === 'debit' || tx.type === 'withdrawal' || tx.reason?.includes('withdraw')));
       }
       let nextGifts = null;
@@ -125,18 +125,6 @@ export default function CreatorPayoutScreen() {
         nextGifts = sumCredits(earned, GIFT_REASONS);
         nextAds = sumCredits(earned, AD_REASONS);
         nextOther = sumCredits(earned, OTHER_EARNING_REASONS);
-      }
-      if (spendRes.status === 'fulfilled' && Array.isArray(spendRes.value)) {
-        const withdrawals = spendRes.value.filter(
-          (tx) => tx.reason === 'withdrawal_request' || tx.reason === 'withdrawal_completed' || tx.reason === 'withdrawal'
-        );
-        let total = 0;
-        for (const tx of withdrawals) {
-          const amount = unknownNumber(tx.amount);
-          if (amount == null) { total = null; break; }
-          total += amount;
-        }
-        setLifetimeWithdrawnCoins(total);
       }
       if (ledgerRes.status === 'fulfilled' && ledgerRes.value?.success) {
         const summary = ledgerRes.value.summary || null;
@@ -268,17 +256,15 @@ export default function CreatorPayoutScreen() {
 
   const handleRequestPayout = async (e) => {
     e.preventDefault();
-    const amount = Number(withdrawAmount);
-    if (!amount || amount < MIN_WITHDRAWAL_COINS) {
-      toast.error(`Minimum payout is ${MIN_WITHDRAWAL_COINS.toLocaleString()} coins (${formatCoinsAsUsd(MIN_WITHDRAWAL_COINS)})`);
+    if (submitting) return;
+    const amountMinor = Math.round(Number(withdrawAmount) * 100);
+    const availableMinor = Number(cashBalance?.availableMinor) || 0;
+    if (!Number.isFinite(amountMinor) || amountMinor < MIN_CREATOR_PAYOUT_MINOR) {
+      toast.error(`Minimum payout is $${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)}.`);
       return;
     }
-    if (balance == null) {
-      toast.error('Your balance is unavailable right now. Please retry in a moment.');
-      return;
-    }
-    if (amount > balance) {
-      toast.error('Withdrawal amount exceeds your current balance.');
+    if (amountMinor > availableMinor) {
+      toast.error('Payout amount exceeds your available creator earnings.');
       return;
     }
     if (!stripeConnected || !payoutAccountId) {
@@ -288,15 +274,13 @@ export default function CreatorPayoutScreen() {
 
     setSubmitting(true);
     try {
-      const monSvc = getMonetizationService();
-      const res = await monSvc.requestWithdrawal(
-        user.uid,
-        amount,
-        'stripe',
-        { stripeAccountId: payoutAccountId }
-      );
+      const res = await creatorEarningsService.requestPayout({
+        amountMinor,
+        currency: cashBalance?.currency || 'USD',
+        idempotencyKey: newIdempotencyKey(),
+      });
       if (res?.success) {
-        toast.success('Payout request submitted. Stripe processes the transfer after review — timing depends on your bank and region.');
+        toast.success('Payout request submitted for review. The transfer is sent only after approval.');
         setRequestModal(false);
         setWithdrawAmount('');
         loadData();
@@ -310,9 +294,10 @@ export default function CreatorPayoutScreen() {
     }
   };
 
-  const estimatedUsd = balance == null ? null : coinsToUsd(balance).toFixed(2);
-  const eligibleForPayout = balance != null && balance >= MIN_WITHDRAWAL_COINS;
-  const progressPercent = balance == null ? 0 : Math.min(100, Math.round((balance / MIN_WITHDRAWAL_COINS) * 100));
+  const availableMinor = Math.max(0, Number(cashBalance?.availableMinor) || 0);
+  const estimatedUsd = (availableMinor / 100).toFixed(2);
+  const eligibleForPayout = availableMinor >= MIN_CREATOR_PAYOUT_MINOR;
+  const progressPercent = Math.min(100, Math.round((availableMinor / MIN_CREATOR_PAYOUT_MINOR) * 100));
 
   return (
     <div
@@ -385,13 +370,17 @@ export default function CreatorPayoutScreen() {
         >
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
             <div>
-              <span className="text-[11px] uppercase font-bold tracking-widest text-white/80">Available Creator Balance</span>
+              <span className="text-[11px] uppercase font-bold tracking-widest text-white/80">Available Creator Earnings</span>
               <div className="flex items-baseline gap-2.5 mt-1 flex-wrap">
                 <h2 className="text-4xl font-extrabold tracking-tight tabular-nums">
-                  {balance == null ? '—' : balance.toLocaleString()}
+                  ${estimatedUsd}
                 </h2>
-                <span className="text-base font-medium text-white/80">Coins</span>
-                <span className="text-lg font-semibold text-emerald-300 ml-1 tabular-nums">≈ {estimatedUsd == null ? '—' : `$${estimatedUsd}`} USD</span>
+                <span className="text-base font-medium text-white/80">USD</span>
+                {Number(cashBalance?.pendingMinor || 0) > 0 && (
+                  <span className="text-xs font-semibold text-amber-200 ml-1 tabular-nums">
+                    +${(Number(cashBalance.pendingMinor) / 100).toFixed(2)} pending release
+                  </span>
+                )}
               </div>
               <p className="text-xs text-white/80 mt-2 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" />
@@ -420,7 +409,7 @@ export default function CreatorPayoutScreen() {
           {/* Threshold Progress */}
           <div className="mt-6 pt-4 border-t border-white/15">
             <div className="flex justify-between text-xs font-semibold mb-1.5 tabular-nums">
-              <span>Payout Threshold ({MIN_WITHDRAWAL_COINS.toLocaleString()} coins)</span>
+              <span>Payout Threshold (${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)})</span>
               <span>{progressPercent}% Complete</span>
             </div>
             <div className="w-full h-2 rounded-full bg-black/25 overflow-hidden">
@@ -557,7 +546,7 @@ export default function CreatorPayoutScreen() {
               <Clock className="w-3.5 h-3.5 text-sky-500" />
             </div>
             <p className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">
-              {lifetimeWithdrawnCoins == null ? '—' : formatCoinsAsUsd(lifetimeWithdrawnCoins)} <span className="text-xs font-normal text-slate-500 dark:text-slate-400">USD</span>
+              {ledgerSummary?.totalPaidCents == null ? '—' : `$${(Number(ledgerSummary.totalPaidCents) / 100).toFixed(2)}`} <span className="text-xs font-normal text-slate-500 dark:text-slate-400">USD</span>
             </p>
           </div>
         </div>
@@ -577,7 +566,7 @@ export default function CreatorPayoutScreen() {
               <Wallet className="w-10 h-10 text-arvdoul-text-secondary mx-auto mb-2 opacity-50" />
               <p className="text-sm font-semibold">No withdrawals yet</p>
               <p className="text-xs text-arvdoul-text-secondary mt-1">
-                When your balance reaches {MIN_WITHDRAWAL_COINS.toLocaleString()} coins, you can request a cash payout.
+                When your available earnings reach ${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)}, you can request a cash payout.
               </p>
             </div>
           ) : (
@@ -831,7 +820,7 @@ export default function CreatorPayoutScreen() {
             >
               <h2 className="text-lg font-bold font-display mb-1">Request Creator Payout</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-                Withdraw coins to your connected Stripe payout account. PayPal is not supported.
+                Request a payout from your available creator earnings to your connected Stripe account. PayPal is not supported.
               </p>
 
               <form onSubmit={handleRequestPayout} className="space-y-4">
@@ -844,15 +833,15 @@ export default function CreatorPayoutScreen() {
 
                 <div>
                   <label className="text-xs font-semibold block mb-1.5">
-                    Amount to Withdraw (Coins)
+                    Amount to Withdraw (USD)
                   </label>
-                  <input aria-label="Amount to Withdraw (Coins)"
+                  <input aria-label="Amount to Withdraw (USD)"
                     type="number"
-                    min={MIN_WITHDRAWAL_COINS}
-                    max={balance ?? undefined}
+                    min={MIN_CREATOR_PAYOUT_MINOR / 100}
+                    max={availableMinor / 100}
                     value={withdrawAmount}
                     onChange={(e) => setWithdrawAmount(e.target.value)}
-                    placeholder={`Min: ${MIN_WITHDRAWAL_COINS}`}
+                    placeholder={`Min: $${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)}`}
                     className={cn(
                       "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs border outline-none",
                       isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
@@ -860,7 +849,7 @@ export default function CreatorPayoutScreen() {
                   />
                   {withdrawAmount && (
                     <p className="text-[11px] text-emerald-500 dark:text-emerald-400 mt-1">
-                      Estimated payout: ${coinsToUsd(withdrawAmount).toFixed(2)} USD
+                      Estimated payout: ${Number(withdrawAmount || 0).toFixed(2)} USD
                     </p>
                   )}
                 </div>

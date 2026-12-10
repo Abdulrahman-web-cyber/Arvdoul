@@ -43,6 +43,11 @@ describe('N634 · one canonical message collection', () => {
     expect(fn).not.toMatch(/for \(let pass = 0/);
   });
 
+  test('the main thread never includes reply rows (T23)', () => {
+    expect(CLIENT).toContain('rawMessages.filter((m) => !m.threadId)');
+    expect(CLIENT).not.toMatch(/else if \(threadId === undefined\) q = this\.fs\.query\(q, this\.fs\.where\('threadId', '==', null\)\)/);
+  });
+
   test('the index the canonical query needs is declared', () => {
     const indexes = JSON.parse(read('firestore.indexes.json'));
     const found = indexes.indexes.some((idx) => (

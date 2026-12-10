@@ -52,26 +52,62 @@ async function checkRateLimit(uid) {
         `AI rate limit exceeded (${RATE_LIMIT_PER_MIN}/min). Try again shortly.`
       );
     }
-    tx.set(ref, { uid, count: count + 1, windowStart: now }, { merge: true });
+    tx.set(ref, { uid, count: count + 1, windowStart: now, expireAt: new Date(now + 24 * 60 * 60 * 1000) }, { merge: true });
   });
 }
 
-/** Daily per-user budget check + accumulation. */
-async function checkAndTrackBudget(uid, estimatedCost) {
+/**
+ * Reserve the maximum possible cost of one request before calling the provider.
+ *
+ * The old pre-flight `hasBudgetFor` was a plain read: concurrent requests all
+ * observed the same `spentUSD` and every one of them proceeded, so a burst
+ * could spend far past the daily cap. The reservation is transactional, so the
+ * sum of in-flight reservations is always reflected in `spentUSD`.
+ */
+async function reserveBudget(uid, estimatedCost) {
   const today = new Date().toISOString().slice(0, 10);
   const ref = db.doc(`ai_usage_daily/${uid}_${today}`);
 
-  let allowed = true;
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    const spent = snap.exists ? (snap.data().spentUSD || 0) : 0;
-    if (spent + estimatedCost > DAILY_BUDGET_USD) {
-      allowed = false;
-      return;
+    const spent = snap.exists ? Math.max(0, Number(snap.data().spentUSD) || 0) : 0;
+    const reserve = Math.max(0, Number(estimatedCost) || 0);
+    const next = spent + reserve;
+    if (next > DAILY_BUDGET_USD) {
+      throw new functions.https.HttpsError(
+        'resource-exhausted',
+        `AI daily budget exceeded ($${DAILY_BUDGET_USD.toFixed(2)}). Resets tomorrow.`
+      );
     }
-    tx.set(ref, { uid, date: today, spentUSD: spent + estimatedCost }, { merge: true });
+    tx.set(ref, {
+      uid,
+      date: today,
+      spentUSD: next,
+      expireAt: new Date(Date.now() + 35 * 24 * 60 * 60 * 1000),
+    }, { merge: true });
   });
-  return allowed;
+}
+
+/** Replace a reservation with the real cost once the provider responds. */
+async function settleBudget(uid, reservedCost, actualCost) {
+  const delta = Number(actualCost) - Number(reservedCost);
+  if (!Number.isFinite(delta) || delta === 0) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const ref = db.doc(`ai_usage_daily/${uid}_${today}`);
+  await ref.set({
+    spentUSD: admin.firestore.FieldValue.increment(delta),
+    expireAt: new Date(Date.now() + 35 * 24 * 60 * 60 * 1000),
+  }, { merge: true });
+}
+
+/** Release a reservation when the provider call failed before producing a cost. */
+async function releaseBudget(uid, reservedCost) {
+  const today = new Date().toISOString().slice(0, 10);
+  const ref = db.doc(`ai_usage_daily/${uid}_${today}`);
+  await ref.set({
+    spentUSD: admin.firestore.FieldValue.increment(-Math.max(0, Number(reservedCost) || 0)),
+    expireAt: new Date(Date.now() + 35 * 24 * 60 * 60 * 1000),
+  }, { merge: true });
 }
 
 /** Truncates the prompt defensively before it reaches the provider. */
@@ -118,57 +154,71 @@ exports.generateAIContent = functions
     }
 
     // 5. Call OpenAI
-    let providerResponse;
+    // Reserve the budget before spending money. The old read-only pre-flight
+    // let concurrent requests all pass the same cap, and the post-call check
+    // then billed spend that was already over budget.
+    const maxRequestCost =
+      (4000 + 2000) * COST_PER_INPUT_TOKEN + 1000 * COST_PER_OUTPUT_TOKEN;
+    // Reserve before the provider call: a read-only pre-flight let concurrent
+    // requests all pass the same cap, and the post-call check then billed spend
+    // that was already over budget.
+    await reserveBudget(uid, maxRequestCost);
+    let providerData;
+    let content;
+    let promptTokens = 0;
+    let completionTokens = 0;
+    let estimatedCost = 0;
     try {
-      providerResponse = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: MODEL,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: prompt },
-          ],
-          temperature: 0.7,
-          max_tokens: 1000,
-        }),
-        signal: AbortSignal.timeout(60000),
-      });
+      let providerResponse;
+      try {
+        providerResponse = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: MODEL,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: prompt },
+            ],
+            temperature: 0.7,
+            max_tokens: 1000,
+          }),
+          signal: AbortSignal.timeout(60000),
+        });
+      } catch (err) {
+        throw new functions.https.HttpsError('unavailable', `AI provider unreachable: ${err.message}`);
+      }
+
+      if (!providerResponse.ok) {
+        const body = await providerResponse.text().catch(() => '');
+        throw new functions.https.HttpsError(
+          'internal',
+          `AI provider error (${providerResponse.status})`,
+          body.slice(0, 500)
+        );
+      }
+
+      providerData = await providerResponse.json();
+      content = providerData.choices && providerData.choices[0]
+        ? providerData.choices[0].message.content
+        : null;
+      if (!content) {
+        throw new functions.https.HttpsError('internal', 'AI provider returned no content');
+      }
+
+      promptTokens = providerData.usage ? providerData.usage.prompt_tokens : 0;
+      completionTokens = providerData.usage ? providerData.usage.completion_tokens : 0;
+      estimatedCost =
+        promptTokens * COST_PER_INPUT_TOKEN + completionTokens * COST_PER_OUTPUT_TOKEN;
+      await settleBudget(uid, maxRequestCost, estimatedCost);
     } catch (err) {
-      throw new functions.https.HttpsError('unavailable', `AI provider unreachable: ${err.message}`);
-    }
-
-    if (!providerResponse.ok) {
-      const body = await providerResponse.text().catch(() => '');
-      throw new functions.https.HttpsError(
-        'internal',
-        `AI provider error (${providerResponse.status})`,
-        body.slice(0, 500)
-      );
-    }
-
-    const providerData = await providerResponse.json();
-    const content = providerData.choices && providerData.choices[0]
-      ? providerData.choices[0].message.content
-      : null;
-    if (!content) {
-      throw new functions.https.HttpsError('internal', 'AI provider returned no content');
-    }
-
-    // 6. Cost accounting + budget cap (post-check: prevent runaway spend)
-    const promptTokens = providerData.usage ? providerData.usage.prompt_tokens : 0;
-    const completionTokens = providerData.usage ? providerData.usage.completion_tokens : 0;
-    const estimatedCost =
-      promptTokens * COST_PER_INPUT_TOKEN + completionTokens * COST_PER_OUTPUT_TOKEN;
-    const withinBudget = await checkAndTrackBudget(uid, estimatedCost);
-    if (!withinBudget) {
-      throw new functions.https.HttpsError(
-        'resource-exhausted',
-        `AI daily budget exceeded ($${DAILY_BUDGET_USD.toFixed(2)}). Resets tomorrow.`
-      );
+      await releaseBudget(uid, maxRequestCost).catch((releaseErr) => {
+        functions.logger.error('AI budget reservation release failed', { error: releaseErr.message });
+      });
+      throw err;
     }
 
     // 7. Persist usage telemetry (best-effort, never breaks the response)
@@ -181,6 +231,7 @@ exports.generateAIContent = functions
         estimatedCost,
         model: MODEL,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
       });
     } catch (err) {
       functions.logger.warn('AI usage log write failed', { error: err.message });

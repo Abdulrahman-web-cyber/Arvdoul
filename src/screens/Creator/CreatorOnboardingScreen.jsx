@@ -187,7 +187,7 @@ export default function CreatorOnboardingScreen() {
                 rows={3}
                 placeholder="What kinds of original works will you contribute to Arvdoul?"
                 className={`w-full p-3 rounded-xl border text-sm outline-none resize-none ${
-                  isDark ? 'bg-[#080F2E] border-white/[0.1] text-white focus:border-purple-500' : 'bg-white border-slate-200 text-slate-900 focus:border-purple-500'
+                  isDark ? 'bg-[#080F2E] border-white/[0.1] text-white focus:border-arvdoul-purple' : 'bg-white border-slate-200 text-slate-900 focus:border-arvdoul-purple'
                 }`}
               />
               <span className="text-[11px] text-slate-500 dark:text-slate-400 block text-right tabular-nums">
@@ -237,7 +237,7 @@ export default function CreatorOnboardingScreen() {
                   type="checkbox"
                   checked={agreed}
                   onChange={(e) => setAgreed(e.target.checked)}
-                  className="mt-0.5 w-5 h-5 rounded border-slate-300 dark:border-white/20 text-purple-600 focus:ring-purple-500 shrink-0"
+                  className="mt-0.5 w-5 h-5 rounded border-slate-300 dark:border-white/20 text-arvdoul-purple focus:ring-arvdoul-purple shrink-0"
                 />
                 <span className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                   I agree to uphold the Arvdoul Creator Code of Integrity. I will publish original, authentic content, respect civic members, and not engage in engagement farming or manipulation.

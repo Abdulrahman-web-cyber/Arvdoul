@@ -31,19 +31,19 @@ describe('vibes grid creator identity is real', () => {
   test('the grid hydrates creator profiles instead of reading authorName', () => {
     expect(screen).toMatch(/hydrateProfiles\(creatorIds/);
     expect(screen).toMatch(/getEdgeSet\(/);
-    expect(screen).toMatch(/resolveActorName\(\[profile\?\.displayName/);
+    expect(screen).toMatch(/resolveActorName\(\s*\[profile\?\.displayName, profile\?\.name/);
   });
 
   test('the creator avatar goes through getSafeAvatarUrl (never a stock literal)', () => {
-    expect(screen).toMatch(/getSafeAvatarUrl\(profile\?\.photoURL, name, g\.userId\)/);
+    expect(screen).toMatch(/getSafeAvatarUrl\(profile\?\.photoURL \|\| first\?\.authorPhoto, name, g\.userId\)/);
   });
 
   test('the verified flag comes from the real profile, not a hardcoded false', () => {
-    expect(screen).toMatch(/verified: Boolean\(profile\?\.isVerified\)/);
+    expect(screen).toMatch(/verified: Boolean\(profile\?\.isVerified \|\| isSponsorGroup\)/);
   });
 
   test('the category reflects the real relationship, not an asserted "Following"', () => {
-    expect(screen).toMatch(/category: edge\?\.isMutualFriend \? 'Friends' : edge\?\.isFollowing \? 'Following' : 'Discover'/);
+    expect(screen).toMatch(/category: isSponsorGroup \? 'Sponsored' : \(edge\?\.isMutualFriend \? 'Friends' : edge\?\.isFollowing \? 'Following' : 'Discover'\)/);
     expect(screen).not.toMatch(/category: 'Following',\n\s+isCloseFriend/);
   });
 });

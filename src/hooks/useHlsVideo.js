@@ -7,11 +7,23 @@
 // direct MP4/WebM sources, and recovers from transient network/media errors.
 
 import { useEffect, useRef, useState, useCallback } from 'react';
-import Hls from 'hls.js';
 import videoService from '../services/videoService.js';
 import { useVideoStore } from '../store/videoStore.js';
 
 const SIGNED_URL_CACHE_MAX_AGE_MS = 50 * 60 * 1000;
+
+let hlsModulePromise = null;
+function loadHls() {
+  if (!hlsModulePromise) {
+    hlsModulePromise = import('hls.js')
+      .then((module) => module.default)
+      .catch((error) => {
+        hlsModulePromise = null;
+        throw error;
+      });
+  }
+  return hlsModulePromise;
+}
 
 function isHlsSource(url) {
   if (!url || typeof url !== 'string') return false;
@@ -176,7 +188,8 @@ export function useHlsVideo({
     };
   }, [enabled, hasVideo, cacheId, muxPlaybackId, rawFallbackUrl, resolvePlaybackSource]);
 
-  // Attach hls.js or native src to <video>
+  // Attach hls.js or native src to <video>. hls.js is loaded only for an
+  // actual HLS source so progressive video never pays its bundle cost.
   useEffect(() => {
     const videoEl = videoRef?.current;
     if (!videoEl || !src || !enabled) return undefined;
@@ -190,110 +203,117 @@ export function useHlsVideo({
       hlsRef.current = null;
     }
 
-    if (isHlsSource(src) && Hls.isSupported()) {
-      let destroyed = false;
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
-        capLevelToPlayerSize: true,
-        backBufferLength: 30,
-      });
-      hlsRef.current = hls;
+    let destroyed = false;
+    let hls = null;
 
-      hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
-        if (destroyed || hlsRef.current !== hls) return;
-        const levels = Array.isArray(data?.levels)
-          ? data.levels.map((lvl, index) => ({
-            index,
-            height: lvl.height || 0,
-            width: lvl.width || 0,
-            bitrate: lvl.bitrate || 0,
-            label: lvl.height ? `${lvl.height}p` : `Stream ${index + 1}`,
-          }))
-          : [];
-        setQualityLevels(levels);
-        setError(null);
-        setErrorCode(null);
-      });
+    const attachNative = () => {
+      if (videoEl.src !== src) videoEl.src = src;
+      setQualityLevels([]);
+      setCurrentLevel(-1);
+    };
 
-      hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => {
-        if (destroyed || hlsRef.current !== hls) return;
-        if (typeof data?.level === 'number') {
-          setCurrentLevel(data.level);
-        }
-      });
-
-      hls.on(Hls.Events.ERROR, async (_evt, data) => {
-        if (destroyed || hlsRef.current !== hls || !data?.fatal) return;
-
-        const status = data?.response?.code;
-        if ((status === 401 || status === 403) && autoRefresh && refreshAttemptsRef.current < 1) {
-          refreshAttemptsRef.current += 1;
-          const refreshed = await resolvePlaybackSource({ forceRefresh: true });
-          if (destroyed || hlsRef.current !== hls) return;
-          if (refreshed) {
-            hls.loadSource(refreshed);
-            hls.startLoad();
+    if (isHlsSource(src)) {
+      loadHls()
+        .then((Hls) => {
+          if (destroyed) return;
+          if (!Hls.isSupported()) {
+            attachNative();
             return;
           }
-        }
 
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && refreshAttemptsRef.current < 2) {
-          refreshAttemptsRef.current += 1;
-          hls.startLoad();
-          return;
-        }
+          hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            capLevelToPlayerSize: true,
+            backBufferLength: 30,
+          });
+          hlsRef.current = hls;
 
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-          hls.recoverMediaError();
-          return;
-        }
+          hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+            if (destroyed || hlsRef.current !== hls) return;
+            const levels = Array.isArray(data?.levels)
+              ? data.levels.map((lvl, index) => ({
+                index,
+                height: lvl.height || 0,
+                width: lvl.width || 0,
+                bitrate: lvl.bitrate || 0,
+                label: lvl.height ? `${lvl.height}p` : `Stream ${index + 1}`,
+              }))
+              : [];
+            setQualityLevels(levels);
+            setError(null);
+            setErrorCode(null);
+          });
 
-        const err = new Error(data?.details || 'Stream playback failed');
-        setError(err.message);
-        setErrorCode(status ? `http/${status}` : (data?.type || 'playback-error'));
-        onError?.(err);
-      });
+          hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => {
+            if (destroyed || hlsRef.current !== hls) return;
+            if (typeof data?.level === 'number') {
+              setCurrentLevel(data.level);
+            }
+          });
 
-      hls.loadSource(src);
-      hls.attachMedia(videoEl);
+          hls.on(Hls.Events.ERROR, async (_evt, data) => {
+            if (destroyed || hlsRef.current !== hls || !data?.fatal) return;
 
-      return () => {
-        destroyed = true;
+            const status = data?.response?.code;
+            if ((status === 401 || status === 403) && autoRefresh && refreshAttemptsRef.current < 1) {
+              refreshAttemptsRef.current += 1;
+              const refreshed = await resolvePlaybackSource({ forceRefresh: true });
+              if (destroyed || hlsRef.current !== hls) return;
+              if (refreshed) {
+                hls.loadSource(refreshed);
+                hls.startLoad();
+                return;
+              }
+            }
+
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR && refreshAttemptsRef.current < 2) {
+              refreshAttemptsRef.current += 1;
+              hls.startLoad();
+              return;
+            }
+
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+              hls.recoverMediaError();
+              return;
+            }
+
+            const err = new Error(data?.details || 'Stream playback failed');
+            setError(err.message);
+            setErrorCode(status ? `http/${status}` : (data?.type || 'playback-error'));
+            onError?.(err);
+          });
+
+          hls.loadSource(src);
+          hls.attachMedia(videoEl);
+        })
+        .catch((err) => {
+          if (destroyed) return;
+          setError(err?.message || 'Unable to load HLS player');
+          setErrorCode('hls-load-failed');
+          onError?.(err);
+        });
+    } else {
+      attachNative();
+    }
+
+    return () => {
+      destroyed = true;
+      if (hls) {
         try {
           hls.destroy();
         } catch {
           // Ignore cleanup error
         }
-        if (hlsRef.current === hls) {
-          hlsRef.current = null;
-        }
-      };
-    }
-
-    // Safari native HLS or standard progressive MP4/WebM
-    if (videoEl.src !== src) {
-      videoEl.src = src;
-    }
-    setQualityLevels([]);
-    setCurrentLevel(-1);
-
-    return () => {
-      if (hlsRef.current) {
-        try {
-          hlsRef.current.destroy();
-        } catch {
-          // Ignore cleanup error
-        }
-        hlsRef.current = null;
       }
-      if (videoEl) {
+      if (hlsRef.current === hls) hlsRef.current = null;
+      if (!hls) {
         try {
           videoEl.pause?.();
           videoEl.removeAttribute('src');
           videoEl.load?.();
         } catch {
-          /* ignore media release error */
+          // Ignore media release error
         }
       }
     };

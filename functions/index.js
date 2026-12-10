@@ -46,6 +46,8 @@ merge(require('./messaging.js'));
 merge(require('./calls.js'));
 merge(require('./search.js'));
 merge(require('./monetization.js'));
+// Purchased-coin allocation, creator cash earnings and payout lifecycle.
+merge(require('./creatorFinance.js'));
 merge(require('./polls.js'));
 // Q&A: post-embedded questions/answers (server-authoritative answer votes and
 // the question author's accept-best decision).
@@ -467,6 +469,29 @@ exports.cleanupRateLimits = functions.pubsub.schedule('every 24 hours').onRun(as
     }
   }
   logger.info('Cleaned up expired rate limit documents', { count: deleted });
+  return null;
+});
+
+// Cleanup expired AI quota/usage documents. These collections were written
+// with no TTL field and no sweeper, so they grew for every user every day.
+exports.cleanupAiUsage = functions.pubsub.schedule('every 24 hours').onRun(async (_context) => {
+  const now = admin.firestore.Timestamp.now();
+  let deleted = 0;
+  for (const collectionName of ['ai_rate_limits', 'ai_usage_daily', 'ai_usage_logs']) {
+    for (;;) {
+      const expired = await db.collection(collectionName)
+        .where('expireAt', '<', now)
+        .limit(400)
+        .get();
+      if (expired.empty) break;
+      const batch = db.batch();
+      expired.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+      deleted += expired.size;
+      if (expired.size < 400) break;
+    }
+  }
+  if (deleted) logger.info('Cleaned up expired AI usage documents', { count: deleted });
   return null;
 });
 

@@ -11,7 +11,6 @@ import { useTheme } from '../../context/ThemeContext';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import {
   LEVEL_PERKS,
-  LEVELS,
   GIFT_CATALOG,
   getRankTitle,
   getCitizenTier,
@@ -35,7 +34,6 @@ const TABS = [
   { id: 'all', label: 'All Rewards & Gifts' },
   { id: 'perks', label: 'Level Perks' },
   { id: 'gifts', label: 'Virtual Gifts' },
-  { id: 'coins', label: 'Coin Grants' },
   { id: 'prestige', label: 'Prestige' },
 ];
 
@@ -131,10 +129,6 @@ export default function PerksRewardsScreen() {
   );
 
   const unlockedPerks = useMemo(() => LEVEL_PERKS.filter((p) => currentLevel >= p.minLevel), [currentLevel]);
-  const upcomingCoinMilestones = useMemo(() => {
-    return LEVELS.filter((l) => l.level >= currentLevel && l.coinReward > 0).slice(0, 8);
-  }, [currentLevel]);
-
   const handleSendGiftClick = (gift) => {
     toast.info(`Open a friend or creator's profile to send the ${gift.name} (${gift.coins} coins).`);
     navigate('/connections');
@@ -426,62 +420,6 @@ export default function PerksRewardsScreen() {
                       <Send className="w-3 h-3 shrink-0" />
                       <span>Send</span>
                     </button>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {/* 2. LEVEL-UP COIN GRANTS */}
-        {(activeTab === 'all' || activeTab === 'coins') && (
-          <section className={cn(
-            "rounded-3xl border p-5 sm:p-7 space-y-5",
-            isDark ? "bg-[#080F2E]/90 border-white/[0.08]" : "bg-white border-slate-200/80 shadow-sm"
-          )}>
-            <div>
-              <div className="flex items-center gap-2">
-                <Coins className="w-5 h-5 text-amber-500 shrink-0" />
-                <h2 className="text-base sm:text-lg font-bold tracking-tight">
-                  Level-Up Coin Reward Ledger
-                </h2>
-              </div>
-              <p className={cn("text-xs mt-1", isDark ? "text-slate-400" : "text-slate-600")}>
-                Every level advanced credits platform coins to your wallet, recorded in your transaction history.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-              {upcomingCoinMilestones.map((milestone) => {
-                const isCurrent = milestone.level === currentLevel;
-                return (
-                  <div
-                    key={milestone.level}
-                    className={cn(
-                      "p-3.5 rounded-2xl border flex items-center justify-between gap-2",
-                      isCurrent
-                        ? isDark ? "bg-purple-500/15 border-purple-400/40" : "bg-purple-50 border-purple-300"
-                        : isDark ? "bg-[#03071B]/60 border-white/[0.08]" : "bg-slate-50 border-slate-200"
-                    )}
-                  >
-                    <div>
-                      <div className="text-xs font-semibold text-slate-500 tabular-nums">
-                        Level {milestone.level}
-                      </div>
-                      <div className="text-xs font-semibold">
-                        {milestone.level % 10 === 0 ? 'Decade Milestone' : 'Level Reward'}
-                      </div>
-                    </div>
-
-                    <div className="text-right">
-                      <div className={cn("text-sm font-bold flex items-center justify-end gap-1 tabular-nums", isDark ? "text-amber-400" : "text-amber-700")}>
-                        <Coins className="w-3.5 h-3.5 shrink-0" />
-                        <span>+{milestone.coinReward}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 tabular-nums">
-                        {formatCoinsAsUsd(milestone.coinReward)}
-                      </div>
-                    </div>
                   </div>
                 );
               })}

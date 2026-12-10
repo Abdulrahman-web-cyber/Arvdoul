@@ -14,11 +14,9 @@ const admin = require('firebase-admin');
 const {
   XP_RULES,
   getLevelInfo: computeLevelInfo,
-  getLevelUpReward,
 } = require('./levelConfig.cjs');
 
 const db = admin.firestore();
-const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
 const { writeNotification } = require('./notificationWriter');
 const { computeCivicStanding } = require('./civicStanding');
 
@@ -87,12 +85,8 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
     const before = computeLevelInfo(currentXp);
     const after = computeLevelInfo(experience);
     const leveledUp = after.level > before.level;
-    const coinReward = leveledUp ? getLevelUpReward(before.level, after.level) : 0;
-
-    // Read coin balance BEFORE performing writes inside the transaction.
-    const privBal = coinReward > 0
-      ? await readCoinBalance(tx, uid, { fallbackToPublic: true })
-      : null;
+    // XP never mints coins. The level system is progression only.
+    const coinReward = 0;
 
     // Never downgrade, never fabricate: an absent stored level counts as 0 and
     // the XP-implied level is the real value.
@@ -165,56 +159,6 @@ async function awardXp(uid, action, { count = 1, source = null } = {}) {
         processedAt: admin.firestore.FieldValue.serverTimestamp(),
         expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
       });
-    }
-
-    if (coinReward > 0) {
-      // The reward is a real coin credit, so it lands in the same
-      // coin_transactions + ledger_entries ledger the wallet reads and
-      // increments the system supply, keeping ledger and supply consistent.
-      // Writing the absolute post-balance also preserves a legacy fallback
-      // balance on pre-migration accounts instead of initializing at 0 + reward.
-      const nextCoins = privBal.coins + coinReward;
-      const rewardTxRef = db.collection('coin_transactions').doc();
-      tx.set(rewardTxRef, {
-        userId: uid,
-        type: 'credit',
-        amount: coinReward,
-        reason: 'level_up_reward',
-        metadata: { level: after.level },
-        balanceAfter: nextCoins,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-      });
-
-      const entryId = `lvl_${uid}_${after.level}_${rewardTxRef.id}`;
-      const ledgerMeta = { reason: 'level_up_reward', level: after.level, transactionId: rewardTxRef.id };
-      const ledgerEntriesRef = db.collection('ledger_entries');
-      tx.set(ledgerEntriesRef.doc(`${entryId}_debit`), {
-        account: 'system:coin_supply',
-        type: 'debit',
-        amount: coinReward,
-        metadata: ledgerMeta,
-        transactionId: rewardTxRef.id,
-        linkedEntryId: entryId,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-      tx.set(ledgerEntriesRef.doc(`${entryId}_credit`), {
-        account: `users:${uid}`,
-        type: 'credit',
-        amount: coinReward,
-        metadata: ledgerMeta,
-        transactionId: rewardTxRef.id,
-        linkedEntryId: entryId,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-
-      tx.set(db.collection('system').doc('coin_supply'),
-        { totalCoins: admin.firestore.FieldValue.increment(coinReward) }, { merge: true });
-      const balPatch = { coins: nextCoins };
-      if (privBal.data?.lockedCoins === undefined && privBal.lockedCoins > 0) {
-        balPatch.lockedCoins = privBal.lockedCoins;
-      }
-      writeCoinBalance(tx, uid, balPatch);
     }
 
     result = resObj;

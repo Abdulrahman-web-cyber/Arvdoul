@@ -761,16 +761,17 @@ class UltimateStoryService {
     }
 
     if (!serverPublished) {
-      try {
-        await this.fs.setDoc(this.fs.doc(this.firestore, 'stories', storyId), story);
-      } catch (writeErr) {
-        await this.deleteAbandonedMedia(mediaInfo?.path);
-        emitState(VIBE_UPLOAD_STATES.FAILED, { error: writeErr?.message });
-        throw writeErr;
-      }
+      // The callable owns moderation, fan-out and the view/reaction shards. A
+      // raw `setDoc` fallback wrote a story that no follower was ever fanned
+      // out to, so it looked published but was invisible. Fail honestly.
+      await this.deleteAbandonedMedia(mediaInfo?.path);
+      const unavailable = new Error('Vibe publishing is temporarily unavailable. Please retry.');
+      unavailable.code = 'publishing-unavailable';
+      emitState(VIBE_UPLOAD_STATES.FAILED, { error: unavailable.message });
+      throw unavailable;
     }
 
-    if (!serverPublished || !stickersMaterialized) {
+    if (!stickersMaterialized) {
       const subdocWrites = [];
       if (pollSticker) {
         const { pollId, ...pollData } = pollSticker;
@@ -844,13 +845,10 @@ class UltimateStoryService {
    */
   async _getHiddenAuthors(userId) {
     if (!userId) return new Set();
-    try {
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      return await getSocialGraphService().getHiddenAuthorIds(userId);
-    } catch (err) {
-      logger.warn('[Story] hidden-author read failed; not filtering', { error: err?.message });
-      return new Set();
-    }
+    // Do not degrade to "nobody is hidden": a safety read failure withholds
+    // the Vibe strip until the graph is available again.
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    return getSocialGraphService().getHiddenAuthorIds(userId);
   }
 
   async getStoriesFeed(userId, options = {}) {
@@ -985,7 +983,6 @@ class UltimateStoryService {
       const hiddenPromise = userId
         ? import('./socialGraphService.js')
             .then(({ getSocialGraphService }) => getSocialGraphService().getHiddenAuthorIds(userId))
-            .catch(() => new Set())
         : Promise.resolve(new Set());
       const maxRows = Math.min(60, Math.max(pageSize, 20));
       const storiesCol = this.fs.collection(this.firestore, 'stories');
@@ -993,6 +990,7 @@ class UltimateStoryService {
         storiesCol,
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
+        this.fs.where('expiresAt', '>', new Date()),
         this.fs.orderBy('createdAt', 'desc'),
         this.fs.limit(maxRows)
       );
@@ -1709,7 +1707,6 @@ class UltimateStoryService {
     const currentUser = this.auth.currentUser;
     if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
     const quizRef = this.fs.doc(this.firestore, 'stories', storyId, 'quizzes', quizId);
-    let reward = 0;
     let isCorrect = false;
     let correctOption = 0;
     let updatedAnswers = {};
@@ -1729,25 +1726,10 @@ class UltimateStoryService {
         [`userAnswers.${currentUser.uid}`]: { option: optionIndex, isCorrect },
         updatedAt: serverTimestamp(),
       });
-      reward = isCorrect ? Number(quiz.coinReward) || 0 : 0;
     });
-    // The coin credit is a network callable and must run AFTER the transaction
-    // commits, never inside it: a Firestore transaction callback can be retried,
-    // so awaiting `addCoins` in-band could mint the reward more than once for a
-    // single answer (and a cap/network failure would abort a legitimate answer).
-    // A deterministic idempotency key makes the credit exactly-once even if the
-    // caller retries the whole operation.
-    if (reward > 0) {
-      const monetization = (await import('./monetizationService.js')).getMonetizationService();
-      await monetization.addCoins(
-        currentUser.uid,
-        reward,
-        'quiz_correct',
-        { storyId, quizId },
-        `quiz_${currentUser.uid}_${storyId}_${quizId}`
-      );
-    }
-    return { success: true, reward, isCorrect, correctOption, answers: updatedAnswers };
+    // Quizzes are progression, not a coin faucet. The answer result and any
+    // XP award are returned; no coin balance is credited.
+    return { success: true, reward: 0, isCorrect, correctOption, answers: updatedAnswers };
   }
 
   async updateCountdown(storyId, countdownId) {

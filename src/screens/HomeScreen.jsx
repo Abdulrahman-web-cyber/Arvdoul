@@ -22,7 +22,7 @@ import { Virtuoso } from 'react-virtuoso';
 import feedService from '../services/feedService';
 import userService from '../services/userService';
 import { getBalance, watchAd, getAd } from '../services/monetizationService.js';
-import { AD_REWARD_COINS } from '../shared/levelConfig.cjs';
+import { XP_RULES } from '../shared/levelConfig.cjs';
 import { trackAnalyticsEvent } from '../services/analyticsService';
 import PostCard from './PostCard';
 import CommentsDrawer from './CommentsDrawer';
@@ -1069,20 +1069,11 @@ export default function HomeScreen() {
         setRewardAd(null);
         return;
       }
-      if (typeof result?.newBalance === 'number') {
-        setUserCoins(result.newBalance);
-        try { localStorage.setItem(`arvdoul_coins_${user.uid}`, String(result.newBalance)); } catch (e) {
-          __log.warn('Coin balance cache write failed', e?.message);
-        }
-      }
       triggerHaptic('success');
-      // Only claim a coin amount the server actually reported. `coinsAdded` is
-      // absent on a non-credit result, and `?? 0` would announce "+0 Coins".
-      if (typeof result?.coinsAdded === 'number') {
-        toast.success(`Claimed +${result.coinsAdded} Golden Coins from Sponsored Ad!`);
-      } else {
-        toast.success('Reward credited!');
-      }
+      const xpAwarded = Number(result?.xpAwarded) || 0;
+      toast.success(xpAwarded > 0
+        ? `Claimed +${xpAwarded} XP from Sponsored Ad!`
+        : 'Ad reward claimed.');
       setIsRewardAdOpen(false);
       setRewardAd(null);
     } catch (err) {
@@ -2171,10 +2162,10 @@ export default function HomeScreen() {
                                 handleOpenRewardAd();
                               }}
                               className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold tabular-nums shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
-                              title="Watch Sponsored Ad for Golden Coins"
+                              title="Watch Sponsored Ad for XP"
                             >
                               <Gift className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">+{AD_REWARD_COINS}</span>
+                              <span className="hidden sm:inline">+{XP_RULES.ad_reward_claimed.xp} XP</span>
                             </button>
                           </div>
                         </div>
@@ -2402,7 +2393,7 @@ export default function HomeScreen() {
                     {rewardAdLoading
                       ? 'Loading sponsor…'
                       : rewardAd
-                        ? <>Watch this sponsor to earn <span className="font-bold text-amber-500">+{AD_REWARD_COINS} Golden Coins</span> for tips and post boosts!</>
+                        ? <>Watch this sponsor to earn <span className="font-bold text-amber-500">+{XP_RULES.ad_reward_claimed.xp} XP</span> for your progression!</>
                         : 'No sponsored ads are available right now. Please check back soon.'}
                   </p>
                 </div>
@@ -2431,7 +2422,7 @@ export default function HomeScreen() {
                       className="w-full min-h-[44px] py-2.5 rounded-2xl bg-arvdoul-gradient text-white font-bold text-xs shadow-lg shadow-arvdoul-purple/25 hover:opacity-95 transition-opacity cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <Gift className="w-4 h-4" />
-                      {isClaimingCoins ? 'Crediting Golden Coins...' : 'Claim Golden Coins'}
+                      {isClaimingCoins ? 'Crediting XP...' : 'Claim XP Reward'}
                     </button>
                   )}
                 </div>

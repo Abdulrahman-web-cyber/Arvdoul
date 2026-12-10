@@ -46,7 +46,7 @@ describe('the coin balance is written only through the private-doc accessor', ()
     expect(helper).toContain("const PRIVATE_COLLECTION = 'users_private';");
     expect(helper).toContain('function writeCoinBalance');
     // The money-path modules must import the accessor.
-    for (const file of ['monetization.js', 'withdrawalSettlement.js', 'video.js', 'xpAward.js']) {
+    for (const file of ['monetization.js', 'withdrawalSettlement.js', 'creatorFinance.js']) {
       expect(read(path.join('functions', file))).toContain("require('./coinBalance')");
     }
   });
@@ -110,7 +110,7 @@ describe('the rules keep the balance off the public doc', () => {
   test('the users_private create rule pins the starting balance', () => {
     const start = rules.indexOf('match /users_private/{userId}');
     const block = rules.slice(start, rules.indexOf('allow delete', start));
-    expect(block).toContain("get('coins', null) == 100");
+    expect(block).toContain("get('coins', null) == 0");
     expect(block).toContain("!request.resource.data.keys().hasAny(['lockedCoins'])");
     // The owner may not move their balance on the private doc either.
     expect(block).toContain("['email', 'phoneNumber', 'emailVerified', 'phoneVerified', 'updatedAt']");

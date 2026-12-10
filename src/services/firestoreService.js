@@ -703,14 +703,10 @@ class EnterpriseFirestoreService {
       const snap = await getDocs(q);
       let posts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       if (options.viewerId) {
-        try {
-          const { getSocialGraphService } = await import('./socialGraphService.js');
-          const hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(options.viewerId);
-          if (hiddenAuthors.size > 0) {
-            posts = posts.filter((p) => !p?.authorId || !hiddenAuthors.has(p.authorId));
-          }
-        } catch (err) {
-          logger.warn('[FirestoreService] Tagged posts hidden-author read failed; skipping filter', { error: err?.message });
+        const { getSocialGraphService } = await import('./socialGraphService.js');
+        const hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(options.viewerId);
+        if (hiddenAuthors.size > 0) {
+          posts = posts.filter((p) => !p?.authorId || !hiddenAuthors.has(p.authorId));
         }
       }
       await countersManager.applyAll({

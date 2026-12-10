@@ -12,6 +12,8 @@ const {
   MIN_AD_IMPRESSION_CENTS,
   MIN_AD_CLICK_CENTS,
   CREATOR_AD_SHARE_BPS,
+  CREATOR_PAYOUT_HOLD_DAYS,
+  CREATOR_SHARE_RATE_VERSION,
   computeCashEconomics,
 } = require('./levelConfig.cjs');
 
@@ -58,6 +60,11 @@ const safeCurrency = (val) => {
   return /^[A-Z]{3}$/.test(c) ? c : 'USD';
 };
 
+const safeKey = (raw) => {
+  const cleaned = String(raw || '').trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+  return cleaned || uuidv4();
+};
+
 const toIsoOrNull = (val) => {
   if (!val) return null;
   if (typeof val?.toDate === 'function') return val.toDate().toISOString();
@@ -73,18 +80,22 @@ const getDateKey = (date = new Date()) => {
 async function resolveMutualBlockedIds(uid) {
   const blocked = new Set();
   if (!uid) return blocked;
-  const [outgoingSnap, incomingSnap] = await Promise.all([
-    db.collection('blocks').where('blockerId', '==', uid).limit(200).get(),
-    db.collection('blocks').where('blockedId', '==', uid).limit(200).get(),
-  ]);
-  outgoingSnap.forEach((docSnap) => {
-    const id = docSnap.data()?.blockedId;
-    if (id) blocked.add(id);
-  });
-  incomingSnap.forEach((docSnap) => {
-    const id = docSnap.data()?.blockerId;
-    if (id) blocked.add(id);
-  });
+  const collect = async (field, otherField) => {
+    let last = null;
+    for (let page = 0; page < 10; page += 1) {
+      let query = db.collection('blocks').where(field, '==', uid).limit(500);
+      if (last) query = query.startAfter(last);
+      const snap = await query.get();
+      snap.forEach((docSnap) => {
+        const id = docSnap.data()?.[otherField];
+        if (id) blocked.add(id);
+      });
+      if (snap.size < 500) return;
+      last = snap.docs[snap.docs.length - 1];
+    }
+    logger.warn('Block list truncated while resolving hidden ad authors', { uid });
+  };
+  await Promise.all([collect('blockerId', 'blockedId'), collect('blockedId', 'blockerId')]);
   return blocked;
 }
 
@@ -153,6 +164,32 @@ async function getOrCreateAdStripeCustomer(uid, stripe) {
   return customer;
 }
 
+async function cancelUnsettledAdPayment({ stripe, paymentIntent, reconciliationRef, fields }) {
+  if (!paymentIntent) return;
+  const status = paymentIntent.status;
+  if (!['requires_action', 'requires_capture', 'processing'].includes(status)) return;
+  try {
+    await stripe.paymentIntents.cancel(paymentIntent.id);
+  } catch (cancelErr) {
+    await reconciliationRef.set({
+      ...fields,
+      status: 'unsettled_payment',
+      paymentIntentStatus: status,
+      paymentIntentId: paymentIntent.id,
+      cancelError: String(cancelErr?.message || '').slice(0, 500),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true }).catch((writeErr) => {
+      logger.error('Unsettled ad payment reconciliation write failed', {
+        paymentIntentId: paymentIntent.id, error: writeErr?.message,
+      });
+    });
+    throw new functions.https.HttpsError(
+      'internal',
+      'Your deposit could not be finalized and is being reconciled. Support has been notified.'
+    );
+  }
+}
+
 exports.fundAdAccount = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'fundAdAccount', 10, 60000);
@@ -175,9 +212,32 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('failed-precondition', 'Payments are not configured yet.');
   }
 
-  const idempotencyKey = typeof data?.idempotencyKey === 'string' && data.idempotencyKey.trim()
-    ? data.idempotencyKey.trim()
-    : uuidv4();
+  const idempotencyKey = safeKey(data?.idempotencyKey);
+  const ledgerRef = db.collection('idempotency_ledger').doc(`ad_fund_${idempotencyKey}`);
+  const priorSnap = await ledgerRef.get();
+  if (priorSnap.exists) {
+    if (priorSnap.data().userId !== uid) {
+      throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
+    }
+    if (priorSnap.data().function && priorSnap.data().function !== 'fundAdAccount') {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        'This idempotency key was already used for a different operation.'
+      );
+    }
+    return priorSnap.data().result;
+  }
+  const reconciliationSnap = await db.collection('payment_reconciliation')
+    .doc(`ad_${idempotencyKey}`).get();
+  if (reconciliationSnap.exists) {
+    const status = reconciliationSnap.data()?.status;
+    throw new functions.https.HttpsError(
+      'failed-precondition',
+      status === 'refund_failed' || status === 'unsettled_payment' || status === 'refund_pending'
+        ? 'This deposit is under manual review. Support has been notified.'
+        : 'This deposit was refunded because it could not be credited. Please start a new deposit.'
+    );
+  }
 
   const customer = await getOrCreateAdStripeCustomer(uid, stripe);
   const paymentIntent = await stripe.paymentIntents.create(
@@ -198,20 +258,33 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
   );
 
   if (!paymentIntent || paymentIntent.status !== 'succeeded') {
+    await cancelUnsettledAdPayment({
+      stripe,
+      paymentIntent,
+      reconciliationRef: db.collection('payment_reconciliation').doc(`ad_${idempotencyKey}`),
+      fields: { type: 'ad_deposit_unsettled', userId: uid, idempotencyKey, amountCents },
+    });
     throw new functions.https.HttpsError(
       'failed-precondition',
       `Payment not completed (status: ${paymentIntent?.status || 'unknown'}). Please authenticate and try again.`
     );
   }
 
-  const ledgerRef = db.collection('idempotency_ledger').doc(`ad_fund_${idempotencyKey}`);
   const accountRef = db.collection('ad_accounts').doc(uid);
 
-  const result = await db.runTransaction(async (t) => {
+  let result;
+  try {
+    result = await db.runTransaction(async (t) => {
     const ledgerSnap = await t.get(ledgerRef);
     if (ledgerSnap.exists) {
       if (ledgerSnap.data().userId !== uid) {
         throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
+      }
+      if (ledgerSnap.data().function && ledgerSnap.data().function !== 'fundAdAccount') {
+        throw new functions.https.HttpsError(
+          'failed-precondition',
+          'This idempotency key was already used for a different operation.'
+        );
       }
       return ledgerSnap.data().result;
     }
@@ -229,8 +302,15 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
           createdAt: FieldValue.serverTimestamp(),
         };
 
+    const existingCurrency = String(existing.currency || '').toUpperCase();
+    if (existingCurrency && existingCurrency !== currency) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        `This ad account is denominated in ${existingCurrency}; fund it in that currency.`
+      );
+    }
     const newBalanceCents = Number(existing.balanceCents || 0) + amountCents;
-    const effectiveCurrency = existing.currency || currency;
+    const effectiveCurrency = existingCurrency || currency;
     t.set(accountRef, {
       ...existing,
       ownerId: uid,
@@ -286,7 +366,102 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
     });
 
     return out;
-  });
+    });
+  } catch (grantErr) {
+    let committedSnap;
+    try {
+      committedSnap = await ledgerRef.get();
+    } catch (readErr) {
+      // The transaction outcome is unknown and a blind refund could return
+      // cash for an ad balance that was actually credited. Leave the charge
+      // for reconciliation rather than double-paying the advertiser.
+      logger.error('Ad deposit outcome unknown after transaction error', {
+        uid, idempotencyKey, error: readErr?.message,
+      });
+      throw new functions.https.HttpsError(
+        'internal',
+        'Your deposit is being reconciled. Please contact support if the balance does not appear.'
+      );
+    }
+    if (committedSnap.exists) {
+      if (committedSnap.data().userId !== uid) {
+        throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
+      }
+      logger.warn('Ad deposit committed despite transaction error', { uid, idempotencyKey });
+      return committedSnap.data().result;
+    }
+    const reconciliationRef = db.collection('payment_reconciliation').doc(`ad_${idempotencyKey}`);
+    // Record the refund intent before moving money: if the final write fails
+    // after a successful refund, a retry must not credit the refunded deposit.
+    try {
+      await reconciliationRef.set({
+        type: 'ad_deposit_uncredited',
+        userId: uid,
+        idempotencyKey,
+        stripePaymentIntentId: paymentIntent.id,
+        amountCents,
+        status: 'refund_pending',
+        reason: String(grantErr?.message || '').slice(0, 500),
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    } catch (writeErr) {
+      logger.error('Ad deposit refund reconciliation could not be recorded; refund not attempted', {
+        uid, idempotencyKey, error: writeErr?.message,
+      });
+      throw new functions.https.HttpsError(
+        'internal',
+        'Your deposit succeeded but the ad balance could not be credited and the refund is being reconciled. Support has been notified.'
+      );
+    }
+    let refund;
+    try {
+      refund = await stripe.refunds.create({
+        payment_intent: paymentIntent.id,
+        reason: 'requested_by_customer',
+        metadata: { userId: uid, cause: 'ad_deposit_credit_failed', idempotencyKey },
+      }, { idempotencyKey: `ad_refund_${idempotencyKey}` });
+    } catch (refundErr) {
+      logger.error('Ad deposit refund failed; manual review required', {
+        uid, idempotencyKey, paymentIntentId: paymentIntent.id, error: refundErr?.message,
+      });
+      await db.collection('payment_reconciliation').doc(`ad_${idempotencyKey}`).set({
+        type: 'ad_deposit_uncredited',
+        userId: uid,
+        idempotencyKey,
+        stripePaymentIntentId: paymentIntent.id,
+        amountCents,
+        status: 'refund_failed',
+        refundError: String(refundErr?.message || '').slice(0, 500),
+        reason: String(grantErr?.message || '').slice(0, 500),
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true }).catch((writeErr) => {
+        logger.error('Ad deposit reconciliation write failed', { uid, idempotencyKey, error: writeErr?.message });
+      });
+      throw new functions.https.HttpsError(
+        'internal',
+        'Your deposit succeeded but the ad balance could not be credited. Support has been notified.'
+      );
+    }
+    // The refund is the money movement; a failed reconciliation write must not
+    // turn a completed refund into a reported refund failure.
+    await db.collection('payment_reconciliation').doc(`ad_${idempotencyKey}`).set({
+      type: 'ad_deposit_uncredited',
+      userId: uid,
+      idempotencyKey,
+      stripePaymentIntentId: paymentIntent.id,
+      amountCents,
+      status: 'refunded',
+      refundId: refund?.id || null,
+      reason: String(grantErr?.message || '').slice(0, 500),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true }).catch((writeErr) => {
+      logger.error('Ad deposit reconciliation write failed after refund', { uid, idempotencyKey, error: writeErr?.message });
+    });
+    throw new functions.https.HttpsError(
+      'aborted',
+      'Your deposit was refunded because the ad balance could not be credited. Please try again.'
+    );
+  }
 
   logger.info('Ad account funded', { uid, amountCents, entryId: result.entryId, stripePaymentIntentId: paymentIntent.id });
   return result;
@@ -305,6 +480,16 @@ exports.createAdCampaign = functions.https.onCall(async (data, context) => {
   }
 
   const currency = safeCurrency(data?.currency || 'USD');
+  const advertiserAccountSnap = await db.collection('ad_accounts').doc(uid).get();
+  const advertiserCurrency = advertiserAccountSnap.exists
+    ? String(advertiserAccountSnap.data()?.currency || '').toUpperCase() || null
+    : null;
+  if (advertiserCurrency && advertiserCurrency !== currency) {
+    throw new functions.https.HttpsError(
+      'failed-precondition',
+      `Your ad account is denominated in ${advertiserCurrency}; create the campaign in that currency.`
+    );
+  }
   const title = cleanText(data?.title || 'Untitled Campaign', 160);
   const placementsRaw = Array.isArray(data?.placements) ? data.placements : ['home'];
   const placements = [...new Set(placementsRaw.filter((p) => VALID_PLACEMENTS.has(p)))];
@@ -404,7 +589,7 @@ exports.createAdCampaign = functions.https.onCall(async (data, context) => {
     spentCents: 0,
     currency,
     bidCapCents: Number.isInteger(Number(data?.bidCapCents))
-      ? Math.max(MIN_AD_BID_CAP_CENTS, Number(data.bidCapCents))
+      ? Math.min(Math.max(MIN_AD_BID_CAP_CENTS, Number(data.bidCapCents)), 100_000)
       : 150,
     dailyFrequencyCap: Math.max(1, Math.min(Number(data?.dailyFrequencyCap) || 3, 20)),
     placements,
@@ -516,6 +701,16 @@ exports.updateAdCampaign = functions.https.onCall(async (data, context) => {
   }
   if (Number.isInteger(Number(updates.dailyFrequencyCap)) && Number(updates.dailyFrequencyCap) >= 1) {
     safeUpdates.dailyFrequencyCap = Math.min(Number(updates.dailyFrequencyCap), 20);
+  }
+
+  const creativeChanged = ['headline', 'body', 'mediaUrl', 'ctaLabel', 'destinationUrl']
+    .some((field) => typeof updates[field] === 'string' && updates[field] !== existing[field]);
+  if (creativeChanged && (existing.status === 'active' || existing.reviewStatus === 'approved')) {
+    // A reviewed ad that changes its creative or landing page must be
+    // re-reviewed; otherwise an approved campaign can be swapped for different
+    // copy/URL after review and keep delivering.
+    safeUpdates.status = 'paused';
+    safeUpdates.reviewStatus = 'pending_review';
   }
 
   await ref.update(safeUpdates);
@@ -824,17 +1019,31 @@ exports.adminResolveAdDispute = functions.https.onCall(async (data, context) => 
       throw new functions.https.HttpsError('failed-precondition', 'Dispute has already been resolved.');
     }
 
-    const refundAmount = decision === 'approved' ? Number(dispute.requestedAmountCents || 0) : 0;
+    const accRef = db.collection('ad_accounts').doc(dispute.advertiserId);
+    const accSnap = await t.get(accRef);
+    const accountData = accSnap.exists ? accSnap.data() : {};
+    const lifetimeSpendCents = Math.max(0, Number(accountData.lifetimeSpendCents || 0));
+    const alreadyRefundedCents = Math.max(0, Number(accountData.refundedCents || 0));
+    let maxRefundCents = Math.min(
+      Math.max(0, Number(dispute.requestedAmountCents || 0)),
+      Math.max(0, lifetimeSpendCents - alreadyRefundedCents)
+    );
+    if (dispute.campaignId) {
+      const campSnap = await t.get(db.collection('ad_campaigns').doc(dispute.campaignId));
+      // Never refund more than the campaign actually spent; the budget is an
+      // authorization ceiling, not money the advertiser paid.
+      maxRefundCents = Math.min(maxRefundCents, Math.max(0, Number(campSnap.data()?.spentCents || 0)));
+    }
+    const refundAmount = decision === 'approved' ? Math.max(0, maxRefundCents) : 0;
     let newBalanceCents = null;
 
     if (decision === 'approved' && refundAmount > 0) {
-      const accRef = db.collection('ad_accounts').doc(dispute.advertiserId);
-      const accSnap = await t.get(accRef);
-      const currentBal = accSnap.exists ? Number(accSnap.data()?.balanceCents || 0) : 0;
+      const currentBal = accSnap.exists ? Number(accountData.balanceCents || 0) : 0;
       newBalanceCents = currentBal + refundAmount;
       t.set(accRef, {
         ownerId: dispute.advertiserId,
         balanceCents: newBalanceCents,
+        refundedCents: FieldValue.increment(refundAmount),
         updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
 
@@ -844,11 +1053,22 @@ exports.adminResolveAdDispute = functions.https.onCall(async (data, context) => 
         campaignId: dispute.campaignId || null,
         type: 'refund',
         amountCents: refundAmount,
-        currency: accSnap.exists ? (accSnap.data()?.currency || 'USD') : 'USD',
+        currency: accSnap.exists ? (accountData.currency || 'USD') : 'USD',
         balanceAfterCents: newBalanceCents,
         disputeId,
         createdAt: FieldValue.serverTimestamp(),
       });
+      t.set(db.collection('platform_revenue').doc(`ad_refund_${disputeId}`), {
+        type: 'ad_dispute_refund',
+        accountingCategory: 'reversal',
+        advertiserId: dispute.advertiserId,
+        campaignId: dispute.campaignId || null,
+        disputeId,
+        grossCents: -refundAmount,
+        netProfitCents: -refundAmount,
+        currency: accSnap.exists ? (accountData.currency || 'USD').toLowerCase() : 'usd',
+        createdAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
     }
 
     t.update(disputeRef, {
@@ -894,7 +1114,7 @@ exports.getAdCampaignAnalytics = functions.https.onCall(async (data, context) =>
     throw new functions.https.HttpsError('permission-denied', 'Access denied to campaign analytics.');
   }
 
-  const [dailySnap, convSnap] = await Promise.all([
+  const [dailySnap, convCountSnap] = await Promise.all([
     db.collection('ad_daily_metrics')
       .where('campaignId', '==', campaignId)
       .orderBy('dateKey', 'desc')
@@ -902,7 +1122,7 @@ exports.getAdCampaignAnalytics = functions.https.onCall(async (data, context) =>
       .get(),
     db.collection('ad_conversions')
       .where('campaignId', '==', campaignId)
-      .limit(100)
+      .count()
       .get(),
   ]);
 
@@ -917,7 +1137,7 @@ exports.getAdCampaignAnalytics = functions.https.onCall(async (data, context) =>
     campaign: { id: campSnap.id, ...campaign, createdAt: toIsoOrNull(campaign.createdAt) },
     summary: { ...metrics, ctr, cpmCents, cpcCents },
     daily,
-    conversionsCount: convSnap.size,
+    conversionsCount: convCountSnap.data().count,
   };
 });
 
@@ -932,9 +1152,11 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
   const safePlacement = VALID_PLACEMENTS.has(placement) ? placement : 'home';
 
   const dateKey = getDateKey();
-  const key = typeof idempotencyKey === 'string' && idempotencyKey.trim()
-    ? idempotencyKey.trim()
-    : `${viewerId}_${campaignId}_${eventType}_${dateKey}`;
+  const key = safeKey(
+    typeof idempotencyKey === 'string' && idempotencyKey.trim()
+      ? idempotencyKey
+      : `${viewerId}_${campaignId}_${eventType}_${dateKey}`
+  );
   const idemRef = db.collection('idempotency_ledger').doc(`ad_evt_${key}`);
 
   const result = await db.runTransaction(async (t) => {
@@ -976,9 +1198,15 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
     const sourcePostSnap = sourcePostRef ? snaps[3] : null;
 
     const currentDailyImps = capSnap.exists ? Number(capSnap.data()?.impressions || 0) : 0;
+    const currentDailyClicks = capSnap.exists ? Number(capSnap.data()?.clicks || 0) : 0;
     const freqCap = Math.max(1, Math.min(Number(campaign.dailyFrequencyCap) || 3, 20));
     if (eventType === 'impression' && currentDailyImps >= freqCap) {
       return { success: true, counted: false, reason: 'frequency_cap_reached', chargedCents: 0 };
+    }
+    // Clicks are billable too; an uncapped click loop drained a campaign in
+    // minutes (120 calls/min, each with a fresh idempotency key).
+    if (eventType === 'click' && currentDailyClicks >= Math.max(1, Math.min(freqCap, 3))) {
+      return { success: true, counted: false, reason: 'click_cap_reached', chargedCents: 0 };
     }
 
     const bidCapCents = Math.max(MIN_AD_BID_CAP_CENTS, Number(campaign.bidCapCents || 150));
@@ -986,6 +1214,13 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       ? Math.min(bidCapCents, Math.max(MIN_AD_CLICK_CENTS, Math.round(bidCapCents * 0.25)))
       : Math.min(bidCapCents, Math.max(MIN_AD_IMPRESSION_CENTS, Math.round(bidCapCents * 0.04)));
 
+    const accountCurrency = accSnap.exists
+      ? String(accSnap.data()?.currency || '').toUpperCase() || null
+      : null;
+    const campaignCurrency = String(campaign.currency || 'USD').toUpperCase();
+    if (accountCurrency && accountCurrency !== campaignCurrency) {
+      return { success: false, counted: false, reason: 'currency_mismatch' };
+    }
     const currentBal = accSnap.exists ? Number(accSnap.data()?.balanceCents || 0) : 0;
     const totalRemaining = Math.max(0, Number(campaign.budgetCents || 0) - Number(campaign.spentCents || 0));
     const dailySpent = dailySnap.exists ? Number(dailySnap.data()?.spendCents || 0) : 0;
@@ -994,6 +1229,18 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       : totalRemaining;
     const allowedBudget = campaign.budgetType === 'daily' ? dailyRemaining : totalRemaining;
     const effectiveCharge = currentBal >= chargeCents && allowedBudget >= chargeCents ? chargeCents : 0;
+
+    if (effectiveCharge <= 0) {
+      if (campaign.budgetType === 'lifetime' && totalRemaining <= 0) {
+        t.update(campRef, { status: 'completed', updatedAt: FieldValue.serverTimestamp() });
+      }
+      return {
+        success: true,
+        counted: false,
+        reason: currentBal < chargeCents ? 'insufficient_balance' : 'budget_exhausted',
+        chargedCents: 0,
+      };
+    }
 
     if (effectiveCharge > 0) {
       const nextBal = currentBal - effectiveCharge;
@@ -1026,24 +1273,94 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       const amortizedProcessingCents = Math.max(1, Math.ceil(effectiveCharge * 0.03));
       const servingReserveCents = Math.max(1, Math.ceil(effectiveCharge * 0.06));
       const creatorShareCap = Math.max(0, effectiveCharge - amortizedProcessingCents - servingReserveCents - 1);
-      const creatorShareCents = sharedCreatorId
+      // Creator balances are USD-denominated (coin earnings and payouts share
+      // one balance document); an ad account in another currency must not mix
+      // its cents into that balance without an FX conversion.
+      const creatorShareCents = sharedCreatorId && String(campaign.currency || 'USD').toUpperCase() === 'USD'
         ? Math.min(Math.floor((effectiveCharge * CREATOR_AD_SHARE_BPS) / 10000), creatorShareCap)
         : 0;
       const netPlatformCents = effectiveCharge - creatorShareCents;
       const netProfitCents = netPlatformCents - amortizedProcessingCents - servingReserveCents;
       if (sharedCreatorId && creatorShareCents > 0) {
         const earnRef = db.collection('creator_earnings_ledger').doc();
+        const now = FieldValue.serverTimestamp();
+        const currency = 'USD';
+        const creatorShareRate = creatorShareCents / effectiveCharge;
+        const availableAt = new Date(Date.now() + CREATOR_PAYOUT_HOLD_DAYS * 24 * 60 * 60 * 1000);
         t.set(earnRef, {
           creatorId: sharedCreatorId,
+          creatorUid: sharedCreatorId,
           sourceType: 'ad_share',
+          sourceId: earnRef.id,
+          grossValueMinor: effectiveCharge,
+          eligibleNetValueMinor: effectiveCharge,
+          amountMinor: creatorShareCents,
           amountCents: creatorShareCents,
-          grossCents: effectiveCharge,
-          currency: campaign.currency || 'USD',
+          platformAmountMinor: effectiveCharge - creatorShareCents,
+          creatorShareRate,
+          platformShareRate: 1 - creatorShareRate,
+          rateVersion: CREATOR_SHARE_RATE_VERSION,
+          currency,
+          status: 'pending',
+          availableAt,
           campaignId,
           postId: campaign.sourcePostId || null,
           eventType,
-          createdAt: FieldValue.serverTimestamp(),
+          createdAt: now,
+          updatedAt: now,
         });
+        t.set(db.collection('creator_balances').doc(sharedCreatorId), {
+          currency,
+          pendingMinor: FieldValue.increment(creatorShareCents),
+          lifetimeEarnedMinor: FieldValue.increment(creatorShareCents),
+          updatedAt: now,
+          projectionVersion: FieldValue.increment(1),
+        }, { merge: true });
+        const journalRef = db.collection('financial_journals').doc();
+        t.set(journalRef, {
+          transactionId: earnRef.id,
+          eventType: 'ad_share_creator_share',
+          currency,
+          status: 'posted',
+          grossValueMinor: effectiveCharge,
+          createdAt: now,
+          schemaVersion: 1,
+        });
+        t.set(db.collection('financial_journal_entries').doc(), {
+          journalId: journalRef.id,
+          transactionId: earnRef.id,
+          eventType: 'ad_share_creator_share',
+          account: 'creator_revenue_expense',
+          direction: 'debit',
+          amountMinor: effectiveCharge,
+          currency,
+          createdAt: now,
+          schemaVersion: 1,
+        });
+        t.set(db.collection('financial_journal_entries').doc(), {
+          journalId: journalRef.id,
+          transactionId: earnRef.id,
+          eventType: 'ad_share_creator_share',
+          account: `creator:${sharedCreatorId}:pending`,
+          direction: 'credit',
+          amountMinor: creatorShareCents,
+          currency,
+          createdAt: now,
+          schemaVersion: 1,
+        });
+        if (effectiveCharge - creatorShareCents > 0) {
+          t.set(db.collection('financial_journal_entries').doc(), {
+            journalId: journalRef.id,
+            transactionId: earnRef.id,
+            eventType: 'ad_share_creator_share',
+            account: 'platform:ad_revenue',
+            direction: 'credit',
+            amountMinor: effectiveCharge - creatorShareCents,
+            currency,
+            createdAt: now,
+            schemaVersion: 1,
+          });
+        }
       }
       t.set(db.collection('platform_revenue').doc(`ad_delivery_${key}`), {
         type: 'ad_delivery',
@@ -1133,52 +1450,83 @@ exports.trackAdConversion = functions.https.onCall(async (data, context) => {
   const viewerId = getUserIdFromContext(context);
   await checkRateLimit(viewerId, 'trackAdConversion', 60, 60000);
 
-  const { campaignId, eventType = 'click', valueCents = 0 } = data || {};
+  const { campaignId, eventType = 'click', valueCents = 0, idempotencyKey } = data || {};
   if (!campaignId) throw new functions.https.HttpsError('invalid-argument', 'campaignId is required.');
-
-  const campRef = db.collection('ad_campaigns').doc(campaignId);
-  const campSnap = await campRef.get();
-  if (!campSnap.exists) throw new functions.https.HttpsError('not-found', 'Campaign not found.');
-  const campaign = campSnap.data();
-
+  const safeType = cleanText(eventType, 32) || 'click';
   const dateKey = getDateKey();
-  const convRef = db.collection('ad_conversions').doc();
-  const batch = db.batch();
-  batch.set(convRef, {
-    campaignId,
-    advertiserId: campaign.advertiserId,
-    sourcePostId: campaign.sourcePostId || null,
-    viewerId,
-    eventType: cleanText(eventType, 32) || 'click',
-    valueCents: Math.max(0, Number(valueCents) || 0),
-    createdAt: FieldValue.serverTimestamp(),
-  });
-  batch.update(campRef, {
-    'metrics.conversions': FieldValue.increment(1),
-    updatedAt: FieldValue.serverTimestamp(),
-  });
-  batch.set(db.collection('ad_daily_metrics').doc(`${campaignId}_${dateKey}`), {
-    campaignId,
-    advertiserId: campaign.advertiserId,
-    sourcePostId: campaign.sourcePostId || null,
-    dateKey,
-    conversions: FieldValue.increment(1),
-    updatedAt: FieldValue.serverTimestamp(),
-  }, { merge: true });
+  const key = typeof idempotencyKey === 'string' && idempotencyKey.trim()
+    ? idempotencyKey.trim()
+    : `${viewerId}_${campaignId}_${safeType}_${dateKey}`;
+  const idemRef = db.collection('idempotency_ledger').doc(`ad_conv_${key}`);
 
-  if (campaign.sourcePostId) {
-    const postRef = db.collection('posts').doc(campaign.sourcePostId);
-    const postSnap = await postRef.get();
-    if (postSnap.exists) {
-      batch.update(postRef, {
+  const blockedIds = await resolveMutualBlockedIds(viewerId);
+
+  return db.runTransaction(async (t) => {
+    const idemSnap = await t.get(idemRef);
+    if (idemSnap.exists) {
+      if (idemSnap.data().userId !== viewerId) {
+        throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
+      }
+      return idemSnap.data().result;
+    }
+
+    const campRef = db.collection('ad_campaigns').doc(campaignId);
+    const campSnap = await t.get(campRef);
+    if (!campSnap.exists) throw new functions.https.HttpsError('not-found', 'Campaign not found.');
+    const campaign = campSnap.data();
+
+    if (campaign.advertiserId === viewerId ||
+      blockedIds.has(campaign.advertiserId) ||
+      (campaign.partnerCreatorId && blockedIds.has(campaign.partnerCreatorId))) {
+      return { success: true, counted: false, reason: 'ineligible_viewer' };
+    }
+    if (campaign.status !== 'active' || campaign.reviewStatus !== 'approved') {
+      return { success: false, counted: false, reason: 'inactive_campaign' };
+    }
+
+    const postRef = campaign.sourcePostId ? db.collection('posts').doc(campaign.sourcePostId) : null;
+    const postSnap = postRef ? await t.get(postRef) : null;
+
+    const convRef = db.collection('ad_conversions').doc();
+    t.set(convRef, {
+      campaignId,
+      advertiserId: campaign.advertiserId,
+      sourcePostId: campaign.sourcePostId || null,
+      viewerId,
+      eventType: safeType,
+      valueCents: Math.max(0, Math.min(Number(valueCents) || 0, 100_000_000)),
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    t.update(campRef, {
+      'metrics.conversions': FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    t.set(db.collection('ad_daily_metrics').doc(`${campaignId}_${dateKey}`), {
+      campaignId,
+      advertiserId: campaign.advertiserId,
+      sourcePostId: campaign.sourcePostId || null,
+      dateKey,
+      conversions: FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+
+    if (postRef && postSnap?.exists) {
+      t.update(postRef, {
         'paidStats.conversions': FieldValue.increment(1),
         updatedAt: FieldValue.serverTimestamp(),
       });
     }
-  }
-  await batch.commit();
 
-  return { success: true, conversionId: convRef.id };
+    const out = { success: true, counted: true, conversionId: convRef.id };
+    t.set(idemRef, {
+      function: 'trackAdConversion',
+      userId: viewerId,
+      result: out,
+      processedAt: FieldValue.serverTimestamp(),
+      expireAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    });
+    return out;
+  });
 });
 
 function extractViewerAge(userData = {}) {

@@ -12,7 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
-import { MIN_WITHDRAWAL_COINS, MAX_ADS_PER_USER_PER_DAY, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, SUBSCRIPTION_TIERS as SUBSCRIPTION_TIERS_CANONICAL, AD_REWARD_COINS as AD_REWARD_COINS_CANONICAL } from '../shared/levelConfig.cjs';
+import { MIN_CREATOR_PAYOUT_MINOR, MAX_ADS_PER_USER_PER_DAY, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, SUBSCRIPTION_TIERS as SUBSCRIPTION_TIERS_CANONICAL } from '../shared/levelConfig.cjs';
 
 import { Coins, Crown, Zap, Rocket, Star, CheckCircle, Shield, Gift, TrendingUp, Play, History, Banknote, Loader2, Sparkles, Send, Search, X, Check, Megaphone } from "lucide-react";
 import PaymentModal from '../components/Shared/PaymentModal';
@@ -23,6 +23,7 @@ import { adMobService, getAdNetworkConfig } from '../services/adMobService.js';
 import { searchUsers } from '../services/userService.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { logger } from '../utils/Logger.js';
+import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 // Presentation-only icon/accent, keyed by the canonical package id. Amounts and
 // prices come from COIN_PACKAGES in the shared levelConfig (same table the
@@ -42,7 +43,6 @@ const COIN_PACKAGES = COIN_PACKAGES_CANONICAL.map((pkg) => ({
 }));
 
 // Ad reward comes from the shared config (server AD_REWARD_PER_30S).
-const AD_REWARD_COINS = AD_REWARD_COINS_CANONICAL;
 
 export default function CoinsScreen() {
   const navigate = useNavigate();
@@ -399,7 +399,7 @@ export default function CoinsScreen() {
       const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
       const res = await svc.watchAd('feed', ad.id, 30, {}, adWatchKeyRef.current);
       if (res?.success) {
-        toast.success(`+${res.coinsAdded ?? AD_REWARD_COINS} coins earned!`);
+        toast.success(`+${res.xpAwarded ?? 5} XP earned! Rewarded ads are non-cash.`);
         window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
         await Promise.all([loadBalance(), loadTransactions()]);
       }
@@ -485,20 +485,17 @@ export default function CoinsScreen() {
 
     setSharingCoins(true);
     try {
-      const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+      const creatorEarnings = (await import('../services/creatorEarningsService.js')).default;
       const recipientName =
         selectedRecipient.displayName || selectedRecipient.username || 'creator';
-      await svc.transferCoins(
-        user.uid,
+      await creatorEarnings.sendTip({
         recipientUid,
-        parsedAmount,
-        'coin_transfer',
-        {
-          note: shareNote.trim().slice(0, 120),
-          recipientUsername: selectedRecipient.username || '',
-          recipientName,
-        }
-      );
+        amount: parsedAmount,
+        contextType: 'coin_send',
+        contextId: recipientUid,
+        message: shareNote.trim().slice(0, 120),
+        idempotencyKey: newIdempotencyKey(),
+      });
       toast.success(`Sent ${parsedAmount.toLocaleString()} coins to ${recipientName}`);
       window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
       closeShareModal();
@@ -543,12 +540,12 @@ export default function CoinsScreen() {
             <div className="flex flex-col gap-3 w-full md:w-auto">
               <div className="grid grid-cols-2 gap-3 w-full md:w-auto">
                 <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
-                  <div className="text-xl sm:text-2xl font-extrabold text-emerald-500 tabular-nums">{AD_REWARD_COINS} / 30s</div>
-                  <div className={cn("text-xs mt-0.5", colors.secondary)}>Coins per ad</div>
+                  <div className="text-xl sm:text-2xl font-extrabold text-emerald-500 tabular-nums">XP / 30s</div>
+                  <div className={cn("text-xs mt-0.5", colors.secondary)}>XP per rewarded ad</div>
                 </div>
                 <div className={cn("p-4 rounded-2xl border text-center", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
-                  <div className="text-xl sm:text-2xl font-extrabold text-purple-500 dark:text-purple-400 tabular-nums">{MIN_WITHDRAWAL_COINS.toLocaleString()}+</div>
-                  <div className={cn("text-xs mt-0.5", colors.secondary)}>Withdrawal minimum</div>
+                  <div className="text-xl sm:text-2xl font-extrabold text-purple-500 dark:text-purple-400 tabular-nums">${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)}+</div>
+                  <div className={cn("text-xs mt-0.5", colors.secondary)}>Cash payout minimum</div>
                 </div>
               </div>
               <div className="flex flex-col sm:flex-row gap-2.5">
@@ -757,18 +754,18 @@ export default function CoinsScreen() {
               <div className="flex items-center justify-between gap-2 mb-2">
                 <h2 className={cn("text-lg font-bold flex items-center gap-2", colors.text)}>
                   <Play className="w-5 h-5 text-emerald-500 shrink-0" />
-                  <span>Watch Ads to Earn</span>
+                  <span>Watch Ads for XP</span>
                 </h2>
-                <span className={cn("text-xs font-semibold tabular-nums", colors.secondary)}>+{AD_REWARD_COINS} coins per 30s</span>
+                <span className={cn("text-xs font-semibold tabular-nums", colors.secondary)}>+5 XP per 30s</span>
               </div>
               {ad && !adWatching ? (
                 <div className={cn("mt-3 p-3 rounded-xl text-xs border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
                   <p className={cn("font-semibold", colors.text)}>{ad.title || 'Sponsored'}</p>
-                  <p className={colors.secondary}>{ad.cta || 'Tap to watch a 30s ad and earn coins.'}</p>
+                  <p className={colors.secondary}>{ad.cta || 'Tap to watch a 30s ad and earn XP.'}</p>
                 </div>
               ) : (
                 <p className={cn("text-xs leading-relaxed", colors.secondary)}>
-                  Watch a verified 30-second sponsor clip to earn +{AD_REWARD_COINS} coins directly to your ledger (up to {MAX_ADS_PER_USER_PER_DAY} rewarded ads per UTC day).
+                  Watch a verified 30-second sponsor clip to earn XP. Rewarded ads are non-cash and never credit coins (up to {MAX_ADS_PER_USER_PER_DAY} per UTC day).
                 </p>
               )}
             </div>
@@ -809,7 +806,7 @@ export default function CoinsScreen() {
                 <span>Withdraw Earnings</span>
               </h2>
               <p className={cn("text-xs leading-relaxed", colors.secondary)}>
-                Payouts settle to your connected Stripe account (min {MIN_WITHDRAWAL_COINS.toLocaleString()} coins).
+                Payouts settle to your connected Stripe account (min ${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)} USD).
                 Connect and manage your payout account from the creator payout screen.
               </p>
             </div>
@@ -862,7 +859,7 @@ export default function CoinsScreen() {
               />
             </div>
           ) : transactions.length === 0 ? (
-            <p className={cn("text-sm py-4", colors.secondary)}>No transactions yet — buy coins, watch ads, or send gifts to get started.</p>
+            <p className={cn("text-sm py-4", colors.secondary)}>No transactions yet — buy coins or send a gift to get started.</p>
           ) : (
             <div className="space-y-2">
               {transactions.map((tx) => {

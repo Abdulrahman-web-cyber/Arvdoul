@@ -111,6 +111,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
+    modulePreload: false,
     sourcemap: false,
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
@@ -118,14 +119,7 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('firebase') || id.includes('@firebase')) return 'firebase-vendor';
-          if (id.includes('framer-motion') || id.includes('lucide-react')) return 'ui-vendor';
-          if (id.includes('emoji-picker-react')) return 'emoji-vendor';
-          if (id.includes('@tiptap') || id.includes('prosemirror')) return 'editor-vendor';
-          if (id.includes('konva') || id.includes('react-konva')) return 'canvas-vendor';
-          if (id.includes('algoliasearch') || id.includes('marked') || id.includes('dompurify')) return 'content-vendor';
-          if (id.includes('i18next')) return 'i18n-vendor';
-          if (id.includes('react-router') || id.includes('/react/') || id.includes('/react-dom/')) return 'react-vendor';
-          return 'vendor';
+          return undefined;
         }
       }
     }

@@ -1,8 +1,9 @@
 // src/screens/GiftScreen.jsx
 //
-// Sends coins to a user via the server-verified transferCoins Cloud Function
-// (double-entry ledger + idempotency). Route: /gift/:userId
+// Sends a coin tip to a creator through the server-verified sendCreatorTip
+// callable (purchased-coin debit + creator cash earnings). Route: /gift/:userId
 
+import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -116,11 +117,15 @@ export default function GiftScreen() {
     }
     setSending(true);
     try {
-      const { getMonetizationService } = await import('../services/monetizationService.js');
-      const res = await getMonetizationService().transferCoins(
-        user.uid, userId, selected.coins, 'gift',
-        { giftType: selected.type || selected.id, giftName: selected.name }
-      );
+      const creatorEarnings = (await import('../services/creatorEarningsService.js')).default;
+      const res = await creatorEarnings.sendTip({
+        recipientUid: userId,
+        amount: selected.coins,
+        contextType: 'gift',
+        contextId: selected.type || selected.id,
+        message: selected.name,
+        idempotencyKey: newIdempotencyKey(),
+      });
       if (res?.success) {
         toast.success(`${selected.name} sent to ${recipient.name}!`);
         setBalance((b) => (b == null ? null : Math.max(0, b - selected.coins)));

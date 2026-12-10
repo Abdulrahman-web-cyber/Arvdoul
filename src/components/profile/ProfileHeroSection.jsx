@@ -212,10 +212,6 @@ const formatJoinedDate = (createdAt) => {
   }
 };
 
-/** Legacy banner export for compatibility (Arvdoul profiles have no cover photo). */
-export const ProfileBanner = memo(() => null);
-ProfileBanner.displayName = 'ProfileBanner';
-
 /**
  * Compatibility export. The hero no longer renders this panel (detailed XP
  * lives in ProfileProgression) but existing consumers may still import it.
@@ -391,14 +387,6 @@ export const ProfileLevelProgressCard = memo(({
   );
 });
 ProfileLevelProgressCard.displayName = 'ProfileLevelProgressCard';
-
-/** Legacy compatibility exports */
-export const ProfileActionDock = memo(() => null);
-ProfileActionDock.displayName = 'ProfileActionDock';
-export const ProfileLargeCoinCard = memo(() => null);
-ProfileLargeCoinCard.displayName = 'ProfileLargeCoinCard';
-export const ProfileMetricsBar = memo(() => null);
-ProfileMetricsBar.displayName = 'ProfileMetricsBar';
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Hero styles. Everything the hero draws is scoped under `.phs`. There is NO

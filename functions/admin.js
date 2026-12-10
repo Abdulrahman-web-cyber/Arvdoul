@@ -14,7 +14,7 @@ const { log } = require('./logger');
 const { checkRateLimit } = require('./rateLimit');
 const { assertAdmin, isAdmin, getUserIdFromContext } = require('./auth');
 const { settleWithdrawal } = require('./withdrawalSettlement');
-const { COINS_PER_DOLLAR, coinsToUsd } = require('./levelConfig.cjs');
+const { COINS_PER_DOLLAR } = require('./levelConfig.cjs');
 const { getMonetizationStripe } = require('./monetization');
 
 const db = admin.firestore();
@@ -581,12 +581,34 @@ exports.getEconomySummary = functions.https.onCall(async (data, context) => {
 
   const now = Date.now();
   const monthAgo = new Date(now - 30 * 24 * 60 * 60 * 1000);
-  const pendingWithdrawals = await db.collection('withdrawal_requests')
-    .where('status', 'in', ['pending', 'pending_review', 'processing'])
-    .limit(500)
-    .get();
-  const pendingAmountCoins = pendingWithdrawals.docs
-    .reduce((sum, d) => sum + Number(d.data().amount || 0), 0);
+  let pendingAmountCoins = null;
+  let pendingPayoutCount = null;
+  let pendingPayoutTruncated = false;
+  if (canAggregate) {
+    try {
+      const agg = await db.collection('withdrawal_requests')
+        .where('status', 'in', ['pending', 'pending_review', 'processing'])
+        .aggregate({
+          total: admin.firestore.AggregateField.sum('amount'),
+          count: admin.firestore.AggregateField.count(),
+        })
+        .get();
+      pendingAmountCoins = Number(agg.data().total) || 0;
+      pendingPayoutCount = Number(agg.data().count) || 0;
+    } catch {
+      pendingAmountCoins = null;
+    }
+  }
+  if (pendingAmountCoins === null) {
+    const pendingWithdrawals = await db.collection('withdrawal_requests')
+      .where('status', 'in', ['pending', 'pending_review', 'processing'])
+      .limit(500)
+      .get();
+    pendingAmountCoins = pendingWithdrawals.docs
+      .reduce((sum, d) => sum + Number(d.data().amount || 0), 0);
+    pendingPayoutCount = pendingWithdrawals.size;
+    pendingPayoutTruncated = pendingWithdrawals.size === 500;
+  }
 
   let circulatingCoins = null;
   if (canAggregate) {
@@ -595,6 +617,18 @@ exports.getEconomySummary = functions.https.onCall(async (data, context) => {
       circulatingCoins = Number(agg.data().total) || 0;
     } catch {
       circulatingCoins = null;
+    }
+  }
+
+  let unspentAllocationMinor = null;
+  if (canAggregate) {
+    try {
+      const agg = await db.collection('coin_allocations')
+        .aggregate({ total: admin.firestore.AggregateField.sum('remainingValueMinor') })
+        .get();
+      unspentAllocationMinor = Number(agg.data().total) || 0;
+    } catch {
+      unspentAllocationMinor = null;
     }
   }
 
@@ -610,24 +644,88 @@ exports.getEconomySummary = functions.https.onCall(async (data, context) => {
     }
   }
 
-  const completedThisMonth = await db.collection('withdrawal_requests')
-    .where('status', '==', 'completed')
-    .where('processedAt', '>=', monthAgo)
-    .limit(500)
-    .get();
-  const completedPayoutCoins = completedThisMonth.docs
-    .reduce((sum, d) => sum + Number(d.data().amount || 0), 0);
+  let completedPayoutCoins = null;
+  let completedPayoutCount = null;
+  let completedPayoutTruncated = false;
+  if (canAggregate) {
+    try {
+      const agg = await db.collection('withdrawal_requests')
+        .where('status', '==', 'completed')
+        .where('processedAt', '>=', monthAgo)
+        .aggregate({
+          total: admin.firestore.AggregateField.sum('amount'),
+          count: admin.firestore.AggregateField.count(),
+        })
+        .get();
+      completedPayoutCoins = Number(agg.data().total) || 0;
+      completedPayoutCount = Number(agg.data().count) || 0;
+    } catch {
+      completedPayoutCoins = null;
+    }
+  }
+  if (completedPayoutCoins === null) {
+    const completedThisMonth = await db.collection('withdrawal_requests')
+      .where('status', '==', 'completed')
+      .where('processedAt', '>=', monthAgo)
+      .limit(500)
+      .get();
+    completedPayoutCoins = completedThisMonth.docs
+      .reduce((sum, d) => sum + Number(d.data().amount || 0), 0);
+    completedPayoutCount = completedThisMonth.size;
+    completedPayoutTruncated = completedThisMonth.size === 500;
+  }
+
+  let pendingCreatorPayoutMinor = null;
+  let pendingCreatorPayoutCount = null;
+  if (canAggregate) {
+    try {
+      const agg = await db.collection('creator_payouts')
+        .where('status', 'in', ['pending', 'pending_review', 'processing'])
+        .aggregate({
+          total: admin.firestore.AggregateField.sum('amountMinor'),
+          count: admin.firestore.AggregateField.count(),
+        })
+        .get();
+      pendingCreatorPayoutMinor = Number(agg.data().total) || 0;
+      pendingCreatorPayoutCount = Number(agg.data().count) || 0;
+    } catch {
+      pendingCreatorPayoutMinor = null;
+      pendingCreatorPayoutCount = null;
+    }
+  }
+
+  let paidCreatorPayoutMinor = null;
+  if (canAggregate) {
+    try {
+      const agg = await db.collection('creator_payouts')
+        .where('status', '==', 'paid')
+        .where('paidAt', '>=', monthAgo)
+        .aggregate({ total: admin.firestore.AggregateField.sum('amountMinor') })
+        .get();
+      paidCreatorPayoutMinor = Number(agg.data().total) || 0;
+    } catch {
+      paidCreatorPayoutMinor = null;
+    }
+  }
 
   return {
     success: true,
     coinsPerDollar: COINS_PER_DOLLAR,
     circulatingCoins,
     pendingPayoutCoins: pendingAmountCoins,
-    pendingPayoutCount: pendingWithdrawals.size,
+    pendingCreatorPayoutMinor,
+    pendingCreatorPayoutCount,
+    paidCreatorPayoutMinor,
+    pendingPayoutCount,
+    pendingPayoutTruncated,
     completedPayoutCoins,
-    completedPayoutCount: completedThisMonth.size,
+    completedPayoutCount,
+    completedPayoutTruncated,
     monthlyVolumeCoins,
-    treasuryReserveUsd: circulatingCoins === null ? null : coinsToUsd(circulatingCoins),
+    unspentAllocationMinor,
+    // The real deferred-revenue liability is the unspent value of purchased
+    // coin lots, not circulating coins converted at the legacy display rate.
+    treasuryReserveUsd: unspentAllocationMinor === null ? null : unspentAllocationMinor / 100,
     generatedAt: new Date().toISOString(),
   };
 });
@@ -649,6 +747,33 @@ exports.adminDecideWithdrawal = functions.https.onCall(async (data, context) => 
     reason: String(reason || '').slice(0, 500),
   });
   return { success: true, ...result };
+});
+
+exports.adminClearPayoutHold = functions.https.onCall(async (data, context) => {
+  const actorUid = await assertAdmin(context);
+  await checkRateLimit(actorUid, 'adminClearPayoutHold', 30, 60000);
+  const userId = String(data?.userId || '').trim();
+  const reason = String(data?.reason || '').trim().slice(0, 500);
+  if (!userId) throw new functions.https.HttpsError('invalid-argument', 'userId is required.');
+  if (!reason) throw new functions.https.HttpsError('invalid-argument', 'A reason is required to clear a payout hold.');
+
+  const ref = db.collection('users_private').doc(userId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
+  if (snap.data()?.payoutHold !== true) {
+    return { success: true, userId, alreadyClear: true };
+  }
+  await ref.set({
+    payoutHold: false,
+    payoutHoldSources: admin.firestore.FieldValue.delete(),
+    payoutHoldClearedAt: admin.firestore.FieldValue.serverTimestamp(),
+    payoutHoldClearedBy: actorUid,
+    payoutHoldClearReason: reason,
+    disputeHoldReason: admin.firestore.FieldValue.delete(),
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  }, { merge: true });
+  await writeAudit(actorUid, 'payout_hold_cleared', userId, { reason });
+  return { success: true, userId, alreadyClear: false };
 });
 
 // ----------------------------------------------------------------------

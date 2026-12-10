@@ -235,6 +235,7 @@ class UltimateFeedService {
         startAfter: () => this._dummyConstraint(),
         getDocs: async () => ({ docs: [], empty: true, size: 0 }),
         getDoc: async () => ({ exists: () => false }),
+        getAll: async () => [],
         doc: () => ({}),
         setDoc: offlineWrite,
         updateDoc: offlineWrite,
@@ -266,6 +267,7 @@ class UltimateFeedService {
       limit: fstore.limit,
       startAfter: fstore.startAfter,
       getDocs: fstore.getDocs,
+      getAll: fstore.getAll,
       onSnapshot: fstore.onSnapshot,
       doc: fstore.doc,
       getDoc: fstore.getDoc,
@@ -611,7 +613,12 @@ class UltimateFeedService {
         const hidden = await getSocialGraphService().getHiddenAuthorIds(userId);
         this.blockCache.set(key, { data: hidden, ts: Date.now() });
         return hidden;
-      } catch (e) { return new Set(); }
+      } catch (e) {
+        logger.error('Hidden-author safety read failed; withholding feed', { error: e?.message });
+        const safetyError = new Error('Safety graph unavailable');
+        safetyError.code = 'hidden-authors-unavailable';
+        throw safetyError;
+      }
     });
   }
 
@@ -627,6 +634,18 @@ class UltimateFeedService {
       where('status', '==', 'published'),
       where('isDeleted', '==', false),
       where('visibility', '==', 'public'),
+    ];
+  }
+
+  // The Following/Friends feed is author-scoped to the viewer's graph, so it
+  // may include an approved follower's view of a private account and its
+  // followers-only posts. The list rule proves the follow edge per candidate.
+  _followingPostFilters() {
+    const { where } = this.firestoreMethods;
+    return [
+      where('status', '==', 'published'),
+      where('isDeleted', '==', false),
+      where('visibility', 'in', ['public', 'followers']),
     ];
   }
 
@@ -672,14 +691,17 @@ class UltimateFeedService {
     return excluded;
   }
 
-  _isPostVisibleForViewer(data, userId, hiddenAuthors) {
+  _isPostVisibleForViewer(data, userId, hiddenAuthors, allowedAuthorIds = null) {
     if (!data || typeof data !== 'object') return false;
     if (data.isDeleted === true) return false;
     if (data.status && data.status !== 'published') return false;
     const authorId = data.authorId || data.userId;
     if (hiddenAuthors?.has?.(authorId)) return false;
-    if (data.authorIsPrivate === true && authorId !== userId) return false;
-    if (data.visibility && data.visibility !== 'public' && authorId !== userId) return false;
+    const isAllowedAuthor = Boolean(allowedAuthorIds?.has?.(authorId));
+    if (data.authorIsPrivate === true && authorId !== userId && !isAllowedAuthor) return false;
+    if (data.visibility && !['public', 'followers', 'friends'].includes(data.visibility) && authorId !== userId) return false;
+    if (data.visibility === 'followers' && authorId !== userId && !isAllowedAuthor) return false;
+    if (data.visibility === 'friends' && authorId !== userId && !isAllowedAuthor) return false;
     return true;
   }
 
@@ -738,7 +760,7 @@ class UltimateFeedService {
             this.firestoreMethods.query(
               this.firestoreMethods.collection(this.firestore, 'posts'),
               this.firestoreMethods.where('authorId', 'in', chunk),
-              ...this._publicPostFilters(),
+              ...this._followingPostFilters(),
               ...(cursorTs ? [this.firestoreMethods.where('createdAt', '<=', cursorTs)] : []),
               this.firestoreMethods.orderBy('createdAt', 'desc'),
               this.firestoreMethods.limit(perChunkLimit)
@@ -746,13 +768,14 @@ class UltimateFeedService {
           )
         )
       );
+      const allowedAuthorIds = new Set(followedIds);
       let anyChunkFull = false;
       chunkResults.forEach((snap) => {
         if ((snap?.docs?.length || snap?.size || 0) >= perChunkLimit) anyChunkFull = true;
         snap.forEach((doc) => {
           if (excludedIds.has(doc.id) || seenIds.has(doc.id)) return;
           const data = doc.data();
-          if (this._isPostVisibleForViewer(data, userId, hiddenAuthors)) {
+          if (this._isPostVisibleForViewer(data, userId, hiddenAuthors, allowedAuthorIds)) {
             seenIds.add(doc.id);
             posts.push({
               id: doc.id,
@@ -818,7 +841,7 @@ class UltimateFeedService {
             this.firestoreMethods.query(
               this.firestoreMethods.collection(this.firestore, 'posts'),
               this.firestoreMethods.where('authorId', 'in', chunk),
-              ...this._publicPostFilters(),
+              ...this._followingPostFilters(),
               ...(cursorTs ? [this.firestoreMethods.where('createdAt', '<=', cursorTs)] : []),
               this.firestoreMethods.orderBy('createdAt', 'desc'),
               this.firestoreMethods.limit(perChunkLimit)
@@ -826,13 +849,14 @@ class UltimateFeedService {
           )
         )
       );
+      const allowedAuthorIds = new Set(friendIds);
       let anyChunkFull = false;
       chunkResults.forEach((snap) => {
         if ((snap?.docs?.length || snap?.size || 0) >= perChunkLimit) anyChunkFull = true;
         snap.forEach((doc) => {
           if (excludedIds.has(doc.id) || seenIds.has(doc.id)) return;
           const data = doc.data();
-          if (this._isPostVisibleForViewer(data, userId, hiddenAuthors)) {
+          if (this._isPostVisibleForViewer(data, userId, hiddenAuthors, allowedAuthorIds)) {
             seenIds.add(doc.id);
             posts.push({
               id: doc.id,
@@ -1072,7 +1096,13 @@ class UltimateFeedService {
         const views = s.views ?? 0;
         const ageHours = Math.max(0, (now - new Date(p.createdAt).getTime()) / (1000 * 60 * 60));
         const engagement = (saves * 3) + (shares * 2.5) + (comments * 2) + likes + (Math.log1p(Math.max(0, views)) * 0.5) + 1;
-        p.trendingScore = engagement / Math.pow(ageHours + 2, 1.35);
+        const computedTrend = engagement / Math.pow(ageHours + 2, 1.35);
+        // `functions/feed.js#processScoreUpdates` persists this score every 15
+        // minutes; use it when present (new posts have no score yet, so the
+        // live counter fallback stays). Reading a field the scheduler writes
+        // keeps the two rankers from disagreeing.
+        const persistedTrend = Number(p.trendingScore);
+        p.trendingScore = Number.isFinite(persistedTrend) && persistedTrend > 0 ? persistedTrend : computedTrend;
         p._score = Math.min(1.0, Math.max(0.15, Math.log1p(p.trendingScore) / 6));
       });
 
@@ -1330,7 +1360,7 @@ class UltimateFeedService {
     if (this.offlineMode) return [];
     const limit = options?.limit || FEED_CONFIG.MONETISATION.BOOST_FETCH_LIMIT;
     try {
-      const { collection, query, where, orderBy, limit: fLimit, getDocs, doc, getDoc } = this.firestoreMethods;
+      const { collection, query, where, orderBy, limit: fLimit, getDocs, getDoc, doc, getAll } = this.firestoreMethods;
       const snap = await getDocs(query(
         collection(this.firestore, FEED_CONFIG.MONETISATION.BOOSTED_COLLECTION),
         where('expiresAt', '>', Date.now()),
@@ -1340,33 +1370,39 @@ class UltimateFeedService {
       if (snap.empty) return [];
 
       const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
-      const results = await Promise.all(snap.docs.map(async (boostDoc) => {
+      const boostByPostId = new Map();
+      for (const boostDoc of snap.docs) {
         const boost = boostDoc.data();
-        if (!boost.postId || hiddenAuthors.has(boost.userId)) return null;
-        try {
-          const postSnap = await getDoc(doc(this.firestore, 'posts', boost.postId));
-          if (!postSnap.exists()) return null;
-          const data = postSnap.data();
-          if (data.isDeleted === true) return null;
-          if (data.status && data.status !== 'published') return null;
-          if (data.authorIsPrivate === true) return null;
-          if (data.visibility && data.visibility !== 'public') return null;
-          if (hiddenAuthors.has(data.authorId)) return null;
-          return {
-            id: postSnap.id,
-            ...data,
-            _source: 'boosted',
-            _score: 0.5,
-            isBoosted: true,
-            boostExpiresAt: boost.expiresAt,
-            createdAt: data.createdAt?.toDate?.() || new Date(),
-          };
-        } catch (e) {
-          return null; // denied / missing → drop this one, keep the rest
-        }
-      }));
+        if (!boost.postId || hiddenAuthors.has(boost.userId)) continue;
+        boostByPostId.set(boost.postId, boost);
+      }
+      if (boostByPostId.size === 0) return [];
 
-      const posts = results.filter(Boolean);
+      // One batched read for the whole promotion page, not one `get` per boost.
+      const refs = [...boostByPostId.keys()].map((postId) => doc(this.firestore, 'posts', postId));
+      const postSnaps = typeof getAll === 'function'
+        ? await getAll(...refs)
+        : await Promise.all(refs.map((ref) => getDoc(ref)));
+      const posts = [];
+      for (const postSnap of postSnaps) {
+        if (!postSnap.exists()) continue;
+        const data = postSnap.data();
+        if (data.isDeleted === true) continue;
+        if (data.status && data.status !== 'published') continue;
+        if (data.authorIsPrivate === true) continue;
+        if (data.visibility && data.visibility !== 'public') continue;
+        if (hiddenAuthors.has(data.authorId)) continue;
+        const boost = boostByPostId.get(postSnap.id);
+        posts.push({
+          id: postSnap.id,
+          ...data,
+          _source: 'boosted',
+          _score: 0.5,
+          isBoosted: true,
+          boostExpiresAt: boost?.expiresAt,
+          createdAt: data.createdAt?.toDate?.() || new Date(),
+        });
+      }
       return posts;
     } catch (error) {
       logger.warn('Boosted posts source failed', { userId, error: error?.message });
@@ -1514,6 +1550,20 @@ class UltimateFeedService {
       return result;
     } catch (error) {
       logger.error('Feed generation failed', { error: error.message, userId, feedType });
+      if (error?.hiddenAuthorsUnavailable || error?.code === 'hidden-authors-unavailable') {
+        // Serving the fallback here would bypass the safety filter that just
+        // failed. Withhold the page and surface a retryable error instead.
+        return {
+          success: false,
+          feed: [],
+          nextCursor: null,
+          hasMore: false,
+          error: 'Safety filters are unavailable. Please retry.',
+          metadata: { isFallback: false, error: 'hidden-authors-unavailable' },
+          operationId,
+          duration: Date.now() - startTime
+        };
+      }
       const fallback = await this._getFallbackFeed(userId, { limit });
       const posts = fallback.slice(0, limit);
       // A degraded source may still yield a fallback feed — serve it, but mark
@@ -1659,8 +1709,24 @@ class UltimateFeedService {
       const mlFeed = await this._getMLPersonalizedFeed(userId, { limit, lastDoc });
       if (mlFeed && mlFeed.feed && mlFeed.feed.length > 0) {
         const excludeOnPage = lastDoc ? scrollSeenIds : new Set();
-        const newPosts = mlFeed.feed.filter(p => !seenPostIds.has(p.id) && !excludeOnPage.has(p.id));
-        const finalFeed = this._finalizeFeedOptimized(newPosts, userId, options);
+        const hidden = await this._getHiddenAuthorsCached(userId);
+        const boosted = lastDoc ? [] : await this._getBoostedPosts(userId, { limit: pageLimit }).catch(() => []);
+        const seenOnPage = new Set();
+        const newPosts = [...mlFeed.feed, ...boosted].filter((p) => {
+          if (!p?.id || seenPostIds.has(p.id) || excludeOnPage.has(p.id) || seenOnPage.has(p.id)) return false;
+          if (!this._isPostVisibleForViewer(p, userId, hidden)) return false;
+          seenOnPage.add(p.id);
+          return true;
+        });
+        // The ML rail must pass through the same diversity, monetization and
+        // paid-boost pipeline as every other feed. Returning the raw ML page
+        // made experiment users the only cohort with no ads or boost signal.
+        let ranked = this._applySessionBoosts(userId, newPosts);
+        if (featureFlagService.isEnabled('feed.diversity_rerank')) {
+          ranked = this._applyDiversityOptimized(ranked, userId, limit, sessionSeed, topicStreaks);
+        }
+        ranked = await this._insertMonetizationOptimized(ranked, userId, options);
+        const finalFeed = this._finalizeFeedOptimized(ranked, userId, options);
         await this._overlayFeedCounters({ ml: finalFeed });
         finalFeed.forEach((p) => { if (p?.id) scrollSeenIds.add(p.id); });
         const nextCursor = mlFeed.nextCursor || this._encodeCursorFromFeed(finalFeed);
@@ -2583,6 +2649,8 @@ class UltimateFeedService {
     const subscriptionId = `sub_${userId}_${Date.now()}`;
     let cancelled = false;
     let activeUnsub = null;
+    let refreshTimer = null;
+    let refreshInFlight = false;
 
     const setup = async () => {
       try {
@@ -2602,11 +2670,24 @@ class UltimateFeedService {
           }
           if (!snap.empty && headId !== knownHeadId) {
             knownHeadId = headId;
-            this.getSmartFeed(userId, { ...options, forceRefresh: true, limit: 10 }).then(feed => {
-              if (!cancelled && feed?.feed?.length) {
-                callback({ type: 'feed_updated', feed: feed.feed, metadata: feed.metadata, subscriptionId });
+            // A burst of fan-out writes must produce one refresh, not one full
+            // page regeneration per document.
+            if (refreshTimer || refreshInFlight) return;
+            refreshTimer = setTimeout(async () => {
+              refreshTimer = null;
+              if (cancelled) return;
+              refreshInFlight = true;
+              try {
+                const feed = await this.getSmartFeed(userId, { ...options, forceRefresh: true, limit: 10 });
+                if (!cancelled && feed?.feed?.length) {
+                  callback({ type: 'feed_updated', feed: feed.feed, metadata: feed.metadata, subscriptionId });
+                }
+              } catch (err) {
+                if (!cancelled) callback({ type: 'error', error: err?.message, subscriptionId });
+              } finally {
+                refreshInFlight = false;
               }
-            });
+            }, 1500);
           }
         }, (err) => {
           if (!cancelled) {
@@ -2631,6 +2712,10 @@ class UltimateFeedService {
     const unsubPromise = setup();
     return () => {
       cancelled = true;
+      if (refreshTimer) {
+        clearTimeout(refreshTimer);
+        refreshTimer = null;
+      }
       if (typeof activeUnsub === 'function') {
         activeUnsub();
         activeUnsub = null;

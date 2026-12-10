@@ -107,7 +107,8 @@ describe('Cloud Functions deploy contract', () => {
     // logger.js is the shared structured-logging surface (N506), required by
     // every module that logs; it exports no functions.* triggers.
     // searchTokens.js is the shared search-token builder required by video.js.
-    const shared = new Set(['rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'pushLinks.js', 'userMetrics.js', 'logger.js', 'searchTokens.js', 'civicStanding.js']);
+    // giftPolicy.js is the shared recipient gift-policy check (no exports.*).
+    const shared = new Set(['rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'pushLinks.js', 'userMetrics.js', 'logger.js', 'searchTokens.js', 'civicStanding.js', 'graphHelpers.js', 'giftPolicy.js']);
     const missing = modules.filter((m) => !required.has(m) && m !== 'index.js' && m !== 'userDelete.js' && !shared.has(m));
     expect(missing).toEqual([]);
     // rateLimit.js must be required by at least the money-path modules.
@@ -212,18 +213,12 @@ describe('Monetization server invariants (ledger + idempotency)', () => {
     expect(monetization).not.toContain("db.collection('subscriptions').doc(subscription.id).update");
   });
 
-  test('requestWithdrawal locks coins and records idempotency in one transaction', () => {
+  test('coin withdrawals are retired in favour of creator cash payouts', () => {
     const body = monetization.slice(monetization.indexOf('exports.requestWithdrawal'));
-    const txStart = body.indexOf('const resultData = await createFirestoreTransaction');
-    const txEnd = body.indexOf('await admin.firestore().collection(\'admin_notifications\')');
-    expect(txStart).toBeGreaterThan(-1);
-    expect(txEnd).toBeGreaterThan(txStart);
-    const tx = body.slice(txStart, txEnd);
-    expect(tx).toContain('lockedCoins: admin.firestore.FieldValue.increment(amount)');
-    expect(tx).toContain('t.set(ledgerRef, {');
-    expect(tx).toContain("t.set(lockTxRef, {");
-    // No pre-transaction ledger read that would let a retry double-lock.
-    expect(body).not.toContain('const ledgerSnap = await ledgerRef.get();');
+    expect(body).toContain('Coin withdrawals are disabled.');
+    expect(body).toContain('requestCreatorPayout');
+    expect(body).not.toContain('lockedCoins: admin.firestore.FieldValue.increment(amount)');
+    expect(body).not.toContain('t.set(lockTxRef, {');
   });
 
   test('the settlement path converts coins at the shared rate, not a shadow copy', () => {
@@ -288,9 +283,11 @@ describe('Monetization server invariants (ledger + idempotency)', () => {
     // Rewards used to go to a coin_ledger collection nothing reads and skipped
     // the supply counter, so the wallet never showed them and the ledger and
     // supply totals disagreed.
-    expect(xpAward).toContain("db.collection('coin_transactions').doc()");
-    expect(xpAward).toContain("reason: 'level_up_reward'");
-    expect(xpAward).toContain("doc('coin_supply')");
+    // Coins are purchased-only: a level-up awards XP and never mints a coin
+    // balance or touches the retired supply counter.
+    expect(xpAward).toContain('const coinReward = 0;');
+    expect(xpAward).not.toContain("collection('coin_transactions')");
+    expect(xpAward).not.toContain("doc('coin_supply')");
     expect(xpAward).not.toContain('coin_ledger/${uid}_levelup');
   });
 

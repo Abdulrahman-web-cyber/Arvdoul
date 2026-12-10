@@ -895,13 +895,10 @@ class UltimateLiveService {
       // hidden-author set every other content surface filters on). `hasMore`
       // stays computed from the raw page so a filtered page does not stop the
       // cursor early.
-      let hiddenAuthors = new Set();
-      try {
-        const viewerId = options.viewerId
-          || (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid : null);
-        const { getSocialGraphService } = await import('./socialGraphService.js');
-        hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(viewerId);
-      } catch { /* fail open: a graph blip must not empty the list */ }
+      const viewerId = options.viewerId
+        || (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid : null);
+      const { getSocialGraphService } = await import('./socialGraphService.js');
+      const hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(viewerId);
       let viewers = snapshot.docs
         .filter((doc) => !hiddenAuthors.has(doc.data().userId))
         .map(doc => ({
@@ -993,13 +990,9 @@ class UltimateLiveService {
    */
   async _getHiddenAuthors(viewerId) {
     if (!viewerId) return new Set();
-    try {
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      return await getSocialGraphService().getHiddenAuthorIds(viewerId);
-    } catch (err) {
-      logger.warn('[Live] hidden-author read failed; not filtering', { error: err?.message });
-      return new Set();
-    }
+    // A safety read failure withholds live content rather than showing hidden authors.
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    return getSocialGraphService().getHiddenAuthorIds(viewerId);
   }
 
   async getLiveComments(streamId, options = {}) {

@@ -25,7 +25,7 @@ describe('CreatorPayoutScreen - real ledger-derived figures only', () => {
   });
   test('lifetime withdrawn is computed, not a hardcoded $0.00', () => {
     expect(src).not.toMatch(/>\$0\.00</);
-    expect(src).toContain('lifetimeWithdrawnCoins');
+    expect(src).toContain('ledgerSummary?.totalPaidCents');
   });
 });
 
@@ -388,13 +388,8 @@ describe('soundService - real uploads only', () => {
 describe('Spaces & Live - no free-money tips/gifts', () => {
   test('spacesService.sendTip requires a sender and uses the real ledger', () => {
     const src = fs.readFileSync(path.join(root, 'src/services/spacesService.js'), 'utf8');
-    expect(src).toContain('transferCoins(');
+    expect(src).toContain('creatorEarnings.sendTip(');
     expect(src).toContain('Sign in to send a tip');
-    // The space's running tip total is bumped by the SAME server transaction
-    // that moves the coins. A client `updateDoc(... increment(...))` on
-    // `spaces/{id}` is always denied (only the host may update a space, and a
-    // self-tip is rejected), so the previous client write was a dead control
-    // and the "Tips" total never moved.
     expect(src).not.toMatch(/updateDoc\([\s\S]{0,80}tipsTotalCoins/);
   });
 
@@ -475,15 +470,13 @@ describe('Poll + marketplace rules compliance', () => {
     expect(src).toContain('creatorId: creator.uid');
   });
 
-  test('marketplace purchase credits the seller instead of burning the coins', () => {
+  test('marketplace purchase credits the seller cash earnings instead of burning the coins', () => {
     const src = fs.readFileSync(path.join(root, 'functions/monetization.js'), 'utf8');
     const start = src.indexOf('exports.purchaseMarketplaceItem');
     const body = src.slice(start, src.indexOf('exports.', start + 10));
-    // The buyer's coins must reach the seller (0% fee), not the supply sink.
-    expect(body).toContain('sellerNewBalance');
-    expect(body).toContain("reason: 'marketplace_sale'");
-    expect(body).toContain('`users:${sellerId}`');
-    // The old value sink: debit the buyer, burn from system:coin_supply.
+    expect(body).toContain('creditCreatorEarnings(');
+    expect(body).toContain("sourceType: 'marketplace_sale'");
+    expect(body).toContain('sellerEarningsMinor: earning.creatorShareMinor');
     expect(body).not.toContain("'system:coin_supply', price");
     expect(body).not.toContain('increment(-price)');
   });
@@ -515,8 +508,8 @@ describe('Video gift/follow/save - no local-only fakes', () => {
     const src = fs.readFileSync(path.join(root, 'src/components/Videos/VideoGiftModal.jsx'), 'utf8');
     expect(src).not.toContain('?? 1250');
     expect(src).not.toContain('Math.max(0, userCoins - selectedGift.coins)');
-    expect(src).toContain('transferCoins(');
-    expect(src).toContain('getBalance('); // real balance shown
+    expect(src).toContain('creatorEarnings.sendTip(');
+    expect(src).toContain('getBalance(');
   });
 
   test('VideoCard has no fabricated username fallback and follows for real', () => {
@@ -598,19 +591,12 @@ describe('Cloud functions - no fake email/IAP/video processing', () => {
     expect(src).not.toContain("coins: admin.firestore.FieldValue.increment(1)");
   });
 
-  test('addCoins is allowlisted per reason with daily COIN-VOLUME caps (no coin faucet)', () => {
+  test('addCoins has no client coin faucet', () => {
     const src = fs.readFileSync(path.join(root, 'functions/monetization.js'), 'utf8');
-    expect(src).toContain('CLIENT_ADD_REASON_LIMITS');
-    // Caps must bound coin volume, not merely the number of calls.
-    expect(src).toContain('dailyCoins');
-    expect(src).toContain('perTx');
-    expect(src).toContain("is not allowlisted for client addCoins");
-    expect(src).toContain('Daily coin budget reached');
-    // The cap must be atomic (a transaction on one doc), not a read-then-check
-    // over an unbounded transaction scan: concurrent calls all passed the old
-    // pre-commit read (N650e).
-    expect(src).toContain('enforceDailyLimit(uid, amount, `addcoins_${reason}`');
-    expect(src).not.toContain("select('amount')");
+    expect(src).toContain('Free coin rewards are disabled');
+    expect(src).not.toContain('is not allowlisted for client addCoins');
+    // Coins are purchased credits; no client reason may mint them.
+    expect(src).toMatch(/exports\.addCoins[\s\S]{0,500}Free coin rewards are disabled/);
   });
 
   test('video processing endpoints are onCall', () => {
@@ -947,7 +933,7 @@ describe('Unbounded queries bounded', () => {
     expect(live).toContain('.filter(c => !hiddenAuthors.has(c.userId))');
     // The viewer id must actually be passed in, or the filter is inert.
     const screen = fs.readFileSync(path.join(root, 'src/screens/LiveScreen.jsx'), 'utf8');
-    expect(screen).toContain('getLiveComments(watching.id, { limit: 50, viewerId: user.uid })');
+    expect(screen).toMatch(/getLiveComments\((?:watching\.id|streamId|watchStreamId), \{ limit: 50, viewerId: user\.uid \}\)/);
   });
 
   test('the PostCard inline comment preview hides blocked authors (N233)', () => {
@@ -1079,7 +1065,7 @@ describe('Unbounded queries bounded', () => {
     // blocked/blocked-by/muted host's stream still surfaced in LiveScreen.
     const svc = fs.readFileSync(path.join(root, 'src/services/liveService.js'), 'utf8');
     expect(svc).toContain('const hidden = await this._getHiddenAuthors(options.viewerId);');
-    expect(svc).toContain('return streams.filter((s) => !hidden.has(s.userId));');
+    expect(svc).toContain('streams = streams.filter((s) => !hidden.has(s.userId));');
     // The viewer id must actually be passed in, or the filter is inert.
     const screen = fs.readFileSync(path.join(root, 'src/screens/LiveScreen.jsx'), 'utf8');
     expect(screen).toContain('getActiveLiveStreams({ limit: 30, viewerId: user?.uid })');
@@ -1604,9 +1590,10 @@ describe('Wallet - real purchase + canonical economics', () => {
     expect(src).not.toContain('onSuccess={() => {');
   });
 
-  test('WalletScreen withdrawal threshold derives from the shared coin->USD helper', () => {
+  test('WalletScreen payout threshold derives from the shared cash-payout minimum', () => {
     const src = fs.readFileSync(path.join(root, 'src/screens/Economy/WalletScreen.jsx'), 'utf8');
-    expect(src).toContain('const MIN_WITHDRAWAL_USD = coinsToUsd(MIN_WITHDRAWAL_COINS).toFixed(2);');
+    expect(src).toContain('MIN_CREATOR_PAYOUT_MINOR');
+    expect(src).not.toContain('coinsToUsd(MIN_WITHDRAWAL_COINS)');
     expect(src).not.toContain('placeholder="Coins to withdraw (min 5,000)"');
   });
 });
@@ -1875,9 +1862,10 @@ describe('Admin economy - real data, server-side settlement', () => {
     expect(adminSvc).toContain("'withdrawal_requests'");
   });
 
-  test('approve/reject go through the admin settlement callable', () => {
+  test('approve/reject go through the creator payout callables', () => {
     const src = screen();
-    expect(src).toContain('FUNCTIONS.ADMIN_DECIDE_WITHDRAWAL');
+    expect(src).toContain('FUNCTIONS.APPROVE_CREATOR_PAYOUT');
+    expect(src).toContain('FUNCTIONS.REJECT_CREATOR_PAYOUT');
     expect(src).toContain('FUNCTIONS.GET_ECONOMY_SUMMARY');
   });
 
@@ -2331,20 +2319,21 @@ describe('Rewarded ads - real inventory only, no invented sponsor or reward', ()
     expect(s).toContain("where('placements', 'array-contains', placement)");
   });
 
-  test('watchAd credits a reward only for a real, active campaign', () => {
+  test('watchAd records XP only for a real, active campaign', () => {
     const s = read('functions/monetization.js');
     expect(s).toContain("collection('ads').doc(adId).get()");
     expect(s).toContain("ad.active !== true");
-    expect(s).toContain('MAX_AD_WATCH_SECONDS');
-    expect(s).toContain('Math.min(reportedSeconds, MAX_AD_WATCH_SECONDS)');
-    expect(s).toContain('!Number.isFinite(reportedSeconds)');
+    expect(s).toContain('watchDurationSeconds must be >= 5');
+    expect(s).toContain('Math.min(seconds, 120)');
+    expect(s).toContain("rewardType: 'xp'");
+    expect(s).toContain("awardXpSafe(uid, 'ad_reward_claimed'");
   });
 
   test('HomeScreen resolves a real ad and never claims a hardcoded ad id', () => {
     const s = read('src/screens/HomeScreen.jsx');
     expect(s).not.toContain("watchAd('feed_reward', 'rewarded_ad'");
     expect(s).toContain("watchAd('home', rewardAd.id");
-    expect(s).toContain('+{AD_REWARD_COINS}');
+    expect(s).toContain('XP_RULES.ad_reward_claimed.xp');
     expect(s).not.toContain('+15 Free Coins');
     expect(s).not.toContain('Arvdoul Creator Rewards');
   });
@@ -2352,7 +2341,7 @@ describe('Rewarded ads - real inventory only, no invented sponsor or reward', ()
   test('SponsoredPostCard renders real creative fields and the shared reward', () => {
     const s = read('src/components/Ads/SponsoredPostCard.jsx');
     expect(s).not.toContain('ad.rewardCoins || 5');
-    expect(s).toContain('AD_REWARD_COINS');
+    expect(s).not.toContain('AD_REWARD_COINS');
     expect(s).toContain('adMediaUrl');
     expect(s).toContain('adClickUrl');
   });
@@ -2689,6 +2678,11 @@ describe('Messaging never claims E2EE the app cannot deliver', () => {
     // therefore a fabricated security claim.
     expect(read('src/screens/ChatScreen.jsx')).not.toContain('End-to-end encrypted');
     expect(read('src/screens/ConversationSettingsScreen.jsx')).not.toContain('E2EE');
+    for (const rel of ['src/screens/ChatScreen.jsx', 'src/screens/ConversationSettingsScreen.jsx']) {
+      expect(read(rel)).not.toContain('Verify Encryption Safety Code');
+      expect(read(rel)).not.toContain('SafetyNumberModal');
+    }
+    expect(fs.existsSync(path.join(root, 'src/components/messaging/SafetyNumberModal.jsx'))).toBe(false);
     // MenuScreen described Direct Messages as "End-to-end encrypted" too.
     expect(read('src/screens/Menu/MenuScreen.jsx')).not.toMatch(/[Ee]nd-to-end encrypted/i);
   });
@@ -2876,15 +2870,12 @@ describe('Admin content list reads the real nested post stats', () => {
 
 describe('Admin rank titles are never fabricated from a missing level', () => {
   test('a non-finite level renders "—", not the lowest rank', () => {
-    for (const rel of [
-      'src/screens/Admin/AdminEconomyScreen.jsx',
-      'src/screens/Admin/AdminVerificationScreen.jsx',
-    ]) {
-      const s = fs.readFileSync(path.join(root, rel), 'utf8');
-      expect(s).not.toContain('getRankTitle(payout.level || 0)');
-      expect(s).not.toContain('getRankTitle(applicant.level || 0)');
-      expect(s).toContain('Number.isFinite(');
-    }
+    const s = fs.readFileSync(path.join(root, 'src/screens/Admin/AdminVerificationScreen.jsx'), 'utf8');
+    expect(s).not.toContain('getRankTitle(applicant.level || 0)');
+    expect(s).toContain('Number.isFinite(');
+    // The economy queue no longer renders creator levels; it must not invent one.
+    const economy = fs.readFileSync(path.join(root, 'src/screens/Admin/AdminEconomyScreen.jsx'), 'utf8');
+    expect(economy).not.toContain('getRankTitle(payout.level');
   });
 });
 
@@ -3223,10 +3214,11 @@ describe('Profile/progression surfaces render unknown counts, not 0 (N155)', () 
     expect(s).not.toContain('Math.floor((profile?.followerCount || 0) / 1000)');
   });
 
-  test('WalletScreen gates withdrawal on a verified balance', () => {
+  test('WalletScreen sends cash payouts to Creator Earnings', () => {
     const s = read('src/screens/Economy/WalletScreen.jsx');
     expect(s).not.toContain('amount > (wallet?.availableCoins || 0)');
-    expect(s).toContain('wallet?.availableCoins == null');
+    expect(s).toContain("navigate('/creator-payout')");
+    expect(s).toContain('Coins are non-cash spending credits');
   });
 });
 
@@ -3495,15 +3487,11 @@ describe('A count the ledger did not confirm is unknown, never 0 (N156)', () => 
   });
 
   test('CreatorPayoutScreen renders unknown earnings as "—", never a fabricated 0', () => {
-    // The gifts/ads/withdrawn figures are sums of the coin ledger. A failed
-    // ledger read must leave them unknown, not claim "0 Coins earned".
     const s = read('src/screens/CreatorPayoutScreen.jsx');
     expect(s).toContain("useState({ gifts: null, ads: null, other: null })");
     expect(s).toContain("earnings.gifts == null ? '—'");
     expect(s).toContain("earnings.ads == null ? '—'");
-    expect(s).toContain("lifetimeWithdrawnCoins == null ? '—'");
-    // A ledger row whose amount is absent is unknown; summing it as 0
-    // understated the figure while still rendering it as measured.
+    expect(s).toContain("ledgerSummary?.totalPaidCents == null ? '—'");
     expect(s).not.toContain('Number(tx.amount) || 0');
     expect(s).toContain('const amount = unknownNumber(tx.amount);');
   });
@@ -3537,7 +3525,7 @@ describe('A count the ledger did not confirm is unknown, never 0 (N156)', () => 
     expect(svc).toContain('totalEngagement: liveEngagement.totalEngagement');
     const screen = read('src/screens/VideoAnalyticsScreen.jsx');
     expect(screen).not.toContain('total: data.coinsEarned || 0');
-    expect(screen).toContain("total: typeof data.coinsEarned === 'number' ? data.coinsEarned : null");
+    expect(screen).toContain('total: resolvedRevenueTotal');
   });
 
   test('the profile_analytics seed carries only the counters trackProfileView maintains', () => {
@@ -3619,7 +3607,7 @@ describe('Author identity is never fabricated across write + hydrate paths', () 
     const src = read('src/screens/LiveScreen.jsx');
     expect(src).not.toContain("|| 'Streamer'");
     expect(src).not.toContain("|| 'User'");
-    expect(src).toContain("stream?.userId?.slice(0, 6) || ''");
+    expect(src).toMatch(/resolveActorName\(\s*\[[^\]]+\],\s*stream\?\.userId/);
   });
 
   test('moderation + monetization reports never write "Arvdoul user"', () => {
@@ -4375,7 +4363,7 @@ describe('N399 — poll options and event host never fabricate a label', () => {
   test('EventCard does not render "Unknown host" for a missing host', () => {
     const s = read('src/screens/PostCard/EventCard.jsx');
     expect(s).not.toContain("'Unknown host'");
-    expect(s).toContain("{hostDisplay || '—'}");
+    expect(s).toContain('{hostDisplay &&');
   });
 });
 
@@ -4485,7 +4473,7 @@ describe('N403 — remaining identity placeholders are resolved or neutral', () 
   test('GroupInfo resolves the added member name through the read model', () => {
     const s = read('src/screens/GroupInfoScreen.jsx');
     expect(s).not.toContain("targetUser.displayName || 'Member'");
-    expect(s).toContain("resolveActorName([targetUser.displayName, targetUser.username], targetUser.id || targetUser.uid)");
+    expect(s).toContain('resolveActorName([req.displayName, req.username], req.userId)');
   });
 });
 

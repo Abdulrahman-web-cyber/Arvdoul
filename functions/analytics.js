@@ -210,7 +210,10 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
 
     const [campaignsSnap, earningsSnap] = await Promise.all([
       db.collection('ad_campaigns').where('sourcePostId', '==', postId).limit(20).get(),
-      db.collection('creator_earnings_ledger').where('creatorId', '==', post.authorId || uid).limit(50).get(),
+      // Filter by the post itself. Reading the creator's latest 50 rows and
+      // filtering client-side omitted this post's earnings once the creator had
+      // 50 newer rows from other posts.
+      db.collection('creator_earnings_ledger').where('postId', '==', postId).limit(100).get(),
     ]);
 
     const linkedCampaigns = campaignsSnap.docs
@@ -294,7 +297,7 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
     await checkRateLimit(uid, 'getCreatorEarningsLedger', 60, 60000);
 
     const limitCount = Math.min(Math.max(Number(data?.limit) || 50, 1), 100);
-    const [ledgerSnap, giftsSnap] = await Promise.all([
+    const [ledgerSnap, giftsSnap, giftTotalSnap, cashTotalSnap, payoutTotalSnap, balanceSnap] = await Promise.all([
       db.collection('creator_earnings_ledger')
         .where('creatorId', '==', uid)
         .orderBy('createdAt', 'desc')
@@ -305,6 +308,22 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
         .orderBy('createdAt', 'desc')
         .limit(limitCount)
         .get(),
+      // Totals must be aggregates, not the sum of the page above: a 50-row
+      // sample rendered as "total earned" undercounts every established creator.
+      db.collection('gift_transactions')
+        .where('receiverId', '==', uid)
+        .aggregate({ total: admin.firestore.AggregateField.sum('value') })
+        .get(),
+      db.collection('creator_earnings_ledger')
+        .where('creatorId', '==', uid)
+        .aggregate({ total: admin.firestore.AggregateField.sum('amountCents') })
+        .get(),
+      db.collection('creator_payouts')
+        .where('creatorId', '==', uid)
+        .where('status', '==', 'paid')
+        .aggregate({ total: admin.firestore.AggregateField.sum('amountMinor') })
+        .get(),
+      db.collection('creator_balances').doc(uid).get(),
     ]);
 
     const entries = ledgerSnap.docs.map((d) => {
@@ -312,6 +331,8 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
       return {
         id: d.id,
         ...row,
+        amountMinor: Number(row.amountMinor ?? row.amountCents ?? 0),
+        amountCents: Number(row.amountMinor ?? row.amountCents ?? 0),
         createdAt: row.createdAt?.toDate ? row.createdAt.toDate().toISOString() : null,
       };
     });
@@ -323,24 +344,30 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
         sourceType: 'gift',
         postId: g.postId || null,
         coinsEquivalent: Number(g.value || 0),
-        amountCents: 0,
-        currency: 'USD',
-        status: 'available',
+        amountMinor: Number(g.creatorEarningsMinor || 0),
+        amountCents: Number(g.creatorEarningsMinor || 0),
+        currency: g.currency || 'USD',
+        status: g.financialStatus || 'settled',
         createdAt: g.createdAt?.toDate ? g.createdAt.toDate().toISOString() : null,
       };
     });
 
-    const totalGiftCoins = giftEntries.reduce((sum, g) => sum + g.coinsEquivalent, 0);
-    const totalCashCents = entries
-      .filter((e) => e.sourceType !== 'payout')
-      .reduce((sum, e) => sum + Number(e.amountCents || 0), 0);
+    const totalGiftCoins = Number(giftTotalSnap.data()?.total) || 0;
+    const totalCashCents = Number(cashTotalSnap.data()?.total) || 0;
+    const totalPaidCents = Number(payoutTotalSnap.data()?.total) || 0;
+    const balance = balanceSnap.exists ? balanceSnap.data() : {};
 
     return {
       success: true,
       summary: {
         totalGiftCoins,
         totalCashCents,
-        currency: 'USD',
+        totalPaidCents,
+        pendingMinor: Math.max(0, Number(balance.pendingMinor) || 0),
+        availableMinor: Math.max(0, Number(balance.availableMinor) || 0),
+        heldMinor: Math.max(0, Number(balance.heldMinor) || 0),
+        lifetimeEarnedMinor: Math.max(0, Number(balance.lifetimeEarnedMinor) || 0),
+        currency: balance.currency || 'USD',
       },
       entries: [...entries, ...giftEntries].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, limitCount),
     };

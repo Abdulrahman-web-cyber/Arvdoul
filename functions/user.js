@@ -15,6 +15,7 @@ const { log } = require('./logger');
 const admin = require('firebase-admin');
 const { checkRateLimit } = require('./rateLimit');
 const { writeAudit } = require('./admin');
+const { readAllEdgeIds, readMutualBlockIds } = require('./graphHelpers');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -34,12 +35,6 @@ const deletionWorkerUrl = process.env.DELETION_WORKER_URL || '';
 // ----------------------------------------------------------------------
 //  UTILITY
 // ----------------------------------------------------------------------
-
-const chunkArray = (arr, size) => {
-  const chunks = [];
-  for (let i = 0; i < arr.length; i += size) chunks.push(arr.slice(i, i + size));
-  return chunks;
-};
 
 const SUBCOLLECTIONS_TO_CLEAN = {
   comments: ['history', 'reactions'],
@@ -135,6 +130,30 @@ const deleteUserDataHandler = async (data, context) => {
   const remaining = [];
   const cursors = {};
 
+  // Edge collections are keyed by one of two actor fields. The old code read at
+  // most 1000 rows per direction, so an account with more edges left orphaned
+  // blocks/follows behind — and an orphaned block keeps hiding content forever.
+  // Page each direction to exhaustion (or the direct-deletion budget).
+  const deleteDirectionalEdges = async (specs) => {
+    for (const spec of specs) {
+      for (const field of [spec.a, spec.b]) {
+        for (;;) {
+          const snap = await db.collection(spec.coll)
+            .where(field, '==', userId)
+            .limit(400)
+            .get();
+          if (snap.empty) break;
+          const wb = db.batch();
+          snap.docs.forEach((docSnap) => wb.delete(docSnap.ref));
+          await wb.commit();
+          totalDeleted += snap.size;
+          if (totalDeleted >= MAX_DIRECT_DELETIONS) return false;
+        }
+      }
+    }
+    return true;
+  };
+
   try {
     const userDocRef = db.collection('users').doc(userId);
     const privateDocRef = db.collection('users_private').doc(userId);
@@ -185,91 +204,20 @@ const deleteUserDataHandler = async (data, context) => {
       }
     }
 
-    // Follows (both directions)
-    let followsDocs = (await db.collection('follows')
-        .where('followerId', '==', userId).limit(1000).get()).docs;
-    followsDocs = followsDocs.concat(
-      (await db.collection('follows').where('followingId', '==', userId).limit(1000).get()).docs
-    );
-    const uniqueFollowIds = [...new Set(followsDocs.map(d => d.id))];
-    const followBatches = chunkArray(uniqueFollowIds, 500);
-    for (const batch of followBatches) {
-      const wb = db.batch();
-      batch.forEach(id => wb.delete(db.collection('follows').doc(id)));
-      await wb.commit();
-      totalDeleted += batch.length;
-      if (totalDeleted >= MAX_DIRECT_DELETIONS) {
-        remaining.push('follows');
-        await enqueueDeletionTask(userId, remaining, cursors);
-        return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
-      }
-    }
-
-    // Blocks (both directions)
-    let blocksDocs = (await db.collection('blocks')
-        .where('blockerId', '==', userId).limit(1000).get()).docs;
-    blocksDocs = blocksDocs.concat(
-      (await db.collection('blocks').where('blockedId', '==', userId).limit(1000).get()).docs
-    );
-    const uniqueBlockIds = [...new Set(blocksDocs.map(d => d.id))];
-    const blockBatches = chunkArray(uniqueBlockIds, 500);
-    for (const batch of blockBatches) {
-      const wb = db.batch();
-      batch.forEach(id => wb.delete(db.collection('blocks').doc(id)));
-      await wb.commit();
-      totalDeleted += batch.length;
-      if (totalDeleted >= MAX_DIRECT_DELETIONS) {
-        remaining.push('blocks');
-        await enqueueDeletionTask(userId, remaining, cursors);
-        return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
-      }
-    }
-
-    // Friend requests (both directions)
-    let frDocs = (await db.collection('friend_requests')
-        .where('fromUserId', '==', userId).limit(1000).get()).docs;
-    frDocs = frDocs.concat(
-      (await db.collection('friend_requests').where('toUserId', '==', userId).limit(1000).get()).docs
-    );
-    const uniqueFrIds = [...new Set(frDocs.map(d => d.id))];
-    const frBatches = chunkArray(uniqueFrIds, 500);
-    for (const batch of frBatches) {
-      const wb = db.batch();
-      batch.forEach(id => wb.delete(db.collection('friend_requests').doc(id)));
-      await wb.commit();
-      totalDeleted += batch.length;
-      if (totalDeleted >= MAX_DIRECT_DELETIONS) {
-        remaining.push('friend_requests');
-        await enqueueDeletionTask(userId, remaining, cursors);
-        return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
-      }
-    }
-
-    // Private-account follow requests, mutes, and restricts (both directions)
-    const directionalEdgeSpecs = [
+    // Follows, blocks, friend requests, private-account requests, mutes and
+    // restricts — every directional edge that names the account.
+    const edgeSpecs = [
+      { coll: 'follows', a: 'followerId', b: 'followingId' },
+      { coll: 'blocks', a: 'blockerId', b: 'blockedId' },
+      { coll: 'friend_requests', a: 'fromUserId', b: 'toUserId' },
       { coll: 'follow_requests', a: 'fromUserId', b: 'toUserId' },
       { coll: 'mutes', a: 'muterId', b: 'mutedId' },
       { coll: 'restricts', a: 'restricterId', b: 'restrictedId' },
     ];
-    for (const spec of directionalEdgeSpecs) {
-      let edgeDocs = (await db.collection(spec.coll)
-        .where(spec.a, '==', userId).limit(1000).get()).docs;
-      edgeDocs = edgeDocs.concat(
-        (await db.collection(spec.coll).where(spec.b, '==', userId).limit(1000).get()).docs
-      );
-      const uniqueEdgeIds = [...new Set(edgeDocs.map(d => d.id))];
-      const edgeBatches = chunkArray(uniqueEdgeIds, 500);
-      for (const batch of edgeBatches) {
-        const wb = db.batch();
-        batch.forEach(id => wb.delete(db.collection(spec.coll).doc(id)));
-        await wb.commit();
-        totalDeleted += batch.length;
-        if (totalDeleted >= MAX_DIRECT_DELETIONS) {
-          remaining.push(spec.coll);
-          await enqueueDeletionTask(userId, remaining, cursors);
-          return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
-        }
-      }
+    if (!(await deleteDirectionalEdges(edgeSpecs))) {
+      remaining.push(...edgeSpecs.map((spec) => spec.coll));
+      await enqueueDeletionTask(userId, remaining, cursors);
+      return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
     }
 
     // Posts, Comments, Stories (with subcollection cleanup)
@@ -345,7 +293,9 @@ const deleteUserDataHandler = async (data, context) => {
     try {
       const ownRecsRef = db.collection('user_recommendations').doc(userId);
       await deleteSubcollectionsSequentially(ownRecsRef, ['users']);
-      await ownRecsRef.delete().catch(() => {});
+      await ownRecsRef.delete().catch((err) => {
+        log('WARN', 'Could not delete own recommendations document', { userId, error: err.message });
+      });
     } catch (err) {
       log('WARN', 'Could not delete own user_recommendations tree', { userId, error: err.message });
     }
@@ -494,18 +444,14 @@ exports.getMutualFriends = functions.https.onCall(async (data, context) => {
       throw new functions.https.HttpsError('permission-denied', 'This profile does not share its friends list with you.');
     }
 
-    const [myFollowsSnap, otherFollowsSnap, blocksOutSnap, blocksInSnap, mutesOutSnap] = await Promise.all([
+    const [myFollowsSnap, otherFollowsSnap, blockIds, mutedIds] = await Promise.all([
       db.collection('follows').where('followerId', '==', uid).limit(200).get(),
       db.collection('follows').where('followerId', '==', otherUserId).limit(200).get(),
-      db.collection('blocks').where('blockerId', '==', uid).limit(200).get(),
-      db.collection('blocks').where('blockedId', '==', uid).limit(200).get(),
-      db.collection('mutes').where('muterId', '==', uid).limit(200).get(),
+      readMutualBlockIds(uid),
+      readAllEdgeIds('mutes', 'muterId', 'mutedId', uid),
     ]);
 
-    const hiddenSet = new Set([uid, otherUserId]);
-    blocksOutSnap.docs.forEach(d => { const id = d.data()?.blockedId; if (id) hiddenSet.add(id); });
-    blocksInSnap.docs.forEach(d => { const id = d.data()?.blockerId; if (id) hiddenSet.add(id); });
-    mutesOutSnap.docs.forEach(d => { const id = d.data()?.mutedId; if (id) hiddenSet.add(id); });
+    const hiddenSet = new Set([uid, otherUserId, ...blockIds, ...mutedIds]);
 
     const myFollowing = new Set(myFollowsSnap.docs.map(d => d.data()?.followingId).filter(Boolean));
     const mutualIds = [];
@@ -588,16 +534,14 @@ exports.generateFriendRecommendations = functions.https.onCall(async (data, cont
     const [
       theirFollowsSnap,
       followersOfTargetSnap,
-      blocksOutSnap,
-      blocksInSnap,
-      mutesOutSnap,
+      blockIds,
+      mutedIds,
       pendingFollowReqSnap,
     ] = await Promise.all([
       db.collection('follows').where('followerId', '==', targetUserId).limit(200).get(),
       db.collection('follows').where('followingId', '==', targetUserId).limit(200).get(),
-      db.collection('blocks').where('blockerId', '==', targetUserId).limit(200).get(),
-      db.collection('blocks').where('blockedId', '==', targetUserId).limit(200).get(),
-      db.collection('mutes').where('muterId', '==', targetUserId).limit(200).get(),
+      readMutualBlockIds(targetUserId),
+      readAllEdgeIds('mutes', 'muterId', 'mutedId', targetUserId),
       db.collection('follow_requests')
         .where('fromUserId', '==', targetUserId)
         .where('status', '==', 'pending')
@@ -608,10 +552,7 @@ exports.generateFriendRecommendations = functions.https.onCall(async (data, cont
     const followingIds = new Set(theirFollowsSnap.docs.map(d => d.data()?.followingId).filter(Boolean));
     const followersOfTarget = new Set(followersOfTargetSnap.docs.map(d => d.data()?.followerId).filter(Boolean));
 
-    const excludedIds = new Set([targetUserId, ...followingIds]);
-    blocksOutSnap.docs.forEach(d => { const id = d.data()?.blockedId; if (id) excludedIds.add(id); });
-    blocksInSnap.docs.forEach(d => { const id = d.data()?.blockerId; if (id) excludedIds.add(id); });
-    mutesOutSnap.docs.forEach(d => { const id = d.data()?.mutedId; if (id) excludedIds.add(id); });
+    const excludedIds = new Set([targetUserId, ...followingIds, ...blockIds, ...mutedIds]);
     pendingFollowReqSnap.docs.forEach(d => { const id = d.data()?.toUserId; if (id) excludedIds.add(id); });
 
     const candidateScore = new Map();

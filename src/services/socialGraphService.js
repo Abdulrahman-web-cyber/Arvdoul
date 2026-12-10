@@ -1655,7 +1655,11 @@ class SocialGraphService {
         this._writeCache(this.listCache, cacheKey, [...hiddenSet]);
         return hiddenSet;
       } catch (err) {
-        logger.warn('[SocialGraph] hidden-author read failed; withholding results', { error: err?.message });
+        // A safety filter must not silently become "nobody is hidden". Mark the
+        // failure and rethrow the original error so every content surface can
+        // fail closed (withhold content) while callers keep the real cause.
+        err.hiddenAuthorsUnavailable = true;
+        logger.error('[SocialGraph] hidden-author read failed; withholding content', { error: err?.message });
         throw err;
       } finally {
         this.inflight.delete(cacheKey);

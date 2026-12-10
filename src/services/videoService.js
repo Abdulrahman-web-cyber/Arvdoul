@@ -991,17 +991,13 @@ class UltimateVideoService {
   /**
    * Authors whose videos must not appear in the viewer's Sparks feed: blocked,
    * blocked-by and muted. Delegates to the graph spine's shared hidden-author
-   * reader (bounded, fails open on error).
+   * reader (bounded; a read failure propagates so the feed is withheld rather
+   * than showing blocked/muted creators).
    */
   async _getHiddenAuthors(userId) {
     if (!userId || userId === 'anonymous_user') return new Set();
-    try {
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      return await getSocialGraphService().getHiddenAuthorIds(userId);
-    } catch (err) {
-      logger.warn('[Video] hidden-author read failed; not filtering', { error: err?.message });
-      return new Set();
-    }
+    const { getSocialGraphService } = await import('./socialGraphService.js');
+    return getSocialGraphService().getHiddenAuthorIds(userId);
   }
 
   async getVideoFeed(userId, options = {}) {
@@ -1055,11 +1051,11 @@ class UltimateVideoService {
       try {
         const { getSocialGraphService } = await import('./socialGraphService.js');
         const graph = getSocialGraphService();
-        const followResult = await graph.listEdges(safeUserId, 'following', { limit: 60 }).catch(() => ({ ids: [] }));
+        const followResult = await graph.listEdges(safeUserId, 'following', { limit: 300 }).catch(() => ({ ids: [] }));
         let targetAuthorIds = Array.isArray(followResult?.ids) ? followResult.ids : [];
 
         if (feedType === 'friends' && targetAuthorIds.length > 0) {
-          const followerResult = await graph.listEdges(safeUserId, 'followers', { limit: 120 }).catch(() => ({ ids: [] }));
+          const followerResult = await graph.listEdges(safeUserId, 'followers', { limit: 300 }).catch(() => ({ ids: [] }));
           const followerSet = new Set(Array.isArray(followerResult?.ids) ? followerResult.ids : []);
           targetAuthorIds = targetAuthorIds.filter((id) => followerSet.has(id));
         }
@@ -1082,10 +1078,12 @@ class UltimateVideoService {
           chunks.map((chunk) => {
             const constraints = [
               where('authorId', 'in', chunk),
-              where('authorIsPrivate', '==', false),
               where('status', '==', 'published'),
               where('isDeleted', '==', false),
-              where('visibility', '==', 'public'),
+              // The author is already constrained to the viewer's graph, so a
+              // private account's followers-only post is authorised by the
+              // follow edge. `postListableShape` proves that edge per document.
+              where('visibility', 'in', ['public', 'followers']),
               where('type', '==', 'video'),
               orderBy('createdAt', 'desc'),
             ];

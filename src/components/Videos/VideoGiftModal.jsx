@@ -3,6 +3,7 @@
 // Send coin gifts to creators — double-entry coin transfer via the monetization ledger
 
 import { logger as __log } from '../../utils/Logger.js';
+import { newIdempotencyKey } from '../../utils/IdempotencyKey.js';
 import { useState, memo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -162,23 +163,20 @@ const VideoGiftModal = memo(({
     setSending(true);
     try {
       const { getMonetizationService } = await import('../../services/monetizationService.js');
+      const creatorEarnings = (await import('../../services/creatorEarningsService.js')).default;
       const svc = getMonetizationService();
       const canonicalPostId =
         video?.canonicalPostId || (video?._sourceCollection === 'posts' ? video?.id : null);
       const res = canonicalPostId
         ? await svc.sendGift(user.uid, canonicalPostId, selectedGift.type || selectedGift.id)
-        : await svc.transferCoins(
-            user.uid,
-            recipientId,
-            selectedGift.coins,
-            'video_gift',
-            {
-              giftType: selectedGift.type || selectedGift.id,
-              giftName: selectedGift.name,
-              videoId: video?.id || null,
-              postId: video?.id || null,
-            }
-          );
+        : await creatorEarnings.sendTip({
+            recipientUid: recipientId,
+            amount: selectedGift.coins,
+            contextType: 'video',
+            contextId: video?.id || null,
+            message: selectedGift.name || '',
+            idempotencyKey: newIdempotencyKey(),
+          });
       if (!res?.success) {
         throw new Error(res?.message || 'Gift could not be sent');
       }
