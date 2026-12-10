@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getAdaptiveTuning } from '../utils/deviceCapabilities.js';
+import { getAdaptiveTuning, syncAdaptiveDocumentAttributes } from '../utils/deviceCapabilities.js';
 
 const REDUCED_TRANSPARENCY_QUERY = '(prefers-reduced-transparency: reduce)';
 
@@ -33,6 +33,12 @@ export function useAdaptiveMaterial() {
     return () => window.removeEventListener('arvdoul-litemode-change', onChange);
   }, []);
 
+  useEffect(() => {
+    if (typeof syncAdaptiveDocumentAttributes === 'function') {
+      syncAdaptiveDocumentAttributes(tuning);
+    }
+  }, [tuning, reducedTransparency]);
+
   return useMemo(() => {
     return {
       tier: resolveMaterialTier({
@@ -44,6 +50,7 @@ export function useAdaptiveMaterial() {
       motionEnabled: tuning.enableComplexMotion,
       blurEnabled: tuning.enableBackdropBlur && !reducedTransparency,
       reducedTransparency,
+      overscanPx: tuning.overscanPx,
     };
   }, [reducedTransparency, tuning]);
 }

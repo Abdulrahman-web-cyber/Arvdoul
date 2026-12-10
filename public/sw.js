@@ -173,7 +173,7 @@ self.addEventListener('push', (event) => {
       ...(data.data || {}),
       url: rawUrl || '/notifications',
     },
-    tag: data.tag || null,
+    ...(data.tag ? { tag: String(data.tag) } : {}),
     renotify: !!data.renotify,
   };
 

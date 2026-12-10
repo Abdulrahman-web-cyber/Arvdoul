@@ -19,6 +19,7 @@ import { AD_REWARD_COINS } from '../../shared/levelConfig.cjs';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { logIgnored } from '../../utils/logIgnored.js';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 const adMediaUrl = (ad) => ad?.mediaUrl || ad?.media?.url || ad?.imageUrl || ad?.thumbnailUrl || null;
 const adClickUrl = (ad) => ad?.clickUrl || ad?.destinationUrl || ad?.link || ad?.url || null;
@@ -64,6 +65,7 @@ export default function SponsoredPostCard({
   const { theme } = useTheme();
   const isDark = theme !== 'light';
   const { user } = useAuth();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const campaignPlacement = toAdPlacement(placement);
 
   const [ad, setAd] = useState(adData ? normalizeAd(adData) : null);
@@ -314,7 +316,9 @@ export default function SponsoredPostCard({
         <div
           className={cn(
             "w-full rounded-2xl border my-4 overflow-hidden",
-            isDark ? "bg-[#060B24]/90 border-white/10 text-white" : "bg-white border-gray-200 text-gray-900"
+            isDark
+              ? (blurEnabled ? "bg-[#060B24]/90 border-white/10 text-white" : "bg-[#080F2E] border-white/12 text-white")
+              : "bg-white border-gray-200 text-gray-900"
           )}
         >
           <div className="px-3.5 pt-2.5 pb-1 flex items-center justify-between text-[11px] text-gray-400">
@@ -344,7 +348,7 @@ export default function SponsoredPostCard({
         className={cn(
           "w-full rounded-2xl border overflow-hidden my-4 transition-all duration-300 shadow-sm",
           isDark
-            ? "bg-[#060B24]/90 border-white/10 text-white"
+            ? (blurEnabled ? "bg-[#060B24]/90 border-white/10 text-white" : "bg-[#080F2E] border-white/12 text-white")
             : "bg-white border-gray-200 text-gray-900"
         )}
       >
@@ -399,8 +403,9 @@ export default function SponsoredPostCard({
 
             {showMenu && (
               <div className={cn(
-                "absolute right-0 top-11 w-48 rounded-xl border p-1.5 shadow-xl z-30 backdrop-blur-xl",
-                isDark ? "bg-[#03071B]/95 border-white/10" : "bg-white border-gray-200 shadow-lg"
+                "absolute right-0 top-11 w-48 rounded-xl border p-1.5 shadow-xl z-30",
+                blurEnabled && "backdrop-blur-xl",
+                isDark ? (blurEnabled ? "bg-[#03071B]/95 border-white/10" : "bg-[#080F2E] border-white/12") : "bg-white border-gray-200 shadow-lg"
               )}>
                 <button
                   type="button"
@@ -466,11 +471,11 @@ export default function SponsoredPostCard({
 
             {/* Bottom action bar inside media */}
             <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between">
-              <span className="text-[11px] font-mono text-white/80 bg-black/60 backdrop-blur px-2 py-0.5 rounded-md">
+              <span className={cn("text-[11px] font-mono text-white/90 px-2 py-0.5 rounded-md", blurEnabled ? "bg-black/60 backdrop-blur" : "bg-black/80")}>
                 arvdoul.com/sponsor
               </span>
               <div
-                className="flex items-center gap-1.5 text-xs font-bold text-white backdrop-blur px-3 py-1 rounded-lg group-hover:opacity-90 transition"
+                className={cn("flex items-center gap-1.5 text-xs font-bold text-white px-3 py-1 rounded-lg group-hover:opacity-90 transition", blurEnabled && "backdrop-blur")}
                 style={{ background: BRAND_GRADIENT }}
               >
                 <span>{ad.ctaText || 'Learn More'}</span>
@@ -501,14 +506,18 @@ export default function SponsoredPostCard({
       {/* Interactive Rewarded Ad Modal */}
       <AnimatePresence>
         {isWatchingModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className={cn(
+            "fixed inset-0 z-50 flex items-center justify-center p-4",
+            blurEnabled ? "bg-black/80 backdrop-blur-md" : "bg-black/85"
+          )}>
             <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
+              initial={motionEnabled ? { scale: 0.9, opacity: 0 } : false}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
+              exit={motionEnabled ? { scale: 0.9, opacity: 0 } : { opacity: 1 }}
+              transition={motionEnabled ? undefined : { duration: 0 }}
               className={cn(
                 "w-full max-w-lg rounded-3xl border overflow-hidden p-6 shadow-2xl relative",
-                isDark ? "bg-[#03071B] border-white/15 text-white" : "bg-white border-gray-200 text-gray-900"
+                isDark ? "bg-[#080F2E] border-white/15 text-white" : "bg-white border-gray-200 text-gray-900"
               )}
             >
               {/* Close button */}

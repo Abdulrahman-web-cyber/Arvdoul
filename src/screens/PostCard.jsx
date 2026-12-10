@@ -20,6 +20,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { tokens as brandTokens, BRAND_GRADIENT } from '../design-system/tokens.js';
 import firestoreService from '../services/firestoreService';
 import { trackAnalyticsEvent } from '../services/analyticsService';
@@ -67,7 +68,7 @@ const POSTCARD_CSS = `
   --pc-border:rgba(255,255,255,.09);--pc-hairline:rgba(255,255,255,.08);
   --pc-inset:inset 0 1px 0 rgba(255,255,255,.06);--pc-shadow:0 12px 26px -18px rgba(0,0,0,.6);
   --pc-surface:rgba(255,255,255,.05);--pc-surface-hover:rgba(255,255,255,.09);--pc-surface-press:rgba(255,255,255,.13);
-  --pc-sheet:rgba(14,21,58,.9);--pc-scrim:rgba(1,3,12,.62);--pc-solid:#0A1030;--pc-warn:#F5C451;--pc-save:#6EB1FF}
+  --pc-sheet:rgba(14,21,58,.9);--pc-scrim:rgba(1,3,12,.62);--pc-solid:#080F2E;--pc-warn:#F5C451;--pc-save:#6EB1FF}
 [data-pc-theme="light"]{
   --pc-text:#111827;--pc-text2:rgba(0,0,0,.62);--pc-text3:rgba(0,0,0,.48);--pc-link:#0B55E0;
   --pc-card:linear-gradient(180deg,rgba(255,255,255,.9) 0%,rgba(244,247,253,.8) 100%);
@@ -81,6 +82,15 @@ const POSTCARD_CSS = `
   -webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);-webkit-tap-highlight-color:transparent}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.pc-card{background:var(--pc-solid)}}
 @media (prefers-reduced-transparency:reduce){.pc-card{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--pc-solid)}}
+html.arvdoul-lite-mode .pc-card,
+html.arvdoul-lite-mode .pc-sheet,
+html.arvdoul-lite-mode .pc-reactions,
+html.arvdoul-lite-mode .pc-reveal{-webkit-backdrop-filter:none;backdrop-filter:none}
+html.arvdoul-lite-mode .pc-card{background:var(--pc-solid);box-shadow:0 2px 10px rgba(0,0,0,.18)}
+html.arvdoul-lite-mode .pc-sheet,
+html.arvdoul-lite-mode .pc-reactions{background:var(--pc-solid)}
+html.arvdoul-lite-mode .pc-reveal{background:rgba(8,12,30,.92)}
+html.arvdoul-lite-mode .pc-pulse{animation:none}
 
 [data-pc-theme] :where(button,a,select,[role="menuitem"]):focus-visible{outline:2px solid var(--pc-focus);outline-offset:2px}
 .pc-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
@@ -982,7 +992,9 @@ function PostCardContent({
   const { userProfile: authUserProfile } = useAuth();
   const tokens = useMemo(() => getDesignTokens(theme), [theme]);
   const themeAttr = theme === 'dark' ? 'dark' : 'light';
-  const prefersReducedMotion = usePrefersReducedMotion();
+  const osReducedMotion = usePrefersReducedMotion();
+  const { motionEnabled, isLiteMode } = useAdaptiveMaterial();
+  const prefersReducedMotion = Boolean(osReducedMotion || !motionEnabled);
   const uid = currentUser?.uid || null;
   const postId = post.id;
   const go = useCallback((path) => { if (typeof navigate === 'function') navigate(path); }, [navigate]);
@@ -1706,9 +1718,6 @@ function PostCardContent({
     dispatch({ type: 'SET_LIKED', payload: newLiked });
     triggerHaptic('light');
     setLocalLike(uid, postId, newLiked);
-    if (mountedRef.current) {
-      toast.success(newLiked ? 'Liked post' : 'Removed like', { id: `post_like_${postId}` });
-    }
 
     const rollbackLike = (reason) => {
       const baseline = pendingLikeBaselineRef.current;
@@ -2089,12 +2098,9 @@ function PostCardContent({
     setUi((prev) => ({ ...prev, showReactionsPicker: !prev.showReactionsPicker, showShareSheet: false, showGiftPicker: false }));
   }, []);
   const handleReactionSelect = useCallback((reaction) => {
-    const current = dirtyReactionRef.current ? desiredReactionRef.current : engagementRef.current.reaction;
-    const isRemoving = current === reaction.emoji;
     handleReaction(reaction);
-    toast.success(isRemoving ? 'Reaction removed' : `Reacted with ${reaction.label}`, { id: `post_react_${postId}` });
     triggerHaptic('light');
-  }, [handleReaction, postId]);
+  }, [handleReaction]);
 
   const postedDate = useMemo(() => {
     const date = post.createdAt?.toDate?.() || (post.createdAt ? new Date(post.createdAt) : null);
@@ -2148,12 +2154,13 @@ function PostCardContent({
   return (
     <motion.article
       data-pc-theme={themeAttr}
+      data-lite-mode={isLiteMode ? 'true' : undefined}
       className="pc-card"
       aria-label={`Post by ${authorName}`}
       initial={prefersReducedMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
-      transition={{ duration: 0.16 }}
+      transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16 }}
       onClick={handleContainerClick}
     >
       {/* AUTHOR */}

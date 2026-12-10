@@ -1,7 +1,7 @@
 // src/components/messaging/MessageInput.jsx
 
 import { logger as __log } from '../../utils/Logger.js';
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useAuth } from '../../context/AuthContext';
@@ -99,6 +99,14 @@ const MessageInput = React.memo(
     const { user: currentUser } = useAuth();
     const uid = currentUser?.uid || null;
     const { tier, blurEnabled } = useAdaptiveMaterial();
+    const isTouchDevice = useMemo(() => {
+      if (typeof window === 'undefined') return false;
+      const coarse = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+      const noHover = Boolean(window.matchMedia?.('(hover: none)')?.matches);
+      const touchPoints = typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints) > 0;
+      const mobileUa = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+      return (coarse && noHover) || (coarse && touchPoints) || mobileUa;
+    }, []);
     const [enterToSend, setEnterToSend] = useState(() => {
       try {
         return settingsService.getCachedSettings(uid)?.messaging?.enterToSend !== false;
@@ -828,7 +836,7 @@ const MessageInput = React.memo(
                 onClick={handleTogglePauseRecording}
                 aria-label={isRecordingPaused ? 'Resume recording' : 'Pause recording'}
                 className={cn(
-                  'min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center transition-colors',
+                  'min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'bg-white/10 text-white hover:bg-white/15' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
                 )}
               >
@@ -838,7 +846,7 @@ const MessageInput = React.memo(
                 type="button"
                 onClick={handleCancelRecording}
                 className={cn(
-                  'min-h-[40px] px-2.5 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  'min-h-[44px] px-3 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isDark ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-200'
                 )}
               >
@@ -847,7 +855,7 @@ const MessageInput = React.memo(
               <button
                 type="button"
                 onClick={handleStopRecording}
-                className="min-h-[40px] px-3 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3.5 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Done
               </button>
@@ -886,7 +894,7 @@ const MessageInput = React.memo(
                 type="button"
                 onClick={handleTogglePreviewPlayback}
                 aria-label={isPlayingPreview ? 'Pause recorded voice note' : 'Play recorded voice note'}
-                className="min-w-[40px] min-h-[40px] w-10 h-10 rounded-full text-white flex items-center justify-center shrink-0 shadow-sm hover:brightness-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full text-white flex items-center justify-center shrink-0 shadow-sm hover:brightness-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 {isPlayingPreview ? (
@@ -1062,21 +1070,19 @@ const MessageInput = React.memo(
             <textarea
               aria-label={editingMessage ? 'Edit message' : 'Message'}
               dir="auto"
-              enterKeyHint={enterToSend ? 'send' : 'enter'}
+              enterKeyHint={isTouchDevice ? 'enter' : (enterToSend ? 'send' : 'enter')}
               maxLength={MESSAGING_PART1_LIMITS.TEXT_MAX_LENGTH}
               ref={textInputRef}
               value={text}
               onChange={(e) => handleTypingChange(e.target.value)}
               onPaste={handleTextPaste}
               onKeyDown={(e) => {
+                if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Escape' && editingMessage) {
                   e.preventDefault();
                   onCancelEdit?.();
                   return;
                 }
-                const isTouchDevice =
-                  typeof window !== 'undefined' &&
-                  Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
                 const shouldSubmit =
                   e.key === 'Enter' &&
                   !e.shiftKey &&
@@ -1365,7 +1371,7 @@ const MessageInput = React.memo(
 
         {/* Poll Creator Modal */}
         {showPollModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', blurEnabled ? 'bg-black/70 backdrop-blur-xs' : 'bg-black/80')}>
             <div className={cn('w-full max-w-md rounded-2xl border p-4 space-y-3', isDark ? 'bg-[#090F2D] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900')}>
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm">Create Poll</h3>
@@ -1373,7 +1379,10 @@ const MessageInput = React.memo(
                   type="button"
                   aria-label="Close poll creator"
                   onClick={() => setShowPollModal(false)}
-                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:bg-white/10"
+                  className={cn(
+                    'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+                  )}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1397,14 +1406,14 @@ const MessageInput = React.memo(
                       onChange={(e) => setPollOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
                       placeholder={`Option ${idx + 1}`}
                       maxLength={120}
-                      className={cn('flex-1 px-3 py-2 rounded-xl border text-sm focus:outline-none', isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900')}
+                      className={cn('flex-1 min-h-[44px] px-3 py-2 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple', isDark ? 'bg-white/5 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900')}
                     />
                     {pollOptions.length > 2 && (
                       <button
                         type="button"
                         aria-label={`Remove option ${idx + 1}`}
                         onClick={() => setPollOptions((prev) => prev.filter((_, i) => i !== idx))}
-                        className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-rose-400 hover:bg-rose-500/10"
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-rose-500 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -1415,7 +1424,7 @@ const MessageInput = React.memo(
                   <button
                     type="button"
                     onClick={() => setPollOptions((prev) => [...prev, ''])}
-                    className="text-xs font-semibold text-purple-400 hover:underline flex items-center gap-1 pt-1"
+                    className="min-h-[44px] px-2 -ml-2 rounded-xl text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1.5"
                   >
                     <Plus className="w-3.5 h-3.5" /> Add option
                   </button>
@@ -1474,7 +1483,7 @@ const MessageInput = React.memo(
 
         {/* Schedule Message Modal */}
         {showScheduleModal && onScheduleMessage && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className={cn('fixed inset-0 z-50 flex items-center justify-center p-4', blurEnabled ? 'bg-black/70 backdrop-blur-xs' : 'bg-black/80')}>
             <div className={cn('w-full max-w-sm rounded-2xl border p-4 space-y-3', isDark ? 'bg-[#090F2D] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900')}>
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm">Schedule Message</h3>
@@ -1482,7 +1491,10 @@ const MessageInput = React.memo(
                   type="button"
                   aria-label="Close schedule modal"
                   onClick={() => setShowScheduleModal(false)}
-                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:bg-white/10"
+                  className={cn(
+                    'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+                  )}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1513,7 +1525,7 @@ const MessageInput = React.memo(
                       const pad = (n) => String(n).padStart(2, '0');
                       setScheduleAtValue(`${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`);
                     }}
-                    className={cn('min-h-[36px] rounded-xl text-xs font-semibold', isDark ? 'bg-white/5 hover:bg-white/10' : 'bg-slate-100 hover:bg-slate-200')}
+                    className={cn('min-h-[44px] px-2 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', isDark ? 'bg-white/5 hover:bg-white/10' : 'bg-slate-100 hover:bg-slate-200')}
                   >
                     {preset.label}
                   </button>
@@ -1585,7 +1597,7 @@ const MessageInput = React.memo(
         )}
 
         {showEmoji && (
-          <div className="max-h-72 overflow-y-auto rounded-2xl border border-white/10 shadow-xl">
+          <div className={cn('max-h-72 overflow-y-auto rounded-2xl border shadow-xl', isDark ? 'border-white/10 bg-[#090F2D]' : 'border-slate-200 bg-white')}>
             <EmojiPicker
               theme={isDark ? 'dark' : 'light'}
               onEmojiClick={(e) => {

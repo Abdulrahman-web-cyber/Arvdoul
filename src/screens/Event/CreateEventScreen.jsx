@@ -17,6 +17,8 @@ import {
   extractUploadedUrl,
   getFileExtensionForMime,
 } from '../../utils/imageUploadUtils.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
 const toDateInput = (value) => {
   const d = value?.toDate?.() || (value ? new Date(value) : null);
@@ -40,6 +42,7 @@ const CreateEventScreen = () => {
   const { eventId } = useParams();
   const isEdit = Boolean(eventId);
   const { user } = useAuth();
+  const { blurEnabled } = useAdaptiveMaterial();
   const eventService = getEventService();
   const storageService = getStorageService();
   const editLoadedRef = useRef(false);
@@ -147,12 +150,16 @@ const CreateEventScreen = () => {
           toast.error('Event title is required');
           return false;
         }
-        if (formData.title.length < 3) {
+        if (formData.title.trim().length < 3) {
           toast.error('Event title must be at least 3 characters');
           return false;
         }
+        if ((formData.type === 'physical' || formData.type === 'hybrid') && !formData.location.trim()) {
+          toast.error('Venue location is required for in-person or hybrid events');
+          return false;
+        }
         return true;
-      case 2:
+      case 2: {
         if (!formData.startDate) {
           toast.error('Start date is required');
           return false;
@@ -161,11 +168,55 @@ const CreateEventScreen = () => {
           toast.error('Start time is required');
           return false;
         }
+        const startDateTime = new Date(`${formData.startDate}T${formData.startTime}`);
+        if (Number.isNaN(startDateTime.getTime())) {
+          toast.error('Enter a valid start date and time');
+          return false;
+        }
+        if (!isEdit && startDateTime.getTime() <= Date.now()) {
+          toast.error('Start date and time must be in the future');
+          return false;
+        }
+        if ((formData.endDate && !formData.endTime) || (!formData.endDate && formData.endTime)) {
+          toast.error('Provide both end date and end time, or leave both empty');
+          return false;
+        }
+        if (formData.endDate && formData.endTime) {
+          const endDateTime = new Date(`${formData.endDate}T${formData.endTime}`);
+          if (Number.isNaN(endDateTime.getTime()) || endDateTime.getTime() <= startDateTime.getTime()) {
+            toast.error('End date and time must be after start date and time');
+            return false;
+          }
+        }
         return true;
+      }
+      case 3: {
+        const tiers = Array.isArray(formData.tickets?.tiers) ? formData.tickets.tiers : [];
+        if (tiers.length === 0) {
+          toast.error('At least one ticket tier is required');
+          return false;
+        }
+        for (let i = 0; i < tiers.length; i += 1) {
+          const t = tiers[i];
+          if (!String(t?.name || '').trim()) {
+            toast.error(`Ticket tier ${i + 1} needs a name`);
+            return false;
+          }
+          if (!formData.tickets.isFree && !(Number(t?.price) > 0)) {
+            toast.error(`Paid tier "${t.name.trim()}" must have a price greater than 0`);
+            return false;
+          }
+          if (!(Number(t?.quantity) >= 1)) {
+            toast.error(`Ticket tier "${t.name.trim()}" must have at least 1 ticket`);
+            return false;
+          }
+        }
+        return true;
+      }
       default:
         return true;
     }
-  }, [formData]);
+  }, [formData, isEdit]);
 
   // Handle next step
   const handleNext = useCallback(() => {
@@ -216,6 +267,9 @@ const CreateEventScreen = () => {
   const handleSubmit = useCallback(async (publishNow = true) => {
     if (!user?.uid) {
       toast.error('Please sign in to create an event');
+      return;
+    }
+    if (!validateStep(1) || !validateStep(2) || !validateStep(3)) {
       return;
     }
 
@@ -278,25 +332,27 @@ const CreateEventScreen = () => {
     } finally {
       setLoading(false);
     }
-  }, [user?.uid, formData, storageService, eventService, navigate, isEdit, eventId]);
+  }, [user?.uid, formData, storageService, eventService, navigate, isEdit, eventId, validateStep]);
 
-  // Event type options
+  // Event type options (explicit static border classes for Tailwind v4 JIT)
   const typeOptions = [
     {
       value: 'digital',
       label: 'Digital',
       description: 'Online event with video/stream',
       icon: Video,
-      color: 'text-blue-500',
-      bgColor: 'bg-blue-50 dark:bg-blue-900/20'
+      color: 'text-sky-500',
+      borderColor: 'border-sky-500',
+      bgColor: 'bg-sky-50 dark:bg-sky-900/20'
     },
     {
       value: 'physical',
       label: 'Physical',
       description: 'In-person event at a location',
       icon: MapPin,
-      color: 'text-green-500',
-      bgColor: 'bg-green-50 dark:bg-green-900/20'
+      color: 'text-emerald-500',
+      borderColor: 'border-emerald-500',
+      bgColor: 'bg-emerald-50 dark:bg-emerald-900/20'
     },
     {
       value: 'hybrid',
@@ -304,30 +360,32 @@ const CreateEventScreen = () => {
       description: 'Both in-person and online',
       icon: Globe,
       color: 'text-purple-500',
+      borderColor: 'border-purple-500',
       bgColor: 'bg-purple-50 dark:bg-purple-900/20'
     }
   ];
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+    <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B]">
       {/* Progress Steps (TopAppBar handles back navigation and screen title) */}
-      <div className="border-b border-gray-200/60 dark:border-gray-700/60 pb-3 mb-4">
+      <div className="border-b border-slate-200/80 dark:border-white/[0.08] pb-3 mb-4">
         <div className="max-w-2xl mx-auto px-4">
-          <div className="flex items-center justify-center gap-2 pt-2">
+          <div className="flex items-center justify-center gap-2 pt-3">
             {[1, 2, 3].map((num) => (
               <div key={num} className="flex items-center">
                 <div
+                  style={step >= num ? { background: BRAND_GRADIENT } : undefined}
                   className={`
-                    w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium transition-colors
-                    ${step >= num 
-                      ? 'bg-indigo-600 text-white' 
-                      : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}
+                    w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold transition-colors tabular-nums
+                    ${step >= num
+                      ? 'text-white shadow-sm'
+                      : 'bg-slate-200 dark:bg-white/10 text-slate-500 dark:text-slate-400'}
                   `}
                 >
                   {step > num ? <Check className="w-4 h-4" /> : num}
                 </div>
                 {num < 3 && (
-                  <div className={`w-12 h-0.5 mx-1 ${step > num ? 'bg-indigo-600' : 'bg-gray-200 dark:bg-gray-700'}`} />
+                  <div className={`w-12 h-0.5 mx-1 ${step > num ? 'bg-arvdoul-purple' : 'bg-slate-200 dark:bg-white/10'}`} />
                 )}
               </div>
             ))}
@@ -344,23 +402,23 @@ const CreateEventScreen = () => {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
           >
-            <div className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-6 border border-gray-200/60 dark:border-gray-700/60 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-6">
+            <div className={`${blurEnabled ? 'bg-white/85 dark:bg-[#090F2D]/80 backdrop-blur-xl' : 'bg-white dark:bg-[#090F2D]'} rounded-2xl p-6 border border-slate-200/80 dark:border-white/[0.08] shadow-sm`}>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-6">
                 Event Details
               </h2>
 
               {/* Cover Image */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
                   Cover Image
                 </label>
                 <div
                   onClick={() => coverInputRef.current?.click()}
                   className={`
-                    relative h-48 rounded-xl border-2 border-dashed cursor-pointer overflow-hidden
-                    ${formData.coverPreview 
-                      ? 'border-indigo-300 dark:border-indigo-700' 
-                      : 'border-gray-300 dark:border-gray-600 hover:border-indigo-400'}
+                    relative h-48 rounded-xl border-2 border-dashed cursor-pointer overflow-hidden transition-colors
+                    ${formData.coverPreview
+                      ? 'border-arvdoul-purple/50'
+                      : 'border-slate-300 dark:border-white/15 hover:border-arvdoul-purple/60'}
                   `}
                 >
                   {formData.coverPreview ? (
@@ -371,18 +429,20 @@ const CreateEventScreen = () => {
                         className="w-full h-full object-cover"
                       />
                       <button
+                        type="button"
+                        aria-label="Remove cover image"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleChange('coverPreview', '');
                           handleChange('coverImage', null);
                         }}
-                        className="absolute top-2 right-2 p-1.5 bg-black/50 hover:bg-black/70 rounded-full"
+                        className="absolute top-2 right-2 min-w-[44px] min-h-[44px] flex items-center justify-center bg-black/60 hover:bg-black/80 rounded-full transition-colors"
                       >
                         <X className="w-4 h-4 text-white" />
                       </button>
                     </>
                   ) : (
-                    <div className="flex flex-col items-center justify-center h-full text-gray-500 dark:text-gray-400">
+                    <div className="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400">
                       <ImageIcon className="w-10 h-10 mb-2" />
                       <span>Click to upload cover image</span>
                       <span className="text-xs mt-1">Recommended: 1920x1080px</span>
@@ -400,46 +460,48 @@ const CreateEventScreen = () => {
 
               {/* Title */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Event Title <span className="text-red-500">*</span>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  Event Title <span className="text-rose-500">*</span>
                 </label>
-                <input aria-label="Give your event a name"
+                <input
+                  aria-label="Event title"
                   type="text"
                   value={formData.title}
                   onChange={(e) => handleChange('title', e.target.value)}
                   placeholder="Give your event a name"
-                  className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white placeholder-gray-500 focus:ring-2 focus:ring-arvdoul-purple"
+                  className="w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                 />
               </div>
 
               {/* Description */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
                   Description
                 </label>
-                <textarea aria-label="Tell people about your event..."
+                <textarea
+                  aria-label="Event description"
                   value={formData.description}
                   onChange={(e) => handleChange('description', e.target.value)}
                   placeholder="Tell people about your event..."
                   rows={5}
-                  className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white placeholder-gray-500 focus:ring-2 focus:ring-arvdoul-purple resize-none"
+                  className="w-full px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple resize-none"
                 />
               </div>
 
               {/* Event Type */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
                   Event Type
                 </label>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {typeOptions.map((option) => (
                     <label
                       key={option.value}
                       className={`
                         flex flex-col items-center p-4 rounded-xl border-2 cursor-pointer transition-all text-center
                         ${formData.type === option.value
-                          ? `${option.bgColor} border-${option.color.replace('text-', '')}`
-                          : 'border-gray-200 dark:border-gray-700 hover:border-gray-300'}
+                          ? `${option.bgColor} ${option.borderColor}`
+                          : 'border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25'}
                       `}
                     >
                       <input
@@ -451,8 +513,8 @@ const CreateEventScreen = () => {
                         className="sr-only"
                       />
                       <option.icon className={`w-8 h-8 mb-2 ${option.color}`} />
-                      <span className="font-medium text-gray-900 dark:text-white">{option.label}</span>
-                      <span className="text-xs text-gray-500 mt-1">{option.description}</span>
+                      <span className="font-medium text-slate-900 dark:text-white">{option.label}</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400 mt-1">{option.description}</span>
                     </label>
                   ))}
                 </div>
@@ -503,33 +565,35 @@ const CreateEventScreen = () => {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
           >
-            <div className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-6 border border-gray-200/60 dark:border-gray-700/60 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-6">
-                Date & Time
+            <div className={`${blurEnabled ? 'bg-white/85 dark:bg-[#090F2D]/80 backdrop-blur-xl' : 'bg-white dark:bg-[#090F2D]'} rounded-2xl p-6 border border-slate-200/80 dark:border-white/[0.08] shadow-sm`}>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-6">
+                Date &amp; Time
               </h2>
 
               {/* Start Date & Time */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Start Date & Time <span className="text-red-500">*</span>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  Start Date &amp; Time <span className="text-rose-500">*</span>
                 </label>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="relative">
-                    <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                    <input aria-label="Start Date & Time <span className=text-red-500>*</span>"
+                    <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                    <input
+                      aria-label="Start date"
                       type="date"
                       value={formData.startDate}
                       onChange={(e) => handleChange('startDate', e.target.value)}
                       min={format(new Date(), 'yyyy-MM-dd')}
-                      className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white focus:ring-2 focus:ring-arvdoul-purple"
+                      className="w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                     />
                   </div>
                   <div className="relative">
-                    <input aria-label="Start Date & Time <span className=text-red-500>*</span>"
+                    <input
+                      aria-label="Start time"
                       type="time"
                       value={formData.startTime}
                       onChange={(e) => handleChange('startTime', e.target.value)}
-                      className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white focus:ring-2 focus:ring-arvdoul-purple"
+                      className="w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                     />
                   </div>
                 </div>
@@ -537,34 +601,36 @@ const CreateEventScreen = () => {
 
               {/* End Date & Time */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  End Date & Time (Optional)
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  End Date &amp; Time (Optional)
                 </label>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="relative">
-                    <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                    <input aria-label="End Date & Time (Optional)"
+                    <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                    <input
+                      aria-label="End date (optional)"
                       type="date"
                       value={formData.endDate}
                       onChange={(e) => handleChange('endDate', e.target.value)}
                       min={formData.startDate || format(new Date(), 'yyyy-MM-dd')}
-                      className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white focus:ring-2 focus:ring-arvdoul-purple"
+                      className="w-full min-h-[44px] pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                     />
                   </div>
                   <div className="relative">
-                    <input aria-label="End Date & Time (Optional)"
+                    <input
+                      aria-label="End time (optional)"
                       type="time"
                       value={formData.endTime}
                       onChange={(e) => handleChange('endTime', e.target.value)}
-                      className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white focus:ring-2 focus:ring-arvdoul-purple"
+                      className="w-full min-h-[44px] px-4 py-3 bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Timezone notice */}
-              <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-xl">
-                <p className="text-sm text-blue-800 dark:text-blue-300">
+              <div className="p-4 bg-sky-50 dark:bg-sky-950/30 rounded-xl">
+                <p className="text-sm text-sky-800 dark:text-sky-300">
                   All times are shown in your local timezone. Attendees will see times in their local timezone.
                 </p>
               </div>
@@ -579,32 +645,36 @@ const CreateEventScreen = () => {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
           >
-            <div className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-6 border border-gray-200/60 dark:border-gray-700/60 shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-6">
+            <div className={`${blurEnabled ? 'bg-white/85 dark:bg-[#090F2D]/80 backdrop-blur-xl' : 'bg-white dark:bg-[#090F2D]'} rounded-2xl p-6 border border-slate-200/80 dark:border-white/[0.08] shadow-sm`}>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-6">
                 Tickets
               </h2>
 
               {/* Free/Paid Toggle */}
               <div className="flex gap-4 mb-6">
                 <button
+                  type="button"
                   onClick={() => {
                     handleNestedChange('tickets', 'isFree', true);
                     handleNestedChange('tickets', 'tiers', formData.tickets.tiers.map(t => ({ ...t, price: 0 })));
                   }}
-                  className={`flex-1 py-3 rounded-xl font-medium transition-colors ${
+                  style={formData.tickets.isFree ? { background: BRAND_GRADIENT } : undefined}
+                  className={`flex-1 min-h-[44px] py-3 rounded-xl font-semibold transition-all ${
                     formData.tickets.isFree
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+                      ? 'text-white shadow-sm'
+                      : 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300'
                   }`}
                 >
                   Free Event
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleNestedChange('tickets', 'isFree', false)}
-                  className={`flex-1 py-3 rounded-xl font-medium transition-colors ${
+                  style={!formData.tickets.isFree ? { background: BRAND_GRADIENT } : undefined}
+                  className={`flex-1 min-h-[44px] py-3 rounded-xl font-semibold transition-all ${
                     !formData.tickets.isFree
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+                      ? 'text-white shadow-sm'
+                      : 'bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300'
                   }`}
                 >
                   Paid Event
@@ -614,15 +684,16 @@ const CreateEventScreen = () => {
               {/* Ticket Tiers */}
               <div className="space-y-4 mb-6">
                 {formData.tickets.tiers.map((tier, index) => (
-                  <div key={index} className="p-4 bg-gray-50 dark:bg-gray-700 rounded-xl">
+                  <div key={index} className="p-4 bg-slate-50 dark:bg-white/[0.04] rounded-xl border border-slate-200/70 dark:border-white/[0.06]">
                     <div className="flex items-center justify-between mb-3">
-                      <span className="font-medium text-gray-900 dark:text-white">
+                      <span className="font-medium text-slate-900 dark:text-white">
                         Ticket Tier {index + 1}
                       </span>
                       {formData.tickets.tiers.length > 1 && (
                         <button
+                          type="button"
                           onClick={() => removeTicketTier(index)}
-                          className="text-red-500 hover:text-red-600 text-sm"
+                          className="min-h-[44px] px-3 text-rose-500 hover:text-rose-600 text-sm font-medium rounded-xl hover:bg-rose-500/10"
                         >
                           Remove
                         </button>
@@ -630,47 +701,51 @@ const CreateEventScreen = () => {
                     </div>
                     <div className="grid grid-cols-3 gap-3">
                       <div className="col-span-2">
-                        <label className="block text-xs text-gray-500 mb-1">Name</label>
-                        <input aria-label="Name"
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Name</label>
+                        <input
+                          aria-label={`Tier ${index + 1} name`}
                           type="text"
                           value={tier.name}
                           onChange={(e) => updateTicketTier(index, 'name', e.target.value)}
                           placeholder="General Admission"
-                          className="w-full px-3 py-2 bg-white dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg text-gray-900 dark:text-white text-sm"
+                          className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs text-gray-500 mb-1">Price</label>
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Price</label>
                         <div className="relative">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
-                          <input aria-label="Price"
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">$</span>
+                          <input
+                            aria-label={`Tier ${index + 1} price`}
                             type="number"
                             value={tier.price}
                             onChange={(e) => updateTicketTier(index, 'price', parseFloat(e.target.value) || 0)}
                             disabled={formData.tickets.isFree}
                             min={0}
                             step={0.01}
-                            className="w-full pl-7 pr-3 py-2 bg-white dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg text-gray-900 dark:text-white text-sm disabled:opacity-50"
+                            className="w-full min-h-[44px] pl-7 pr-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm disabled:opacity-50"
                           />
                         </div>
                       </div>
                     </div>
                     <div className="mt-3">
-                      <label className="block text-xs text-gray-500 mb-1">Quantity Available</label>
-                      <input aria-label="Quantity Available"
+                      <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Quantity Available</label>
+                      <input
+                        aria-label={`Tier ${index + 1} quantity available`}
                         type="number"
                         value={tier.quantity}
                         onChange={(e) => updateTicketTier(index, 'quantity', parseInt(e.target.value) || 0)}
                         min={1}
-                        className="w-full px-3 py-2 bg-white dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg text-gray-900 dark:text-white text-sm"
+                        className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-[#03071B] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white text-sm"
                       />
                     </div>
                   </div>
                 ))}
 
                 <button
+                  type="button"
                   onClick={addTicketTier}
-                  className="w-full py-3 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-xl text-gray-500 hover:border-indigo-400 hover:text-indigo-600 transition-colors flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] py-3 border-2 border-dashed border-slate-300 dark:border-white/15 rounded-xl text-slate-600 dark:text-slate-300 hover:border-arvdoul-purple hover:text-arvdoul-purple dark:hover:text-purple-300 transition-colors flex items-center justify-center gap-2 font-medium"
                 >
                   <Plus className="w-5 h-5" />
                   Add Ticket Tier
@@ -678,11 +753,11 @@ const CreateEventScreen = () => {
               </div>
 
               {/* Summary */}
-              <div className="p-4 bg-indigo-50 dark:bg-indigo-900/20 rounded-xl">
-                <h4 className="font-medium text-indigo-900 dark:text-indigo-300 mb-2">
+              <div className="p-4 bg-purple-50 dark:bg-purple-500/15 rounded-xl border border-purple-200/70 dark:border-purple-500/30">
+                <h4 className="font-semibold text-purple-900 dark:text-purple-200 mb-2">
                   Summary
                 </h4>
-                <div className="space-y-1 text-sm text-indigo-700 dark:text-indigo-400">
+                <div className="space-y-1 text-sm text-purple-800 dark:text-purple-300">
                   <p><strong>Title:</strong> {formData.title}</p>
                   <p><strong>Type:</strong> {formData.type}</p>
                   <p><strong>Date:</strong> {formData.startDate} at {formData.startTime}</p>
@@ -694,18 +769,20 @@ const CreateEventScreen = () => {
         )}
 
         {/* Navigation Buttons */}
-        <div className="flex items-center justify-between mt-6">
+        <div className="flex items-center justify-between gap-3 mt-6">
           {step > 1 ? (
             <button
+              type="button"
               onClick={handleBack}
-              className="px-6 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-xl font-medium transition-colors"
+              className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors"
             >
               Back
             </button>
           ) : (
             <button
+              type="button"
               onClick={() => navigate(-1)}
-              className="px-6 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-xl font-medium transition-colors"
+              className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors"
             >
               Cancel
             </button>
@@ -714,17 +791,20 @@ const CreateEventScreen = () => {
           <div className="flex gap-3">
             {step === 3 && !isEdit && (
               <button
+                type="button"
                 onClick={() => handleSubmit(false)}
                 disabled={loading}
-                className="px-6 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-xl font-medium transition-colors disabled:opacity-50"
+                className="min-h-[44px] px-6 py-3 bg-white dark:bg-[#090F2D] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-medium transition-colors disabled:opacity-50"
               >
                 Save as Draft
               </button>
             )}
             <button
+              type="button"
               onClick={() => step === 3 ? handleSubmit(true) : handleNext()}
               disabled={loading}
-              className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition-colors disabled:opacity-50"
+              style={{ background: BRAND_GRADIENT }}
+              className="min-h-[44px] px-6 py-3 text-white rounded-xl font-semibold shadow-sm hover:brightness-105 transition-all disabled:opacity-50"
             >
               {loading ? (isEdit ? 'Saving...' : 'Creating...') : step === 3 ? (isEdit ? 'Save Changes' : 'Create & Publish') : 'Continue'}
             </button>

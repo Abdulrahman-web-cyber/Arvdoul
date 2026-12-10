@@ -645,6 +645,7 @@ class EnterpriseFirestoreService {
         items: posts,
         collection: 'posts',
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
+        scope: 'stats',
       });
       const hasMore = snap.docs.length === effectiveLimit;
       const nextCursor = hasMore ? snap.docs[snap.docs.length - 1].id : null;
@@ -696,6 +697,7 @@ class EnterpriseFirestoreService {
         items: posts,
         collection: 'posts',
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
+        scope: 'stats',
       });
       const result = { success: true, posts, hasMore: snap.docs.length === effectiveLimit };
       this.cache.set(cacheKey, result);
@@ -749,9 +751,17 @@ class EnterpriseFirestoreService {
     const viewerId = options.viewerId || null;
     const isOwnerView = Boolean(viewerId && viewerId === userId);
     const cacheKey = `user_posts_likes_${userId}_${viewerId || 'anon'}_${options.constrainAuthorIsPrivate === false ? 'priv_ok' : 'pub'}`;
+    const preloadedLikes = Number(options.profileMetrics?.likesCount ?? options.profileMetrics?.totalLikes);
     if (!options.forceRefresh) {
       const cached = this.cache.get(cacheKey);
-      if (typeof cached === 'number') return cached;
+      if (typeof cached === 'number') {
+        if (cached > 0) return cached;
+        if (Number.isFinite(preloadedLikes) && preloadedLikes > 0) {
+          this.cache.set(cacheKey, preloadedLikes);
+          return preloadedLikes;
+        }
+        return cached;
+      }
     }
     try {
       await this.ensureInitialized();
@@ -773,7 +783,6 @@ class EnterpriseFirestoreService {
         conditions.push(where('isDeleted', '==', false));
         conditions.push(where('visibility', '==', 'public'));
       }
-      const preloadedLikes = Number(options.profileMetrics?.likesCount ?? options.profileMetrics?.totalLikes);
       if (!options.forceRefresh && Number.isFinite(preloadedLikes) && preloadedLikes > 0) {
         this.cache.set(cacheKey, preloadedLikes);
         return preloadedLikes;
@@ -801,11 +810,14 @@ class EnterpriseFirestoreService {
         items: posts,
         collection: 'posts',
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
+        scope: 'stats',
       });
 
       let totalLikes = 0;
       for (const post of posts) {
-        const likes = Number(post?.likes ?? post?.stats?.likes ?? post?.likesCount ?? 0);
+        const statsLikes = Number(post?.stats?.likes);
+        const fallbackLikes = Number(post?.likes ?? post?.stats?.likes ?? post?.likesCount ?? 0);
+        const likes = Number.isFinite(statsLikes) ? statsLikes : fallbackLikes;
         if (Number.isFinite(likes) && likes > 0) {
           totalLikes += likes;
         }
@@ -1050,8 +1062,16 @@ class EnterpriseFirestoreService {
           transaction.set(postSaveRef, { userId, savedAt: serverTimestamp() });
         }
       });
-      this.cache.delete(postId);
-      countersManager.invalidate({ docPath: `posts/${postId}`, field: 'saves' });
+      const saveDelta = alreadySaved ? 0 : 1;
+      const saveSeedHint = this._getCachedPostStatSeed(postId, 'saves');
+      this._patchCachedPostStat(postId, 'saves', saveDelta);
+      countersManager.invalidate({
+        docPath: `posts/${postId}`,
+        field: 'saves',
+        preserveOptimistic: true,
+        delta: saveDelta,
+        seedHint: saveSeedHint,
+      });
       auditLogger.log('content.save', { userId, meta: { postId, alreadySaved } });
       if (!alreadySaved) {
         this._emitPostMutation({ type: 'saved', postId, viewerId: userId });
@@ -1065,16 +1085,26 @@ class EnterpriseFirestoreService {
     try {
       const { doc, runTransaction } = this.firestoreMethods;
       const userSavedRef = doc(this.firestore, 'users', userId, 'saved_posts', postId);
+      let didUnsave = false;
       await runTransaction(this.firestore, async (transaction) => {
         const savedSnap = await transaction.get(userSavedRef);
         if (!savedSnap.exists()) return;
+        didUnsave = true;
         await countersManager.incrementInTransaction(transaction, { docPath: `posts/${postId}`, field: 'saves', amount: -1 });
         transaction.delete(userSavedRef);
         const postSaveRef = doc(this.firestore, 'posts', postId, 'saves', userId);
         transaction.delete(postSaveRef);
       });
-      this.cache.delete(postId);
-      countersManager.invalidate({ docPath: `posts/${postId}`, field: 'saves' });
+      const unsaveDelta = didUnsave ? -1 : 0;
+      const saveSeedHint = this._getCachedPostStatSeed(postId, 'saves');
+      this._patchCachedPostStat(postId, 'saves', unsaveDelta);
+      countersManager.invalidate({
+        docPath: `posts/${postId}`,
+        field: 'saves',
+        preserveOptimistic: true,
+        delta: unsaveDelta,
+        seedHint: saveSeedHint,
+      });
       auditLogger.log('content.unsave', { userId, meta: { postId } });
       this._emitPostMutation({ type: 'unsaved', postId, viewerId: userId });
       return { success: true };
@@ -1255,14 +1285,16 @@ class EnterpriseFirestoreService {
         return { success: false, error: 'Post not found' };
       }
 
+      const likeDelta = alreadyLiked ? 0 : 1;
+      const likeSeedHint = this._getCachedPostStatSeed(postId, 'likes');
       this._rememberLocalLike(postId, userId, true);
-      this.cache.delete(postId);
-      this.invalidateCachePattern('user_posts_*');
+      this._patchCachedPostStat(postId, 'likes', likeDelta, { authorId, updateLikesTotal: true });
       countersManager.invalidate({
         docPath: `posts/${postId}`,
         field: 'likes',
         preserveOptimistic: true,
-        delta: alreadyLiked ? 0 : 1,
+        delta: likeDelta,
+        seedHint: likeSeedHint,
       });
       auditLogger.log('content.like', { userId, meta: { postId, alreadyLiked } });
 
@@ -1297,6 +1329,97 @@ class EnterpriseFirestoreService {
     } catch (error) {
       logger.warn('likePost failed', { postId, error: error?.message });
       return { success: false, error: error?.message || 'like-failed', localFallback: true };
+    }
+  }
+
+  _getCachedPostStatSeed(postId, field) {
+    if (!postId || !field) return null;
+    try {
+      const direct = this.cache.get(postId);
+      if (direct) {
+        const raw = direct.stats?.[field] ?? direct[field] ?? direct[`${field}Count`];
+        if (raw !== undefined && raw !== null && Number.isFinite(Number(raw))) {
+          return Math.max(0, Number(raw));
+        }
+      }
+      if (typeof this.cache.entries === 'function') {
+        for (const [key, value] of this.cache.entries()) {
+          if (!key.startsWith('user_posts_') && !key.startsWith('tagged_posts_')) continue;
+          if (!Array.isArray(value?.posts)) continue;
+          const hit = value.posts.find((p) => p?.id === postId);
+          if (hit) {
+            const raw = hit.stats?.[field] ?? hit[field] ?? hit[`${field}Count`];
+            if (raw !== undefined && raw !== null && Number.isFinite(Number(raw))) {
+              return Math.max(0, Number(raw));
+            }
+          }
+        }
+      }
+      const hydrated = { id: postId, stats: {} };
+      countersManager.hydrateFromCache({
+        items: [hydrated],
+        collection: 'posts',
+        fields: [field],
+        scope: 'stats',
+      });
+      const cachedCount = hydrated.stats?.[field];
+      if (cachedCount !== undefined && cachedCount !== null && Number.isFinite(Number(cachedCount))) {
+        return Math.max(0, Number(cachedCount));
+      }
+    } catch (e) {
+      logger.debug('_getCachedPostStatSeed ignored error', { postId, field, error: e?.message });
+    }
+    return null;
+  }
+
+  _patchCachedPostStat(postId, field, delta, { authorId = null, updateLikesTotal = false } = {}) {
+    const numericDelta = Number(delta) || 0;
+    if (!postId || !field || numericDelta === 0) return;
+    let resolvedAuthorId = authorId || null;
+
+    const patchItem = (item) => {
+      if (!item) return item;
+      if (!resolvedAuthorId && (item.authorId || item.userId)) {
+        resolvedAuthorId = item.authorId || item.userId;
+      }
+      const nextStats = { ...(item.stats || {}) };
+      const baseStat = Number(nextStats[field] ?? item[field] ?? item[`${field}Count`] ?? 0);
+      const safeNext = Math.max(0, (Number.isFinite(baseStat) ? baseStat : 0) + numericDelta);
+      nextStats[field] = safeNext;
+      const updated = { ...item, stats: nextStats };
+      if (typeof item[field] === 'number') updated[field] = safeNext;
+      if (typeof item[`${field}Count`] === 'number') updated[`${field}Count`] = safeNext;
+      return updated;
+    };
+
+    const cachedPost = this.cache.get(postId);
+    if (cachedPost) {
+      this.cache.set(postId, patchItem(cachedPost));
+    }
+
+    if (typeof this.cache.entries === 'function') {
+      const entries = this.cache.entries();
+      for (const [key, value] of entries) {
+        if ((key.startsWith('user_posts_') || key.startsWith('tagged_posts_')) && Array.isArray(value?.posts)) {
+          let changed = false;
+          const nextPosts = value.posts.map((p) => {
+            if (p?.id !== postId) return p;
+            changed = true;
+            return patchItem(p);
+          });
+          if (changed) {
+            this.cache.set(key, { ...value, posts: nextPosts });
+          }
+        }
+      }
+      if (updateLikesTotal && field === 'likes' && resolvedAuthorId) {
+        const likesPrefix = `user_posts_likes_${resolvedAuthorId}_`;
+        for (const [key, value] of entries) {
+          if (key.startsWith(likesPrefix) && typeof value === 'number' && Number.isFinite(value)) {
+            this.cache.set(key, Math.max(0, value + numericDelta));
+          }
+        }
+      }
     }
   }
 
@@ -1387,6 +1510,7 @@ class EnterpriseFirestoreService {
       // No inner catch: a failed transaction surfaces as success:false so the
       // optimistic UI can restore the like instead of pretending it persisted.
       let didRemove = false;
+      let authorId = null;
       await runTransaction(this.firestore, async (transaction) => {
         const [likeSnap, postLikeSnap] = await Promise.all([
           transaction.get(userLikeRef),
@@ -1394,6 +1518,9 @@ class EnterpriseFirestoreService {
         ]);
         const userExists = Boolean(likeSnap?.exists?.());
         const postLikeExists = Boolean(postLikeSnap?.exists?.());
+        if (userExists) {
+          authorId = likeSnap.data()?.snapshot?.authorId || null;
+        }
         if (!userExists && !postLikeExists) return;
         didRemove = true;
         await countersManager.incrementInTransaction(transaction, { docPath: `posts/${postId}`, field: 'likes', amount: -1 });
@@ -1401,14 +1528,16 @@ class EnterpriseFirestoreService {
         if (postLikeExists) transaction.delete(postLikeRef);
       });
 
+      const unlikeDelta = didRemove ? -1 : 0;
+      const likeSeedHint = this._getCachedPostStatSeed(postId, 'likes');
       this._rememberLocalLike(postId, userId, false);
-      this.cache.delete(postId);
-      this.invalidateCachePattern('user_posts_*');
+      this._patchCachedPostStat(postId, 'likes', unlikeDelta, { authorId, updateLikesTotal: true });
       countersManager.invalidate({
         docPath: `posts/${postId}`,
         field: 'likes',
         preserveOptimistic: true,
-        delta: didRemove ? -1 : 0,
+        delta: unlikeDelta,
+        seedHint: likeSeedHint,
       });
       auditLogger.log('content.unlike', { userId, meta: { postId } });
       this._emitPostMutation({ type: 'unliked', postId, viewerId: userId });
@@ -1451,8 +1580,16 @@ class EnterpriseFirestoreService {
       }
       const userShareRef = doc(this.firestore, 'users', userId, 'shared_posts', postId);
       await this.firestoreMethods.setDoc(userShareRef, { postId, sharedAt: serverTimestamp() }, { merge: true });
-      this.cache.delete(postId);
-      countersManager.invalidate({ docPath: `posts/${postId}`, field: 'shares' });
+      const shareSeedHint = this._getCachedPostStatSeed(postId, 'shares');
+      const shareDelta = isNewShare ? 1 : 0;
+      this._patchCachedPostStat(postId, 'shares', shareDelta);
+      countersManager.invalidate({
+        docPath: `posts/${postId}`,
+        field: 'shares',
+        preserveOptimistic: true,
+        delta: shareDelta,
+        seedHint: shareSeedHint,
+      });
       auditLogger.log('content.share', { userId, meta: { postId } });
       this._emitPostMutation({ type: 'shared', postId, viewerId: userId });
       // Best-effort XP; sharing is already recorded, so a failure must not fail
@@ -1792,9 +1929,14 @@ class EnterpriseFirestoreService {
       // Route through the sharded counter: a direct `stats.comments` write on
       // the post doc is a non-author document write the rules now refuse, and
       // the sharded value is what `countersManager.apply` overlays on read.
-      await countersManager.increment({ docPath: `posts/${postId}`, field: 'comments', amount: delta });
-      this.cache.delete(postId);
-      countersManager.invalidate({ docPath: `posts/${postId}`, field: 'comments', preserveOptimistic: true });
+      const commentSeedHint = this._getCachedPostStatSeed(postId, 'comments');
+      await countersManager.increment({
+        docPath: `posts/${postId}`,
+        field: 'comments',
+        amount: delta,
+        seedHint: commentSeedHint,
+      });
+      this._patchCachedPostStat(postId, 'comments', delta);
       return { success: true };
     } catch (error) { throw enhanceError(error, 'Failed to increment comment count'); }
   }
@@ -2209,7 +2351,7 @@ class EnterpriseFirestoreService {
   }
 
   invalidateCache(key) { this.cache.delete(key); }
-  invalidateCachePattern(pattern) { this.cache?.deletePattern?.(pattern); }
+  invalidateCachePattern(pattern) { this.cache?.invalidatePattern?.(pattern); }
 
   getStats() {
     return {

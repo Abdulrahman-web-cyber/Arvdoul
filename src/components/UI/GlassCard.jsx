@@ -23,10 +23,15 @@ const GlassCard = memo(({
   ...props
 }) => {
   const { isDark, glass, spring, colors } = useTheme();
-  const { motionEnabled, tier } = useAdaptiveMaterial();
+  const { motionEnabled, blurEnabled, tier } = useAdaptiveMaterial();
 
-  // Generate glass classes
+  // Generate glass classes (crisp elevated opaque cards on low-end / Lite Mode)
   const glassClass = useMemo(() => {
+    if (!blurEnabled || tier !== 'liquid') {
+      return isDark
+        ? 'bg-[#080F2E] border border-white/12 text-white'
+        : 'bg-white border border-slate-200/90 text-slate-900';
+    }
     const sizeMap = {
       sm: glass.small,
       md: glass.medium,
@@ -34,17 +39,20 @@ const GlassCard = memo(({
       xl: glass.ultra,
     };
     return sizeMap[size] || glass.medium;
-  }, [size, glass]);
+  }, [size, glass, blurEnabled, tier, isDark]);
 
-  // Generate shadow classes
+  // Generate shadow classes (avoid massive spread shadows on software rasterizers)
   const shadowClass = useMemo(() => {
+    if (!blurEnabled || tier !== 'liquid') {
+      return isDark ? 'shadow-md shadow-black/40' : 'shadow-sm shadow-slate-900/10';
+    }
     if (glow) {
       return isDark
         ? 'shadow-2xl'
         : 'shadow-[0_20px_60px_rgba(0,0,0,0.08)] hover:shadow-[0_28px_80px_rgba(0,0,0,0.12)]';
     }
     return colors.shadow.card;
-  }, [glow, colors.shadow.card, isDark]);
+  }, [glow, colors.shadow.card, isDark, blurEnabled, tier]);
 
   // Animation variants
   const motionProps = useMemo(() => (motionEnabled ? {

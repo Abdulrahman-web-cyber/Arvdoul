@@ -142,16 +142,6 @@ button, [role="button"] {
 .slide-in-from-bottom-4 { --tw-enter-translate-y: 1rem; }
 .slide-in-from-bottom-5 { --tw-enter-translate-y: 1.25rem; }
 
-/* ---------------------------------------------------------------------------
- * GLOBAL KEYBOARD ACCESSIBILITY (WCAG 2.2 2.4.7 Focus Visible)
- * Every interactive element gets a clear visible focus ring when navigated
- * with the keyboard — mouse clicks never show it (:focus-visible only).
- * ------------------------------------------------------------------------- */
-:focus-visible {
-  outline: 2px solid #8b5cf6;
-  outline-offset: 2px;
-  border-radius: 4px;
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -164,23 +154,52 @@ button, [role="button"] {
 }
 
 /* ---------------------------------------------------------------------------
- * FROSTED GLASSMORPHIC TOAST BANNER (Sonner)
- * Translucent blur-backed surface positioned below header chrome so likes,
- * confirmations, and error alerts feel native without obscuring actions.
+ * LOW-END / LITE MODE PERFORMANCE & CRISP SOLID SURFACES
+ * Eliminates expensive GPU/software backdrop-filter compositing, continuous
+ * idle pulse/shimmer animations, and washed-out alpha-over-dark surfaces.
+ * ------------------------------------------------------------------------- */
+html.arvdoul-lite-mode [class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html.arvdoul-lite-mode .shimmer,
+html.arvdoul-lite-mode .animate-pulse {
+  animation: none !important;
+}
+html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast-dark {
+  background: #080F2E !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45) !important;
+}
+html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast-light {
+  background: #FFFFFF !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14) !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * REFINED FEEDBACK BANNER (Sonner)
+ * Compact, high-contrast status surface anchored safely above BottomNav with
+ * accessible close controls, clean left semantic accent, and Lite Mode parity.
  * ------------------------------------------------------------------------- */
 [data-sonner-toaster] {
   z-index: 90 !important;
-  --width: min(372px, calc(100vw - 28px));
+  --width: min(360px, calc(100vw - 24px));
 }
 
 [data-sonner-toast].arvdoul-toast {
   position: relative;
   border-radius: 16px !important;
-  padding: 11px 14px !important;
+  padding: 10px 12px 10px 16px !important;
   gap: 10px !important;
+  align-items: center !important;
   font-family: var(--arv-font-sans);
-  backdrop-filter: blur(22px) saturate(185%) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(185%) !important;
+  backdrop-filter: blur(20px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(165%) !important;
   overflow: hidden;
   transition: transform 200ms ease, opacity 200ms ease, box-shadow 200ms ease !important;
 }
@@ -188,43 +207,44 @@ button, [role="button"] {
 [data-sonner-toast].arvdoul-toast::before {
   content: '';
   position: absolute;
-  inset: 0 0 auto 0;
-  height: 2px;
+  inset: 7px auto 7px 5px;
+  width: 3px;
+  border-radius: 9999px;
   background: var(--arv-brand-gradient);
-  opacity: 0.72;
+  opacity: 0.9;
   pointer-events: none;
 }
 
 [data-sonner-toast].arvdoul-toast-dark {
-  background: rgba(8, 15, 46, 0.72) !important;
+  background: rgba(8, 15, 46, 0.90) !important;
   color: rgba(255, 255, 255, 0.96) !important;
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  box-shadow: 0 14px 36px -10px rgba(2, 4, 18, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 14px 34px -10px rgba(2, 4, 18, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
 }
 
 [data-sonner-toast].arvdoul-toast-light {
-  background: rgba(246, 248, 252, 0.78) !important;
-  color: rgba(17, 24, 39, 0.95) !important;
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: rgba(15, 23, 42, 0.96) !important;
   border: 1px solid rgba(15, 23, 42, 0.10) !important;
-  box-shadow: 0 14px 34px -12px rgba(15, 23, 42, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.65) !important;
+  box-shadow: 0 14px 30px -10px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
 }
 
 [data-sonner-toast].arvdoul-toast-success::before {
-  background: linear-gradient(90deg, var(--arv-success), rgba(16, 185, 129, 0.25));
+  background: var(--arv-success);
 }
 [data-sonner-toast].arvdoul-toast-error::before {
-  background: linear-gradient(90deg, var(--arv-error), rgba(239, 68, 68, 0.25));
-  opacity: 0.95;
+  background: var(--arv-error);
+  opacity: 1;
 }
 [data-sonner-toast].arvdoul-toast-warning::before {
-  background: linear-gradient(90deg, var(--arv-warning), rgba(245, 158, 11, 0.25));
-  opacity: 0.9;
+  background: var(--arv-warning);
+  opacity: 0.95;
 }
 
 .arvdoul-toast-icon {
-  width: 26px !important;
-  height: 26px !important;
-  border-radius: 9999px !important;
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 10px !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -235,11 +255,11 @@ button, [role="button"] {
 }
 .arvdoul-toast-success .arvdoul-toast-icon {
   color: var(--arv-success);
-  background: rgba(16, 185, 129, 0.16);
+  background: rgba(16, 185, 129, 0.15);
 }
 .arvdoul-toast-error .arvdoul-toast-icon {
   color: var(--arv-error);
-  background: rgba(239, 68, 68, 0.16);
+  background: rgba(239, 68, 68, 0.15);
 }
 .arvdoul-toast-warning .arvdoul-toast-icon {
   color: var(--arv-warning);
@@ -262,25 +282,26 @@ button, [role="button"] {
   position: static !important;
   transform: none !important;
   margin-left: auto !important;
-  min-width: 28px !important;
-  min-height: 28px !important;
-  width: 28px !important;
-  height: 28px !important;
-  border-radius: 9999px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 12px !important;
   border: 0 !important;
   background: transparent !important;
   color: inherit !important;
-  opacity: 0.58;
+  opacity: 0.62;
   transition: opacity 150ms ease, background-color 150ms ease;
 }
-[data-sonner-toast].arvdoul-toast .arvdoul-toast-close:hover {
+[data-sonner-toast].arvdoul-toast .arvdoul-toast-close:hover,
+[data-sonner-toast].arvdoul-toast .arvdoul-toast-close:focus-visible {
   opacity: 1;
   background: rgba(148, 163, 184, 0.18) !important;
 }
 
 .arvdoul-toast-action {
-  border-radius: 9999px !important;
-  min-height: 30px !important;
+  border-radius: 12px !important;
+  min-height: 36px !important;
   padding: 0 12px !important;
   font-size: 12px !important;
   font-weight: 600 !important;

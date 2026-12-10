@@ -1206,7 +1206,9 @@ export const useProfileStore = create(
           }
 
           const loadedLikesTotal = livePosts.reduce((sum, p) => {
-            const likes = Number(p?.likes ?? p?.stats?.likes ?? p?.likesCount ?? 0);
+            const statsLikes = Number(p?.stats?.likes);
+            const fallbackLikes = Number(p?.likes ?? p?.stats?.likes ?? p?.likesCount ?? 0);
+            const likes = Number.isFinite(statsLikes) ? statsLikes : fallbackLikes;
             return sum + (Number.isFinite(likes) && likes > 0 ? likes : 0);
           }, 0);
           const activeProfile = get().profile;

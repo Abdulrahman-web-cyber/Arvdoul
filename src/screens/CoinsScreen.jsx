@@ -23,6 +23,7 @@ import { adMobService, getAdNetworkConfig } from '../services/adMobService.js';
 import { searchUsers } from '../services/userService.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { logger } from '../utils/Logger.js';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 // Presentation-only icon/accent, keyed by the canonical package id. Amounts and
 // prices come from COIN_PACKAGES in the shared levelConfig (same table the
 // server prices from), so the client can never advertise a price or coin amount
@@ -47,6 +48,7 @@ export default function CoinsScreen() {
   const navigate = useNavigate();
   const { theme } = useTheme();
   const { user } = useAuth();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const [monetization, setMonetization] = useState(null);
 
   const [balance, setBalance] = useState(null);
@@ -511,8 +513,9 @@ export default function CoinsScreen() {
       <main className="max-w-6xl mx-auto px-4 py-4 sm:py-6 space-y-8">
         {/* Balance Card */}
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
+          initial={motionEnabled ? { opacity: 0, y: 12 } : false}
           animate={{ opacity: 1, y: 0 }}
+          transition={motionEnabled ? undefined : { duration: 0 }}
           className={cn("rounded-3xl p-6 sm:p-8 relative overflow-hidden border", colors.card, colors.border)}
         >
           <div className="flex flex-col md:flex-row items-center justify-between gap-6 relative">
@@ -957,7 +960,10 @@ export default function CoinsScreen() {
       {/* Share / Send Coins Modal */}
       {shareModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          className={cn(
+            "fixed inset-0 z-50 flex items-center justify-center p-4",
+            blurEnabled ? "bg-black/75 backdrop-blur-md" : "bg-black/80"
+          )}
           role="dialog"
           aria-modal="true"
           aria-labelledby="share-coins-modal-title"

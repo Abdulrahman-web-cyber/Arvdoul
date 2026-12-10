@@ -239,6 +239,8 @@ export function useNavBadges() {
     window.addEventListener('arvdoul:messages-read', onMessageEvent);
     window.addEventListener('arvdoul:message-sent', onMessageEvent);
     window.addEventListener('arvdoul:unread-messages-changed', onUnreadMessagesChanged);
+    window.addEventListener('arvdoul:conversation_deleted', onUnreadMessagesChanged);
+    window.addEventListener('arvdoul:conversation-deleted', onUnreadMessagesChanged);
     window.addEventListener('arvdoul:notification-read', onMessageEvent);
     window.addEventListener('arvdoul:notification-incoming', onMessageEvent);
     window.addEventListener('arvdoul:notification-deleted', onMessageEvent);
@@ -253,6 +255,8 @@ export function useNavBadges() {
       window.removeEventListener('arvdoul:messages-read', onMessageEvent);
       window.removeEventListener('arvdoul:message-sent', onMessageEvent);
       window.removeEventListener('arvdoul:unread-messages-changed', onUnreadMessagesChanged);
+      window.removeEventListener('arvdoul:conversation_deleted', onUnreadMessagesChanged);
+      window.removeEventListener('arvdoul:conversation-deleted', onUnreadMessagesChanged);
       window.removeEventListener('arvdoul:notification-read', onMessageEvent);
       window.removeEventListener('arvdoul:notification-incoming', onMessageEvent);
       window.removeEventListener('arvdoul:notification-deleted', onMessageEvent);

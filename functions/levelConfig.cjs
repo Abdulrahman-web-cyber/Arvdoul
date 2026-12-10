@@ -1032,6 +1032,65 @@ const MAX_ADS_PER_USER_PER_DAY = 10;
  */
 const coinsToUsd = (coins) => Number(coins) / COINS_PER_DOLLAR;
 
+/** Whole-cent USD value of an integer coin balance at COINS_PER_DOLLAR. */
+const coinsToUsdCents = (coins) => Math.round(((Number(coins) || 0) * 100) / COINS_PER_DOLLAR);
+
+/** Integer coins equivalent to a USD cent amount (used for chargeback clawbacks). */
+const usdCentsToCoins = (usdCents) => Math.max(0, Math.round(((Number(usdCents) || 0) * COINS_PER_DOLLAR) / 100));
+
+/**
+ * Payment processing, risk reserve, and ad-delivery profitability floors — SINGLE SOURCE OF TRUTH.
+ * Every cash inflow and paid ad event deducts Stripe processing (2.9% + $0.30) and a 6%
+ * reserve/tax/infra buffer so net platform profit is audited truthfully.
+ */
+const STRIPE_PERCENT_BPS = 290;
+const STRIPE_FIXED_FEE_CENTS = 30;
+const PLATFORM_RESERVE_BPS = 600;
+const MIN_AD_BID_CAP_CENTS = 50;
+const MIN_AD_IMPRESSION_CENTS = 2;
+const MIN_AD_CLICK_CENTS = 15;
+const CREATOR_AD_SHARE_BPS = 3500;
+
+/** Estimate Stripe card-present/online processing fee in integer USD cents. */
+const estimateStripeFeeCents = (grossUsdCents) => {
+  const gross = Math.max(0, Math.round(Number(grossUsdCents) || 0));
+  if (gross <= 0) return 0;
+  return Math.ceil((gross * STRIPE_PERCENT_BPS) / 10000) + STRIPE_FIXED_FEE_CENTS;
+};
+
+/**
+ * Compute authoritative unit economics for a cash transaction in USD cents.
+ * Deducts Stripe processing fees, operational/chargeback reserve, coin payout liability,
+ * and any extra direct cost to verify positive net profit.
+ */
+const computeCashEconomics = ({
+  grossUsdCents,
+  coinsLiabilityCents = 0,
+  extraCostCents = 0,
+  feeCentsOverride = null,
+} = {}) => {
+  const gross = Math.max(0, Math.round(Number(grossUsdCents) || 0));
+  const stripeFeeCents = feeCentsOverride != null
+    ? Math.max(0, Math.round(Number(feeCentsOverride) || 0))
+    : estimateStripeFeeCents(gross);
+  const reserveCents = gross > 0 ? Math.ceil((gross * PLATFORM_RESERVE_BPS) / 10000) : 0;
+  const coinLiability = Math.max(0, Math.round(Number(coinsLiabilityCents) || 0));
+  const directExtra = Math.max(0, Math.round(Number(extraCostCents) || 0));
+  const netRevenueCents = gross - stripeFeeCents;
+  const netProfitCents = netRevenueCents - reserveCents - coinLiability - directExtra;
+  const marginBps = gross > 0 ? Math.round((netProfitCents * 10000) / gross) : 0;
+  return {
+    grossUsdCents: gross,
+    stripeFeeCents,
+    reserveCents,
+    coinsLiabilityCents: coinLiability,
+    extraCostCents: directExtra,
+    netRevenueCents,
+    netProfitCents,
+    marginBps,
+  };
+};
+
 /** Format an integer coin amount as USD, e.g. 1000 -> "$5.00". */
 const formatCoinsAsUsd = (coins, { placeholder = '—' } = {}) =>
   coins == null ? placeholder : `$${coinsToUsd(coins).toFixed(2)}`;
@@ -1099,7 +1158,18 @@ module.exports = {
   GIFT_PLATFORM_FEE_RATE,
   BOOST_DAILY_RATE_COINS,
   MAX_ADS_PER_USER_PER_DAY,
+  STRIPE_PERCENT_BPS,
+  STRIPE_FIXED_FEE_CENTS,
+  PLATFORM_RESERVE_BPS,
+  MIN_AD_BID_CAP_CENTS,
+  MIN_AD_IMPRESSION_CENTS,
+  MIN_AD_CLICK_CENTS,
+  CREATOR_AD_SHARE_BPS,
   coinsToUsd,
+  coinsToUsdCents,
+  usdCentsToCoins,
+  estimateStripeFeeCents,
+  computeCashEconomics,
   formatCoinsAsUsd,
   getRankTitle,
   getPerksForLevel,

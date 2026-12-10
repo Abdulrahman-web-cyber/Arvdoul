@@ -13,6 +13,7 @@ import { cn } from '../lib/utils';
 import { getSubscriptionStatus, createSubscription, cancelSubscription } from '../services/monetizationService.js';
 import { SUBSCRIPTION_TIERS } from '../shared/levelConfig.cjs';
 import PaymentModal from '../components/Shared/PaymentModal';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 
 // Ids, prices and monthly coin grants come from the shared config — the same
 // table `functions/monetization.js#createSubscription` validates against.
@@ -58,6 +59,7 @@ export default function SubscriptionScreen() {
   const { theme } = useTheme();
   const { user } = useAuth();
   const isDark = theme !== 'light';
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const [loading, setLoading] = useState(null);
   const [selectedTier, setSelectedTier] = useState(null);
   const [currentSubscription, setCurrentSubscription] = useState(null);
@@ -154,8 +156,9 @@ export default function SubscriptionScreen() {
     >
       {/* Header */}
       <motion.div
-        initial={{ opacity: 0, y: -20 }}
+        initial={motionEnabled ? { opacity: 0, y: -20 } : false}
         animate={{ opacity: 1, y: 0 }}
+        transition={motionEnabled ? undefined : { duration: 0 }}
         className="text-center mb-8"
       >
         <h1 className={cn(
@@ -172,15 +175,17 @@ export default function SubscriptionScreen() {
       {/* Current Subscription Badge */}
       {currentSubscription && (
         <motion.div
-          initial={{ opacity: 0, scale: 0.96 }}
+          initial={motionEnabled ? { opacity: 0, scale: 0.96 } : false}
           animate={{ opacity: 1, scale: 1 }}
+          transition={motionEnabled ? undefined : { duration: 0 }}
           className="max-w-md mx-auto mb-8"
         >
           <div className={cn(
-            'p-4 rounded-2xl backdrop-blur-xl border flex items-center justify-between gap-3',
+            'p-4 rounded-2xl border flex items-center justify-between gap-3',
+            blurEnabled && 'backdrop-blur-xl',
             isDark
-              ? 'bg-[#080F2E]/85 border-white/10 text-white'
-              : 'bg-white/95 border-slate-200/90 text-slate-900 shadow-sm'
+              ? (blurEnabled ? 'bg-[#080F2E]/85 border-white/10 text-white' : 'bg-[#080F2E] border-white/12 text-white')
+              : 'bg-white border-slate-200/90 text-slate-900 shadow-sm'
           )}>
             <div>
               <p className={cn('text-xs uppercase tracking-wider font-semibold', isDark ? 'text-slate-400' : 'text-slate-500')}>
@@ -238,18 +243,19 @@ export default function SubscriptionScreen() {
           return (
             <motion.div
               key={tier.id}
-              initial={{ opacity: 0, y: 20 }}
+              initial={motionEnabled ? { opacity: 0, y: 20 } : false}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.08 }}
+              transition={motionEnabled ? { delay: index * 0.08 } : { duration: 0 }}
               className={cn(
-                'relative rounded-3xl p-6 backdrop-blur-xl border flex flex-col justify-between transition-all',
+                'relative rounded-3xl p-6 border flex flex-col justify-between transition-all',
+                blurEnabled && 'backdrop-blur-xl',
                 tier.popular
                   ? isDark
-                    ? 'border-purple-500/60 bg-[#080F2E]/90 shadow-xl'
+                    ? (blurEnabled ? 'border-purple-500/60 bg-[#080F2E]/90 shadow-xl' : 'border-purple-500/70 bg-[#080F2E] shadow-lg')
                     : 'border-purple-500/70 bg-white shadow-lg'
                   : isDark
-                    ? 'border-white/[0.08] bg-[#080F2E]/70'
-                    : 'border-slate-200/90 bg-white/95 shadow-sm'
+                    ? (blurEnabled ? 'border-white/[0.08] bg-[#080F2E]/70' : 'border-white/12 bg-[#080F2E]')
+                    : 'border-slate-200/90 bg-white shadow-sm'
               )}
             >
               <div>
@@ -321,8 +327,8 @@ export default function SubscriptionScreen() {
               {/* Subscribe Button */}
               <motion.button
                 type="button"
-                whileHover={{ scale: isCurrent ? 1 : 1.01 }}
-                whileTap={{ scale: isCurrent ? 1 : 0.98 }}
+                whileHover={motionEnabled ? { scale: isCurrent ? 1 : 1.01 } : undefined}
+                whileTap={motionEnabled ? { scale: isCurrent ? 1 : 0.98 } : undefined}
                 onClick={() => handleSubscribe(tier)}
                 disabled={loading === tier.id || isCurrent}
                 style={!isCurrent && tier.popular ? { background: BRAND_GRADIENT } : undefined}
@@ -351,9 +357,9 @@ export default function SubscriptionScreen() {
 
       {/* FAQ Hint */}
       <motion.p
-        initial={{ opacity: 0 }}
+        initial={motionEnabled ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
-        transition={{ delay: 0.35 }}
+        transition={motionEnabled ? { delay: 0.35 } : { duration: 0 }}
         className={cn(
           'text-center text-sm mt-8',
           isDark ? 'text-slate-400' : 'text-slate-600'

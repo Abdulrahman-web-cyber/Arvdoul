@@ -33,6 +33,7 @@ import {
   UserCheck,
   UserPlus,
   Trash2,
+  Phone,
   PhoneMissed,
   Crown,
 } from "lucide-react";
@@ -2516,6 +2517,22 @@ export default function NotificationsScreen() {
                                   </div>
                                 );
                               })()}
+
+                              {item.type === 'missed_call' && item.conversationId && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleMarkRead(item.id);
+                                    navigate(`/call/${item.conversationId}`);
+                                  }}
+                                  className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-opacity hover:opacity-95"
+                                  style={{ background: BRAND_GRADIENT }}
+                                >
+                                  <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Call back</span>
+                                </button>
+                              )}
 
                               {item.type === 'mention' && item.commentQuote && (
                                 <button

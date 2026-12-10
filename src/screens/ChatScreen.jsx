@@ -2704,7 +2704,7 @@ export default function ChatScreen() {
               onClick={() => setInlineSearchIndex((idx) => (idx + 1) % inlineSearchMatches.length)}
               aria-label="Older matching message"
               className={cn(
-                'min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center disabled:opacity-35 transition-colors',
+                'min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center disabled:opacity-35 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
               )}
             >
@@ -2716,7 +2716,7 @@ export default function ChatScreen() {
               onClick={() => setInlineSearchIndex((idx) => (idx - 1 + inlineSearchMatches.length) % inlineSearchMatches.length)}
               aria-label="Newer matching message"
               className={cn(
-                'min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center disabled:opacity-35 transition-colors',
+                'min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center disabled:opacity-35 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
               )}
             >
@@ -2730,7 +2730,7 @@ export default function ChatScreen() {
                 openInfoPanel();
               }}
               className={cn(
-                'min-h-[36px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors',
+                'min-h-[44px] px-3 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'text-purple-300 hover:bg-white/10' : 'text-purple-700 hover:bg-purple-50'
               )}
             >
@@ -2745,7 +2745,7 @@ export default function ChatScreen() {
               }}
               aria-label="Close message search"
               className={cn(
-                'min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center transition-colors',
+                'min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
               )}
             >
@@ -2825,7 +2825,7 @@ export default function ChatScreen() {
           <button
             type="button"
             onClick={() => navigate(`/messages/${conversationId}/settings`)}
-            className="text-[11px] font-semibold underline-offset-2 hover:underline shrink-0"
+            className="min-h-[44px] inline-flex items-center px-2 -my-1.5 rounded-lg text-xs font-semibold underline-offset-2 hover:underline shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             Settings
           </button>
@@ -3012,7 +3012,7 @@ export default function ChatScreen() {
               setAtBottom(true);
             }}
             style={{ background: BRAND_GRADIENT }}
-            className="sticky bottom-3 left-full -translate-x-2 ml-auto z-10 min-h-[40px] flex items-center gap-1.5 px-3.5 rounded-full text-white text-xs font-bold shadow-xl hover:brightness-110 transition-all tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="sticky bottom-3 left-full -translate-x-2 ml-auto z-10 min-h-[44px] flex items-center gap-1.5 px-4 rounded-full text-white text-xs font-bold shadow-xl hover:brightness-110 transition-all tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             aria-label={newSinceScroll > 0 ? `Jump to ${newSinceScroll} new message${newSinceScroll > 1 ? 's' : ''}` : 'Scroll to latest messages'}
           >
             <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -3552,7 +3552,7 @@ export default function ChatScreen() {
 
       {/* Message report dialog — reasons mirror the shared report taxonomy */}
       {reportTarget && (
-        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Report message">
+        <div className={cn('fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4', blurEnabled ? 'bg-black/60 backdrop-blur-sm' : 'bg-black/75')} role="dialog" aria-modal="true" aria-label="Report message">
           <div
             className={cn(
               'w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border p-5 space-y-4 max-h-[85vh] overflow-y-auto',
@@ -3766,7 +3766,7 @@ export default function ChatScreen() {
       {/* Delete Message Scope Modal (Delete for me vs Delete for everyone) */}
       {deleteTarget && (
         <div
-          className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+          className={cn('fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-0 sm:p-4', blurEnabled ? 'bg-black/60 backdrop-blur-sm' : 'bg-black/75')}
           role="dialog"
           aria-modal="true"
           aria-label="Delete message"
@@ -3835,7 +3835,7 @@ export default function ChatScreen() {
       {/* Edit History Modal */}
       {historyModal && (
         <div
-          className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+          className={cn('fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-0 sm:p-4', blurEnabled ? 'bg-black/60 backdrop-blur-sm' : 'bg-black/75')}
           role="dialog"
           aria-modal="true"
           aria-label="Message edit history"
@@ -3900,7 +3900,7 @@ export default function ChatScreen() {
       {/* View-once ephemeral media modal */}
       {activeViewOnce && (
         <div
-          className="fixed inset-0 z-[70] bg-[#03071B]/95 backdrop-blur-md flex flex-col items-center justify-center p-4"
+          className={cn('fixed inset-0 z-[70] flex flex-col items-center justify-center p-4', blurEnabled ? 'bg-[#03071B]/95 backdrop-blur-md' : 'bg-[#03071B]')}
           role="dialog"
           aria-modal="true"
           aria-label="View once media"
@@ -3945,7 +3945,7 @@ export default function ChatScreen() {
 
       {/* Forward picker */}
       {forwardTarget && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4" onClick={() => !forwarding && setForwardTarget(null)}>
+        <div className={cn('fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4', blurEnabled ? 'bg-black/60 backdrop-blur-sm' : 'bg-black/75')} onClick={() => !forwarding && setForwardTarget(null)}>
           <div
             className={cn('w-full sm:max-w-md max-h-[70vh] rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col border', isDark ? 'bg-[#080E27] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900')}
             onClick={(e) => e.stopPropagation()}
@@ -3993,7 +3993,7 @@ export default function ChatScreen() {
       {/* Scheduled Messages Modal */}
       {showScheduledModal && (
         <div
-          className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+          className={cn('fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-0 sm:p-4', blurEnabled ? 'bg-black/60 backdrop-blur-sm' : 'bg-black/75')}
           role="dialog"
           aria-modal="true"
           aria-label="Scheduled messages"
@@ -4070,7 +4070,7 @@ export default function ChatScreen() {
       {/* Message Delivery & Read Receipts Info Modal */}
       {infoTarget && (
         <div
-          className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+          className={cn('fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-0 sm:p-4', blurEnabled ? 'bg-black/60 backdrop-blur-sm' : 'bg-black/75')}
           role="dialog"
           aria-modal="true"
           aria-label="Message info"
@@ -4148,7 +4148,7 @@ export default function ChatScreen() {
       {/* Unified Visual Media Gallery Lightbox */}
       {lightboxIndex >= 0 && galleryMedia[lightboxIndex] && (
         <div
-          className="fixed inset-0 z-[75] bg-[#03071B]/95 backdrop-blur-md flex flex-col justify-between p-4"
+          className={cn('fixed inset-0 z-[75] flex flex-col justify-between p-4', blurEnabled ? 'bg-[#03071B]/95 backdrop-blur-md' : 'bg-[#03071B]')}
           role="dialog"
           aria-modal="true"
           aria-label="Media lightbox"
@@ -4243,7 +4243,7 @@ export default function ChatScreen() {
       {/* Desktop Drag-and-Drop Attachment Overlay */}
       {isDraggingFiles && (
         <div
-          className="fixed inset-0 z-[80] bg-[#03071B]/80 backdrop-blur-md flex flex-col items-center justify-center pointer-events-none border-4 border-dashed border-purple-500 m-3 rounded-3xl"
+          className={cn('fixed inset-0 z-[80] flex flex-col items-center justify-center pointer-events-none border-4 border-dashed border-purple-500 m-3 rounded-3xl', blurEnabled ? 'bg-[#03071B]/80 backdrop-blur-md' : 'bg-[#03071B]/95')}
           role="status"
         >
           <UploadCloud className="w-14 h-14 text-purple-400 mb-3 animate-bounce" aria-hidden="true" />
@@ -4254,7 +4254,7 @@ export default function ChatScreen() {
       {/* Clear / Delete chat confirmation modal */}
       {convActionModal && (
         <div
-          className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+          className={cn('fixed inset-0 z-[75] flex items-end sm:items-center justify-center p-0 sm:p-4', blurEnabled ? 'bg-black/60 backdrop-blur-sm' : 'bg-black/75')}
           role="dialog"
           aria-modal="true"
           aria-label={convActionModal === 'clear' ? 'Clear chat history' : 'Delete chat'}

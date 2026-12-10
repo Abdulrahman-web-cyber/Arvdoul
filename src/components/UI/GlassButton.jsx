@@ -28,7 +28,7 @@ const GlassButton = memo(({
   ...props
 }) => {
   const { isDark, glass, spring } = useTheme();
-  const { motionEnabled, tier } = useAdaptiveMaterial();
+  const { motionEnabled, blurEnabled, tier } = useAdaptiveMaterial();
 
   // Size configurations
   const sizeConfig = useMemo(() => {
@@ -59,12 +59,14 @@ const GlassButton = memo(({
   const variantStyles = useMemo(() => {
     const variants = {
       gradient: {
-        base: `bg-arvdoul-gradient text-white font-semibold ${isDark ? 'shadow-lg shadow-black/35' : 'shadow-md shadow-black/15'}`,
+        base: `bg-arvdoul-gradient text-white font-semibold ${isDark ? 'shadow-md shadow-black/35' : 'shadow-sm shadow-black/15'}`,
         hover: 'hover:brightness-110 hover:shadow-xl',
         active: 'active:scale-95',
       },
       glass: {
-        base: `${glass.medium} font-medium ${isDark ? 'text-white' : 'text-slate-900'}`,
+        base: blurEnabled && tier === 'liquid'
+          ? `${glass.medium} font-medium ${isDark ? 'text-white' : 'text-slate-900'}`
+          : `${isDark ? 'bg-[#0E173F] border border-white/15 text-white' : 'bg-white border border-slate-200 shadow-sm text-slate-900'} font-medium`,
         hover: isDark ? 'hover:bg-white/15' : 'hover:bg-black/5',
         active: 'active:scale-95',
       },
@@ -80,7 +82,7 @@ const GlassButton = memo(({
       },
     };
     return variants[variant] || variants.gradient;
-  }, [variant, isDark, glass]);
+  }, [variant, isDark, glass, blurEnabled, tier]);
 
   // Combine all styles
   const buttonClass = useMemo(() => [

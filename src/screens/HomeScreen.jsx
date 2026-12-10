@@ -1436,23 +1436,28 @@ export default function HomeScreen() {
   const loadFeedRef = useRef(loadFeed);
   loadFeedRef.current = loadFeed;
 
-  // Predictive preload via Virtuoso rangeChanged
+  // Predictive preload via Virtuoso rangeChanged (disabled in Lite Mode / Save-Data / poor network)
   const handleRangeChanged = useCallback((range) => {
     if (!virtuosoRef.current || !hasMore || preloadLockRef.current) return;
     const { endIndex } = range;
     const total = feed.length;
     if (total === 0) return;
     const progress = endIndex / total;
-    if (progress > PREDICTIVE_PRELOAD_SCROLL_RATIO && !preloadLockRef.current) {
+    if (
+      progress > PREDICTIVE_PRELOAD_SCROLL_RATIO &&
+      !preloadLockRef.current &&
+      !tuning.saveData &&
+      tuning.networkQuality !== 'poor'
+    ) {
       if (idleCallbackIdRef.current) cancelIdleTask(idleCallbackIdRef.current);
       idleCallbackIdRef.current = scheduleIdleTask(() => {
         loadFeedRef.current?.(false, false, true);
       }, 2000);
     }
-    if (endIndex < total - 1) {
+    if (!tuning.isLiteMode && !tuning.saveData && endIndex < total - 1) {
       mediaPreloaderRef.current.preloadNext(feed, endIndex);
     }
-  }, [hasMore, feed]);
+  }, [hasMore, feed, tuning.isLiteMode, tuning.saveData, tuning.networkQuality]);
 
   // Realtime updates with separate insertedIds tracking
   useEffect(() => {
@@ -1528,7 +1533,6 @@ export default function HomeScreen() {
     triggerHaptic('medium');
     sessionIdRef.current = Date.now(); // invalidate ongoing requests
     await loadFeedRef.current?.(true, true);
-    toast.success('Feed refreshed!');
   }, [status]);
 
   const handleEndReached = useCallback(() => {
@@ -2008,7 +2012,12 @@ export default function HomeScreen() {
               onClick={handleRefresh}
               aria-label="Refresh feed"
               title="Refresh feed"
-              className="absolute top-12 right-3 z-40 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-black/45 dark:bg-[#080F2E]/85 border border-white/15 backdrop-blur-md text-white shadow-lg transition-colors hover:bg-black/65 dark:hover:bg-[#0E1844] cursor-pointer"
+              className={cn(
+                "absolute top-12 right-3 z-40 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl border border-white/15 text-white shadow-lg transition-colors cursor-pointer",
+                tuning.enableBackdropBlur
+                  ? "bg-black/45 dark:bg-[#080F2E]/85 backdrop-blur-md hover:bg-black/65 dark:hover:bg-[#0E1844]"
+                  : "bg-[#080F2E] hover:bg-[#0E1844]"
+              )}
             >
               <RefreshCw className="w-4 h-4" />
             </button>
@@ -2082,7 +2091,7 @@ export default function HomeScreen() {
                 data={feed}
                 endReached={handleEndReached}
                 rangeChanged={handleRangeChanged}
-                overscan={deviceTier === 'low' ? 80 : 150}
+                overscan={tuning.overscanPx ?? (deviceTier === 'low' ? 60 : 150)}
                 style={{ height: '100%', width: '100%' }}
                 computeItemKey={(index, item) => item.id}
                 itemContent={(index, post) => (
@@ -2109,7 +2118,12 @@ export default function HomeScreen() {
                     <div className="pt-2 pb-2 space-y-2">
                       {/* Compact Collapsible Filter & Monetization Control Bar */}
                       <div className="px-4">
-                        <div className="flex items-center justify-between gap-2 p-1.5 rounded-2xl bg-white/85 dark:bg-[#080F2E]/85 border border-slate-200/80 dark:border-white/10 backdrop-blur-md shadow-sm">
+                        <div className={cn(
+                          "flex items-center justify-between gap-2 p-1.5 rounded-2xl border shadow-sm",
+                          tuning.enableBackdropBlur
+                            ? "bg-white/85 dark:bg-[#080F2E]/85 border-slate-200/80 dark:border-white/10 backdrop-blur-md"
+                            : "bg-white dark:bg-[#080F2E] border-slate-200 dark:border-white/12"
+                        )}>
                           {/* Active Tab Indicator & Arrow Toggle Button */}
                           <button
                             type="button"
@@ -2122,7 +2136,7 @@ export default function HomeScreen() {
                             <span className="truncate max-w-[130px]">{activeCategoryObj.label}</span>
                             <motion.span
                               animate={{ rotate: isFilterShelfOpen ? 180 : 0 }}
-                              transition={{ duration: 0.2 }}
+                              transition={{ duration: tuning.enableComplexMotion ? 0.2 : 0 }}
                               className="text-arvdoul-purple dark:text-purple-300"
                             >
                               <ChevronDown className="w-3.5 h-3.5" />
@@ -2166,13 +2180,18 @@ export default function HomeScreen() {
                           {isFilterShelfOpen && (
                             <motion.div
                               key="feed-filter-shelf"
-                              initial={{ opacity: 0, height: 0, y: -6 }}
+                              initial={tuning.enableComplexMotion ? { opacity: 0, height: 0, y: -6 } : false}
                               animate={{ opacity: 1, height: 'auto', y: 0 }}
-                              exit={{ opacity: 0, height: 0, y: -6 }}
-                              transition={{ duration: 0.22, ease: 'easeOut' }}
+                              exit={tuning.enableComplexMotion ? { opacity: 0, height: 0, y: -6 } : { opacity: 1 }}
+                              transition={{ duration: tuning.enableComplexMotion ? 0.22 : 0, ease: 'easeOut' }}
                               className="overflow-hidden mt-2"
                             >
-                              <div className="p-3 rounded-2xl bg-white/95 dark:bg-[#080F2E]/95 border border-purple-500/20 shadow-lg backdrop-blur-xl space-y-2">
+                              <div className={cn(
+                                "p-3 rounded-2xl border border-purple-500/20 shadow-lg space-y-2",
+                                tuning.enableBackdropBlur
+                                  ? "bg-white/95 dark:bg-[#080F2E]/95 backdrop-blur-xl"
+                                  : "bg-white dark:bg-[#080F2E]"
+                              )}>
                                 <div className="flex items-center justify-between pb-1 border-b border-gray-100 dark:border-white/5">
                                   <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
                                     Select Feed View
@@ -2356,15 +2375,18 @@ export default function HomeScreen() {
           {isRewardAdOpen && (
             <motion.div
               key="reward-ad-backdrop"
-              initial={{ opacity: 0 }}
+              initial={tuning.enableComplexMotion ? { opacity: 0 } : false}
               animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md"
+              exit={tuning.enableComplexMotion ? { opacity: 0 } : { opacity: 1 }}
+              className={cn(
+                "fixed inset-0 z-50 flex items-center justify-center p-4",
+                tuning.enableBackdropBlur ? "bg-black/60 backdrop-blur-md" : "bg-black/80"
+              )}
             >
               <motion.div
-                initial={{ scale: 0.92, y: 20 }}
+                initial={tuning.enableComplexMotion ? { scale: 0.92, y: 20 } : false}
                 animate={{ scale: 1, y: 0 }}
-                exit={{ scale: 0.92, y: 20 }}
+                exit={tuning.enableComplexMotion ? { scale: 0.92, y: 20 } : { scale: 1 }}
                 className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#080F2E] border border-purple-500/25 p-6 shadow-2xl space-y-4 text-center"
               >
                 <div className="w-14 h-14 rounded-2xl bg-arvdoul-gradient flex items-center justify-center text-white mx-auto shadow-lg shadow-arvdoul-purple/25">

@@ -7,6 +7,13 @@ const { getUserIdFromContext, assertAdmin } = require('./auth');
 const { checkRateLimit } = require('./rateLimit');
 const { writeAudit } = require('./admin');
 const { getMonetizationStripe } = require('./monetization');
+const {
+  MIN_AD_BID_CAP_CENTS,
+  MIN_AD_IMPRESSION_CENTS,
+  MIN_AD_CLICK_CENTS,
+  CREATOR_AD_SHARE_BPS,
+  computeCashEconomics,
+} = require('./levelConfig.cjs');
 
 const db = admin.firestore();
 const { FieldValue } = admin.firestore;
@@ -246,10 +253,16 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
       createdAt: FieldValue.serverTimestamp(),
     });
 
+    const depositEcon = computeCashEconomics({ grossUsdCents: amountCents });
     t.set(db.collection('platform_revenue').doc(`ad_fund_${idempotencyKey}`), {
       type: 'ad_account_deposit',
+      accountingCategory: 'deferred_deposit',
+      recognizedRevenueCents: 0,
       userId: uid,
       grossCents: amountCents,
+      stripeFeeCents: depositEcon.stripeFeeCents,
+      reserveCents: depositEcon.reserveCents,
+      netCashDepositedCents: depositEcon.netRevenueCents,
       currency: effectiveCurrency.toLowerCase(),
       stripePaymentIntentId: paymentIntent.id,
       idempotencyKey,
@@ -390,7 +403,9 @@ exports.createAdCampaign = functions.https.onCall(async (data, context) => {
     budgetCents,
     spentCents: 0,
     currency,
-    bidCapCents: Number.isInteger(Number(data?.bidCapCents)) ? Math.max(10, Number(data.bidCapCents)) : 150,
+    bidCapCents: Number.isInteger(Number(data?.bidCapCents))
+      ? Math.max(MIN_AD_BID_CAP_CENTS, Number(data.bidCapCents))
+      : 150,
     dailyFrequencyCap: Math.max(1, Math.min(Number(data?.dailyFrequencyCap) || 3, 20)),
     placements,
     targeting,
@@ -496,7 +511,7 @@ exports.updateAdCampaign = functions.https.onCall(async (data, context) => {
   }
   if (typeof updates.destinationUrl === 'string') safeUpdates.destinationUrl = cleanText(updates.destinationUrl, 1000);
   if (typeof updates.ctaLabel === 'string') safeUpdates.ctaLabel = cleanText(updates.ctaLabel, 48);
-  if (Number.isInteger(Number(updates.bidCapCents)) && Number(updates.bidCapCents) >= 10) {
+  if (Number.isInteger(Number(updates.bidCapCents)) && Number(updates.bidCapCents) >= MIN_AD_BID_CAP_CENTS) {
     safeUpdates.bidCapCents = Math.min(Number(updates.bidCapCents), 100_000);
   }
   if (Number.isInteger(Number(updates.dailyFrequencyCap)) && Number(updates.dailyFrequencyCap) >= 1) {
@@ -966,10 +981,10 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       return { success: true, counted: false, reason: 'frequency_cap_reached', chargedCents: 0 };
     }
 
-    const bidCapCents = Math.max(10, Number(campaign.bidCapCents || 100));
+    const bidCapCents = Math.max(MIN_AD_BID_CAP_CENTS, Number(campaign.bidCapCents || 150));
     const chargeCents = eventType === 'click'
-      ? Math.min(bidCapCents, Math.max(10, Math.round(bidCapCents * 0.15)))
-      : Math.min(bidCapCents, Math.max(1, Math.round(bidCapCents * 0.02)));
+      ? Math.min(bidCapCents, Math.max(MIN_AD_CLICK_CENTS, Math.round(bidCapCents * 0.25)))
+      : Math.min(bidCapCents, Math.max(MIN_AD_IMPRESSION_CENTS, Math.round(bidCapCents * 0.04)));
 
     const currentBal = accSnap.exists ? Number(accSnap.data()?.balanceCents || 0) : 0;
     const totalRemaining = Math.max(0, Number(campaign.budgetCents || 0) - Number(campaign.spentCents || 0));
@@ -1008,7 +1023,14 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
         eligibleShareCreator && eligibleShareCreator !== campaign.advertiserId
           ? eligibleShareCreator
           : null;
-      const creatorShareCents = sharedCreatorId ? Math.floor(effectiveCharge * 0.35) : 0;
+      const amortizedProcessingCents = Math.max(1, Math.ceil(effectiveCharge * 0.03));
+      const servingReserveCents = Math.max(1, Math.ceil(effectiveCharge * 0.06));
+      const creatorShareCap = Math.max(0, effectiveCharge - amortizedProcessingCents - servingReserveCents - 1);
+      const creatorShareCents = sharedCreatorId
+        ? Math.min(Math.floor((effectiveCharge * CREATOR_AD_SHARE_BPS) / 10000), creatorShareCap)
+        : 0;
+      const netPlatformCents = effectiveCharge - creatorShareCents;
+      const netProfitCents = netPlatformCents - amortizedProcessingCents - servingReserveCents;
       if (sharedCreatorId && creatorShareCents > 0) {
         const earnRef = db.collection('creator_earnings_ledger').doc();
         t.set(earnRef, {
@@ -1025,6 +1047,7 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       }
       t.set(db.collection('platform_revenue').doc(`ad_delivery_${key}`), {
         type: 'ad_delivery',
+        accountingCategory: 'recognized_gross',
         advertiserId: campaign.advertiserId,
         campaignId,
         creatorId: sharedCreatorId,
@@ -1032,7 +1055,10 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
         placement: safePlacement,
         grossCents: effectiveCharge,
         creatorShareCents,
-        netPlatformCents: effectiveCharge - creatorShareCents,
+        amortizedProcessingCents,
+        servingReserveCents,
+        netPlatformCents,
+        netProfitCents,
         currency: (campaign.currency || 'USD').toLowerCase(),
         createdAt: FieldValue.serverTimestamp(),
       });

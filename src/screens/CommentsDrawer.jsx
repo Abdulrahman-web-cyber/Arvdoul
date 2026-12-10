@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
 import { enUS } from 'date-fns/locale';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { MessageCircle, X, Send, Loader2, Flag, Reply, Edit3, Trash2, Pin, Heart, ThumbsDown, MoreHorizontal, AlertTriangle, Search, ChevronDown, ChevronUp, Mic, StopCircle, ChevronsDown, RefreshCw, Link, Lock } from "lucide-react";
+import { MessageCircle, X, Send, Loader2, Flag, Reply, Edit3, Trash2, Pin, Heart, ThumbsDown, MoreHorizontal, AlertTriangle, Search, ChevronDown, ChevronUp, Mic, StopCircle, ChevronsDown, RefreshCw, Link, Lock, SmilePlus, Play, Pause, Volume2 } from "lucide-react";
 import { useTheme } from '../context/ThemeContext';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import commentService from '../services/commentService.js';
@@ -750,13 +750,26 @@ const VoiceRecorder = memo(({ onRecordingComplete, onCancel }) => {
 /* ═══════════════════════════════════════════════════════════
    COMMENT COMPOSER (voice + text, stable callbacks)
    ═══════════════════════════════════════════════════════════ */
-const CommentComposer = memo(({ onSubmit, loading, placeholder = "Write a comment...", onTyping, parentId = null, currentUser, draftKey = null }) => {
+const CommentComposer = memo(({
+  onSubmit,
+  loading,
+  placeholder = "Write a comment...",
+  onTyping,
+  parentId = null,
+  replyTarget = null,
+  onCancelReply = null,
+  currentUser,
+  draftKey = null,
+  blurEnabled = true,
+  isDark = true,
+}) => {
   const [content, setContent] = useState('');
   const [isRecording, setIsRecording] = useState(false);
   const inputRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const lastActionTime = useRef(0);
 
+  const activeParentId = replyTarget?.id || parentId || null;
   const scopedDraftKey = draftKey
     ? `${DRAFT_STORAGE_KEY}_${currentUser?.uid || 'anon'}_${draftKey}`
     : null;
@@ -769,6 +782,22 @@ const CommentComposer = memo(({ onSubmit, loading, placeholder = "Write a commen
     const draft = localStorage.getItem(scopedDraftKey);
     setContent(draft || '');
   }, [scopedDraftKey]);
+
+  useEffect(() => {
+    if (replyTarget?.id) {
+      const timer = setTimeout(() => inputRef.current?.focus(), 40);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [replyTarget?.id]);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    if (!content) return;
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+  }, [content]);
 
   const handleChange = (e) => {
     const newContent = e.target.value;
@@ -786,10 +815,10 @@ const CommentComposer = memo(({ onSubmit, loading, placeholder = "Write a commen
     const now = Date.now();
     if (now - lastActionTime.current < ACTION_DEBOUNCE_MS) return;
     lastActionTime.current = now;
-    onSubmit(content, parentId, type, blob);
+    onSubmit(content, activeParentId, type, blob);
     setContent('');
     if (scopedDraftKey) localStorage.removeItem(scopedDraftKey);
-  }, [content, parentId, scopedDraftKey, onSubmit]);
+  }, [content, activeParentId, scopedDraftKey, onSubmit]);
 
   const handleVoiceComplete = useCallback((blob) => {
     setIsRecording(false);
@@ -799,49 +828,108 @@ const CommentComposer = memo(({ onSubmit, loading, placeholder = "Write a commen
 
   const handleVoiceCancel = useCallback(() => setIsRecording(false), []);
 
+  const replyAuthorName = replyTarget
+    ? resolveActorName([replyTarget.userName], replyTarget.userId)
+    : '';
+  const effectivePlaceholder = replyTarget
+    ? `Reply to ${replyAuthorName}...`
+    : placeholder;
+
   return (
-    <div className="p-3 border-t border-slate-200/70 dark:border-white/10 bg-[#F6F8FC]/95 dark:bg-[#080F2E]/95 backdrop-blur-xl">
-      <div className="flex gap-2">
+    <div
+      className={`border-t transition-colors ${
+        isDark
+          ? (blurEnabled ? 'border-white/10 bg-[#080F2E]/95 backdrop-blur-xl' : 'border-white/10 bg-[#080F2E]')
+          : (blurEnabled ? 'border-slate-200/80 bg-[#F6F8FC]/95 backdrop-blur-xl' : 'border-slate-200/80 bg-[#F6F8FC]')
+      }`}
+    >
+      {replyTarget && (
+        <div
+          className={`px-3.5 py-2 flex items-center justify-between gap-2 border-b text-xs ${
+            isDark ? 'border-white/[0.08] bg-purple-500/10 text-purple-200' : 'border-slate-200/80 bg-purple-50 text-purple-800'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Reply className="w-3.5 h-3.5 text-purple-500 shrink-0" aria-hidden="true" />
+            <span className="font-semibold truncate">Replying to @{replyAuthorName}</span>
+            {replyTarget.content && (
+              <span className="truncate opacity-70 hidden sm:inline">· {replyTarget.content}</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onCancelReply?.()}
+            aria-label="Cancel reply"
+            className={`min-w-[44px] min-h-[44px] -my-2 -mr-1.5 flex items-center justify-center rounded-full transition-colors ${
+              isDark ? 'text-slate-300 hover:bg-white/10 hover:text-white' : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+            }`}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      <div className="p-3 flex items-end gap-2.5">
         <LazyImage
           src={getSafeAvatarUrl(currentUser?.photoURL, pickDisplayName([currentUser?.displayName], { fallback: 'You' }), currentUser?.uid)}
           alt=""
-          className="w-9 h-9 rounded-full object-cover ring-2 ring-purple-500/30"
+          className="w-9 h-9 rounded-full object-cover ring-2 ring-purple-500/30 shrink-0 mb-0.5"
         />
-        <div className="flex-1 relative">
-          {isRecording ? (
+
+        {isRecording ? (
+          <div className="flex-1 min-w-0">
             <VoiceRecorder onRecordingComplete={handleVoiceComplete} onCancel={handleVoiceCancel} />
-          ) : (
+          </div>
+        ) : (
+          <div
+            className={`flex-1 flex items-end gap-1.5 rounded-2xl border px-2 py-1 transition-shadow focus-within:ring-2 focus-within:ring-arvdoul-purple/50 ${
+              isDark ? 'border-white/15 bg-white/[0.05]' : 'border-slate-200/90 bg-white shadow-2xs'
+            }`}
+          >
             <textarea
-              aria-label="Write a comment"
+              aria-label={replyTarget ? `Reply to ${replyAuthorName}` : 'Write a comment'}
+              dir="auto"
               ref={inputRef}
               value={content}
               onChange={handleChange}
-              placeholder={placeholder}
-              className="w-full p-2 pr-20 rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 text-slate-900 dark:text-white resize-none text-sm focus:ring-2 focus:ring-arvdoul-purple/50 transition-shadow"
-              rows={2}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit('text'); } }}
+              placeholder={effectivePlaceholder}
+              rows={1}
+              style={{ minHeight: '40px', maxHeight: '112px' }}
+              className="flex-1 min-w-0 bg-transparent px-2 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none focus:outline-none overflow-y-auto"
+              onKeyDown={(e) => {
+                if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSubmit('text');
+                }
+              }}
             />
-          )}
-          <div className="absolute right-2 bottom-1.5 flex gap-1.5">
-            <button
-              type="button"
-              onClick={() => setIsRecording(true)}
-              className="flex items-center justify-center w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-arvdoul-gradient text-white shadow-md shadow-black/20 transition active:scale-95 hover:scale-105 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
-              aria-label="Start voice message"
-            >
-              <Mic className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSubmit('text')}
-              disabled={!content.trim() || loading}
-              className="flex items-center justify-center w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-arvdoul-gradient text-white disabled:opacity-50 shadow-md shadow-black/20 transition active:scale-95 hover:scale-105 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
-              aria-label="Send comment"
-            >
-              {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
-            </button>
+
+            <div className="flex items-center gap-1 shrink-0 pb-0.5">
+              <button
+                type="button"
+                onClick={() => setIsRecording(true)}
+                className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                  isDark ? 'text-slate-300 hover:bg-white/10 hover:text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+                aria-label="Start voice comment"
+                title="Voice comment"
+              >
+                <Mic className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSubmit('text')}
+                disabled={!content.trim() || loading}
+                style={{ background: BRAND_GRADIENT }}
+                className="min-w-[44px] min-h-[44px] rounded-full text-white disabled:opacity-45 shadow-sm transition active:scale-95 hover:brightness-105 flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                aria-label="Send comment"
+              >
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
@@ -855,11 +943,11 @@ const TypingIndicator = ({ typingUsers }) => {
   const names = typingUsers.map(u => u.displayName || u.username);
   const text = names.length === 1 ? `${names[0]} is typing...` : `${names.length} people are typing...`;
   return (
-    <div className="px-4 py-2 text-xs text-gray-400 italic flex items-center gap-1">
+    <div className="px-4 py-1.5 text-xs text-slate-500 dark:text-slate-400 italic flex items-center gap-1.5">
       <div className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce" />
       <div className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce delay-75" />
       <div className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce delay-150" />
-      <span className="ml-1">{text}</span>
+      <span>{text}</span>
     </div>
   );
 };
@@ -867,42 +955,67 @@ const TypingIndicator = ({ typingUsers }) => {
 /* ═══════════════════════════════════════════════════════════
    SEARCH BAR (client‑side filter)
    ═══════════════════════════════════════════════════════════ */
-const SearchBar = ({ onSearch, onClose }) => {
+const SearchBar = ({ onSearch, onClose, isDark = true }) => {
   const [query, setQuery] = useState('');
   const [filterUser, setFilterUser] = useState('');
   const [dateRange, setDateRange] = useState('all');
   const [searching, setSearching] = useState(false);
   const handleSearch = async () => { setSearching(true); await onSearch(query, filterUser, dateRange); setSearching(false); };
   return (
-    <div className="p-3 border-b dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 backdrop-blur-sm">
+    <div className={`p-3 border-b ${isDark ? 'border-white/10 bg-[#080F2E]' : 'border-slate-200/80 bg-white'}`}>
       <div className="flex flex-col sm:flex-row gap-2 mb-2">
-        <input aria-label="Search comments..."
+        <input
+          aria-label="Search comments..."
           type="text"
           placeholder="Search comments..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="flex-1 p-2 rounded-xl border dark:border-gray-700 dark:bg-gray-900 text-sm focus:ring-2 focus:ring-arvdoul-purple/50"
+          onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+          className={`flex-1 min-h-[44px] px-3 py-2 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50 ${
+            isDark ? 'border-white/15 bg-white/5 text-white placeholder:text-slate-500' : 'border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400'
+          }`}
           autoFocus
         />
         <div className="flex gap-2">
-          <button onClick={handleSearch} disabled={searching} className="px-4 py-2 rounded-xl bg-purple-600 text-white text-sm flex-1 hover:bg-purple-700 transition-colors">
-            Search
+          <button
+            type="button"
+            onClick={handleSearch}
+            disabled={searching}
+            style={{ background: BRAND_GRADIENT }}
+            className="min-h-[44px] px-4 py-2 rounded-xl text-white text-sm font-semibold flex-1 hover:brightness-105 transition-all"
+          >
+            {searching ? 'Searching…' : 'Search'}
           </button>
-          <button onClick={onClose} aria-label="Close comments" className="p-2 rounded-xl border dark:border-gray-700"><X className="w-5 h-5" /></button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close comment search"
+            className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center ${
+              isDark ? 'border-white/15 text-slate-300 hover:bg-white/10' : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       </div>
       <div className="flex flex-wrap gap-2 text-xs">
-        <input aria-label="Filter by user"
+        <input
+          aria-label="Filter by user"
           type="text"
-          placeholder="Filter by user"
+          placeholder="Filter by author..."
           value={filterUser}
           onChange={(e) => setFilterUser(e.target.value)}
-          className="flex-1 p-1 rounded border dark:border-gray-700 dark:bg-gray-900"
+          className={`flex-1 min-h-[44px] px-3 rounded-xl border ${
+            isDark ? 'border-white/15 bg-white/5 text-white placeholder:text-slate-500' : 'border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400'
+          }`}
         />
-        <select aria-label="Date range"
+        <select
+          aria-label="Date range"
           value={dateRange}
           onChange={(e) => setDateRange(e.target.value)}
-          className="p-1 rounded border dark:border-gray-700 dark:bg-gray-900"
+          className={`min-h-[44px] px-3 rounded-xl border ${
+            isDark ? 'border-white/15 bg-[#0A1338] text-white' : 'border-slate-200 bg-slate-50 text-slate-900'
+          }`}
         >
           <option value="all">All time</option>
           <option value="today">Today</option>
@@ -917,7 +1030,7 @@ const SearchBar = ({ onSearch, onClose }) => {
 /* ═══════════════════════════════════════════════════════════
    EDIT HISTORY MODAL
    ═══════════════════════════════════════════════════════════ */
-const EditHistoryModal = ({ comment, onClose }) => {
+const EditHistoryModal = ({ comment, onClose, blurEnabled = true, isDark = true }) => {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -942,29 +1055,38 @@ const EditHistoryModal = ({ comment, onClose }) => {
     return () => { cancelled = true; };
   }, [comment.id]);
   return (
-    <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-xl flex items-center justify-center p-4" onClick={onClose}>
+    <div className={`fixed inset-0 z-[200] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-black/80'}`} onClick={onClose}>
       <div
-        className="bg-white dark:bg-gray-900 rounded-2xl max-w-md w-full max-h-[80vh] overflow-auto p-4 border border-gray-200 dark:border-gray-700 shadow-2xl"
+        className={`rounded-2xl max-w-md w-full max-h-[80vh] overflow-auto p-5 border shadow-2xl ${
+          isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+        }`}
         onClick={e => e.stopPropagation()}
       >
         <h3 className="text-lg font-bold mb-3">Edit History</h3>
         {loading && <LoadingSpinner size="sm" color="purple" />}
         {!loading && error && (
-          <p className="text-sm text-red-500 py-2">{error}</p>
+          <p className="text-sm text-rose-500 py-2">{error}</p>
         )}
         {!loading && !error && history.length === 0 && (
-          <p className="text-sm text-gray-500 dark:text-gray-400 py-2">No previous versions recorded.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 py-2">No previous versions recorded.</p>
         )}
         {!loading && !error && history.map((edit, idx) => (
-          <div key={edit.id || idx} className="mb-3 p-2 border-l-2 border-purple-500">
-            <div className="text-xs text-gray-500 mb-1">
+          <div key={edit.id || idx} className="mb-3 p-2.5 border-l-2 border-purple-500 rounded-r-xl bg-slate-50 dark:bg-white/[0.04]">
+            <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">
               Version {edit.version ?? (history.length - idx)}
               {edit.editedAt ? ` - ${formatDistanceToNow(new Date(edit.editedAt), { addSuffix: true, locale: enUS })}` : ''}
             </div>
             <div className="text-sm whitespace-pre-wrap">{edit.previousContent ?? edit.content ?? ''}</div>
           </div>
         ))}
-        <button onClick={onClose} className="mt-4 w-full py-2 rounded-xl bg-purple-600 text-white hover:bg-purple-700 transition-colors">Close</button>
+        <button
+          type="button"
+          onClick={onClose}
+          style={{ background: BRAND_GRADIENT }}
+          className="mt-4 w-full min-h-[44px] py-2 rounded-xl text-white font-semibold hover:brightness-105 transition-all"
+        >
+          Close
+        </button>
       </div>
     </div>
   );
@@ -973,28 +1095,124 @@ const EditHistoryModal = ({ comment, onClose }) => {
 /* ═══════════════════════════════════════════════════════════
    MANUAL COPY MODAL
    ═══════════════════════════════════════════════════════════ */
-const ManualCopyModal = ({ text, onClose }) => (
-  <div className="fixed inset-0 z-[250] bg-black/70 backdrop-blur-md flex items-center justify-center p-4" onClick={onClose}>
+const ManualCopyModal = ({ text, onClose, blurEnabled = true, isDark = true }) => (
+  <div className={`fixed inset-0 z-[250] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/70 backdrop-blur-md' : 'bg-black/85'}`} onClick={onClose}>
     <div
-      className="bg-white dark:bg-gray-800 rounded-2xl max-w-sm w-full p-4 shadow-2xl border border-gray-200 dark:border-gray-700"
+      className={`rounded-2xl max-w-sm w-full p-5 shadow-2xl border ${
+        isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+      }`}
       onClick={e => e.stopPropagation()}
     >
       <h3 className="font-bold mb-2">Copy link</h3>
-      <p className="text-sm text-gray-600 dark:text-gray-300 mb-3">Please copy manually:</p>
-      <div className="bg-gray-100 dark:bg-gray-700 p-2 rounded-lg text-sm break-all mb-4 select-all">{text}</div>
-      <button onClick={onClose} className="w-full py-2 rounded-xl bg-purple-600 text-white hover:bg-purple-700 transition-colors">Close</button>
+      <p className="text-sm text-slate-500 dark:text-slate-300 mb-3">Select and copy this comment link:</p>
+      <div className={`p-2.5 rounded-xl text-xs break-all mb-4 select-all border ${
+        isDark ? 'bg-white/5 border-white/10 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-800'
+      }`}>{text}</div>
+      <button
+        type="button"
+        onClick={onClose}
+        style={{ background: BRAND_GRADIENT }}
+        className="w-full min-h-[44px] py-2 rounded-xl text-white font-semibold hover:brightness-105 transition-all"
+      >
+        Close
+      </button>
     </div>
   </div>
 );
+
+/* ═══════════════════════════════════════════════════════════
+   CUSTOM VOICE COMMENT PLAYER (light/dark parity)
+   ═══════════════════════════════════════════════════════════ */
+const CommentVoicePlayer = memo(({ src, isDark = true }) => {
+  const audioRef = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [duration, setDuration] = useState(0);
+
+  const formatAudioTime = (sec) => {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+
+  const togglePlay = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (playing) {
+      el.pause();
+      setPlaying(false);
+    } else {
+      el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    }
+  };
+
+  return (
+    <div
+      className={`flex items-center gap-2.5 px-2.5 py-2 rounded-2xl border max-w-xs ${
+        isDark ? 'bg-white/[0.06] border-white/10 text-white' : 'bg-slate-100 border-slate-200/90 text-slate-900'
+      }`}
+    >
+      <audio
+        ref={audioRef}
+        src={src}
+        preload="metadata"
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        }}
+        onTimeUpdate={(e) => {
+          const el = e.currentTarget;
+          if (el.duration > 0) {
+            setProgress(Math.min(100, (el.currentTime / el.duration) * 100));
+            setDuration(el.duration);
+          }
+        }}
+        onEnded={() => {
+          setPlaying(false);
+          setProgress(0);
+        }}
+        className="hidden"
+      />
+      <button
+        type="button"
+        onClick={togglePlay}
+        aria-label={playing ? 'Pause voice comment' : 'Play voice comment'}
+        style={{ background: BRAND_GRADIENT }}
+        className="min-w-[44px] min-h-[44px] rounded-full text-white flex items-center justify-center shrink-0 shadow-sm hover:brightness-105 transition"
+      >
+        {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+      </button>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center justify-between text-[11px] font-medium mb-1">
+          <span className="inline-flex items-center gap-1 opacity-80">
+            <Volume2 className="w-3 h-3 text-purple-400" aria-hidden="true" />
+            Voice note
+          </span>
+          <span className="tabular-nums opacity-70">{duration > 0 ? formatAudioTime(duration) : 'Audio'}</span>
+        </div>
+        <div className={`h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-white/15' : 'bg-slate-300'}`}>
+          <div
+            className="h-full rounded-full transition-all"
+            style={{ width: `${progress}%`, background: BRAND_GRADIENT }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+});
 
 /* ═══════════════════════════════════════════════════════════
    ERROR FALLBACK
    ═══════════════════════════════════════════════════════════ */
 const CommentsErrorFallback = ({ resetErrorBoundary }) => (
   <div className="p-8 text-center">
-    <AlertTriangle className="w-12 h-12 text-red-500 mx-auto mb-3" />
-    <p className="text-gray-600 dark:text-gray-300 mb-4">Something went wrong rendering comments.</p>
-    <button onClick={resetErrorBoundary} className="px-4 py-2 bg-purple-500 text-white rounded-full hover:bg-purple-600 transition-colors">
+    <AlertTriangle className="w-12 h-12 text-rose-500 mx-auto mb-3" />
+    <p className="text-slate-600 dark:text-slate-300 mb-4">Something went wrong rendering comments.</p>
+    <button
+      type="button"
+      onClick={resetErrorBoundary}
+      style={{ background: BRAND_GRADIENT }}
+      className="min-h-[44px] px-5 py-2 text-white rounded-full font-semibold hover:brightness-105 transition-all"
+    >
       Try again
     </button>
   </div>
@@ -1024,6 +1242,8 @@ const CommentItem = memo(({
   replyLoadingMap,
   isPinned = false,
   expandedReplies = new Set(),
+  blurEnabled = true,
+  isDark = true,
 }) => {
   const navigate = useNavigate();
   // Stable selectors: only the needed comment fields and childrenIds
@@ -1048,11 +1268,25 @@ const CommentItem = memo(({
   const prevChildrenCountRef = useRef(childrenIds.length);
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [showActionSheet, setShowActionSheet] = useState(false);
+  const [showReactionPicker, setShowReactionPicker] = useState(false);
+  const reactionWrapRef = useRef(null);
   const touchStartX = useRef(0);
   const doubleTapTimer = useRef(null);
   const isAuthor = comment?.userId === currentUser?.uid;
+  const isPostCreator = Boolean(postAuthorId && comment?.userId && comment.userId === postAuthorId);
   const canTogglePin = Boolean(currentUser?.uid && postAuthorId === currentUser.uid && depth === 0);
   const loadingReplies = replyLoadingMap?.[commentId] || false;
+
+  useEffect(() => {
+    if (!showReactionPicker) return undefined;
+    const onPointerDown = (e) => {
+      if (reactionWrapRef.current && !reactionWrapRef.current.contains(e.target)) {
+        setShowReactionPicker(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [showReactionPicker]);
 
   useEffect(() => {
     if (expandedReplies.has(commentId) || childrenIds.length > prevChildrenCountRef.current) {
@@ -1139,7 +1373,7 @@ const CommentItem = memo(({
 
   return (
     <motion.div
-      className={`relative ${depth > 0 ? 'pl-4 border-l-2 border-purple-500/30' : ''}`}
+      className={`relative ${depth > 0 ? 'pl-3.5 border-l-2 border-purple-500/25' : ''}`}
       style={{ marginLeft: `${indent}px` }}
       animate={{ x: swipeOffset }}
       transition={{ type: 'spring', damping: 20 }}
@@ -1148,113 +1382,225 @@ const CommentItem = memo(({
       onTouchEnd={handleTouchEnd}
       onDoubleClick={handleDoubleTap}
     >
-      {isPinned && (
-        <div className="absolute -left-2 top-2 bg-yellow-500 text-white text-[10px] px-1.5 py-0.5 rounded-full flex items-center gap-1 z-10 shadow-md">
-          <Pin className="w-2 h-2" /> Pinned
-        </div>
-      )}
-      <div className="flex gap-2 py-2 group">
-        <button type="button" onClick={() => navigate(`/profile/${encodeURIComponent(comment.userId)}`)} aria-label={`Visit ${commentDisplayName}'s profile`} className="flex-shrink-0">
-          <LazyImage src={getSafeAvatarUrl(avatarUrl, commentDisplayName, comment.userId)} alt="" className="w-9 h-9 rounded-full object-cover ring-1 ring-purple-300/50 dark:ring-purple-500/30" onError={(e) => { e.target.src = generateDefaultAvatarSvg(comment.userId, comment.userName); }} />
+      <div className="flex gap-2.5 py-2 group">
+        <button
+          type="button"
+          onClick={() => navigate(`/profile/${encodeURIComponent(comment.userId)}`)}
+          aria-label={`Visit ${commentDisplayName}'s profile`}
+          className="shrink-0 self-start rounded-full focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+        >
+          <LazyImage
+            src={getSafeAvatarUrl(avatarUrl, commentDisplayName, comment.userId)}
+            alt=""
+            className="w-9 h-9 rounded-full object-cover ring-1 ring-purple-300/50 dark:ring-purple-500/30"
+            onError={(e) => { e.target.src = generateDefaultAvatarSvg(comment.userId, comment.userName); }}
+          />
         </button>
+
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-bold text-sm dark:text-white truncate">{commentDisplayName}</span>
-            {timeAgo && <span className="text-xs text-gray-500 dark:text-gray-400">{timeAgo}</span>}
+            <span className="font-bold text-sm text-slate-900 dark:text-white truncate">{commentDisplayName}</span>
+            {isPostCreator && (
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-600 dark:text-purple-300">
+                Creator
+              </span>
+            )}
+            {isPinned && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                <Pin className="w-3 h-3" aria-hidden="true" />
+                Pinned
+              </span>
+            )}
+            {timeAgo && <span className="text-xs text-slate-500 dark:text-slate-400">{timeAgo}</span>}
             {comment.isEdited && (
               isAuthor ? (
-                <button type="button" onClick={() => onToggleHistory(comment)} className="text-[10px] text-purple-400 underline hover:text-purple-600 transition-colors">edited</button>
+                <button
+                  type="button"
+                  onClick={() => onToggleHistory(comment)}
+                  className="text-[11px] text-purple-500 dark:text-purple-400 underline hover:opacity-80 transition-opacity"
+                >
+                  edited
+                </button>
               ) : (
-                <span className="text-[10px] text-gray-400">edited</span>
+                <span className="text-[11px] text-slate-400">edited</span>
               )
             )}
           </div>
+
           {isEditing ? (
-            <div className="mt-1 space-y-2">
-              <textarea aria-label="Edit comment" value={editContent} onChange={(e) => setEditContent(e.target.value)} className="w-full p-2 rounded-xl border dark:border-gray-700 dark:bg-gray-800 text-sm focus:ring-2 focus:ring-arvdoul-purple/50" rows={2} autoFocus />
+            <div className="mt-1.5 space-y-2">
+              <textarea
+                aria-label="Edit comment"
+                value={editContent}
+                onChange={(e) => setEditContent(e.target.value)}
+                className={`w-full p-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50 ${
+                  isDark ? 'border-white/15 bg-white/5 text-white' : 'border-slate-200 bg-white text-slate-900'
+                }`}
+                rows={2}
+                autoFocus
+              />
               <div className="flex gap-2">
-                <button type="button" onClick={handleSaveEdit} className="px-3 py-1 rounded-full bg-purple-600 text-white text-xs hover:bg-purple-700 transition-colors">Save</button>
-                <button type="button" onClick={() => setIsEditing(false)} className="px-3 py-1 rounded-full border dark:border-gray-700 text-xs hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
+                <button
+                  type="button"
+                  onClick={handleSaveEdit}
+                  style={{ background: BRAND_GRADIENT }}
+                  className="min-h-[44px] px-4 py-1.5 rounded-xl text-white text-xs font-semibold hover:brightness-105 transition"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(false)}
+                  className={`min-h-[44px] px-4 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                    isDark ? 'border-white/15 text-slate-300 hover:bg-white/10' : 'border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  Cancel
+                </button>
               </div>
             </div>
           ) : (
             <div className="mt-1 break-words">
-              {isVoice && (
-                <div className="bg-gray-800 rounded-lg p-2">
-                  <audio controls src={comment.mediaUrl} className="w-full h-8" />
-                </div>
+              {isVoice && <CommentVoicePlayer src={comment.mediaUrl} isDark={isDark} />}
+              {!isVoice && (
+                <p className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words leading-relaxed">
+                  {formatCommentText(comment.content || '', navigate)}
+                </p>
               )}
-              {!isVoice && <p className="text-sm dark:text-gray-300 whitespace-pre-wrap break-words">{formatCommentText(comment.content || '', navigate)}</p>}
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-1 mt-1 text-xs">
-            <div className="flex flex-wrap gap-0.5">
-              {['👍', '❤️', '😂', '😮', '😢', '😡', '🔥', '🎉'].map((emoji) => {
-                const isSelectedReaction = comment.userReaction === emoji;
-                return (
-                  <button
-                    type="button"
-                    key={emoji}
-                    onClick={() => onReact(commentId, emoji)}
-                    aria-pressed={isSelectedReaction}
-                    className={`min-h-[44px] min-w-[36px] flex items-center justify-center rounded-full px-1 transition-transform hover:scale-110 ${isSelectedReaction ? 'bg-purple-500/20 ring-1 ring-purple-400/60 scale-105' : ''}`}
-                    aria-label={`React ${emoji}`}
-                  >
-                    {emoji}
-                  </button>
-                );
-              })}
+
+          {/* Active reaction chips */}
+          {Object.entries(comment.reactionCounts || {}).some(([, count]) => Number(count) > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+              {Object.entries(comment.reactionCounts || {})
+                .filter(([, count]) => Number(count) > 0)
+                .map(([emoji, count]) => {
+                  const active = comment.userReaction === emoji;
+                  return (
+                    <button
+                      key={`count-${emoji}`}
+                      type="button"
+                      onClick={() => onReact(commentId, emoji)}
+                      aria-label={`Toggle ${emoji} reaction (${count})`}
+                      aria-pressed={active}
+                      className={`min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                        active
+                          ? (isDark ? 'bg-purple-500/20 border-purple-400/60 text-purple-200' : 'bg-purple-50 border-purple-300 text-purple-700')
+                          : (isDark ? 'bg-white/[0.06] border-white/12 text-slate-200 hover:border-purple-400/40' : 'bg-white border-slate-200 text-slate-700 hover:border-purple-300')
+                      }`}
+                    >
+                      <span>{emoji}</span>
+                      <span className="tabular-nums">{formatCount(Number(count))}</span>
+                    </button>
+                  );
+                })}
             </div>
-            {Object.entries(comment.reactionCounts || {})
-              .filter(([, count]) => Number(count) > 0)
-              .map(([emoji, count]) => {
-                const active = comment.userReaction === emoji;
-                return (
-                  <button
-                    key={`count-${emoji}`}
-                    type="button"
-                    onClick={() => onReact(commentId, emoji)}
-                    aria-label={`Toggle ${emoji} reaction (${count})`}
-                    className={`min-h-[44px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                      active
-                        ? 'bg-purple-500/20 border-purple-400/60 text-purple-300'
-                        : 'bg-gray-100 dark:bg-white/10 border-gray-200 dark:border-white/15 text-gray-700 dark:text-gray-200 hover:border-purple-400/40'
-                    }`}
-                  >
-                    <span>{emoji}</span>
-                    <span className="tabular-nums">{formatCount(Number(count))}</span>
-                  </button>
-                );
-              })}
-            <button type="button" onClick={() => onLike(commentId)} className="min-h-[44px] px-2 flex items-center gap-1 text-gray-500 hover:text-red-500 transition-colors" aria-label="Like comment">
-              <Heart className={`w-3.5 h-3.5 ${isCommentLiked ? 'fill-red-500 text-red-500' : ''}`} />
-              <span>{formatCount(comment.likes)}</span>
+          )}
+
+          {/* Clean single-row actions */}
+          <div className="flex flex-wrap items-center gap-1 mt-1 text-xs relative">
+            <button
+              type="button"
+              onClick={() => onLike(commentId)}
+              aria-label="Like comment"
+              aria-pressed={isCommentLiked}
+              className={`min-h-[44px] sm:min-h-[36px] px-2 flex items-center gap-1 rounded-xl transition-colors ${
+                isCommentLiked
+                  ? 'text-rose-500 font-semibold'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-rose-500'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${isCommentLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
+              <span className="tabular-nums">{formatCount(comment.likes)}</span>
             </button>
-            <button type="button" onClick={() => onDislike(commentId)} className="min-h-[44px] px-2 flex items-center gap-1 text-gray-500 hover:text-amber-500 transition-colors" aria-label="Dislike comment" aria-pressed={isCommentDisliked}>
+
+            <button
+              type="button"
+              onClick={() => onDislike(commentId)}
+              aria-label="Dislike comment"
+              aria-pressed={isCommentDisliked}
+              className={`min-h-[44px] sm:min-h-[36px] px-2 flex items-center gap-1 rounded-xl transition-colors ${
+                isCommentDisliked
+                  ? 'text-amber-500 font-semibold'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-amber-500'
+              }`}
+            >
               <ThumbsDown className={`w-3.5 h-3.5 ${isCommentDisliked ? 'fill-amber-500 text-amber-500' : ''}`} />
-              <span>{formatCount(comment.dislikes)}</span>
+              <span className="tabular-nums">{formatCount(comment.dislikes)}</span>
             </button>
-            <button type="button" onClick={() => onReply(comment)} className="min-h-[44px] px-2 flex items-center gap-1 text-gray-500 hover:text-purple-500 transition-colors"><Reply className="w-3.5 h-3.5" /> Reply</button>
-            <button type="button" onClick={() => setShowActionSheet(!showActionSheet)} aria-label="More comment actions" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 hover:text-purple-500 transition-colors"><MoreHorizontal className="w-3.5 h-3.5" /></button>
-            {isAuthor && (
-              <>
-                <button type="button" onClick={() => setIsEditing(true)} aria-label="Edit comment" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 hover:text-yellow-500 transition-colors"><Edit3 className="w-3.5 h-3.5" /></button>
-                <button type="button" onClick={() => onDelete(commentId)} aria-label="Delete comment" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 hover:text-red-500 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
-              </>
-            )}
-            <button type="button" onClick={() => onReport(comment)} aria-label="Report comment" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 hover:text-red-500 transition-colors"><Flag className="w-3.5 h-3.5" /></button>
-            {canTogglePin && (
+
+            <div className="relative" ref={reactionWrapRef}>
               <button
                 type="button"
-                onClick={() => onPin(commentId, !isPinned)}
-                aria-label={isPinned ? 'Unpin comment' : 'Pin comment'}
-                title={isPinned ? 'Unpin comment' : 'Pin comment'}
-                className={`min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors ${isPinned ? 'text-yellow-500 hover:text-yellow-400' : 'text-gray-500 hover:text-yellow-500'}`}
+                onClick={() => setShowReactionPicker((prev) => !prev)}
+                aria-label="React to comment"
+                aria-expanded={showReactionPicker}
+                aria-haspopup="menu"
+                className={`min-h-[44px] sm:min-h-[36px] px-2 flex items-center gap-1 rounded-xl transition-colors ${
+                  comment.userReaction
+                    ? 'text-purple-500 dark:text-purple-300 font-semibold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-purple-500'
+                }`}
               >
-                <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-yellow-500/30' : ''}`} />
+                {comment.userReaction ? <span>{comment.userReaction}</span> : <SmilePlus className="w-3.5 h-3.5" />}
+                <span>React</span>
               </button>
-            )}
+
+              {showReactionPicker && (
+                <div
+                  role="menu"
+                  aria-label="Choose a reaction"
+                  className={`absolute left-0 bottom-full mb-1.5 z-30 flex items-center gap-1 p-1.5 rounded-2xl border shadow-xl ${
+                    isDark ? 'bg-[#090F2D] border-white/15' : 'bg-white border-slate-200'
+                  }`}
+                >
+                  {['👍', '❤️', '😂', '😮', '😢', '😡', '🔥', '🎉'].map((emoji) => {
+                    const isSelectedReaction = comment.userReaction === emoji;
+                    return (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        key={emoji}
+                        onClick={() => {
+                          onReact(commentId, emoji);
+                          setShowReactionPicker(false);
+                        }}
+                        aria-pressed={isSelectedReaction}
+                        aria-label={`React ${emoji}`}
+                        className={`min-h-[44px] min-w-[38px] sm:min-h-[36px] sm:min-w-[34px] flex items-center justify-center rounded-xl text-base transition-transform hover:scale-110 ${
+                          isSelectedReaction
+                            ? (isDark ? 'bg-purple-500/25 ring-1 ring-purple-400/60' : 'bg-purple-100 ring-1 ring-purple-400/60')
+                            : (isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100')
+                        }`}
+                      >
+                        {emoji}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onReply(comment)}
+              className="min-h-[44px] sm:min-h-[36px] px-2 flex items-center gap-1 rounded-xl text-slate-500 dark:text-slate-400 hover:text-purple-500 transition-colors"
+            >
+              <Reply className="w-3.5 h-3.5" />
+              <span>Reply</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowActionSheet(true)}
+              aria-label="More comment actions"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-purple-500 transition-colors ml-auto"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
           </div>
+
           {comment.repliesCount > 0 && (
             <button
               type="button"
@@ -1263,14 +1609,15 @@ const CommentItem = memo(({
                 setShowReplies(next);
                 if (next && replies.length === 0) onLoadReplies(commentId);
               }}
-              className="min-h-[44px] px-1 text-xs text-purple-400 flex items-center gap-1 hover:text-purple-600 transition-colors"
+              className="min-h-[44px] sm:min-h-[36px] px-1 text-xs font-semibold text-purple-500 dark:text-purple-400 flex items-center gap-1 hover:opacity-80 transition-opacity"
             >
-              {showReplies ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-              {comment.repliesCount} {comment.repliesCount === 1 ? 'reply' : 'replies'}
+              {showReplies ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              <span className="tabular-nums">{comment.repliesCount} {comment.repliesCount === 1 ? 'reply' : 'replies'}</span>
             </button>
           )}
+
           {showReplies && (
-            <div className="mt-2 space-y-2">
+            <div className="mt-1.5 space-y-1.5">
               {replies.map(reply => (
                 <CommentItem
                   key={reply.id}
@@ -1294,26 +1641,114 @@ const CommentItem = memo(({
                   replyLoadingMap={replyLoadingMap}
                   isPinned={false}
                   expandedReplies={expandedReplies}
+                  blurEnabled={blurEnabled}
+                  isDark={isDark}
                 />
               ))}
               {loadingReplies && <CommentsSkeleton count={2} compact label="Loading replies..." />}
               {comment.hasMoreReplies && !loadingReplies && (
-                <button type="button" onClick={() => onLoadReplies(commentId, true)} className="min-h-[44px] px-2 text-xs text-purple-400 hover:text-purple-600 transition-colors">Load more replies</button>
+                <button
+                  type="button"
+                  onClick={() => onLoadReplies(commentId, true)}
+                  className="min-h-[44px] px-2 text-xs font-semibold text-purple-500 dark:text-purple-400 hover:opacity-80 transition-opacity"
+                >
+                  Load more replies
+                </button>
               )}
             </div>
           )}
         </div>
       </div>
+
       {showActionSheet && (
-        <div className="fixed inset-0 z-[150] bg-black/50 backdrop-blur-sm flex items-end justify-center" onClick={() => setShowActionSheet(false)}>
-          <div className="bg-white dark:bg-gray-800 rounded-t-2xl w-full max-w-md p-4 animate-slide-up shadow-2xl border-t border-gray-200 dark:border-gray-700" onClick={e => e.stopPropagation()}>
-            <button onClick={() => { onCopyLink(commentId); setShowActionSheet(false); }} className="w-full text-left py-3 px-4 flex items-center gap-3 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors">
-              <Link className="w-5 h-5" /> Copy link to comment
+        <div
+          className={`fixed inset-0 z-[150] flex items-end justify-center ${blurEnabled ? 'bg-black/55 backdrop-blur-sm' : 'bg-black/75'}`}
+          onClick={() => setShowActionSheet(false)}
+        >
+          <div
+            className={`rounded-t-2xl w-full max-w-md p-4 animate-slide-up shadow-2xl border-t space-y-1 ${
+              isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+            }`}
+            onClick={e => e.stopPropagation()}
+          >
+            {canTogglePin && (
+              <button
+                type="button"
+                onClick={() => { onPin(commentId, !isPinned); setShowActionSheet(false); }}
+                className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors ${
+                  isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                }`}
+              >
+                <Pin className="w-5 h-5 text-amber-500" />
+                <span>{isPinned ? 'Unpin comment' : 'Pin comment'}</span>
+              </button>
+            )}
+            {isAuthor && (
+              <button
+                type="button"
+                onClick={() => { setIsEditing(true); setShowActionSheet(false); }}
+                className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors ${
+                  isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                }`}
+              >
+                <Edit3 className="w-5 h-5" />
+                <span>Edit comment</span>
+              </button>
+            )}
+            {comment.isEdited && isAuthor && (
+              <button
+                type="button"
+                onClick={() => { onToggleHistory(comment); setShowActionSheet(false); }}
+                className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors ${
+                  isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+                }`}
+              >
+                <RefreshCw className="w-5 h-5" />
+                <span>View edit history</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => { onCopyLink(commentId); setShowActionSheet(false); }}
+              className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors ${
+                isDark ? 'hover:bg-white/10' : 'hover:bg-slate-100'
+              }`}
+            >
+              <Link className="w-5 h-5" />
+              <span>Copy link to comment</span>
             </button>
-            <button onClick={() => { onReport(comment); setShowActionSheet(false); }} className="w-full text-left py-3 px-4 flex items-center gap-3 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors text-red-500">
-              <Flag className="w-5 h-5" /> Report
+            {isAuthor ? (
+              <button
+                type="button"
+                onClick={() => { onDelete(commentId); setShowActionSheet(false); }}
+                className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors text-rose-500 ${
+                  isDark ? 'hover:bg-rose-500/10' : 'hover:bg-rose-50'
+                }`}
+              >
+                <Trash2 className="w-5 h-5" />
+                <span>Delete comment</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => { onReport(comment); setShowActionSheet(false); }}
+                className={`w-full min-h-[44px] text-left py-2.5 px-4 flex items-center gap-3 rounded-xl transition-colors text-rose-500 ${
+                  isDark ? 'hover:bg-rose-500/10' : 'hover:bg-rose-50'
+                }`}
+              >
+                <Flag className="w-5 h-5" />
+                <span>Report comment</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowActionSheet(false)}
+              className={`w-full min-h-[44px] text-center py-2.5 mt-2 border-t font-semibold ${
+                isDark ? 'border-white/10 text-slate-300 hover:bg-white/5' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Cancel
             </button>
-            <button onClick={() => setShowActionSheet(false)} className="w-full text-center py-3 mt-2 border-t dark:border-gray-700">Cancel</button>
           </div>
         </div>
       )}
@@ -1988,7 +2423,6 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     try {
       if (!wasLiked) await commentService.likeComment(commentId, currentUser.uid);
       else await commentService.removeLikeDislike(commentId, currentUser.uid);
-      toast.success(wasLiked ? 'Removed comment like' : 'Liked comment', { id: `comment_like_${commentId}` });
     } catch (err) {
       const msg = String(err?.message || '').toLowerCase();
       if (!wasLiked && msg.includes('already liked')) {
@@ -2043,7 +2477,6 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     try {
       if (!wasDisliked) await commentService.dislikeComment(commentId, currentUser.uid);
       else await commentService.removeLikeDislike(commentId, currentUser.uid);
-      toast.success(wasDisliked ? 'Removed comment dislike' : 'Disliked comment', { id: `comment_dislike_${commentId}` });
     } catch (err) {
       toast.error(err?.message || 'Failed to update comment dislike', { id: `comment_dislike_${commentId}` });
       updateComment(postId, commentId, {
@@ -2098,10 +2531,6 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             userReaction: res.action === 'removed' ? null : emoji,
           });
         }
-        toast.success(
-          res.action === 'removed' ? 'Reaction removed' : 'Reaction updated',
-          { id: `comment_react_${commentId}` }
-        );
       }
     } catch (err) {
       toast.error(err?.message || 'Reaction failed', { id: `comment_react_${commentId}` });
@@ -2329,7 +2758,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/60 backdrop-blur-xl z-[90]"
+            className={`fixed inset-0 z-[90] ${blurEnabled ? 'bg-black/55 backdrop-blur-md' : 'bg-black/75'}`}
           />
           <motion.div
             drag="y"
@@ -2342,11 +2771,11 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 300 }}
             data-material-tier={materialTier}
-            className={`fixed bottom-0 left-0 right-0 z-[91] rounded-t-3xl shadow-2xl flex flex-col ${
+            className={`fixed bottom-0 left-0 right-0 sm:max-w-2xl sm:mx-auto z-[91] rounded-t-3xl shadow-2xl flex flex-col ${
               blurEnabled
-                ? (isDark ? 'bg-[#080F2E]/95 text-white backdrop-blur-2xl' : 'bg-[#F6F8FC]/95 text-slate-900 backdrop-blur-2xl')
-                : (isDark ? 'bg-[#080F2E] text-white' : 'bg-[#F6F8FC] text-slate-900')
-            } border-t border-slate-200/70 dark:border-white/10`}
+                ? (isDark ? 'bg-[#03071B]/95 text-white backdrop-blur-2xl' : 'bg-[#F6F8FC]/95 text-slate-900 backdrop-blur-2xl')
+                : (isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')
+            } border-t sm:border-x border-slate-200/80 dark:border-white/10`}
             style={{ height: `${drawerHeight}vh`, maxHeight: '100vh', paddingBottom: 'env(safe-area-inset-bottom)' }}
           >
             {/* Drag handle */}
@@ -2418,6 +2847,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
               <SearchBar
                 onSearch={handleSearch}
                 onClose={() => { setShowSearch(false); setSearchResultsState(null); }}
+                isDark={isDark}
               />
             )}
 
@@ -2493,6 +2923,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                               replyLoadingMap={replyLoadingMap}
                               isPinned={comment.id === postState.pinnedId}
                               expandedReplies={expandedReplies}
+                              blurEnabled={blurEnabled}
+                              isDark={isDark}
                             />
                           </div>
                         )}
@@ -2527,51 +2959,36 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             {/* Typing indicator */}
             <TypingIndicator typingUsers={typingUsers} />
 
-            {/* Reply / Main composer */}
+            {/* Unified sticky composer */}
             {!commentAccessAllowed ? (
-              <div className="px-4 py-3 border-t dark:border-gray-800 text-center text-xs text-gray-500 dark:text-gray-400">
+              <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-500 dark:text-slate-400">
                 {commentAccessNotice || 'Comments are turned off for this post.'}
               </div>
             ) : (
-              <>
-                {replyTarget && (
-                  <div className="border-t border-slate-200/70 dark:border-white/10 bg-white/80 dark:bg-white/5 backdrop-blur-sm p-2">
-                    <div className="flex justify-between items-center mb-1 px-2">
-                      <span className="text-xs text-purple-400">Replying to @{resolveActorName([replyTarget.userName], replyTarget.userId)}</span>
-                      <button type="button" onClick={() => setReplyTarget(null)} aria-label="Cancel reply" className="text-gray-400 hover:text-gray-600 transition-colors">
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                    <CommentComposer
-                      onSubmit={(content, _, type, blob) => handleSubmitComment(content, replyTarget.id, type, blob)}
-                      loading={false}
-                      placeholder={`Reply to ${resolveActorName([replyTarget.userName], replyTarget.userId)}...`}
-                      onTyping={handleTyping}
-                      currentUser={currentUser}
-                      draftKey={`reply_${replyTarget.id}`}
-                    />
-                  </div>
-                )}
-
-                <CommentComposer
-                  onSubmit={(content, _, type, blob) => handleSubmitComment(content, null, type, blob)}
-                  loading={false}
-                  onTyping={handleTyping}
-                  currentUser={currentUser}
-                  draftKey={draftKey}
-                />
-              </>
+              <CommentComposer
+                onSubmit={(content, pid, type, blob) => handleSubmitComment(content, pid, type, blob)}
+                loading={false}
+                replyTarget={replyTarget}
+                onCancelReply={() => setReplyTarget(null)}
+                onTyping={handleTyping}
+                currentUser={currentUser}
+                draftKey={replyTarget ? `reply_${replyTarget.id}` : draftKey}
+                blurEnabled={blurEnabled}
+                isDark={isDark}
+              />
             )}
 
             {/* Modals */}
             {reportingComment && (
-              <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-xl">
-                <div className={`p-6 rounded-3xl shadow-2xl max-w-sm w-full mx-4 ${isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-[#F6F8FC] border-slate-200 text-slate-900'} border`}>
+              <div className={`fixed inset-0 z-[100] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-black/80'}`}>
+                <div className={`p-6 rounded-3xl shadow-2xl max-w-sm w-full border ${isDark ? 'bg-[#080F2E] border-white/10 text-white' : 'bg-[#F6F8FC] border-slate-200 text-slate-900'}`}>
                   <h3 className="text-lg font-bold mb-4">Report comment</h3>
                   <select aria-label="Report comment"
                     value={reportReason}
                     onChange={(e) => setReportReason(e.target.value)}
-                    className="w-full p-2 rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 mb-4 focus:ring-2 focus:ring-arvdoul-purple/50"
+                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl border mb-4 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50 ${
+                      isDark ? 'border-white/15 bg-[#0A1338] text-white' : 'border-slate-300 bg-white text-slate-900'
+                    }`}
                   >
                     <option value="">Select reason...</option>
                     <option value="spam">Spam</option>
@@ -2580,11 +2997,20 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                     <option value="hate_speech">Hate speech</option>
                   </select>
                   <div className="flex gap-2 justify-end">
-                    <button onClick={() => setReportingComment(null)} className="px-4 py-2 rounded-xl border dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
                     <button
+                      type="button"
+                      onClick={() => setReportingComment(null)}
+                      className={`min-h-[44px] px-4 py-2 rounded-xl border font-semibold transition-colors ${
+                        isDark ? 'border-white/15 text-slate-300 hover:bg-white/10' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleReport(reportingComment)}
                       disabled={!reportReason}
-                      className="px-4 py-2 rounded-xl bg-red-500 text-white disabled:opacity-50 hover:bg-red-600 transition-colors"
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-500 text-white font-semibold disabled:opacity-50 hover:bg-rose-600 transition-colors"
                     >
                       Submit
                     </button>
@@ -2593,8 +3019,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
               </div>
             )}
 
-            {historyComment && <EditHistoryModal comment={historyComment} onClose={() => setHistoryComment(null)} />}
-            {manualCopyText && <ManualCopyModal text={manualCopyText} onClose={() => setManualCopyText(null)} />}
+            {historyComment && <EditHistoryModal comment={historyComment} onClose={() => setHistoryComment(null)} blurEnabled={blurEnabled} isDark={isDark} />}
+            {manualCopyText && <ManualCopyModal text={manualCopyText} onClose={() => setManualCopyText(null)} blurEnabled={blurEnabled} isDark={isDark} />}
           </motion.div>
         </>
       )}

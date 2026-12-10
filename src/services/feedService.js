@@ -1975,13 +1975,12 @@ class UltimateFeedService {
     const hasVector = Object.keys(vec).length > 0;
 
     pool.forEach(({ post: p, source, weight, seen }) => {
-      // `??`, not `||`: a real 0 score must not be inflated to a perfect 1.0.
       let baseScore = Number.isFinite(p._score) ? p._score : 1.0;
-      // Only fall back when the source produced no score. The old condition
-      // keyed on `personalizationScore`, which ordinary posts never carry, so
-      // it replaced the trending source's time-decayed score with a generic
-      // recency score — the sort inside the trending source was discarded.
       if (source !== 'sponsored' && !Number.isFinite(p._score)) {
+        baseScore = this._calculateFallbackScore(p);
+      } else if (source !== 'sponsored' && baseScore <= 0 && (source === 'for_you' || source === 'discover')) {
+        // Ordinary posts carry no `personalizationScore`, so `data.personalizationScore ?? 0`
+        // would leave For You and Discover ranked strictly by createdAt if left at 0.
         baseScore = this._calculateFallbackScore(p);
       }
 

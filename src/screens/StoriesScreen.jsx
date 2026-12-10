@@ -679,17 +679,18 @@ export default function StoriesScreen() {
       return undefined;
     }
     const idx = filteredStories.findIndex((s) => s.user?.id === deepLinkUserId);
+    const deepLinkKey = `${deepLinkUserId}:${user?.uid || 'anon'}`;
     if (idx >= 0) {
-      resolvedDeepLinkUserRef.current = deepLinkUserId;
+      resolvedDeepLinkUserRef.current = deepLinkKey;
+      setDeepLinkGroup(null);
       setActiveStoryIndex(idx);
       setActiveItemIndex(0);
       setStoryProgress(0);
       setIsPaused(false);
       return undefined;
     }
-    if (!initialFeedSettled || storiesLoading) return undefined;
-    if (resolvedDeepLinkUserRef.current === deepLinkUserId) return undefined;
-    resolvedDeepLinkUserRef.current = deepLinkUserId;
+    if (resolvedDeepLinkUserRef.current === deepLinkKey) return undefined;
+    resolvedDeepLinkUserRef.current = deepLinkKey;
 
     let cancelled = false;
     (async () => {
@@ -708,7 +709,7 @@ export default function StoriesScreen() {
       }
     })();
     return () => { cancelled = true; };
-  }, [deepLinkUserId, filteredStories, initialFeedSettled, storiesLoading, user?.uid, hydrateCreatorGroups]);
+  }, [deepLinkUserId, filteredStories, user?.uid, hydrateCreatorGroups]);
 
   const handleOpenStory = (index) => {
     setArchivedPreviewGroup(null);

@@ -5,37 +5,40 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
-  Calendar, MapPin, CheckCircle, Clock,
-  UserPlus, UserCheck, Image
+  Calendar,
+  MapPin,
+  CheckCircle,
+  Clock,
+  UserPlus,
+  UserCheck,
+  Video,
+  Globe,
+  ExternalLink,
 } from 'lucide-react';
 import { format, differenceInDays, differenceInHours, differenceInMinutes } from 'date-fns';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
-// Safe date normalizer
 const toDate = (dateish) => {
   if (!dateish) return null;
-  if (dateish.toDate) return dateish.toDate();
+  if (typeof dateish?.toDate === 'function') return dateish.toDate();
   const d = new Date(dateish);
-  return isNaN(d.getTime()) ? null : d;
+  return Number.isNaN(d.getTime()) ? null : d;
 };
 
-// Word‑safe truncation (avoids cutting emojis/mid‑word)
 const truncateSafe = (str, maxLen) => {
   if (!str || str.length <= maxLen) return str;
   const trimmed = str.slice(0, maxLen);
   const lastSpace = trimmed.lastIndexOf(' ');
-  return lastSpace > 0 ? trimmed.slice(0, lastSpace) + '…' : trimmed + '…';
+  return lastSpace > 0 ? `${trimmed.slice(0, lastSpace)}…` : `${trimmed}…`;
 };
 
-// Helpers
 function getCountdownDetails(startDate) {
-  // No start date means the countdown is unknown; return an empty label rather
-  // than the fabricated placeholder "TBD" (the render also gates on startDate).
   if (!startDate) return { text: '', urgent: false };
   const now = new Date();
   const diff = startDate - now;
-  if (diff <= 0) return { text: 'Started', urgent: true };
+  if (diff <= 0) return { text: 'Live now', urgent: true };
   const days = differenceInDays(startDate, now);
   const hours = differenceInHours(startDate, now) % 24;
   const minutes = differenceInMinutes(startDate, now) % 60;
@@ -43,74 +46,76 @@ function getCountdownDetails(startDate) {
   let text = '';
   if (days > 0) text = `${days}d ${hours}h`;
   else if (hours > 0) text = `${hours}h ${minutes}m`;
-  else text = `${minutes}m`;
+  else text = `${Math.max(1, minutes)}m`;
   return { text, urgent };
 }
 
-// MAIN COMPONENT
 const EventCard = React.memo(({
   event,
   currentUser,
-  tokens,
+  tokens = {},
   userStatus,
-  onRSVP,             // async (newStatus) => void
+  onRSVP,
   onOpenEvent,
   hostName = null,
   hostUsername = null,
   hostVerified = false,
 }) => {
-  // Optimistic UI state
+  const { blurEnabled } = useAdaptiveMaterial();
   const [optimisticStatus, setOptimisticStatus] = useState(userStatus);
   const [isLoading, setIsLoading] = useState(false);
   const rsvpLock = useRef(false);
 
-  // Sync external status changes
   useEffect(() => {
     setOptimisticStatus(userStatus);
   }, [userStatus]);
 
-  // Normalize dates once
-  const startDate = useMemo(() => toDate(event?.startTime || event?.startDate || event?.date), [event]);
+  const startDate = useMemo(
+    () => toDate(event?.startTime || event?.startDate || event?.date),
+    [event]
+  );
   const endDate = useMemo(() => toDate(event?.endDate), [event?.endDate]);
 
-  // The real server counter is `stats.attendeeCount` (functions/events.js). The
-  // old `stats.going` / `stats.interested` / preview-attendee fields this card
-  // read are written by nothing, so they fabricated a "0 going" and a
-  // permanently empty avatar row. An absent count stays unknown, never 0.
   const attendeeCount = typeof event?.stats?.attendeeCount === 'number'
     ? event.stats.attendeeCount
     : (typeof event?.attendeeCount === 'number' ? event.attendeeCount : null);
   const interestedCount = typeof event?.interestedCount === 'number'
     ? event.interestedCount
-    : (event && event.stats && typeof event.stats.interestedCount === 'number' ? event.stats.interestedCount : null);
-  const hostDisplay = hostUsername || hostName || event?.host?.username || event?.host?.name || event?.authorUsername || event?.authorName || null;
-  const isVerified = hostVerified || event?.host?.verified || false;
-  const shortDescription = event?.shortDescription || (event?.content ? truncateSafe(event.content, 80) : '');
+    : (event && event.stats && typeof event.stats.interestedCount === 'number'
+      ? event.stats.interestedCount
+      : null);
+  const hostDisplay =
+    hostUsername ||
+    hostName ||
+    event?.host?.username ||
+    event?.host?.name ||
+    event?.authorUsername ||
+    event?.authorName ||
+    null;
+  const isVerified = Boolean(hostVerified || event?.host?.verified);
+  const shortDescription =
+    event?.shortDescription ||
+    event?.description ||
+    (event?.content ? truncateSafe(event.content, 110) : '');
 
-  // Countdown with stable interval (dynamic tick, not interval destruction)
   const [countdown, setCountdown] = useState(() => getCountdownDetails(startDate));
   useEffect(() => {
-    if (!startDate) return;
+    if (!startDate) return undefined;
     const updateCountdown = () => setCountdown(getCountdownDetails(startDate));
     updateCountdown();
-    const interval = setInterval(updateCountdown, 15000); // update every 15s (balance between accuracy and performance)
+    const interval = setInterval(updateCountdown, 15000);
     return () => clearInterval(interval);
   }, [startDate]);
 
-  // Real‑time now for live/ended checks (updated via countdown ticks)
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- countdown.text is the tick that refreshes now
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- countdown.text drives time ticks cleanly
   const now = useMemo(() => new Date(), [countdown.text]);
-  const isLive = startDate && startDate <= now && (!endDate || now < endDate);
-  const isEnded = endDate && now > endDate;
+  const isCancelled = event?.status === 'cancelled';
+  const isEnded = !isCancelled && ((endDate && now > endDate) || event?.status === 'ended');
+  const isLive = !isCancelled && !isEnded && Boolean(startDate && startDate <= now && (!endDate || now < endDate));
 
-  const urgent = countdown.urgent;
-
-  // RSVP handler with lock + optimistic + rollback + micro animation
   const handleRSVP = useCallback(async (newStatus) => {
     if (!currentUser || isLoading || rsvpLock.current) return;
     if (typeof onRSVP !== 'function') {
-      // No RSVP mutation is wired in this surface; never fake a success or
-      // claim a failure — send the viewer to the real event screen instead.
       onOpenEvent?.(event);
       return;
     }
@@ -119,22 +124,11 @@ const EventCard = React.memo(({
 
     const previousStatus = optimisticStatus;
     const finalStatus = previousStatus === newStatus ? null : newStatus;
-
-    // Optimistic update
     setOptimisticStatus(finalStatus);
-
-    // Micro animation (simulate haptic/visual feedback)
-    const btn = document.activeElement;
-    if (btn && btn.classList) btn.classList.add('scale-95');
-    setTimeout(() => {
-      if (btn && btn.classList) btn.classList.remove('scale-95');
-    }, 150);
 
     try {
       await onRSVP(finalStatus);
-      // Optional: success toast (silent is fine)
     } catch (err) {
-      // Rollback
       setOptimisticStatus(previousStatus);
       toast.error('RSVP failed. Please try again.');
       __log.error('RSVP error:', err);
@@ -144,199 +138,224 @@ const EventCard = React.memo(({
     }
   }, [currentUser, isLoading, optimisticStatus, onRSVP, onOpenEvent, event]);
 
-  // Glow reflects the only states the card actually knows: an urgent/live
-  // event glows. (A "gravity"/"exploding" tier was derived from fields nothing
-  // writes and has been removed rather than left as a dead branch.)
-  const getGlowClass = () =>
-    (urgent || isLive)
-      ? 'shadow-[0_0_20px_rgba(236,72,153,0.4)] border-pink-500/30'
-      : 'shadow-md border-white/10';
-
-  // Neon gradient for buttons & date card (Arvdoul identity)
-  const neonGradient = BRAND_GRADIENT;
-  const buttonGlow = `0 0 8px rgba(236, 72, 153, 0.5)`;
-
-  // Fallback gradient for a banner-less event card. A second brand gradient
-  // (rose → pink → purple) was a rogue stand-in; the canonical Arvdoul gradient
-  // is the single source of truth.
-  const fallbackGradient = BRAND_GRADIENT;
-  // The writer stores the cover under `coverImage` (CreatePost + eventService);
-  // `banner` is never written, so reading only it made the real cover never show.
-  const bannerUrl = event.banner || event.coverImage || '';
-  const hasBanner = typeof bannerUrl === 'string' && bannerUrl.trim() !== '';
-
   if (!event) return null;
 
-  // Category icon (use Image/photo icon for fallback)
-  const CategoryIcon = Image;
-  const categoryLabel = (event.category || 'EVENT').toUpperCase();
+  const bannerUrl = event.banner || event.coverImage || '';
+  const hasBanner = typeof bannerUrl === 'string' && bannerUrl.trim() !== '';
+  const eventType = event.type || (event.location ? 'physical' : 'digital');
+  const TypeIcon = eventType === 'hybrid' ? Globe : eventType === 'digital' ? Video : MapPin;
+  const typeLabel = eventType === 'hybrid' ? 'Hybrid' : eventType === 'digital' ? 'Digital' : 'In Person';
+
+  const isGoingOrWaitlisted = optimisticStatus === 'going' || optimisticStatus === 'waitlisted';
+  const isInterested = optimisticStatus === 'interested';
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 8 }}
-      className={`relative overflow-hidden rounded-2xl border backdrop-blur-sm transition-all duration-300 ${getGlowClass()}`}
+      className={`relative overflow-hidden rounded-2xl border transition-all duration-200 ${blurEnabled ? 'backdrop-blur-sm' : ''} ${
+        isLive ? 'border-purple-500/45 shadow-md' : 'border-slate-200/80 dark:border-white/10 shadow-sm'
+      }`}
       style={{
-        backgroundColor: tokens.cardBg,
-        borderColor: tokens.border,
-        boxShadow: `${tokens.shadowAmbient}, ${tokens.shadowDirectional}, 0 6px 16px -6px rgba(0,0,0,0.3)`,
+        backgroundColor: tokens.cardBg || undefined,
+        borderColor: tokens.border || undefined,
       }}
     >
-      {/* Banner – reduced height h-24 */}
-      <div className="relative h-24 overflow-hidden">
+      {/* Clickable Cover Hero */}
+      <button
+        type="button"
+        onClick={() => onOpenEvent?.(event)}
+        aria-label={`Open event ${event.title || 'details'}`}
+        className="relative block w-full h-32 sm:h-36 overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+      >
         {hasBanner ? (
           <>
-            <LazyImage src={bannerUrl} alt="cover" className="w-full h-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+            <LazyImage src={bannerUrl} alt={event.title || 'Event cover'} className="w-full h-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-black/10" />
           </>
         ) : (
-          <div className="relative w-full h-full overflow-hidden">
-            <div className="absolute inset-0" style={{ background: fallbackGradient }} />
-            <div className="absolute inset-0 opacity-15" style={{ backgroundImage: 'radial-gradient(circle at 2px 2px, white 1px, transparent 1px)', backgroundSize: '20px 20px' }} />
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <CategoryIcon className="w-6 h-6 text-white/90 drop-shadow-md" />
-              <div className="text-white/80 text-[10px] font-bold tracking-wider mt-0.5">{categoryLabel}</div>
-              <div className="text-white/40 text-[8px] flex items-center gap-1">
-                <span className="w-1 h-1 rounded-full bg-white/50" />
-                ARVDOUL
-                <span className="w-1 h-1 rounded-full bg-white/50" />
-              </div>
-            </div>
+          <div className="relative w-full h-full overflow-hidden flex flex-col items-center justify-center" style={{ background: BRAND_GRADIENT }}>
+            <Calendar className="w-8 h-8 text-white/90 mb-1" />
+            <span className="text-xs font-bold tracking-wider uppercase text-white/90">
+              {event.category || typeLabel} Event
+            </span>
           </div>
         )}
 
-        {/* Badges overlay (stacked vertically) */}
-        <div className="absolute top-1 left-1 flex flex-col gap-0.5">
-          {isLive && (
-            <div className="bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full flex items-center gap-1 shadow">
-              <div className="w-1.5 h-1.5 bg-white rounded-full" /> LIVE
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="p-2.5 space-y-1.5">
-        {/* Title row */}
-        <div className="flex justify-between items-start">
-          <h3 className="text-sm font-bold flex-1 pr-2 line-clamp-1" style={{ color: tokens.text }}>
-            {event.title}
-          </h3>
-        </div>
-
-        {/* Host and location */}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9px]" style={{ color: tokens.textSecondary }}>
-          <div className="flex items-center gap-1">
-            <span>by</span>
-            <span className="font-medium" style={{ color: tokens.text }}>{hostDisplay || '—'}</span>
-            {isVerified && <CheckCircle className="w-2.5 h-2.5 text-blue-400" />}
-          </div>
-          {event.location && (
-            <div className="flex items-center gap-1">
-              <MapPin className="w-2.5 h-2.5" />
-              <span className="truncate max-w-[110px]">{event.location}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Short description (one line, safe) */}
-        {shortDescription && (
-          <p className="text-[9px] line-clamp-1" style={{ color: tokens.textSecondary }}>
-            {shortDescription}
-          </p>
-        )}
-
-        {/* DATE CARD + COUNTDOWN – perfectly placed */}
-        <div className="flex items-center justify-between gap-2 mt-1">
-          {/* Vertical date card */}
-          <div
-            className="flex flex-col items-center justify-center rounded-lg px-2 py-1 shadow-md min-w-[52px]"
-            style={{
-              background: neonGradient,
-              boxShadow: `0 2px 6px rgba(0,0,0,0.2), ${buttonGlow}`,
-            }}
-          >
-            <Calendar className="w-3.5 h-3.5 text-white mb-0.5" />
-            <span className="text-[10px] font-bold text-white leading-tight">
-              {startDate ? format(startDate, 'MMM d') : '—'}
-            </span>
-            <span className="text-[8px] text-white/80 leading-tight">
-              {startDate ? format(startDate, 'p') : '—'}
-            </span>
-          </div>
-
-          {/* Countdown pill – right aligned, advanced styling */}
-          {!isEnded && startDate && (
-            <div
-              className={`flex items-center gap-1 px-2 py-0.5 rounded-full shadow-md transition-all duration-300 tabular-nums ${
-                urgent ? 'bg-pink-500/30 text-pink-500 dark:text-pink-300' : 'bg-slate-200/80 dark:bg-white/10'
-              }`}
-              style={{ backdropFilter: 'blur(4px)' }}
-            >
-              <Clock className="w-3 h-3" />
-              <span className="text-[10px] font-mono font-semibold tracking-wide">{countdown.text}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Social proof row */}
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          <div className="flex items-center gap-2">
-            <span className="text-[9px]" style={{ color: tokens.textSecondary }}>
-              <span className="font-semibold tabular-nums" style={{ color: tokens.text }}>
-                {attendeeCount === null ? '—' : attendeeCount}
-              </span>{' '}
-              going
-            </span>
-            {interestedCount !== null && interestedCount > 0 && (
-              <span className="text-[9px]" style={{ color: tokens.textSecondary }}>
-                · <span className="font-semibold tabular-nums" style={{ color: tokens.text }}>{interestedCount}</span>{' '}
-                interested
+        {/* Top Badges */}
+        <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            {isLive && (
+              <span className="px-2.5 py-1 rounded-full bg-rose-500 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-sm">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                LIVE
+              </span>
+            )}
+            {isEnded && (
+              <span className="px-2.5 py-1 rounded-full bg-slate-800/85 text-white text-[11px] font-semibold">
+                Ended
+              </span>
+            )}
+            {isCancelled && (
+              <span className="px-2.5 py-1 rounded-full bg-rose-600 text-white text-[11px] font-semibold">
+                Cancelled
               </span>
             )}
           </div>
 
-          {/* RSVP BUTTONS – with loading state + micro animation */}
-          {event?.rsvpEnabled === false || typeof onRSVP !== 'function' ? (
+          <span
+            className={`px-2.5 py-1 rounded-full bg-black/55 border border-white/15 text-white text-[11px] font-semibold flex items-center gap-1 ${blurEnabled ? 'backdrop-blur-md' : ''}`}
+          >
+            <TypeIcon className="w-3 h-3" aria-hidden="true" />
+            <span>{typeLabel}</span>
+          </span>
+        </div>
+      </button>
+
+      {/* Body */}
+      <div className="p-3.5 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          {/* Date Block */}
+          <div
+            className="flex flex-col items-center justify-center rounded-xl px-2.5 py-1.5 text-white shadow-sm shrink-0 min-w-[60px] tabular-nums"
+            style={{ background: BRAND_GRADIENT }}
+          >
+            <span className="text-[11px] font-bold uppercase tracking-wide leading-tight">
+              {startDate ? format(startDate, 'MMM') : 'TBD'}
+            </span>
+            <span className="text-base font-extrabold leading-tight">
+              {startDate ? format(startDate, 'd') : '—'}
+            </span>
+            {startDate && (
+              <span className="text-[11px] text-white/90 leading-tight">
+                {format(startDate, 'h:mm a')}
+              </span>
+            )}
+          </div>
+
+          {/* Event Title & Meta */}
+          <div className="min-w-0 flex-1 space-y-1">
             <button
               type="button"
               onClick={() => onOpenEvent?.(event)}
-              className="px-2.5 py-0.5 rounded-full text-[9px] font-semibold transition-all flex items-center gap-1 text-white shadow-md"
-              style={{ background: neonGradient, boxShadow: buttonGlow }}
+              className="text-left block w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
             >
-              View Event
+              <h3
+                className="text-sm sm:text-base font-bold leading-snug line-clamp-2 hover:underline"
+                style={{ color: tokens.text || undefined }}
+              >
+                {event.title || 'Untitled Event'}
+              </h3>
+            </button>
+
+            <div
+              className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs"
+              style={{ color: tokens.textSecondary || undefined }}
+            >
+              {hostDisplay && (
+                <span className="inline-flex items-center gap-1">
+                  <span>Hosted by</span>
+                  <span className="font-semibold" style={{ color: tokens.text || undefined }}>
+                    {hostDisplay}
+                  </span>
+                  {isVerified && <CheckCircle className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />}
+                </span>
+              )}
+              {event.location && (
+                <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
+                  <MapPin className="w-3.5 h-3.5 shrink-0 text-arvdoul-purple" aria-hidden="true" />
+                  <span className="truncate">{event.location}</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Countdown Pill */}
+          {!isEnded && !isCancelled && startDate && countdown.text && (
+            <div
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 tabular-nums ${
+                countdown.urgent
+                  ? 'bg-rose-500/15 text-rose-500 dark:text-rose-300 border border-rose-500/25'
+                  : 'bg-slate-200/75 dark:bg-white/10 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              <Clock className="w-3 h-3" aria-hidden="true" />
+              <span>{countdown.text}</span>
+            </div>
+          )}
+        </div>
+
+        {shortDescription && (
+          <p
+            className="text-xs leading-relaxed line-clamp-2"
+            style={{ color: tokens.textSecondary || undefined }}
+          >
+            {shortDescription}
+          </p>
+        )}
+
+        {/* Counts + Action Buttons */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-white/[0.08]">
+          <div className="flex items-center gap-2 text-xs tabular-nums" style={{ color: tokens.textSecondary || undefined }}>
+            <span>
+              <strong className="font-semibold" style={{ color: tokens.text || undefined }}>
+                {attendeeCount === null ? '—' : attendeeCount}
+              </strong>{' '}
+              going
+            </span>
+            {interestedCount !== null && interestedCount > 0 && (
+              <span>
+                · <strong className="font-semibold" style={{ color: tokens.text || undefined }}>{interestedCount}</strong> interested
+              </span>
+            )}
+          </div>
+
+          {event?.rsvpEnabled === false || typeof onRSVP !== 'function' || isCancelled ? (
+            <button
+              type="button"
+              onClick={() => onOpenEvent?.(event)}
+              className="min-h-[44px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 shadow-sm hover:brightness-105 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              style={{ background: BRAND_GRADIENT }}
+            >
+              <span>View Event</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           ) : (
-            <div className="flex gap-1.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleRSVP(optimisticStatus === 'waitlisted' ? 'waitlisted' : 'going')}
                 disabled={isLoading || isEnded}
-                aria-pressed={optimisticStatus === 'going' || optimisticStatus === 'waitlisted'}
+                aria-pressed={isGoingOrWaitlisted}
                 aria-label={optimisticStatus === 'waitlisted' ? 'On waitlist' : 'Mark as going'}
                 aria-busy={isLoading}
-                className={`px-2 py-0.5 rounded-full text-[9px] font-semibold transition-all flex items-center gap-1 text-white shadow-md ${
-                  optimisticStatus === 'going' || optimisticStatus === 'waitlisted' ? 'opacity-100 scale-105' : 'opacity-85'
-                } ${isLoading ? 'opacity-50 cursor-wait' : ''}`}
-                style={{ background: neonGradient, boxShadow: buttonGlow }}
+                className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                  isGoingOrWaitlisted
+                    ? 'text-white shadow-sm'
+                    : 'bg-slate-100 dark:bg-white/[0.08] text-slate-800 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-white/15'
+                }`}
+                style={isGoingOrWaitlisted ? { background: BRAND_GRADIENT } : undefined}
               >
-                {optimisticStatus === 'going' || optimisticStatus === 'waitlisted' ? <CheckCircle className="w-2.5 h-2.5" /> : <UserCheck className="w-2.5 h-2.5" />}
-                {optimisticStatus === 'waitlisted' ? 'Waitlisted' : 'Going'}
+                {isGoingOrWaitlisted ? <CheckCircle className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                <span>{optimisticStatus === 'waitlisted' ? 'Waitlisted' : 'Going'}</span>
               </button>
+
               <button
                 type="button"
                 onClick={() => handleRSVP('interested')}
                 disabled={isLoading || isEnded}
-                aria-pressed={optimisticStatus === 'interested'}
+                aria-pressed={isInterested}
                 aria-label="Mark as interested"
                 aria-busy={isLoading}
-                className={`px-2 py-0.5 rounded-full text-[9px] font-semibold transition-all flex items-center gap-1 text-white shadow-md ${
-                  optimisticStatus === 'interested' ? 'opacity-100 scale-105' : 'opacity-85'
-                } ${isLoading ? 'opacity-50 cursor-wait' : ''}`}
-                style={{ background: neonGradient, boxShadow: buttonGlow }}
+                className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition-all disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                  isInterested
+                    ? 'border-purple-400 bg-purple-50 dark:bg-purple-500/20 text-purple-700 dark:text-purple-200'
+                    : 'border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'
+                }`}
               >
-                {optimisticStatus === 'interested' ? <CheckCircle className="w-2.5 h-2.5" /> : <UserPlus className="w-2.5 h-2.5" />}
-                Interested
+                {isInterested ? <CheckCircle className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
+                <span>Interested</span>
               </button>
             </div>
           )}

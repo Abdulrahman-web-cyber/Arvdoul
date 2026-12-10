@@ -348,6 +348,8 @@ class OfflineMessageQueue {
     });
     this.isSyncing = false;
     this.maxAttempts = 5;
+    this._retryTimer = null;
+    this._retryAttempt = 0;
     this.statusListeners = new Set();
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && 'SyncManager' in window) {
       navigator.serviceWorker.ready.then(reg => reg.sync.register('message-queue').catch((e) => {
@@ -358,7 +360,14 @@ class OfflineMessageQueue {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') this.sync();
       });
-      window.addEventListener('online', () => this.sync());
+      window.addEventListener('online', () => {
+        this._retryAttempt = 0;
+        if (this._retryTimer) {
+          clearTimeout(this._retryTimer);
+          this._retryTimer = null;
+        }
+        this.sync();
+      });
     }
   }
 
@@ -495,6 +504,18 @@ class OfflineMessageQueue {
 
   async clear() { const db = await this.dbPromise; await db.clear('queue'); }
 
+  _scheduleRetrySync() {
+    if (typeof window === 'undefined') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (this._retryTimer) return;
+    const delayMs = Math.min(30000, 3000 * Math.pow(2, Math.min(3, this._retryAttempt)));
+    this._retryAttempt = Math.min(4, this._retryAttempt + 1);
+    this._retryTimer = setTimeout(() => {
+      this._retryTimer = null;
+      this.sync();
+    }, delayMs);
+  }
+
   async sync() {
     if (this.isSyncing) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -507,6 +528,7 @@ class OfflineMessageQueue {
       // than guessed.
       const sessionUid = this.service?.auth?.currentUser?.uid || null;
       const queue = await this.getAll();
+      let sentAny = false;
       for (const msg of queue) {
         if (!sessionUid || msg.ownerUid !== sessionUid) continue;
         if (msg.status === 'failed' && (msg.attempts || 0) >= this.maxAttempts) continue;
@@ -514,6 +536,7 @@ class OfflineMessageQueue {
         try {
           const result = await this.service.sendMessage(msg.conversationId, msg.data, { ...(msg.options || {}), offlineRetry: true });
           await this.remove(msg._key);
+          sentAny = true;
           this._emitStatus({ messageId: result?.messageId || msg.id, originalId: msg.id, status: 'sent', conversationId: msg.conversationId });
         } catch (err) {
           const code = String(err?.code || err?.message || '');
@@ -521,8 +544,9 @@ class OfflineMessageQueue {
             || /unavailable|offline|network|rate-limit|fetch|timed?out|deadline-exceeded|aborted|INTERNAL|UNAVAILABLE/i.test(code);
           if (transient) {
             this._emitStatus({ messageId: msg.id || msg._key, conversationId: msg.conversationId, status: 'queued' });
+            this._scheduleRetrySync();
             // Keep at head; retried on the next sync (online event /
-            // visibility change / manual trigger). Never dropped.
+            // visibility change / backoff timer). Never dropped.
             break;
           }
           const attempts = (msg.attempts || 0) + 1;
@@ -533,6 +557,9 @@ class OfflineMessageQueue {
             await this._update(msg._key, { attempts, lastError: String(err?.message || err) });
           }
         }
+      }
+      if (sentAny) {
+        this._retryAttempt = 0;
       }
     } finally {
       this.isSyncing = false;
@@ -1456,6 +1483,54 @@ class UltimateMessagingService {
     });
   }
 
+  _isTransientNetworkError(err, options = {}) {
+    if (options.offlineRetry) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+    const code = String(err?.code || '').toLowerCase();
+    if (
+      code === 'messaging/blocked' ||
+      code === 'messaging/privacy' ||
+      code === 'messaging/request-sent' ||
+      code === 'messaging/channel-post-denied' ||
+      code === 'permission-denied' ||
+      code === 'storage/canceled'
+    ) {
+      return false;
+    }
+    const sig = `${code} ${String(err?.message || '')}`;
+    return /unavailable|offline|network|failed to fetch|timed?out|deadline-exceeded|aborted|econnreset|etimedout|INTERNAL|UNAVAILABLE/i.test(sig);
+  }
+
+  async _queueOfflineMessage(conversationId, messageData, options = {}, idempotencyKey = null, senderId = null) {
+    const uid = senderId || this.auth?.currentUser?.uid || null;
+    const offlineKey = idempotencyKey || options.idempotencyKey || await this._generateIdempotencyKey(messageData, uid, conversationId);
+    await this.offlineQueue.add({
+      id: offlineKey,
+      conversationId,
+      data: messageData,
+      options: { ...options, idempotencyKey: offlineKey },
+    });
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('arvdoul:message-sent', {
+        detail: {
+          conversationId,
+          messageId: offlineKey,
+          senderId: uid,
+          preview: typeof messageData?.content === 'string' ? messageData.content : undefined,
+          type: messageData?.type,
+          queued: true,
+          timestamp: Date.now(),
+        },
+      }));
+    }
+    return {
+      success: true,
+      offlineQueued: true,
+      deliveryState: MESSAGE_DELIVERY_STATES.QUEUED,
+      messageId: offlineKey,
+    };
+  }
+
   async sendMessage(conversationId, messageData, options = {}) {
     await this.ensureInitialized();
     const currentUser = this.auth.currentUser;
@@ -1466,27 +1541,18 @@ class UltimateMessagingService {
     }
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      const offlineKey = options.idempotencyKey || await this._generateIdempotencyKey(messageData, currentUser.uid, conversationId);
-      await this.offlineQueue.add({
-        id: offlineKey,
-        conversationId,
-        data: messageData,
-        options: { ...options, idempotencyKey: offlineKey },
-      });
-      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-        window.dispatchEvent(new CustomEvent('arvdoul:message-sent', {
-          detail: { conversationId, messageId: offlineKey, senderId: currentUser.uid, queued: true, timestamp: Date.now() },
-        }));
-      }
-      return {
-        success: true,
-        offlineQueued: true,
-        deliveryState: MESSAGE_DELIVERY_STATES.QUEUED,
-        messageId: offlineKey,
-      };
+      return this._queueOfflineMessage(conversationId, messageData, options, options.idempotencyKey, currentUser.uid);
     }
 
-    const conv = await this.getConversation(conversationId, { cacheFirst: true });
+    let conv;
+    try {
+      conv = await this.getConversation(conversationId, { cacheFirst: true });
+    } catch (convErr) {
+      if (this._isTransientNetworkError(convErr, options)) {
+        return this._queueOfflineMessage(conversationId, messageData, options, options.idempotencyKey, currentUser.uid);
+      }
+      throw convErr;
+    }
     if (!conv.success) throw new Error(conv.error || 'Conversation not found');
     if (conv.conversation.silencedBy?.includes(currentUser.uid)) {
       throw new Error('You have been muted in this conversation by a moderator');
@@ -1521,6 +1587,9 @@ class UltimateMessagingService {
               reqErr.code = 'messaging/request-sent';
               throw reqErr;
             }
+          }
+          if (this._isTransientNetworkError(err, options)) {
+            return this._queueOfflineMessage(conversationId, messageData, options, options.idempotencyKey, currentUser.uid);
           }
           throw err;
         }
@@ -1648,28 +1717,8 @@ class UltimateMessagingService {
         }
       });
     } catch (sendErr) {
-      const errSignature = String(sendErr?.code || sendErr?.message || '');
-      const isTransient = !options.offlineRetry
-        && ((typeof navigator !== 'undefined' && !navigator.onLine)
-          || /unavailable|offline|network|failed to fetch|timed?out|deadline-exceeded|aborted|INTERNAL|UNAVAILABLE/i.test(errSignature));
-      if (isTransient) {
-        await this.offlineQueue.add({
-          id: idempotencyKey,
-          conversationId,
-          data: messageData,
-          options: { ...options, idempotencyKey },
-        });
-        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-          window.dispatchEvent(new CustomEvent('arvdoul:message-sent', {
-            detail: { conversationId, messageId: idempotencyKey, senderId: currentUser.uid, queued: true, timestamp: Date.now() },
-          }));
-        }
-        return {
-          success: true,
-          offlineQueued: true,
-          deliveryState: MESSAGE_DELIVERY_STATES.QUEUED,
-          messageId: idempotencyKey,
-        };
+      if (this._isTransientNetworkError(sendErr, options)) {
+        return this._queueOfflineMessage(conversationId, messageData, options, idempotencyKey, currentUser.uid);
       }
       throw sendErr;
     }
@@ -2306,11 +2355,21 @@ class UltimateMessagingService {
     await this.ensureInitialized();
     const uid = userId || this.auth?.currentUser?.uid;
     if (!uid || !Array.isArray(conversationIds) || conversationIds.length === 0) return { success: true, cleared: 0 };
-    const targets = conversationIds.filter(Boolean).slice(0, 25);
-    const results = await Promise.allSettled(targets.map((cid) => this.markConversationAsRead(cid, uid)));
-    const cleared = results.filter((r) => r.status === 'fulfilled').length;
-    this._notifyUnreadChanged();
-    return { success: true, cleared };
+    const targets = [...new Set(conversationIds.filter(Boolean))];
+    let cleared = 0;
+    for (let i = 0; i < targets.length; i += 25) {
+      const chunk = targets.slice(i, i + 25);
+      const results = await Promise.allSettled(chunk.map((cid) => this.markConversationAsRead(cid, uid)));
+      cleared += results.filter((r) => r.status === 'fulfilled').length;
+    }
+    const remainingTotal = await this.getTotalUnreadCount(uid).catch(() => null);
+    this._notifyUnreadChanged({
+      userId: uid,
+      allRead: true,
+      cleared,
+      ...(typeof remainingTotal === 'number' ? { totalUnread: remainingTotal } : {}),
+    });
+    return { success: true, cleared, totalUnread: remainingTotal };
   }
 
   /**
@@ -3219,6 +3278,10 @@ class UltimateMessagingService {
       .then(({ removeWarmThread }) => removeWarmThread?.(uid, conversationId))
       .catch(logIgnored('src/services/messagesService.js:3224'));
     this._notifyUnreadChanged({ conversationId, userId: uid, deleted: true });
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('arvdoul:conversation_deleted', { detail: { conversationId, userId: uid } }));
+      window.dispatchEvent(new CustomEvent('arvdoul:conversation-deleted', { detail: { conversationId, userId: uid } }));
+    }
     return { success: true };
   }
 
@@ -4966,6 +5029,48 @@ class UltimateMessagingService {
     });
     // A negative sum is a corrupt projection, never a negative badge.
     return Math.max(0, total);
+  }
+
+  /**
+   * Reconcile positive/negative drift on `user_unread_totals/{uid}/shards` against
+   * an authoritative full inbox snapshot so the bottom-nav badge never stays stuck
+   * when all active threads are already read.
+   */
+  async reconcileTotalUnread(userId, authoritativeTotal) {
+    if (!userId || !Number.isFinite(authoritativeTotal) || authoritativeTotal < 0) return false;
+    await this.ensureInitialized();
+    const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.TOTAL_SHARD_COUNT;
+    const refs = [];
+    for (let shard = 0; shard < shardCount; shard++) {
+      refs.push(this.fs.doc(this.firestore, 'user_unread_totals', userId, 'shards', shard.toString()));
+    }
+    const snaps = await Promise.all(refs.map((ref) => this.fs.getDoc(ref)));
+    let currentSum = 0;
+    snaps.forEach((snap) => {
+      if (snap.exists()) {
+        currentSum += Number(snap.data()?.count) || 0;
+      }
+    });
+    const clampedCurrent = Math.max(0, currentSum);
+    if (authoritativeTotal === 0 && (clampedCurrent !== 0 || currentSum !== 0)) {
+      await Promise.all(
+        snaps.map((snap, idx) => {
+          const val = snap.exists() ? (Number(snap.data()?.count) || 0) : 0;
+          if (val !== 0) {
+            return this.fs.setDoc(refs[idx], { count: 0, updatedAt: this.fs.serverTimestamp() });
+          }
+          return Promise.resolve();
+        })
+      );
+      this._notifyUnreadChanged({ userId, totalUnread: 0, reconciled: true });
+      return true;
+    }
+    if (clampedCurrent !== authoritativeTotal) {
+      await this._adjustTotalUnread(userId, authoritativeTotal - currentSum);
+      this._notifyUnreadChanged({ userId, totalUnread: authoritativeTotal, reconciled: true });
+      return true;
+    }
+    return false;
   }
 
   async getUnreadCount(userId, conversationId) {

@@ -1134,8 +1134,8 @@ function BottomNav() {
             "
             style={{
               isolation: "isolate",
-              background: !blurEnabled
-                ? (dark ? "rgba(3,7,27,0.96)" : "rgba(246,248,252,0.96)")
+              background: !blurEnabled || tier !== "liquid"
+                ? (dark ? "#080F2E" : "#FFFFFF")
                 : dark
                   ? [
                       "linear-gradient(180deg,rgba(255,255,255,.04) 0%,rgba(255,255,255,.02) 34%,rgba(255,255,255,.01) 100%)",
@@ -1146,13 +1146,17 @@ function BottomNav() {
                       "linear-gradient(180deg,rgba(255,255,255,.65) 0%,rgba(255,255,255,.45) 38%,rgba(255,255,255,.35) 100%)",
                       "linear-gradient(108deg,rgba(200,43,255,.02) 0%,transparent 27%,rgba(68,49,247,.02) 55%,rgba(5,91,251,.015) 100%)",
                     ].join(","),
-              border: dark
-                ? "1px solid rgba(255,255,255,.1)"
-                : "1px solid rgba(255,255,255,.8)",
-              boxShadow: dark
-                ? "0 24px 58px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.1),inset 0 -1px 0 rgba(0,0,0,.15)"
-                : "0 22px 52px rgba(17,24,39,.1),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(0,0,0,.03)",
-              ...(blurEnabled
+              border: !blurEnabled || tier !== "liquid"
+                ? (dark ? "1px solid rgba(255,255,255,.12)" : "1px solid rgba(15,23,42,.10)")
+                : dark
+                  ? "1px solid rgba(255,255,255,.1)"
+                  : "1px solid rgba(255,255,255,.8)",
+              boxShadow: !blurEnabled || tier !== "liquid"
+                ? (dark ? "0 10px 24px rgba(0,0,0,.45)" : "0 8px 20px rgba(15,23,42,.10)")
+                : dark
+                  ? "0 24px 58px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.1),inset 0 -1px 0 rgba(0,0,0,.15)"
+                  : "0 22px 52px rgba(17,24,39,.1),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(0,0,0,.03)",
+              ...(blurEnabled && tier === "liquid"
                 ? {
                     backdropFilter: "blur(35px) saturate(180%)",
                     WebkitBackdropFilter: "blur(35px) saturate(180%)",
@@ -1160,104 +1164,108 @@ function BottomNav() {
                 : {}),
             }}
           >
-                {/* Layer 1: Inner rim */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-[2px] rounded-[28px] border"
-                  style={{
-                    borderColor: dark ? "rgba(255,255,255,.06)" : "rgba(17,24,39,.05)",
-                  }}
-                />
+                {blurEnabled && tier === "liquid" && (
+                  <>
+                    {/* Layer 1: Inner rim */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-[2px] rounded-[28px] border"
+                      style={{
+                        borderColor: dark ? "rgba(255,255,255,.06)" : "rgba(17,24,39,.05)",
+                      }}
+                    />
 
-                {/* Layer 2: Top bevel */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-[34px] top-[1px] h-px rounded-full"
-                  style={{
-                    background: dark
-                      ? "linear-gradient(90deg,transparent,rgba(255,255,255,.25) 27%,rgba(255,255,255,.3) 50%,rgba(255,255,255,.2) 73%,transparent)"
-                      : "linear-gradient(90deg,transparent,rgba(255,255,255,.8) 27%,rgba(255,255,255,1) 50%,rgba(255,255,255,.8) 73%,transparent)",
-                  }}
-                />
+                    {/* Layer 2: Top bevel */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-[34px] top-[1px] h-px rounded-full"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(90deg,transparent,rgba(255,255,255,.25) 27%,rgba(255,255,255,.3) 50%,rgba(255,255,255,.2) 73%,transparent)"
+                          : "linear-gradient(90deg,transparent,rgba(255,255,255,.8) 27%,rgba(255,255,255,1) 50%,rgba(255,255,255,.8) 73%,transparent)",
+                      }}
+                    />
 
-                {/* Layer 3: Diagonal refraction */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-[30px]"
-                  style={{
-                    background:
-                      "linear-gradient(106deg,transparent 9%,rgba(255,255,255,.015) 33%,rgba(255,255,255,.05) 49%,rgba(255,255,255,.015) 64%,transparent 91%)",
-                  }}
-                />
+                    {/* Layer 3: Diagonal refraction */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[30px]"
+                      style={{
+                        background:
+                          "linear-gradient(106deg,transparent 9%,rgba(255,255,255,.015) 33%,rgba(255,255,255,.05) 49%,rgba(255,255,255,.015) 64%,transparent 91%)",
+                      }}
+                    />
 
-                {/* Layer 4: Outer glass reflection */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-[30px]"
-                  style={{
-                    background: dark
-                      ? "linear-gradient(145deg,rgba(255,255,255,.04) 0%,transparent 40%,rgba(255,255,255,.03) 100%)"
-                      : "linear-gradient(145deg,rgba(255,255,255,.1) 0%,transparent 40%,rgba(255,255,255,.08) 100%)",
-                  }}
-                />
+                    {/* Layer 4: Outer glass reflection */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[30px]"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(145deg,rgba(255,255,255,.04) 0%,transparent 40%,rgba(255,255,255,.03) 100%)"
+                          : "linear-gradient(145deg,rgba(255,255,255,.1) 0%,transparent 40%,rgba(255,255,255,.08) 100%)",
+                      }}
+                    />
 
-                {/* Layer 5: Left wall */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute bottom-[10px] left-[2px] top-[12px] w-px"
-                  style={{
-                    background: dark
-                      ? "linear-gradient(180deg,transparent,rgba(200,43,255,.15) 46%,rgba(255,255,255,.1),transparent)"
-                      : `linear-gradient(180deg,transparent,${brandRgba(0.08)} 46%,rgba(255,255,255,.7),transparent)`,
-                  }}
-                />
+                    {/* Layer 5: Left wall */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-[10px] left-[2px] top-[12px] w-px"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(180deg,transparent,rgba(200,43,255,.15) 46%,rgba(255,255,255,.1),transparent)"
+                          : `linear-gradient(180deg,transparent,${brandRgba(0.08)} 46%,rgba(255,255,255,.7),transparent)`,
+                      }}
+                    />
 
-                {/* Layer 6: Right wall */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute bottom-[10px] right-[2px] top-[12px] w-px"
-                  style={{
-                    background: dark
-                      ? "linear-gradient(180deg,transparent,rgba(5,91,251,.15) 46%,rgba(255,255,255,.09),transparent)"
-                      : "linear-gradient(180deg,transparent,rgba(5,91,251,.07) 46%,rgba(255,255,255,.65),transparent)",
-                  }}
-                />
+                    {/* Layer 6: Right wall */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-[10px] right-[2px] top-[12px] w-px"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(180deg,transparent,rgba(5,91,251,.15) 46%,rgba(255,255,255,.09),transparent)"
+                          : "linear-gradient(180deg,transparent,rgba(5,91,251,.07) 46%,rgba(255,255,255,.65),transparent)",
+                      }}
+                    />
 
-                {/* Layer 7: Center dome bridge */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-1/2 top-[-13px] z-[4] h-[42px] w-[126px] -translate-x-1/2 rounded-t-[70px] border-t"
-                  style={{
-                    background: dark
-                      ? "radial-gradient(ellipse at 50% 100%,rgba(255,255,255,.05),transparent 69%)"
-                      : "radial-gradient(ellipse at 50% 100%,rgba(255,255,255,.6),transparent 69%)",
-                    borderTopColor: dark
-                      ? "rgba(255,255,255,.1)"
-                      : "rgba(255,255,255,.9)",
-                  }}
-                />
+                    {/* Layer 7: Center dome bridge */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-1/2 top-[-13px] z-[4] h-[42px] w-[126px] -translate-x-1/2 rounded-t-[70px] border-t"
+                      style={{
+                        background: dark
+                          ? "radial-gradient(ellipse at 50% 100%,rgba(255,255,255,.05),transparent 69%)"
+                          : "radial-gradient(ellipse at 50% 100%,rgba(255,255,255,.6),transparent 69%)",
+                        borderTopColor: dark
+                          ? "rgba(255,255,255,.1)"
+                          : "rgba(255,255,255,.9)",
+                      }}
+                    />
 
-                {/* Layer 8: Lower optical edge */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-[34px] bottom-[3px] h-px rounded-full"
-                  style={{
-                    background: dark
-                      ? "linear-gradient(90deg,transparent,rgba(255,255,255,.06) 25%,rgba(255,255,255,.12) 50%,rgba(255,255,255,.06) 75%,transparent)"
-                      : "linear-gradient(90deg,transparent,rgba(255,255,255,.5) 25%,rgba(255,255,255,.8) 50%,rgba(255,255,255,.5) 75%,transparent)",
-                  }}
-                />
+                    {/* Layer 8: Lower optical edge */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-[34px] bottom-[3px] h-px rounded-full"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(90deg,transparent,rgba(255,255,255,.06) 25%,rgba(255,255,255,.12) 50%,rgba(255,255,255,.06) 75%,transparent)"
+                          : "linear-gradient(90deg,transparent,rgba(255,255,255,.5) 25%,rgba(255,255,255,.8) 50%,rgba(255,255,255,.5) 75%,transparent)",
+                      }}
+                    />
 
-                {/* Layer 9: Bottom reflection */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-[100px] bottom-0 h-[10px] rounded-full"
-                  style={{
-                    background: dark
-                      ? "linear-gradient(180deg,transparent,rgba(255,255,255,.02))"
-                      : "linear-gradient(180deg,transparent,rgba(255,255,255,.2))",
-                  }}
-                />
+                    {/* Layer 9: Bottom reflection */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-[100px] bottom-0 h-[10px] rounded-full"
+                      style={{
+                        background: dark
+                          ? "linear-gradient(180deg,transparent,rgba(255,255,255,.02))"
+                          : "linear-gradient(180deg,transparent,rgba(255,255,255,.2))",
+                      }}
+                    />
+                  </>
+                )}
 
                 {/* Content grid */}
                 <div className="relative z-20 grid h-[68px] w-full grid-cols-[repeat(3,minmax(0,1fr))_68px_repeat(3,minmax(0,1fr))] items-start gap-0 px-[2px]">

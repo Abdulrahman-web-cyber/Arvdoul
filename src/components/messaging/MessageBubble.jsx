@@ -3,6 +3,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { MESSAGING_CONFIG } from '../../services/messagesService.js';
 import {
   sanitizeExternalUrl,
@@ -174,6 +175,8 @@ const MessageBubble = React.memo(
       () => buildWaveformBars(message?.id || message?.media?.url, 24),
       [message?.id, message?.media?.url]
     );
+
+    const { blurEnabled } = useAdaptiveMaterial();
 
     if (!message) return null;
 
@@ -368,7 +371,7 @@ const MessageBubble = React.memo(
             type="button"
             onClick={() => onToggleSelect?.(message)}
             aria-label={isSelected ? 'Deselect message' : 'Select message'}
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full shrink-0 self-center"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full shrink-0 self-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             {isSelected
               ? <CheckSquare className="w-5 h-5 text-arvdoul-purple" />
@@ -1194,7 +1197,7 @@ const MessageBubble = React.memo(
                           onNavigate(`/call/${callConvId}?type=${callType}`);
                         }}
                         className={cn(
-                          'min-h-[36px] px-2.5 rounded-xl text-[11px] font-bold shrink-0 inline-flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white',
+                          'min-h-[44px] px-3 rounded-xl text-[11px] font-bold shrink-0 inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white',
                           isOwn
                             ? 'bg-white/20 hover:bg-white/30 text-white'
                             : isDark
@@ -1202,7 +1205,7 @@ const MessageBubble = React.memo(
                               : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
                         )}
                       >
-                        <Phone className="w-3 h-3" aria-hidden="true" />
+                        <Phone className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Call back</span>
                       </button>
                     )}
@@ -1240,9 +1243,11 @@ const MessageBubble = React.memo(
                     onClick={() => handleReaction(emoji)}
                     aria-label={`Toggle ${emoji} reaction`}
                     className={cn(
-                      'px-2 py-0.5 rounded-full text-xs flex items-center gap-1 border transition-transform active:scale-95 tabular-nums',
+                      'min-h-[28px] px-2.5 py-0.5 rounded-full text-xs flex items-center gap-1 border transition-transform active:scale-95 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       reactedByMe
-                        ? 'bg-purple-500/20 border-purple-400 text-purple-200'
+                        ? (isDark
+                          ? 'bg-purple-500/25 border-purple-400 text-purple-200'
+                          : 'bg-purple-50 border-purple-400 text-purple-700 font-semibold')
                         : isDark
                           ? 'bg-[#121B3A] text-white border-white/10 hover:border-purple-400/50'
                           : 'bg-white text-slate-800 border-slate-200 hover:border-purple-400'
@@ -1272,7 +1277,7 @@ const MessageBubble = React.memo(
             {message.encrypted && <Lock className="w-3 h-3 text-emerald-400" aria-label="End-to-end encrypted" />}
             {isPinned && <Pin className="w-3 h-3 text-purple-400 rotate-45" aria-label="Pinned" />}
             {(deliveryState === MESSAGE_DELIVERY_STATES.QUEUED || _queued) && (
-              <span className="text-amber-400 font-medium">Waiting for internet</span>
+              <span className="text-amber-400 font-medium">Queued · Waiting for internet</span>
             )}
             <span>{time}</span>
             {getStatusIcon()}
@@ -1317,10 +1322,13 @@ const MessageBubble = React.memo(
               />
               <div
                 className={cn(
-                  'absolute z-50 p-1.5 rounded-2xl shadow-2xl border backdrop-blur-2xl',
+                  'absolute z-50 p-1.5 rounded-2xl shadow-2xl border',
+                  blurEnabled && 'backdrop-blur-2xl',
                   preferMenuBelow ? 'top-full mt-2' : 'bottom-full mb-2',
                   isOwn ? 'right-0' : 'left-0',
-                  isDark ? 'bg-[#0B1230]/95 border-white/15' : 'bg-white/95 border-slate-200'
+                  isDark
+                    ? (blurEnabled ? 'bg-[#0B1230]/95 border-white/15' : 'bg-[#0B1230] border-white/15')
+                    : (blurEnabled ? 'bg-white/95 border-slate-200' : 'bg-white border-slate-200')
                 )}
               >
                 <div className="flex items-center gap-1">
@@ -1377,12 +1385,13 @@ const MessageBubble = React.memo(
               />
               <div
                 className={cn(
-                  'absolute z-50 w-48 rounded-2xl shadow-2xl overflow-hidden border p-1.5 backdrop-blur-2xl',
+                  'absolute z-50 w-48 rounded-2xl shadow-2xl overflow-hidden border p-1.5',
+                  blurEnabled && 'backdrop-blur-2xl',
                   preferMenuBelow ? 'top-full mt-2' : 'bottom-full mb-2',
                   isOwn ? 'right-0' : 'left-0',
                   isDark
-                    ? 'bg-[#0B1230]/95 border-white/15 text-slate-200'
-                    : 'bg-white/95 border-slate-200 text-slate-800'
+                    ? (blurEnabled ? 'bg-[#0B1230]/95 border-white/15 text-slate-200' : 'bg-[#0B1230] border-white/15 text-slate-200')
+                    : (blurEnabled ? 'bg-white/95 border-slate-200 text-slate-800' : 'bg-white border-slate-200 text-slate-800')
                 )}
               >
                 <button

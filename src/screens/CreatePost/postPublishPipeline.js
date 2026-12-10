@@ -3,7 +3,6 @@ import { logger as __log } from '../../utils/Logger.js';
 import DOMPurify from 'dompurify';
 import { v4 as uuidv4 } from 'uuid';
 import { LOCAL_POSTS_KEY } from '../../utils/localContentCache.js';
-import logger from '../../utils/Logger.js';
 import { pickDisplayName, deriveHandle } from '../../services/profileReadModel.js';
 import {
   uploadComposerMedia,
@@ -542,6 +541,9 @@ export async function executePostPublish({
       updatePayload['question.text'] = effectiveText;
     } else if (effectiveType === 'event') {
       const existingEventId = current.typeData?.event?.id || null;
+      const resolvedEventType =
+        current.typeData?.event?.type ||
+        (current.typeData?.event?.location ? 'physical' : 'digital');
       if (existingEventId) {
         try {
           const { getEventService } = await import('../../services/eventService.js');
@@ -553,6 +555,8 @@ export async function executePostPublish({
               description: current.typeData?.event?.description || '',
               coverImage: current.typeData?.event?.coverImage || '',
               startDate: current.typeData?.event?.date ? new Date(current.typeData.event.date) : null,
+              endDate: current.typeData?.event?.endDate ? new Date(current.typeData.event.endDate) : null,
+              type: resolvedEventType,
               location: current.typeData?.event?.location || '',
               locationLat: current.typeData?.event?.locationData?.lat ?? null,
               locationLng: current.typeData?.event?.locationData?.lng ?? null,
@@ -568,7 +572,9 @@ export async function executePostPublish({
       updatePayload.event = {
         id: existingEventId,
         title: effectiveText,
-        date: current.typeData?.event?.date,
+        type: resolvedEventType,
+        date: current.typeData?.event?.date || null,
+        endDate: current.typeData?.event?.endDate || null,
         location: current.typeData?.event?.location || '',
         locationData: current.typeData?.event?.locationData || null,
         description: current.typeData?.event?.description || '',
@@ -823,6 +829,9 @@ export async function executePostPublish({
           ? current.typeData.video.url
           : '');
 
+      const resolvedEventType =
+        current.typeData?.event?.type ||
+        (current.typeData?.event?.location ? 'physical' : 'digital');
       let linkedEventId = current.typeData?.event?.id || null;
       if (effectiveType === 'event' && !isScheduled && !linkedEventId) {
         try {
@@ -833,12 +842,18 @@ export async function executePostPublish({
             description: current.typeData?.event?.description || '',
             coverImage: current.typeData?.event?.coverImage || uploadedMedia[0]?.url || '',
             startDate: current.typeData?.event?.date ? new Date(current.typeData.event.date) : null,
+            endDate: current.typeData?.event?.endDate ? new Date(current.typeData.event.endDate) : null,
             timezone: current.typeData?.event?.timezone || 'UTC',
             location: current.typeData?.event?.location || '',
             locationLat: current.typeData?.event?.locationData?.lat ?? null,
             locationLng: current.typeData?.event?.locationData?.lng ?? null,
-            type: current.typeData?.event?.location ? 'physical' : 'digital',
+            type: resolvedEventType,
             capacity: current.typeData?.event?.capacity ?? 0,
+            tickets: {
+              isFree: true,
+              registrationRequired: current.typeData?.event?.rsvpEnabled !== false,
+              tiers: [{ name: 'General', price: 0, quantity: current.typeData?.event?.capacity || 100 }],
+            },
             communityId: communityId || null,
           });
           if (createdEvent?.id) {
@@ -849,7 +864,7 @@ export async function executePostPublish({
               // The post goes live and links this event; leaving it in draft
               // without telling anyone made a published event silently invisible.
               eventPublishError = publishErr?.message || 'Could not publish the linked event';
-              logger.warn('[postPublishPipeline] Linked event publish failed', { eventId: createdEvent.id, error: publishErr?.message });
+              __log.warn('[postPublishPipeline] Linked event publish failed', { eventId: createdEvent.id, error: publishErr?.message });
             }
           }
         } catch (eventCreateErr) {
@@ -919,7 +934,9 @@ export async function executePostPublish({
             ? {
                 id: linkedEventId,
                 title: effectiveText,
-                date: current.typeData?.event?.date,
+                type: resolvedEventType,
+                date: current.typeData?.event?.date || null,
+                endDate: current.typeData?.event?.endDate || null,
                 location: current.typeData?.event?.location || '',
                 locationData: current.typeData?.event?.locationData || null,
                 description: current.typeData?.event?.description || '',

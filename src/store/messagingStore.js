@@ -648,6 +648,29 @@ export const useMessagingStore = create((set, get) => ({
     );
   },
 
+  deleteConversation: async (conversationId, userId) => {
+    const resolvedUid = userId || messagingService.getService?.()?.auth?.currentUser?.uid;
+    if (!conversationId || !resolvedUid) return { success: false };
+    const result = await messagingService.deleteConversation(conversationId, resolvedUid);
+    set(
+      produce((draft) => {
+        draft.conversations = (draft.conversations || []).filter((c) => c.id !== conversationId);
+        delete draft.unreadCounts[conversationId];
+        draft.totalUnreadCount = Object.values(draft.unreadCounts).reduce((a, b) => a + b, 0);
+        if (draft.selectedConversationId === conversationId) {
+          draft.selectedConversationId = null;
+        }
+        delete draft.messages[conversationId];
+        delete draft.messagesLoading[conversationId];
+        delete draft.messagesHasMore[conversationId];
+        delete draft.messagesNextCursor[conversationId];
+        delete draft.messagesError[conversationId];
+        delete draft.drafts[conversationId];
+      })
+    );
+    return result;
+  },
+
   clearAllSubscriptions: () => {
     const state = get();
     Object.values(state.activeSubscriptions).forEach((unsub) => {

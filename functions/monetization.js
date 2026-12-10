@@ -104,7 +104,13 @@ const createLedgerEntry = (transaction, debitAccount, creditAccount, amount, met
 // SHARDED RATE LIMITER – globally accurate by aggregating all shards
 // ----------------------------------------------------------------------
 const { checkRateLimit } = require('./rateLimit');
-const { LEVEL_GATES, getCreatorCapabilities } = require('./levelConfig.cjs');
+const {
+  LEVEL_GATES,
+  getCreatorCapabilities,
+  coinsToUsdCents,
+  usdCentsToCoins,
+  computeCashEconomics,
+} = require('./levelConfig.cjs');
 const { awardXpSafe } = require('./xpAward');
 
 // ----------------------------------------------------------------------
@@ -1146,12 +1152,18 @@ exports.boostPost = functions.https.onCall(async (data, context) => {
       t.set(admin.firestore().collection('system').doc('coin_supply'),
         { totalCoins: admin.firestore.FieldValue.increment(-totalCost) }, { merge: true });
 
+      const boostGrossUsdCents = coinsToUsdCents(totalCost);
+      const boostServingCostCents = boostGrossUsdCents > 0 ? Math.max(1, Math.ceil(boostGrossUsdCents * 0.1)) : 0;
       t.set(admin.firestore().collection('platform_revenue').doc(`boost_${txRef.id}`), {
         type: 'post_boost',
+        accountingCategory: 'coin_sink_revenue',
         userId: uid,
         postId,
         days,
         grossCoins: totalCost,
+        grossUsdCents: boostGrossUsdCents,
+        servingCostCents: boostServingCostCents,
+        netProfitCents: boostGrossUsdCents - boostServingCostCents,
         currency: 'coins',
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
@@ -1534,6 +1546,107 @@ exports.getSponsoredSearchResult = functions.https.onCall(async (data, context) 
   } catch (err) { throw handleError(err); }
 });
 
+async function _applyStripeReversal({
+  db,
+  eventType,
+  objectId,
+  customerId = null,
+  paymentIntentId = null,
+  refundAmountCents = 0,
+  reason = '',
+  metadata = {},
+  isDispute = false,
+}) {
+  const reversalCents = Math.max(0, Math.round(Number(refundAmountCents) || 0));
+  if (!objectId || reversalCents <= 0) return;
+
+  let userId = metadata?.userId || null;
+  if (!userId && customerId) {
+    const custSnap = await db.collection('users_private').where('stripeCustomerId', '==', customerId).limit(1).get();
+    if (!custSnap.empty) userId = custSnap.docs[0].id;
+  }
+
+  const revRef = db.collection('platform_revenue').doc(`reversal_${eventType}_${objectId}`);
+  const clawbackCoinsRequested = usdCentsToCoins(reversalCents);
+
+  await createFirestoreTransaction(async (t) => {
+    const revSnap = await t.get(revRef);
+    if (revSnap.exists) return;
+
+    let coinsClawedBack = 0;
+    let unrecoveredCoins = clawbackCoinsRequested;
+
+    if (userId) {
+      const { coins: currentCoins, lockedCoins } = await readCoinBalance(t, userId, { fallbackToPublic: true });
+      const available = Math.max(0, currentCoins - Math.max(0, lockedCoins));
+      coinsClawedBack = Math.min(available, clawbackCoinsRequested);
+      unrecoveredCoins = Math.max(0, clawbackCoinsRequested - coinsClawedBack);
+
+      if (coinsClawedBack > 0) {
+        const nextCoins = Math.max(0, currentCoins - coinsClawedBack);
+        writeCoinBalance(t, userId, { coins: nextCoins });
+        const txRef = db.collection('coin_transactions').doc();
+        t.set(txRef, {
+          userId,
+          type: 'debit',
+          amount: coinsClawedBack,
+          reason: isDispute ? 'chargeback_clawback' : 'refund_clawback',
+          metadata: { eventType, objectId, paymentIntentId, refundAmountCents: reversalCents },
+          idempotencyKey: `reversal_${eventType}_${objectId}`,
+          balanceAfter: nextCoins,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+        });
+        createLedgerEntry(t, `users:${userId}`, 'system:coin_supply', coinsClawedBack, {
+          reason: isDispute ? 'chargeback_clawback' : 'refund_clawback',
+          transactionId: txRef.id,
+        });
+        t.set(db.collection('system').doc('coin_supply'), {
+          totalCoins: admin.firestore.FieldValue.increment(-coinsClawedBack),
+        }, { merge: true });
+      }
+
+      if (isDispute || unrecoveredCoins > 0) {
+        t.set(db.collection('users_private').doc(userId), {
+          payoutHold: true,
+          disputeHoldReason: reason || eventType,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+        t.set(db.collection('admin_notifications').doc(`rev_${eventType}_${objectId}`), {
+          type: isDispute ? 'stripe_dispute_alert' : 'stripe_refund_shortfall',
+          userId,
+          objectId,
+          paymentIntentId,
+          reversalCents,
+          clawbackCoinsRequested,
+          coinsClawedBack,
+          unrecoveredCoins,
+          reason: reason || eventType,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
+    }
+
+    t.set(revRef, {
+      type: isDispute ? 'charge_dispute' : 'charge_reversal',
+      accountingCategory: 'reversal',
+      eventType,
+      objectId,
+      userId: userId || null,
+      customerId: customerId || null,
+      paymentIntentId: paymentIntentId || null,
+      grossCents: -reversalCents,
+      netProfitCents: -reversalCents,
+      clawbackCoinsRequested,
+      coinsClawedBack,
+      unrecoveredCoins,
+      currency: 'usd',
+      reason: reason || eventType,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  });
+}
+
 // ----------------------------------------------------------------------
 // 10. Stripe Webhook – handle subscription events, payouts, etc.
 // ----------------------------------------------------------------------
@@ -1582,39 +1695,41 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
           latestInvoice: invoice.id,
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
+        const tier = subData.tier;
+        const coinAmount = SUBSCRIPTION_TIERS[tier]?.coinsPerMonth || subData.coinsPerMonth || 0;
+        const billingReason = invoice.billing_reason || '';
+        const invoicePaid = invoice.paid === true || Number(invoice.amount_paid || 0) > 0;
+        const grantsCoins = invoicePaid
+          && (billingReason === 'subscription_cycle' || billingReason === 'manual');
+        const invoiceGrossCents = Number(invoice.amount_paid || 0);
+        const subCoinLiabilityCents = invoicePaid && coinAmount > 0
+          ? coinsToUsdCents(coinAmount)
+          : 0;
+        const subEcon = computeCashEconomics({
+          grossUsdCents: invoiceGrossCents,
+          coinsLiabilityCents: subCoinLiabilityCents,
+        });
         // Subscription cash revenue. Deterministic id = the Stripe invoice, so
         // a webhook redelivery cannot double-count MRR.
         await db.collection('platform_revenue').doc(`invoice_${invoice.id}`).set({
           type: 'subscription_invoice',
+          accountingCategory: 'recognized_gross',
           userId,
           tier: subData.tier || null,
           invoiceId: invoice.id,
           subscriptionId: subscriptionId || null,
           grossCents: Number(invoice.amount_paid || 0),
+          stripeFeeCents: subEcon.stripeFeeCents,
+          reserveCents: subEcon.reserveCents,
+          coinLiabilityCents: subEcon.coinsLiabilityCents,
+          netRevenueCents: subEcon.netRevenueCents,
+          netProfitCents: subEcon.netProfitCents,
+          marginBps: subEcon.marginBps,
           currency: invoice.currency || 'usd',
           billingReason: invoice.billing_reason || null,
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
           // No TTL: a financial record is retained, never expired by Firestore.
         }, { merge: true });
-        // The tier + monthly grant live on the subscription doc (written at
-        // subscribe time). Never read them from a `config/monetization` doc
-        // that nothing writes — that silently granted 0 coins.
-        const tier = subData.tier;
-        const coinAmount = SUBSCRIPTION_TIERS[tier]?.coinsPerMonth || subData.coinsPerMonth || 0;
-
-        // The first invoice is settled by `createSubscription` itself
-        // (`payment_behavior: 'error_if_incomplete'` charges it at creation),
-        // which fires this event too. Crediting here again paid month one
-        // twice. Only renewal + manual invoices grant; prorations for an
-        // upgrade must not hand out a full month.
-        const billingReason = invoice.billing_reason || '';
-        // Proration invoices (`subscription_update`) are credits/deltas, not a
-        // paid month. Granting a full month there let a user toggle plans and
-        // mint withdrawable coins. Also require the invoice to be genuinely
-        // paid: `payment_succeeded` fires for $0 invoices (coupons, trials).
-        const invoicePaid = invoice.paid === true || Number(invoice.amount_paid || 0) > 0;
-        const grantsCoins = invoicePaid
-          && (billingReason === 'subscription_cycle' || billingReason === 'manual');
         // Dedupe on the INVOICE, not the event id: Stripe redelivers the same
         // invoice with a different event id.
         const invoiceKey = `invoice_${invoice.id}`;
@@ -1735,6 +1850,56 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
           status: 'canceled',
           endedAt: admin.firestore.FieldValue.serverTimestamp(),
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+      }
+      break;
+    }
+
+    case 'charge.refunded': {
+      const charge = event.data.object || {};
+      await _applyStripeReversal({
+        db,
+        eventType: 'refund',
+        objectId: charge.id,
+        customerId: charge.customer || null,
+        paymentIntentId: charge.payment_intent || null,
+        refundAmountCents: Number(charge.amount_refunded || charge.amount || 0),
+        reason: charge.refunds?.data?.[0]?.reason || 'charge_refunded',
+        metadata: charge.metadata || {},
+        isDispute: false,
+      });
+      break;
+    }
+
+    case 'charge.dispute.created': {
+      const dispute = event.data.object || {};
+      await _applyStripeReversal({
+        db,
+        eventType: 'dispute',
+        objectId: dispute.id,
+        customerId: dispute.customer || null,
+        paymentIntentId: dispute.payment_intent || null,
+        refundAmountCents: Number(dispute.amount || 0),
+        reason: dispute.reason || 'charge_dispute',
+        metadata: dispute.metadata || {},
+        isDispute: true,
+      });
+      break;
+    }
+
+    case 'charge.dispute.closed': {
+      const dispute = event.data.object || {};
+      if (dispute.status === 'won' && dispute.id) {
+        const wonCents = Math.max(0, Math.round(Number(dispute.amount || 0)));
+        await db.collection('platform_revenue').doc(`reversal_dispute_won_${dispute.id}`).set({
+          type: 'charge_dispute_won',
+          accountingCategory: 'reversal_recovery',
+          objectId: dispute.id,
+          paymentIntentId: dispute.payment_intent || null,
+          grossCents: wonCents,
+          netProfitCents: wonCents,
+          currency: dispute.currency || 'usd',
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
       }
       break;
@@ -1980,13 +2145,24 @@ exports.purchaseCoins = functions.https.onCall(async (data, context) => {
       });
       const supplyRef = admin.firestore().collection('system').doc('coin_supply');
       t.set(supplyRef, { totalCoins: admin.firestore.FieldValue.increment(pkg.coins) }, { merge: true });
+      const coinEcon = computeCashEconomics({
+        grossUsdCents: pkg.priceUsdCents,
+        coinsLiabilityCents: coinsToUsdCents(pkg.coins),
+      });
       // Real cash revenue, recorded in the same transaction as the coin grant
       // so a credited purchase can never be missing from the ledger.
       t.set(admin.firestore().collection('platform_revenue').doc(`coin_${key}`), {
         type: 'coin_purchase',
+        accountingCategory: 'recognized_gross',
         userId: uid,
         packageId,
         grossCents: pkg.priceUsdCents,
+        stripeFeeCents: coinEcon.stripeFeeCents,
+        reserveCents: coinEcon.reserveCents,
+        coinLiabilityCents: coinEcon.coinsLiabilityCents,
+        netRevenueCents: coinEcon.netRevenueCents,
+        netProfitCents: coinEcon.netProfitCents,
+        marginBps: coinEcon.marginBps,
         currency: 'usd',
         stripePaymentIntentId: paymentIntent.id,
         idempotencyKey: key,
@@ -2087,6 +2263,9 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
       );
     }
     const stripeSubscriptionId = sub.id;
+    const latestInvoiceId = typeof sub.latest_invoice === 'string'
+      ? sub.latest_invoice
+      : (sub.latest_invoice?.id || null);
 
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
@@ -2110,9 +2289,35 @@ exports.createSubscription = functions.https.onCall(async (data, context) => {
       t.set(subRef, {
         userId: uid, tier, status: 'active', cancelAtPeriodEnd: false,
         coinsPerMonth: tierCfg.coinsPerMonth,
+        latestInvoice: latestInvoiceId,
         currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
         stripeSubscriptionId, createdAt: serverTS(), updatedAt: serverTS(),
       });
+
+      if (latestInvoiceId) {
+        const subEcon = computeCashEconomics({
+          grossUsdCents: tierCfg.priceUsdCents,
+          coinsLiabilityCents: coinsToUsdCents(tierCfg.coinsPerMonth),
+        });
+        t.set(admin.firestore().collection('platform_revenue').doc(`invoice_${latestInvoiceId}`), {
+          type: 'subscription_invoice',
+          accountingCategory: 'recognized_gross',
+          userId: uid,
+          tier,
+          invoiceId: latestInvoiceId,
+          subscriptionId: stripeSubscriptionId,
+          grossCents: tierCfg.priceUsdCents,
+          stripeFeeCents: subEcon.stripeFeeCents,
+          reserveCents: subEcon.reserveCents,
+          coinLiabilityCents: subEcon.coinsLiabilityCents,
+          netRevenueCents: subEcon.netRevenueCents,
+          netProfitCents: subEcon.netProfitCents,
+          marginBps: subEcon.marginBps,
+          currency: 'usd',
+          billingReason: 'subscription_create',
+          createdAt: serverTS(),
+        }, { merge: true });
+      }
 
       const resultData = { success: true, tier, stripeSubscriptionId };
       t.set(ledgerRef, {
@@ -2376,6 +2581,7 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
     const reward = AD_REWARD_PER_30S;
     const key = generateIdempotencyKey(data.idempotencyKey);
     const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
+    const adRef = admin.firestore().collection('ads').doc(adId);
 
     const result = await createFirestoreTransaction(async (t) => {
       const ledgerSnap = await t.get(ledgerRef);
@@ -2386,9 +2592,22 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
         return ledgerSnap.data().result;
       }
 
-      const userRef = admin.firestore().collection('users').doc(uid);
-      const userSnap = await t.get(userRef);
+      const [userSnap, adTxSnap] = await Promise.all([
+        t.get(admin.firestore().collection('users').doc(uid)),
+        t.get(adRef),
+      ]);
       if (!userSnap.exists) throw new functions.https.HttpsError('not-found', 'User not found.');
+      const adTxData = adTxSnap.exists ? adTxSnap.data() : ad;
+      const coinLiabilityCents = Math.max(1, coinsToUsdCents(reward));
+      const estimatedAdRevenueCents = Math.max(
+        coinLiabilityCents + 1,
+        Number(adTxData?.revenuePerViewCents) || (adTxData?.ecpmCents ? Math.round(Number(adTxData.ecpmCents) / 1000) : 2)
+      );
+      const campaignBudgetCents = Number(adTxData?.budgetCents || 0);
+      const campaignSpentCents = Number(adTxData?.spentCents || 0);
+      if (campaignBudgetCents > 0 && campaignSpentCents + estimatedAdRevenueCents > campaignBudgetCents) {
+        throw new functions.https.HttpsError('failed-precondition', 'Ad campaign reward budget exhausted.');
+      }
 
       const { coins: oldBalance } = await readCoinBalance(t, uid, { fallbackToPublic: true });
       const newBalance = oldBalance + reward;
@@ -2398,6 +2617,26 @@ exports.watchAd = functions.https.onCall(async (data, context) => {
         { totalCoins: admin.firestore.FieldValue.increment(reward) },
         { merge: true }
       );
+
+      if (adTxSnap.exists && campaignBudgetCents > 0) {
+        t.update(adRef, {
+          spentCents: admin.firestore.FieldValue.increment(estimatedAdRevenueCents),
+        });
+      }
+
+      t.set(admin.firestore().collection('platform_revenue').doc(`watch_${key}`), {
+        type: 'ad_reward_spread',
+        accountingCategory: 'reward_spread',
+        userId: uid,
+        adId,
+        placement,
+        coinsGranted: reward,
+        grossCents: estimatedAdRevenueCents,
+        coinLiabilityCents,
+        netProfitCents: estimatedAdRevenueCents - coinLiabilityCents,
+        currency: 'usd',
+        createdAt: serverTS(),
+      });
 
       const impRef = admin.firestore().collection('ad_impressions').doc();
       t.set(impRef, {

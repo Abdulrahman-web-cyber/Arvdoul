@@ -2,7 +2,7 @@
 import React, { useEffect, useCallback, useState, useRef, useMemo, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
-import { Calendar, CheckCircle2, Eye, EyeOff, MapPin, Save, Upload } from 'lucide-react';
+import { Calendar, CheckCircle2, Eye, EyeOff, Globe, MapPin, Save, Upload, Video, X } from 'lucide-react';
 import 'react-datepicker/dist/react-datepicker.css';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
 import { LazyImage } from '../../components/Shared/LazyImage';
@@ -144,9 +144,13 @@ export default function CreateEvent() {
 
   const [description, setDescription] = useState(event.description || '');
   const [coverImage, setCoverImage] = useState(event.coverImage || '');
+  const [coverUrlError, setCoverUrlError] = useState('');
   const [rsvpEnabled, setRsvpEnabled] = useState(event.rsvpEnabled || false);
   const [capacity, setCapacity] = useState(event.capacity || '');
+  const [capacityError, setCapacityError] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
+
+  const eventType = event.type || 'digital';
 
   useEffect(() => setDescription(event.description || ''), [event.description]);
   useEffect(() => setCoverImage(event.coverImage || ''), [event.coverImage]);
@@ -159,10 +163,19 @@ export default function CreateEvent() {
     return !Number.isNaN(timestamp) && timestamp > Date.now();
   }, [event.date]);
 
+  const isEndDateValid = useMemo(() => {
+    if (!event.endDate) return true;
+    const endTs = Date.parse(event.endDate);
+    if (Number.isNaN(endTs)) return false;
+    if (!event.date) return endTs > Date.now();
+    const startTs = Date.parse(event.date);
+    return Number.isNaN(startTs) || endTs > startTs;
+  }, [event.date, event.endDate]);
+
   useEffect(() => {
-    const ready = content.trim().length > 0 && isDateValid;
+    const ready = content.trim().length > 0 && isDateValid && isEndDateValid;
     dispatch({ type: 'SET_CONTENT_READY', payload: ready });
-  }, [content, isDateValid, dispatch]);
+  }, [content, isDateValid, isEndDateValid, dispatch]);
 
   const [timezone, setTimezone] = useState(event.timezone || getUserTimezone());
   useEffect(() => {
@@ -264,6 +277,7 @@ export default function CreateEvent() {
 
         dispatch({ type: 'SET_EVENT_COVER', payload: result.downloadURL });
         setCoverImage(result.downloadURL);
+        setCoverUrlError('');
         toast.success('Cover image uploaded');
       } catch (err) {
         if (err?.name !== 'AbortError' && !controller.signal.aborted) {
@@ -279,24 +293,29 @@ export default function CreateEvent() {
 
   const handleCoverUrlChange = useCallback(
     (e) => {
-      const raw = e.target.value.trim();
+      const raw = e.target.value;
+      const trimmed = raw.trim();
       let valid = true;
-      if (raw.length > 0) {
+      if (trimmed.length > 0) {
         try {
-          const url = new URL(raw);
+          const url = new URL(trimmed);
           if (!['http:', 'https:'].includes(url.protocol)) valid = false;
         } catch {
           valid = false;
         }
       }
       setCoverImage(raw);
-      dispatch({ type: 'SET_EVENT_COVER', payload: valid ? raw : '' });
-      if (!valid && raw.length > 0) {
-        toast.error('Invalid cover image URL — enter an http or https address');
-      }
+      setCoverUrlError(!valid && trimmed.length > 0 ? 'Enter a valid http:// or https:// image URL' : '');
+      dispatch({ type: 'SET_EVENT_COVER', payload: valid ? trimmed : '' });
     },
     [dispatch]
   );
+
+  const handleClearCover = useCallback(() => {
+    setCoverImage('');
+    setCoverUrlError('');
+    dispatch({ type: 'SET_EVENT_COVER', payload: '' });
+  }, [dispatch]);
 
   const handleNameChange = useCallback(
     (e) => {
@@ -311,6 +330,13 @@ export default function CreateEvent() {
   const handleDateChange = useCallback(
     (date) => {
       dispatch({ type: 'SET_EVENT_DATE', payload: date ? date.toISOString() : null });
+    },
+    [dispatch]
+  );
+
+  const handleEndDateChange = useCallback(
+    (date) => {
+      dispatch({ type: 'SET_EVENT_END_DATE', payload: date ? date.toISOString() : null });
     },
     [dispatch]
   );
@@ -333,6 +359,7 @@ export default function CreateEvent() {
       dispatch({ type: 'SET_EVENT_RSVP', payload: checked });
       if (!checked) {
         setCapacity('');
+        setCapacityError('');
         dispatch({ type: 'SET_EVENT_CAPACITY', payload: null });
       }
     },
@@ -342,17 +369,18 @@ export default function CreateEvent() {
   const handleCapacityChange = useCallback(
     (e) => {
       const value = e.target.value;
+      setCapacity(value);
       if (value === '') {
-        setCapacity('');
+        setCapacityError('');
         dispatch({ type: 'SET_EVENT_CAPACITY', payload: null });
         return;
       }
       const parsed = parseInt(value, 10);
       if (!Number.isNaN(parsed) && parsed >= 1 && parsed <= 100000) {
-        setCapacity(value);
+        setCapacityError('');
         dispatch({ type: 'SET_EVENT_CAPACITY', payload: parsed });
       } else {
-        toast.error('Capacity must be between 1 and 100,000');
+        setCapacityError('Capacity must be between 1 and 100,000');
       }
     },
     [dispatch]
@@ -362,13 +390,15 @@ export default function CreateEvent() {
     () => ({
       name: content,
       date: event.date,
+      endDate: event.endDate,
+      type: eventType,
       location: event.location,
       description,
-      coverImage,
+      coverImage: event.coverImage || '',
       rsvpEnabled,
       capacity: capacity || null,
     }),
-    [content, event.date, event.location, description, coverImage, rsvpEnabled, capacity]
+    [content, event.date, event.endDate, eventType, event.location, description, event.coverImage, rsvpEnabled, capacity]
   );
 
   return (
@@ -413,33 +443,33 @@ export default function CreateEvent() {
 
       {/* Main Form Glass Surface */}
       <div className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label
-              htmlFor="event-name-input"
-              className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block tabular-nums"
-            >
-              Event Name ({content.length}/{MAX_NAME_LENGTH})
-            </label>
-            <input
-              id="event-name-input"
-              type="text"
-              value={content}
-              onChange={handleNameChange}
-              placeholder="Enter event title"
-              maxLength={MAX_NAME_LENGTH}
-              className={INPUT_CLASS}
-              autoFocus
-            />
-          </div>
+        <div>
+          <label
+            htmlFor="event-name-input"
+            className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block tabular-nums"
+          >
+            Event Name ({content.length}/{MAX_NAME_LENGTH})
+          </label>
+          <input
+            id="event-name-input"
+            type="text"
+            value={content}
+            onChange={handleNameChange}
+            placeholder="Enter event title"
+            maxLength={MAX_NAME_LENGTH}
+            className={INPUT_CLASS}
+            autoFocus
+          />
+        </div>
 
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label
               id="event-date-label"
               htmlFor="event-date-picker"
               className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block"
             >
-              Date &amp; Time
+              Start Date &amp; Time
             </label>
             <Suspense fallback={<div className="h-11 animate-pulse bg-slate-200 dark:bg-white/10 rounded-xl" />}>
               <DateTimePicker
@@ -448,15 +478,75 @@ export default function CreateEvent() {
                 onChange={handleDateChange}
                 showTimeSelect
                 dateFormat="Pp"
-                placeholderText="Select date & time"
+                placeholderText="Select start date & time"
                 minDate={new Date()}
                 className={INPUT_CLASS}
                 ariaLabelledBy="event-date-label"
               />
             </Suspense>
             {event.date && !isDateValid && (
-              <p className="text-xs text-rose-500 mt-1">Event date must be in the future.</p>
+              <p className="text-xs text-rose-500 mt-1">Event start date must be in the future.</p>
             )}
+          </div>
+
+          <div>
+            <label
+              id="event-end-date-label"
+              htmlFor="event-end-date-picker"
+              className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block"
+            >
+              End Date &amp; Time (Optional)
+            </label>
+            <Suspense fallback={<div className="h-11 animate-pulse bg-slate-200 dark:bg-white/10 rounded-xl" />}>
+              <DateTimePicker
+                id="event-end-date-picker"
+                selected={event.endDate ? new Date(event.endDate) : null}
+                onChange={handleEndDateChange}
+                showTimeSelect
+                isClearable
+                dateFormat="Pp"
+                placeholderText="Select end date & time"
+                minDate={event.date ? new Date(event.date) : new Date()}
+                className={INPUT_CLASS}
+                ariaLabelledBy="event-end-date-label"
+              />
+            </Suspense>
+            {event.endDate && !isEndDateValid && (
+              <p className="text-xs text-rose-500 mt-1">End date must be after start date.</p>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block">
+            Event Format
+          </span>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { value: 'digital', label: 'Digital', icon: Video },
+              { value: 'physical', label: 'Physical', icon: MapPin },
+              { value: 'hybrid', label: 'Hybrid', icon: Globe },
+            ].map((opt) => {
+              const Icon = opt.icon;
+              const active = eventType === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => dispatch({ type: 'SET_EVENT_TYPE', payload: opt.value })}
+                  style={active ? { background: BRAND_GRADIENT } : undefined}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                    active
+                      ? 'border-transparent text-white shadow-sm'
+                      : 'border-slate-200 dark:border-white/12 bg-white/70 dark:bg-white/[0.04] text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/10'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -466,7 +556,7 @@ export default function CreateEvent() {
               htmlFor="event-location-input"
               className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block tabular-nums"
             >
-              Location ({(event.location || '').length}/{MAX_LOCATION_LENGTH})
+              {eventType === 'digital' ? 'Stream / Meeting Link' : 'Location'} ({(event.location || '').length}/{MAX_LOCATION_LENGTH})
             </label>
             <div className="relative">
               <input
@@ -482,7 +572,7 @@ export default function CreateEvent() {
                 }}
                 onFocus={() => setLocationShow(true)}
                 onBlur={() => setTimeout(() => setLocationShow(false), 200)}
-                placeholder="Search venue or city..."
+                placeholder={eventType === 'digital' ? 'https://... or stream label' : 'Search venue or city...'}
                 maxLength={MAX_LOCATION_LENGTH}
                 className={INPUT_CLASS}
               />
@@ -577,15 +667,37 @@ export default function CreateEvent() {
               }}
             />
 
-            <input
-              id="event-cover-url"
-              type="url"
-              value={coverImage}
-              onChange={handleCoverUrlChange}
-              placeholder="Or paste an https:// image URL"
-              className={`${INPUT_CLASS} flex-1 min-w-[200px]`}
-            />
+            <div className="relative flex-1 min-w-[200px]">
+              <input
+                id="event-cover-url"
+                type="url"
+                value={coverImage}
+                onChange={handleCoverUrlChange}
+                placeholder="Or paste an https:// image URL"
+                className={`${INPUT_CLASS} w-full ${coverImage ? 'pr-11' : ''}`}
+              />
+              {coverImage && (
+                <button
+                  type="button"
+                  aria-label="Clear cover image"
+                  onClick={handleClearCover}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
+
+          {coverUrlError && (
+            <p className="text-xs text-rose-500 mt-1.5">{coverUrlError}</p>
+          )}
+
+          {event.coverImage && !coverUrlError && (
+            <div className="mt-2.5 relative w-full h-32 rounded-xl overflow-hidden border border-slate-200/80 dark:border-white/10">
+              <LazyImage src={event.coverImage} alt="Event cover preview" className="w-full h-full object-cover" />
+            </div>
+          )}
 
           {uploadingCover && (
             <div className="mt-2.5 w-full bg-slate-200 dark:bg-white/10 rounded-full h-1.5 overflow-hidden">
@@ -597,7 +709,7 @@ export default function CreateEvent() {
           )}
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-3 pt-1">
           <label
             htmlFor="event-rsvp-checkbox"
             className="flex items-center gap-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 cursor-pointer min-h-[44px]"
@@ -624,6 +736,9 @@ export default function CreateEvent() {
                 placeholder="Maximum capacity (optional)"
                 className={INPUT_CLASS}
               />
+              {capacityError && (
+                <p className="text-xs text-rose-500 mt-1">{capacityError}</p>
+              )}
             </div>
           )}
         </div>

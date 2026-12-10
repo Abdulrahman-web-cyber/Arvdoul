@@ -15,6 +15,8 @@ export const initialState = {
     poll: { options: [], allowMultiple: false },
     event: {
       date: null,
+      endDate: null,
+      type: 'digital',
       location: '',
       locationData: null,
       description: '',
@@ -324,6 +326,16 @@ export function reducer(state, action) {
         break;
       case 'SET_EVENT_DATE':
         draft.typeData.event.date = action.payload;
+        draft.isDirty = true;
+        pushHistory = true;
+        break;
+      case 'SET_EVENT_END_DATE':
+        draft.typeData.event.endDate = action.payload;
+        draft.isDirty = true;
+        pushHistory = true;
+        break;
+      case 'SET_EVENT_TYPE':
+        draft.typeData.event.type = action.payload;
         draft.isDirty = true;
         pushHistory = true;
         break;

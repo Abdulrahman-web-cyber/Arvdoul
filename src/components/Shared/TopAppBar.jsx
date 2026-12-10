@@ -718,9 +718,11 @@ export const TopAppBar = ({
               isCompact ? "py-1.5 sm:py-2" : "py-2 sm:py-2.5"
             )}
             style={{
-              background: blurEnabled ? tokens.glassBg : (isDark ? "#03071B" : "#F6F8FC"),
-              borderColor: tokens.border,
-              boxShadow: tokens.shadow,
+              background: blurEnabled ? tokens.glassBg : (isDark ? "#080F2E" : "#FFFFFF"),
+              borderColor: blurEnabled ? tokens.border : (isDark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.10)"),
+              boxShadow: blurEnabled
+                ? tokens.shadow
+                : (isDark ? "0 6px 18px rgba(0,0,0,0.4)" : "0 4px 14px rgba(15,23,42,0.08)"),
               ...(blurEnabled
                 ? {
                     backdropFilter: "blur(26px) saturate(180%)",
@@ -730,15 +732,17 @@ export const TopAppBar = ({
             }}
           >
             {/* Subtle glass edge specular highlight */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-6 top-0 h-px rounded-full"
-              style={{
-                background: isDark
-                  ? "linear-gradient(90deg,transparent,rgba(255,255,255,0.22),transparent)"
-                  : "linear-gradient(90deg,transparent,rgba(255,255,255,0.85),transparent)",
-              }}
-            />
+            {blurEnabled && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-6 top-0 h-px rounded-full"
+                style={{
+                  background: isDark
+                    ? "linear-gradient(90deg,transparent,rgba(255,255,255,0.22),transparent)"
+                    : "linear-gradient(90deg,transparent,rgba(255,255,255,0.85),transparent)",
+                }}
+              />
+            )}
 
             {/* Content */}
             <div className="relative z-10">

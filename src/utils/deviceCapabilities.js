@@ -31,13 +31,23 @@ export function getDeviceCapabilities() {
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Determine if device is low-end hardware
-  const isLowMemory = memoryGb <= 2.5;
+  const ua = typeof nav.userAgent === 'string' ? nav.userAgent : '';
+  const isMobileUa = /Android|webOS|iPhone|iPad|iPod|Mobile/i.test(ua);
+
+  // Determine if device is low-end hardware (including budget mobile devices)
+  const isLowMemory = memoryGb <= 3;
+  const isVeryLowCpu = cores <= 2;
+  const isBudgetMobile = isMobileUa && cores <= 4 && memoryGb <= 4;
   const isLowCpu = cores <= 4;
   const isSlowNetwork = effectiveType === 'slow-2g' || effectiveType === '2g' || effectiveType === '3g';
 
   // Overall Low-End classification
-  const isLowEndDevice = isLowMemory || (isLowCpu && isSlowNetwork) || saveData;
+  const isLowEndDevice =
+    isLowMemory ||
+    isVeryLowCpu ||
+    isBudgetMobile ||
+    (isLowCpu && isSlowNetwork) ||
+    saveData;
 
   let networkQuality = 'good';
   if (effectiveType === 'slow-2g' || effectiveType === '2g') {
@@ -75,6 +85,26 @@ export function isLiteModeEnabled() {
 }
 
 /**
+ * Synchronizes adaptive mode classes and data attributes onto `document.documentElement`
+ * so global CSS rules (Lite Mode crisp surfaces, zero blur/shimmer/pulse) take effect immediately.
+ */
+export function syncAdaptiveDocumentAttributes(tuning = null) {
+  if (typeof document === 'undefined' || !document.documentElement) return;
+  const resolved = tuning || getAdaptiveTuning();
+  const root = document.documentElement;
+  const reducedTransparency =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
+  const tier = reducedTransparency ? 'solid' : resolved.isLiteMode || !resolved.enableBackdropBlur ? 'frosted' : 'liquid';
+
+  root.classList.toggle('arvdoul-lite-mode', Boolean(resolved.isLiteMode));
+  root.setAttribute('data-lite-mode', resolved.isLiteMode ? 'true' : 'false');
+  root.setAttribute('data-material-tier', tier);
+  root.setAttribute('data-reduced-motion', resolved.enableComplexMotion ? 'false' : 'true');
+}
+
+/**
  * Sets user preference for Lite Mode.
  * @param {boolean|null} enabled - true to force lite, false to force standard, null to use auto.
  */
@@ -85,6 +115,7 @@ export function setLiteModePreference(enabled) {
     } else {
       localStorage.setItem(LITE_MODE_STORAGE_KEY, String(enabled));
     }
+    syncAdaptiveDocumentAttributes();
     window.dispatchEvent(new Event('arvdoul-litemode-change'));
   } catch {
     // Ignore
@@ -109,6 +140,9 @@ export function getAdaptiveTuning() {
     imageQuality: isLite ? 50 : 80,
     thumbnailMaxWidth: isLite ? 480 : 1080,
     virtualizationOverscan: isLite ? 2 : 5,
+    overscanPx: isLite ? 60 : 150,
+    networkQuality: caps.networkQuality,
+    saveData: caps.saveData,
   };
 }
 
@@ -116,5 +150,6 @@ export default {
   getDeviceCapabilities,
   isLiteModeEnabled,
   setLiteModePreference,
+  syncAdaptiveDocumentAttributes,
   getAdaptiveTuning,
 };

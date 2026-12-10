@@ -18,12 +18,14 @@ import ConfirmProvider from '../components/Shared/ConfirmProvider.jsx';
 import PWAInstallBanner from '../components/common/PWAInstallBanner.jsx';
 import SWUpdateBanner from '../components/common/SWUpdateBanner.jsx';
 import { initAppBackgroundPrefetch } from '../utils/routePrefetcher.js';
+import { getAdaptiveTuning, syncAdaptiveDocumentAttributes } from '../utils/deviceCapabilities.js';
 
 /**
  * System initialization manager
  */
 const SystemInitializer = ({ onReady = () => {} }) => {
   useEffect(() => {
+    syncAdaptiveDocumentAttributes();
     const initialize = async () => {
       try {
         __log.info('🚀 Starting Arvdoul system initialization...');
@@ -131,7 +133,10 @@ const SystemInitializer = ({ onReady = () => {} }) => {
 
         // Schedule proactive warm-cache sweeping & adaptive background prefetch once idle
         const runIdleWarmMaintenance = () => {
-          initAppBackgroundPrefetch();
+          const adaptive = getAdaptiveTuning();
+          if (!adaptive.isLiteMode && !adaptive.saveData && adaptive.networkQuality !== 'poor') {
+            initAppBackgroundPrefetch();
+          }
           let currentUid = null;
           try {
             currentUid = (typeof window !== 'undefined' && (window._arvdoul_auth?.currentUser?.uid || window.localStorage?.getItem('arvdoul_uid') || window.localStorage?.getItem('uid'))) || null;
@@ -180,13 +185,13 @@ const ThemedToaster = () => {
   return (
     <Toaster
       theme={isDark ? 'dark' : 'light'}
-      position="top-center"
-      offset={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
-      mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 58px)', left: 14, right: 14 }}
-      visibleToasts={3}
+      position="bottom-center"
+      offset={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 22px)' }}
+      mobileOffset={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 74px)', left: 12, right: 12 }}
+      visibleToasts={2}
       gap={8}
-      duration={3400}
-      swipeDirections={['top', 'right', 'left']}
+      duration={2800}
+      swipeDirections={['bottom', 'right', 'left']}
       closeButton
       icons={{
         success: <CheckCircle2 className="w-4 h-4 shrink-0" />,

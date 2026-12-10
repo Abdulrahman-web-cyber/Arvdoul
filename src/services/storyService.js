@@ -891,7 +891,7 @@ class UltimateStoryService {
 
     // Always include creator's own active Vibes on first page (including private/selected)
     if (!lastDocId) {
-      const ownStories = await this.getUserStories(userId, { limit: 20 }).catch(() => []);
+      const ownStories = await this.getUserStories(userId, { viewerId: userId, limit: 20 }).catch(() => []);
       ownStories.forEach((s) => {
         if (s?.id && !s.isDeleted && s.moderationStatus !== 'rejected' && !this._isStoryExpired(s) && !seenStoryIds.has(s.id)) {
           seenStoryIds.add(s.id);
@@ -1121,7 +1121,7 @@ class UltimateStoryService {
       const storyIds = feedEntries.map(e => e.storyId).filter(s => s);
       const [feedStories, ownStories] = await Promise.all([
         this._fetchStoriesBatch(storyIds, userId),
-        this.getUserStories(userId, { limit: 20 }).catch(() => []),
+        this.getUserStories(userId, { viewerId: userId, limit: 20 }).catch(() => []),
       ]);
       const mergedById = new Map();
       (ownStories || []).forEach((s) => { if (s?.id) mergedById.set(s.id, s); });
@@ -2174,10 +2174,17 @@ class UltimateStoryService {
           this.fs.orderBy('createdAt', 'desc'),
           this.fs.limit(limitCount)
         );
+        const publicFallbackQ = this.fs.query(
+          this.fs.collection(this.firestore, 'stories'),
+          this.fs.where('userId', '==', userId),
+          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+          this.fs.where('isDeleted', '==', false),
+          this.fs.limit(limitCount)
+        );
 
         const [feedRes, publicRes, hiddenSet] = await Promise.allSettled([
           this.fs.getDocs(feedQ),
-          this.fs.getDocs(publicQ),
+          this.fs.getDocs(publicQ).catch(() => this.fs.getDocs(publicFallbackQ)),
           hiddenPromise,
         ]);
         const hidden = hiddenSet.status === 'fulfilled' && hiddenSet.value instanceof Set
