@@ -21,6 +21,7 @@ import { RouteProgressBar } from '../components/Navigation/RouteProgressBar';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { formatDuration } from '../utils/videoUtils.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
+import SponsoredPostCard from '../components/Ads/SponsoredPostCard.jsx';
 
 /**
  * VideosScreen - World-Class video feed & discovery grid
@@ -333,6 +334,11 @@ const GridView = memo(({
             );
           })}
         </div>
+      </div>
+
+      {/* Sponsored Sparks Discovery Placement */}
+      <div className="mb-6">
+        <SponsoredPostCard placement="sparks" />
       </div>
 
       {/* Grid Items */}

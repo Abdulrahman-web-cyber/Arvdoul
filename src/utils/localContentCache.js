@@ -37,6 +37,7 @@ export const LOCAL_NAV_BADGES_WARM_PREFIX = 'arvdoul_nav_badges_warm_';
 export const LOCAL_PUBLIC_PROFILE_WARM_PREFIX = 'arvdoul_pub_profile_warm_';
 export const LOCAL_PROFILE_POSTS_WARM_PREFIX = 'arvdoul_profile_posts_warm_';
 export const LOCAL_COMMENTS_WARM_PREFIX = 'arvdoul_comments_warm_';
+export const LOCAL_CALLS_WARM_PREFIX = 'arvdoul_calls_warm_';
 
 const CREATE_POST_DB_NAME = 'arvdoul_create_post_v6';
 const CREATE_POST_DB_VERSION = 5;
@@ -1004,6 +1005,9 @@ export function writeWarmConversations(userId, data) {
       peerLevel: c.peerLevel ?? null,
       peerRank: c.peerRank ?? null,
       isAd: Boolean(c.isAd),
+      ctaText: c.isAd ? (c.ctaText || null) : undefined,
+      clickUrl: c.isAd ? (c.clickUrl || null) : undefined,
+      _adData: c.isAd ? (c._adData || null) : undefined,
       participants: Array.isArray(c.participants) ? c.participants : [],
       participantInfo: c.participantInfo || {},
       lastMessage: c.lastMessage || null,
@@ -1025,6 +1029,63 @@ export function writeWarmConversations(userId, data) {
     conversations: compactList(data.conversations),
     messageRequests: compactList(data.messageRequests),
   });
+}
+
+export function patchWarmConversationMeta(userId, conversationId, patch = {}) {
+  if (!userId || !conversationId || !patch || typeof patch !== 'object') return;
+  const warmConvs = readWarmConversations(userId);
+  if (warmConvs && Array.isArray(warmConvs.conversations)) {
+    let changed = false;
+    const nextConvs = warmConvs.conversations.map((c) => {
+      if (!c || c.id !== conversationId) return c;
+      changed = true;
+      return { ...c, ...patch };
+    });
+    if (changed) {
+      writeWarmConversations(userId, {
+        conversations: nextConvs,
+        messageRequests: Array.isArray(warmConvs.messageRequests) ? warmConvs.messageRequests : [],
+      });
+    }
+  }
+  const warmThread = readWarmThread(userId, conversationId);
+  if (warmThread?.conversation) {
+    writeWarmThread(userId, conversationId, {
+      ...warmThread,
+      conversation: {
+        ...warmThread.conversation,
+        ...patch,
+      },
+    });
+  }
+}
+
+/** Synchronous, uid-scoped warm Call History cache */
+export function readWarmCallHistory(userId) {
+  if (!userId) return null;
+  const cached = readWarmJson(`${LOCAL_CALLS_WARM_PREFIX}${userId}`, SHORT_WARM_TTL_MS);
+  return Array.isArray(cached) ? cached : null;
+}
+
+export function writeWarmCallHistory(userId, calls) {
+  if (!userId || !Array.isArray(calls)) return;
+  const compact = calls.slice(0, 30).map((c) => ({
+    id: c.id,
+    conversationId: c.conversationId || null,
+    callerId: c.callerId || null,
+    callerName: c.callerName || null,
+    callerPhoto: c.callerPhoto || null,
+    calleeIds: Array.isArray(c.calleeIds) ? c.calleeIds : [],
+    participants: Array.isArray(c.participants) ? c.participants : [],
+    callType: c.callType || 'audio',
+    isGroup: Boolean(c.isGroup),
+    status: c.status || 'ended',
+    durationSeconds: Number(c.durationSeconds || 0),
+    initiatedAt: c.initiatedAt || null,
+    endedAt: c.endedAt || null,
+    createdAt: c.createdAt || null,
+  }));
+  writeWarmJson(`${LOCAL_CALLS_WARM_PREFIX}${userId}`, compact);
 }
 
 export function patchWarmConversationUnread(userId, conversationId, unreadCount = 0) {
@@ -1388,6 +1449,7 @@ const WARM_PREFIXES_TO_PURGE = [
   LOCAL_PUBLIC_PROFILE_WARM_PREFIX,
   LOCAL_PROFILE_POSTS_WARM_PREFIX,
   LOCAL_COMMENTS_WARM_PREFIX,
+  LOCAL_CALLS_WARM_PREFIX,
   'arvdoul_polls_warm_',
   COMMENT_DRAFT_PREFIX,
   'arvdoul_coins_',
@@ -1470,6 +1532,7 @@ export default {
   LOCAL_PUBLIC_PROFILE_WARM_PREFIX,
   LOCAL_PROFILE_POSTS_WARM_PREFIX,
   LOCAL_COMMENTS_WARM_PREFIX,
+  LOCAL_CALLS_WARM_PREFIX,
   readWarmAnalytics,
   writeWarmAnalytics,
   readWarmNavBadges,
@@ -1501,6 +1564,9 @@ export default {
   readWarmConversations,
   writeWarmConversations,
   patchWarmConversationPreview,
+  patchWarmConversationMeta,
+  readWarmCallHistory,
+  writeWarmCallHistory,
   readWarmThread,
   writeWarmThread,
   removeWarmThread,

@@ -670,7 +670,14 @@ function toMillisSafe(ts) {
 exports.getCallHistory = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
-    await checkRateLimit(uid, 'getCallHistory', 30, 60000);
+    try {
+      await checkRateLimit(uid, 'getCallHistory', 30, 60000);
+    } catch (rlErr) {
+      if (rlErr instanceof functions.https.HttpsError && rlErr.code === 'resource-exhausted') {
+        throw rlErr;
+      }
+      logger.warn('[calls] checkRateLimit non-fatal failure in getCallHistory', { error: rlErr?.message });
+    }
 
     const requestedLimit = Math.min(Math.max(1, Number(data?.limit) || 25), 50);
     let docs = [];
@@ -685,7 +692,14 @@ exports.getCallHistory = functions.https.onCall(async (data, context) => {
     } catch (err) {
       const msg = String(err?.message || '').toLowerCase();
       const code = String(err?.code || '').toLowerCase();
-      if (!code.includes('failed-precondition') && err?.code !== 9 && !msg.includes('index')) {
+      const isIndexError =
+        code.includes('failed-precondition') ||
+        code.includes('failed_precondition') ||
+        err?.code === 9 ||
+        err?.code === '9' ||
+        msg.includes('index') ||
+        msg.includes('requires');
+      if (!isIndexError) {
         throw err;
       }
       usedFallback = true;
@@ -713,7 +727,7 @@ exports.getCallHistory = functions.https.onCall(async (data, context) => {
         initiatedAt: toIsoSafe(d.initiatedAt),
         endedAt: toIsoSafe(d.endedAt),
         createdAt: toIsoSafe(d.createdAt),
-        _sortMs: toMillisSafe(d.createdAt) || toMillisSafe(d.initiatedAt) || 0,
+        _sortMs: toMillisSafe(d.createdAt) || toMillisSafe(d.initiatedAt) || toMillisSafe(d.updatedAt) || 0,
       };
     });
 
@@ -727,6 +741,6 @@ exports.getCallHistory = functions.https.onCall(async (data, context) => {
   } catch (err) {
     if (err instanceof functions.https.HttpsError) throw err;
     logger.error('[calls] getCallHistory failed', { error: err?.message || String(err) });
-    throw httpError('internal', err?.message || 'Unable to retrieve call history');
+    throw httpError('unavailable', 'Unable to retrieve call history right now. Please try again.');
   }
 });

@@ -17,7 +17,7 @@
  */
 
 import cacheManager from './CacheManager.js';
-import { Logger } from './Logger.js';
+import { Logger, logger as fallbackLogger } from './Logger.js';
 import { logIgnored } from './logIgnored.js';
 
 const COUNTER_SHARDS_COLLECTION = 'counter_shards';
@@ -25,7 +25,7 @@ const SUM_CACHE_TTL_MS = 45 * 1000; // 45s cache for summed counters
 const PENDING_DELTA_TTL_MS = 12 * 1000; // Protect just-committed writes from read lag
 const L2_STORAGE_KEY = 'arvdoul_counter_swr_v1';
 const L2_TTL_MS = 10 * 60 * 1000;
-const L2_MAX_ENTRIES = 300;
+const L2_MAX_ENTRIES = 2500;
 const APPLY_CHUNK_CONCURRENCY = 8;
 
 function hashString(str) {
@@ -47,7 +47,7 @@ class CountersManager {
     this.shards = shards;
     this.collection = collection;
     this._persist = Boolean(persist);
-    this.logger = new Logger({ name: 'counters' });
+    this.logger = typeof Logger === 'function' ? new Logger({ name: 'counters' }) : (fallbackLogger || console);
     this._firestore = null;
     this._methods = null;
     this._ensurePromise = null;

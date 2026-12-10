@@ -1315,7 +1315,7 @@ export default function NotificationsScreen() {
     let cancelled = false;
     const refresh = async () => {
       try {
-        const total = await notificationsService.getUnreadTotal(user.uid);
+        const total = await notificationsService.getUnreadTotal(user.uid, { force: true });
         if (!cancelled && Number.isFinite(Number(total))) {
           setAuthoritativeUnread(Math.max(0, Number(total)));
         }
@@ -1356,11 +1356,13 @@ export default function NotificationsScreen() {
       detail: {
         unreadCount,
         pendingNetworkCount: totalPendingNetworkCount,
+        unreadHydrated: authoritativeUnread !== null || notificationsResolved,
+        networkHydrated: Boolean(requestsLoaded && followRequestsLoaded),
         mainTab,
         filterActive: showFilterDropdown || unreadOnly,
       },
     }));
-  }, [unreadCount, totalPendingNetworkCount, mainTab, showFilterDropdown, unreadOnly]);
+  }, [unreadCount, totalPendingNetworkCount, authoritativeUnread, notificationsResolved, requestsLoaded, followRequestsLoaded, mainTab, showFilterDropdown, unreadOnly]);
 
   useEffect(() => {
     const onSearchQuery = (e) => {

@@ -330,8 +330,12 @@ const ProfileFeedGrid = memo(({
     return Math.max(0, base + (viewerLiked ? 1 : 0) - (serverLiked ? 1 : 0));
   }, [likeBaseline, likedPosts]);
   const commentCount = useCallback((item) => {
-    const raw = item?.comments ?? item?.commentsCount;
+    const raw = item?.comments ?? item?.commentsCount ?? item?.stats?.comments;
     return raw === null || raw === undefined || Number.isNaN(Number(raw)) ? '—' : Number(raw);
+  }, []);
+  const shareCount = useCallback((item) => {
+    const raw = item?.shares ?? item?.sharesCount ?? item?.stats?.shares;
+    return raw === null || raw === undefined || Number.isNaN(Number(raw)) ? null : Number(raw);
   }, []);
 
   const handleQuickShare = useCallback(async (e, post) => {
@@ -973,9 +977,11 @@ const ProfileFeedGrid = memo(({
                 ) : (
                   <div className={cn(
                     "w-full h-full flex flex-col justify-between p-4 text-left",
-                    isDark
-                      ? "bg-transparent text-slate-100"
-                      : "bg-white text-slate-800"
+                    isVid
+                      ? "bg-gradient-to-br from-slate-900 via-[#0E1638] to-slate-950 text-white"
+                      : isDark
+                        ? "bg-transparent text-slate-100"
+                        : "bg-white text-slate-800"
                   )}>
                     <div className="space-y-1.5 min-w-0">
                       {isPoll && (
@@ -1471,10 +1477,13 @@ const ProfileFeedGrid = memo(({
                   type="button"
                   onClick={(e) => handleQuickShare(e, item)}
                   aria-label="Share post"
-                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-slate-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[36px] px-2 flex items-center gap-1 rounded-lg hover:bg-slate-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   title="Share post"
                 >
                   <Share2 className="w-4 h-4" />
+                  {shareCount(item) > 0 && (
+                    <span className="text-xs font-semibold tabular-nums">{shareCount(item)}</span>
+                  )}
                 </button>
               </div>
             </div>

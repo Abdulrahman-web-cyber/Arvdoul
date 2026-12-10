@@ -239,8 +239,32 @@ export default function SponsoredPostCard({
   };
 
   // Start Rewarded Ad Watch (only for legacy `ads` inventory)
-  const handleStartWatch = () => {
-    if (ad?.isCampaignAd) return;
+  const handleStartWatch = async () => {
+    if (ad?.isCampaignAd || !ad?.id) return;
+    if (adMobService.isNativeAdMobConfigured()) {
+      setIsClaiming(true);
+      try {
+        const nativeRes = await adMobService.showNativeRewardedAd();
+        if (nativeRes?.shown && nativeRes?.rewarded) {
+          const svc = getMonetizationService();
+          const rewardResult = await svc.watchAd(placement, ad.id, 15, {
+            network: 'admob',
+            adUnitId: nativeRes.adUnitId,
+          });
+          const coins = rewardResult?.coinsAdded ?? AD_REWARD_COINS;
+          toast.success(`You earned +${coins} Arvdoul Coins!`, {
+            description: 'Reward verified and credited to your balance.',
+          });
+          return;
+        }
+      } catch (err) {
+        toast.error('Reward verification failed: ' + (err?.message || 'Try again'));
+        return;
+      } finally {
+        setIsClaiming(false);
+      }
+    }
+
     setIsWatchingModalOpen(true);
     setCountdown(15);
     setIsRewarded(false);

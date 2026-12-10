@@ -749,8 +749,8 @@ class UltimateNotificationsService {
     return code.includes('unauthenticated') || code.includes('permission-denied');
   }
 
-  async _readNotificationStatsFromShards(userId) {
-    const unread = await this._getTotalUnreadCount(userId).catch(() => 0);
+  async _readNotificationStatsFromShards(userId, options = {}) {
+    const unread = await this._getTotalUnreadCount(userId, options).catch(() => 0);
     return {
       success: true,
       // `openRate` is unknown without the totals; 0 would read as a real rate.
@@ -779,7 +779,7 @@ class UltimateNotificationsService {
         return result.data;
       } catch (err) {
         if (this._isStatsAuthError(err)) throw err;
-        const fallback = await this._readNotificationStatsFromShards(userId);
+        const fallback = await this._readNotificationStatsFromShards(userId, { force });
         this._statsCache.set(userId, { value: fallback, ts: Date.now() });
         return fallback;
       } finally {
@@ -1211,9 +1211,9 @@ class UltimateNotificationsService {
   // Authoritative unread total from the sharded counter. Deliberately a
   // one-shot read: ten shard listeners per inbox open cost far more than the
   // number they display, and the screen re-reads on the read-state events.
-  async getUnreadTotal(userId) {
+  async getUnreadTotal(userId, options = {}) {
     await this.ensureInitialized();
-    return this._getTotalUnreadCount(userId);
+    return this._getTotalUnreadCount(userId, options);
   }
 
   _readUnreadAdjustment(userId) {
@@ -1483,10 +1483,10 @@ const notificationsService = {
   markNotificationAsRead: (id, uid) => getNotificationsService().markNotificationAsRead(id, uid),
   markAllAsRead: (uid) => getNotificationsService().markAllAsRead(uid),
   deleteNotification: (id, uid) => getNotificationsService().deleteNotification(id, uid),
-  getNotificationStats: (uid) => getNotificationsService().getNotificationStats(uid),
+  getNotificationStats: (uid, opts) => getNotificationsService().getNotificationStats(uid, opts),
   createBulkNotificationJob: (data) => getNotificationsService().createBulkNotificationJob(data),
   subscribeToUserNotifications: (uid, cb) => getNotificationsService().subscribeToUserNotifications(uid, cb),
-  getUnreadTotal: (uid) => getNotificationsService().getUnreadTotal(uid),
+  getUnreadTotal: (uid, opts) => getNotificationsService().getUnreadTotal(uid, opts),
   unsubscribe: (id) => getNotificationsService().unsubscribe(id),
   requestPushPermission: (uid) => getNotificationsService().requestPushPermission(uid),
   removePushToken: (uid) => getNotificationsService().removePushToken(uid),

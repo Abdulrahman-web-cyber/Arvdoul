@@ -52,13 +52,16 @@ import {
   PhoneOutgoing,
   PhoneMissed,
   Trash2,
+  ExternalLink,
 } from 'lucide-react';
 import { LazyImage } from '../components/Shared/LazyImage';
-import { listDraftConversationMap, clearScopedDraft, toEpochMs } from '../config/messagingContracts.js';
+import { listDraftConversationMap, clearScopedDraft, toEpochMs, sanitizeExternalUrl } from '../config/messagingContracts.js';
 import {
   patchWarmConversationPreview,
   patchWarmConversationUnread,
+  readWarmCallHistory,
   readWarmConversations,
+  writeWarmCallHistory,
   writeWarmConversations,
 } from '../utils/localContentCache.js';
 import { ConversationsSkeleton } from '../components/UI/Skeleton.jsx';
@@ -174,9 +177,12 @@ function mapServiceConversation(c, uid, recentlyReadMs = 0) {
       isAd: true,
       name: c.name || adAuthor?.displayName || 'Sponsored',
       type: 'ad',
-      avatar: c.photoURL || adAuthor?.photoURL || '/assets/sponsored-default.png',
+      avatar: c.photoURL || adAuthor?.photoURL || null,
       verified: false,
       preview: typeof c.lastMessage?.text === 'string' ? c.lastMessage.text : '',
+      ctaText: c.ctaText || c._adData?.ctaText || 'Learn more',
+      clickUrl: c.clickUrl || c._adData?.clickUrl || null,
+      _adData: c._adData || null,
       attachmentType: null,
       isMissedCall: false,
       time: '',
@@ -350,12 +356,14 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     Array.isArray(initialWarmInbox?.messageRequests) ? initialWarmInbox.messageRequests : []
   ));
   const [activeVibeCreators, setActiveVibeCreators] = useState([]);
-  const [callHistory, setCallHistory] = useState([]);
+  const [callHistory, setCallHistory] = useState(() => (uidSeed ? readWarmCallHistory(uidSeed) || [] : []));
   const [loadingCalls, setLoadingCalls] = useState(false);
   const [callsError, setCallsError] = useState(null);
   const [callsNonce, setCallsNonce] = useState(0);
   const [callsLastSeenMs, setCallsLastSeenMs] = useState(() => (uidSeed ? readCallsLastSeenMs(uidSeed) : 0));
   const [callsProfileMap, setCallsProfileMap] = useState({});
+  const [dismissedAdIds, setDismissedAdIds] = useState({});
+  const trackedAdImpressionsRef = useRef(new Set());
   const callsPrefetchedUidRef = useRef(null);
   const [globalResults, setGlobalResults] = useState([]);
   const [searchingGlobal, setSearchingGlobal] = useState(false);
@@ -727,6 +735,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     };
     window.addEventListener('focus', handleFocus);
     window.addEventListener('arvdoul:messages-read', handleReadSync);
+    window.addEventListener('arvdoul:conversation-updated', handleReadSync);
     window.addEventListener('arvdoul:message-sent', handleMessageSent);
     window.addEventListener('arvdoul:draft-changed', handleDraftChanged);
     window.addEventListener('arvdoul:conversation_deleted', handleConvDeleted);
@@ -738,6 +747,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       if (typeof unsubscribeLive === 'function') unsubscribeLive();
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('arvdoul:messages-read', handleReadSync);
+      window.removeEventListener('arvdoul:conversation-updated', handleReadSync);
       window.removeEventListener('arvdoul:message-sent', handleMessageSent);
       window.removeEventListener('arvdoul:draft-changed', handleDraftChanged);
       window.removeEventListener('arvdoul:conversation_deleted', handleConvDeleted);
@@ -1026,7 +1036,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
     if (activeFilter === 'requests' || activeFilter === 'calls') return [];
     const filtered = conversations.filter((item) => {
       if (item.isAd) {
-        return activeFilter === 'all' && !searchQuery.trim() && !pinnedOnly;
+        return !dismissedAdIds[item.id] && activeFilter === 'all' && !searchQuery.trim() && !pinnedOnly;
       }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -1052,7 +1062,55 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       if (msA > 0 || msB > 0) return msB - msA;
       return 0;
     });
-  }, [conversations, searchQuery, activeFilter, pinnedOnly]);
+  }, [conversations, searchQuery, activeFilter, pinnedOnly, dismissedAdIds]);
+
+  const handleTrackInboxAdImpression = useCallback((adItem) => {
+    const adId = adItem?._adData?.adId || adItem?.id;
+    if (!adId || trackedAdImpressionsRef.current.has(adId)) return;
+    trackedAdImpressionsRef.current.add(adId);
+    const placement = adItem?._adData?.placement || 'messages';
+    import('../services/advertisingService.js')
+      .then(({ advertisingService }) => {
+        advertisingService?.recordAdDeliveryEvent?.(
+          adItem?._adData?.campaignId || adId,
+          'impression',
+          placement,
+          user?.uid
+        )?.catch?.(() => {});
+      })
+      .catch(() => {});
+  }, [user?.uid]);
+
+  const handleOpenInboxAd = useCallback((adItem) => {
+    const adId = adItem?._adData?.adId || adItem?.id;
+    const placement = adItem?._adData?.placement || 'messages';
+    import('../services/advertisingService.js')
+      .then(({ advertisingService }) => {
+        advertisingService?.recordAdDeliveryEvent?.(
+          adItem?._adData?.campaignId || adId,
+          'click',
+          placement,
+          user?.uid
+        )?.catch?.(() => {});
+      })
+      .catch(() => {});
+
+    const rawUrl = String(adItem?.clickUrl || adItem?._adData?.clickUrl || '').trim();
+    if (rawUrl.startsWith('/')) {
+      navigate(rawUrl);
+      return;
+    }
+    const safeUrl = sanitizeExternalUrl(rawUrl);
+    if (safeUrl) {
+      const a = document.createElement('a');
+      a.href = safeUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
+    } else {
+      navigate('/ads');
+    }
+  }, [user?.uid, navigate]);
 
   // Live RTDB typing indicators for visible top active rows (zero Firestore listeners)
   const typingWatchKey = useMemo(
@@ -1140,7 +1198,16 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   }, [user?.uid, markingAllRead, hasMore]);
 
   useEffect(() => {
-    setCallsLastSeenMs(user?.uid ? readCallsLastSeenMs(user.uid) : 0);
+    if (!user?.uid) {
+      setCallsLastSeenMs(0);
+      setCallHistory([]);
+      return;
+    }
+    setCallsLastSeenMs(readCallsLastSeenMs(user.uid));
+    const warmCalls = readWarmCallHistory(user.uid);
+    if (Array.isArray(warmCalls) && warmCalls.length > 0) {
+      setCallHistory(warmCalls);
+    }
   }, [user?.uid]);
 
   const unseenMissedCallsCount = useMemo(() => {
@@ -1165,18 +1232,28 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       .then((res) => {
         if (cancelled) return;
         const calls = Array.isArray(res?.calls) ? res.calls : [];
-        if (calls.length > 0) setCallHistory(calls);
+        if (calls.length > 0) {
+          setCallHistory(calls);
+          writeWarmCallHistory(user.uid, calls);
+        }
       })
       .catch(() => { /* best-effort indicator */ });
     return () => { cancelled = true; };
   }, [user?.uid, activeFilter]);
 
-  // Load Call History when Calls tab is selected
+  // Load Call History when Calls tab is selected (warm cache paints immediately; server refreshes)
   useEffect(() => {
     if (activeFilter !== 'calls' || !user?.uid) return undefined;
     let cancelled = false;
+    const warmCalls = readWarmCallHistory(user.uid);
+    const hasWarmCalls = Array.isArray(warmCalls) && warmCalls.length > 0;
+    if (hasWarmCalls && callHistory.length === 0) {
+      setCallHistory(warmCalls);
+    }
     (async () => {
-      setLoadingCalls(true);
+      if (!hasWarmCalls && callHistory.length === 0) {
+        setLoadingCalls(true);
+      }
       setCallsError(null);
       try {
         const [{ getCallService }, { getSocialGraphService }] = await Promise.all([
@@ -1187,6 +1264,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         if (cancelled) return;
         const calls = Array.isArray(res?.calls) ? res.calls : [];
         setCallHistory(calls);
+        writeWarmCallHistory(user.uid, calls);
         const maxCallMs = calls.reduce((acc, c) => (
           Math.max(acc, toEpochMs(c?.endedAt || c?.createdAt || c?.initiatedAt))
         ), Date.now());
@@ -1216,7 +1294,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
             lowerErr.includes('requires an index') || lowerErr.includes('failed-precondition')
               ? 'Call history is syncing. Tap Retry in a moment.'
               : (lowerErr === 'internal' || lowerErr.includes('internal'))
-                ? 'Could not load call history right now. Tap Retry to refresh.'
+                ? 'Could not refresh call history right now. Tap Retry.'
                 : (rawErr || 'Could not load call history')
           );
         }
@@ -1225,6 +1303,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       }
     })();
     return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeFilter, user?.uid, callsNonce]);
 
   // Global cross-conversation message search (bounded parallel scan over top 8 active threads)
@@ -1715,7 +1794,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                           className={cn(
                             'w-full h-full rounded-full object-cover transition-opacity',
                             ownActiveVibe
-                              ? cn('border-2', isDark ? 'border-[#03071B]' : 'border-[#F8FAFC]')
+                              ? cn('border-2', isDark ? 'border-[#03071B]' : 'border-[#F6F8FC]')
                               : 'opacity-85 group-hover:opacity-100'
                           )}
                         />
@@ -1728,7 +1807,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                       title="Add Vibe"
                       className={cn(
                         'absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-arvdoul-gradient text-white flex items-center justify-center border-2 shadow-sm hover:scale-105 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                        isDark ? 'border-[#03071B]' : 'border-[#F8FAFC]'
+                        isDark ? 'border-[#03071B]' : 'border-[#F6F8FC]'
                       )}
                     >
                       <Plus className="w-3 h-3" aria-hidden="true" />
@@ -1758,7 +1837,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                         alt={creator.name}
                         className={cn(
                           'w-full h-full rounded-full object-cover border-2',
-                          isDark ? 'border-[#03071B]' : 'border-[#F8FAFC]'
+                          isDark ? 'border-[#03071B]' : 'border-[#F6F8FC]'
                         )}
                       />
                     </div>
@@ -1844,6 +1923,37 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                 })}
               </div>
             </section>
+          )}
+
+          {/* Missed Calls Indicator Banner */}
+          {activeFilter !== 'calls' && unseenMissedCallsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveFilter('calls')}
+              className={cn(
+                'w-full p-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                isDark
+                  ? 'bg-rose-500/10 border-rose-500/30 hover:border-rose-400/50'
+                  : 'bg-rose-50/90 border-rose-200 hover:border-rose-300'
+              )}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-full bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
+                  <PhoneMissed className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold truncate text-rose-600 dark:text-rose-300">
+                    {unseenMissedCallsCount} missed call{unseenMissedCallsCount === 1 ? '' : 's'}
+                  </p>
+                  <p className={cn('text-[11px] truncate', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                    Tap to review and call back
+                  </p>
+                </div>
+              </div>
+              <span className="text-xs font-semibold text-rose-600 dark:text-rose-300 shrink-0">
+                View Calls
+              </span>
+            </button>
           )}
 
           {/* Pending Message Requests */}
@@ -1977,9 +2087,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
               <h2 className={cn('text-xs font-semibold px-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
                 Recent calls ({callHistory.length})
               </h2>
-              {loadingCalls ? (
+              {loadingCalls && callHistory.length === 0 ? (
                 <ConversationsSkeleton isDark={isDark} count={5} />
-              ) : callsError ? (
+              ) : callsError && callHistory.length === 0 ? (
                 <ErrorState title="Could not load call history" message={callsError} onRetry={() => setCallsNonce((n) => n + 1)} />
               ) : callHistory.length === 0 ? (
                 <div className={cn('text-center py-12 px-4 text-sm', isDark ? 'text-slate-400' : 'text-slate-500')}>
@@ -2124,32 +2234,69 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
 
             {filteredConversations.map((item, rowIdx) => {
               if (item.isAd) {
+                handleTrackInboxAdImpression(item);
+                const adThumb = item.avatar
+                  ? getSafeAvatarUrl(item.avatar, item.name, item.id)
+                  : null;
                 return (
                   <div
                     key={item.id}
                     className={cn(
-                      'p-3 rounded-xl border flex items-center gap-3',
-                      isDark ? 'bg-[#090F2D]/60 border-white/[0.06]' : 'bg-white border-slate-200/80'
+                      'p-3 rounded-2xl border flex items-center gap-3 transition-colors',
+                      isDark ? 'bg-[#090F2D]/75 border-white/[0.08] hover:border-purple-500/40' : 'bg-white border-slate-200/90 hover:border-purple-300'
                     )}
                   >
-                    <LazyImage
-                      src={item.avatar}
-                      alt={item.name}
-                      className="w-11 h-11 rounded-xl object-cover shrink-0"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-semibold text-sm truncate">{item.name}</h3>
-                        <span className={cn('text-[11px] shrink-0', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                          Sponsored
-                        </span>
-                      </div>
-                      {item.preview && (
-                        <p className={cn('text-xs truncate mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                          {item.preview}
-                        </p>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenInboxAd(item)}
+                      className="flex items-center gap-3 min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl"
+                    >
+                      {adThumb ? (
+                        <LazyImage
+                          src={adThumb}
+                          alt={item.name}
+                          className="w-11 h-11 rounded-xl object-cover shrink-0 border border-white/10"
+                        />
+                      ) : (
+                        <div
+                          className="w-11 h-11 rounded-xl flex items-center justify-center text-white text-xs font-bold shrink-0"
+                          style={{ background: BRAND_GRADIENT }}
+                        >
+                          Ad
+                        </div>
                       )}
-                    </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-semibold text-sm truncate">{item.name}</h3>
+                          <span className={cn('text-[10px] font-semibold uppercase tracking-wider shrink-0 px-1.5 py-0.5 rounded', isDark ? 'bg-white/10 text-slate-300' : 'bg-slate-100 text-slate-600')}>
+                            Sponsored
+                          </span>
+                        </div>
+                        {item.preview && (
+                          <p className={cn('text-xs truncate mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                            {item.preview}
+                          </p>
+                        )}
+                      </div>
+                      <span
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-white shadow-sm"
+                        style={{ background: BRAND_GRADIENT }}
+                      >
+                        <span>{item.ctaText || 'Learn more'}</span>
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedAdIds((prev) => ({ ...prev, [item.id]: true }))}
+                      aria-label={`Hide sponsored item ${item.name}`}
+                      className={cn(
+                        'min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                        isDark ? 'text-slate-400 hover:bg-white/10 hover:text-white' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                      )}
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
                   </div>
                 );
               }

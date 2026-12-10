@@ -12,6 +12,7 @@ export function useSearch() {
   const suggestionsSeqRef = useRef(0);
   const blurTimerRef = useRef(null);
   const [searchError, setSearchError] = useState(null);
+  const [loadingTrending, setLoadingTrending] = useState(false);
   
   const {
     query,
@@ -216,6 +217,7 @@ export function useSearch() {
 
   // Load trending content
   const loadTrending = useCallback(async () => {
+    setLoadingTrending(true);
     try {
       const [hashtagsResponse, creatorsResponse] = await Promise.all([
         searchService.getFacetValues('posts', 'hashtags', '', {
@@ -249,6 +251,8 @@ export function useSearch() {
       });
     } catch (error) {
       __log.error('[useSearch] Load trending error:', error);
+    } finally {
+      setLoadingTrending(false);
     }
   }, [setTrending]);
 
@@ -324,6 +328,7 @@ export function useSearch() {
     recent,
     filters,
     loading,
+    loadingTrending,
     hasMore,
     selectedTab,
     isSearching,

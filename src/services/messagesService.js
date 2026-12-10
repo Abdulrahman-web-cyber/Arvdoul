@@ -4302,9 +4302,11 @@ class UltimateMessagingService {
       const conv = await this.createConversation([data.senderId, data.recipientId]);
       await this.fs.updateDoc(ref, { status: 'accepted', handledAt: this.fs.serverTimestamp() });
       this._invalidateUserConversationsCache(recipientId);
+      this._notifyUnreadChanged({ userId: recipientId });
       return { success: true, accepted: true, conversationId: conv.conversation.id };
     }
     await this.fs.updateDoc(ref, { status: 'declined', handledAt: this.fs.serverTimestamp() });
+    this._notifyUnreadChanged({ userId: recipientId });
     return { success: true, accepted: false };
   }
 
@@ -5273,15 +5275,65 @@ class UltimateMessagingService {
 
   async _fetchConversationListAd(monetization, userId, position) {
     try {
+      let campaignAd = null;
+      try {
+        const { advertisingService } = await import('./advertisingService.js');
+        if (typeof advertisingService?.getEligibleFeedAds === 'function') {
+          const pool = await advertisingService.getEligibleFeedAds('messages', 3);
+          if (Array.isArray(pool) && pool.length > 0) {
+            campaignAd = pool[Math.max(0, position) % pool.length] || pool[0];
+          }
+        }
+      } catch { /* fall back to monetizationService */ }
+
+      if (campaignAd) {
+        const adName = campaignAd.title || campaignAd.advertiserName || 'Sponsored';
+        const thumb = campaignAd.mediaUrl || campaignAd.imageUrl || null;
+        return {
+          id: `ad_${campaignAd.id}`,
+          type: 'ad',
+          adType: campaignAd.mediaType || 'sponsored',
+          name: adName,
+          photoURL: thumb,
+          ctaText: campaignAd.ctaText || 'Learn more',
+          clickUrl: campaignAd.clickUrl || null,
+          lastMessage: {
+            text: campaignAd.description || campaignAd.advertiserName || 'Promoted campaign',
+            senderId: 'system',
+            timestamp: new Date().toISOString(),
+          },
+          unreadCounts: { [userId]: 0 },
+          participantDetails: [{
+            displayName: campaignAd.advertiserName || adName,
+            photoURL: thumb,
+          }],
+          isAd: true,
+          _adData: {
+            adId: campaignAd.id,
+            campaignId: campaignAd.campaignId || campaignAd.id,
+            advertiserId: campaignAd.advertiserId || null,
+            placement: 'messages',
+            clickUrl: campaignAd.clickUrl || null,
+            ctaText: campaignAd.ctaText || 'Learn more',
+          },
+          createdAt: new Date().toISOString(),
+          lastActivity: new Date().toISOString(),
+        };
+      }
+
       const ad = await monetization.getAd('conversation_list', userId, { position });
       if (!ad) return null;
       const adName = ad.advertiserName || ad.advertiser || ad.advertiserId || ad.title || 'Sponsored';
+      const thumb = ad.media?.url || ad.imageUrl || ad.image || ad.mediaUrl || null;
+      const clickUrl = ad.clickUrl || ad.targetUrl || null;
       return {
         id: `ad_${ad.id}`,
         type: 'ad',
         adType: ad.type || 'sponsored',
         name: ad.title || adName,
-        photoURL: ad.media?.url || ad.imageUrl || ad.image || ad.mediaUrl || '/assets/sponsored-default.png',
+        photoURL: thumb,
+        ctaText: ad.ctaText || 'Learn more',
+        clickUrl,
         lastMessage: {
           text: ad.description || ad.content || ad.title || '',
           senderId: 'system',
@@ -5290,12 +5342,16 @@ class UltimateMessagingService {
         unreadCounts: { [userId]: 0 },
         participantDetails: [{
           displayName: adName,
-          photoURL: ad.imageUrl || ad.mediaUrl || ad.media?.url || null,
+          photoURL: thumb,
         }],
         isAd: true,
         _adData: {
           adId: ad.id,
+          campaignId: ad.campaignId || ad.id,
+          advertiserId: ad.advertiserId || null,
           placement: 'conversation_list',
+          clickUrl,
+          ctaText: ad.ctaText || 'Learn more',
         },
         createdAt: new Date().toISOString(),
         lastActivity: new Date().toISOString(),

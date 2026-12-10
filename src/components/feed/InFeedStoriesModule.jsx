@@ -54,7 +54,6 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
   const [loading, setLoading] = useState(() => !initialWarmVibes);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
-  const [isCached, setIsCached] = useState(() => Boolean(initialWarmVibes));
   const [isOffline, setIsOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
   );
@@ -83,23 +82,34 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
 
   const hydrateAndSortGroups = useCallback(async (groups = []) => {
     if (!groups.length || !user?.uid) return [];
-    const creatorIds = [...new Set(groups.map((g) => g.userId).filter(Boolean))];
-    const profiles = await getSocialGraphService()
-      .hydrateProfiles(creatorIds, { viewerId: user.uid })
-      .catch(() => []);
+    const creatorIds = [
+      ...new Set(
+        groups
+          .map((g) => g.userId)
+          .filter((id) => id && !String(id).startsWith('sponsor_'))
+      ),
+    ];
+    const profiles = creatorIds.length > 0
+      ? await getSocialGraphService()
+          .hydrateProfiles(creatorIds, { viewerId: user.uid })
+          .catch(() => [])
+      : [];
     const byId = new Map(profiles.map((p) => [p.id, p]));
 
     return groups
       .map((g) => {
+        const first = g.stories?.[0] || null;
+        const isSponsored = Boolean(first?.isSponsored || g.isSponsored || String(g.userId || '').startsWith('sponsor_'));
         const p = byId.get(g.userId) || null;
-        const name = resolveActorName([p?.displayName, p?.name], g.userId);
+        const name = resolveActorName([p?.displayName, p?.name, first?.authorName, isSponsored ? 'Sponsored' : null], g.userId);
         const latestMs = Math.max(...(g.stories || []).map((s) => toEpochMs(s.createdAt)), 0);
         return {
           id: g.userId,
           name,
-          avatar: getSafeAvatarUrl(p?.photoURL, name, g.userId),
+          avatar: getSafeAvatarUrl(p?.photoURL || first?.authorPhoto, name, g.userId),
           hasUnseen: Boolean(g.stories?.some((s) => !s.seen)),
           itemsCount: g.stories?.length || 0,
+          isSponsored,
           latestMs,
         };
       })
@@ -147,7 +157,6 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
           : null;
         setOwnGroup(nextOwnGroup);
         setCreators(hydratedOthers);
-        setIsCached(Boolean(feedData?.cached));
         setHasMore(Boolean(feedData?.hasMore));
         setLastDocId(feedData?.lastDocId || null);
         writeWarmStories(user.uid, { ownGroup: nextOwnGroup, creators: hydratedOthers }, 'vibes_strip');
@@ -235,15 +244,15 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             <h3 className={cn('text-sm font-bold tracking-tight', isDark ? 'text-white' : 'text-slate-900')}>
               Vibes
             </h3>
-            {(isOffline || isCached) && (
+            {isOffline && (
               <span
                 className={cn(
                   'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold',
                   isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-100 text-amber-800'
                 )}
               >
-                {isOffline && <WifiOff className="w-3 h-3" aria-hidden="true" />}
-                <span>{isOffline ? 'Offline' : 'Cached'}</span>
+                <WifiOff className="w-3 h-3" aria-hidden="true" />
+                <span>Offline</span>
               </span>
             )}
           </div>

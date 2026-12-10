@@ -88,7 +88,6 @@ export default function ProfilePublicScreen() {
   const storeMutualFriendsTotal = useProfileStore((state) => state.mutualFriendsTotal);
   const storeMutualFriendsTruncated = useProfileStore((state) => state.mutualFriendsTruncated);
   const storeHighlights = useProfileStore((state) => state.highlights);
-  const storeHighlightsLoading = useProfileStore((state) => state.highlightsLoading);
   const storeStories = useProfileStore((state) => state.stories);
   const storeStoriesLoading = useProfileStore((state) => state.storiesLoading);
   const storeTaggedPosts = useProfileStore((state) => state.taggedPosts);
@@ -999,7 +998,7 @@ export default function ProfilePublicScreen() {
   return (
     <ErrorBoundary>
       <div className={cn(
-        "w-full pb-20 transition-colors duration-200",
+        "w-full overflow-x-clip pb-[calc(5rem+env(safe-area-inset-bottom,0px))] transition-colors duration-200",
         isDark
           ? "text-white selection:bg-purple-500/30"
           : "text-slate-900 selection:bg-purple-500/20"
@@ -1192,27 +1191,13 @@ export default function ProfilePublicScreen() {
           ) : (
             <>
               {/* 4. Content-First Showcase: Vibes Highlights & Featured Creations */}
-              {storeHighlightsLoading && highlightsForTarget.length === 0 ? (
-                <div className={cn(
-                  "rounded-[22px] border px-4 py-3 flex items-center gap-3 overflow-hidden animate-pulse",
-                  isDark ? "bg-white/[0.025] border-white/[0.08]" : "bg-white/75 border-white/90"
-                )}>
-                  {[1, 2, 3, 4].map((n) => (
-                    <div key={n} className="flex flex-col items-center gap-1.5 shrink-0">
-                      <div className={cn("w-14 h-14 rounded-full", isDark ? "bg-white/[0.06]" : "bg-slate-200/75")} />
-                      <div className={cn("h-2.5 w-11 rounded", isDark ? "bg-white/[0.06]" : "bg-slate-200/75")} />
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <ProfileHighlightsSection
-                  highlights={highlightsForTarget}
-                  userId={targetUid}
-                  isOwner={false}
-                  managedByParent={true}
-                  theme={theme}
-                />
-              )}
+              <ProfileHighlightsSection
+                highlights={highlightsForTarget}
+                userId={targetUid}
+                isOwner={false}
+                managedByParent={true}
+                theme={theme}
+              />
 
               <ProfileFeaturedSection
                 profile={effectiveProfile}
@@ -1252,34 +1237,93 @@ export default function ProfilePublicScreen() {
                       }).length,
                       videos: list.filter((p) => {
                         const t = typeOf(p);
-                        return t === 'video' || t === 'reel' || t === 'spark' || Boolean(p.videoURL || p.videoUrl || p.mediaType === 'video');
+                        return (
+                          t === 'video' ||
+                          t === 'reel' ||
+                          t === 'spark' ||
+                          Boolean(p.videoURL || p.videoUrl || p.mediaType === 'video') ||
+                          (Array.isArray(p.media) && p.media.some((m) => m?.type === 'video'))
+                        );
                       }).length,
                       reels: list.filter((p) => {
                         const t = typeOf(p);
-                        return t === 'reel' || t === 'spark' || p.isReel === true || p.isSpark === true;
+                        return (
+                          t === 'reel' ||
+                          t === 'spark' ||
+                          p.isReel === true ||
+                          p.isSpark === true ||
+                          (t === 'video' && (p.aspectRatio === '9:16' || p.isVertical))
+                        );
                       }).length,
                       photos: list.filter((p) => {
                         const t = typeOf(p);
-                        const isVidOrAudio = t === 'video' || t === 'reel' || t === 'spark' || t === 'audio' || t === 'track' || Boolean(p.videoURL || p.videoUrl || p.audioURL || p.audioUrl);
-                        return !isVidOrAudio && (t === 'image' || t === 'photo' || t === 'gallery' || Boolean(p.mediaURL || p.imageUrl || (Array.isArray(p.media) && p.media.length > 0)));
+                        if (t === 'story' || t === 'vibe' || p.isStory === true || p.isVibe === true) return false;
+                        const isVidOrAudio =
+                          t === 'video' ||
+                          t === 'reel' ||
+                          t === 'spark' ||
+                          t === 'audio' ||
+                          t === 'track' ||
+                          t === 'music' ||
+                          Boolean(
+                            p.videoURL ||
+                            p.videoUrl ||
+                            p.audioURL ||
+                            p.audioUrl ||
+                            p.soundUrl ||
+                            p.mediaType === 'video' ||
+                            p.mediaType === 'audio'
+                          );
+                        if (isVidOrAudio) return false;
+                        return (
+                          t === 'image' ||
+                          t === 'photo' ||
+                          t === 'gallery' ||
+                          Boolean(
+                            p.mediaURL ||
+                            p.thumbnailUrl ||
+                            p.mediaUrl ||
+                            p.imageUrl ||
+                            p.photoURL ||
+                            p.coverImage ||
+                            p.image ||
+                            (Array.isArray(p.media) && p.media.length > 0)
+                          )
+                        );
                       }).length,
                       stories: Math.max(mergedVibeIds.size, (storiesForTarget || []).length),
                       audio: list.filter((p) => {
                         const t = typeOf(p);
-                        return t === 'audio' || t === 'track' || t === 'music' || Boolean(p.audioURL || p.audioUrl);
+                        return t === 'audio' || t === 'track' || t === 'music' || Boolean(p.audioURL || p.audioUrl || p.soundUrl || p.waveform || p.bpm || p.genre);
                       }).length,
                       saved: 0,
                       tagged: (() => {
                         const seenTagged = new Set();
+                        const targetHandle = effectiveProfile?.username
+                          ? String(effectiveProfile.username).replace(/^@/, '').toLowerCase()
+                          : '';
                         let taggedTotal = 0;
                         [...list, ...(taggedPostsForTarget || [])].forEach((p) => {
-                          if (!p || (p.id && seenTagged.has(p.id))) return;
+                          if (!p || p.isDeleted === true || p.status === 'deleted' || p.status === 'scheduled') return;
+                          if (p.id && seenTagged.has(p.id)) return;
                           if (p.id) seenTagged.add(p.id);
-                          const hasTaggedUser = Array.isArray(p.taggedUsers) && (
-                            p.taggedUsers.includes(targetUid) ||
-                            (effectiveProfile?.username && p.taggedUsers.includes(String(effectiveProfile.username).replace(/^@/, '').toLowerCase()))
-                          );
-                          if (hasTaggedUser) taggedTotal += 1;
+                          const taggedUsersList = Array.isArray(p.taggedUsers) ? p.taggedUsers : [];
+                          const mentionsList = Array.isArray(p.mentions)
+                            ? p.mentions.map((m) => String(m || '').replace(/^@/, '').toLowerCase())
+                            : [];
+                          const tagsList = Array.isArray(p.tags)
+                            ? p.tags.map((t) => String(t || '').replace(/^@/, '').toLowerCase())
+                            : [];
+                          const isDirectTag = Boolean(targetUid && taggedUsersList.some((entry) => {
+                            const eid = typeof entry === 'object' ? (entry?.uid || entry?.id || entry?.userId) : entry;
+                            return eid === targetUid;
+                          }));
+                          const isHandleTag = Boolean(targetHandle && (
+                            taggedUsersList.includes(targetHandle) ||
+                            mentionsList.includes(targetHandle) ||
+                            tagsList.includes(targetHandle)
+                          ));
+                          if (isDirectTag || isHandleTag || p.type === 'tagged') taggedTotal += 1;
                         });
                         return taggedTotal;
                       })(),
@@ -1370,7 +1414,7 @@ export default function ProfilePublicScreen() {
                             "h-full rounded-[24px] border backdrop-blur-xl px-4 py-4 sm:px-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 transition-colors",
                             isDark
                               ? "bg-white/[0.025] border-amber-400/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                              : "bg-white border-amber-200/80 text-slate-900 shadow-xs"
+                              : "bg-white/85 border-amber-200/90 text-slate-900 shadow-xs"
                           )}
                         >
                           <div className="flex items-center gap-3 min-w-0">

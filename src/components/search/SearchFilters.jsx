@@ -1,11 +1,19 @@
 // src/components/search/SearchFilters.jsx
 
-import { memo, useCallback, useEffect } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Check, RotateCcw } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { cn } from '../../lib/utils';
 import { brandRgba } from '../../design-system/tokens.js';
+
+const DEFAULT_FILTER_STATE = {
+  contentType: 'all',
+  date: 'any',
+  sortBy: 'relevance',
+  verifiedOnly: false,
+};
 
 /**
  * Search Filters Modal Component
@@ -18,8 +26,15 @@ const SearchFilters = memo(({
   onReset,
 }) => {
   const { isDark, spring } = useTheme();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const [draftFilters, setDraftFilters] = useState(() => filters || DEFAULT_FILTER_STATE);
 
-  // Handle escape key
+  useEffect(() => {
+    if (visible) {
+      setDraftFilters(filters || DEFAULT_FILTER_STATE);
+    }
+  }, [visible, filters]);
+
   useEffect(() => {
     const handleEscape = (e) => {
       if (e.key === 'Escape') onClose?.();
@@ -28,9 +43,9 @@ const SearchFilters = memo(({
       document.addEventListener('keydown', handleEscape);
       return () => document.removeEventListener('keydown', handleEscape);
     }
+    return undefined;
   }, [visible, onClose]);
 
-  // Prevent body scroll when modal is open
   useEffect(() => {
     if (visible) {
       document.body.style.overflow = 'hidden';
@@ -43,11 +58,12 @@ const SearchFilters = memo(({
   }, [visible]);
 
   const handleApply = useCallback(() => {
-    onApply?.(filters);
+    onApply?.(draftFilters);
     onClose?.();
-  }, [filters, onApply, onClose]);
+  }, [draftFilters, onApply, onClose]);
 
   const handleReset = useCallback(() => {
+    setDraftFilters(DEFAULT_FILTER_STATE);
     onReset?.();
   }, [onReset]);
 
@@ -55,79 +71,80 @@ const SearchFilters = memo(({
     <AnimatePresence>
       {visible && (
         <>
-          {/* Backdrop */}
           <motion.div
-            initial={{ opacity: 0 }}
+            initial={motionEnabled ? { opacity: 0 } : false}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            exit={motionEnabled ? { opacity: 0 } : { opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50"
+            className={cn(
+              'fixed inset-0 z-50',
+              blurEnabled ? 'bg-black/60 backdrop-blur-sm' : 'bg-black/75'
+            )}
           />
 
-          {/* Modal */}
           <motion.div
-            initial={{ y: '100%' }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Search Filters"
+            initial={motionEnabled ? { y: '100%' } : false}
             animate={{ y: 0 }}
-            exit={{ y: '100%' }}
-            transition={spring.bottomSheet}
+            exit={motionEnabled ? { y: '100%' } : { y: 0 }}
+            transition={motionEnabled ? spring.bottomSheet : { duration: 0 }}
             className={cn(
-              'fixed bottom-0 left-0 right-0 z-50',
-              'rounded-t-[32px] overflow-hidden backdrop-blur-2xl border',
-              isDark ? 'bg-[#0B1024]/95 border-white/15' : 'bg-white/95 border-slate-200 shadow-2xl'
+              'fixed bottom-0 left-0 right-0 sm:max-w-2xl sm:mx-auto z-50',
+              'rounded-t-[32px] overflow-hidden border',
+              blurEnabled && 'backdrop-blur-2xl',
+              isDark
+                ? blurEnabled ? 'bg-[#09102E]/95 border-white/15' : 'bg-[#09102E] border-white/15'
+                : blurEnabled ? 'bg-white/95 border-slate-200 shadow-2xl' : 'bg-white border-slate-200 shadow-2xl'
             )}
             style={{
-              maxHeight: '85vh',
-              boxShadow: isDark ? `0 -25px 80px ${brandRgba(0.15)}` : undefined,
+              maxHeight: '85dvh',
+              boxShadow: isDark ? `0 -25px 80px ${brandRgba(0.16)}` : undefined,
             }}
           >
             {/* Header */}
             <div className={cn(
-              'flex items-center justify-between p-5',
-              'border-b',
-              isDark ? 'border-white/10' : 'border-gray-200/80'
+              'flex items-center justify-between px-5 py-4 border-b',
+              isDark ? 'border-white/10' : 'border-slate-200/80'
             )}>
               <h2 className={cn(
-                'text-xl font-bold',
-                isDark ? 'text-white' : 'text-gray-900'
+                'text-lg font-bold',
+                isDark ? 'text-white' : 'text-slate-900'
               )}>
                 Search Filters
               </h2>
-              <div className="flex items-center gap-3">
-                <motion.button
+              <div className="flex items-center gap-1.5">
+                <button
                   type="button"
-                  whileHover={{ scale: 1.1 }}
-                  whileTap={{ scale: 0.95 }}
                   onClick={handleReset}
                   className={cn(
-                    'p-2 rounded-full transition-colors',
-                    isDark ? 'hover:bg-white/10 text-gray-400 hover:text-white' : 'hover:bg-slate-100 text-gray-500 hover:text-gray-900'
+                    'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+                    isDark ? 'hover:bg-white/10 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
                   )}
                   aria-label="Reset filters"
                 >
                   <RotateCcw className="w-5 h-5" />
-                </motion.button>
-                <motion.button
+                </button>
+                <button
                   type="button"
-                  whileHover={{ scale: 1.1 }}
-                  whileTap={{ scale: 0.95 }}
                   onClick={onClose}
                   className={cn(
-                    'p-2 rounded-full transition-colors',
-                    isDark ? 'hover:bg-white/10 text-gray-400 hover:text-white' : 'hover:bg-slate-100 text-gray-500 hover:text-gray-900'
+                    'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+                    isDark ? 'hover:bg-white/10 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
                   )}
                   aria-label="Close filters"
                 >
-                  <X className="w-6 h-6" />
-                </motion.button>
+                  <X className="w-5 h-5" />
+                </button>
               </div>
             </div>
 
             {/* Content */}
-            <div 
+            <div
               className="overflow-y-auto p-5 space-y-6"
-              style={{ maxHeight: 'calc(85vh - 180px)' }}
+              style={{ maxHeight: 'calc(85dvh - 165px)' }}
             >
-              {/* Content Type */}
               <FilterSection title="Content Type" isDark={isDark}>
                 <div className="flex flex-wrap gap-2">
                   {[
@@ -146,15 +163,14 @@ const SearchFilters = memo(({
                     <FilterChip
                       key={option.value}
                       label={option.label}
-                      selected={filters.contentType === option.value}
-                      onClick={() => onApply?.({ ...filters, contentType: option.value })}
+                      selected={draftFilters.contentType === option.value}
+                      onClick={() => setDraftFilters((prev) => ({ ...prev, contentType: option.value }))}
                       isDark={isDark}
                     />
                   ))}
                 </div>
               </FilterSection>
 
-              {/* Date Range */}
               <FilterSection title="Date" isDark={isDark}>
                 <div className="flex flex-wrap gap-2">
                   {[
@@ -167,15 +183,14 @@ const SearchFilters = memo(({
                     <FilterChip
                       key={option.value}
                       label={option.label}
-                      selected={filters.date === option.value}
-                      onClick={() => onApply?.({ ...filters, date: option.value })}
+                      selected={draftFilters.date === option.value}
+                      onClick={() => setDraftFilters((prev) => ({ ...prev, date: option.value }))}
                       isDark={isDark}
                     />
                   ))}
                 </div>
               </FilterSection>
 
-              {/* Sort By */}
               <FilterSection title="Sort By" isDark={isDark}>
                 <div className="flex flex-wrap gap-2">
                   {[
@@ -189,27 +204,26 @@ const SearchFilters = memo(({
                     <FilterChip
                       key={option.value}
                       label={option.label}
-                      selected={filters.sortBy === option.value}
-                      onClick={() => onApply?.({ ...filters, sortBy: option.value })}
+                      selected={draftFilters.sortBy === option.value}
+                      onClick={() => setDraftFilters((prev) => ({ ...prev, sortBy: option.value }))}
                       isDark={isDark}
                     />
                   ))}
                 </div>
               </FilterSection>
 
-              {/* Verified Only */}
-              <FilterSection title="User Type" isDark={isDark}>
+              <FilterSection title="Account Standing" isDark={isDark}>
                 <div className="flex gap-3">
                   <FilterChip
                     label="All Users"
-                    selected={!filters.verifiedOnly}
-                    onClick={() => onApply?.({ ...filters, verifiedOnly: false })}
+                    selected={!draftFilters.verifiedOnly}
+                    onClick={() => setDraftFilters((prev) => ({ ...prev, verifiedOnly: false }))}
                     isDark={isDark}
                   />
                   <FilterChip
                     label="Verified Only"
-                    selected={filters.verifiedOnly}
-                    onClick={() => onApply?.({ ...filters, verifiedOnly: true })}
+                    selected={Boolean(draftFilters.verifiedOnly)}
+                    onClick={() => setDraftFilters((prev) => ({ ...prev, verifiedOnly: true }))}
                     isDark={isDark}
                   />
                 </div>
@@ -218,38 +232,32 @@ const SearchFilters = memo(({
 
             {/* Footer */}
             <div className={cn(
-              'flex gap-3 p-5',
-              'border-t',
-              isDark ? 'border-white/10' : 'border-gray-200/80'
+              'flex gap-3 px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] border-t',
+              isDark ? 'border-white/10' : 'border-slate-200/80'
             )}>
-              <motion.button
+              <button
                 type="button"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
                 onClick={handleReset}
                 className={cn(
-                  'flex-1 py-3.5 rounded-full font-semibold transition-colors border',
+                  'flex-1 min-h-[44px] py-3 rounded-full font-semibold text-sm transition-colors border cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
                   isDark
                     ? 'border-white/20 bg-white/10 text-white hover:bg-white/15'
                     : 'border-slate-200 bg-slate-100 text-slate-900 hover:bg-slate-200'
                 )}
               >
                 Reset
-              </motion.button>
-              <motion.button
+              </button>
+              <button
                 type="button"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
                 onClick={handleApply}
                 className={cn(
-                  'flex-1 py-3.5 rounded-full font-semibold',
-                  'bg-arvdoul-gradient',
-                  'text-white shadow-lg',
-                  'hover:shadow-xl transition-shadow'
+                  'flex-1 min-h-[44px] py-3 rounded-full font-semibold text-sm',
+                  'bg-arvdoul-gradient text-white shadow-lg',
+                  'hover:brightness-105 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple'
                 )}
               >
                 Apply Filters
-              </motion.button>
+              </button>
             </div>
           </motion.div>
         </>
@@ -260,14 +268,11 @@ const SearchFilters = memo(({
 
 SearchFilters.displayName = 'SearchFilters';
 
-/**
- * Filter Section Component
- */
 const FilterSection = memo(({ title, children, isDark }) => (
   <div>
     <h3 className={cn(
-      'text-sm font-semibold mb-3',
-      isDark ? 'text-gray-300' : 'text-gray-700'
+      'text-xs uppercase tracking-wider font-semibold mb-3',
+      isDark ? 'text-slate-400' : 'text-slate-500'
     )}>
       {title}
     </h3>
@@ -277,29 +282,23 @@ const FilterSection = memo(({ title, children, isDark }) => (
 
 FilterSection.displayName = 'FilterSection';
 
-/**
- * Filter Chip Component
- */
 const FilterChip = memo(({ label, selected, onClick, isDark }) => (
-  <motion.button
+  <button
     type="button"
-    whileHover={{ scale: 1.05 }}
-    whileTap={{ scale: 0.95 }}
     onClick={onClick}
     className={cn(
-      'h-[44px] px-5 rounded-full font-medium text-sm',
-      'flex items-center gap-2',
-      'transition-all duration-200',
+      'min-h-[44px] px-4 rounded-full font-medium text-sm',
+      'inline-flex items-center gap-2 transition-all duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
       selected
-        ? 'bg-arvdoul-gradient text-white shadow-lg'
+        ? 'bg-arvdoul-gradient text-white shadow-md'
         : isDark
-          ? 'backdrop-blur-xl border border-white/10 bg-white/5 text-gray-300 hover:bg-white/10'
-          : 'backdrop-blur-xl border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
+          ? 'border border-white/10 bg-white/5 text-slate-200 hover:bg-white/10'
+          : 'border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
     )}
   >
     {selected && <Check className="w-4 h-4" />}
     {label}
-  </motion.button>
+  </button>
 ));
 
 FilterChip.displayName = 'FilterChip';

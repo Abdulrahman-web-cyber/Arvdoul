@@ -1764,27 +1764,35 @@ class UltimateCommentService {
         const cached = this.viewerStateCache.get(cacheKey);
         if (cached && cached.expires > now) {
           c.userLiked = cached.userLiked;
+          c.userDisliked = Boolean(cached.userDisliked);
           c.userReaction = cached.userReaction;
           return;
         }
         try {
           const likeRef = doc(this.firestore, 'comments', c.id, 'likes', viewerId);
+          const dislikeRef = doc(this.firestore, 'comments', c.id, 'dislikes', viewerId);
           const reactionRef = doc(this.firestore, 'comments', c.id, 'reactions', viewerId);
-          const [likeSnap, reactionSnap] = await Promise.all([
+          const [likeSnap, dislikeSnap, reactionSnap] = await Promise.all([
             getDoc(likeRef).catch(() => null),
+            getDoc(dislikeRef).catch(() => null),
             getDoc(reactionRef).catch(() => null),
           ]);
           const userLiked = likeSnap
             ? Boolean(likeSnap.exists())
             : Boolean(Array.isArray(c.likesBy) && c.likesBy.includes(viewerId));
+          const userDisliked = dislikeSnap
+            ? Boolean(dislikeSnap.exists())
+            : Boolean(Array.isArray(c.dislikesBy) && c.dislikesBy.includes(viewerId));
           const userReaction = reactionSnap?.exists?.() ? (reactionSnap.data()?.emoji || null) : null;
           c.userLiked = userLiked;
+          c.userDisliked = userDisliked;
           c.userReaction = userReaction;
           if (this.viewerStateCache.size > 500) {
             this.viewerStateCache.clear();
           }
           this.viewerStateCache.set(cacheKey, {
             userLiked,
+            userDisliked,
             userReaction,
             expires: now + 60_000,
           });

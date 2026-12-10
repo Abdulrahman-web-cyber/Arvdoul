@@ -59,6 +59,7 @@ const VideoComments = memo(({
   const [submitting, setSubmitting] = useState(false);
   const [currentUid, setCurrentUid] = useState(null);
   const [blockedUserIds, setBlockedUserIds] = useState(new Set());
+  const [viewportHeight, setViewportHeight] = useState(null);
 
   const canonicalTargetId = video?.canonicalPostId || video?.id;
   const targetType = video?._sourceCollection === 'videos' && !video?.canonicalPostId
@@ -171,6 +172,26 @@ const VideoComments = memo(({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined' || !window.visualViewport) {
+      setViewportHeight(null);
+      return undefined;
+    }
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      if (Number.isFinite(vv.height) && vv.height > 0) {
+        setViewportHeight(Math.round(vv.height));
+      }
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+    };
+  }, [isOpen]);
 
   const handleNavigateProfile = useCallback((uid) => {
     if (!uid) return;
@@ -740,7 +761,10 @@ const VideoComments = memo(({
           transition={SPRING_ANIMATION.bottomSheet}
           onClick={(e) => e.stopPropagation()}
           data-material-tier={materialTier}
-          className={`w-full max-w-2xl mx-auto max-h-[85vh] rounded-t-3xl border-t shadow-2xl overflow-hidden flex flex-col ${
+          style={{
+            maxHeight: viewportHeight ? `${Math.round(viewportHeight * 0.92)}px` : '85dvh',
+          }}
+          className={`w-full max-w-2xl mx-auto rounded-t-3xl border-t shadow-2xl overflow-hidden flex flex-col ${
             blurEnabled
               ? (isDark ? 'bg-[#03071B]/95 border-white/12 text-white backdrop-blur-2xl' : 'bg-[#F6F8FC]/95 border-slate-200 text-slate-900 backdrop-blur-2xl')
               : (isDark ? 'bg-[#03071B] border-white/12 text-white' : 'bg-[#F6F8FC] border-slate-200 text-slate-900')
@@ -1007,6 +1031,28 @@ const CommentItem = memo(({
   const [savingEdit, setSavingEdit] = useState(false);
   const [reportingId, setReportingId] = useState(null);
   const [reactionPickerFor, setReactionPickerFor] = useState(null);
+  const reactionPickerRef = useRef(null);
+
+  useEffect(() => {
+    if (!reactionPickerFor) return undefined;
+    const onPointerDown = (e) => {
+      if (reactionPickerRef.current && !reactionPickerRef.current.contains(e.target)) {
+        setReactionPickerFor(null);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setReactionPickerFor(null);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [reactionPickerFor]);
 
   useEffect(() => {
     if (forceExpandReplies) setShowReplies(true);
@@ -1160,7 +1206,7 @@ const CommentItem = memo(({
             );
           })}
 
-          <div className="relative">
+          <div className="relative" ref={reactionPickerRef}>
             <button
               type="button"
               onClick={() => setReactionPickerFor((prev) => (prev === comment.id ? null : comment.id))}

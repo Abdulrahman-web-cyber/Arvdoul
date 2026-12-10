@@ -5,6 +5,7 @@
 import { getMonetizationService } from './monetizationService.js';
 import { featureFlagService } from './featureFlagService.js';
 import { isSafeFeedItem } from '../utils/contentSafety.js';
+import { countersManager } from '../utils/CountersManager.js';
 import { collection, query as firestoreQuery, where, orderBy, limit as firestoreLimit, getDocs, startAfter } from "firebase/firestore";
 
 function enhanceError(error, defaultMessage) {
@@ -685,8 +686,8 @@ class UltimateSearchService {
       resultsByType = this._filterPrivateAuthors(resultsByType);
 
       let userProfile = null;
-      if (userId && SEARCH_CONFIG.PERSONALIZATION.ENABLED && source === 'algolia') {
-        userProfile = await this._getUserProfile(userId);
+      if (viewerId && !isBackground && SEARCH_CONFIG.PERSONALIZATION.ENABLED && source === 'algolia') {
+        userProfile = await this._getUserProfile(viewerId);
         if (isStale()) return { success: false, aborted: true, items: [] };
         resultsByType = await this._applyPersonalizationBoost(resultsByType, userProfile, query);
       }
@@ -696,8 +697,9 @@ class UltimateSearchService {
       fusedHits = fusedHits.slice(0, SEARCH_CONFIG.RANKING_FUSION.MAX_FUSED_HITS);
 
       let finalHits = [...fusedHits];
-      if (SEARCH_CONFIG.SPONSORED.ENABLED && userId && this.monetizationService && page === 0) {
-        sponsoredItem = await this._getSponsoredResult(query, userId);
+      const supportsSponsoredPost = indices.includes('posts') || indices.includes('all');
+      if (SEARCH_CONFIG.SPONSORED.ENABLED && viewerId && !isBackground && supportsSponsoredPost && this.monetizationService && page === 0) {
+        sponsoredItem = await this._getSponsoredResult(query, viewerId);
         if (sponsoredItem) {
           const sponsoredAuthor = UltimateSearchService._hitAuthorId(sponsoredItem.raw || {}, sponsoredItem.type);
           if (sponsoredAuthor && blockedIds.has(sponsoredAuthor)) {
@@ -1301,6 +1303,12 @@ class UltimateSearchService {
     }
     const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0) : hits;
     const limited = matched.slice(0, limitCount);
+    await countersManager.applyAll({
+      items: limited,
+      collection: 'posts',
+      fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+      scope: 'stats',
+    });
     return { hits: limited, lastSnapshot };
   }
 
@@ -1447,6 +1455,19 @@ class UltimateSearchService {
     }
     const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0) : hits;
     const limited = matched.slice(0, limitCount);
+    await countersManager.applyAll({
+      items: limited,
+      collection: 'posts',
+      fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+      scope: 'stats',
+    });
+    limited.forEach((item) => {
+      if (!item?.stats) return;
+      if (typeof item.stats.likes === 'number') item.likesCount = item.stats.likes;
+      if (typeof item.stats.comments === 'number') item.commentsCount = item.stats.comments;
+      if (typeof item.stats.shares === 'number') item.sharesCount = item.stats.shares;
+      if (typeof item.stats.views === 'number') item.viewsCount = item.stats.views;
+    });
     return { hits: limited, lastSnapshot };
   }
 
@@ -1884,15 +1905,79 @@ class UltimateSearchService {
 
   async _getSponsoredResult(query, userId) {
     try {
+      // 1. Prefer real Advertiser Center search-placement campaigns ranked by query relevance
+      try {
+        const { default: advertisingService } = await import('./advertisingService.js');
+        const campRes = await advertisingService.getEligibleFeedAds('search', 5).catch(() => null);
+        const campaigns = Array.isArray(campRes?.ads) ? campRes.ads : [];
+        if (campaigns.length > 0) {
+          const q = String(query || '').trim().toLowerCase();
+          const tokens = q.split(/\s+/).filter(Boolean);
+          let best = campaigns[0];
+          if (tokens.length > 0) {
+            let bestScore = -1;
+            for (const ad of campaigns) {
+              const haystack = [
+                ad.headline,
+                ad.title,
+                ad.body,
+                ad.description,
+                ad.advertiserName,
+                ad.brandName,
+                ad.category,
+                ...(Array.isArray(ad.keywords) ? ad.keywords : []),
+              ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+              const score = tokens.reduce((acc, tok) => acc + (haystack.includes(tok) ? 1 : 0), 0);
+              if (score > bestScore) {
+                bestScore = score;
+                best = ad;
+              }
+            }
+          }
+          if (best && (best.id || best.campaignId)) {
+            const campaignId = best.campaignId || best.id;
+            const advertiser = best.advertiserName || best.brandName || best.title || 'Sponsored';
+            return {
+              id: `ad_${campaignId}`,
+              type: 'post',
+              source: 'sponsored',
+              raw: {
+                ...best,
+                id: campaignId,
+                campaignId,
+                _isSponsored: true,
+                _adPlacement: 'search',
+                advertiser,
+              },
+              score: 0.9,
+              metadata: { advertiser, isSponsored: true },
+            };
+          }
+        }
+      } catch {
+        // Fall through to legacy monetization inventory
+      }
+
       const sponsored = await this.monetizationService.getSponsoredSearchResult(userId, query);
       if (!sponsored) return null;
       return {
         id: sponsored.id,
         type: sponsored.type,
         source: 'sponsored',
-        raw: sponsored.data,
+        raw: {
+          ...(sponsored.data || {}),
+          id: sponsored.id,
+          _isSponsored: true,
+          _adPlacement: 'search',
+        },
         score: 0.9,
-        metadata: { advertiser: sponsored.data.advertiser },
+        metadata: {
+          advertiser: sponsored.data?.advertiser || sponsored.data?.advertiserName || 'Sponsored',
+          isSponsored: true,
+        },
       };
     } catch (err) {
       logger.warn('[Search] Sponsored result lookup failed', err);

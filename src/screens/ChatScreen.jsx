@@ -647,21 +647,27 @@ export default function ChatScreen() {
     setNewSinceScroll(0);
   }, [messages.length, atBottom]);
 
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
   // Mobile virtual keyboard viewport adaptation (prevents iOS/Android composer clipping)
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return undefined;
     const vv = window.visualViewport;
     const containerEl = chatContainerRef.current;
     let rafId = null;
+    let settleTimers = [];
+
     const syncViewport = () => {
       if (rafId) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
         const container = chatContainerRef.current;
         if (!container) return;
         const keyboardLikelyOpen = vv.height < window.innerHeight - 80;
+        setKeyboardOpen((prev) => (prev === keyboardLikelyOpen ? prev : keyboardLikelyOpen));
         if (keyboardLikelyOpen) {
           const rect = container.getBoundingClientRect();
-          const available = Math.max(240, Math.round(vv.height + vv.offsetTop - Math.max(0, rect.top)));
+          const visibleTop = Math.max(rect.top, vv.offsetTop);
+          const available = Math.max(220, Math.round(vv.offsetTop + vv.height - visibleTop));
           container.style.setProperty('--chat-vvh', `${available}px`);
           if (atBottomRef.current) {
             try {
@@ -673,12 +679,25 @@ export default function ChatScreen() {
         }
       });
     };
+
+    const handleComposerFocus = () => {
+      settleTimers.forEach((t) => clearTimeout(t));
+      settleTimers = [
+        setTimeout(syncViewport, 80),
+        setTimeout(syncViewport, 280),
+      ];
+    };
+
+    syncViewport();
     vv.addEventListener('resize', syncViewport);
     vv.addEventListener('scroll', syncViewport);
+    window.addEventListener('arvdoul:chat-input-focus', handleComposerFocus);
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
+      settleTimers.forEach((t) => clearTimeout(t));
       vv.removeEventListener('resize', syncViewport);
       vv.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('arvdoul:chat-input-focus', handleComposerFocus);
       containerEl?.style?.removeProperty('--chat-vvh');
     };
   }, []);
@@ -751,11 +770,23 @@ export default function ChatScreen() {
     };
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
+    const onConvUpdated = (e) => {
+      const targetId = e?.detail?.conversationId;
+      if (targetId && targetId !== conversationId) return;
+      setChatThemeId(getConversationThemeId(uid || uidSeed, conversationId));
+      getMessagingService().getConversation(conversationId, { cacheFirst: false }).then((res) => {
+        if (res?.success && res.conversation) {
+          setConversation(res.conversation);
+        }
+      }).catch(() => {});
+    };
+    window.addEventListener('arvdoul:conversation-updated', onConvUpdated);
     return () => {
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
+      window.removeEventListener('arvdoul:conversation-updated', onConvUpdated);
     };
-  }, [conversationId]);
+  }, [conversationId, uid, uidSeed]);
 
   // Track browser tab visibility so read receipts and reaction polling stay honest.
   useEffect(() => {
@@ -3758,6 +3789,7 @@ export default function ChatScreen() {
           onTyping={handleTyping}
           onOpenGift={otherParticipants.length === 1 ? () => navigate(`/gift/${otherParticipants[0]}`) : undefined}
           mentionCandidates={mentionCandidates}
+          keyboardOpen={keyboardOpen}
           theme={isDark ? 'dark' : 'light'}
           disabled={!conversation}
         />

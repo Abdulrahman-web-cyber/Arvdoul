@@ -571,7 +571,7 @@ class EnterpriseFirestoreService {
       // `comments` is sharded-incremented (docPath `posts/{id}`) by
       // commentService/firestoreService; omitting it here left the post-detail
       // view rendering the seeded `0` while the feed showed the real count.
-      await countersManager.apply({ data: postData, docPath: `posts/${postId}`, fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'] });
+      await countersManager.apply({ data: postData, docPath: `posts/${postId}`, fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'] });
       this.cache.set(postId, { ...postData, _cachedAt: Date.now() });
       return { success: true, post: postData, cached: false };
     } catch (error) {
@@ -587,7 +587,17 @@ class EnterpriseFirestoreService {
       // Return the whole cached result: returning only `posts` dropped
       // hasMore/nextCursor, so a cached first page looked like the entire feed
       // and pagination silently died.
-      if (cached) return { ...cached, cached: true };
+      if (cached) {
+        if (Array.isArray(cached.posts) && cached.posts.length > 0) {
+          countersManager.hydrateFromCache({
+            items: cached.posts,
+            collection: 'posts',
+            fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+            scope: 'stats',
+          });
+        }
+        return { ...cached, cached: true };
+      }
     }
     try {
       const { collection, query, where, getDocs, orderBy, limit, startAfter, doc, getDoc } = this.firestoreMethods;
@@ -644,7 +654,7 @@ class EnterpriseFirestoreService {
       await countersManager.applyAll({
         items: posts,
         collection: 'posts',
-        fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
+        fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
       });
       const hasMore = snap.docs.length === effectiveLimit;
@@ -664,7 +674,17 @@ class EnterpriseFirestoreService {
     const cacheKey = `tagged_posts_${userId}_${options.viewerId || 'anon'}_${effectiveLimit}`;
     if (options.cacheFirst !== false && !options.forceRefresh) {
       const cached = this.cache.get(cacheKey);
-      if (cached) return cached;
+      if (cached) {
+        if (Array.isArray(cached.posts) && cached.posts.length > 0) {
+          countersManager.hydrateFromCache({
+            items: cached.posts,
+            collection: 'posts',
+            fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+            scope: 'stats',
+          });
+        }
+        return cached;
+      }
     }
 
     try {
@@ -696,7 +716,7 @@ class EnterpriseFirestoreService {
       await countersManager.applyAll({
         items: posts,
         collection: 'posts',
-        fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
+        fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
       });
       const result = { success: true, posts, hasMore: snap.docs.length === effectiveLimit };
@@ -1204,6 +1224,14 @@ class EnterpriseFirestoreService {
         })
         .filter(Boolean);
     }
+    if (Array.isArray(result.posts) && result.posts.length > 0) {
+      await countersManager.applyAll({
+        items: result.posts,
+        collection: 'posts',
+        fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+        scope: 'stats',
+      });
+    }
     return result;
   }
 
@@ -1551,7 +1579,7 @@ class EnterpriseFirestoreService {
   async getLikedPosts(userId, options = {}) {
     await this.ensureInitialized();
     const { collection, doc } = this.firestoreMethods;
-    return this._readViewerListPages({
+    const result = await this._readViewerListPages({
       collectionRef: collection(this.firestore, 'users', userId, 'liked_posts'),
       orderField: 'likedAt',
       docRefFor: (id) => doc(this.firestore, 'users', userId, 'liked_posts', id),
@@ -1562,6 +1590,15 @@ class EnterpriseFirestoreService {
       },
       options,
     });
+    if (Array.isArray(result.posts) && result.posts.length > 0) {
+      await countersManager.applyAll({
+        items: result.posts,
+        collection: 'posts',
+        fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+        scope: 'stats',
+      });
+    }
+    return result;
   }
 
   async sharePost(postId, userId) {
@@ -1711,7 +1748,13 @@ class EnterpriseFirestoreService {
       // best-effort and never flip the result to a failure.
       try {
         await countersManager.increment({ docPath: `posts/${postId}`, field: 'shares' });
-        countersManager.invalidate({ docPath: `posts/${postId}`, field: 'shares' });
+        countersManager.invalidate({
+          docPath: `posts/${postId}`,
+          field: 'shares',
+          preserveOptimistic: true,
+          delta: 1,
+          seedHint: this._getCachedPostStatSeed(postId, 'shares'),
+        });
         await addDoc(collection(this.firestore, 'shares'), {
           postId, userId: uid, type: 'repost', sharedAt: serverTimestamp(),
         });

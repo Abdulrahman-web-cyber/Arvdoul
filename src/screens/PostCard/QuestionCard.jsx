@@ -501,7 +501,7 @@ const QuestionCard = React.memo(({
             </span>
             <ChevronDown className={cn("w-4 h-4 transition-transform", showComposer && "rotate-180")} />
           </button>
-          <AnimatePresence>
+          <AnimatePresence initial={false}>
             {showComposer && (
               <motion.div
                 initial={{ height: 0, opacity: 0 }}

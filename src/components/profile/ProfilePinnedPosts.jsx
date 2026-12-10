@@ -39,10 +39,17 @@ const ProfilePinnedPosts = memo(({
                 ? `${(numLikes / 1000).toFixed(1)}K`
                 : `${numLikes}`;
 
+          const firstMedia = Array.isArray(p.media) && p.media.length > 0 ? p.media[0] : null;
+          const mediaImg = typeof firstMedia === 'string'
+            ? firstMedia
+            : (firstMedia && typeof firstMedia === 'object'
+                ? (firstMedia.thumbnailUrl || firstMedia.url || firstMedia.mediaURL || firstMedia.mediaUrl || firstMedia.src)
+                : '');
+
           return {
             id: p.id,
-            title: p.title || p.caption || 'Pinned post',
-            image: p.mediaURL || p.thumbnailUrl || p.mediaUrl || p.coverImage || p.image || '',
+            title: p.title || p.caption || p.content || 'Pinned post',
+            image: p.mediaURL || p.thumbnailUrl || p.mediaUrl || p.coverImage || p.image || mediaImg || '',
             likes: formattedLikes,
           };
         }).filter(item => Boolean(item.image));

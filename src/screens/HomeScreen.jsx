@@ -777,7 +777,7 @@ const PostWithTracking = React.memo(({
   }, [register, unregister, currentUser?.uid, post]);
 
   return (
-    <div ref={ref} id={`post-${post.id}`}>
+    <div ref={ref} id={`post-${post.id}`} className="w-full min-w-0">
       <ErrorBoundary
         fallback={<div className="text-red-500 p-4 text-center">Failed to load post</div>}
         onError={(error) => __log.error('[FeedCrash]', { postId: post.id, error: error.message })}
@@ -1752,6 +1752,10 @@ export default function HomeScreen() {
       }
       if (!changed) return;
       dispatchFeed({ type: 'UPDATE_POST', payload: { postId, updates: { stats: nextStats } } });
+      patchWarmFeedPost(cacheUid, postId, (p) => ({
+        ...p,
+        stats: { ...(p.stats || {}), ...nextStats },
+      }));
       feedService.patchCachedPost?.(postId, (p) => ({
         ...p,
         stats: { ...(p.stats || {}), ...nextStats },
@@ -2091,7 +2095,7 @@ export default function HomeScreen() {
                 data={feed}
                 endReached={handleEndReached}
                 rangeChanged={handleRangeChanged}
-                overscan={tuning.overscanPx ?? (deviceTier === 'low' ? 60 : 150)}
+                overscan={Math.max(tuning.overscanPx ?? 0, deviceTier === 'low' ? 140 : 280)}
                 style={{ height: '100%', width: '100%' }}
                 computeItemKey={(index, item) => item.id}
                 itemContent={(index, post) => (

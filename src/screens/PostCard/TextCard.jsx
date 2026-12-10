@@ -53,8 +53,8 @@ const TRANSLATE_LIMIT = 2000; // max characters sent for translation
 const TRANSLATE_CHUNK_BYTES = 400; // MyMemory limits requests to 500 bytes
 const TRANSLATE_TIMEOUT_MS = 8000;
 const TRANSLATE_ENDPOINT = 'https://api.mymemory.translated.net/get';
-const COLLAPSE_PX = 260; // collapsed height of long posts
-const COLLAPSE_SLACK = 48; // do not collapse if only slightly taller
+const COLLAPSE_PX = 420; // collapsed height of long posts
+const COLLAPSE_SLACK = 64; // do not collapse if only slightly taller
 
 const LANGUAGES = [
   { code: 'es', label: 'Spanish', native: 'Español' },
@@ -145,7 +145,8 @@ const STYLES = `
 .arv-tc__body[data-collapsed="true"]{max-height:var(--tc-collapse);overflow:hidden;
   -webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 64px),transparent);
   mask-image:linear-gradient(180deg,#000 calc(100% - 64px),transparent)}
-.arv-tc__more{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;min-height:36px;margin:6px 0 0;padding:0 2px;border:0;background:none;color:var(--tc-text);font:600 13px/1 var(--tc-font);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px;cursor:pointer;touch-action:manipulation}
+.arv-tc__more{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;gap:6px;min-height:36px;margin:10px 0 0;padding:0 14px;border-radius:999px;border:1px solid var(--tc-border);background:var(--tc-ctl);color:var(--tc-text);font:600 13px/1 var(--tc-font);text-decoration:none;cursor:pointer;touch-action:manipulation;transition:background-color .14s ease}
+@media (hover:hover){.arv-tc__more:hover{background:var(--tc-ctl-hover)}}
 @media (pointer:coarse){.arv-tc__more{min-height:44px}}
 .arv-tc__note{margin:8px 0 0;font-size:12px;line-height:1.5;color:var(--tc-muted)}
 .arv-tc__empty{margin:0;font-size:.9375rem;line-height:1.6;color:var(--tc-muted)}
@@ -1418,7 +1419,10 @@ function TextCardBody({ text, contentKey, tokens, isDark: isDarkProp, postId, on
       setOverflowing(false);
       return undefined;
     }
-    const measure = () => setOverflowing(el.offsetHeight > COLLAPSE_PX + COLLAPSE_SLACK);
+    const measure = () => {
+      if (!el.offsetHeight) return;
+      setOverflowing(el.offsetHeight > COLLAPSE_PX + COLLAPSE_SLACK);
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(measure);

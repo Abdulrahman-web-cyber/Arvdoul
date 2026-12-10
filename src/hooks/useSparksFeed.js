@@ -164,8 +164,14 @@ export function useSparksFeed({
     }
   }, [mode, targetId, viewerUid, feedType, store, normalize]);
 
+  const persistWarmSparks = useCallback((nextList, overrideType = feedType) => {
+    if (targetId || !Array.isArray(nextList) || nextList.length === 0) return;
+    writeWarmSparks(viewerUid, nextList.slice(0, 30), overrideType || feedType);
+  }, [targetId, viewerUid, feedType]);
+
   const setItems = useCallback((next) => {
-    const normalized = (typeof next === 'function' ? next(rawItems) : next)
+    const base = mode === 'store' ? useVideoStore.getState().videos : rawItems;
+    const normalized = (typeof next === 'function' ? next(base) : next)
       .map(normalize)
       .filter(Boolean);
     if (mode === 'store') {
@@ -173,7 +179,8 @@ export function useSparksFeed({
     } else {
       setLocalItems(normalized);
     }
-  }, [mode, store, rawItems, normalize]);
+    persistWarmSparks(normalized);
+  }, [mode, store, rawItems, normalize, persistWarmSparks]);
 
   const setLoading = mode === 'store' ? store.setLoading : setLocalLoading;
   const setLoadingMore = mode === 'store' ? store.setLoadingMore : setLocalLoadingMore;
@@ -373,19 +380,29 @@ export function useSparksFeed({
     if (!id) return;
     if (mode === 'store') {
       store.updateVideo(id, patch);
+      persistWarmSparks(useVideoStore.getState().videos);
     } else {
-      setLocalItems((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+      setLocalItems((prev) => {
+        const next = prev.map((r) => (r.id === id ? { ...r, ...patch } : r));
+        persistWarmSparks(next);
+        return next;
+      });
     }
-  }, [mode, store]);
+  }, [mode, store, persistWarmSparks]);
 
   const removeItem = useCallback((id) => {
     if (!id) return;
     if (mode === 'store') {
       store.removeVideo(id);
+      persistWarmSparks(useVideoStore.getState().videos);
     } else {
-      setLocalItems((prev) => prev.filter((r) => r.id !== id));
+      setLocalItems((prev) => {
+        const next = prev.filter((r) => r.id !== id);
+        persistWarmSparks(next);
+        return next;
+      });
     }
-  }, [mode, store]);
+  }, [mode, store, persistWarmSparks]);
 
   const markNotInterested = useCallback((spark) => {
     const id = typeof spark === 'string' ? spark : spark?.id;

@@ -37,6 +37,7 @@ import { getMonetizationService } from '../services/monetizationService.js';
 import { getAnalyticsService } from '../services/analyticsService.js';
 import { firestoreService } from '../services/firestoreService.js';
 import { getStoryService } from '../services/storyService.js';
+import { countersManager } from '../utils/CountersManager.js';
 
 /**
  * Whether a profile grid read must use the approved-follower query shape — i.e.
@@ -1130,9 +1131,17 @@ export const useProfileStore = create(
       const hasWarmPosts = Boolean(warmPostsSnapshot && Array.isArray(warmPostsSnapshot.posts));
 
       const __seq = get()._startLoad('posts');
+      const warmPostsHydrated = hasWarmPosts
+        ? countersManager.hydrateFromCache({
+            items: warmPostsSnapshot.posts.map((p) => (p ? { ...p, stats: { ...(p.stats || {}) } } : p)),
+            collection: 'posts',
+            fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+            scope: 'stats',
+          })
+        : null;
       set((state) => {
         if (hasWarmPosts && (!Array.isArray(state.posts) || state.posts.length === 0)) {
-          state.posts = warmPostsSnapshot.posts;
+          state.posts = warmPostsHydrated;
           if (warmPostsSnapshot.postsCount !== null && warmPostsSnapshot.postsCount !== undefined) {
             state.postsCount = warmPostsSnapshot.postsCount;
           }
@@ -1230,6 +1239,21 @@ export const useProfileStore = create(
             } else if (safeMetricLikes > 0 || loadedLikesTotal > 0) {
               nextLikesCount = Math.max(loadedLikesTotal, safeMetricLikes);
             }
+          }
+
+          try {
+            countersManager.seedFromItems?.(userPosts, {
+              collection: 'posts',
+              fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+            });
+            userPosts = countersManager.hydrateFromCache({
+              items: userPosts,
+              collection: 'posts',
+              fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+              scope: 'stats',
+            });
+          } catch {
+            /* countersManager hydration is best-effort */
           }
 
           if (!get()._isLoadCurrent('posts', __seq)) return;

@@ -1,9 +1,11 @@
 // src/components/search/SearchSuggestions.jsx
 
-import { memo, useCallback, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Search, Clock, TrendingUp, User, Video, FileText, Hash, X } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { brandRgba } from '../../design-system/tokens.js';
 import { cn, highlightText, getResultColor } from '../../lib/searchUtils';
 
 /**
@@ -11,61 +13,73 @@ import { cn, highlightText, getResultColor } from '../../lib/searchUtils';
  */
 const SearchSuggestions = memo(({
   query,
-  suggestions,
-  recentSearches,
+  suggestions = [],
+  recentSearches = [],
   onSelect,
   onRemoveRecent,
   visible,
   loading,
 }) => {
   const { isDark, spring } = useTheme();
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const containerRef = useRef(null);
-  const selectedIndexRef = useRef(-1);
+  const [selectedIndex, setSelectedIndex] = useState(-1);
 
-  // Reset selection when suggestions change
+  const visibleRecent = useMemo(
+    () => (!query ? recentSearches : []),
+    [query, recentSearches]
+  );
+  const totalItems = visibleRecent.length + suggestions.length;
+
   useEffect(() => {
-    selectedIndexRef.current = -1;
-  }, [suggestions]);
+    setSelectedIndex(-1);
+  }, [suggestions, query, visible]);
 
-  // Keyboard navigation
   const handleKeyDown = useCallback((e) => {
-    const totalItems = suggestions.length + recentSearches.length;
-    
+    if (!visible) return;
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
-        selectedIndexRef.current = Math.min(selectedIndexRef.current + 1, totalItems - 1);
+        setSelectedIndex((prev) => (totalItems > 0 ? Math.min(prev + 1, totalItems - 1) : -1));
         break;
       case 'ArrowUp':
         e.preventDefault();
-        selectedIndexRef.current = Math.max(selectedIndexRef.current - 1, -1);
+        setSelectedIndex((prev) => Math.max(prev - 1, -1));
         break;
       case 'Enter':
-        e.preventDefault();
-        if (selectedIndexRef.current >= 0) {
-                  const item = [...recentSearches, ...suggestions][selectedIndexRef.current];
+        if (selectedIndex >= 0) {
+          e.preventDefault();
+          const combined = [...visibleRecent, ...suggestions];
+          const item = combined[selectedIndex];
           if (item) {
-            onSelect(item.text || item);
+            onSelect?.(item.text || item);
           }
         }
         break;
       case 'Escape':
         e.preventDefault();
-        onSelect(null, true);
+        onSelect?.(null, true);
+        break;
+      default:
         break;
     }
-  }, [suggestions, recentSearches, onSelect]);
+  }, [visible, totalItems, selectedIndex, visibleRecent, suggestions, onSelect]);
 
-  // Attach keyboard listener
   useEffect(() => {
-    const container = containerRef.current;
-    if (container && visible) {
-      container.addEventListener('keydown', handleKeyDown);
-      return () => container.removeEventListener('keydown', handleKeyDown);
-    }
-  }, [visible, handleKeyDown]);
+    if (!visible) return undefined;
+    const onPointerDown = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        onSelect?.(null, true);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [visible, handleKeyDown, onSelect]);
 
-  // Get icon for suggestion type
   const getSuggestionIcon = (type) => {
     const icons = {
       suggestion: Search,
@@ -86,44 +100,49 @@ const SearchSuggestions = memo(({
   return (
     <motion.div
       ref={containerRef}
-      initial={{ opacity: 0, y: -10 }}
+      initial={motionEnabled ? { opacity: 0, y: -10 } : false}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -10 }}
-      transition={spring.card}
+      exit={motionEnabled ? { opacity: 0, y: -10 } : { opacity: 0 }}
+      transition={motionEnabled ? spring.card : { duration: 0 }}
       id="search-suggestions"
       role="listbox"
       aria-label="Search suggestions"
       className={cn(
         'absolute left-0 right-0 top-full mt-3 z-50',
-        'rounded-3xl overflow-hidden',
-        'backdrop-blur-2xl bg-white/10 border border-white/15',
-        'shadow-[0_25px_80px_rgba(139,30,243,0.15)]'
+        'rounded-3xl overflow-hidden border',
+        blurEnabled && 'backdrop-blur-2xl',
+        isDark
+          ? blurEnabled ? 'bg-[#09102E]/94 border-white/12' : 'bg-[#09102E] border-white/12'
+          : blurEnabled ? 'bg-white/95 border-slate-200 shadow-2xl' : 'bg-white border-slate-200 shadow-xl'
       )}
+      style={isDark ? { boxShadow: `0 24px 64px -16px ${brandRgba(0.22)}` } : undefined}
     >
       {/* Recent Searches */}
-      {recentSearches.length > 0 && !query && (
+      {visibleRecent.length > 0 && (
         <div className="p-4">
           <div className="flex items-center justify-between mb-3">
             <span className={cn(
-              'text-sm font-semibold',
-              isDark ? 'text-gray-400' : 'text-gray-600'
+              'text-xs uppercase tracking-wider font-semibold',
+              isDark ? 'text-slate-400' : 'text-slate-500'
             )}>
               Recent Searches
             </span>
           </div>
           <div className="space-y-1">
-            {recentSearches.map((item, _idx) => {
+            {visibleRecent.map((item) => {
               currentIndex++;
+              const itemIndex = currentIndex;
               const Icon = getSuggestionIcon(item.type || 'recent');
               return (
                 <SuggestionItem
                   key={item.id || item}
                   item={item}
                   Icon={Icon}
-                  isSelected={selectedIndexRef.current === currentIndex}
+                  isSelected={selectedIndex === itemIndex}
                   onSelect={onSelect}
                   onRemove={onRemoveRecent}
                   isDark={isDark}
+                  motionEnabled={motionEnabled}
                   showRemove
                 />
               );
@@ -136,23 +155,24 @@ const SearchSuggestions = memo(({
       {suggestions.length > 0 && (
         <div className={cn(
           'p-4',
-          recentSearches.length > 0 && 'border-t',
-          isDark ? 'border-white/10' : 'border-gray-200/50'
+          visibleRecent.length > 0 && 'border-t',
+          isDark ? 'border-white/10' : 'border-slate-200/70'
         )}>
           {query && (
             <div className="flex items-center gap-2 mb-3">
-              <Search className={cn('w-4 h-4', isDark ? 'text-gray-500' : 'text-gray-400')} />
+              <Search className={cn('w-4 h-4', isDark ? 'text-slate-400' : 'text-slate-500')} />
               <span className={cn(
-                'text-sm',
-                isDark ? 'text-gray-400' : 'text-gray-600'
+                'text-xs font-semibold uppercase tracking-wider',
+                isDark ? 'text-slate-400' : 'text-slate-500'
               )}>
-                Suggestions for "{query}"
+                Suggestions for &ldquo;{query}&rdquo;
               </span>
             </div>
           )}
           <div className="space-y-1">
-            {suggestions.map((item, _idx) => {
+            {suggestions.map((item) => {
               currentIndex++;
+              const itemIndex = currentIndex;
               const Icon = getSuggestionIcon(item.type);
               return (
                 <SuggestionItem
@@ -160,9 +180,10 @@ const SearchSuggestions = memo(({
                   item={item}
                   Icon={Icon}
                   query={query}
-                  isSelected={selectedIndexRef.current === currentIndex}
+                  isSelected={selectedIndex === itemIndex}
                   onSelect={onSelect}
                   isDark={isDark}
+                  motionEnabled={motionEnabled}
                 />
               );
             })}
@@ -174,16 +195,16 @@ const SearchSuggestions = memo(({
       {loading && (
         <div className={cn(
           'p-4 border-t',
-          isDark ? 'border-white/10' : 'border-gray-200/50'
+          isDark ? 'border-white/10' : 'border-slate-200/70'
         )}>
-          <div className="flex items-center justify-center py-4">
-            <div className="flex gap-1">
+          <div className="flex items-center justify-center py-3">
+            <div className="flex gap-1.5">
               {[...Array(3)].map((_, i) => (
                 <motion.div
                   key={i}
                   animate={{ opacity: [0.3, 1, 0.3] }}
                   transition={{ duration: 1, repeat: Infinity, delay: i * 0.2 }}
-                  className="w-2 h-2 rounded-full bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue"
+                  className="w-2 h-2 rounded-full bg-arvdoul-gradient"
                 />
               ))}
             </div>
@@ -192,13 +213,14 @@ const SearchSuggestions = memo(({
       )}
 
       {/* Empty State */}
-      {!loading && suggestions.length === 0 && query && recentSearches.length === 0 && (
+      {!loading && suggestions.length === 0 && query && visibleRecent.length === 0 && (
         <div className={cn(
           'p-8 text-center',
-          isDark ? 'text-gray-400' : 'text-gray-600'
+          isDark ? 'text-slate-400' : 'text-slate-500'
         )}>
-          <Search className="w-12 h-12 mx-auto mb-3 opacity-50" />
-          <p className="text-sm">No suggestions found</p>
+          <Search className="w-10 h-10 mx-auto mb-2.5 opacity-45" />
+          <p className="text-sm font-medium">No suggestions for &ldquo;{query}&rdquo;</p>
+          <p className="text-xs opacity-75 mt-1">Press Enter to search across all citizens and posts</p>
         </div>
       )}
     </motion.div>
@@ -218,61 +240,61 @@ const SuggestionItem = memo(({
   onSelect,
   onRemove,
   isDark,
+  motionEnabled = true,
   showRemove,
 }) => {
   const text = item.text || item;
   const gradientClass = getResultColor(item.type);
 
   return (
-    <motion.button
-      whileHover={{ x: 4 }}
-      whileTap={{ scale: 0.98 }}
-      onClick={() => onSelect(text)}
+    <motion.div
+      whileHover={motionEnabled ? { x: 3 } : undefined}
       className={cn(
-        'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl',
-        'transition-colors duration-150',
-        'focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50',
+        'w-full flex items-center gap-1 rounded-xl transition-colors duration-150',
         isSelected
-          ? isDark ? 'bg-white/10' : 'bg-gray-100'
-          : 'hover:bg-white/5'
+          ? isDark ? 'bg-white/12' : 'bg-slate-100'
+          : isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-50'
       )}
       role="option"
       aria-selected={isSelected}
     >
-      {/* Icon */}
-      <div className={cn(
-        'w-8 h-8 rounded-full flex items-center justify-center',
-        'bg-gradient-to-r ' + gradientClass
-      )}>
-        <Icon className="w-4 h-4 text-white" />
-      </div>
+      <button
+        type="button"
+        onClick={() => onSelect?.(text)}
+        className="flex-1 min-w-0 min-h-[44px] flex items-center gap-3 px-3 py-2 text-left rounded-xl focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50 cursor-pointer"
+      >
+        <div className={cn(
+          'w-8 h-8 rounded-full flex items-center justify-center shrink-0',
+          'bg-gradient-to-r ' + gradientClass
+        )}>
+          <Icon className="w-4 h-4 text-white" />
+        </div>
 
-      {/* Text */}
-      <span className={cn(
-        'flex-1 text-left text-sm truncate',
-        isDark ? 'text-white' : 'text-gray-900'
-      )}>
-        {query ? highlightText(text, query) : text}
-      </span>
+        <span className={cn(
+          'flex-1 text-left text-sm font-medium truncate',
+          isDark ? 'text-white' : 'text-slate-900'
+        )}>
+          {query ? highlightText(text, query) : text}
+        </span>
+      </button>
 
-      {/* Remove Button */}
       {showRemove && onRemove && (
         <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation();
             onRemove(text);
           }}
           className={cn(
-            'p-1.5 rounded-full',
-            'hover:bg-white/10 transition-colors',
-            isDark ? 'text-gray-500 hover:text-white' : 'text-gray-400 hover:text-gray-600'
+            'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50',
+            isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-200/70'
           )}
           aria-label={`Remove ${text} from recent searches`}
         >
           <X className="w-4 h-4" />
         </button>
       )}
-    </motion.button>
+    </motion.div>
   );
 });
 

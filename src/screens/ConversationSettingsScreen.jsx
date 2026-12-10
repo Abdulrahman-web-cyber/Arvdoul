@@ -1,7 +1,7 @@
 // src/screens/ConversationSettingsScreen.jsx
 //
 // Full conversation management: Group Info, Add Members, Wallpaper Theme,
-// E2EE Safety Verification, Export Transcript, Pin/Mute/Archive, Disappearing
+// Safety Code Verification, Export Transcript, Pin/Mute/Archive, Disappearing
 // Messages, Read Receipts, Clear/Delete Chat, Leave Group, and Block Peer.
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
@@ -51,6 +51,12 @@ import {
 } from '../utils/chatThemes.js';
 import { asArray } from '../utils/collectionShape.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
+import {
+  readWarmThread,
+  readWarmConversations,
+  patchWarmConversationMeta,
+  removeWarmThread,
+} from '../utils/localContentCache.js';
 
 export default function ConversationSettingsScreen() {
   const confirm = useConfirm();
@@ -62,28 +68,53 @@ export default function ConversationSettingsScreen() {
   const { tier } = useAdaptiveMaterial();
   const { hasTopAppBar } = useLayoutChrome();
 
-  const [conv, setConv] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const warmSeed = useMemo(() => {
+    if (!user?.uid || !conversationId) return null;
+    const threadConv = readWarmThread(user.uid, conversationId)?.conversation;
+    if (threadConv) return threadConv;
+    const inboxMatch = readWarmConversations(user.uid)?.conversations?.find((c) => c?.id === conversationId);
+    return inboxMatch || null;
+  }, [user?.uid, conversationId]);
+
+  const [conv, setConv] = useState(warmSeed);
+  const [loading, setLoading] = useState(!warmSeed);
   const [loadError, setLoadError] = useState(null);
-  const [muted, setMuted] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const [archived, setArchived] = useState(false);
-  const [disappearAfter, setDisappearAfter] = useState(0);
-  const [disableReceipts, setDisableReceipts] = useState(false);
+  const [muted, setMuted] = useState(() => Boolean(warmSeed?.muted ?? warmSeed?.mutedBy?.includes(user?.uid)));
+  const [pinned, setPinned] = useState(() => Boolean(warmSeed?.pinned ?? warmSeed?.pinnedBy?.includes(user?.uid)));
+  const [archived, setArchived] = useState(() => Boolean(warmSeed?.isArchived ?? warmSeed?.archivedBy?.includes(user?.uid) ?? warmSeed?.category === 'archived'));
+  const [disappearAfter, setDisappearAfter] = useState(() => (warmSeed?.ephemeral ? Number(warmSeed?.disappearAfter || 0) : 0));
+  const [disableReceipts, setDisableReceipts] = useState(() => Boolean(warmSeed?.disableReadReceipts));
   const [acting, setActing] = useState(false);
   const [exporting, setExporting] = useState(false);
 
-  const [selectedTheme, setSelectedTheme] = useState('default');
+  const [selectedTheme, setSelectedTheme] = useState(() => (
+    user?.uid && conversationId ? getConversationThemeId(user.uid, conversationId) : 'default'
+  ));
   const [showAddMembers, setShowAddMembers] = useState(false);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
-  const [safetyVerified, setSafetyVerified] = useState(false);
+  const [safetyVerified, setSafetyVerified] = useState(() => (
+    user?.uid && conversationId ? Boolean(getSafetyVerifiedFingerprint(user.uid, conversationId)) : false
+  ));
 
   const colors = {
-    bg: isDark ? 'bg-[#03071B]' : 'bg-[#F8FAFC]',
-    card: isDark ? 'bg-[#090F2D] border border-white/[0.08]' : 'bg-white border border-slate-200',
+    bg: isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]',
+    card: isDark ? 'bg-[#090F2D] border border-white/[0.08]' : 'bg-white border border-slate-200/90',
     text: isDark ? 'text-white' : 'text-slate-900',
     secondary: isDark ? 'text-slate-400' : 'text-slate-600',
   };
+
+  useEffect(() => {
+    if (!warmSeed) return;
+    setConv((prev) => prev || warmSeed);
+    setMuted(Boolean(warmSeed.muted ?? warmSeed.mutedBy?.includes(user?.uid)));
+    setPinned(Boolean(warmSeed.pinned ?? warmSeed.pinnedBy?.includes(user?.uid)));
+    setArchived(Boolean(warmSeed.isArchived ?? warmSeed.archivedBy?.includes(user?.uid) ?? warmSeed.category === 'archived'));
+    setDisappearAfter(warmSeed.ephemeral ? Number(warmSeed.disappearAfter || 0) : 0);
+    setDisableReceipts(Boolean(warmSeed.disableReadReceipts));
+    setSelectedTheme(getConversationThemeId(user?.uid, conversationId));
+    setSafetyVerified(Boolean(getSafetyVerifiedFingerprint(user?.uid, conversationId)));
+    setLoading(false);
+  }, [warmSeed, user?.uid, conversationId]);
 
   const load = useCallback(async () => {
     if (!conversationId) {
@@ -92,7 +123,7 @@ export default function ConversationSettingsScreen() {
       return;
     }
     if (authLoading) {
-      setLoading(true);
+      if (!warmSeed) setLoading(true);
       return;
     }
     if (!user?.uid) {
@@ -100,12 +131,12 @@ export default function ConversationSettingsScreen() {
       setLoadError('Please sign in to view conversation settings.');
       return;
     }
-    setLoading(true);
+    if (!warmSeed) setLoading(true);
     setLoadError(null);
     try {
       const mod = await import('../services/messagesService.js');
       const service = mod.getMessagingService ? mod.getMessagingService() : mod.default?.getMessagingService?.() || mod.default;
-      const res = await service.getConversation(conversationId, { cacheFirst: false });
+      const res = await service.getConversation(conversationId, { cacheFirst: false, refreshParticipants: true });
       if (res?.success && res.conversation) {
         setConv(res.conversation);
         setMuted(res.conversation.mutedBy?.includes(user.uid) || false);
@@ -115,15 +146,25 @@ export default function ConversationSettingsScreen() {
         setDisableReceipts(Boolean(res.conversation.disableReadReceipts));
         setSelectedTheme(getConversationThemeId(user.uid, conversationId));
         setSafetyVerified(Boolean(getSafetyVerifiedFingerprint(user.uid, conversationId)));
+        patchWarmConversationMeta(user.uid, conversationId, res.conversation);
       } else {
+        removeWarmThread(user.uid, conversationId);
+        setConv(null);
         setLoadError(res?.error || 'Conversation not found.');
       }
     } catch (err) {
-      setLoadError(err?.message || 'Could not load conversation settings.');
+      const msg = String(err?.message || '').toLowerCase();
+      if (msg.includes('not a participant') || msg.includes('permission') || msg.includes('unavailable')) {
+        removeWarmThread(user.uid, conversationId);
+        setConv(null);
+        setLoadError(err?.message || 'Conversation unavailable.');
+      } else if (!warmSeed) {
+        setLoadError(err?.message || 'Could not load conversation settings.');
+      }
     } finally {
       setLoading(false);
     }
-  }, [conversationId, user?.uid, authLoading]);
+  }, [conversationId, user?.uid, authLoading, warmSeed]);
 
   useEffect(() => {
     load();
@@ -132,16 +173,23 @@ export default function ConversationSettingsScreen() {
   const toggleMute = async () => {
     if (!user?.uid || acting) return;
     setActing(true);
+    const nextMuted = !muted;
     try {
       const mod = await import('../services/messagesService.js');
       const service = mod.getMessagingService ? mod.getMessagingService() : mod.default?.getMessagingService?.() || mod;
       if (muted) await service.unmuteConversation(conversationId, user.uid);
       else await service.muteConversation(conversationId, user.uid);
-      setMuted(!muted);
+      setMuted(nextMuted);
+      const nextMutedBy = nextMuted
+        ? Array.from(new Set([...(conv?.mutedBy || []), user.uid]))
+        : (conv?.mutedBy || []).filter((id) => id !== user.uid);
+      setConv((prev) => (prev ? { ...prev, mutedBy: nextMutedBy } : prev));
+      patchWarmConversationMeta(user.uid, conversationId, { muted: nextMuted, isMuted: nextMuted, mutedBy: nextMutedBy });
+      window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId } }));
       window.dispatchEvent(new CustomEvent('arvdoul:messages-read'));
       toast.success(muted ? 'Conversation unmuted.' : 'Conversation muted.');
-    } catch {
-      toast.error('Action failed.');
+    } catch (err) {
+      toast.error(err?.message || 'Could not update mute setting.');
     } finally {
       setActing(false);
     }
@@ -150,16 +198,23 @@ export default function ConversationSettingsScreen() {
   const togglePin = async () => {
     if (!user?.uid || acting) return;
     setActing(true);
+    const nextPinned = !pinned;
     try {
       const mod = await import('../services/messagesService.js');
       const service = mod.getMessagingService ? mod.getMessagingService() : mod.default?.getMessagingService?.() || mod;
       if (pinned) await service.unpinConversation(conversationId, user.uid);
       else await service.pinConversation(conversationId, user.uid);
-      setPinned(!pinned);
+      setPinned(nextPinned);
+      const nextPinnedBy = nextPinned
+        ? Array.from(new Set([...(conv?.pinnedBy || []), user.uid]))
+        : (conv?.pinnedBy || []).filter((id) => id !== user.uid);
+      setConv((prev) => (prev ? { ...prev, pinnedBy: nextPinnedBy } : prev));
+      patchWarmConversationMeta(user.uid, conversationId, { pinned: nextPinned, isPinned: nextPinned, pinnedBy: nextPinnedBy });
+      window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId } }));
       window.dispatchEvent(new CustomEvent('arvdoul:messages-read'));
       toast.success(pinned ? 'Conversation unpinned.' : 'Conversation pinned');
-    } catch {
-      toast.error('Action failed.');
+    } catch (err) {
+      toast.error(err?.message || 'Could not update pin setting.');
     } finally {
       setActing(false);
     }
@@ -168,16 +223,28 @@ export default function ConversationSettingsScreen() {
   const toggleArchive = async () => {
     if (!user?.uid || acting) return;
     setActing(true);
+    const nextArchived = !archived;
     try {
       const mod = await import('../services/messagesService.js');
       const service = mod.getMessagingService ? mod.getMessagingService() : mod.default?.getMessagingService?.() || mod;
       if (archived) await service.unarchiveConversation(conversationId, user.uid);
       else await service.archiveConversation(conversationId, user.uid);
-      setArchived(!archived);
+      setArchived(nextArchived);
+      const nextArchivedBy = nextArchived
+        ? Array.from(new Set([...(conv?.archivedBy || []), user.uid]))
+        : (conv?.archivedBy || []).filter((id) => id !== user.uid);
+      const baseCat = conv?.type === 'group' ? 'groups' : conv?.type === 'channel' ? 'channels' : 'personal';
+      setConv((prev) => (prev ? { ...prev, archivedBy: nextArchivedBy } : prev));
+      patchWarmConversationMeta(user.uid, conversationId, {
+        isArchived: nextArchived,
+        archivedBy: nextArchivedBy,
+        category: nextArchived ? 'archived' : baseCat,
+      });
+      window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId } }));
       window.dispatchEvent(new CustomEvent('arvdoul:messages-read'));
       toast.success(archived ? 'Conversation unarchived.' : 'Conversation archived.');
-    } catch {
-      toast.error('Action failed.');
+    } catch (err) {
+      toast.error(err?.message || 'Could not update archive state.');
     } finally {
       setActing(false);
     }
@@ -190,7 +257,14 @@ export default function ConversationSettingsScreen() {
       const mod = await import('../services/messagesService.js');
       const service = mod.getMessagingService ? mod.getMessagingService() : mod.default?.getMessagingService?.() || mod;
       await service.setConversationDisappearingTimer(conversationId, user.uid, seconds || null);
-      setDisappearAfter(Number(seconds) || 0);
+      const nextSeconds = Number(seconds) || 0;
+      setDisappearAfter(nextSeconds);
+      setConv((prev) => (prev ? { ...prev, ephemeral: nextSeconds > 0, disappearAfter: nextSeconds || null } : prev));
+      patchWarmConversationMeta(user.uid, conversationId, {
+        ephemeral: nextSeconds > 0,
+        disappearAfter: nextSeconds || null,
+      });
+      window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId } }));
       toast.success(seconds ? 'Disappearing messages updated.' : 'Disappearing messages turned off.');
     } catch (err) {
       toast.error(err?.message || 'Could not update disappearing timer.');
@@ -208,6 +282,9 @@ export default function ConversationSettingsScreen() {
       const service = mod.getMessagingService ? mod.getMessagingService() : mod.default?.getMessagingService?.() || mod;
       await service.setConversationReadReceipts(conversationId, user.uid, next);
       setDisableReceipts(next);
+      setConv((prev) => (prev ? { ...prev, disableReadReceipts: next } : prev));
+      patchWarmConversationMeta(user.uid, conversationId, { disableReadReceipts: next });
+      window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId } }));
       toast.success(next ? 'Read receipts turned off.' : 'Read receipts turned on.');
     } catch (err) {
       toast.error(err?.message || 'Could not update read receipts.');
@@ -219,6 +296,7 @@ export default function ConversationSettingsScreen() {
   const handleSelectTheme = (themeId) => {
     const applied = setConversationThemeId(user?.uid, conversationId, themeId);
     setSelectedTheme(applied);
+    window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId, themeId: applied } }));
     const label = CHAT_THEMES.find((t) => t.id === applied)?.name || 'Default';
     toast.success(`Chat theme set to ${label}`);
   };
@@ -598,7 +676,7 @@ export default function ConversationSettingsScreen() {
               </div>
             </button>
 
-            {/* E2EE Safety Code Verification (1:1) */}
+            {/* Safety Code Verification (1:1) */}
             {directPeerId && (
               <button
                 type="button"
@@ -731,7 +809,26 @@ export default function ConversationSettingsScreen() {
           setConv((prev) => {
             if (!prev) return prev;
             const nextIds = Array.from(new Set([...(prev.participants || []), ...added.map((u) => u.uid)]));
-            return { ...prev, participants: nextIds };
+            const nextDetails = Array.isArray(prev.participantDetails) ? [...prev.participantDetails] : [];
+            added.forEach((u) => {
+              if (!nextDetails.some((d) => (d?.id || d?.uid) === u.uid)) {
+                nextDetails.push({ id: u.uid, displayName: u.displayName, username: u.username, photoURL: u.photoURL });
+              }
+            });
+            const updated = {
+              ...prev,
+              participants: nextIds,
+              participantCount: nextIds.length,
+              participantDetails: nextDetails,
+            };
+            if (user?.uid) {
+              patchWarmConversationMeta(user.uid, conversationId, {
+                participants: nextIds,
+                participantCount: nextIds.length,
+              });
+              window.dispatchEvent(new CustomEvent('arvdoul:conversation-updated', { detail: { conversationId } }));
+            }
+            return updated;
           });
         }}
       />

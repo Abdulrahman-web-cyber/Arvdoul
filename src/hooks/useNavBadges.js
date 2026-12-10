@@ -17,7 +17,6 @@ import { readWarmNavBadges, writeWarmNavBadges } from '../utils/localContentCach
 
 const INITIAL = { messages: 0, notifications: 0, network: 0 };
 const BADGE_FOCUS_COOLDOWN_MS = 30000;
-const BADGE_SHARED_CACHE_TTL_MS = 15000;
 
 let sharedState = { uid: null, counts: INITIAL, fetchedAt: 0 };
 let sharedInFlight = { uid: null, promise: null };
@@ -59,9 +58,10 @@ async function fetchBadgesShared(uid, force = false) {
     return sharedInFlight.promise;
   }
   if (
+    !force &&
     sharedState.uid === uid &&
     sharedState.fetchedAt > 0 &&
-    now - sharedState.fetchedAt < (force ? BADGE_SHARED_CACHE_TTL_MS : BADGE_FOCUS_COOLDOWN_MS)
+    now - sharedState.fetchedAt < BADGE_FOCUS_COOLDOWN_MS
   ) {
     return sharedState.counts;
   }
@@ -80,7 +80,7 @@ async function fetchBadgesShared(uid, force = false) {
 
       const [messagesRes, statsRes, requestsRes, followRequestsRes] = await Promise.allSettled([
         msgSvc.getTotalUnreadCount(uid),
-        notifSvc.getNotificationStats(uid),
+        notifSvc.getNotificationStats(uid, { force }),
         userSvc.getFriendRequests(uid, 'received'),
         typeof userSvc.getFollowRequests === 'function'
           ? userSvc.getFollowRequests(uid)
@@ -190,9 +190,11 @@ export function useNavBadges() {
     const onNotificationsHeaderState = (e) => {
       const detail = e?.detail;
       if (!detail || typeof detail.unreadCount !== 'number') return;
-      const nextUnread = normalizeCount(detail.unreadCount);
       const baseCounts = getSeedCounts(uid);
-      const nextNetwork = typeof detail.pendingNetworkCount === 'number'
+      const nextUnread = detail.unreadHydrated === false
+        ? baseCounts.notifications
+        : normalizeCount(detail.unreadCount);
+      const nextNetwork = detail.networkHydrated !== false && typeof detail.pendingNetworkCount === 'number'
         ? normalizeCount(detail.pendingNetworkCount)
         : baseCounts.network;
       if (baseCounts.notifications !== nextUnread || baseCounts.network !== nextNetwork) {

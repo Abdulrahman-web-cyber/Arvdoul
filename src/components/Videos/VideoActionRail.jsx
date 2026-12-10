@@ -50,7 +50,7 @@ const VideoActionRail = memo(({
         type="button"
         whileTap={{ scale: 0.8 }}
         onClick={onLike}
-        aria-label={isLiked ? "Unlike Spark" : "Like Spark"}
+        aria-label={isLiked ? "Unlike video" : "Like video"}
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
         <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
@@ -72,7 +72,7 @@ const VideoActionRail = memo(({
         type="button"
         whileTap={{ scale: 0.8 }}
         onClick={onComment}
-        aria-label="Comment on Spark"
+        aria-label="Comment on video"
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
         <div className={`w-12 h-12 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${circleClass}`}>

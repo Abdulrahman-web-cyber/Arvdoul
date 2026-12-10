@@ -970,7 +970,10 @@ const SearchBar = ({ onSearch, onClose, isDark = true }) => {
           placeholder="Search comments..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') handleSearch();
+            else if (e.key === 'Escape') onClose?.();
+          }}
           className={`flex-1 min-h-[44px] px-3 py-2 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50 ${
             isDark ? 'border-white/15 bg-white/5 text-white placeholder:text-slate-500' : 'border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400'
           }`}
@@ -1005,6 +1008,10 @@ const SearchBar = ({ onSearch, onClose, isDark = true }) => {
           placeholder="Filter by author..."
           value={filterUser}
           onChange={(e) => setFilterUser(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') handleSearch();
+            else if (e.key === 'Escape') onClose?.();
+          }}
           className={`flex-1 min-h-[44px] px-3 rounded-xl border ${
             isDark ? 'border-white/15 bg-white/5 text-white placeholder:text-slate-500' : 'border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400'
           }`}
@@ -1355,7 +1362,10 @@ const CommentItem = memo(({
     if (swipeOffset > 60) { onReply(comment); triggerHaptic('light'); }
     setSwipeOffset(0);
   };
-  const handleDoubleTap = () => {
+  const handleDoubleTap = (e) => {
+    if (e?.target?.closest?.('button, a, audio, video, input, textarea, select, [role="button"]')) {
+      return;
+    }
     if (doubleTapTimer.current) clearTimeout(doubleTapTimer.current);
     doubleTapTimer.current = setTimeout(() => { onLike(commentId); triggerHaptic('light'); }, 100);
   };
@@ -1433,6 +1443,16 @@ const CommentItem = memo(({
                 aria-label="Edit comment"
                 value={editContent}
                 onChange={(e) => setEditContent(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setIsEditing(false);
+                    setEditContent(comment.content || '');
+                  } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && editContent.trim()) {
+                    e.preventDefault();
+                    handleSaveEdit();
+                  }
+                }}
                 className={`w-full p-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50 ${
                   isDark ? 'border-white/15 bg-white/5 text-white' : 'border-slate-200 bg-white text-slate-900'
                 }`}
@@ -1443,14 +1463,18 @@ const CommentItem = memo(({
                 <button
                   type="button"
                   onClick={handleSaveEdit}
+                  disabled={!editContent.trim()}
                   style={{ background: BRAND_GRADIENT }}
-                  className="min-h-[44px] px-4 py-1.5 rounded-xl text-white text-xs font-semibold hover:brightness-105 transition"
+                  className="min-h-[44px] px-4 py-1.5 rounded-xl text-white text-xs font-semibold hover:brightness-105 transition disabled:opacity-45"
                 >
                   Save
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsEditing(false)}
+                  onClick={() => {
+                    setIsEditing(false);
+                    setEditContent(comment.content || '');
+                  }}
                   className={`min-h-[44px] px-4 py-1.5 rounded-xl border text-xs font-semibold transition ${
                     isDark ? 'border-white/15 text-slate-300 hover:bg-white/10' : 'border-slate-200 text-slate-700 hover:bg-slate-100'
                   }`}
@@ -1792,9 +1816,11 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   const [reportReason, setReportReason] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [searchResults, setSearchResultsState] = useState(null);
+  const [activeSearchFilter, setActiveSearchFilter] = useState(null);
   const [historyComment, setHistoryComment] = useState(null);
   const [manualCopyText, setManualCopyText] = useState(null);
   const [drawerHeight, setDrawerHeight] = useState(85);
+  const [viewportHeight, setViewportHeight] = useState(null);
   const drawerHeightRef = useRef(drawerHeight);
   const [typingUsers, setTypingUsers] = useState([]);
   const [blockedUserIds, setBlockedUserIds] = useState(new Set());
@@ -1831,6 +1857,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     fetchLockRef.current = false;
     loadSeqRef.current += 1;
     setSearchResultsState(null);
+    setActiveSearchFilter(null);
     setShowSearch(false);
     setReplyTarget(null);
     setInitialLoadError(false);
@@ -2639,8 +2666,29 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       filtered = filtered.filter(c => new Date(c.createdAt) >= monthAgo);
     }
     setSearchResultsState(filtered);
+    setActiveSearchFilter({ query: query || '', filterUser: filterUser || '', dateRange: dateRange || 'all' });
     setShowSearch(false);
   }, [postId]);
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined' || !window.visualViewport) {
+      setViewportHeight(null);
+      return undefined;
+    }
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      if (Number.isFinite(vv.height) && vv.height > 0) {
+        setViewportHeight(Math.round(vv.height));
+      }
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+    };
+  }, [isOpen]);
 
   // ── Typing indicator (proper timeout handling) ─────
   const handleTyping = useCallback((isTyping) => {
@@ -2776,7 +2824,13 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                 ? (isDark ? 'bg-[#03071B]/95 text-white backdrop-blur-2xl' : 'bg-[#F6F8FC]/95 text-slate-900 backdrop-blur-2xl')
                 : (isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900')
             } border-t sm:border-x border-slate-200/80 dark:border-white/10`}
-            style={{ height: `${drawerHeight}vh`, maxHeight: '100vh', paddingBottom: 'env(safe-area-inset-bottom)' }}
+            style={{
+              height: viewportHeight
+                ? `${Math.min(Math.round((drawerHeight / 100) * viewportHeight), viewportHeight)}px`
+                : `${drawerHeight}dvh`,
+              maxHeight: viewportHeight ? `${viewportHeight}px` : '100dvh',
+              paddingBottom: 'env(safe-area-inset-bottom)',
+            }}
           >
             {/* Drag handle */}
             <div
@@ -2846,9 +2900,53 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             {showSearch && (
               <SearchBar
                 onSearch={handleSearch}
-                onClose={() => { setShowSearch(false); setSearchResultsState(null); }}
+                onClose={() => {
+                  setShowSearch(false);
+                  setSearchResultsState(null);
+                  setActiveSearchFilter(null);
+                }}
                 isDark={isDark}
               />
+            )}
+
+            {searchResults !== null && (
+              <div
+                className={`px-4 py-2 border-b flex items-center justify-between gap-2 text-xs ${
+                  isDark
+                    ? 'border-white/10 bg-white/[0.04] text-slate-200'
+                    : 'border-slate-200/80 bg-slate-100/80 text-slate-700'
+                }`}
+              >
+                <span className="truncate font-medium">
+                  Showing {searchResults.length} matching {searchResults.length === 1 ? 'comment' : 'comments'}
+                  {activeSearchFilter?.query ? ` for "${activeSearchFilter.query}"` : ''}
+                  {activeSearchFilter?.filterUser ? ` by @${activeSearchFilter.filterUser}` : ''}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowSearch(true)}
+                    className={`min-h-[32px] px-2.5 py-1 rounded-lg font-semibold ${
+                      isDark ? 'hover:bg-white/10 text-purple-300' : 'hover:bg-white text-purple-700'
+                    }`}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchResultsState(null);
+                      setActiveSearchFilter(null);
+                      setShowSearch(false);
+                    }}
+                    className={`min-h-[32px] px-2.5 py-1 rounded-lg font-semibold ${
+                      isDark ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-white border border-slate-200 hover:bg-slate-50 text-slate-900'
+                    }`}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
             )}
 
             {/* Content area */}

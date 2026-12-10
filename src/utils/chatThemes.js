@@ -1,13 +1,16 @@
 // src/utils/chatThemes.js
+import { brandHexRgba, brandRgba, tokens } from '../design-system/tokens';
 
 export const CHAT_THEME_EVENT = 'arvdoul:chat_theme_change';
+
+const brandBlueRgba = (alpha) => brandHexRgba(tokens.color.brand.blue, alpha);
 
 export const CHAT_THEMES = [
   {
     id: 'default',
     name: 'Adaptive Default',
     description: 'Matches your Arvdoul theme cleanly',
-    previewGradient: 'linear-gradient(135deg, rgba(139,30,243,0.18), rgba(5,91,251,0.18))',
+    previewGradient: `linear-gradient(135deg, ${brandRgba(0.18)}, ${brandBlueRgba(0.18)})`,
     darkSurface: '',
     lightSurface: '',
   },
@@ -17,25 +20,25 @@ export const CHAT_THEMES = [
     description: 'Soft violet-to-cobalt radial ambient glow',
     previewGradient: 'linear-gradient(135deg, #2D0B59 0%, #101A4B 55%, #063970 100%)',
     darkSurface:
-      'radial-gradient(circle at 12% 18%, rgba(139, 30, 243, 0.16), transparent 45%), radial-gradient(circle at 88% 82%, rgba(5, 91, 251, 0.16), transparent 48%)',
+      `radial-gradient(circle at 12% 18%, ${brandRgba(0.16)}, transparent 45%), radial-gradient(circle at 88% 82%, ${brandBlueRgba(0.16)}, transparent 48%)`,
     lightSurface:
-      'radial-gradient(circle at 12% 18%, rgba(139, 30, 243, 0.08), transparent 45%), radial-gradient(circle at 88% 82%, rgba(5, 91, 251, 0.08), transparent 48%)',
+      `radial-gradient(circle at 12% 18%, ${brandRgba(0.08)}, transparent 45%), radial-gradient(circle at 88% 82%, ${brandBlueRgba(0.08)}, transparent 48%)`,
   },
   {
     id: 'ocean',
     name: 'Ocean Pulse',
     description: 'Cool deep-sea slate and cerulean mist',
-    previewGradient: 'linear-gradient(135deg, #06283D 0%, #0A4D68 55%, #055BFB 100%)',
+    previewGradient: `linear-gradient(135deg, #06283D 0%, #0A4D68 55%, ${tokens.color.brand.blue} 100%)`,
     darkSurface:
-      'radial-gradient(circle at 80% 15%, rgba(6, 182, 212, 0.14), transparent 48%), radial-gradient(circle at 15% 85%, rgba(5, 91, 251, 0.14), transparent 46%)',
+      `radial-gradient(circle at 80% 15%, rgba(6, 182, 212, 0.14), transparent 48%), radial-gradient(circle at 15% 85%, ${brandBlueRgba(0.14)}, transparent 46%)`,
     lightSurface:
-      'radial-gradient(circle at 80% 15%, rgba(6, 182, 212, 0.09), transparent 48%), radial-gradient(circle at 15% 85%, rgba(5, 91, 251, 0.08), transparent 46%)',
+      `radial-gradient(circle at 80% 15%, rgba(6, 182, 212, 0.09), transparent 48%), radial-gradient(circle at 15% 85%, ${brandBlueRgba(0.08)}, transparent 46%)`,
   },
   {
     id: 'velvet',
     name: 'Emerald Velvet',
     description: 'Calm botanical emerald tint',
-    previewGradient: 'linear-gradient(135deg, #052E2B 0%, #065F46 55%, #10B981 100%)',
+    previewGradient: `linear-gradient(135deg, #052E2B 0%, #065F46 55%, ${tokens.color.semantic.success} 100%)`,
     darkSurface:
       'radial-gradient(circle at 18% 20%, rgba(16, 185, 129, 0.14), transparent 48%), radial-gradient(circle at 82% 80%, rgba(20, 184, 166, 0.10), transparent 45%)',
     lightSurface:
@@ -47,9 +50,9 @@ export const CHAT_THEMES = [
     description: 'Warm twilight amber and plum wash',
     previewGradient: 'linear-gradient(135deg, #3B0764 0%, #881337 55%, #EA580C 100%)',
     darkSurface:
-      'radial-gradient(circle at 20% 15%, rgba(244, 63, 94, 0.13), transparent 45%), radial-gradient(circle at 85% 82%, rgba(139, 30, 243, 0.13), transparent 48%)',
+      `radial-gradient(circle at 20% 15%, rgba(244, 63, 94, 0.13), transparent 45%), radial-gradient(circle at 85% 82%, ${brandRgba(0.13)}, transparent 48%)`,
     lightSurface:
-      'radial-gradient(circle at 20% 15%, rgba(244, 63, 94, 0.08), transparent 45%), radial-gradient(circle at 85% 82%, rgba(139, 30, 243, 0.08), transparent 48%)',
+      `radial-gradient(circle at 20% 15%, rgba(244, 63, 94, 0.08), transparent 45%), radial-gradient(circle at 85% 82%, ${brandRgba(0.08)}, transparent 48%)`,
   },
   {
     id: 'minimal',

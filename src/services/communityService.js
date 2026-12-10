@@ -5,6 +5,7 @@ import { collection, doc, getDoc, getDocs, setDoc, query, where, orderBy, limit,
 import { callFunction, FUNCTIONS } from './callableService.js';
 import { logger } from '../utils/Logger.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
+import { countersManager } from '../utils/CountersManager.js';
 
 const COMMUNITIES_PER_PAGE = 20;
 // Hard ceiling for any single community read; a per-user membership list is
@@ -390,7 +391,7 @@ class CommunityService {
   async getCommunityPosts(communityId, options = {}) {
     await this.initialize();
 
-    const { sortBy = 'recent', viewerId = null } = options;
+    const { sortBy = 'recent', viewerId = null, status = 'published' } = options;
     const hiddenAuthors = await this._getHiddenAuthors(viewerId);
     
     // The list rule proves a community feed only via
@@ -415,9 +416,16 @@ class CommunityService {
     q = query(q, limit(COMMUNITIES_PER_PAGE));
 
     const snapshot = await getDocs(q);
-    return snapshot.docs
+    const posts = snapshot.docs
       .map(doc => ({ id: doc.id, ...doc.data() }))
       .filter(p => !hiddenAuthors.has(p.authorId || p.userId));
+    await countersManager.applyAll({
+      items: posts,
+      collection: 'posts',
+      fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
+      scope: 'stats',
+    });
+    return posts;
   }
 
   // Moderation actions are audited server-side by the community callables

@@ -507,13 +507,25 @@ function usePreload(slides, index, active, lowPerf) {
 // retry, error, alt-text and sizing behaviour).
 const SlideImage = React.memo(function SlideImage({ slide, label, fill, srcSetGenerator, onLoaded, onFailed, cover }) {
   const L = useImageLoader();
+  const [detectedAspect, setDetectedAspect] = useState(null);
   useEffect(() => { if (L.status === 'loaded') onLoaded(slide); }, [L.status, slide, onLoaded]);
   useEffect(() => { if (L.failed) onFailed(slide); }, [L.failed, slide, onFailed]);
   const extras = useMemo(() => buildSrcSet(srcSetGenerator, slide.url), [srcSetGenerator, slide.url]);
   const loaded = L.status === 'loaded';
+  const effectiveAspect = slide.aspect || detectedAspect;
   const boxStyle = fill
     ? { height: '100%' }
-    : !loaded || slide.aspect ? { aspectRatio: slide.aspect || '4 / 3' } : undefined;
+    : effectiveAspect
+      ? { aspectRatio: effectiveAspect, maxHeight: 'min(70vh, 560px)' }
+      : { aspectRatio: '4 / 3', minHeight: '180px' };
+
+  const captureDimensionsAndLoad = useCallback((el) => {
+    if (el && el.naturalWidth > 0 && el.naturalHeight > 0 && !slide.aspect) {
+      const clamped = Math.min(1.9, Math.max(0.6, el.naturalWidth / el.naturalHeight));
+      setDetectedAspect((prev) => (prev === clamped ? prev : clamped));
+    }
+    L.onLoad();
+  }, [L, slide.aspect]);
 
   return (
     <div className="arv-ic-slidebox" style={boxStyle}>
@@ -523,7 +535,7 @@ const SlideImage = React.memo(function SlideImage({ slide, label, fill, srcSetGe
       {!L.failed && (
         <LazyImage
           key={L.attempt}
-          ref={(el) => { if (el && !loaded && el.complete && el.naturalWidth > 0) L.onLoad(); }}
+          ref={(el) => { if (el && !loaded && el.complete && el.naturalWidth > 0) captureDimensionsAndLoad(el); }}
           src={slide.url}
           {...extras}
           alt={slide.alt || label}
@@ -532,8 +544,8 @@ const SlideImage = React.memo(function SlideImage({ slide, label, fill, srcSetGe
           loading={fill ? 'eager' : 'lazy'}
           fallback={null}
           className={`arv-ic-img${fill ? ' arv-ic-img--fill' : ''}`}
-          style={{ opacity: loaded ? 1 : 0 }}
-          onLoad={L.onLoad}
+          style={{ opacity: loaded ? 1 : 0, ...(fill ? null : { height: '100%', maxHeight: 'min(70vh, 560px)' }) }}
+          onLoad={(e) => captureDimensionsAndLoad(e?.currentTarget || e?.target)}
           onError={L.onError}
         />
       )}

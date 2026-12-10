@@ -67,6 +67,7 @@ const MessageInput = React.memo(
     onTyping,
     onOpenGift,
     mentionCandidates = [],
+    keyboardOpen = false,
     theme,
     disabled = false,
     placeholder = 'Message...',
@@ -641,7 +642,8 @@ const MessageInput = React.memo(
       <div
         data-material-tier={tier}
         className={cn(
-          'border-t px-3 sm:px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] space-y-2.5',
+          'border-t px-3 sm:px-4 pt-2.5 space-y-2.5',
+          keyboardOpen ? 'pb-2' : 'pb-[max(0.625rem,env(safe-area-inset-bottom))]',
           blurEnabled ? 'backdrop-blur-2xl' : '',
           isDark
             ? (blurEnabled ? 'border-white/[0.08] bg-[#03071B]/95' : 'border-white/[0.08] bg-[#03071B]')
@@ -1039,6 +1041,7 @@ const MessageInput = React.memo(
             <button
               type="button"
               onClick={() => {
+                if (isTouchDevice && !showAttachments) textInputRef.current?.blur?.();
                 setShowAttachments(!showAttachments);
                 setShowEmoji(false);
                 setShowGIFPicker(false);
@@ -1075,6 +1078,14 @@ const MessageInput = React.memo(
               ref={textInputRef}
               value={text}
               onChange={(e) => handleTypingChange(e.target.value)}
+              onFocus={() => {
+                setShowAttachments(false);
+                setShowEmoji(false);
+                setShowGIFPicker(false);
+                if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+                  window.dispatchEvent(new CustomEvent('arvdoul:chat-input-focus'));
+                }
+              }}
               onPaste={handleTextPaste}
               onKeyDown={(e) => {
                 if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
@@ -1112,6 +1123,7 @@ const MessageInput = React.memo(
               <button
                 type="button"
                 onClick={() => {
+                  if (isTouchDevice && !showEmoji) textInputRef.current?.blur?.();
                   setShowEmoji(!showEmoji);
                   setShowGIFPicker(false);
                   setShowAttachments(false);
@@ -1135,6 +1147,7 @@ const MessageInput = React.memo(
                 <button
                   type="button"
                   onClick={() => {
+                    if (isTouchDevice && !showGIFPicker) textInputRef.current?.blur?.();
                     setShowGIFPicker(!showGIFPicker);
                     setShowEmoji(false);
                     setShowAttachments(false);

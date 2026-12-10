@@ -1,17 +1,18 @@
 // src/screens/SearchScreen.jsx
 
 import { logger as __log } from '../utils/Logger.js';
-import { memo, useCallback, useState, useEffect, useRef } from "react";
+import { memo, useCallback, useState, useEffect, useMemo, useRef } from "react";
 import { motion } from 'framer-motion';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { 
-  Video, Users, FileText, Image, Radio, Calendar, BarChart2, 
+import {
+  Video, Users, FileText, Image, Radio, Calendar, BarChart2,
   HelpCircle, Hash, Music, MapPin, Sparkles, Clock, X, Search, SlidersHorizontal, Mic,
   Film, Flame, MessageSquare
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
+import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { getUserService } from '../services/userService';
 import { toast } from 'sonner';
 import { useSearch } from '../hooks/useSearch';
@@ -22,18 +23,11 @@ import TrendingSection from '../components/search/TrendingSection';
 import CreatorCarousel from '../components/search/CreatorCarousel';
 import SearchFilters from '../components/search/SearchFilters';
 import SponsoredPostCard from '../components/Ads/SponsoredPostCard';
-import { BRAND_GRADIENT, tokens, brandRgba} from '../design-system/tokens.js';
+import { BRAND_GRADIENT, tokens, brandRgba } from '../design-system/tokens.js';
 import ErrorState from '../design-system/ErrorState.jsx';
 
-/**
- * ARVDOUL Design Tokens — the brand gradient comes from the design system so
- * this screen cannot drift from the canonical value (N104).
- */
 const ARVDOUL_GRADIENT = BRAND_GRADIENT;
 
-/**
- * Category definitions
- */
 const CATEGORIES = [
   { id: 'videos', label: 'Videos', icon: Video },
   { id: 'people', label: 'People', icon: Users },
@@ -49,12 +43,6 @@ const CATEGORIES = [
   { id: 'places', label: 'Places', icon: MapPin },
 ];
 
-/**
- * Discovery cards data
- */
-// Discovery shortcuts. These are navigation entries into real search tabs /
-// routes — not a ranking claim: no trending score is computed for them, so the
-// copy describes the destination rather than asserting "most viewed/shared".
 const DISCOVERY_ITEMS = [
   { id: 'reels', title: 'Reels', subtitle: 'Short-form video', key: 'videos' },
   { id: 'creators', title: 'Creators', subtitle: 'Find people to follow', key: 'people' },
@@ -72,7 +60,8 @@ const SearchScreen = memo(() => {
   const { isDark } = useTheme();
   const { user } = useAuth();
   const { hasTopAppBar } = useLayoutChrome();
-  
+  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+
   const {
     query,
     results,
@@ -82,6 +71,7 @@ const SearchScreen = memo(() => {
     recent,
     filters,
     loading,
+    loadingTrending,
     hasMore,
     selectedTab,
     showSuggestions,
@@ -106,8 +96,19 @@ const SearchScreen = memo(() => {
   );
   const [isListening, setIsListening] = useState(false);
   const [followBusyIds, setFollowBusyIds] = useState(() => new Set());
+  const [followStateByUserId, setFollowStateByUserId] = useState({});
 
-  // Execute search automatically when arriving via /search?q=... (e.g. clicking a #hashtag)
+  const showingResults = Boolean(hasSearched && (query.trim() || selectedTab !== 'all'));
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (filters?.contentType && filters.contentType !== 'all') count++;
+    if (filters?.date && filters.date !== 'any') count++;
+    if (filters?.sortBy && filters.sortBy !== 'relevance') count++;
+    if (filters?.verifiedOnly) count++;
+    return count;
+  }, [filters]);
+
   const urlQueryParam = (searchParams.get('q') || '').trim();
   useEffect(() => {
     if (!urlQueryParam || lastHandledUrlQueryRef.current === urlQueryParam) return;
@@ -117,10 +118,10 @@ const SearchScreen = memo(() => {
     if (urlQueryParam.startsWith('#')) {
       setTab('hashtags');
     }
-    search(urlQueryParam, { tab: nextTab, immediate: true });
+    search(urlQueryParam, { tab: nextTab, immediate: true, userId: user?.uid });
     setHasSearched(true);
     window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: urlQueryParam }));
-  }, [urlQueryParam, updateQuery, setTab, search, selectedTab]);
+  }, [urlQueryParam, updateQuery, setTab, search, selectedTab, user?.uid]);
 
   const queryRef = useRef(query);
   queryRef.current = query;
@@ -128,8 +129,9 @@ const SearchScreen = memo(() => {
   searchFnRef.current = search;
   const updateQueryRef = useRef(updateQuery);
   updateQueryRef.current = updateQuery;
+  const userIdRef = useRef(user?.uid || null);
+  userIdRef.current = user?.uid || null;
 
-  // Listen for search events from unified TopAppBar
   useEffect(() => {
     const handleQueryChange = (e) => {
       const newQ = e.detail ?? '';
@@ -139,7 +141,7 @@ const SearchScreen = memo(() => {
         ? trimmed.slice(1).trim().length >= 1
         : trimmed.length >= 2;
       if (valid) {
-        searchFnRef.current(newQ);
+        searchFnRef.current(newQ, { userId: userIdRef.current });
         setHasSearched(true);
       } else {
         setHasSearched(false);
@@ -149,7 +151,7 @@ const SearchScreen = memo(() => {
     const handleSearchSubmit = (e) => {
       const q = e.detail || queryRef.current;
       if (q && String(q).trim()) {
-        searchFnRef.current(q, { immediate: true, allowEmpty: true });
+        searchFnRef.current(q, { immediate: true, allowEmpty: true, userId: userIdRef.current });
         setHasSearched(true);
       }
     };
@@ -172,16 +174,15 @@ const SearchScreen = memo(() => {
   useEffect(() => {
     window.dispatchEvent(
       new CustomEvent('arvdoul:search_header_state', {
-        detail: { filtersActive: showFilters },
+        detail: {
+          filtersActive: showFilters || activeFilterCount > 0,
+          activeFilterCount,
+        },
       })
     );
-  }, [showFilters]);
+  }, [showFilters, activeFilterCount]);
 
-  // Resolve the viewer's real follow state for the trending creators. The
-  // search index does not carry a per-viewer `isFollowing` flag, so a card that
-  // read `creator.isFollowing` always showed "Follow" for a creator the viewer
-  // already followed (and tapping it then called followUser again). Batched
-  // per-pair edge read, never a scan of the viewer's follow graph.
+  // Batch-hydrate follow status for trending creators
   const trendingCreatorIds = Array.isArray(trending?.creators)
     ? trending.creators.map((c) => c.id || c.uid).filter(Boolean).join(',')
     : '';
@@ -202,6 +203,7 @@ const SearchScreen = memo(() => {
               return {
                 ...c,
                 isFollowing: Boolean(state?.isFollowing),
+                isFollower: Boolean(state?.isFollower),
                 requestStatus: state?.requestStatus ?? null,
               };
             }),
@@ -214,12 +216,57 @@ const SearchScreen = memo(() => {
     return () => { cancelled = true; };
   }, [user?.uid, trendingCreatorIds, setTrending]);
 
+  // Batch-hydrate follow status for user search results
+  const searchResultUserIds = useMemo(() => {
+    if (!Array.isArray(results)) return '';
+    return results
+      .filter((r) => {
+        const t = String(r?.type || r?.raw?.type || '').toLowerCase();
+        return t === 'user' || t === 'users' || t === 'people' || t === 'citizen' || t === 'profile';
+      })
+      .map((r) => r.id || r.raw?.id || r.raw?.objectID)
+      .filter((id) => id && id !== user?.uid)
+      .join(',');
+  }, [results, user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid || !searchResultUserIds) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const ids = [...new Set(searchResultUserIds.split(',').filter(Boolean))];
+        const states = await getUserService().getFollowStates(user.uid, ids);
+        if (cancelled) return;
+        const mapped = {};
+        for (const id of ids) {
+          const s = states.get(id);
+          if (!s) continue;
+          mapped[id] = s.isFollowing
+            ? 'following'
+            : s.requestStatus === 'pending'
+              ? 'requested'
+              : s.isFollower
+                ? 'follow_back'
+                : 'none';
+        }
+        setFollowStateByUserId((prev) => ({ ...prev, ...mapped }));
+      } catch (err) {
+        __log.warn('[SearchScreen] result follow-state hydration failed', err?.message);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user?.uid, searchResultUserIds]);
+
   useEffect(() => {
     const onFollowChanged = (evt) => {
       const detail = evt?.detail;
       if (!detail?.targetUserId || !detail?.followState) return;
       const isFollowing = detail.followState === 'following';
       const requestStatus = detail.followState === 'requested' ? 'pending' : null;
+      setFollowStateByUserId((prev) => ({
+        ...prev,
+        [detail.targetUserId]: detail.followState,
+      }));
       setTrending((prev) => {
         if (!prev || !Array.isArray(prev.creators)) return prev;
         let touched = false;
@@ -253,16 +300,20 @@ const SearchScreen = memo(() => {
     };
   }, [setTrending]);
 
-  // Handle search submission
   const handleSearch = useCallback((searchQuery = query) => {
     if (searchQuery.trim() || selectedTab !== 'all') {
-      search(searchQuery, { immediate: true });
+      search(searchQuery, { immediate: true, userId: user?.uid });
       setHasSearched(true);
       window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: searchQuery }));
     }
-  }, [query, selectedTab, search]);
+  }, [query, selectedTab, search, user?.uid]);
 
-  // Handle suggestion selection
+  const handleClearSearch = useCallback(() => {
+    clearSearch();
+    setHasSearched(false);
+    window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: '' }));
+  }, [clearSearch]);
+
   const handleSuggestionSelect = useCallback((text, isEscape) => {
     if (isEscape) {
       handleBlur();
@@ -272,36 +323,43 @@ const SearchScreen = memo(() => {
       const nextTab = String(text).trim().startsWith('#') ? 'hashtags' : 'all';
       setTab(nextTab);
       updateQuery(text);
-      search(text, { tab: nextTab, immediate: true });
+      search(text, { tab: nextTab, immediate: true, userId: user?.uid });
       setHasSearched(true);
       window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: text }));
     }
     handleBlur();
-  }, [updateQuery, search, setTab, handleBlur]);
+  }, [updateQuery, search, setTab, handleBlur, user?.uid]);
 
-  // Handle category click — browse that category without overwriting the user's text query
   const handleCategoryClick = useCallback((categoryId) => {
     setTab(categoryId);
-    search(query, { tab: categoryId, immediate: true, allowEmpty: true });
+    search(query, { tab: categoryId, immediate: true, allowEmpty: true, userId: user?.uid });
     setHasSearched(true);
-  }, [query, setTab, search]);
+  }, [query, setTab, search, user?.uid]);
 
   const handleTabChange = useCallback((nextTab) => {
     setTab(nextTab);
-    search(query, { tab: nextTab, immediate: true, allowEmpty: nextTab !== 'all' });
+    search(query, { tab: nextTab, immediate: true, allowEmpty: nextTab !== 'all', userId: user?.uid });
     setHasSearched(true);
-  }, [query, setTab, search]);
+  }, [query, setTab, search, user?.uid]);
 
   const handleApplyFilters = useCallback((nextFilters) => {
     setFilters(nextFilters);
-    if (hasSearched || query.trim() || selectedTab !== 'all') {
-      search(query, { filters: nextFilters, immediate: true, allowEmpty: selectedTab !== 'all' });
+    const nextTab = nextFilters?.contentType || selectedTab;
+    if (nextFilters?.contentType && nextFilters.contentType !== selectedTab) {
+      setTab(nextFilters.contentType);
     }
-  }, [setFilters, hasSearched, query, selectedTab, search]);
+    if (hasSearched || query.trim() || nextTab !== 'all') {
+      search(query, {
+        tab: nextTab,
+        filters: nextFilters,
+        immediate: true,
+        allowEmpty: nextTab !== 'all',
+        userId: user?.uid,
+      });
+      setHasSearched(true);
+    }
+  }, [setFilters, setTab, hasSearched, query, selectedTab, search, user?.uid]);
 
-  // Voice search — real Web Speech API through the hook; the transcript fills
-  // the query and runs a search. A browser without support gets an honest error
-  // rather than a control that silently does nothing.
   const handleVoiceSearch = useCallback(async () => {
     if (isListening) return;
     setIsListening(true);
@@ -310,7 +368,7 @@ const SearchScreen = memo(() => {
       const text = String(transcript || '').trim();
       if (text) {
         updateQuery(text);
-        search(text, { immediate: true });
+        search(text, { immediate: true, userId: user?.uid });
         setHasSearched(true);
         window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: text }));
       }
@@ -319,9 +377,8 @@ const SearchScreen = memo(() => {
     } finally {
       setIsListening(false);
     }
-  }, [isListening, voiceSearch, updateQuery, search]);
+  }, [isListening, voiceSearch, updateQuery, search, user?.uid]);
 
-  // Handle result click
   const handleResultClick = useCallback((result) => {
     const item = result?.raw && typeof result.raw === 'object' ? { ...result.raw, ...result } : result;
     if (!item) return;
@@ -331,6 +388,8 @@ const SearchScreen = memo(() => {
       case 'user':
       case 'users':
       case 'people':
+      case 'citizen':
+      case 'profile':
         if (targetId) navigate(`/profile/${targetId}`);
         break;
       case 'video':
@@ -360,46 +419,41 @@ const SearchScreen = memo(() => {
       case 'hashtag':
         handleSuggestionSelect(`#${item.hashtag || item.value || item.label || ''}`);
         break;
-      case 'post':
-      case 'posts':
-      case 'image':
-      case 'images':
-      case 'poll':
-      case 'polls':
-      case 'question':
-      case 'questions':
-      case 'audio':
-      case 'place':
-      case 'places':
-      case 'article':
-        if (targetId) navigate(`/post/${targetId}`);
-        break;
       default:
         if (targetId) navigate(`/post/${targetId}`);
         break;
     }
   }, [navigate, handleSuggestionSelect]);
 
-  // Handle creator click
   const handleCreatorClick = useCallback((creator) => {
     navigate(`/profile/${creator.id || creator.uid}`);
   }, [navigate]);
 
-  // Handle follow — the CreatorCarousel button emitted to a console.log no-op,
-  // so "Follow" on a recommended creator did nothing. Route it to the canonical
-  // follow service (the same one Reels/PostCard use) and reflect the new state
-  // in the carousel, rolling back on failure.
   const handleFollow = useCallback(async (creatorId) => {
     if (!user?.uid) {
       toast.error('Sign in to follow creators');
       return;
     }
     if (!creatorId || creatorId === user.uid || followBusyIds.has(creatorId)) return;
+
     const creators = Array.isArray(trending?.creators) ? trending.creators : [];
-    const target = creators.find((c) => (c.id || c.uid) === creatorId);
-    const wasFollowing = Boolean(target?.isFollowing);
-    const wasRequested = Boolean(target?.requestStatus === 'pending');
-    const applyState = (following, requestStatus = null) => {
+    const targetCreator = creators.find((c) => (c.id || c.uid) === creatorId);
+    const currentSearchFollow = followStateByUserId?.[creatorId];
+
+    const wasFollowing = targetCreator
+      ? Boolean(targetCreator.isFollowing)
+      : currentSearchFollow === 'following';
+    const wasRequested = targetCreator
+      ? Boolean(targetCreator.requestStatus === 'pending')
+      : currentSearchFollow === 'requested';
+    const wasFollower = Boolean(targetCreator?.isFollower || currentSearchFollow === 'follow_back');
+
+    const applyState = (following, requestStatus = null, explicitFollowState = null) => {
+      const nextFollowStr = explicitFollowState || (following ? 'following' : requestStatus === 'pending' ? 'requested' : wasFollower ? 'follow_back' : 'none');
+      setFollowStateByUserId((prev) => ({
+        ...prev,
+        [creatorId]: nextFollowStr,
+      }));
       setTrending((prev) => {
         if (!prev || !Array.isArray(prev.creators)) return prev;
         return {
@@ -410,28 +464,26 @@ const SearchScreen = memo(() => {
         };
       });
     };
+
     setFollowBusyIds((prev) => new Set(prev).add(creatorId));
-    // Optimistic: a private target becomes a *pending request*, not a follow.
     applyState(!wasFollowing && !wasRequested, null);
     try {
-      let finalFollowState = 'none';
+      let finalFollowState = wasFollower ? 'follow_back' : 'none';
       if (wasFollowing || wasRequested) {
         if (wasRequested) await getUserService().cancelFollowRequest(user.uid, creatorId);
         else await getUserService().unfollowUser(user.uid, creatorId);
-        applyState(false, null);
-        finalFollowState = 'none';
+        finalFollowState = wasFollower ? 'follow_back' : 'none';
+        applyState(false, null, finalFollowState);
         toast.success(wasRequested ? 'Request withdrawn' : 'Unfollowed');
       } else {
         const res = await getUserService().followUser(user.uid, creatorId);
-        // A private account yields `{requested:true}` and creates no edge; show
-        // "Requested" rather than claiming a completed follow.
         if (res?.requested || res?.requestStatus === 'pending') {
-          applyState(false, 'pending');
           finalFollowState = 'requested';
+          applyState(false, 'pending', 'requested');
           toast.success('Follow request sent');
         } else {
-          applyState(true, null);
           finalFollowState = 'following';
+          applyState(true, null, 'following');
           toast.success('Following');
         }
       }
@@ -439,7 +491,7 @@ const SearchScreen = memo(() => {
         detail: { targetUserId: creatorId, followState: finalFollowState },
       }));
     } catch (err) {
-      applyState(wasFollowing, wasRequested ? 'pending' : null);
+      applyState(wasFollowing, wasRequested ? 'pending' : null, currentSearchFollow);
       toast.error(err?.message || 'Could not update follow');
     } finally {
       setFollowBusyIds((prev) => {
@@ -448,17 +500,16 @@ const SearchScreen = memo(() => {
         return next;
       });
     }
-  }, [user?.uid, trending?.creators, followBusyIds, setTrending]);
+  }, [user?.uid, trending?.creators, followStateByUserId, followBusyIds, setTrending]);
 
-  // Show search results or home content
   const renderContent = () => {
-    if (hasSearched && (query.trim() || selectedTab !== 'all')) {
+    if (showingResults) {
       if (searchError) {
         return (
           <ErrorState
             title="Search unavailable"
             message={searchError}
-            onRetry={() => search(query, { immediate: true })}
+            onRetry={() => search(query, { immediate: true, userId: user?.uid })}
           />
         );
       }
@@ -472,18 +523,24 @@ const SearchScreen = memo(() => {
           onLoadMore={loadMore}
           onResultClick={handleResultClick}
           query={query}
+          currentUserId={user?.uid}
+          followStateByUserId={followStateByUserId}
+          followBusyIds={followBusyIds}
+          onFollowUser={handleFollow}
+          activeFilterCount={activeFilterCount}
+          onClearSearch={handleClearSearch}
+          onOpenFilters={() => setShowFilters(true)}
         />
       );
     }
 
     return (
       <motion.div
-        initial={{ opacity: 0 }}
+        initial={motionEnabled ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
-        transition={{ duration: 0.3 }}
+        transition={motionEnabled ? { duration: 0.25 } : { duration: 0 }}
         className="space-y-6"
       >
-        {/* Recent Searches */}
         {recent.length > 0 && (
           <RecentSearches
             recent={recent}
@@ -491,57 +548,53 @@ const SearchScreen = memo(() => {
             onRemove={removeRecent}
             onClear={clearRecent}
             isDark={isDark}
+            blurEnabled={blurEnabled}
           />
         )}
 
-        {/* For You Section */}
         <ForYouSection isDark={isDark} onSelect={handleCategoryClick} />
 
-        {/* Explore Categories */}
         <ExploreCategories
           onCategoryClick={handleCategoryClick}
           isDark={isDark}
+          blurEnabled={blurEnabled}
+          motionEnabled={motionEnabled}
         />
 
-        {/* Sponsored Spotlight & Monetization */}
         <div className="my-3">
           <SponsoredPostCard placement="search" />
         </div>
 
-        {/* Trending Now */}
         <TrendingSection
           type="hashtags"
           title="Trending Now"
           items={Array.isArray(trending) ? trending : (trending?.hashtags || [])}
+          loading={loadingTrending}
           onItemClick={(item) => handleSuggestionSelect(`#${item.hashtag || item.label}`)}
         />
 
-        {/* Recommended Creators */}
         <CreatorCarousel
           creators={Array.isArray(trending?.creators) ? trending.creators : []}
+          loading={loadingTrending}
           onFollow={handleFollow}
           onCreatorClick={handleCreatorClick}
           followBusyIds={followBusyIds}
         />
 
-        {/* Bottom Spacer for Navigation */}
         <div className="h-8" />
       </motion.div>
     );
   };
 
   return (
-    <div 
+    <div
       className={cn(
         'min-h-screen',
-        isDark 
-          ? 'bg-[#03071B] text-white' 
-          : 'bg-[#F6F8FC] text-slate-900'
+        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
       )}
     >
-      {/* Search Header Bar with Input (only when TopAppBar absent) & Category Pills */}
-      <div className="px-4 pt-2 pb-3 space-y-3">
-        {/* In-Page Quick Search Input (hidden when TopAppBar owns global search) + Voice & Filters */}
+      {/* Search Header Bar */}
+      <div className="px-4 pt-2 pb-2 space-y-3">
         <div className={cn('relative flex items-center gap-2', hasTopAppBar && 'justify-end')}>
           {!hasTopAppBar && (
             <div className="relative flex-1 flex items-center">
@@ -566,20 +619,16 @@ const SearchScreen = memo(() => {
                 onBlur={handleBlur}
                 placeholder="Search people, tags, videos, and posts..."
                 className={cn(
-                  'w-full pl-10 pr-9 py-2.5 rounded-2xl text-sm font-medium transition-all outline-none',
+                  'w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-2xl text-sm font-medium transition-all outline-none',
                   isDark
-                    ? 'bg-white/[0.06] border border-white/10 text-white placeholder-slate-400 focus:bg-white/[0.10] focus:border-purple-500/50'
-                    : 'bg-white border border-slate-200 text-slate-900 placeholder-slate-400 shadow-sm focus:border-purple-500'
+                    ? 'bg-white/[0.06] border border-white/10 text-white placeholder-slate-400 focus:bg-white/[0.10] focus:border-arvdoul-purple'
+                    : 'bg-white border border-slate-200 text-slate-900 placeholder-slate-400 shadow-sm focus:border-arvdoul-purple'
                 )}
               />
               {query && (
                 <button
                   type="button"
-                  onClick={() => {
-                    clearSearch();
-                    setHasSearched(false);
-                    window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: '' }));
-                  }}
+                  onClick={handleClearSearch}
                   aria-label="Clear search"
                   className="absolute right-1 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
                 >
@@ -593,12 +642,12 @@ const SearchScreen = memo(() => {
             onClick={handleVoiceSearch}
             disabled={isListening}
             className={cn(
-              'min-h-[44px] min-w-[44px] px-3 rounded-2xl border transition-all flex items-center gap-1.5 justify-center shrink-0 cursor-pointer',
+              'min-h-[44px] min-w-[44px] px-3 rounded-2xl border transition-all flex items-center gap-1.5 justify-center shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
               isListening
-                ? 'bg-purple-600 text-white border-purple-500 animate-pulse'
+                ? 'bg-arvdoul-gradient text-white border-transparent animate-pulse'
                 : isDark
-                ? 'bg-white/[0.06] border-white/10 text-slate-200 hover:bg-white/[0.10]'
-                : 'bg-white border-slate-200 text-slate-700 shadow-sm hover:bg-slate-50'
+                  ? 'bg-white/[0.06] border-white/10 text-slate-200 hover:bg-white/[0.10]'
+                  : 'bg-white border-slate-200 text-slate-700 shadow-sm hover:bg-slate-50'
             )}
             title={isListening ? 'Listening…' : 'Voice search'}
             aria-label="Search by voice"
@@ -610,46 +659,54 @@ const SearchScreen = memo(() => {
             type="button"
             onClick={() => setShowFilters((prev) => !prev)}
             className={cn(
-              'min-h-[44px] min-w-[44px] px-3 rounded-2xl border transition-all flex items-center gap-1.5 justify-center shrink-0 cursor-pointer',
-              showFilters
-                ? 'bg-purple-600 text-white border-purple-500 shadow-md shadow-purple-500/25'
+              'min-h-[44px] min-w-[44px] px-3 rounded-2xl border transition-all flex items-center gap-1.5 justify-center shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
+              showFilters || activeFilterCount > 0
+                ? 'bg-arvdoul-gradient text-white border-transparent shadow-md'
                 : isDark
-                ? 'bg-white/[0.06] border-white/10 text-slate-200 hover:bg-white/[0.10]'
-                : 'bg-white border-slate-200 text-slate-700 shadow-sm hover:bg-slate-50'
+                  ? 'bg-white/[0.06] border-white/10 text-slate-200 hover:bg-white/[0.10]'
+                  : 'bg-white border-slate-200 text-slate-700 shadow-sm hover:bg-slate-50'
             )}
             title="Search Filters"
             aria-label="Search Filters"
           >
             <SlidersHorizontal className="w-4 h-4" />
             {hasTopAppBar && <span className="text-xs font-semibold hidden sm:inline">Filters</span>}
+            {activeFilterCount > 0 && (
+              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-white/25 text-[11px] font-bold tabular-nums">
+                {activeFilterCount}
+              </span>
+            )}
           </button>
         </div>
 
-        {/* Category Filter Bar */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-          {CATEGORIES.map((cat) => {
-            const Icon = cat.icon;
-            const isSelected = selectedTab === cat.id;
-            return (
-              <button
-                type="button"
-                key={cat.id}
-                onClick={() => handleCategoryClick(cat.id)}
-                className={cn(
-                  "min-h-[44px] sm:min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all shrink-0 cursor-pointer border",
-                  isSelected
-                    ? "bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue text-white border-transparent shadow-md shadow-purple-500/20"
-                    : isDark
-                    ? "bg-white/[0.06] border-white/[0.08] text-white/75 hover:bg-white/[0.12] hover:text-white"
-                    : "bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 hover:text-slate-900 shadow-sm"
-                )}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{cat.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {/* Discovery Category Strip (hidden once SearchResults takes over with its sticky TABS bar) */}
+        {!showingResults && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+            {CATEGORIES.map((cat) => {
+              const Icon = cat.icon;
+              const isSelected = selectedTab === cat.id;
+              return (
+                <button
+                  type="button"
+                  key={cat.id}
+                  onClick={() => handleCategoryClick(cat.id)}
+                  style={isSelected ? { background: ARVDOUL_GRADIENT, boxShadow: `0 6px 16px -6px ${brandRgba(0.45)}` } : undefined}
+                  className={cn(
+                    "min-h-[44px] sm:min-h-[40px] flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all shrink-0 cursor-pointer border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple",
+                    isSelected
+                      ? "text-white border-transparent"
+                      : isDark
+                        ? "bg-white/[0.06] border-white/[0.08] text-white/75 hover:bg-white/[0.12] hover:text-white"
+                        : "bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 hover:text-slate-900 shadow-sm"
+                  )}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{cat.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Suggestions Dropdown */}
         {query && showSuggestions && !hasSearched && (
@@ -686,26 +743,19 @@ const SearchScreen = memo(() => {
 
 SearchScreen.displayName = 'SearchScreen';
 
-/**
- * Recent Searches Component
- */
-const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 10 }}
-    animate={{ opacity: 1, y: 0 }}
-    className="mb-6"
-  >
+const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark, blurEnabled }) => (
+  <div className="mb-6">
     <div className="flex items-center justify-between mb-3">
       <div className="flex items-center gap-2">
-        <div className={cn(
-          'w-8 h-8 rounded-xl flex items-center justify-center',
-          'bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue'
-        )}>
-          <Clock className="w-4 h-4 text-white" />
+        <div
+          className="w-8 h-8 rounded-xl flex items-center justify-center text-white"
+          style={{ background: ARVDOUL_GRADIENT }}
+        >
+          <Clock className="w-4 h-4" />
         </div>
         <span className={cn(
           'font-bold text-sm',
-          isDark ? 'text-white' : 'text-gray-900'
+          isDark ? 'text-white' : 'text-slate-900'
         )}>
           Recent Searches
         </span>
@@ -714,31 +764,23 @@ const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark }) =>
         type="button"
         onClick={onClear}
         className={cn(
-          'min-h-[44px] sm:min-h-[38px] text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer',
-          'bg-gradient-to-r from-arvdoul-purple/10 to-arvdoul-blue/10',
-          'hover:from-arvdoul-purple/20 hover:to-arvdoul-blue/20',
-          isDark ? 'text-purple-300' : 'text-arvdoul-indigo',
-          'transition-all duration-200'
+          'min-h-[40px] text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer transition-colors',
+          isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-purple-300' : 'bg-white border border-slate-200 hover:bg-slate-100 text-arvdoul-indigo shadow-sm'
         )}
       >
         Clear all
       </button>
     </div>
     <div className="flex flex-wrap gap-2">
-      {recent.slice(0, 8).map((item, index) => (
-        <motion.div
+      {recent.slice(0, 8).map((item) => (
+        <div
           key={item}
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: index * 0.04 }}
           className={cn(
-            'min-h-[44px] rounded-2xl',
-            'inline-flex items-center overflow-hidden',
-            'backdrop-blur-xl border',
+            'min-h-[44px] rounded-2xl inline-flex items-center overflow-hidden border transition-all duration-200',
+            blurEnabled && 'backdrop-blur-xl',
             isDark
-              ? 'bg-white/[0.05] border-white/10 text-gray-200 hover:bg-white/[0.09]'
-              : 'bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 shadow-sm',
-            'transition-all duration-200'
+              ? 'bg-white/[0.05] border-white/10 text-slate-200 hover:bg-white/[0.09]'
+              : 'bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 shadow-sm'
           )}
         >
           <button
@@ -757,28 +799,23 @@ const RecentSearches = memo(({ recent, onSelect, onRemove, onClear, isDark }) =>
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
-        </motion.div>
+        </div>
       ))}
     </div>
-  </motion.div>
+  </div>
 ));
 
 RecentSearches.displayName = 'RecentSearches';
 
-/**
- * For You Section
- */
-const ForYouSection = memo(({ isDark, onSelect }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 20 }}
-    animate={{ opacity: 1, y: 0 }}
-    className="mb-6"
-  >
+const ForYouSection = memo(({ isDark, onSelect }) => {
+  const { motionEnabled } = useAdaptiveMaterial();
+  return (
+  <div className="mb-6">
     <div className="flex items-center gap-2 mb-4">
       <Sparkles className="w-5 h-5" style={{ color: tokens.color.brand.violet }} />
       <h2 className={cn(
         'text-lg font-bold',
-        isDark ? 'text-white' : 'text-gray-900'
+        isDark ? 'text-white' : 'text-slate-900'
       )}>
         For You
       </h2>
@@ -790,25 +827,22 @@ const ForYouSection = memo(({ isDark, onSelect }) => (
           type="button"
           onClick={() => onSelect?.(item.key)}
           aria-label={`${item.title} — ${item.subtitle}`}
-          initial={{ opacity: 0, x: 20 }}
+          initial={motionEnabled ? { opacity: 0, x: 16 } : false}
           animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: index * 0.1 }}
-          whileHover={{ scale: 1.05, y: -5 }}
-          whileTap={{ scale: 0.98 }}
-          className={cn(
-            'flex-shrink-0 w-[180px] h-[150px] rounded-2xl overflow-hidden text-left border border-white/15',
-            'cursor-pointer relative group'
-          )}
+          transition={motionEnabled ? { delay: index * 0.06 } : { duration: 0 }}
+          whileHover={motionEnabled ? { scale: 1.03, y: -3 } : undefined}
+          whileTap={motionEnabled ? { scale: 0.98 } : undefined}
+          className="flex-shrink-0 w-[180px] h-[150px] rounded-2xl overflow-hidden text-left border border-white/15 cursor-pointer relative group focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
           style={{
             boxShadow: isDark
-              ? `0 10px 28px -12px ${brandRgba(0.45)}`
-              : `0 10px 24px -12px ${brandRgba(0.28)}`,
+              ? `0 12px 30px -14px ${brandRgba(0.42)}`
+              : `0 10px 24px -12px ${brandRgba(0.24)}`,
           }}
         >
-          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent z-10" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent z-10" />
           <div
             className={cn(
-              "absolute inset-0 transition-transform duration-300 group-hover:scale-110",
+              "absolute inset-0 transition-transform duration-300 group-hover:scale-105",
               item.key === 'people' && "bg-gradient-to-br from-cyan-600/85 to-blue-700/85",
               item.key === 'posts' && "bg-gradient-to-br from-amber-600/85 to-orange-600/85",
               item.key === 'communities' && "bg-gradient-to-br from-emerald-600/85 to-teal-700/85"
@@ -830,30 +864,22 @@ const ForYouSection = memo(({ isDark, onSelect }) => (
           </div>
           <div className="absolute bottom-0 left-0 right-0 p-3 z-20">
             <h3 className="text-white font-bold text-sm">{item.title}</h3>
-            <p className="text-white/70 text-xs mt-0.5">{item.subtitle}</p>
+            <p className="text-white/75 text-xs mt-0.5">{item.subtitle}</p>
           </div>
-          {/* Gradient overlay on hover */}
-          <div className="absolute inset-0 bg-gradient-to-t from-arvdoul-purple/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10" />
         </motion.button>
       ))}
     </div>
-  </motion.div>
-));
+  </div>
+  );
+});
 
 ForYouSection.displayName = 'ForYouSection';
 
-/**
- * Explore Categories Grid
- */
-const ExploreCategories = memo(({ onCategoryClick, isDark }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 20 }}
-    animate={{ opacity: 1, y: 0 }}
-    className="mb-6"
-  >
+const ExploreCategories = memo(({ onCategoryClick, isDark, blurEnabled, motionEnabled }) => (
+  <div className="mb-6">
     <h2 className={cn(
       'text-lg font-bold mb-4',
-      isDark ? 'text-white' : 'text-gray-900'
+      isDark ? 'text-white' : 'text-slate-900'
     )}>
       Explore Categories
     </h2>
@@ -864,14 +890,14 @@ const ExploreCategories = memo(({ onCategoryClick, isDark }) => (
           <motion.button
             type="button"
             key={category.id}
-            initial={{ opacity: 0, scale: 0.94 }}
+            initial={motionEnabled ? { opacity: 0, scale: 0.96 } : false}
             animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: index * 0.04 }}
-            whileTap={{ scale: 0.96 }}
+            transition={motionEnabled ? { delay: index * 0.03 } : { duration: 0 }}
+            whileTap={motionEnabled ? { scale: 0.96 } : undefined}
             onClick={() => onCategoryClick(category.id)}
             className={cn(
-              'min-h-[104px] flex flex-col items-center justify-center p-3.5 rounded-2xl border cursor-pointer',
-              'backdrop-blur-xl transition-all duration-200',
+              'min-h-[104px] flex flex-col items-center justify-center p-3.5 rounded-2xl border cursor-pointer transition-all duration-200',
+              blurEnabled && 'backdrop-blur-xl',
               'focus:outline-none focus:ring-2 focus:ring-arvdoul-purple/50',
               isDark
                 ? 'bg-[#080F2E]/85 border-white/10 hover:bg-[#0D163E]'
@@ -886,7 +912,7 @@ const ExploreCategories = memo(({ onCategoryClick, isDark }) => (
             </div>
             <span className={cn(
               'text-xs font-semibold text-center leading-tight',
-              isDark ? 'text-gray-200' : 'text-slate-700'
+              isDark ? 'text-slate-200' : 'text-slate-700'
             )}>
               {category.label}
             </span>
@@ -894,7 +920,7 @@ const ExploreCategories = memo(({ onCategoryClick, isDark }) => (
         );
       })}
     </div>
-  </motion.div>
+  </div>
 ));
 
 ExploreCategories.displayName = 'ExploreCategories';

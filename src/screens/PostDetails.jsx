@@ -16,6 +16,8 @@ import { ArrowLeft, Share2 } from 'lucide-react';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { triggerHaptic } from '../utils/haptics';
 import { CommentsSkeleton } from '../components/UI/Skeleton.jsx';
+import { countersManager } from '../utils/CountersManager.js';
+import { patchWarmFeedPost } from '../utils/localContentCache.js';
 
 const CommentsDrawer = React.lazy(() => import('./CommentsDrawer.jsx'));
 const PostOptionsDrawer = React.lazy(() => import('./PostOptionsDrawer.jsx'));
@@ -52,6 +54,19 @@ export default function PostDetails() {
 
   useEffect(() => { loadPost(); }, [loadPost]);
 
+  useEffect(() => {
+    const onStatsSynced = (e) => {
+      const { postId: syncedId, stats } = e?.detail || {};
+      if (!syncedId || syncedId !== postId || !stats || typeof stats !== 'object') return;
+      setPost((prev) => {
+        if (!prev) return prev;
+        return { ...prev, stats: { ...(prev.stats || {}), ...stats } };
+      });
+    };
+    window.addEventListener('arvdoul:post_stats_synced', onStatsSynced);
+    return () => window.removeEventListener('arvdoul:post_stats_synced', onStatsSynced);
+  }, [postId]);
+
   const handleDragEnd = (event, info) => {
     if (info.offset.x > 80 && info.velocity.x > 500) {
       setExitAnimating(true);
@@ -84,24 +99,30 @@ export default function PostDetails() {
     }
 
     if (shared && post?.id) {
+      const nextShares = (post.stats?.shares ?? 0) + 1;
       setPost((prev) =>
         prev
           ? {
               ...prev,
               stats: {
                 ...(prev.stats || {}),
-                shares: (prev.stats?.shares ?? 0) + 1,
+                shares: nextShares,
               },
             }
           : prev
       );
+      countersManager.seedCachedCounts({ docPath: `posts/${post.id}`, stats: { shares: nextShares } });
       if (currentUser?.uid) {
+        patchWarmFeedPost(currentUser.uid, post.id, (p) => ({
+          ...p,
+          stats: { ...(p.stats || {}), shares: nextShares },
+        }));
         firestoreService.sharePost?.(post.id, currentUser.uid).catch((e) => {
           __log.warn('[PostDetails] share not recorded', e?.message);
         });
       }
     }
-  }, [post?.id, post?.content, currentUser?.uid]);
+  }, [post?.id, post?.content, post?.stats?.shares, currentUser?.uid]);
 
   useEffect(() => {
     const onDetailShare = () => {
@@ -221,11 +242,27 @@ export default function PostDetails() {
             currentUser={currentUser}
             theme={theme}
             onCommentAdded={() => {
+              const nextComments = (post?.stats?.comments ?? 0) + 1;
+              countersManager.seedCachedCounts({ docPath: `posts/${post.id}`, stats: { comments: nextComments } });
+              if (currentUser?.uid) {
+                patchWarmFeedPost(currentUser.uid, post.id, (p) => ({
+                  ...p,
+                  stats: { ...(p.stats || {}), comments: nextComments },
+                }));
+              }
               setPost((prev) =>
                 prev ? { ...prev, stats: { ...(prev.stats || {}), comments: (prev.stats?.comments ?? 0) + 1 } } : prev
               );
             }}
             onCommentDeleted={() => {
+              const nextComments = Math.max(0, (post?.stats?.comments ?? 1) - 1);
+              countersManager.seedCachedCounts({ docPath: `posts/${post.id}`, stats: { comments: nextComments } });
+              if (currentUser?.uid) {
+                patchWarmFeedPost(currentUser.uid, post.id, (p) => ({
+                  ...p,
+                  stats: { ...(p.stats || {}), comments: nextComments },
+                }));
+              }
               setPost((prev) =>
                 prev
                   ? { ...prev, stats: { ...(prev.stats || {}), comments: Math.max(0, (prev.stats?.comments ?? 1) - 1) } }

@@ -130,7 +130,9 @@ export function useFeedCardHydration(posts, viewerUid) {
               ? 'following'
               : edge.requestStatus === 'pending'
                 ? 'requested'
-                : 'none';
+                : edge.isFollower
+                  ? 'follow_back'
+                  : 'none';
           }
           return next;
         });

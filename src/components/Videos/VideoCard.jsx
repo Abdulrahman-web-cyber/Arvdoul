@@ -415,9 +415,14 @@ const VideoCard = memo(({
           loop={isLooping}
           onTimeUpdate={handleTimeUpdate}
           onLoadedMetadata={handleLoadedMetadata}
+          onLoadedData={() => setIsLoading(false)}
           onPlay={() => { setIsLoading(false); setIsPlaying(true); }}
+          onPlaying={() => { setIsLoading(false); setIsPlaying(true); }}
           onPause={() => setIsPlaying(false)}
           onWaiting={() => setIsLoading(true)}
+          onStalled={() => setIsLoading(true)}
+          onSeeking={() => setIsLoading(true)}
+          onSeeked={() => setIsLoading(false)}
           onCanPlay={() => setIsLoading(false)}
           onEnded={handleEnded}
         />

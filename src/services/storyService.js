@@ -993,7 +993,6 @@ class UltimateStoryService {
         storiesCol,
         this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
         this.fs.where('isDeleted', '==', false),
-        this.fs.where('expiresAt', '>', new Date()),
         this.fs.orderBy('createdAt', 'desc'),
         this.fs.limit(maxRows)
       );
@@ -2821,6 +2820,62 @@ class UltimateStoryService {
     if (this.sponsoredStoriesCache.stories.length && now - this.sponsoredStoriesCache.lastFetched < STORY_CONFIG.CACHE.SPONSORED_STORIES_REFRESH_MS) {
       return this.sponsoredStoriesCache.stories;
     }
+    const merged = [];
+    const seenIds = new Set();
+
+    try {
+      const { advertisingService } = await import('./advertisingService.js');
+      let campRes = await advertisingService.getEligibleFeedAds('stories', 4).catch(() => null);
+      let campaigns = Array.isArray(campRes?.ads) ? campRes.ads : [];
+      if (campaigns.length === 0) {
+        campRes = await advertisingService.getEligibleFeedAds('home', 3).catch(() => null);
+        campaigns = Array.isArray(campRes?.ads) ? campRes.ads : [];
+      }
+      campaigns.forEach((camp) => {
+        if (!camp) return;
+        const cid = camp.campaignId || camp.id;
+        if (!cid) return;
+        const id = `camp_${cid}`;
+        if (seenIds.has(id)) return;
+        seenIds.add(id);
+        const mediaUrl = camp.mediaUrl || camp.media?.url || camp.imageUrl || camp.thumbnailUrl || '';
+        const ctaUrl = camp.clickUrl || camp.destinationUrl || camp.link || camp.url || (camp.sourcePostId ? `/post/${camp.sourcePostId}` : '');
+        const brandName = camp.brandName || camp.advertiserName || camp.title || 'Sponsored Partner';
+        merged.push({
+          id,
+          campaignId: cid,
+          advertiserId: camp.advertiserId || camp.userId || null,
+          userId: camp.advertiserId || camp.userId || `sponsor_${cid}`,
+          authorName: brandName,
+          authorPhoto: camp.brandAvatar || camp.advertiserAvatar || camp.logoUrl || '',
+          isSponsored: true,
+          isAd: true,
+          visibility: STORY_CONFIG.VISIBILITY.PUBLIC,
+          type: camp.mediaType === 'video' ? 'video' : mediaUrl ? 'image' : 'text',
+          content: camp.headline || camp.body || camp.title || brandName,
+          media: mediaUrl ? { url: mediaUrl, type: camp.mediaType === 'video' ? 'video' : 'image' } : null,
+          ctaText: camp.ctaText || camp.ctaLabel || 'Learn More',
+          ctaUrl,
+          backgroundColor: '#0A102D',
+          textColor: '#FFFFFF',
+          duration: 6,
+          targeting: camp.targeting || null,
+          allowReactions: false,
+          allowComments: false,
+          allowReplies: false,
+          allowGifts: false,
+          whoCanReact: 'nobody',
+          whoCanReply: 'nobody',
+          whoCanShare: 'everyone',
+          whoCanSendGifts: 'nobody',
+          createdAt: camp.createdAt || new Date(),
+          expiresAt: new Date(now + 24 * 60 * 60 * 1000),
+        });
+      });
+    } catch (err) {
+      logger.warn('[Story] advertiser campaign pool unavailable; falling back to sponsored stories', { error: err?.message });
+    }
+
     try {
       const snap = await this.fs.getDocs(
         this.fs.query(
@@ -2832,16 +2887,21 @@ class UltimateStoryService {
           this.fs.limit(STORY_CONFIG.CACHE.SPONSORED_STORIES_POOL_SIZE)
         )
       );
-      const stories = snap.docs
-        .map(d => ({ id: d.id, ...d.data(), isAd: true }))
-        .filter((s) => !this._isStoryExpired(s));
-      this.sponsoredStoriesCache = { stories, lastFetched: now };
-      return stories;
+      snap.docs
+        .map(d => ({ id: d.id, ...d.data(), isAd: true, isSponsored: true }))
+        .filter((s) => !this._isStoryExpired(s))
+        .forEach((s) => {
+          if (!seenIds.has(s.id)) {
+            seenIds.add(s.id);
+            merged.push(s);
+          }
+        });
     } catch (err) {
       logger.warn('[Story] sponsored story pool unavailable; continuing organic feed', { error: err?.message });
-      this.sponsoredStoriesCache = { stories: [], lastFetched: now };
-      return [];
     }
+
+    this.sponsoredStoriesCache = { stories: merged, lastFetched: now };
+    return merged;
   }
 
   async _insertSponsoredStories(stories, userId) {
@@ -2854,15 +2914,14 @@ class UltimateStoryService {
     }
     if (sponsoredPool.length === 0) return stories;
 
-    const lastAdKey = `lastAdImpression_${userId}`;
-    const lastAd = localStorage.getItem(lastAdKey);
-    if (lastAd && Date.now() - parseInt(lastAd) < STORY_CONFIG.ADS.FREQ_CAP_MINUTES * 60 * 1000) return stories;
-    // The per-user ad frequency cap is enforced locally (`lastAdKey`). The
-    // former server-side cap read `users/{uid}.lastAdImpression`, but NO writer
-    // ever sets that field (the `users/{uid}` write is denied by the rules and
-    // no server path mirrors it), so the read always returned undefined — a
-    // wasted read on every story fetch, plus an unguarded `.toDate()`. Removed
-    // rather than left as a control that can never trip.
+    let hiddenAdIds = new Set();
+    try {
+      if (typeof localStorage !== 'undefined') {
+        hiddenAdIds = new Set(JSON.parse(localStorage.getItem(`arvdoul_hidden_ads_${userId || 'anon'}`) || '[]'));
+      }
+    } catch {
+      hiddenAdIds = new Set();
+    }
 
     let targetingProfile = {};
     try {
@@ -2874,6 +2933,7 @@ class UltimateStoryService {
     }
 
     const targetedAds = sponsoredPool.filter(ad => {
+      if (hiddenAdIds.has(ad.id) || (ad.campaignId && hiddenAdIds.has(ad.campaignId))) return false;
       if (!ad.targeting) return true;
       for (const field of STORY_CONFIG.ADS.TARGETING_FIELDS) {
         if (ad.targeting[field] && targetingProfile[field] !== ad.targeting[field]) return false;
@@ -2882,24 +2942,25 @@ class UltimateStoryService {
     });
     if (targetedAds.length === 0) return stories;
 
+    // Preserve natural cadence without spamming; impressions fire when actually
+    // opened in the viewer (StoriesScreen) rather than during passive feed load.
     const result = [];
-    let storyIdx = 0, adIdx = 0;
+    const interval = Math.max(2, Number(STORY_CONFIG.FEED.AD_INTERVAL) || 4);
+    let storyIdx = 0;
+    let adIdx = 0;
+    let inserted = false;
     for (const story of stories) {
       result.push(story);
       storyIdx++;
-      if (storyIdx % STORY_CONFIG.FEED.AD_INTERVAL === 0 && adIdx < targetedAds.length) {
+      if (storyIdx % interval === 0 && adIdx < targetedAds.length) {
         const ad = targetedAds[adIdx % targetedAds.length];
-        result.push({ ...ad, isAd: true });
+        result.push({ ...ad, isAd: true, isSponsored: true });
         adIdx++;
-        this.metrics.sponsoredImpressions++;
-        localStorage.setItem(lastAdKey, Date.now().toString());
-        // Impressions are recorded server-side by the canonical
-        // recordAdImpression callable (ad_impressions is server-write-only).
-        // A direct addDoc here was always denied by the rules, and the
-        // `users/{uid}.lastAdImpression` write was likewise denied, so both
-        // were silent no-ops dressed up as success.
-        await this._trackAdImpression(ad.id, userId);
+        inserted = true;
       }
+    }
+    if (!inserted && stories.length >= 2) {
+      result.push({ ...targetedAds[0], isAd: true, isSponsored: true });
     }
     return result;
   }

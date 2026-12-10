@@ -390,6 +390,7 @@ const VideoCard = React.memo(({
   const [tapPosition, setTapPosition] = useState({ x: 0, y: 0 });
   const [showHeartBurst, setShowHeartBurst] = useState(false);
   const [gestureHint, setGestureHint] = useState(null);
+  const [naturalAspect, setNaturalAspect] = useState(null);
 
   const lastWatchMilestone = useRef(0); // 0, 25, 50, 75, 100
   const telemetryRef = useRef({ startupDelay: 0, droppedFrames: 0, bufferingEvents: 0 });
@@ -689,8 +690,14 @@ const VideoCard = React.memo(({
     }
   };
   const handleLoadedMetadata = () => {
-    setDuration(videoRef.current.duration);
-    videoRef.current.playbackRate = playbackSpeed;
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.videoWidth > 0 && vid.videoHeight > 0) {
+      const ratio = vid.videoWidth / vid.videoHeight;
+      setNaturalAspect(Math.min(16 / 9, Math.max(9 / 16, ratio)));
+    }
+    setDuration(vid.duration);
+    vid.playbackRate = playbackSpeed;
     restoreSession();
   };
 
@@ -815,6 +822,9 @@ const VideoCard = React.memo(({
       className={`relative w-full bg-black rounded-2xl overflow-hidden transition-all duration-300 ${isActive ? 'scale-[1.01]' : 'scale-100'}`}
       style={{
         borderRadius: '1rem',
+        aspectRatio: naturalAspect || '16 / 9',
+        minHeight: '220px',
+        maxHeight: 'min(70vh, 560px)',
         boxShadow: isActive ? ARVDOUL_ACTIVE_GLOW : '0 12px 28px -8px rgba(0,0,0,0.5), 0 4px 12px rgba(0,0,0,0.2)',
       }}
       onDoubleClick={handleContainerClick}
@@ -825,7 +835,7 @@ const VideoCard = React.memo(({
         ref={videoRef}
         src={currentSrc}
         poster={effectivePoster}
-        className="w-full h-auto max-h-[70vh] object-contain pointer-events-none"
+        className="w-full h-full object-contain pointer-events-none"
         style={{ transform: 'translateZ(0)', backfaceVisibility: 'hidden' }}
         playsInline
         muted={isMuted}

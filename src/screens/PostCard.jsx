@@ -21,7 +21,7 @@ import { toast } from 'sonner';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
-import { tokens as brandTokens, BRAND_GRADIENT } from '../design-system/tokens.js';
+import { tokens as brandTokens, BRAND_GRADIENT, brandRgba } from '../design-system/tokens.js';
 import firestoreService from '../services/firestoreService';
 import { trackAnalyticsEvent } from '../services/analyticsService';
 import commentService from '../services/commentService';
@@ -33,7 +33,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { downloadMediaFile } from '../utils/mediaDownload.js';
 import { formatDistanceToNow } from 'date-fns';
 import { resolveActorName } from '../services/profileReadModel.js';
-import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Gift, MapPin, Globe, CheckCircle, Zap, Crown, TrendingUp, BarChart3, Coins, Send, AlertTriangle, Download, RefreshCw, Quote, PlusCircle, Copy, X, Users, ShoppingBag, ExternalLink, Handshake, Tag, Eye, ShieldAlert, FileText, Sparkles, Clock } from "lucide-react";
+import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Gift, MapPin, Globe, CheckCircle, Zap, Crown, TrendingUp, BarChart3, Coins, Send, AlertTriangle, Download, RefreshCw, Quote, PlusCircle, Copy, X, Users, ShoppingBag, ExternalLink, Handshake, Tag, Eye, ShieldAlert, FileText, Clock, UserPlus, UserCheck, Loader2 } from "lucide-react";
 import { FaHeart, FaWhatsapp, FaTelegram, FaTwitter, FaFacebook, FaInstagram } from 'react-icons/fa6';
 
 // Sub‑cards (contracts unchanged)
@@ -77,7 +77,7 @@ const POSTCARD_CSS = `
   --pc-surface:rgba(15,23,42,.045);--pc-surface-hover:rgba(15,23,42,.075);--pc-surface-press:rgba(15,23,42,.11);
   --pc-sheet:rgba(255,255,255,.93);--pc-scrim:rgba(15,23,42,.4);--pc-solid:#FFFFFF;--pc-warn:#8A5A00;--pc-save:#0B55E0}
 
-.pc-card{position:relative;overflow:hidden;margin:8px 0;border-radius:22px;border:1px solid var(--pc-border);background:var(--pc-card);
+.pc-card{position:relative;width:100%;min-width:0;flex-shrink:0;box-sizing:border-box;overflow:hidden;margin:8px 0;border-radius:22px;border:1px solid var(--pc-border);background:var(--pc-card);
   box-shadow:var(--pc-inset),var(--pc-shadow);color:var(--pc-text);font-family:inherit;
   -webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);-webkit-tap-highlight-color:transparent}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.pc-card{background:var(--pc-solid)}}
@@ -122,18 +122,19 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 @media (hover:hover){.pc-icon-btn:hover{background:var(--pc-surface-hover);color:var(--pc-text)}}
 .pc-icon-btn:active{background:var(--pc-surface-press)}
 
-/* follow: five distinct states, solid fills only */
+/* follow: Arvdoul DNA pill with none, follow_back, requested, following */
 .pc-follow{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 2px;border:0;background:none;cursor:pointer}
-.pc-follow > span{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 14px;border-radius:999px;font-size:12.5px;font-weight:650;line-height:1;white-space:nowrap;
-  border:1px solid transparent;transition:background-color .14s,transform .14s,opacity .14s}
-.pc-follow > span svg{width:12px;height:12px;flex:none}
-.pc-follow[data-state="none"] > span{background:var(--pc-brand);color:#fff}
-.pc-follow[data-state="following"] > span{background:var(--pc-surface);border-color:var(--pc-border);color:var(--pc-text)}
-.pc-follow[data-state="requested"] > span{background:transparent;border:1px dashed var(--pc-text3);color:var(--pc-text2)}
-@media (hover:hover){.pc-follow[data-state="none"]:hover:not(:disabled) > span{background:var(--pc-brand-press)}.pc-follow[data-state="following"]:hover:not(:disabled) > span{background:var(--pc-surface-hover)}}
-.pc-follow:active:not(:disabled) > span{transform:scale(.97)}
+.pc-follow > span{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 13px;border-radius:999px;font-size:12.5px;font-weight:650;letter-spacing:-.01em;line-height:1;white-space:nowrap;
+  border:1px solid transparent;transition:transform .14s,opacity .14s,filter .14s,background-color .14s}
+.pc-follow > span svg{width:13px;height:13px;flex:none}
+.pc-follow[data-state="none"] > span,
+.pc-follow[data-state="follow_back"] > span{background:${BRAND_GRADIENT};color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 6px 16px -6px ${brandRgba(0.45)}}
+.pc-follow[data-state="following"] > span{background:var(--pc-surface);border-color:var(--pc-border);color:var(--pc-text);box-shadow:var(--pc-inset)}
+.pc-follow[data-state="requested"] > span{background:var(--pc-surface);border:1px dashed var(--pc-text3);color:var(--pc-text2)}
+@media (hover:hover){.pc-follow[data-state="none"]:hover:not(:disabled) > span,.pc-follow[data-state="follow_back"]:hover:not(:disabled) > span{filter:brightness(1.08);transform:translateY(-0.5px)}.pc-follow[data-state="following"]:hover:not(:disabled) > span{background:var(--pc-surface-hover)}}
+.pc-follow:active:not(:disabled) > span{transform:scale(.96)}
 .pc-follow:disabled{cursor:progress}
-.pc-follow:disabled > span{opacity:.6}
+.pc-follow:disabled > span{opacity:.68}
 
 /* neutral notices and disclosures */
 .pc-note{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 14px 10px;padding:10px 12px;border-radius:14px;
@@ -204,6 +205,7 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 .pc-act-emoji{font-size:19px;line-height:20px;height:20px}
 @media (hover:hover){.pc-act:hover:not(:disabled){background:var(--pc-surface-hover);color:var(--pc-text)}}
 .pc-act:active:not(:disabled){background:var(--pc-surface-press);transform:scale(.97)}
+.pc-act[data-holding="true"]:not(:disabled){background:var(--pc-surface-press);transform:scale(.93)}
 .pc-act:disabled{opacity:.5;cursor:not-allowed}
 .pc-act[aria-pressed="true"]{color:var(--pc-text)}
 .pc-act[data-kind="like"][aria-pressed="true"]{color:var(--pc-danger)}
@@ -1147,21 +1149,24 @@ function PostCardContent({
   const eventBusyRef = useRef(false);
   const giftBusyRef = useRef(false);
 
+  const isFollowerRef = useRef(initialFollowState === 'follow_back');
   // Follow state: parent-batched value wins; otherwise one lookup per card; the event bus keeps cards in sync.
   useEffect(() => {
     if (initialFollowState) {
+      if (initialFollowState === 'follow_back') isFollowerRef.current = true;
       dispatch({ type: 'SET_FOLLOW_STATE', payload: initialFollowState });
       return undefined;
     }
     if (!uid || !targetAuthorId || uid === targetAuthorId) return undefined;
     let cancelled = false;
     Promise.resolve()
-      .then(() => userService.getFollowStatus(uid, targetAuthorId))
+      .then(() => userService.getFollowStatus(uid, targetAuthorId, { includeReverse: true }))
       .then((res) => {
         if (cancelled) return;
+        if (typeof res?.isFollower === 'boolean') isFollowerRef.current = res.isFollower;
         if (res?.isFollowing) dispatch({ type: 'SET_FOLLOW_STATE', payload: 'following' });
         else if (res?.requestStatus === 'pending') dispatch({ type: 'SET_FOLLOW_STATE', payload: 'requested' });
-        else dispatch({ type: 'SET_FOLLOW_STATE', payload: 'none' });
+        else dispatch({ type: 'SET_FOLLOW_STATE', payload: res?.isFollower ? 'follow_back' : 'none' });
       })
       .catch(() => { /* a failed lookup leaves the card at its initial state */ });
     return () => { cancelled = true; };
@@ -1237,9 +1242,11 @@ function PostCardContent({
   const lastTapRef = useRef(0);
   const longPressTimer = useRef(null);
   const longPressFiredRef = useRef(false);
+  const longPressOriginRef = useRef({ x: 0, y: 0 });
   const heartTimerRef = useRef(null);
   const likeButtonRef = useRef(null);
   const [reactionsTargetRect, setReactionsTargetRect] = useState(null);
+  const [isHoldingLike, setIsHoldingLike] = useState(false);
 
   const canComment =
     post.enableComments !== false && post.commentsEnabled !== false && post.allowComments !== false &&
@@ -1968,13 +1975,16 @@ function PostCardContent({
     triggerHaptic('medium');
     try {
       let finalState = optimisticNext;
+      const noneOrFollowBack = isFollowerRef.current ? 'follow_back' : 'none';
       if (isFollowing) {
         await callService(userService.unfollowUser, uid, targetAuthorId);
-        finalState = 'none';
+        finalState = noneOrFollowBack;
+        if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: finalState });
         toastIfMounted(toast.info, 'Unfollowed');
       } else if (isRequested) {
         await callService(userService.cancelFollowRequest, uid, targetAuthorId);
-        finalState = 'none';
+        finalState = noneOrFollowBack;
+        if (mountedRef.current) dispatch({ type: 'SET_FOLLOW_STATE', payload: finalState });
         toastIfMounted(toast.info, 'Follow request cancelled');
       } else {
         const res = await callService(userService.followUser, uid, targetAuthorId);
@@ -2073,30 +2083,54 @@ function PostCardContent({
   }, [canReact, handleLikeClick]);
 
   // Long press (pointer events cover mouse, touch and pen once). The click that ends a long press is swallowed.
+  const openReactionsTray = useCallback(() => {
+    const rect = likeButtonRef.current?.getBoundingClientRect() || null;
+    setReactionsTargetRect(rect);
+    openOverlay('reactions');
+    triggerHaptic('medium');
+  }, [openOverlay]);
   const startLongPress = useCallback((e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     longPressFiredRef.current = false;
+    longPressOriginRef.current = { x: e.clientX ?? 0, y: e.clientY ?? 0 };
     if (longPressTimer.current) clearTimeout(longPressTimer.current);
-    const rect = likeButtonRef.current?.getBoundingClientRect() || null;
+    setIsHoldingLike(true);
     longPressTimer.current = setTimeout(() => {
+      longPressTimer.current = null;
       longPressFiredRef.current = true;
-      setReactionsTargetRect(rect);
-      openOverlay('reactions');
-      triggerHaptic('medium');
+      setIsHoldingLike(false);
+      openReactionsTray();
     }, LONG_PRESS_MS);
-  }, [openOverlay]);
+  }, [openReactionsTray]);
+  const moveLongPress = useCallback((e) => {
+    if (!longPressTimer.current) return;
+    const dx = (e.clientX ?? 0) - longPressOriginRef.current.x;
+    const dy = (e.clientY ?? 0) - longPressOriginRef.current.y;
+    if (Math.hypot(dx, dy) > 12) {
+      clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+      setIsHoldingLike(false);
+    }
+  }, []);
   const cancelLongPress = useCallback(() => {
     if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null; }
+    setIsHoldingLike(false);
   }, []);
   const onLikeButtonClick = useCallback((e) => {
     if (longPressFiredRef.current) { longPressFiredRef.current = false; e.preventDefault(); return; }
     handleLikeClick();
   }, [handleLikeClick]);
-  const toggleReactionsPicker = useCallback((e) => {
-    e.stopPropagation();
-    setReactionsTargetRect(likeButtonRef.current?.getBoundingClientRect() || null);
-    setUi((prev) => ({ ...prev, showReactionsPicker: !prev.showReactionsPicker, showShareSheet: false, showGiftPicker: false }));
-  }, []);
+  const onLikeContextMenu = useCallback((e) => {
+    e.preventDefault();
+    cancelLongPress();
+    openReactionsTray();
+  }, [cancelLongPress, openReactionsTray]);
+  const onLikeKeyDown = useCallback((e) => {
+    if (e.key === 'r' || e.key === 'R' || e.key === 'ArrowUp' || (e.shiftKey && e.key === 'Enter')) {
+      e.preventDefault();
+      openReactionsTray();
+    }
+  }, [openReactionsTray]);
   const handleReactionSelect = useCallback((reaction) => {
     handleReaction(reaction);
     triggerHaptic('light');
@@ -2146,8 +2180,20 @@ function PostCardContent({
   const hasSummary = [engagement.likeCount, engagement.commentCount, engagement.shareCount, engagement.giftCount].some((n) => typeof n === 'number' && n > 0);
   const likeLabel = `${engagement.liked ? 'Unlike' : 'Like'}${typeof engagement.likeCount === 'number' && engagement.likeCount > 0 ? `, ${plural(engagement.likeCount, 'like', 'likes')}` : ''}`;
   const followState = engagement.followState;
-  const followLabelText = followState === 'following' ? 'Following' : followState === 'requested' ? 'Requested' : 'Follow';
-  const followAria = followState === 'following' ? `Unfollow ${authorName}` : followState === 'requested' ? `Cancel follow request to ${authorName}` : `Follow ${authorName}`;
+  const followLabelText = followState === 'following'
+    ? 'Following'
+    : followState === 'requested'
+      ? 'Requested'
+      : followState === 'follow_back'
+        ? 'Follow back'
+        : 'Follow';
+  const followAria = followState === 'following'
+    ? `Unfollow ${authorName}`
+    : followState === 'requested'
+      ? `Cancel follow request to ${authorName}`
+      : followState === 'follow_back'
+        ? `Follow back ${authorName}`
+        : `Follow ${authorName}`;
 
   const mediaBlurProps = sensitiveBlocked ? { 'aria-hidden': 'true', inert: '' } : {};
 
@@ -2224,8 +2270,16 @@ function PostCardContent({
               aria-label={followAria}
             >
               <span>
-                {followState === 'requested' && <Clock aria-hidden="true" />}
-                {followBusy ? '…' : followLabelText}
+                {followBusy ? (
+                  <Loader2 className="animate-spin" aria-hidden="true" />
+                ) : followState === 'following' ? (
+                  <UserCheck aria-hidden="true" />
+                ) : followState === 'requested' ? (
+                  <Clock aria-hidden="true" />
+                ) : (
+                  <UserPlus aria-hidden="true" />
+                )}
+                {followLabelText}
               </span>
             </button>
           )}
@@ -2522,36 +2576,29 @@ function PostCardContent({
       {/* ACTIONS */}
       <div className="pc-actions" role="group" aria-label="Post actions">
         {canReact && (
-          <>
-            <button
-              type="button"
-              ref={likeButtonRef}
-              className="pc-act"
-              data-kind="like"
-              onClick={onLikeButtonClick}
-              onPointerDown={startLongPress}
-              onPointerUp={cancelLongPress}
-              onPointerLeave={cancelLongPress}
-              onPointerCancel={cancelLongPress}
-              onContextMenu={(e) => e.preventDefault()}
-              aria-label={likeLabel}
-              aria-pressed={engagement.liked}
-            >
-              {engagement.reaction ? <span className="pc-act-emoji" aria-hidden="true">{engagement.reaction}</span> : <Heart aria-hidden="true" />}
-              <span>Like</span>
-            </button>
-            <button
-              type="button"
-              className="pc-act"
-              onClick={toggleReactionsPicker}
-              aria-label="Choose a reaction"
-              aria-haspopup="menu"
-              aria-expanded={ui.showReactionsPicker}
-            >
-              <Sparkles aria-hidden="true" />
-              <span>React</span>
-            </button>
-          </>
+          <button
+            type="button"
+            ref={likeButtonRef}
+            className="pc-act"
+            data-kind="like"
+            data-holding={isHoldingLike ? 'true' : undefined}
+            onClick={onLikeButtonClick}
+            onPointerDown={startLongPress}
+            onPointerMove={moveLongPress}
+            onPointerUp={cancelLongPress}
+            onPointerLeave={cancelLongPress}
+            onPointerCancel={cancelLongPress}
+            onContextMenu={onLikeContextMenu}
+            onKeyDown={onLikeKeyDown}
+            title="Tap to like · Hold for reactions"
+            aria-label={`${likeLabel}. Hold for reactions`}
+            aria-haspopup="menu"
+            aria-expanded={ui.showReactionsPicker}
+            aria-pressed={engagement.liked}
+          >
+            {engagement.reaction ? <span className="pc-act-emoji" aria-hidden="true">{engagement.reaction}</span> : <Heart aria-hidden="true" />}
+            <span>Like</span>
+          </button>
         )}
         {canComment && (
           <button type="button" className="pc-act" onClick={() => onOpenComments?.(post)} aria-label={typeof engagement.commentCount === 'number' && engagement.commentCount > 0 ? `Comment, ${plural(engagement.commentCount, 'comment', 'comments')}` : 'Comment'}>

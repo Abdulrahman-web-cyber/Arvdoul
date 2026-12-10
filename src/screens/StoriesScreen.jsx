@@ -27,6 +27,7 @@ import {
 import { getStoryService } from '../services/storyService';
 import { getSocialGraphService } from '../services/socialGraphService.js';
 import { getMonetizationService } from '../services/monetizationService';
+import advertisingService from '../services/advertisingService';
 import { pickHandle, deriveHandle, resolveActorName } from '../services/profileReadModel.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils';
 import { copyToClipboard } from '../utils/shareUtils.js';
@@ -140,7 +141,6 @@ export default function StoriesScreen() {
   const [isOffline, setIsOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
   );
-  const [feedCached, setFeedCached] = useState(false);
   const [feedHasMore, setFeedHasMore] = useState(false);
   const [feedLastDocId, setFeedLastDocId] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -303,56 +303,73 @@ export default function StoriesScreen() {
   const hydrateCreatorGroups = useCallback(async (groups = []) => {
     if (!groups.length) return [];
     const graph = getSocialGraphService();
-    const creatorIds = [...new Set(groups.map((g) => g.userId).filter(Boolean))];
+    const creatorIds = [
+      ...new Set(
+        groups
+          .map((g) => g.userId)
+          .filter((id) => id && !String(id).startsWith('sponsor_'))
+      ),
+    ];
     let creators = new Map();
     let follows = new Map();
-    try {
-      const [profiles, edges] = await Promise.all([
-        graph.hydrateProfiles(creatorIds, { viewerId: user?.uid || null }),
-        user?.uid ? graph.getEdgeSet(user.uid, creatorIds) : Promise.resolve(new Map()),
-      ]);
-      creators = new Map(profiles.map((p) => [p.id, p]));
-      follows = edges;
-    } catch {
-      toast.error('Some creator details could not be loaded.');
+    if (creatorIds.length > 0) {
+      try {
+        const [profiles, edges] = await Promise.all([
+          graph.hydrateProfiles(creatorIds, { viewerId: user?.uid || null }),
+          user?.uid ? graph.getEdgeSet(user.uid, creatorIds) : Promise.resolve(new Map()),
+        ]);
+        creators = new Map(profiles.map((p) => [p.id, p]));
+        follows = edges;
+      } catch {
+        toast.error('Some creator details could not be loaded.');
+      }
     }
 
     return groups
       .map((g) => {
-        const rawArr = (g.stories || []).filter((st) => !isVibeExpired(st));
-        const storiesArr = rawArr.length ? rawArr : (g.stories || []);
+        const storiesArr = (g.stories || []).filter((st) => !isVibeExpired(st));
+        if (!storiesArr.length) return null;
+        const first = storiesArr[0];
+        const isSponsorGroup = Boolean(first?.isSponsored || g.isSponsored || String(g.userId || '').startsWith('sponsor_'));
         const profile = creators.get(g.userId) || null;
         const edge = follows.get(g.userId) || null;
-        const name = resolveActorName([profile?.displayName, profile?.name], g.userId);
+        const name = resolveActorName(
+          [profile?.displayName, profile?.name, first?.authorName, isSponsorGroup ? 'Sponsored Partner' : null],
+          g.userId
+        );
         const latestMs = Math.max(...storiesArr.map((s) => toMs(s.createdAt)), 0);
         return {
           id: g.userId,
+          campaignId: first?.campaignId || g.campaignId || null,
+          advertiserId: first?.advertiserId || g.advertiserId || (!String(g.userId || '').startsWith('sponsor_') ? g.userId : null),
           user: {
             id: g.userId,
             name,
-            username: pickHandle([profile?.username]) || deriveHandle(name) || '',
-            avatar: getSafeAvatarUrl(profile?.photoURL, name, g.userId),
-            verified: Boolean(profile?.isVerified),
-            category: edge?.isMutualFriend ? 'Friends' : edge?.isFollowing ? 'Following' : 'Discover',
+            username: isSponsorGroup ? '' : (pickHandle([profile?.username]) || deriveHandle(name) || ''),
+            avatar: getSafeAvatarUrl(profile?.photoURL || first?.authorPhoto, name, g.userId),
+            verified: Boolean(profile?.isVerified || isSponsorGroup),
+            category: isSponsorGroup ? 'Sponsored' : (edge?.isMutualFriend ? 'Friends' : edge?.isFollowing ? 'Following' : 'Discover'),
           },
           hasUnseen: storiesArr.some((s) => !s.seen),
-          timeAgo: relativeTime(storiesArr[0]?.createdAt),
+          timeAgo: isSponsorGroup ? 'Sponsored' : relativeTime(first?.createdAt),
           latestMs,
           itemsCount: storiesArr.length,
           activeItemIndex: 0,
-          mediaType: storiesArr[0]?.type || 'image',
-          badgeType: storiesArr[0]?.type || 'image',
-          mediaUrl: storiesArr[0]?.media?.url || storiesArr[0]?.content || '',
-          coverUrl: storiesArr[0]?.mediaEdits?.coverUrl || null,
-          backgroundColor: storiesArr[0]?.backgroundColor || '#0c0f24',
-          textColor: storiesArr[0]?.textColor || '#FFFFFF',
-          caption: storiesArr[0]?.content || '',
-          viewsCount: typeof storiesArr[0]?.stats?.views === 'number' ? String(storiesArr[0].stats.views) : null,
-          isSponsored: Boolean(storiesArr[0]?.isSponsored || g.isSponsored),
-          ctaText: storiesArr[0]?.ctaText || '',
-          ctaUrl: storiesArr[0]?.ctaUrl || '',
+          mediaType: first?.type || 'image',
+          badgeType: first?.type || 'image',
+          mediaUrl: first?.media?.url || first?.content || '',
+          coverUrl: first?.mediaEdits?.coverUrl || null,
+          backgroundColor: first?.backgroundColor || '#0c0f24',
+          textColor: first?.textColor || '#FFFFFF',
+          caption: first?.content || '',
+          viewsCount: typeof first?.stats?.views === 'number' ? String(first.stats.views) : null,
+          isSponsored: isSponsorGroup,
+          ctaText: first?.ctaText || '',
+          ctaUrl: first?.ctaUrl || '',
           items: storiesArr.map((st) => ({
             id: st.id,
+            campaignId: st.campaignId || null,
+            isSponsored: Boolean(st.isSponsored || isSponsorGroup),
             url: st.media?.url || st.content || '',
             type: st.type || 'image',
             caption: st.content || '',
@@ -365,13 +382,14 @@ export default function StoriesScreen() {
             textOverlays: st.textOverlays || null,
             drawingPaths: st.drawingPaths || null,
             visibility: st.visibility || 'public',
-            allowReactions: st.allowReactions !== false,
-            allowComments: st.allowComments !== false,
-            allowGifts: st.allowGifts !== false,
-            whoCanReact: st.whoCanReact || 'everyone',
-            whoCanReply: st.whoCanReply || 'everyone',
+            allowReactions: st.allowReactions !== false && !isSponsorGroup,
+            allowComments: st.allowComments !== false && !isSponsorGroup,
+            allowReplies: st.allowReplies !== false && !isSponsorGroup,
+            allowGifts: st.allowGifts !== false && !isSponsorGroup,
+            whoCanReact: st.whoCanReact || (isSponsorGroup ? 'nobody' : 'everyone'),
+            whoCanReply: st.whoCanReply || (isSponsorGroup ? 'nobody' : 'everyone'),
             whoCanShare: st.whoCanShare || 'everyone',
-            whoCanSendGifts: st.whoCanSendGifts || 'everyone',
+            whoCanSendGifts: st.whoCanSendGifts || (isSponsorGroup ? 'nobody' : 'everyone'),
             stats: st.stats || null,
             userReaction: normalizeVibeReactionKey(st.userReaction || st.viewerReaction),
             location: st.location || null,
@@ -387,7 +405,7 @@ export default function StoriesScreen() {
           })),
         };
       })
-      .filter((g) => g.items.length > 0)
+      .filter((g) => Boolean(g && g.items.length > 0))
       .sort((a, b) => {
         if (user?.uid) {
           if (a.id === user.uid && b.id !== user.uid) return -1;
@@ -406,7 +424,6 @@ export default function StoriesScreen() {
     let hasInstantSnapshot = Array.isArray(warmDirectory) && warmDirectory.length > 0;
     if (hasInstantSnapshot) {
       setStories(warmDirectory);
-      setFeedCached(true);
       setStoriesLoading(false);
     }
 
@@ -416,7 +433,6 @@ export default function StoriesScreen() {
       hydrateCreatorGroups(cachedSnapshot.groups).then((mapped) => {
         if (cancelled) return;
         setStories(mapped);
-        setFeedCached(true);
         setFeedHasMore(Boolean(cachedSnapshot.hasMore));
         setFeedLastDocId(cachedSnapshot.lastDocId || null);
         setStoriesLoading(false);
@@ -435,7 +451,6 @@ export default function StoriesScreen() {
         if (cancelled) return;
 
         setStories(mapped);
-        setFeedCached(Boolean(feed?.cached));
         setFeedHasMore(Boolean(feed?.hasMore));
         setFeedLastDocId(feed?.lastDocId || null);
         if (user?.uid) writeWarmStories(user.uid, mapped, 'directory');
@@ -756,7 +771,7 @@ export default function StoriesScreen() {
   const activeCreatorId = currentStory?.user?.id || currentStory?.userId || null;
 
   useEffect(() => {
-    if (!user?.uid || !activeCreatorId || activeCreatorId === user.uid) {
+    if (!user?.uid || !activeCreatorId || activeCreatorId === user.uid || String(activeCreatorId).startsWith('sponsor_')) {
       setActiveCreatorRel(null);
       setInCloseCircle(false);
       return;
@@ -851,16 +866,44 @@ export default function StoriesScreen() {
     if (viewedIdsRef.current.has(storyId)) return;
     viewedIdsRef.current.add(storyId);
 
-    setStories((prev) => prev.map((g) => {
-      if (g.id !== currentStory?.id) return g;
-      const items = (g.items || []).map((it) => (it.id === storyId ? { ...it, seen: true } : it));
-      return { ...g, items, hasUnseen: items.some((it) => !it.seen) };
-    }));
+    setStories((prev) => {
+      const next = prev.map((g) => {
+        if (g.id !== currentStory?.id) return g;
+        const items = (g.items || []).map((it) => (it.id === storyId ? { ...it, seen: true } : it));
+        return { ...g, items, hasUnseen: items.some((it) => !it.seen) };
+      });
+      if (user?.uid) writeWarmStories(user.uid, next, 'directory');
+      return next;
+    });
+
+    const isSponsoredItem = Boolean(currentItem?.isSponsored || currentStory?.isSponsored);
+    const campaignId = currentItem?.campaignId || currentStory?.campaignId;
+    if (isSponsoredItem) {
+      try {
+        localStorage.setItem(`lastAdImpression_${user.uid}`, String(Date.now()));
+      } catch {
+        /* ignore storage quota */
+      }
+      if (campaignId) {
+        advertisingService
+          .recordAdDeliveryEvent({
+            campaignId,
+            eventType: 'impression',
+            placement: 'stories',
+          })
+          .catch((err) => __log.warn('[Vibes] sponsored campaign impression failed:', err?.message));
+      } else {
+        getMonetizationService()
+          .recordAdImpression(storyId, 'stories')
+          .catch((err) => __log.warn('[Vibes] sponsored story impression failed:', err?.message));
+      }
+      if (String(storyId).startsWith('camp_')) return;
+    }
 
     getStoryService()
       .reportStoryView(storyId, user.uid)
       .catch((err) => __log.warn('[Vibes] view report failed:', err?.message || err));
-  }, [activeStoryIndex, currentItem?.id, currentStory?.id, user?.uid, archivedPreviewGroup]);
+  }, [activeStoryIndex, currentItem?.id, currentItem?.isSponsored, currentItem?.campaignId, currentStory?.id, currentStory?.isSponsored, currentStory?.campaignId, user?.uid, archivedPreviewGroup]);
 
   // Countdown ticker when countdown sticker is active
   useEffect(() => {
@@ -1715,13 +1758,13 @@ export default function StoriesScreen() {
               <h1 className={cn('text-2xl font-black tracking-tight font-display', isDark ? 'text-white' : 'text-slate-900')}>
                 Vibes
               </h1>
-              {(isOffline || feedCached) && (
+              {isOffline && (
                 <span className={cn(
                   'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold',
                   isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-100 text-amber-800'
                 )}>
-                  {isOffline && <WifiOff className="w-3 h-3" aria-hidden="true" />}
-                  <span>{isOffline ? 'Offline' : 'Cached'}</span>
+                  <WifiOff className="w-3 h-3" aria-hidden="true" />
+                  <span>Offline</span>
                 </span>
               )}
             </div>
@@ -1861,15 +1904,15 @@ export default function StoriesScreen() {
             );
           })}
         </div>
-        {hasTopAppBar && (isOffline || feedCached) && (
+        {hasTopAppBar && isOffline && (
           <span
             className={cn(
               'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0',
               isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-100 text-amber-800'
             )}
           >
-            {isOffline && <WifiOff className="w-3 h-3" aria-hidden="true" />}
-            <span>{isOffline ? 'Offline' : 'Cached'}</span>
+            <WifiOff className="w-3 h-3" aria-hidden="true" />
+            <span>Offline</span>
           </span>
         )}
       </div>
@@ -2041,21 +2084,31 @@ export default function StoriesScreen() {
               </div>
 
               {story.isSponsored && (
-                <div className="px-1.5 py-0.5 rounded-md bg-amber-400 text-[9px] font-black text-slate-950 shrink-0">
-                  AD
+                <div className="px-2 py-0.5 rounded-lg bg-black/65 backdrop-blur-md border border-amber-400/50 text-[10px] font-bold tracking-wide text-amber-300 shrink-0">
+                  Sponsored
                 </div>
               )}
             </div>
 
-            {/* Bottom Media Badge & Segment Count */}
-            <div className="relative z-10 flex items-center justify-between w-full pt-2">
-              <div className="w-7 h-7 rounded-xl bg-black/50 backdrop-blur-md border border-white/15 flex items-center justify-center text-white/90">
-                {story.badgeType === 'video' && <Video className="w-3.5 h-3.5" aria-hidden="true" />}
-                {story.badgeType === 'image' && <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
-                {story.badgeType === 'audio' && <Music className="w-3.5 h-3.5" aria-hidden="true" />}
-                {story.badgeType === 'text' && <Type className="w-3.5 h-3.5" aria-hidden="true" />}
-                {story.badgeType === 'event' && <Calendar className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />}
-              </div>
+            {/* Bottom Media Badge, Sponsor CTA & Segment Count */}
+            <div className="relative z-10 flex items-center justify-between w-full pt-2 gap-1.5">
+              {story.isSponsored ? (
+                <div
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-bold text-white shadow-md truncate"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  <span className="truncate">{story.ctaText || 'Learn More'}</span>
+                  <ExternalLink className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                </div>
+              ) : (
+                <div className="w-7 h-7 rounded-xl bg-black/50 backdrop-blur-md border border-white/15 flex items-center justify-center text-white/90">
+                  {story.badgeType === 'video' && <Video className="w-3.5 h-3.5" aria-hidden="true" />}
+                  {story.badgeType === 'image' && <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
+                  {story.badgeType === 'audio' && <Music className="w-3.5 h-3.5" aria-hidden="true" />}
+                  {story.badgeType === 'text' && <Type className="w-3.5 h-3.5" aria-hidden="true" />}
+                  {story.badgeType === 'event' && <Calendar className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />}
+                </div>
+              )}
 
               {story.itemsCount > 1 && (
                 <div className="flex items-center gap-1 bg-black/50 backdrop-blur-md px-2 py-1 rounded-full border border-white/15">
@@ -2166,8 +2219,13 @@ export default function StoriesScreen() {
                 <button
                   type="button"
                   onClick={() => {
-                    handleCloseStory();
-                    if (currentStory.user.id) navigate(`/profile/${currentStory.user.id}`);
+                    const realProfileId = currentStory.isSponsored
+                      ? (currentStory.advertiserId && !String(currentStory.advertiserId).startsWith('sponsor_') ? currentStory.advertiserId : null)
+                      : currentStory.user.id;
+                    if (realProfileId) {
+                      handleCloseStory();
+                      navigate(`/profile/${realProfileId}`);
+                    }
                   }}
                   className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
                 >
@@ -2662,35 +2720,75 @@ export default function StoriesScreen() {
                 'absolute bottom-0 left-0 right-0 z-30 p-3.5 bg-gradient-to-t from-black via-black/85 to-transparent flex flex-col gap-2.5 transition-opacity',
                 isHoldingChromeHidden ? 'opacity-0 pointer-events-none' : 'opacity-100'
               )}>
-                {currentStory?.isSponsored && (
-                  <div className="flex items-center justify-between p-2.5 rounded-2xl bg-white/10 border border-white/20 backdrop-blur-xl">
-                    <div className="min-w-0 pr-2">
-                      <span className="text-[11px] font-bold text-amber-300 block">Sponsored</span>
-                      <span className="text-xs text-white/85 truncate block">
-                        {currentStory.caption || 'Explore featured partner'}
-                      </span>
+                {currentStory?.isSponsored && (() => {
+                  const sponsorCtaUrl = currentItem?.ctaUrl || currentStory.ctaUrl || '';
+                  const sponsorCampaignId = currentItem?.campaignId || currentStory.campaignId || null;
+                  const trackSponsorClick = () => {
+                    try {
+                      if (sponsorCampaignId) {
+                        advertisingService.recordAdDeliveryEvent({
+                          campaignId: sponsorCampaignId,
+                          eventType: 'click',
+                          placement: 'stories',
+                        }).catch((e) => __log.warn('Story click delivery not recorded', e?.message));
+                        advertisingService.trackAdConversion({
+                          campaignId: sponsorCampaignId,
+                          eventType: 'click',
+                          valueCents: 0,
+                        }).catch((e) => __log.warn('Story conversion not recorded', e?.message));
+                      } else if (currentStory.id) {
+                        getMonetizationService().recordAdImpression(currentStory.id, 'stories_click');
+                      } else if (currentItem?.id) {
+                        getMonetizationService().recordAdImpression(currentItem.id, 'stories_click');
+                      }
+                    } catch (err) {
+                      __log.warn('Story click impression not recorded', err?.message);
+                    }
+                  };
+                  const isInternalRoute = sponsorCtaUrl.startsWith('/');
+                  const isSafeExternal = /^https?:\/\//i.test(sponsorCtaUrl);
+                  return (
+                    <div className="flex items-center justify-between p-2.5 rounded-2xl bg-black/70 border border-white/20 backdrop-blur-xl shadow-lg">
+                      <div className="min-w-0 pr-2">
+                        <span className="text-[11px] font-bold text-amber-300 block">Sponsored Partner</span>
+                        <span className="text-xs text-white/90 truncate block">
+                          {currentItem?.caption || currentStory.caption || 'Explore featured partner'}
+                        </span>
+                      </div>
+                      {isInternalRoute ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            trackSponsorClick();
+                            handleCloseStory();
+                            navigate(sponsorCtaUrl);
+                          }}
+                          className="min-h-[40px] px-3.5 py-2 rounded-xl text-white text-xs font-bold whitespace-nowrap shadow-md cursor-pointer inline-flex items-center gap-1"
+                          style={{ background: BRAND_GRADIENT }}
+                        >
+                          <span>{currentItem?.ctaText || currentStory.ctaText || 'Learn More'}</span>
+                          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      ) : isSafeExternal ? (
+                        <a
+                          href={sponsorCtaUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            trackSponsorClick();
+                          }}
+                          className="min-h-[40px] px-3.5 py-2 rounded-xl text-white text-xs font-bold whitespace-nowrap shadow-md inline-flex items-center gap-1"
+                          style={{ background: BRAND_GRADIENT }}
+                        >
+                          <span>{currentItem?.ctaText || currentStory.ctaText || 'Learn More'}</span>
+                          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                        </a>
+                      ) : null}
                     </div>
-                    {currentStory.ctaUrl && (
-                      <a
-                        href={currentStory.ctaUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          try {
-                            getMonetizationService().recordAdImpression(currentStory.id, 'stories_click');
-                          } catch (err) {
-                            __log.warn('Story click impression not recorded', err?.message);
-                          }
-                        }}
-                        className="px-3.5 py-2 rounded-xl text-white text-xs font-bold whitespace-nowrap shadow-md"
-                        style={{ background: BRAND_GRADIENT }}
-                      >
-                        {currentStory.ctaText || 'Learn More'}
-                      </a>
-                    )}
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Quick Reactions & Gift */}
                 {!archivedPreviewGroup && (

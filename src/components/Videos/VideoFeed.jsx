@@ -19,6 +19,7 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { TopAppLoadingBanner } from '../Navigation/RouteProgressBar';
 import { SparksSkeleton } from '../UI/Skeleton.jsx';
 import { getAdaptiveTuning, getDeviceCapabilities } from '../../utils/deviceCapabilities.js';
+import { writeWarmSparks } from '../../utils/localContentCache.js';
 import {
   useSparkViewTracking,
   useSparkCreatorFollowMap,
@@ -157,6 +158,35 @@ const VideoFeed = memo(({
       el.src = candidateUrl;
       preloadRef.current.set(vid.id, el);
     }
+
+    // Single-lookahead Mux signed URL warm prefetch so swiping to next Spark starts immediately
+    const nextVid = videos[currentIndex + 1];
+    const nextCacheKey = nextVid?.canonicalPostId || nextVid?.id || null;
+    const isNextPaid = nextVid?.monetization?.type === 'ppv' || nextVid?.monetization?.type === 'pay_per_view';
+    if (
+      nextVid?.muxPlaybackId &&
+      nextCacheKey &&
+      !isNextPaid &&
+      !nextVid?.signedUrl &&
+      !useVideoStore.getState().getSignedUrl?.(nextCacheKey)
+    ) {
+      videoService
+        .getMuxPlaybackUrl({
+          playbackId: nextVid.muxPlaybackId,
+          postId: nextVid.canonicalPostId || nextVid.id,
+          videoId: nextVid.id,
+        })
+        .then((signed) => {
+          if (signed?.url) {
+            useVideoStore.getState().setSignedUrl?.(nextCacheKey, {
+              url: signed.url,
+              thumbnailUrl: signed.thumbnailUrl || null,
+              storyboardUrl: signed.storyboardUrl || null,
+            });
+          }
+        })
+        .catch(() => {});
+    }
   }, [videos, currentIndex]);
 
   useEffect(() => {
@@ -231,6 +261,13 @@ const VideoFeed = memo(({
     delta: 50,
   });
 
+  const syncWarmFeed = useCallback(() => {
+    const currentList = useVideoStore.getState().videos;
+    if (Array.isArray(currentList) && currentList.length > 0) {
+      writeWarmSparks(user?.uid || null, currentList.slice(0, 30), feedType);
+    }
+  }, [user?.uid, feedType]);
+
   const handleLike = useCallback((video) => {
     if (!video) return;
     const applyLikeState = ({ isLiked, likes }) => {
@@ -242,6 +279,7 @@ const VideoFeed = memo(({
           stats: { ...(video.stats || {}), likes },
         };
       updateVideo(video.id, { isLiked, ...formatted });
+      syncWarmFeed();
     };
     toggleSparkLike({
       video,
@@ -249,7 +287,7 @@ const VideoFeed = memo(({
       likeFn: (id) => videoService.likeVideo(id),
       applyState: applyLikeState,
     });
-  }, [updateVideo, user?.uid]);
+  }, [updateVideo, user?.uid, syncWarmFeed]);
 
   const handleComment = useCallback((video) => {
     setSelectedVideo(video);
@@ -269,6 +307,7 @@ const VideoFeed = memo(({
         saves,
         stats: { ...(video.stats || {}), saves },
       });
+      syncWarmFeed();
     };
     toggleSparkSave({
       video,
@@ -277,7 +316,7 @@ const VideoFeed = memo(({
       unsaveFn: (id, uid) => videoService.unsaveVideo(id, uid),
       applyState: applySaveState,
     });
-  }, [updateVideo, user?.uid]);
+  }, [updateVideo, user?.uid, syncWarmFeed]);
 
   const handleGift = useCallback((video) => {
     setSelectedVideo(video);
@@ -291,9 +330,14 @@ const VideoFeed = memo(({
 
   const adjustCounter = useCallback((target, field, delta) => {
     if (!target?.id) return;
-    const patch = adjustSparkCounter(target, field, delta);
-    if (patch) updateVideo(target.id, patch);
-  }, [updateVideo]);
+    const patch = adjustSparkCounter(target, field, delta, {
+      seedIfUnknown: field === 'gifts' || (field === 'comments' && delta > 0),
+    });
+    if (patch) {
+      updateVideo(target.id, patch);
+      syncWarmFeed();
+    }
+  }, [updateVideo, syncWarmFeed]);
 
   return (
     <div
@@ -457,9 +501,11 @@ const VideoFeed = memo(({
             isSaved: nextSaved,
             ...(counterPatch || {}),
           });
+          syncWarmFeed();
         }}
         onDeleted={(deletedId) => {
           removeVideo(deletedId);
+          syncWarmFeed();
           setSelectedVideo(null);
         }}
       />
