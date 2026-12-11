@@ -9,7 +9,10 @@ describe('startup payload discipline', () => {
   test('does not preload every lazy route chunk in the document shell', () => {
     const config = read('vite.config.js');
     expect(config).toMatch(/modulePreload:\s*false/);
-    expect(config).toContain("'firebase-vendor'");
+    expect(config).toContain("'firebase-core'");
+    expect(config).toContain("'firebase-firestore'");
+    expect(config).toContain("'firebase-extras'");
+    expect(config).toContain("'konva-vendor'");
     expect(config).not.toMatch(/editor-vendor|canvas-vendor|emoji-vendor/);
   });
 

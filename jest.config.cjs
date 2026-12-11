@@ -39,6 +39,9 @@ module.exports = {
     '^@google-cloud/video-intelligence$': '<rootDir>/tests/stubs/vendor-sdks.cjs',
     '^@google-cloud/speech$': '<rootDir>/tests/stubs/vendor-sdks.cjs',
     '^@mux/mux-node$': '<rootDir>/tests/stubs/vendor-sdks.cjs',
+    // Prevent dual ESM/CJS instance splits of react-router under --experimental-vm-modules
+    '^react-router$': '<rootDir>/node_modules/react-router/dist/development/index.js',
+    '^react-router-dom$': '<rootDir>/node_modules/react-router-dom/dist/index.js',
     // Vite loads stylesheets; Jest needs them stubbed or any screen that
     // imports one fails to load with a syntax error.
     '\\.(css|less|scss|sass)$': '<rootDir>/tests/styleMock.cjs',
