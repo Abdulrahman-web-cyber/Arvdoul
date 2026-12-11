@@ -27,6 +27,7 @@ const {
 const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
 const { logger } = require('./logger');
 const { assertGiftPolicyAllowed } = require('./giftPolicy');
+const { isFlagEnabled } = require('./featureFlags');
 
 const db = admin.firestore();
 
@@ -249,7 +250,7 @@ function creditCreatorEarnings(t, {
     projectionVersion: admin.firestore.FieldValue.increment(1),
   }, { merge: true });
 
-  if (platformShare > 0) {
+  if (platformShare > 0 || creatorShare > 0) {
     t.set(db.collection('platform_revenue').doc(`creator_share_${sourceType}_${sourceId}`), {
       type: 'creator_share',
       accountingCategory: 'creator_revenue',
@@ -446,31 +447,57 @@ async function releaseEarning(entryId) {
   });
 }
 
-async function releaseDueEarningsForUser(uid, limit = 50) {
-  const snap = await db.collection('creator_earnings_ledger')
-    .where('creatorId', '==', uid)
-    .where('status', '==', 'pending')
-    .where('availableAt', '<=', new Date())
-    .orderBy('availableAt', 'asc')
-    .limit(Math.min(Math.max(limit, 1), 100))
-    .get();
+async function releaseDueEarningsForUser(uid, limit = 100) {
+  const pageSize = Math.min(Math.max(limit, 1), 100);
+  const now = new Date();
   let released = 0;
-  for (const doc of snap.docs) {
-    if (await releaseEarning(doc.id)) released += 1;
+  let lastDoc = null;
+  for (let page = 0; page < 5; page += 1) {
+    let q = db.collection('creator_earnings_ledger')
+      .where('creatorId', '==', uid)
+      .where('status', '==', 'pending')
+      .where('availableAt', '<=', now)
+      .orderBy('availableAt', 'asc')
+      .limit(pageSize);
+    if (lastDoc) q = q.startAfter(lastDoc);
+    const snap = await q.get();
+    if (snap.empty) break;
+    let pageReleased = 0;
+    for (const doc of snap.docs) {
+      if (await releaseEarning(doc.id)) {
+        released += 1;
+        pageReleased += 1;
+      }
+    }
+    if (snap.size < pageSize || pageReleased === 0) break;
+    lastDoc = snap.docs[snap.docs.length - 1];
   }
   return released;
 }
 
 module.exports.releaseCreatorEarnings = functions.pubsub.schedule('every 10 minutes').onRun(async () => {
-  const snap = await db.collection('creator_earnings_ledger')
-    .where('status', '==', 'pending')
-    .where('availableAt', '<=', new Date())
-    .orderBy('availableAt', 'asc')
-    .limit(200)
-    .get();
+  const pageSize = 200;
+  const now = new Date();
   let released = 0;
-  for (const doc of snap.docs) {
-    if (await releaseEarning(doc.id)) released += 1;
+  let lastDoc = null;
+  for (let page = 0; page < 10; page += 1) {
+    let q = db.collection('creator_earnings_ledger')
+      .where('status', '==', 'pending')
+      .where('availableAt', '<=', now)
+      .orderBy('availableAt', 'asc')
+      .limit(pageSize);
+    if (lastDoc) q = q.startAfter(lastDoc);
+    const snap = await q.get();
+    if (snap.empty) break;
+    let pageReleased = 0;
+    for (const doc of snap.docs) {
+      if (await releaseEarning(doc.id)) {
+        released += 1;
+        pageReleased += 1;
+      }
+    }
+    if (snap.size < pageSize || pageReleased === 0) break;
+    lastDoc = snap.docs[snap.docs.length - 1];
   }
   if (released > 0) logger.info('Creator earnings released', { released });
   return null;
@@ -498,6 +525,9 @@ module.exports.getCreatorCashBalance = functions.https.onCall(async (data, conte
 
 module.exports.requestCreatorPayout = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
+  if (!(await isFlagEnabled('monetization.creator_payouts'))) {
+    throw new functions.https.HttpsError('unavailable', 'Creator payouts are temporarily paused for financial review.');
+  }
   await checkRateLimit(uid, 'requestCreatorPayout', 3, 60000);
   // The client wallet gate is UX; the payout path must enforce creator
   // standing itself (same check as onboarding).
@@ -692,6 +722,9 @@ module.exports.getCreatorPayouts = functions.https.onCall(async (data, context) 
 module.exports.approveCreatorPayout = functions.https.onCall(async (data, context) => {
   await assertAdmin(context);
   const adminUid = getUserIdFromContext(context);
+  if (!(await isFlagEnabled('monetization.creator_payouts'))) {
+    throw new functions.https.HttpsError('failed-precondition', 'Creator payouts are currently paused by feature flag monetization.creator_payouts.');
+  }
   const payoutId = String(data?.payoutId || '').trim();
   if (!payoutId) throw new functions.https.HttpsError('invalid-argument', 'payoutId is required.');
 
@@ -747,12 +780,23 @@ module.exports.approveCreatorPayout = functions.https.onCall(async (data, contex
     await releaseClaim('Stripe is not configured.');
     throw new functions.https.HttpsError('failed-precondition', 'Stripe is not configured.');
   }
-  const [privateSnap, settingsSnap] = await Promise.all([
+  const [privateSnap, settingsSnap, balanceCheckSnap] = await Promise.all([
     db.collection('users_private').doc(payout.creatorId).get(),
     db.collection('payout_settings').doc(payout.creatorId).get(),
+    db.collection('creator_balances').doc(payout.creatorId).get(),
   ]);
   const privateData = privateSnap.data() || {};
   const settingsData = settingsSnap.data() || {};
+  const balanceCheck = balanceCheckSnap.data() || {};
+  if (
+    Number(balanceCheck.pendingMinor || 0) < 0 ||
+    Number(balanceCheck.availableMinor || 0) < 0 ||
+    Number(balanceCheck.heldMinor || 0) < 0
+  ) {
+    const message = 'Creator ledger anomaly detected (negative balance). Resolve reconciliation before payout.';
+    await releaseClaim(message);
+    throw new functions.https.HttpsError('failed-precondition', message);
+  }
   if (privateData.payoutHold === true) {
     const message = 'This creator has a payout hold while a payment dispute or refund shortfall is reviewed.';
     await releaseClaim(message);

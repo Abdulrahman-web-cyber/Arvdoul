@@ -45,6 +45,7 @@ export default function CampaignBuilderScreen() {
   const [ctaLabel, setCtaLabel] = useState('Learn More');
   const [locationsText, setLocationsText] = useState('Global');
   const [interestsText, setInterestsText] = useState('');
+  const [searchKeywordsText, setSearchKeywordsText] = useState('');
   const [ageMin, setAgeMin] = useState('18');
   const [complianceNotes, setComplianceNotes] = useState('');
   const [submitNow, setSubmitNow] = useState(true);
@@ -130,6 +131,10 @@ export default function CampaignBuilderScreen() {
           interests: interestsText
             .split(',')
             .map((s) => s.trim())
+            .filter(Boolean),
+          keywords: searchKeywordsText
+            .split(',')
+            .map((s) => s.trim().toLowerCase())
             .filter(Boolean),
           ageMin: Math.max(13, Math.min(65, Number(ageMin || 18))),
         },
@@ -547,6 +552,22 @@ export default function CampaignBuilderScreen() {
                 />
               </div>
             </div>
+
+            {placements.includes('search') && (
+              <div>
+                <label htmlFor="camp-search-keywords" className="block text-xs font-medium mb-1">
+                  Search Keywords (comma-separated, up to 25)
+                </label>
+                <input
+                  id="camp-search-keywords"
+                  type="text"
+                  value={searchKeywordsText}
+                  onChange={(e) => setSearchKeywordsText(e.target.value)}
+                  placeholder="camera presets, luts, editing, creators"
+                  className={INPUT_CLASS}
+                />
+              </div>
+            )}
 
             <div>
               <label htmlFor="camp-notes" className="block text-xs font-medium mb-1">

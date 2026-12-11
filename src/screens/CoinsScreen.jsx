@@ -25,6 +25,7 @@ import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { logger } from '../utils/Logger.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 // Presentation-only icon/accent, keyed by the canonical package id. Amounts and
 // prices come from COIN_PACKAGES in the shared levelConfig (same table the
 // server prices from), so the client can never advertise a price or coin amount
@@ -49,6 +50,7 @@ export default function CoinsScreen() {
   const { theme } = useTheme();
   const { user } = useAuth();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const coinPurchasesEnabled = useFeatureFlag('monetization.coin_purchases');
   const [monetization, setMonetization] = useState(null);
 
   const [balance, setBalance] = useState(null);
@@ -218,6 +220,10 @@ export default function CoinsScreen() {
 
   // Open the secure checkout for a coin package.
   const handlePurchase = (pkg) => {
+    if (!coinPurchasesEnabled) {
+      toast.error('Coin purchases are temporarily paused for financial maintenance.');
+      return;
+    }
     if (!user?.uid) { toast.info('Sign in to buy coins.'); return; }
     setPaymentPkg(pkg);
   };
@@ -247,6 +253,10 @@ export default function CoinsScreen() {
 
   // Open the secure checkout for a subscription tier.
   const handleSubscribe = (tier) => {
+    if (!coinPurchasesEnabled) {
+      toast.error('Memberships and coin checkouts are temporarily paused for maintenance.');
+      return;
+    }
     if (!user?.uid) { toast.info('Sign in to subscribe.'); return; }
     setSubTier(tier);
   };
@@ -588,6 +598,12 @@ export default function CoinsScreen() {
             </div>
           </div>
 
+          {!coinPurchasesEnabled && (
+            <div className="mb-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-700 dark:text-amber-300">
+              Coin and membership checkouts are temporarily paused by platform controls. Your existing coin balance remains available.
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
             {COIN_PACKAGES.map((pkg) => {
               const Icon = pkg.icon;
@@ -625,7 +641,7 @@ export default function CoinsScreen() {
                     <div className="text-xl font-bold mb-3 tabular-nums">{pkg.price}</div>
                     <button
                       type="button"
-                      disabled={isBuying}
+                      disabled={isBuying || !coinPurchasesEnabled}
                       onClick={(e) => { e.stopPropagation(); handlePurchase(pkg); }}
                       className={cn(
                         "w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap disabled:opacity-60",
@@ -637,7 +653,7 @@ export default function CoinsScreen() {
                       )}
                       style={isSelected ? { background: BRAND_GRADIENT } : undefined}
                     >
-                      {isBuying ? 'Processing…' : 'Buy Coins'}
+                      {!coinPurchasesEnabled ? 'Paused' : isBuying ? 'Processing…' : 'Buy Coins'}
                     </button>
                   </div>
                 </div>
@@ -727,7 +743,7 @@ export default function CoinsScreen() {
                   <button
                     type="button"
                     onClick={() => handleSubscribe(tier)}
-                    disabled={isBuying || currentSub?.tier === tier.id}
+                    disabled={isBuying || currentSub?.tier === tier.id || !coinPurchasesEnabled}
                     className={cn(
                       "w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold transition disabled:opacity-50 cursor-pointer whitespace-nowrap",
                       tier.popular
@@ -738,7 +754,7 @@ export default function CoinsScreen() {
                     )}
                     style={tier.popular ? { background: BRAND_GRADIENT } : undefined}
                   >
-                    {currentSub?.tier === tier.id ? 'Active' : isBuying ? 'Processing…' : `Subscribe · ${tier.price}`}
+                    {currentSub?.tier === tier.id ? 'Active' : !coinPurchasesEnabled ? 'Paused' : isBuying ? 'Processing…' : `Subscribe · ${tier.price}`}
                   </button>
                 </div>
               );

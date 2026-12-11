@@ -694,7 +694,8 @@ class UltimateSearchService {
 
       let finalHits = [...fusedHits];
       const supportsSponsoredPost = indices.includes('posts') || indices.includes('all');
-      if (SEARCH_CONFIG.SPONSORED.ENABLED && viewerId && !isBackground && supportsSponsoredPost && this.monetizationService && page === 0) {
+      const sponsoredFlagActive = featureFlagService.isEnabled('search.sponsored_ads') && featureFlagService.isEnabled('ads.campaign_delivery');
+      if (SEARCH_CONFIG.SPONSORED.ENABLED && sponsoredFlagActive && viewerId && !isBackground && supportsSponsoredPost && page === 0) {
         sponsoredItem = await this._getSponsoredResult(query, viewerId);
         if (sponsoredItem) {
           const sponsoredAuthor = UltimateSearchService._hitAuthorId(sponsoredItem.raw || {}, sponsoredItem.type);
@@ -1901,10 +1902,13 @@ class UltimateSearchService {
 
   async _getSponsoredResult(query, userId) {
     try {
+      if (!featureFlagService.isEnabled('search.sponsored_ads') || !featureFlagService.isEnabled('ads.campaign_delivery')) {
+        return null;
+      }
       // 1. Prefer real Advertiser Center search-placement campaigns ranked by query relevance
       try {
         const { default: advertisingService } = await import('./advertisingService.js');
-        const campRes = await advertisingService.getEligibleFeedAds('search', 5).catch(() => null);
+        const campRes = await advertisingService.getEligibleFeedAds('search', 5, { query }).catch(() => null);
         const campaigns = Array.isArray(campRes?.ads) ? campRes.ads : [];
         if (campaigns.length > 0) {
           const q = String(query || '').trim().toLowerCase();
@@ -1913,6 +1917,11 @@ class UltimateSearchService {
           if (tokens.length > 0) {
             let bestScore = -1;
             for (const ad of campaigns) {
+              const adKeywords = Array.isArray(ad.keywords)
+                ? ad.keywords
+                : Array.isArray(ad.targeting?.keywords)
+                  ? ad.targeting.keywords
+                  : [];
               const haystack = [
                 ad.headline,
                 ad.title,
@@ -1921,7 +1930,7 @@ class UltimateSearchService {
                 ad.advertiserName,
                 ad.brandName,
                 ad.category,
-                ...(Array.isArray(ad.keywords) ? ad.keywords : []),
+                ...adKeywords,
               ]
                 .filter(Boolean)
                 .join(' ')
@@ -1957,6 +1966,7 @@ class UltimateSearchService {
         // Fall through to legacy monetization inventory
       }
 
+      if (!this.monetizationService) return null;
       const sponsored = await this.monetizationService.getSponsoredSearchResult(userId, query);
       if (!sponsored) return null;
       return {

@@ -11,7 +11,7 @@ admin.initializeApp();
 const db = admin.firestore();
 const dns = require('node:dns');
 const { checkRateLimit } = require('./rateLimit');
-const { assertAdmin, getUserEmail, getRuntimeConfig } = require('./auth');
+const { assertAdmin, checkIsAdmin, getUserEmail, getRuntimeConfig } = require('./auth');
 
 // ==================== FEATURE MODULES ====================
 // Each module self-registers its https.onCall / trigger exports with
@@ -115,6 +115,9 @@ merge(require('./collaboration.js'));
 // Server-authoritative Advertising Center (ad accounts, billing ledger,
 // Spark post-preserve campaigns, moderation reviews & disputes).
 merge(require('./advertising.js'));
+// Server-authoritative Financial Engine (non-double-counted P&L, deferred liability exposure,
+// automated reconciliation, and risk controls).
+merge(require('./financialEngine.js'));
 // Scheduled-post publisher: the composer writes `status: 'scheduled'` with a
 // future `scheduledTime`; this scheduled job is the only writer that flips a
 // due post to `published` (otherwise a scheduled post never surfaces anywhere).
@@ -297,11 +300,55 @@ exports.scrapeLink = functions.https.onCall(async (data, context) => {
 // RECORD AD IMPRESSION
 // ==================== VIDEO FUNCTIONS ====================
 
+const OWNER_SIGNED_URL_NAMESPACES = [
+  'avatars',
+  'users',
+  'posts',
+  'stories',
+  'uploads',
+  'videos',
+  'thumbnails',
+  'sounds',
+  'comments',
+  'events',
+  'communities',
+  'group-photos',
+  'audio_exports',
+  'temp',
+];
+
 exports.generateSignedUrl = functions.https.onCall(async (data, context) => {
   if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Must be logged in');
-  const { storagePath } = data;
+  const uid = context.auth.uid;
+  await checkRateLimit(uid, 'generateSignedUrl', 30, 60000);
+
+  const rawPath = data?.storagePath;
+  if (typeof rawPath !== 'string' || !rawPath.trim() || rawPath.length > 512) {
+    throw new functions.https.HttpsError('invalid-argument', 'Valid storagePath is required.');
+  }
+  const normalizedPath = rawPath.trim().replace(/^\/+/, '');
+  if (
+    !normalizedPath
+    || normalizedPath.includes('..')
+    || normalizedPath.includes('\\')
+    || Array.from(normalizedPath).some((ch) => ch.charCodeAt(0) < 32)
+  ) {
+    throw new functions.https.HttpsError('invalid-argument', 'Invalid storagePath.');
+  }
+
+  const callerIsAdmin = await checkIsAdmin(context);
+  const isOwnerScoped = OWNER_SIGNED_URL_NAMESPACES.some(
+    (ns) => normalizedPath === `${ns}/${uid}` || normalizedPath.startsWith(`${ns}/${uid}/`)
+  );
+  if (!callerIsAdmin && !isOwnerScoped) {
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      'Not authorized to sign a read URL for this storage path.'
+    );
+  }
+
   const bucket = admin.storage().bucket();
-  const file = bucket.file(storagePath);
+  const file = bucket.file(normalizedPath);
   const [exists] = await file.exists();
   if (!exists) throw new functions.https.HttpsError('not-found', 'File not found');
   const [signedUrl] = await file.getSignedUrl({

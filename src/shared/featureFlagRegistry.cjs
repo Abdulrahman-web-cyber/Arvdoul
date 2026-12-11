@@ -58,10 +58,30 @@ const DEFAULT_FLAGS = Object.freeze({
     type: 'boolean',
     description: 'Pay-per-view videos.',
   },
+  'monetization.coin_purchases': {
+    defaultValue: true,
+    type: 'boolean',
+    description: 'Emergency kill switch for paid Stripe coin top-ups and subscriptions.',
+  },
+  'monetization.creator_payouts': {
+    defaultValue: true,
+    type: 'boolean',
+    description: 'Emergency kill switch for creator cash payout requests and settlement.',
+  },
+  'ads.campaign_delivery': {
+    defaultValue: true,
+    type: 'boolean',
+    description: 'Master circuit breaker for Advertising Center campaign serving and billing.',
+  },
   'search.vector': {
     defaultValue: true,
     type: 'boolean',
     description: 'Vector search (Pinecone) alongside Algolia.',
+  },
+  'search.sponsored_ads': {
+    defaultValue: true,
+    type: 'boolean',
+    description: 'Advertising Center sponsored placement in search discovery and results.',
   },
   'moderation.auto_review': {
     defaultValue: true,

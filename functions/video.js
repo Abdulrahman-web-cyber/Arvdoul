@@ -46,6 +46,7 @@ const { writeAudit } = require('./admin');
 const { enqueuePush } = require('./pushQueue');
 const { writeNotification } = require('./notificationWriter');
 const { incrementShardedCounter } = require('./analytics');
+const { isFlagEnabled } = require('./featureFlags');
 const {
   MAX_DURATION_SEC,
   SPARK_PROCESSING_STATES,
@@ -1387,7 +1388,10 @@ exports.recordVideoView = onCall(async (data, context) => {
 // ======================================================================
 exports.payPerView = onCall(async (data, context) => {
   const uid = validateAuth(context);
-  const { videoId, postId: explicitPostId } = data || {};
+  if (!(await isFlagEnabled('monetization.pay_per_view'))) {
+    throw new functions.https.HttpsError('unavailable', 'Pay-per-view unlocks are temporarily paused.');
+  }
+  const { videoId, postId: explicitPostId, idempotencyKey } = data || {};
   const targetId = explicitPostId || videoId;
   if (!targetId) throw new functions.https.HttpsError('invalid-argument', 'videoId or postId required');
 
@@ -1410,6 +1414,11 @@ exports.payPerView = onCall(async (data, context) => {
   const existing = await purchaseRef.get();
   if (existing.exists) throw new functions.https.HttpsError('already-exists', 'You already have access.');
 
+  const key = (typeof idempotencyKey === 'string' && idempotencyKey.trim()
+    ? idempotencyKey.trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120)
+    : '') || `ppv_${uid}_${canonicalId}`;
+  const ledgerRef = db.collection('idempotency_ledger').doc(key);
+
   try {
     if (price <= 0) {
       await db.runTransaction(async (t) => {
@@ -1426,18 +1435,69 @@ exports.payPerView = onCall(async (data, context) => {
       return { success: true, free: true, postId: canonicalId };
     }
 
-    const transferResult = await transferCoinsInternal(uid, ownerId, price, 'pay_per_view', {
-      videoId: canonicalId,
-      postId: canonicalId,
-      idempotencyKey: `ppv_${uid}_${canonicalId}`,
+    const transferResult = await db.runTransaction(async (t) => {
+      const [purchaseSnap, ledgerSnap] = await Promise.all([
+        t.get(purchaseRef),
+        t.get(ledgerRef),
+      ]);
+      if (purchaseSnap.exists) {
+        throw new functions.https.HttpsError('already-exists', 'You already have access.');
+      }
+      if (ledgerSnap.exists) {
+        const prior = ledgerSnap.data();
+        if (prior.userId !== uid) {
+          throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
+        }
+        if (prior.function !== 'payPerView' || (prior.contextId && prior.contextId !== canonicalId)) {
+          throw new functions.https.HttpsError('failed-precondition', 'This idempotency key was already used for a different purchase.');
+        }
+        return prior.result;
+      }
+
+      const settlement = await settlePurchasedGift(t, {
+        senderUid: uid,
+        recipientUid: ownerId,
+        coinUnits: price,
+        sourceType: 'pay_per_view',
+        sourceId: key,
+        idempotencyKey: key,
+        metadata: { videoId: canonicalId, postId: canonicalId, idempotencyKey: key },
+      });
+
+      const out = {
+        success: true,
+        newFromBalance: settlement.newBalance,
+        newToBalance: null,
+        transactionId: settlement.transactionId,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        currency: settlement.currency,
+      };
+      t.set(purchaseRef, {
+        userId: uid,
+        videoId: canonicalId,
+        postId: canonicalId,
+        price,
+        allocatedValueMinor: settlement.eligibleValueMinor,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        platformRevenueMinor: settlement.platformShareMinor,
+        currency: settlement.currency,
+        transactionId: settlement.transactionId,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      t.set(ledgerRef, {
+        function: 'payPerView',
+        userId: uid,
+        toUid: ownerId,
+        amount: price,
+        reason: 'pay_per_view',
+        contextId: canonicalId,
+        result: out,
+        processedAt: FieldValue.serverTimestamp(),
+        idempotencyKey: key,
+        expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      });
+      return out;
     });
-    await purchaseRef.set({
-      userId: uid,
-      videoId: canonicalId,
-      postId: canonicalId,
-      price,
-      createdAt: FieldValue.serverTimestamp(),
-    }, { merge: true });
 
     await Promise.allSettled([
       enqueuePush(ownerId, {
@@ -1509,24 +1569,101 @@ exports.sendTip = onCall(async (data, context) => {
       }
       return { success: true, postId: canonicalId, duplicate: true };
     }
-    await assertGiftPolicyAllowed(ownerId, uid);
-    const transferResult = await transferCoinsInternal(uid, ownerId, safeAmount, 'tip', {
-      videoId: canonicalId,
-      postId: canonicalId,
-      message: safeMessage,
-      idempotencyKey: key,
+    const ledgerRef = db.collection('idempotency_ledger').doc(key);
+    let wasDuplicate = false;
+    const transferResult = await db.runTransaction(async (t) => {
+      const [tipSnap, ledgerSnap] = await Promise.all([
+        t.get(tipRef),
+        t.get(ledgerRef),
+      ]);
+      if (tipSnap.exists) {
+        const prior = tipSnap.data();
+        if (prior.fromUserId !== uid || prior.toUserId !== ownerId
+          || Number(prior.amount) !== safeAmount || prior.videoId !== canonicalId) {
+          throw new functions.https.HttpsError(
+            'failed-precondition',
+            'This idempotency key was already used for a different tip.'
+          );
+        }
+        wasDuplicate = true;
+        return { success: true, duplicate: true };
+      }
+      if (ledgerSnap.exists) {
+        const prior = ledgerSnap.data();
+        if (prior.userId !== uid) {
+          throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
+        }
+        if (prior.function !== 'sendTip'
+          || (prior.toUid != null && prior.toUid !== ownerId)
+          || (prior.amount != null && Number(prior.amount) !== safeAmount)
+          || (prior.contextId != null && prior.contextId !== canonicalId)) {
+          throw new functions.https.HttpsError(
+            'failed-precondition',
+            'This idempotency key was already used for a different tip.'
+          );
+        }
+        wasDuplicate = true;
+        return prior.result;
+      }
+
+      await assertGiftPolicyAllowed(ownerId, uid, { transaction: t });
+
+      const settlement = await settlePurchasedGift(t, {
+        senderUid: uid,
+        recipientUid: ownerId,
+        coinUnits: safeAmount,
+        sourceType: 'tip',
+        sourceId: tipRef.id,
+        idempotencyKey: key,
+        metadata: {
+          videoId: canonicalId,
+          postId: canonicalId,
+          message: safeMessage,
+          idempotencyKey: key,
+        },
+      });
+
+      const out = {
+        success: true,
+        newFromBalance: settlement.newBalance,
+        newToBalance: null,
+        transactionId: settlement.transactionId,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        currency: settlement.currency,
+      };
+      t.set(tipRef, {
+        videoId: canonicalId,
+        postId: canonicalId,
+        fromUserId: uid,
+        toUserId: ownerId,
+        amount: safeAmount,
+        message: safeMessage,
+        allocatedValueMinor: settlement.eligibleValueMinor,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        platformRevenueMinor: settlement.platformShareMinor,
+        currency: settlement.currency,
+        transactionId: settlement.transactionId,
+        idempotencyKey: key,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      t.set(ledgerRef, {
+        function: 'sendTip',
+        userId: uid,
+        toUid: ownerId,
+        amount: safeAmount,
+        reason: 'tip',
+        contextId: canonicalId,
+        result: out,
+        processedAt: FieldValue.serverTimestamp(),
+        idempotencyKey: key,
+        expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      });
+      return out;
     });
 
-    await tipRef.set({
-      videoId: canonicalId,
-      postId: canonicalId,
-      fromUserId: uid,
-      toUserId: ownerId,
-      amount: safeAmount,
-      message: safeMessage,
-      idempotencyKey: key,
-      createdAt: FieldValue.serverTimestamp(),
-    }, { merge: true });
+    if (wasDuplicate) {
+      return { success: true, postId: canonicalId, ...transferResult, duplicate: true };
+    }
 
     await Promise.allSettled([
       enqueuePush(ownerId, {

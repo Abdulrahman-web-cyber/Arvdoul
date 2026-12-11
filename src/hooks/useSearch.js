@@ -3,10 +3,13 @@
 import { logger as __log } from '../utils/Logger.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchStore } from '../store/searchStore';
+import { useOptionalAuth } from '../context/AuthContext.jsx';
 import searchService from '../services/searchService';
 import { debounce, normalizeQuery, isValidQuery, parseCategory } from '../lib/searchUtils';
 
 export function useSearch() {
+  const auth = useOptionalAuth();
+  const viewerId = auth?.user?.uid || null;
   const abortControllerRef = useRef(null);
   const requestSeqRef = useRef(0);
   const suggestionsSeqRef = useRef(0);
@@ -120,6 +123,7 @@ export function useSearch() {
         signal: controller.signal,
         filters: effectiveFilters,
         sortBy: options.sortBy || effectiveFilters?.sortBy,
+        userId: options.userId ?? viewerId,
         ...options,
         facetFilters: options.facetFilters || buildFacetFilters(effectiveFilters),
       });
@@ -152,7 +156,7 @@ export function useSearch() {
         setIsSearching(false);
       }
     }
-  }, [query, selectedTab, filters, setResults, setLoading, setIsSearching, setHasMore, setCursor, addRecent, setShowSuggestions]);
+  }, [query, selectedTab, filters, viewerId, setResults, setLoading, setIsSearching, setHasMore, setCursor, addRecent, setShowSuggestions]);
 
   // Load more results
   const loadMore = useCallback(async () => {
@@ -190,6 +194,7 @@ export function useSearch() {
         page: resolvedPage,
         filters,
         sortBy: filters?.sortBy,
+        userId: viewerId,
         facetFilters: buildFacetFilters(filters),
         immediate: true,
       });
@@ -213,7 +218,7 @@ export function useSearch() {
         setLoading(false);
       }
     }
-  }, [loading, hasMore, query, selectedTab, filters, appendResults, setHasMore, setCursor, setLoading]);
+  }, [loading, hasMore, query, selectedTab, filters, viewerId, appendResults, setHasMore, setCursor, setLoading]);
 
   // Load trending content
   const loadTrending = useCallback(async () => {
@@ -227,6 +232,7 @@ export function useSearch() {
           indices: ['users'],
           hitsPerPage: 8,
           sortBy: 'followers_desc',
+          userId: viewerId,
           immediate: true,
           background: true,
         }),
@@ -254,7 +260,7 @@ export function useSearch() {
     } finally {
       setLoadingTrending(false);
     }
-  }, [setTrending]);
+  }, [setTrending, viewerId]);
 
   // Update query and trigger suggestions
   const updateQuery = useCallback((newQuery) => {

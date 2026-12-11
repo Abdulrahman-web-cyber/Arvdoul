@@ -124,8 +124,9 @@ class AdvertisingService {
     adFeedCache.clear();
   }
 
-  async getEligibleFeedAds(placement = 'home', limit = 5, { forceRefresh = false } = {}) {
-    const cacheKey = `${placement}:${limit}`;
+  async getEligibleFeedAds(placement = 'home', limit = 5, { forceRefresh = false, query = '' } = {}) {
+    const cleanQuery = String(query || '').trim().toLowerCase();
+    const cacheKey = `${placement}:${limit}:${cleanQuery}`;
     if (!forceRefresh) {
       const hit = adFeedCache.get(cacheKey);
       if (hit && Date.now() - hit.ts < AD_FEED_CACHE_TTL_MS) {
@@ -135,7 +136,11 @@ class AdvertisingService {
       if (inflight) return inflight;
     }
 
-    const req = callFunction(FUNCTIONS.GET_ELIGIBLE_FEED_ADS, { placement, limit })
+    const req = callFunction(FUNCTIONS.GET_ELIGIBLE_FEED_ADS, {
+      placement,
+      limit,
+      ...(cleanQuery ? { query: cleanQuery } : {}),
+    })
       .then((res) => {
         adFeedCache.set(cacheKey, { ts: Date.now(), data: res });
         return res;

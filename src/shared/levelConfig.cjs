@@ -1051,11 +1051,43 @@ const usdCentsToCoins = (usdCents) => Math.max(0, Math.round(((Number(usdCents) 
  */
 const STRIPE_PERCENT_BPS = 290;
 const STRIPE_FIXED_FEE_CENTS = 30;
+const STRIPE_DISPUTE_FEE_CENTS = 1500;
 const PLATFORM_RESERVE_BPS = 600;
 const MIN_AD_BID_CAP_CENTS = 50;
-const MIN_AD_IMPRESSION_CENTS = 2;
+// At 3c minimum impression billing, 1c processing + 1c reserve leaves >=1c net profit.
+const MIN_AD_IMPRESSION_CENTS = 3;
 const MIN_AD_CLICK_CENTS = 15;
 const CREATOR_AD_SHARE_BPS = 3500;
+
+/**
+ * Modeled variable infrastructure unit-cost assumptions (in micro-cents or cents).
+ * Explicitly marked as engineering cost models (not direct Stripe/GCP invoices) so P&L
+ * dashboards distinguish measured ledger flows from modeled variable serving expenses.
+ */
+const MODELED_INFRA_UNIT_COSTS_CENTS = Object.freeze({
+  adEventPer1kCents: 2,          // ~$0.02 / 1,000 ad delivery events
+  firestoreWritePer100kCents: 18, // Blaze standard $0.18 / 100k writes
+  firestoreReadPer100kCents: 6,   // Blaze standard $0.06 / 100k reads
+  cloudFunctionPer100kCents: 4,   // Invocations + baseline compute attribution
+  searchQueryPer1kCents: 10,      // Hybrid Algolia/Firestore search serving estimate
+});
+
+const estimateModeledInfraCostCents = ({
+  adEvents = 0,
+  monetizationOps = 0,
+  searchQueries = 0,
+} = {}) => {
+  const safeAds = Math.max(0, Number(adEvents) || 0);
+  const safeOps = Math.max(0, Number(monetizationOps) || 0);
+  const safeSearches = Math.max(0, Number(searchQueries) || 0);
+  // Each monetization op typically triggers ~4 writes + ~6 reads + 1 Cloud Function invocation.
+  const writeCost = ((safeOps * 4) / 100000) * MODELED_INFRA_UNIT_COSTS_CENTS.firestoreWritePer100kCents;
+  const readCost = ((safeOps * 6) / 100000) * MODELED_INFRA_UNIT_COSTS_CENTS.firestoreReadPer100kCents;
+  const fnCost = ((safeOps + safeAds) / 100000) * MODELED_INFRA_UNIT_COSTS_CENTS.cloudFunctionPer100kCents;
+  const adCost = (safeAds / 1000) * MODELED_INFRA_UNIT_COSTS_CENTS.adEventPer1kCents;
+  const searchCost = (safeSearches / 1000) * MODELED_INFRA_UNIT_COSTS_CENTS.searchQueryPer1kCents;
+  return Math.ceil(writeCost + readCost + fnCost + adCost + searchCost);
+};
 
 /** Estimate Stripe card-present/online processing fee in integer USD cents. */
 const estimateStripeFeeCents = (grossUsdCents) => {
@@ -1094,6 +1126,57 @@ const computeCashEconomics = ({
     netRevenueCents,
     netProfitCents,
     marginBps,
+  };
+};
+
+/**
+ * Eligible net value backing purchased or subscription coin allocations after
+ * Stripe processing and operational reserve deductions.
+ */
+const computeAllocationEligibleNetMinor = (grossUsdCents) => {
+  const econ = computeCashEconomics({ grossUsdCents, coinsLiabilityCents: 0 });
+  return Math.max(0, econ.grossUsdCents - econ.stripeFeeCents - econ.reserveCents);
+};
+
+/**
+ * Compute authoritative unit economics for a single billed ad delivery event.
+ * Guarantees at least 1 cent net contribution margin on valid USD events >= MIN_AD_IMPRESSION_CENTS
+ * even when creator ad-share is active.
+ */
+const computeAdEventEconomics = ({
+  grossCents,
+  hasCreatorShare = false,
+  creatorShareBps = CREATOR_AD_SHARE_BPS,
+  currency = 'USD',
+} = {}) => {
+  const gross = Math.max(0, Math.round(Number(grossCents) || 0));
+  if (gross <= 0) {
+    return {
+      grossCents: 0,
+      amortizedProcessingCents: 0,
+      servingReserveCents: 0,
+      creatorShareCents: 0,
+      netPlatformCents: 0,
+      netProfitCents: 0,
+    };
+  }
+  const amortizedProcessingCents = Math.max(1, Math.ceil(gross * 0.03));
+  const servingReserveCents = Math.max(1, Math.ceil(gross * 0.06));
+  const minimumPlatformRetain = amortizedProcessingCents + servingReserveCents + (gross >= MIN_AD_IMPRESSION_CENTS ? 1 : 0);
+  const creatorShareCap = Math.max(0, gross - minimumPlatformRetain);
+  const isUsd = String(currency || 'USD').toUpperCase() === 'USD';
+  const creatorShareCents = hasCreatorShare && isUsd
+    ? Math.min(Math.floor((gross * creatorShareBps) / 10000), creatorShareCap)
+    : 0;
+  const netPlatformCents = gross - creatorShareCents;
+  const netProfitCents = netPlatformCents - amortizedProcessingCents - servingReserveCents;
+  return {
+    grossCents: gross,
+    amortizedProcessingCents,
+    servingReserveCents,
+    creatorShareCents,
+    netPlatformCents,
+    netProfitCents,
   };
 };
 
@@ -1175,16 +1258,21 @@ module.exports = {
   MAX_ADS_PER_USER_PER_DAY,
   STRIPE_PERCENT_BPS,
   STRIPE_FIXED_FEE_CENTS,
+  STRIPE_DISPUTE_FEE_CENTS,
   PLATFORM_RESERVE_BPS,
   MIN_AD_BID_CAP_CENTS,
   MIN_AD_IMPRESSION_CENTS,
   MIN_AD_CLICK_CENTS,
   CREATOR_AD_SHARE_BPS,
+  MODELED_INFRA_UNIT_COSTS_CENTS,
   coinsToUsd,
   coinsToUsdCents,
   usdCentsToCoins,
   estimateStripeFeeCents,
+  estimateModeledInfraCostCents,
   computeCashEconomics,
+  computeAllocationEligibleNetMinor,
+  computeAdEventEconomics,
   formatCoinsAsUsd,
   getRankTitle,
   getPerksForLevel,

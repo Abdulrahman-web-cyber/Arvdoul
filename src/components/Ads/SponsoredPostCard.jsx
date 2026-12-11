@@ -19,6 +19,7 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { logIgnored } from '../../utils/logIgnored.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { XP_RULES } from '../../shared/levelConfig.cjs';
 
 const adMediaUrl = (ad) => ad?.mediaUrl || ad?.media?.url || ad?.imageUrl || ad?.thumbnailUrl || null;
@@ -66,7 +67,10 @@ export default function SponsoredPostCard({
   const isDark = theme !== 'light';
   const { user } = useAuth();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const campaignDeliveryEnabled = useFeatureFlag('ads.campaign_delivery');
+  const searchSponsoredEnabled = useFeatureFlag('search.sponsored_ads');
   const campaignPlacement = toAdPlacement(placement);
+  const adSlotEnabled = campaignDeliveryEnabled && (campaignPlacement !== 'search' || searchSponsoredEnabled);
 
   const [ad, setAd] = useState(adData ? normalizeAd(adData) : null);
   const [adState, setAdState] = useState(adData ? 'ready' : 'loading');
@@ -95,6 +99,11 @@ export default function SponsoredPostCard({
   }, []);
 
   useEffect(() => {
+    if (!adSlotEnabled) {
+      setAd(null);
+      setAdState('empty');
+      return undefined;
+    }
     if (adData) {
       setAd(normalizeAd(adData));
       setAdState('ready');
@@ -144,7 +153,7 @@ export default function SponsoredPostCard({
       }
     })();
     return () => { isMounted = false; };
-  }, [adData, placement, campaignPlacement, user?.uid]);
+  }, [adData, adSlotEnabled, placement, campaignPlacement, user?.uid]);
 
   useEffect(() => {
     if ((adState !== 'empty' && adState !== 'error') || !webAdConfigured || adSensePushedRef.current) {
@@ -332,7 +341,7 @@ export default function SponsoredPostCard({
     }
   };
 
-  if (adState === 'loading') return null;
+  if (!adSlotEnabled || adState === 'loading') return null;
 
   if (adState !== 'ready' || !ad) {
     if (webAdConfigured && adNetCfg?.adSenseClientId && webAdSlot) {

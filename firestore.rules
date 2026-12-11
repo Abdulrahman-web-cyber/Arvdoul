@@ -2060,6 +2060,14 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow write: if false;
     }
+    match /payment_reconciliation/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /financial_reconciliations/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
     match /affiliate_links/{linkId} {
       allow read: if isSignedIn();
       allow write: if false;

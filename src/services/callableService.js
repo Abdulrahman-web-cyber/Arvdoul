@@ -276,6 +276,11 @@ export const FUNCTIONS = {
   CREATE_PROMO_CODE: 'createPromoCode',
   LIST_CREATOR_AFFILIATE_ASSETS: 'listCreatorAffiliateAssets',
   TRACK_AFFILIATE_CONVERSION: 'trackAffiliateConversion',
+
+  // Financial Sustainability & Reconciliation Engine (functions/financialEngine.js)
+  GET_FINANCIAL_HEALTH_REPORT: 'getFinancialHealthReport',
+  ADMIN_RUN_FINANCIAL_RECONCILIATION: 'adminRunFinancialReconciliation',
+  ADMIN_LIST_FINANCIAL_RECONCILIATIONS: 'adminListFinancialReconciliations',
 };
 
 /**

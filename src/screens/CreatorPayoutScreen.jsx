@@ -18,6 +18,7 @@ import { MIN_CREATOR_PAYOUT_MINOR } from '../shared/levelConfig.cjs';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { resolveCreatorFlag } from '../services/profileReadModel.js';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { logger } from '../utils/Logger.js';
 
 // The earnings breakdown must come from the real coin ledger, never a fixed
@@ -56,6 +57,7 @@ export default function CreatorPayoutScreen() {
   const { theme } = useTheme();
   const isDark = theme === 'dark' || theme === 'midnight';
   const { blurEnabled, motionEnabled, tier } = useAdaptiveMaterial();
+  const creatorPayoutsEnabled = useFeatureFlag('monetization.creator_payouts');
 
   const creatorLevel = userProfile?.level ?? user?.level ?? null;
   const isCreator = resolveCreatorFlag(userProfile || {}, user || {}, creatorLevel);
@@ -257,6 +259,10 @@ export default function CreatorPayoutScreen() {
   const handleRequestPayout = async (e) => {
     e.preventDefault();
     if (submitting) return;
+    if (!creatorPayoutsEnabled) {
+      toast.error('Creator payout requests are temporarily paused for maintenance.');
+      return;
+    }
     const amountMinor = Math.round(Number(withdrawAmount) * 100);
     const availableMinor = Number(cashBalance?.availableMinor) || 0;
     if (!Number.isFinite(amountMinor) || amountMinor < MIN_CREATOR_PAYOUT_MINOR) {
@@ -392,19 +398,25 @@ export default function CreatorPayoutScreen() {
               <button
                 type="button"
                 onClick={() => setRequestModal(true)}
-                disabled={!eligibleForPayout}
+                disabled={!eligibleForPayout || !creatorPayoutsEnabled}
                 className={cn(
                   "min-h-[44px] px-5 py-2.5 rounded-xl font-bold text-xs shadow-lg transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0",
-                  eligibleForPayout
+                  eligibleForPayout && creatorPayoutsEnabled
                     ? "bg-white text-indigo-950 hover:bg-slate-50 active:scale-95"
                     : "bg-white/20 text-white/60 cursor-not-allowed"
                 )}
               >
                 <DollarSign className="w-4 h-4" />
-                <span>Request Payout</span>
+                <span>{creatorPayoutsEnabled ? 'Request Payout' : 'Payouts Paused'}</span>
               </button>
             </div>
           </div>
+
+          {!creatorPayoutsEnabled && (
+            <div className="mt-4 rounded-xl border border-amber-300/40 bg-black/25 px-3.5 py-2.5 text-xs font-medium text-amber-100">
+              Creator payout disbursements are temporarily paused for treasury review. Earnings continue accruing normally.
+            </div>
+          )}
 
           {/* Threshold Progress */}
           <div className="mt-6 pt-4 border-t border-white/15">

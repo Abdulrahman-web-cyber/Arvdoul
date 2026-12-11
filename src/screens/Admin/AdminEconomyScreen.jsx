@@ -1,7 +1,7 @@
 // src/screens/Admin/AdminEconomyScreen.jsx
 
 import { useState, useEffect, useCallback } from "react";
-import { usePrompt } from '../../components/Shared/ConfirmProvider.jsx';
+import { useConfirm, usePrompt } from '../../components/Shared/ConfirmProvider.jsx';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -12,16 +12,26 @@ import {
   RefreshCw,
   Clock,
   ShieldCheck,
+  ShieldAlert,
   ChevronRight,
   Wallet,
   ArrowUpRight,
   ArrowDownLeft,
+  Scale,
+  AlertTriangle,
+  Power,
+  CheckCircle2,
+  Activity,
+  ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { callFunction, FUNCTIONS, fetchAdminStatus } from '../../services/callableService.js';
+import { featureFlagService } from '../../services/featureFlagService.js';
 import { formatCoinsAsUsd } from '../../shared/levelConfig.cjs';
+import { evaluateReconciliationFindings } from '../../shared/financialMath.cjs';
 import { unknownNumber } from '../../lib/unknownNumber.js';
 import { logger } from '../../utils/Logger.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
 
@@ -29,18 +39,40 @@ const asUsd = (value) => {
   const n = unknownNumber(value);
   return n === null ? '—' : formatCoinsAsUsd(n);
 };
+
+const asCentsUsd = (centsValue, { signed = false } = {}) => {
+  const n = unknownNumber(centsValue);
+  if (n === null) return '—';
+  const absFormatted = `$${(Math.abs(n) / 100).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+  if (n < 0) return `-${absFormatted}`;
+  if (signed && n > 0) return `+${absFormatted}`;
+  return absFormatted;
+};
+
 const asCoins = (value) => {
   const n = unknownNumber(value);
   return n === null ? '—' : n.toLocaleString();
 };
 
+const RECON_STATUS_STYLE = {
+  healthy: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
+  warning: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30',
+  critical: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30',
+};
+
 const AdminEconomyScreen = () => {
+  const confirm = useConfirm();
   const prompt = usePrompt();
   const navigate = useNavigate();
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [runningRecon, setRunningRecon] = useState(false);
+  const [togglingFlag, setTogglingFlag] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
   const [searchQuery, setSearchQuery] = useState('');
   const [payoutFilter, setPayoutFilter] = useState('awaiting');
@@ -54,6 +86,11 @@ const AdminEconomyScreen = () => {
     paidCreatorPayoutMinor: null,
     monthlyVolumeCoins: null,
   });
+
+  const [healthReport, setHealthReport] = useState(null);
+  const [healthError, setHealthError] = useState(null);
+  const [reconciliations, setReconciliations] = useState([]);
+  const [reconError, setReconError] = useState(null);
 
   const [payouts, setPayouts] = useState([]);
   const [legacyPayouts, setLegacyPayouts] = useState([]);
@@ -74,8 +111,17 @@ const AdminEconomyScreen = () => {
       const { getAdminService } = await import('../../services/adminService.js');
       const admin = getAdminService();
 
-      const summary = await callFunction(FUNCTIONS.GET_ECONOMY_SUMMARY);
-      if (summary?.success) {
+      const [summaryRes, healthRes, reconListRes, payoutsRes, legacyRes, txRes] = await Promise.allSettled([
+        callFunction(FUNCTIONS.GET_ECONOMY_SUMMARY),
+        callFunction(FUNCTIONS.GET_FINANCIAL_HEALTH_REPORT),
+        callFunction(FUNCTIONS.ADMIN_LIST_FINANCIAL_RECONCILIATIONS, { limit: 15 }),
+        callFunction(FUNCTIONS.ADMIN_LIST_CREATOR_PAYOUTS, { status: 'all', limit: 100 }),
+        admin.listWithdrawalRequests(50),
+        admin.listCoinTransactions(100),
+      ]);
+
+      if (summaryRes.status === 'fulfilled' && summaryRes.value?.success) {
+        const summary = summaryRes.value;
         setMetrics({
           circulatingCoins: summary.circulatingCoins,
           treasuryReserveUsd: summary.treasuryReserveUsd,
@@ -87,29 +133,41 @@ const AdminEconomyScreen = () => {
         });
       }
 
-      try {
-        const res = await callFunction(FUNCTIONS.ADMIN_LIST_CREATOR_PAYOUTS, { status: 'all', limit: 100 });
-        setPayouts(res?.payouts || []);
+      if (healthRes.status === 'fulfilled' && healthRes.value?.success) {
+        setHealthReport(healthRes.value);
+        setHealthError(null);
+      } else {
+        setHealthError(healthRes.status === 'rejected' ? healthRes.reason?.message : 'Financial health telemetry unavailable.');
+      }
+
+      if (reconListRes.status === 'fulfilled' && Array.isArray(reconListRes.value?.reports)) {
+        setReconciliations(reconListRes.value.reports);
+        setReconError(null);
+      } else {
+        setReconError(reconListRes.status === 'rejected' ? reconListRes.reason?.message : null);
+      }
+
+      if (payoutsRes.status === 'fulfilled') {
+        setPayouts(payoutsRes.value?.payouts || []);
         setPayoutsError(null);
-      } catch (err) {
-        setPayoutsError(err?.message || 'Could not load the payout queue.');
+      } else {
+        setPayoutsError(payoutsRes.reason?.message || 'Could not load the payout queue.');
         setPayouts([]);
       }
 
-      try {
-        const rows = await admin.listWithdrawalRequests(50);
+      if (legacyRes.status === 'fulfilled') {
+        const rows = legacyRes.value || [];
         setLegacyPayouts(rows.filter((r) => r.status === 'pending' || r.status === 'pending_review' || r.status === 'processing'));
-      } catch (err) {
-        logger.warn('Could not load legacy withdrawal requests', { error: err?.message });
+      } else {
+        logger.warn('Could not load legacy withdrawal requests', { error: legacyRes.reason?.message });
         setLegacyPayouts([]);
       }
 
-      try {
-        const rows = await admin.listCoinTransactions(100);
-        setTransactions(rows);
+      if (txRes.status === 'fulfilled') {
+        setTransactions(txRes.value || []);
         setTransactionsError(null);
-      } catch (err) {
-        setTransactionsError(err?.message || 'Could not load the ledger.');
+      } else {
+        setTransactionsError(txRes.reason?.message || 'Could not load the ledger.');
         setTransactions([]);
       }
     } catch {
@@ -123,6 +181,53 @@ const AdminEconomyScreen = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const handleRunReconciliation = async () => {
+    if (runningRecon) return;
+    setRunningRecon(true);
+    try {
+      const res = await callFunction(FUNCTIONS.ADMIN_RUN_FINANCIAL_RECONCILIATION, {});
+      if (res?.success && res?.report) {
+        toast.success(`Reconciliation completed: ${String(res.report.status || 'healthy').toUpperCase()}`);
+        await loadData();
+      } else {
+        toast.error('Reconciliation run returned no report.');
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to run financial reconciliation.');
+    } finally {
+      setRunningRecon(false);
+    }
+  };
+
+  const handleToggleKillSwitch = async (flagName, currentlyEnabled) => {
+    if (togglingFlag) return;
+    const nextValue = !currentlyEnabled;
+    const ok = await confirm({
+      title: `${nextValue ? 'Enable' : 'Pause'} ${flagName}?`,
+      description: nextValue
+        ? `Re-enabling ${flagName} restores live financial traffic platform-wide.`
+        : `Pausing ${flagName} halts this monetization flow server-side and client-side immediately.`,
+      confirmText: nextValue ? 'Enable Flow' : 'Pause Flow',
+      tone: nextValue ? 'default' : 'danger',
+    });
+    if (!ok) return;
+
+    setTogglingFlag(flagName);
+    try {
+      await callFunction(FUNCTIONS.SET_FEATURE_FLAG_OVERRIDE, { flag: flagName, value: nextValue });
+      const res = await callFunction(FUNCTIONS.GET_FEATURE_FLAG_OVERRIDES, {}).catch(() => null);
+      if (res?.overrides) {
+        featureFlagService.applyRemoteOverrides(res.overrides);
+      }
+      toast.success(`${flagName} is now ${nextValue ? 'ENABLED' : 'PAUSED'} platform-wide`);
+      await loadData();
+    } catch (err) {
+      toast.error(err?.message || `Failed to update ${flagName}`);
+    } finally {
+      setTogglingFlag(null);
+    }
+  };
 
   const handleApprovePayout = async (payoutId) => {
     try {
@@ -207,107 +312,220 @@ const AdminEconomyScreen = () => {
     );
   });
 
+  const pnl = healthReport?.pnl || null;
+  const liabilities = healthReport?.liabilities || null;
+  const risk = healthReport?.risk || null;
+  const killSwitches = Array.isArray(healthReport?.killSwitches) ? healthReport.killSwitches : [];
+  const latestRecon = healthReport?.latestReconciliation || reconciliations[0] || (
+    liabilities
+      ? {
+          id: 'live_snapshot',
+          triggeredBy: 'live_preview',
+          ...evaluateReconciliationFindings({
+            systemCoinSupplyCoins: liabilities.systemCoinSupplyCoins ?? 0,
+            totalWalletCoins: liabilities.totalWalletCoins ?? 0,
+            totalAllocatedCoins: liabilities.unspentAllocatedCoins ?? 0,
+            totalAllocatedRemainingMinor: liabilities.unspentCoinBackingMinor ?? 0,
+            openPaymentReconciliationCount: risk?.openPaymentExceptions ?? 0,
+            negativeMarginRowCount: pnl?.negativeMarginRowCount ?? 0,
+          }),
+        }
+      : null
+  );
+  const latestAnomalies = Array.isArray(latestRecon?.anomalies) ? latestRecon.anomalies : [];
+  const pendingPayoutCount = payouts.filter((p) => isAwaitingReview(p.status)).length;
+
   if (denied) {
     return <PermissionDenied onGoHome={() => navigate('/')} />;
   }
 
   return (
-    <div id="admin-economy-screen" className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div id="admin-economy-screen" className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] text-slate-900 dark:text-slate-100">
       <AdminNavHeader
-        title="Economy Oversight"
-        subtitle="Tokenomics, coin liquidity, reserves, and creator payout ledger"
+        title="Financial Command Center"
+        subtitle="P&L separation, deferred liabilities, unit economics, risk controls & reconciliation"
         actions={
-          <button
-            id="refresh-economy-btn"
-            type="button"
-            onClick={loadData}
-            disabled={refreshing}
-            className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>Sync Data</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              id="run-reconciliation-btn"
+              type="button"
+              onClick={handleRunReconciliation}
+              disabled={runningRecon}
+              className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white rounded-xl transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+              style={{ background: BRAND_GRADIENT }}
+            >
+              <Scale className={`w-3.5 h-3.5 ${runningRecon ? 'animate-pulse' : ''}`} />
+              <span>{runningRecon ? 'Reconciling…' : 'Run Reconciliation'}</span>
+            </button>
+            <button
+              id="refresh-economy-btn"
+              type="button"
+              onClick={loadData}
+              disabled={refreshing}
+              className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Sync Data</span>
+            </button>
+          </div>
         }
       />
 
       {/* Economy sub-tabs */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex gap-6">
-          <button
-            id="tab-overview"
-            type="button"
-            onClick={() => setActiveTab('overview')}
-            className={`py-3 text-xs font-semibold border-b-2 transition cursor-pointer ${
-              activeTab === 'overview'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            Treasury &amp; Reserves
-          </button>
-          <button
-            id="tab-payouts"
-            type="button"
-            onClick={() => setActiveTab('payouts')}
-            className={`py-3 text-xs font-semibold border-b-2 flex items-center gap-2 transition cursor-pointer ${
-              activeTab === 'payouts'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <span>Payout Queue</span>
-            {payouts.filter((p) => isAwaitingReview(p.status)).length > 0 && (
-              <span className="text-amber-600 dark:text-amber-400 font-mono tabular-nums">
-                ({payouts.filter((p) => isAwaitingReview(p.status)).length})
-              </span>
-            )}
-          </button>
-          <button
-            id="tab-transactions"
-            type="button"
-            onClick={() => setActiveTab('transactions')}
-            className={`py-3 text-xs font-semibold border-b-2 transition cursor-pointer ${
-              activeTab === 'transactions'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            Ledger &amp; Transactions
-          </button>
+      <div className="bg-white dark:bg-[#080F2E] border-b border-slate-200 dark:border-white/10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex gap-6 overflow-x-auto no-scrollbar">
+          {[
+            { id: 'overview', label: 'P&L, Cash & Liabilities' },
+            {
+              id: 'reconciliation',
+              label: 'Reconciliation & Controls',
+              badge: latestAnomalies.length > 0 ? latestAnomalies.length : null,
+            },
+            {
+              id: 'payouts',
+              label: 'Payout Queue',
+              badge: pendingPayoutCount > 0 ? pendingPayoutCount : null,
+            },
+            { id: 'transactions', label: 'Ledger & Transactions' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              id={`tab-${tab.id}`}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[44px] py-3 text-xs font-semibold border-b-2 flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === tab.id
+                  ? 'border-arvdoul-purple text-arvdoul-purple dark:text-purple-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <span>{tab.label}</span>
+              {tab.badge != null && (
+                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          ))}
         </div>
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
         {activeTab === 'overview' && (
           <div className="space-y-6">
+            {healthError && (
+              <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-700 dark:text-amber-300 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{healthError}</span>
+              </div>
+            )}
+
+            {/* Measured P&L & Cash Separation Window */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold tracking-tight">
+                    Treasury P&amp;L Separation {healthReport?.measuredWindowRows != null ? `(Latest ${healthReport.measuredWindowRows.toLocaleString()} Ledger Rows)` : ''}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Cash top-ups sit in deferred liabilities until spent; recognized revenue excludes top-up cash to prevent double-counting.
+                  </p>
+                </div>
+                {healthReport?.measuredWindowTruncated && (
+                  <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+                    Capped at latest 1,000 ledger rows
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Gross Cash Inflow</span>
+                    <DollarSign className="w-4 h-4 text-sky-500" />
+                  </div>
+                  <div className="text-2xl font-bold tabular-nums">
+                    {asCentsUsd(pnl?.cashInflowGrossCents)}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                    Coins {asCentsUsd(pnl?.coinPurchasesGrossCents)} · Subs {asCentsUsd(pnl?.subscriptionGrossCents)} · Ads {asCentsUsd(pnl?.adDepositsGrossCents)}
+                  </p>
+                </div>
+
+                <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Recognized Platform Revenue</span>
+                    <TrendingUp className="w-4 h-4 text-emerald-500" />
+                  </div>
+                  <div className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                    {asCentsUsd(pnl?.recognizedPlatformRevenueCents)}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                    Ads {asCentsUsd(pnl?.recognizedAdPlatformNetCents)} · 20% Fees {asCentsUsd(pnl?.recognizedCreatorSettlementPlatformFeeCents)} · Boosts {asCentsUsd(pnl?.recognizedCoinServiceRedemptionCents)}
+                  </p>
+                </div>
+
+                <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Contribution Margin</span>
+                    <ShieldCheck className="w-4 h-4 text-purple-500" />
+                  </div>
+                  <div className="text-2xl font-bold tabular-nums">
+                    {asCentsUsd(pnl?.contributionMarginCents, { signed: true })}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                    After {asCentsUsd(pnl?.netDisputeLossCents)} reversals &amp; {asCentsUsd(pnl?.netDisputeFeesCents)} dispute fees
+                  </p>
+                </div>
+
+                <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Est. Net Operating Profit</span>
+                    <Activity className="w-4 h-4 text-indigo-500" />
+                  </div>
+                  <div className="text-2xl font-bold tabular-nums">
+                    {asCentsUsd(pnl?.estimatedNetOperatingProfitCents, { signed: true })}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                    Includes {asCentsUsd(pnl?.modeledInfraCostCents)} modeled infra est.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Balance Sheet Liabilities & Circulation */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div id="card-circulating-coins" className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div id="card-circulating-coins" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Circulating Coins</span>
                   <Coins className="w-4 h-4 text-amber-500" />
                 </div>
                 <div className="text-2xl font-bold tabular-nums">
-                  {metrics.circulatingCoins === null ? '—' : metrics.circulatingCoins.toLocaleString()}
+                  {asCoins(liabilities?.totalWalletCoins ?? metrics.circulatingCoins)}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Sum of every citizen&apos;s coin balance
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                  Allocated: {asCoins(liabilities?.unspentAllocatedCoins)} · Unallocated: {asCoins(liabilities?.unallocatedCoins)}
                 </p>
               </div>
 
-              <div id="card-treasury-balance" className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div id="card-treasury-balance" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Reserve Liability (USD)</span>
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Unspent Coin Reserve</span>
                   <DollarSign className="w-4 h-4 text-emerald-500" />
                 </div>
                 <div className="text-2xl font-bold tabular-nums">
-                  {metrics.treasuryReserveUsd === null ? '—' : `$${metrics.treasuryReserveUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+                  {liabilities?.unspentCoinBackingMinor != null
+                    ? asCentsUsd(liabilities.unspentCoinBackingMinor)
+                    : metrics.treasuryReserveUsd === null
+                      ? '—'
+                      : `$${metrics.treasuryReserveUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                  Unspent value of purchased coin lots
+                  Max 80% creator exposure: {asCentsUsd(liabilities?.maxCreatorShareOnUnspentMinor)}
                 </p>
               </div>
 
-              <div id="card-pending-payouts" className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div id="card-pending-payouts" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Awaiting Payouts</span>
                   <Clock className="w-4 h-4 text-blue-500" />
@@ -316,103 +534,376 @@ const AdminEconomyScreen = () => {
                   {metrics.pendingCreatorPayoutCount === null ? '—' : metrics.pendingCreatorPayoutCount}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                  {metrics.pendingCreatorPayoutMinor === null
-                    ? 'Pending amount unavailable'
-                    : `$${(metrics.pendingCreatorPayoutMinor / 100).toFixed(2)} in review`}
+                  Available: {asCentsUsd(liabilities?.creatorAvailableMinor)} · Pending: {asCentsUsd(liabilities?.creatorPendingMinor ?? metrics.pendingCreatorPayoutMinor)}
                 </p>
               </div>
 
-              <div id="card-monthly-volume" className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div id="card-monthly-volume" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">30-Day Ledger Volume</span>
-                  <TrendingUp className="w-4 h-4 text-blue-500" />
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Advertiser Prepaid Liability</span>
+                  <Wallet className="w-4 h-4 text-purple-500" />
                 </div>
                 <div className="text-2xl font-bold tabular-nums">
-                  {metrics.monthlyVolumeCoins === null ? '—' : metrics.monthlyVolumeCoins.toLocaleString()}
+                  {asCentsUsd(liabilities?.advertiserPrepaidBalancesCents)}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Coins moved in the last 30 days
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                  30d Coin Vol: {asCoins(metrics.monthlyVolumeCoins)}
                 </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div id="tokenomics-health-panel" className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
-                <h3 className="text-base font-semibold mb-4 flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-blue-500" />
-                  Ledger Integrity
-                </h3>
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              <div id="tokenomics-health-panel" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+                <div className="flex items-center justify-between mb-4 gap-2">
+                  <h3 className="text-base font-semibold flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-blue-500" />
+                    <span>Measured Economics vs Modeled Infra</span>
+                  </h3>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300">
+                    Unit Floors Enforced
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-100 dark:divide-white/10 text-xs">
                   <div className="flex items-center justify-between py-3">
                     <div>
-                      <p className="font-medium text-sm">Coin Liability (Circulating)</p>
-                      <p className="text-xs text-slate-500">Owed to citizens from coin balances</p>
+                      <p className="font-medium text-sm">Stripe Processing &amp; Risk Reserves</p>
+                      <p className="text-slate-500 dark:text-slate-400">Deducted before coin allocation backing</p>
                     </div>
-                    <span className="text-xs font-mono font-semibold tabular-nums">
-                      {metrics.circulatingCoins === null ? 'Unavailable' : `${metrics.circulatingCoins.toLocaleString()} coins`}
+                    <span className="font-mono font-semibold tabular-nums">
+                      {asCentsUsd(pnl?.stripeProcessingFeesCents)} fees · {asCentsUsd(pnl?.riskReservesAllocatedCents)} rsv
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between py-3">
                     <div>
-                      <p className="font-medium text-sm">Pending Creator Payouts</p>
-                      <p className="text-xs text-slate-500">Cash earnings held for review</p>
+                      <p className="font-medium text-sm">Subscription Recognized Margin</p>
+                      <p className="text-slate-500 dark:text-slate-400">Gross minus fees, reserve &amp; coin backing liability</p>
                     </div>
-                    <span className="text-xs font-mono font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
-                      {metrics.pendingCreatorPayoutMinor === null ? 'Unavailable' : `$${(metrics.pendingCreatorPayoutMinor / 100).toFixed(2)}`}
+                    <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {asCentsUsd(pnl?.recognizedSubscriptionMarginCents)}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between py-3">
                     <div>
-                      <p className="font-medium text-sm">30-Day Creator Payouts</p>
-                      <p className="text-xs text-slate-500">Cash paid out to creators</p>
+                      <p className="font-medium text-sm">Creator Cash Payables (Lifetime / Paid)</p>
+                      <p className="text-slate-500 dark:text-slate-400">Held: {asCentsUsd(liabilities?.creatorHeldMinor)} · 30d Paid: {asCentsUsd(metrics.paidCreatorPayoutMinor)}</p>
                     </div>
-                    <span className="text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      {metrics.paidCreatorPayoutMinor === null ? 'Unavailable' : `$${(metrics.paidCreatorPayoutMinor / 100).toFixed(2)}`}
+                    <span className="font-mono font-semibold tabular-nums">
+                      {asCentsUsd(liabilities?.creatorLifetimeEarnedMinor)} / {asCentsUsd(liabilities?.creatorPaidMinor)}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between py-3">
                     <div>
-                      <p className="font-medium text-sm">30-Day Ledger Movement</p>
-                      <p className="text-xs text-slate-500">Sum of coin_transactions in the window</p>
+                      <p className="font-medium text-sm flex items-center gap-2">
+                        <span>Variable Infra Overhead</span>
+                        <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 font-semibold">
+                          Modeled Estimate
+                        </span>
+                      </p>
+                      <p className="text-slate-500 dark:text-slate-400">
+                        {pnl?.adEventCount ?? '—'} ad events · {pnl?.monetizationOpCount ?? '—'} ledger ops (GCP/Mux invoices not connected)
+                      </p>
                     </div>
-                    <span className="text-xs font-mono font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
-                      {metrics.monthlyVolumeCoins === null ? 'Unavailable' : `${metrics.monthlyVolumeCoins.toLocaleString()} coins`}
+                    <span className="font-mono font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
+                      {asCentsUsd(pnl?.modeledInfraCostCents)}
                     </span>
+                  </div>
+
+                  <div className="pt-3 space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Recognized Revenue by Stream ({healthReport?.measuredWindowRows ?? 0} rows)
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 tabular-nums">
+                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                        <span className="text-slate-500 dark:text-slate-400 block">Ad Delivery Net ({pnl?.streams?.ads?.count ?? 0})</span>
+                        <span className="font-mono font-semibold text-sm block mt-0.5">{asCentsUsd(pnl?.streams?.ads?.recognizedNetCents ?? pnl?.recognizedAdPlatformNetCents)}</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                        <span className="text-slate-500 dark:text-slate-400 block">20% Creator Fees ({pnl?.streams?.creatorSettlements?.count ?? 0})</span>
+                        <span className="font-mono font-semibold text-sm block mt-0.5">{asCentsUsd(pnl?.streams?.creatorSettlements?.recognizedPlatformFeeCents ?? pnl?.recognizedCreatorSettlementPlatformFeeCents)}</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                        <span className="text-slate-500 dark:text-slate-400 block">Boosts &amp; Services ({pnl?.streams?.coinServiceRedemptions?.count ?? 0})</span>
+                        <span className="font-mono font-semibold text-sm block mt-0.5">{asCentsUsd(pnl?.streams?.coinServiceRedemptions?.recognizedCents ?? pnl?.recognizedCoinServiceRedemptionCents)}</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                        <span className="text-slate-500 dark:text-slate-400 block">Subscriptions Net ({pnl?.streams?.subscriptions?.count ?? 0})</span>
+                        <span className="font-mono font-semibold text-sm block mt-0.5">{asCentsUsd(pnl?.streams?.subscriptions?.recognizedMarginCents ?? pnl?.recognizedSubscriptionMarginCents)}</span>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <div id="liquidity-operations-panel" className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
-                <h3 className="text-base font-semibold mb-2 flex items-center gap-2">
-                  <Wallet className="w-4 h-4 text-amber-500" />
-                  Treasury Actions
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
-                  Financial mutations are server-side only. Review the immutable trail of every coin and payout event.
-                </p>
-                <div className="space-y-2.5">
+              <div id="liquidity-operations-panel" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <h3 className="text-base font-semibold flex items-center gap-2">
+                      <Scale className="w-4 h-4 text-purple-500" />
+                      <span>Reconciliation &amp; Risk Posture</span>
+                    </h3>
+                    {latestRecon?.status && (
+                      <span className={`px-2.5 py-0.5 rounded-lg border text-[11px] font-bold uppercase ${RECON_STATUS_STYLE[latestRecon.status] || RECON_STATUS_STYLE.warning}`}>
+                        {latestRecon.status}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
+                    Latest daily ledger parity check{latestRecon?.createdAt ? ` (${new Date(latestRecon.createdAt).toLocaleString()})` : ''}.
+                    Min ad impression floor: {asCentsUsd(risk?.minAdImpressionCents)} · Stripe dispute fee: {asCentsUsd(risk?.stripeDisputeFeeCents)}.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4 text-xs">
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-slate-400 block">Open Payment Issues</span>
+                      <span className="text-base font-bold tabular-nums mt-0.5 block">
+                        {risk?.openPaymentExceptions ?? '—'}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-slate-400 block">Negative Margin Rows</span>
+                      <span className="text-base font-bold tabular-nums mt-0.5 block">
+                        {pnl?.negativeMarginRowCount ?? '—'}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-slate-400 block">Active Payout Holds</span>
+                      <span className="text-base font-bold tabular-nums mt-0.5 block">
+                        {risk?.payoutHoldsCount ?? latestRecon?.metrics?.payoutHoldsCount ?? '—'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
                   <button
                     type="button"
-                    onClick={() => navigate('/admin/audit-logs')}
-                    className="w-full flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700/80 text-sm font-medium rounded-lg transition cursor-pointer"
+                    onClick={() => setActiveTab('reconciliation')}
+                    className="w-full min-h-[44px] flex items-center justify-between p-3 bg-slate-50 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-xs font-semibold rounded-xl transition cursor-pointer"
                   >
-                    <span>Open the Audit Trail</span>
+                    <span>Inspect Reconciliation, Fraud Flags &amp; Kill Switches</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
-                    onClick={loadData}
-                    className="w-full flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700/80 text-sm font-medium rounded-lg transition cursor-pointer"
+                    onClick={() => navigate('/admin/audit-logs')}
+                    className="w-full min-h-[44px] flex items-center justify-between p-3 bg-slate-50 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-xs font-semibold rounded-xl transition cursor-pointer"
                   >
-                    <span>Refresh Ledger Aggregates</span>
-                    <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+                    <span>Open Immutable Audit Trail</span>
+                    <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {activeTab === 'reconciliation' && (
+          <div className="space-y-6">
+            {/* Emergency Monetization Kill Switches */}
+            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <Power className="w-4 h-4 text-rose-500" />
+                    <span>Emergency Monetization Kill Switches</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Server-enforced governed controls written to <code className="font-mono">feature_flags</code> and audited to <code className="font-mono">moderation_logs</code>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin/flags')}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <span>All Feature Flags</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {killSwitches.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {loading ? 'Loading kill switches…' : 'Kill switch status unavailable.'}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {killSwitches.map((sw) => (
+                    <div
+                      key={sw.name}
+                      className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] flex items-center justify-between gap-4"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-bold truncate">{sw.name}</span>
+                          <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                            sw.enabled
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                              : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                          }`}>
+                            {sw.enabled ? 'Active' : 'Paused'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-snug">
+                          {sw.description}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={togglingFlag === sw.name}
+                        onClick={() => handleToggleKillSwitch(sw.name, sw.enabled)}
+                        className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 cursor-pointer transition disabled:opacity-50 ${
+                          sw.enabled
+                            ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                        }`}
+                      >
+                        {togglingFlag === sw.name ? 'Saving…' : sw.enabled ? 'Pause' : 'Resume'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Latest Reconciliation & Anomalies */}
+            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <ShieldAlert className="w-4 h-4 text-amber-500" />
+                    <span>Latest Automated Reconciliation</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Verifies wallet sum vs <code className="font-mono">system/coin_supply</code>, negative balances, payment reconciliation exceptions, and unit-profitability rows.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRunReconciliation}
+                  disabled={runningRecon}
+                  className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  {runningRecon ? 'Running Check…' : 'Run Check Now'}
+                </button>
+              </div>
+
+              {reconError && (
+                <p className="text-xs text-rose-500">{reconError}</p>
+              )}
+
+              {latestRecon ? (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-slate-400 block">Status</span>
+                      <span className="font-bold uppercase mt-0.5 block">{latestRecon.status}</span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-slate-400 block">Supply vs Wallet</span>
+                      <span className="font-bold tabular-nums mt-0.5 block">
+                        {asCoins(latestRecon.metrics?.systemCoinSupplyCoins)} / {asCoins(latestRecon.metrics?.totalWalletCoins)}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-slate-400 block">Negative Balances</span>
+                      <span className="font-bold tabular-nums mt-0.5 block">
+                        {latestRecon.metrics?.negativeBalanceCount ?? '—'}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-slate-400 block">Open Payment Issues</span>
+                      <span className="font-bold tabular-nums mt-0.5 block">
+                        {latestRecon.metrics?.openPaymentReconciliationCount ?? '—'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {latestAnomalies.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>All ledger parity, negative-balance, and unit-margin checks passed in the latest reconciliation.</span>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {latestAnomalies.map((anom, idx) => (
+                        <div
+                          key={`${anom.code}-${idx}`}
+                          className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
+                            anom.severity === 'critical'
+                              ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                              : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                          <div>
+                            <div className="font-mono font-bold uppercase">{anom.code}</div>
+                            <p className="mt-0.5">{anom.message}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  No reconciliation run recorded yet. Click &ldquo;Run Check Now&rdquo; to generate the baseline snapshot.
+                </p>
+              )}
+
+              {reconciliations.length > 0 && (
+                <div className="pt-3 border-t border-slate-100 dark:border-white/10 space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Recent Runs
+                  </h3>
+                  <div className="divide-y divide-slate-100 dark:divide-white/10">
+                    {reconciliations.map((r) => (
+                      <div key={r.id} className="py-2.5 flex items-center justify-between gap-4 text-xs">
+                        <div className="min-w-0">
+                          <span className="font-mono font-semibold">{r.id}</span>
+                          <span className="text-slate-500 dark:text-slate-400 ml-2">
+                            {r.triggeredBy} · {r.createdAt ? new Date(r.createdAt).toLocaleString() : r.dateKey}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {Array.isArray(r.anomalies) ? `${r.anomalies.length} anomalies` : '0 anomalies'}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded border text-[11px] font-bold uppercase ${RECON_STATUS_STYLE[r.status] || RECON_STATUS_STYLE.warning}`}>
+                            {r.status}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Recent Fraud Flags */}
+            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-3">
+              <h2 className="text-base font-bold">Recent Monetary Risk Flags</h2>
+              {(risk?.recentFraudFlags || []).length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">No recent fraud flags recorded.</p>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-white/10">
+                  {risk.recentFraudFlags.map((flag) => (
+                    <div key={flag.id} className="py-2.5 flex items-center justify-between gap-4 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-mono font-semibold">{flag.userId || flag.id}</span>
+                        <span className="text-slate-500 dark:text-slate-400 ml-2">{flag.reason || 'velocity_or_threshold'}</span>
+                      </div>
+                      <span className="font-mono font-semibold tabular-nums shrink-0">
+                        {asCoins(flag.amount)} coins
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
         )}
 
@@ -421,18 +912,18 @@ const AdminEconomyScreen = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold">Creator Payout Requests</h2>
-                <p className="text-xs text-slate-500">Review and disburse funds to verified creators</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Review and disburse funds to verified creators</p>
               </div>
 
-              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 rounded-lg">
+              <div className="flex items-center gap-1 bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/10 p-1 rounded-xl">
                 {['awaiting', 'paid', 'all'].map((status) => (
                   <button
                     key={status}
                     type="button"
                     onClick={() => setPayoutFilter(status)}
-                    className={`px-3 py-1 rounded-md text-xs font-semibold capitalize transition cursor-pointer ${
+                    className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold capitalize transition cursor-pointer ${
                       payoutFilter === status
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
                         : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
@@ -442,10 +933,10 @@ const AdminEconomyScreen = () => {
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 dark:bg-slate-900/60 text-xs uppercase font-semibold text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                  <thead className="bg-slate-50 dark:bg-white/[0.03] text-xs uppercase font-semibold text-slate-500 border-b border-slate-200 dark:border-white/10">
                     <tr>
                       <th className="px-5 py-3.5">Creator</th>
                       <th className="px-5 py-3.5">Amount</th>
@@ -455,7 +946,7 @@ const AdminEconomyScreen = () => {
                       <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  <tbody className="divide-y divide-slate-100 dark:divide-white/10">
                     {filteredPayouts.length === 0 && (
                       <tr>
                         <td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-500">
@@ -468,7 +959,7 @@ const AdminEconomyScreen = () => {
                       </tr>
                     )}
                     {filteredPayouts.map((payout) => (
-                      <tr key={payout.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
+                      <tr key={payout.id} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.03] transition">
                         <td className="px-5 py-3.5">
                           <div className="font-mono text-xs font-semibold">{payout.creatorId}</div>
                           <div className="text-xs text-slate-500 font-mono">{payout.id}</div>
@@ -506,14 +997,14 @@ const AdminEconomyScreen = () => {
                               <button
                                 type="button"
                                 onClick={() => handleApprovePayout(payout.id)}
-                                className="px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition cursor-pointer"
+                                className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition cursor-pointer"
                               >
                                 Approve
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleRejectPayout(payout.id)}
-                                className="px-3 py-1 text-xs font-semibold bg-slate-100 hover:bg-red-100 text-slate-700 hover:text-red-700 dark:bg-slate-800 dark:hover:bg-red-950/50 dark:text-slate-300 rounded-lg transition cursor-pointer"
+                                className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-slate-100 hover:bg-red-100 text-slate-700 hover:text-red-700 dark:bg-white/10 dark:hover:bg-red-950/50 dark:text-slate-300 rounded-lg transition cursor-pointer"
                               >
                                 Reject
                               </button>
@@ -530,12 +1021,12 @@ const AdminEconomyScreen = () => {
             </div>
 
             {legacyPayouts.length > 0 && (
-              <div className="bg-white dark:bg-slate-900 rounded-xl border border-amber-200 dark:border-amber-900/50 overflow-hidden">
+              <div className="bg-white dark:bg-[#080F2E] rounded-2xl border border-amber-200 dark:border-amber-900/50 overflow-hidden">
                 <div className="px-5 py-4 border-b border-amber-200 dark:border-amber-900/50">
                   <h3 className="text-sm font-semibold">Legacy coin withdrawal requests</h3>
                   <p className="text-xs text-slate-500">Settle requests created before the cash-earnings payout migration.</p>
                 </div>
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="divide-y divide-slate-100 dark:divide-white/10">
                   {legacyPayouts.map((row) => (
                     <div key={row.id} className="px-5 py-3 flex items-center justify-between gap-4 text-sm">
                       <div>
@@ -546,14 +1037,14 @@ const AdminEconomyScreen = () => {
                         <button
                           type="button"
                           onClick={() => handleLegacyDecision(row.id, 'approve')}
-                          className="px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition cursor-pointer"
+                          className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition cursor-pointer"
                         >
                           Approve
                         </button>
                         <button
                           type="button"
                           onClick={() => handleLegacyDecision(row.id, 'reject')}
-                          className="px-3 py-1 text-xs font-semibold bg-slate-100 hover:bg-red-100 text-slate-700 hover:text-red-700 dark:bg-slate-800 dark:hover:bg-red-950/50 dark:text-slate-300 rounded-lg transition cursor-pointer"
+                          className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-slate-100 hover:bg-red-100 text-slate-700 hover:text-red-700 dark:bg-white/10 dark:hover:bg-red-950/50 dark:text-slate-300 rounded-lg transition cursor-pointer"
                         >
                           Reject
                         </button>
@@ -571,7 +1062,7 @@ const AdminEconomyScreen = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold">Financial Event Ledger</h2>
-                <p className="text-xs text-slate-500">Immutable double-entry transaction record</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Immutable double-entry transaction record</p>
               </div>
 
               <div className="relative w-full sm:w-72">
@@ -582,13 +1073,13 @@ const AdminEconomyScreen = () => {
                   placeholder="Search tx ID, user, or type..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                  className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                 />
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 overflow-hidden">
+              <div className="divide-y divide-slate-100 dark:divide-white/10">
                 {filteredTransactions.length === 0 && (
                   <div className="p-12 text-center text-sm text-slate-500">
                     {loading
@@ -599,7 +1090,7 @@ const AdminEconomyScreen = () => {
                   </div>
                 )}
                 {filteredTransactions.map((tx) => (
-                  <div key={tx.id} className="p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition">
+                  <div key={tx.id} className="p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-slate-50/50 dark:hover:bg-white/[0.03] transition">
                     <div className="flex items-center gap-3.5 min-w-0">
                       <div
                         className={`p-2 rounded-lg shrink-0 ${

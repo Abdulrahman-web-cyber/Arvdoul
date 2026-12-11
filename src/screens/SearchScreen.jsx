@@ -25,6 +25,7 @@ import SearchFilters from '../components/search/SearchFilters';
 import SponsoredPostCard from '../components/Ads/SponsoredPostCard';
 import { BRAND_GRADIENT, tokens, brandRgba } from '../design-system/tokens.js';
 import ErrorState from '../design-system/ErrorState.jsx';
+import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 
 const ARVDOUL_GRADIENT = BRAND_GRADIENT;
 
@@ -61,6 +62,8 @@ const SearchScreen = memo(() => {
   const { user } = useAuth();
   const { hasTopAppBar } = useLayoutChrome();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const searchAdsEnabled = useFeatureFlag('search.sponsored_ads');
+  const adDeliveryEnabled = useFeatureFlag('ads.campaign_delivery');
 
   const {
     query,
@@ -563,9 +566,11 @@ const SearchScreen = memo(() => {
           motionEnabled={motionEnabled}
         />
 
-        <div className="my-3">
-          <SponsoredPostCard placement="search" />
-        </div>
+        {searchAdsEnabled && adDeliveryEnabled && (
+          <div className="my-3">
+            <SponsoredPostCard placement="search" />
+          </div>
+        )}
 
         <TrendingSection
           type="hashtags"

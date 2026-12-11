@@ -7,6 +7,8 @@ const { getUserIdFromContext, assertAdmin } = require('./auth');
 const { checkRateLimit } = require('./rateLimit');
 const { writeAudit } = require('./admin');
 const { getMonetizationStripe } = require('./monetization');
+const { isFlagEnabled } = require('./featureFlags');
+const { writeNotification } = require('./notificationWriter');
 const {
   MIN_AD_BID_CAP_CENTS,
   MIN_AD_IMPRESSION_CENTS,
@@ -15,6 +17,7 @@ const {
   CREATOR_PAYOUT_HOLD_DAYS,
   CREATOR_SHARE_RATE_VERSION,
   computeCashEconomics,
+  computeAdEventEconomics,
 } = require('./levelConfig.cjs');
 
 const db = admin.firestore();
@@ -568,6 +571,9 @@ exports.createAdCampaign = functions.https.onCall(async (data, context) => {
     ageMin: Math.max(13, Math.min(Number(data?.targeting?.ageMin) || 18, 65)),
     ageMax: Math.max(18, Math.min(Number(data?.targeting?.ageMax) || 65, 99)),
     interests: Array.isArray(data?.targeting?.interests) ? data.targeting.interests.slice(0, 20).map((s) => cleanText(s, 60)).filter(Boolean) : [],
+    keywords: Array.isArray(data?.targeting?.keywords)
+      ? [...new Set(data.targeting.keywords.slice(0, 25).map((s) => cleanText(s, 40).toLowerCase()).filter(Boolean))]
+      : [],
     languages: Array.isArray(data?.targeting?.languages) ? data.targeting.languages.slice(0, 10).map((s) => cleanText(s, 20)).filter(Boolean) : ['en'],
   };
 
@@ -692,7 +698,11 @@ exports.updateAdCampaign = functions.https.onCall(async (data, context) => {
     if (cleanPlacements.length > 0) safeUpdates.placements = cleanPlacements;
   }
   if (updates.targeting && typeof updates.targeting === 'object') {
-    safeUpdates.targeting = updates.targeting;
+    const cleanTargeting = { ...updates.targeting };
+    if (Array.isArray(updates.targeting.keywords)) {
+      cleanTargeting.keywords = [...new Set(updates.targeting.keywords.slice(0, 25).map((s) => cleanText(s, 40).toLowerCase()).filter(Boolean))];
+    }
+    safeUpdates.targeting = cleanTargeting;
   }
   if (typeof updates.destinationUrl === 'string') safeUpdates.destinationUrl = cleanText(updates.destinationUrl, 1000);
   if (typeof updates.ctaLabel === 'string') safeUpdates.ctaLabel = cleanText(updates.ctaLabel, 48);
@@ -1143,6 +1153,9 @@ exports.getAdCampaignAnalytics = functions.https.onCall(async (data, context) =>
 
 exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => {
   const viewerId = getUserIdFromContext(context);
+  if (!(await isFlagEnabled('ads.campaign_delivery'))) {
+    return { success: true, counted: false, reason: 'ad_delivery_paused', chargedCents: 0 };
+  }
   await checkRateLimit(viewerId, 'recordAdDeliveryEvent', 120, 60000);
 
   const { campaignId, eventType = 'impression', placement = 'home', idempotencyKey } = data || {};
@@ -1158,6 +1171,7 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       : `${viewerId}_${campaignId}_${eventType}_${dateKey}`
   );
   const idemRef = db.collection('idempotency_ledger').doc(`ad_evt_${key}`);
+  let lowBalanceAlertContext = null;
 
   const result = await db.runTransaction(async (t) => {
     const idemSnap = await t.get(idemRef);
@@ -1197,6 +1211,11 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
     const capSnap = snaps[2];
     const sourcePostSnap = sourcePostRef ? snaps[3] : null;
 
+    const nowMs = Date.now();
+    const lastEventAtMs = capSnap.exists ? Number(capSnap.data()?.lastEventAtMs || 0) : 0;
+    if (lastEventAtMs > 0 && nowMs - lastEventAtMs < 1500) {
+      return { success: true, counted: false, reason: 'burst_throttled', chargedCents: 0 };
+    }
     const currentDailyImps = capSnap.exists ? Number(capSnap.data()?.impressions || 0) : 0;
     const currentDailyClicks = capSnap.exists ? Number(capSnap.data()?.clicks || 0) : 0;
     const freqCap = Math.max(1, Math.min(Number(campaign.dailyFrequencyCap) || 3, 20));
@@ -1233,6 +1252,9 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
     if (effectiveCharge <= 0) {
       if (campaign.budgetType === 'lifetime' && totalRemaining <= 0) {
         t.update(campRef, { status: 'completed', updatedAt: FieldValue.serverTimestamp() });
+      } else if (currentBal < MIN_AD_IMPRESSION_CENTS) {
+        t.update(campRef, { status: 'paused', pauseReason: 'insufficient_balance', updatedAt: FieldValue.serverTimestamp() });
+        lowBalanceAlertContext = { advertiserId: campaign.advertiserId, campaignId, title: campaign.title || 'Ad Campaign' };
       }
       return {
         success: true,
@@ -1270,17 +1292,20 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
         eligibleShareCreator && eligibleShareCreator !== campaign.advertiserId
           ? eligibleShareCreator
           : null;
-      const amortizedProcessingCents = Math.max(1, Math.ceil(effectiveCharge * 0.03));
-      const servingReserveCents = Math.max(1, Math.ceil(effectiveCharge * 0.06));
-      const creatorShareCap = Math.max(0, effectiveCharge - amortizedProcessingCents - servingReserveCents - 1);
-      // Creator balances are USD-denominated (coin earnings and payouts share
-      // one balance document); an ad account in another currency must not mix
-      // its cents into that balance without an FX conversion.
-      const creatorShareCents = sharedCreatorId && String(campaign.currency || 'USD').toUpperCase() === 'USD'
-        ? Math.min(Math.floor((effectiveCharge * CREATOR_AD_SHARE_BPS) / 10000), creatorShareCap)
-        : 0;
-      const netPlatformCents = effectiveCharge - creatorShareCents;
-      const netProfitCents = netPlatformCents - amortizedProcessingCents - servingReserveCents;
+      const adEcon = computeAdEventEconomics({
+        grossCents: effectiveCharge,
+        hasCreatorShare: Boolean(sharedCreatorId),
+        creatorShareBps: CREATOR_AD_SHARE_BPS,
+        currency: campaign.currency || 'USD',
+      });
+      const amortizedProcessingCents = adEcon.amortizedProcessingCents;
+      const servingReserveCents = adEcon.servingReserveCents;
+      const creatorShareCents = adEcon.creatorShareCents;
+      const netPlatformCents = adEcon.netPlatformCents;
+      const netProfitCents = adEcon.netProfitCents;
+      if (currentBal - effectiveCharge < MIN_AD_IMPRESSION_CENTS) {
+        lowBalanceAlertContext = { advertiserId: campaign.advertiserId, campaignId, title: campaign.title || 'Ad Campaign' };
+      }
       if (sharedCreatorId && creatorShareCents > 0) {
         const earnRef = db.collection('creator_earnings_ledger').doc();
         const now = FieldValue.serverTimestamp();
@@ -1396,6 +1421,9 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
     }
     if (campaign.budgetType === 'lifetime' && totalRemaining - effectiveCharge <= 0) {
       metricUpdates.status = 'completed';
+    } else if (currentBal - effectiveCharge < MIN_AD_IMPRESSION_CENTS) {
+      metricUpdates.status = 'paused';
+      metricUpdates.pauseReason = 'balance_exhausted';
     }
     t.update(campRef, metricUpdates);
 
@@ -1417,6 +1445,7 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       viewerId,
       campaignId,
       dateKey,
+      lastEventAtMs: nowMs,
       impressions: FieldValue.increment(eventType === 'impression' ? 1 : 0),
       clicks: FieldValue.increment(eventType === 'click' ? 1 : 0),
       updatedAt: FieldValue.serverTimestamp(),
@@ -1443,6 +1472,16 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
     return out;
   });
 
+  if (lowBalanceAlertContext) {
+    await writeNotification(lowBalanceAlertContext.advertiserId, {
+      type: 'ad_balance_low',
+      senderId: 'system',
+      title: 'Ad campaign paused — low balance',
+      message: `Your campaign "${lowBalanceAlertContext.title}" was paused because your ad account balance fell below delivery minimums.`,
+      metadata: { campaignId: lowBalanceAlertContext.campaignId, actionUrl: '/ads/billing' },
+    }).catch(() => {});
+  }
+
   return result;
 });
 
@@ -1450,13 +1489,15 @@ exports.trackAdConversion = functions.https.onCall(async (data, context) => {
   const viewerId = getUserIdFromContext(context);
   await checkRateLimit(viewerId, 'trackAdConversion', 60, 60000);
 
-  const { campaignId, eventType = 'click', valueCents = 0, idempotencyKey } = data || {};
-  if (!campaignId) throw new functions.https.HttpsError('invalid-argument', 'campaignId is required.');
+  const { campaignId, eventType = 'click', valueCents = 0 } = data || {};
+  if (typeof campaignId !== 'string' || !campaignId.trim()) {
+    throw new functions.https.HttpsError('invalid-argument', 'campaignId is required.');
+  }
   const safeType = cleanText(eventType, 32) || 'click';
   const dateKey = getDateKey();
-  const key = typeof idempotencyKey === 'string' && idempotencyKey.trim()
-    ? idempotencyKey.trim()
-    : `${viewerId}_${campaignId}_${safeType}_${dateKey}`;
+  // Deterministic daily dedup key per viewer, campaign, event type, and UTC day
+  // prevents client-controlled random idempotency keys from inflating conversion counts.
+  const key = `${viewerId}_${campaignId.trim()}_${safeType}_${dateKey}`;
   const idemRef = db.collection('idempotency_ledger').doc(`ad_conv_${key}`);
 
   const blockedIds = await resolveMutualBlockedIds(viewerId);
@@ -1494,7 +1535,7 @@ exports.trackAdConversion = functions.https.onCall(async (data, context) => {
       sourcePostId: campaign.sourcePostId || null,
       viewerId,
       eventType: safeType,
-      valueCents: Math.max(0, Math.min(Number(valueCents) || 0, 100_000_000)),
+      valueCents: Math.max(0, Math.min(Math.round(Number(valueCents) || 0), 1_000_000)),
       createdAt: FieldValue.serverTimestamp(),
     });
     t.update(campRef, {
@@ -1542,9 +1583,14 @@ function extractViewerAge(userData = {}) {
 
 exports.getEligibleFeedAds = functions.https.onCall(async (data, context) => {
   const viewerId = getUserIdFromContext(context);
+  if (!(await isFlagEnabled('ads.campaign_delivery'))) {
+    return { success: true, ads: [] };
+  }
   await checkRateLimit(viewerId, 'getEligibleFeedAds', 60, 60000);
 
   const placement = VALID_PLACEMENTS.has(data?.placement) ? data.placement : 'home';
+  const searchQuery = placement === 'search' ? cleanText(data?.query || '', 160).toLowerCase() : '';
+  const searchTokens = searchQuery.split(/[^a-z0-9#]+/).filter((t) => t.length >= 2).slice(0, 8);
   const limitCount = Math.min(Math.max(Number(data?.limit) || 5, 1), 15);
   const nowIso = new Date().toISOString();
   const dateKey = getDateKey();
@@ -1555,6 +1601,7 @@ exports.getEligibleFeedAds = functions.https.onCall(async (data, context) => {
     db.collection('ad_campaigns')
       .where('status', '==', 'active')
       .where('reviewStatus', '==', 'approved')
+      .where('placements', 'array-contains', placement)
       .orderBy('createdAt', 'desc')
       .limit(40)
       .get(),
@@ -1620,7 +1667,7 @@ exports.getEligibleFeedAds = functions.https.onCall(async (data, context) => {
   const scored = [];
   for (const { id, data: c } of preCandidates) {
     const acc = accById.get(c.advertiserId);
-    if (!acc || acc.status === 'suspended' || Number(acc.balanceCents || 0) < 2) continue;
+    if (!acc || acc.status === 'suspended' || Number(acc.balanceCents || 0) < MIN_AD_IMPRESSION_CENTS) continue;
 
     const daily = dailyByCampId.get(id);
     if (c.budgetType === 'daily' && Number(daily?.spendCents || 0) >= Number(c.budgetCents || 0)) continue;
@@ -1646,13 +1693,25 @@ exports.getEligibleFeedAds = functions.https.onCall(async (data, context) => {
     const headline = creative.headline || c.title || post?.content?.slice(0, 80) || 'Sponsored';
     const body = creative.body || post?.content || c.sourcePostSnapshot?.contentPreview || '';
 
+    const campKeywords = Array.isArray(c.targeting?.keywords) ? c.targeting.keywords.map((k) => String(k || '').toLowerCase()) : [];
+    const campInterests = Array.isArray(c.targeting?.interests) ? c.targeting.interests : [];
+    let searchBoost = 0;
+    if (placement === 'search' && searchTokens.length > 0) {
+      const kwMatches = searchTokens.filter((tok) => campKeywords.some((kw) => kw.includes(tok) || tok.includes(kw))).length;
+      const copyHaystack = `${headline} ${body} ${advUser.displayName || ''} ${campInterests.join(' ')}`.toLowerCase();
+      const copyMatches = searchTokens.filter((tok) => copyHaystack.includes(tok)).length;
+      if (campKeywords.length > 0 && kwMatches === 0 && copyMatches === 0) {
+        continue;
+      }
+      searchBoost = kwMatches * 0.75 + copyMatches * 0.25;
+    }
+
     const metrics = c.metrics || {};
     const imps = Number(metrics.impressions || 0);
     const clicks = Number(metrics.clicks || 0);
     const ctrBoost = imps >= 20 ? Math.min(1, (clicks / imps) * 10) : 0.15;
-    const campInterests = Array.isArray(c.targeting?.interests) ? c.targeting.interests : [];
     const overlap = campInterests.some((i) => viewerInterests.has(String(i || '').trim().toLowerCase())) ? 0.35 : 0;
-    const bidScore = Number(c.bidCapCents || 100) * (1 + ctrBoost + overlap);
+    const bidScore = Number(c.bidCapCents || 100) * (1 + ctrBoost + overlap + searchBoost);
 
     scored.push({
       score: bidScore,

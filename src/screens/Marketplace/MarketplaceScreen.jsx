@@ -15,6 +15,7 @@ import { unknownNumber } from '../../lib/unknownNumber';
 import { pickDisplayName } from '../../services/profileReadModel.js';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial';
 
 const CATEGORIES = ['All', 'Digital Assets', 'Audio & Sounds', 'Merch & Apparel', 'Mentorship & VIP'];
 
@@ -22,6 +23,7 @@ export default function MarketplaceScreen() {
   const { theme } = useTheme();
   const { user } = useAuth();
   const { currentUser, setAppState } = useAppStore();
+  const { blurEnabled } = useAdaptiveMaterial();
   const isDark = theme === 'dark';
 
   const [products, setProducts] = useState([]);
@@ -111,7 +113,7 @@ export default function MarketplaceScreen() {
   return (
     <div className="min-h-screen pb-32 pt-2 max-w-6xl mx-auto px-3 sm:px-6">
       {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-emerald-900/80 via-teal-900/80 to-purple-900/80 border border-emerald-500/30 shadow-2xl backdrop-blur-xl mb-8">
+      <div className={`relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-emerald-900/90 via-teal-900/90 to-purple-900/90 border border-emerald-500/30 shadow-2xl mb-8 ${blurEnabled ? 'backdrop-blur-xl' : ''}`}>
         <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 mb-1">
@@ -122,7 +124,7 @@ export default function MarketplaceScreen() {
               Creator Marketplace <ShoppingBag className="w-7 h-7 text-emerald-400" />
             </h1>
             <p className="text-gray-300 text-xs sm:text-sm mt-1 max-w-xl">
-              Buy & sell digital LUTs, preset packs, sample libraries, creator merchandise, and 1-on-1 VIP mentorship with 0% platform fees.
+              Buy & sell digital LUTs, preset packs, sample libraries, creator merchandise, and 1-on-1 VIP mentorship — creators retain 80% of net coin value (20% platform service fee).
             </p>
           </div>
 
