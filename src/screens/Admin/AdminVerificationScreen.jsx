@@ -13,7 +13,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { callFunction, FUNCTIONS, fetchAdminStatus } from '../../services/callableService.js';
-import { CREATOR_VERIFICATION_REQUIREMENTS } from '../../config/profileContracts.js';
+import {
+  CREATOR_VERIFICATION_REQUIREMENTS,
+  VERIFICATION_BADGE_TYPES,
+  resolveVerificationCategoryType,
+} from '../../config/profileContracts.js';
 import { getRankTitle } from '../../services/levelSystemService.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
@@ -62,8 +66,10 @@ const AdminVerificationScreen = () => {
       );
       toast.success(
         decision === 'approved'
-          ? `Creator badge granted to ${applicant.displayName || applicant.handle || applicant.userId}.`
-          : `Application ${applicant.id} declined.`
+          ? `Verified badge granted to ${applicant.displayName || applicant.handle || applicant.userId}.`
+          : decision === 'revoked'
+            ? `Verification revoked for ${applicant.displayName || applicant.handle || applicant.userId}.`
+            : `Application ${applicant.id} declined.`
       );
     } catch {
       toast.error(`Could not record the ${decision} decision.`);
@@ -81,6 +87,17 @@ const AdminVerificationScreen = () => {
     });
     if (!reason) return;
     decide(applicant, 'rejected', reason);
+  };
+
+  const handleRevoke = async (applicant) => {
+    const reason = await prompt({
+      title: 'Revoke verification badge',
+      description: 'Explain why this verified badge is being revoked (recorded in audit logs).',
+      placeholder: 'Policy or identity reason',
+      confirmText: 'Revoke Badge',
+    });
+    if (!reason) return;
+    decide(applicant, 'revoked', reason);
   };
 
   const filteredApplicants = applicants.filter((a) => {
@@ -105,7 +122,7 @@ const AdminVerificationScreen = () => {
         subtitle="Review credentials, citizenship standing, and grant verified creator privileges"
         actions={
           <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg">
-            {['pending', 'approved', 'rejected', 'all'].map((status) => (
+            {['pending', 'approved', 'rejected', 'revoked', 'all'].map((status) => (
               <button
                 key={status}
                 type="button"
@@ -180,14 +197,15 @@ const AdminVerificationScreen = () => {
                       <p className="text-xs text-slate-500 truncate">
                         {applicant.handle || applicant.userId}
                         {' · '}
-                        {applicant.category || 'Uncategorised'}
+                        {VERIFICATION_BADGE_TYPES[applicant.verifiedType || resolveVerificationCategoryType(applicant.category)]?.shortLabel || 'Creator'}
+                        {applicant.category ? ` (${applicant.category})` : ''}
                       </p>
                     </div>
                     <span
                       className={`text-xs font-semibold capitalize shrink-0 ${
                         applicant.status === 'approved'
                           ? 'text-emerald-600 dark:text-emerald-400'
-                          : applicant.status === 'rejected'
+                          : applicant.status === 'rejected' || applicant.status === 'revoked'
                             ? 'text-red-600 dark:text-red-400'
                             : 'text-amber-600 dark:text-amber-400'
                       }`}
@@ -278,6 +296,20 @@ const AdminVerificationScreen = () => {
                       className="px-3 py-2 text-xs font-semibold bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-700 dark:bg-slate-800 dark:hover:bg-red-950/40 dark:text-slate-300 rounded-lg transition cursor-pointer"
                     >
                       Decline
+                    </button>
+                  </div>
+                ) : applicant.status === 'approved' ? (
+                  <div className="flex items-center justify-between gap-2 pt-2">
+                    <span className="text-xs text-slate-400 capitalize">
+                      Decision: {applicant.status}
+                    </span>
+                    <button
+                      id={`revoke-${applicant.id}`}
+                      type="button"
+                      onClick={() => handleRevoke(applicant)}
+                      className="px-3 py-1.5 text-xs font-semibold bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/40 dark:hover:bg-red-950/70 dark:text-red-300 rounded-lg transition cursor-pointer"
+                    >
+                      Revoke Badge
                     </button>
                   </div>
                 ) : (

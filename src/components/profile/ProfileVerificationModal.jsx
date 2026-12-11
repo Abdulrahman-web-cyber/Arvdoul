@@ -19,7 +19,7 @@ import { toast } from 'sonner';
 import { cn } from '../../lib/utils';
 import { getUserService } from '../../services/userService';
 import { pickDisplayName, pickHandle } from '../../services/profileReadModel.js';
-import { CREATOR_VERIFICATION_REQUIREMENTS } from '../../config/profileContracts.js';
+import { CREATOR_VERIFICATION_REQUIREMENTS, getVerificationBadgeMeta } from '../../config/profileContracts.js';
 import { LEVEL_GATES, XP_RULES } from '../../shared/levelConfig.cjs';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 
@@ -235,7 +235,7 @@ export const ProfileVerificationModal = memo(({
                   {pickDisplayName([profile.displayName, profile.name], { fallback: null }) || `user ${String(userId || '').slice(0, 6)}`}
                 </h3>
                 <p className="text-xs font-semibold text-purple-600 dark:text-purple-400">
-                  @{pickHandle([profile.username, profile.handle]) || '—'} • Reviewed Creator Identity
+                  @{pickHandle([profile.username, profile.handle]) || '—'} • {getVerificationBadgeMeta(profile).label}
                 </p>
               </div>
 
@@ -245,10 +245,10 @@ export const ProfileVerificationModal = memo(({
               )}>
                 <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
                   <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                  <span>Creator Verification Approved</span>
+                  <span>{getVerificationBadgeMeta(profile).label}</span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  This badge confirms that Arvdoul reviewed this creator's verification application and approved it against the platform's creator requirements. It reflects platform review of the applicant's stated public identity, not a government-issued identity document.
+                  {getVerificationBadgeMeta(profile).description} Arvdoul has reviewed this creator/account application against platform standards, not as a government-issued identity document.
                 </p>
               </div>
 

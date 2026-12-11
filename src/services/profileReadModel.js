@@ -8,6 +8,7 @@
 // them once; screens supply only their own candidate ordering and fallbacks.
 
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
+import { getVerificationBadgeMeta } from '../config/profileContracts.js';
 import { LEVEL_GATES } from '../shared/levelConfig.cjs';
 
 const PLACEHOLDER_NAMES = new Set(['user', 'creator']);
@@ -135,6 +136,11 @@ export function resolveCreatorFlag(profile = {}, viewer = {}, level = null) {
 
 export function resolveVerifiedFlag(profile = {}) {
   return Boolean(profile?.isVerified || profile?.verified);
+}
+
+export function resolveVerificationMeta(profile = {}) {
+  if (!resolveVerifiedFlag(profile)) return null;
+  return getVerificationBadgeMeta(profile);
 }
 
 /**
@@ -410,6 +416,8 @@ export function projectProfileForViewer(profile, capabilities = {}, { isOwner = 
     lastSeenAt: presenceVisible ? profile.lastSeenAt : null,
     lastActiveAt: presenceVisible ? profile.lastActiveAt : null,
     lastOnlineAt: presenceVisible ? profile.lastOnlineAt : null,
+    verifiedType: !blocked && resolveVerifiedFlag(profile) ? getVerificationBadgeMeta(profile).id : null,
+    verifiedCategory: !blocked && resolveVerifiedFlag(profile) ? (profile.verifiedCategory || '') : '',
   };
   // Legacy aliases are read by older profile widgets and analytics cards.
   // Mask them alongside the canonical counters so no consumer can bypass the
@@ -491,6 +499,7 @@ export default {
   readStandingScore,
   resolveCreatorFlag,
   resolveVerifiedFlag,
+  resolveVerificationMeta,
   resolveActiveTitleId,
   resolveRoyalFlag,
   deriveProfileIdentity,

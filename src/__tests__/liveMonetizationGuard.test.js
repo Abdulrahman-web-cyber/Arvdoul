@@ -109,7 +109,7 @@ describe('the global gift policy is enforced on every gift path (N676)', () => {
     expect(creatorFinance).toMatch(/require\('\.\/giftPolicy'\)/);
     expect(videoFunctions).toMatch(/require\('\.\/giftPolicy'\)/);
     expect(creatorFinance).toMatch(/assertGiftPolicyAllowed\(recipientUid, senderUid/);
-    expect(videoFunctions).toMatch(/assertGiftPolicyAllowed\(ownerId, uid\)/);
+    expect(videoFunctions).toMatch(/assertGiftPolicyAllowed\(ownerId, uid[,)]/);
   });
 
   for (const signature of [

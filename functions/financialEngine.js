@@ -12,13 +12,107 @@ const {
 } = require('./levelConfig.cjs');
 const {
   asInt,
+  createEmptyPnlSummary,
   aggregatePlatformRevenueDocs,
+  mergeAggregatedPnl,
   evaluateReconciliationFindings,
 } = require('./financialMath.cjs');
 const { DEFAULT_FLAGS } = require('./featureFlagRegistry.cjs');
 
 const db = admin.firestore();
 const { FieldValue } = admin.firestore;
+
+const HISTORICAL_ROLLUP_DOC_ID = 'financial_pnl_rollup';
+
+/**
+ * Advance the cumulative historical P&L rollup over `platform_revenue` in
+ * bounded, cursor-checkpointed pages so lifetime metrics are never truncated
+ * silently at 1,000 rows and never double-count prior batches.
+ */
+async function advanceHistoricalPnlRollup({ maxPages = 4, pageSize = 250 } = {}) {
+  const safeMaxPages = Math.max(1, Math.min(Math.round(Number(maxPages) || 4), 10));
+  const safePageSize = Math.max(10, Math.min(Math.round(Number(pageSize) || 250), 500));
+  const rollupRef = db.collection('system').doc(HISTORICAL_ROLLUP_DOC_ID);
+  const existingSnap = await rollupRef.get();
+  const existing = existingSnap.exists ? (existingSnap.data() || {}) : {};
+
+  let cumulativePnl = existing.cumulativePnl && typeof existing.cumulativePnl === 'object'
+    ? existing.cumulativePnl
+    : createEmptyPnlSummary();
+  let lastDocId = existing.lastProcessedDocId || null;
+  let lastCreatedAtIso = existing.lastProcessedCreatedAtIso || null;
+  let processedDelta = 0;
+  let isComplete = false;
+
+  let cursorDocSnap = null;
+  if (lastDocId) {
+    const candidate = await db.collection('platform_revenue').doc(lastDocId).get().catch(() => null);
+    if (candidate?.exists) {
+      cursorDocSnap = candidate;
+    } else {
+      // If the prior checkpoint document was deleted manually, keep existing counts safely
+      // and avoid rescanning from scratch without an explicit reset.
+      return {
+        processedDelta: 0,
+        processedRowCount: asInt(existing.processedRowCount || cumulativePnl.rowCount || 0),
+        lastProcessedDocId: lastDocId,
+        lastProcessedCreatedAtIso: lastCreatedAtIso,
+        isComplete: Boolean(existing.isComplete),
+        cursorMissing: true,
+        cumulativePnl,
+      };
+    }
+  }
+
+  for (let page = 0; page < safeMaxPages; page += 1) {
+    let q = db.collection('platform_revenue')
+      .orderBy('createdAt', 'asc')
+      .limit(safePageSize);
+    if (cursorDocSnap) {
+      q = q.startAfter(cursorDocSnap);
+    }
+    const snap = await q.get();
+    if (snap.empty) {
+      isComplete = true;
+      break;
+    }
+    const batchDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const batchPnl = aggregatePlatformRevenueDocs(batchDocs);
+    cumulativePnl = mergeAggregatedPnl(cumulativePnl, batchPnl);
+    processedDelta += batchDocs.length;
+
+    const tailDoc = snap.docs[snap.docs.length - 1];
+    cursorDocSnap = tailDoc;
+    lastDocId = tailDoc.id;
+    const tailCreatedAt = tailDoc.data()?.createdAt;
+    if (tailCreatedAt?.toDate) {
+      lastCreatedAtIso = tailCreatedAt.toDate().toISOString();
+    }
+    if (snap.size < safePageSize) {
+      isComplete = true;
+      break;
+    }
+  }
+
+  const totalProcessedRows = asInt(cumulativePnl.rowCount);
+  await rollupRef.set({
+    lastProcessedDocId: lastDocId,
+    lastProcessedCreatedAtIso: lastCreatedAtIso,
+    processedRowCount: totalProcessedRows,
+    isComplete,
+    cumulativePnl,
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+
+  return {
+    processedDelta,
+    processedRowCount: totalProcessedRows,
+    lastProcessedDocId: lastDocId,
+    lastProcessedCreatedAtIso: lastCreatedAtIso,
+    isComplete,
+    cumulativePnl,
+  };
+}
 
 async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', adminUid = null } = {}) {
   const canAgg = typeof admin.firestore.AggregateField !== 'undefined';
@@ -142,8 +236,21 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
     });
   }
 
+  const historicalRollup = await advanceHistoricalPnlRollup({ maxPages: 4, pageSize: 250 })
+    .catch((err) => {
+      logger.warn('Historical P&L rollup advance failed during reconciliation', { error: err?.message });
+      return null;
+    });
+
   return {
     ...report,
+    historicalRollupSummary: historicalRollup
+      ? {
+          processedRowCount: historicalRollup.processedRowCount,
+          processedDelta: historicalRollup.processedDelta,
+          isComplete: historicalRollup.isComplete,
+        }
+      : null,
     createdAt: new Date().toISOString(),
   };
 }
@@ -166,6 +273,7 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
     supplySnap,
     walletAgg,
     payoutHoldsAgg,
+    historicalRollupSnap,
   ] = await Promise.all([
     db.collection('platform_revenue').orderBy('createdAt', 'desc').limit(1000).get(),
     canAgg
@@ -208,6 +316,7 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
         logger.warn('payoutHold count query failed in health report', { error: err?.message });
         return null;
       }),
+    db.collection('system').doc(HISTORICAL_ROLLUP_DOC_ID).get().catch(() => null),
   ]);
 
   const revDocs = revSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -241,11 +350,24 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
       }
     : null;
 
+  const rawRollup = historicalRollupSnap?.exists ? (historicalRollupSnap.data() || {}) : null;
+  const historicalRollup = rawRollup
+    ? {
+        processedRowCount: asInt(rawRollup.processedRowCount || 0),
+        lastProcessedDocId: rawRollup.lastProcessedDocId || null,
+        lastProcessedCreatedAtIso: rawRollup.lastProcessedCreatedAtIso || null,
+        isComplete: Boolean(rawRollup.isComplete),
+        cumulativePnl: rawRollup.cumulativePnl || null,
+        updatedAt: rawRollup.updatedAt?.toDate ? rawRollup.updatedAt.toDate().toISOString() : null,
+      }
+    : null;
+
   return {
     success: true,
     measuredWindowRows: revDocs.length,
     measuredWindowTruncated: revDocs.length >= 1000,
     pnl,
+    historicalRollup,
     liabilities: {
       unspentCoinBackingMinor: asInt(allocData.remainingValueMinor || 0),
       unspentAllocatedCoins: asInt(allocData.remainingCoins || 0),
@@ -279,6 +401,28 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
     killSwitches,
     latestReconciliation,
   };
+});
+
+exports.adminAdvanceHistoricalPnlRollup = functions.https.onCall(async (data, context) => {
+  const adminUid = await assertAdmin(context);
+  await checkRateLimit(adminUid, 'adminAdvanceHistoricalPnlRollup', 12, 60000);
+
+  const maxPages = Math.max(1, Math.min(Number(data?.maxPages) || 8, 10));
+  const rollup = await advanceHistoricalPnlRollup({ maxPages, pageSize: 250 });
+
+  await writeAudit(
+    adminUid,
+    'historical_pnl_rollup_advanced',
+    HISTORICAL_ROLLUP_DOC_ID,
+    {
+      processedDelta: rollup.processedDelta,
+      processedRowCount: rollup.processedRowCount,
+      isComplete: rollup.isComplete,
+    },
+    'financial_reconciliation'
+  );
+
+  return { success: true, rollup };
 });
 
 exports.adminRunFinancialReconciliation = functions.https.onCall(async (data, context) => {
@@ -339,5 +483,7 @@ exports.dailyFinancialReconciliation = functions.pubsub
 
 exports._test = {
   aggregatePlatformRevenueDocs,
+  mergeAggregatedPnl,
   evaluateReconciliationFindings,
+  advanceHistoricalPnlRollup,
 };

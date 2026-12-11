@@ -136,6 +136,59 @@ function normalizeSparkVisibility(visibility) {
   return SPARK_VISIBILITIES.includes(v) ? v : 'public';
 }
 
+const SPARK_FORMATS = Object.freeze({
+  short: Object.freeze({ id: 'short', label: 'Short Spark', aspectRatio: '9:16', gridAspectClass: 'aspect-[9/16]' }),
+  series: Object.freeze({ id: 'series', label: 'Series', aspectRatio: '16:9', gridAspectClass: 'aspect-video' }),
+  tutorial: Object.freeze({ id: 'tutorial', label: 'Tutorial', aspectRatio: '16:9', gridAspectClass: 'aspect-video' }),
+  audio_visual: Object.freeze({ id: 'audio_visual', label: 'Audio Visual', aspectRatio: '1:1', gridAspectClass: 'aspect-square' }),
+  showcase: Object.freeze({ id: 'showcase', label: 'Showcase', aspectRatio: '4:5', gridAspectClass: 'aspect-[4/5]' }),
+});
+
+const SPARK_FORMAT_LIST = Object.freeze(Object.values(SPARK_FORMATS));
+
+function normalizeSparkFormat(recordOrFormat) {
+  if (!recordOrFormat) return SPARK_FORMATS.short;
+  if (typeof recordOrFormat === 'string') {
+    const clean = recordOrFormat.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (clean === 'reel' || clean === 'short_spark' || clean === 'spark') return SPARK_FORMATS.short;
+    return SPARK_FORMATS[clean] || SPARK_FORMATS.short;
+  }
+  const explicit = String(
+    recordOrFormat.sparkFormat ||
+      recordOrFormat.format ||
+      recordOrFormat.mediaFormat ||
+      recordOrFormat.subType ||
+      ''
+  )
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (explicit && SPARK_FORMATS[explicit]) return SPARK_FORMATS[explicit];
+  if (Array.isArray(recordOrFormat.chapters) && recordOrFormat.chapters.length > 0) {
+    return SPARK_FORMATS.series;
+  }
+  const dur = Number(recordOrFormat.duration || 0);
+  if (dur > 180) return SPARK_FORMATS.showcase;
+  return SPARK_FORMATS.short;
+}
+
+function resolveSparkAspectClass(record = {}) {
+  const ratio = String(record?.aspectRatio || record?.dimensions?.aspectRatio || '').trim();
+  if (ratio === '16:9') return 'aspect-video';
+  if (ratio === '1:1') return 'aspect-square';
+  if (ratio === '4:5') return 'aspect-[4/5]';
+  if (ratio === '9:16') return 'aspect-[9/16]';
+  const w = Number(record?.width || record?.dimensions?.width || 0);
+  const h = Number(record?.height || record?.dimensions?.height || 0);
+  if (w > 0 && h > 0) {
+    const r = w / h;
+    if (r >= 1.45) return 'aspect-video';
+    if (r >= 0.9 && r <= 1.15) return 'aspect-square';
+    if (r > 0.72 && r < 0.9) return 'aspect-[4/5]';
+  }
+  return normalizeSparkFormat(record).gridAspectClass;
+}
+
 function validateSparkDuration(durationSeconds) {
   if (durationSeconds === null || durationSeconds === undefined) {
     return { valid: true, reason: null };
@@ -224,10 +277,14 @@ module.exports = {
   SPARK_PROCESSING_STATES,
   PROCESSING_STATE_RANK,
   SPARK_VISIBILITIES,
+  SPARK_FORMATS,
+  SPARK_FORMAT_LIST,
   POST_PROTECTED_SPARK_FIELDS,
   getDailyUploadLimit,
   canTransitionProcessingState,
   normalizeSparkVisibility,
+  normalizeSparkFormat,
+  resolveSparkAspectClass,
   validateSparkDuration,
   validateSparkFileSize,
   validateSparkMimeOrExtension,

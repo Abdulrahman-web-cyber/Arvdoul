@@ -68,6 +68,16 @@ const DEFAULT_FLAGS = Object.freeze({
     type: 'boolean',
     description: 'Emergency kill switch for creator cash payout requests and settlement.',
   },
+  'monetization.gifts_and_tips': {
+    defaultValue: true,
+    type: 'boolean',
+    description: 'Emergency kill switch for creator gifts and tips across posts, messages, live, Vibes, and Sparks.',
+  },
+  'monetization.marketplace': {
+    defaultValue: true,
+    type: 'boolean',
+    description: 'Emergency kill switch for creator marketplace coin checkout purchases.',
+  },
   'ads.campaign_delivery': {
     defaultValue: true,
     type: 'boolean',

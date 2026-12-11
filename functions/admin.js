@@ -81,17 +81,32 @@ exports.applyUserAdminAction = functions.https.onCall(async (data, context) => {
 });
 
 // ----------------------------------------------------------------------
-//  applyVerificationDecision — approve/reject a creator application
+//  applyVerificationDecision — approve/reject/revoke a verification application
 // ----------------------------------------------------------------------
+function resolveVerificationType(category = '', profileType = '') {
+  const cat = String(category || '').toLowerCase();
+  const pType = String(profileType || '').toUpperCase();
+  if (cat.includes('business') || cat.includes('entrepreneur') || cat.includes('brand') || pType === 'BUSINESS') {
+    return 'business';
+  }
+  if (cat.includes('organization') || cat.includes('civic') || cat.includes('community') || pType === 'ORGANIZATION' || pType === 'COMMUNITY') {
+    return 'organization';
+  }
+  if (cat.includes('public figure') || cat.includes('journalist') || cat.includes('notable')) {
+    return 'public_figure';
+  }
+  return 'creator';
+}
+
 exports.applyVerificationDecision = functions.https.onCall(async (data, context) => {
   const actorUid = await assertAdmin(context);
   await checkRateLimit(actorUid, 'applyVerificationDecision', 60, 60000);
 
   const { applicationId, decision, reason = '' } = data || {};
-  if (!applicationId || !['approved', 'rejected'].includes(decision)) {
+  if (!applicationId || !['approved', 'rejected', 'revoked'].includes(decision)) {
     throw new functions.https.HttpsError(
       'invalid-argument',
-      'applicationId and decision (approved|rejected) are required.'
+      'applicationId and decision (approved|rejected|revoked) are required.'
     );
   }
 
@@ -101,10 +116,17 @@ exports.applyVerificationDecision = functions.https.onCall(async (data, context)
     throw new functions.https.HttpsError('not-found', 'Verification application not found.');
   }
 
-  const applicantUserId = appSnap.data().userId;
+  const appData = appSnap.data() || {};
+  const applicantUserId = appData.userId;
   const userRef = applicantUserId ? db.doc(`users/${applicantUserId}`) : null;
+  let resolvedType = resolveVerificationType(appData.category || '', '');
 
   await db.runTransaction(async (tx) => {
+    const userSnap = userRef ? await tx.get(userRef) : null;
+    if (userSnap?.exists) {
+      resolvedType = resolveVerificationType(appData.category || '', userSnap.data()?.profileType || '');
+    }
+
     const patch = {
       status: decision,
       reviewedBy: actorUid,
@@ -112,29 +134,61 @@ exports.applyVerificationDecision = functions.https.onCall(async (data, context)
     };
     if (decision === 'rejected') {
       patch.rejectionReason = String(reason).slice(0, 500);
+    } else if (decision === 'revoked') {
+      patch.revocationReason = String(reason).slice(0, 500);
+      patch.revokedBy = actorUid;
+      patch.revokedAt = admin.firestore.FieldValue.serverTimestamp();
+    } else if (decision === 'approved') {
+      patch.verifiedType = resolvedType;
     }
     tx.update(appRef, patch);
 
-    // Granting the badge is a server-authoritative change to the user doc.
-    if (decision === 'approved' && userRef) {
-      tx.update(userRef, {
-        isVerified: true,
-        isCreator: true,
-        verifiedAt: admin.firestore.FieldValue.serverTimestamp(),
-        verifiedBy: actorUid,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
+    // Granting or revoking the badge is a server-authoritative change to the user doc.
+    if (userRef) {
+      if (decision === 'approved') {
+        tx.update(userRef, {
+          isVerified: true,
+          isCreator: true,
+          verifiedType: resolvedType,
+          verifiedCategory: String(appData.category || '').slice(0, 80),
+          verifiedAt: admin.firestore.FieldValue.serverTimestamp(),
+          verifiedBy: actorUid,
+          verificationRevokedAt: null,
+          verificationRevokedBy: null,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      } else if (decision === 'revoked') {
+        tx.update(userRef, {
+          isVerified: false,
+          verifiedType: null,
+          verificationRevokedAt: admin.firestore.FieldValue.serverTimestamp(),
+          verificationRevokedBy: actorUid,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
     }
   });
 
+  const auditAction =
+    decision === 'approved'
+      ? 'CREATOR_VERIFICATION_APPROVED'
+      : decision === 'revoked'
+        ? 'CREATOR_VERIFICATION_REVOKED'
+        : 'CREATOR_VERIFICATION_REJECTED';
+
   await writeAudit(
     actorUid,
-    decision === 'approved' ? 'CREATOR_VERIFICATION_APPROVED' : 'CREATOR_VERIFICATION_REJECTED',
+    auditAction,
     applicationId,
-    { applicantUserId, reason: decision === 'rejected' ? String(reason).slice(0, 500) : undefined }
+    {
+      applicantUserId,
+      verifiedType: decision === 'approved' ? resolvedType : undefined,
+      category: appData.category || undefined,
+      reason: decision === 'rejected' || decision === 'revoked' ? String(reason).slice(0, 500) : undefined,
+    }
   );
 
-  return { success: true, applicationId, decision };
+  return { success: true, applicationId, decision, verifiedType: decision === 'approved' ? resolvedType : null };
 });
 
 // ----------------------------------------------------------------------

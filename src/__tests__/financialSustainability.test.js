@@ -290,7 +290,8 @@ describe('monetization & search architecture wiring guards', () => {
     expect(monFn).not.toMatch(/rawStatus === 'trialing' \? 'active' : rawStatus/);
     expect(monFn).toMatch(/allocatedCoinLiabilityMinor\s*=\s*invoicePaid && coinAmount > 0 \? eligibleNetMinor : 0/);
     expect(monFn).toMatch(/allocatedCoinLiabilityMinor\s*=\s*tierCfg\.coinsPerMonth > 0 \? eligibleNetMinor : 0/);
-    expect(monFn).toMatch(/billingReason === 'subscription_create'/);
+    expect(monFn).not.toMatch(/billingReason === 'subscription_create'/);
+    expect(monFn).toMatch(/billingReason === 'subscription_cycle'/);
   });
 
   test('watchAd never clamps negative margin rows to zero or fabricates 1c revenue, and legacy ad endpoints rate-limit callers', () => {
@@ -331,4 +332,124 @@ describe('monetization & search architecture wiring guards', () => {
     expect(indexFn).toMatch(/normalizedPath\.includes\('\.\.'\)/);
   });
 });
+
+describe('Master Blueprint extensions: commission policies, payout reversal, historical rollup & scenario simulator', () => {
+  const {
+    COMMISSION_POLICIES,
+    MAX_CREATOR_COMMISSION_RATE,
+    CREATOR_PAYOUT_HOLD_DAYS,
+    EXTENDED_CREATOR_HOLD_DAYS,
+    resolveCommissionPolicy,
+    computeRiskAdjustedHoldDays,
+  } = levelConfig;
+  const {
+    mergeAggregatedPnl,
+    simulateFinancialScenarios,
+    DEFAULT_SIMULATION_INPUTS,
+  } = financialMath;
+
+  test('commission policies cover every category, enforce safe bounds, and snapshot onto creator ledger', () => {
+    expect(COMMISSION_POLICIES.post_gift.creatorRate).toBe(0.8);
+    expect(COMMISSION_POLICIES.post_gift.calculationBase).toBe('eligible_net_settlement');
+    expect(COMMISSION_POLICIES.marketplace_sale.creatorRate).toBe(0.8);
+    expect(COMMISSION_POLICIES.ad_share.creatorRate).toBe(0.35);
+
+    const clamped = resolveCommissionPolicy('post_gift', { creatorRate: 0.99 });
+    expect(clamped.creatorRate).toBe(MAX_CREATOR_COMMISSION_RATE);
+    expect(clamped.platformRate).toBeCloseTo(1 - MAX_CREATOR_COMMISSION_RATE, 4);
+
+    const creatorFn = read('functions/creatorFinance.js');
+    const adFn = read('functions/advertising.js');
+    expect(creatorFn).toMatch(/resolveCommissionPolicy\(sourceType/);
+    expect(creatorFn).toMatch(/commissionPolicySnapshot/);
+    expect(adFn).toMatch(/resolveCommissionPolicy\('ad_share'\)/);
+    expect(adFn).toMatch(/accountingCategory:\s*'ad_delivery'/);
+  });
+
+  test('risk-adjusted creator hold extends from 7 to 14 days for holds, disputes, or high-value txs', () => {
+    const std = computeRiskAdjustedHoldDays({ amountMinor: 1500 });
+    expect(std.holdDays).toBe(CREATOR_PAYOUT_HOLD_DAYS);
+    expect(std.reserveReason).toBe('standard_settlement_window');
+
+    const held = computeRiskAdjustedHoldDays({ hasPayoutHold: true, amountMinor: 500 });
+    expect(held.holdDays).toBe(EXTENDED_CREATOR_HOLD_DAYS);
+    expect(held.reserveReason).toBe('active_payout_hold');
+
+    const highVal = computeRiskAdjustedHoldDays({ amountMinor: 30000 });
+    expect(highVal.holdDays).toBe(EXTENDED_CREATOR_HOLD_DAYS);
+    expect(highVal.reserveReason).toBe('high_value_transaction');
+  });
+
+  test('Stripe Connect transfer.reversed reconciles creator_payouts, holds reversed amount, and logs audit alert', () => {
+    const creatorFn = read('functions/creatorFinance.js');
+    const monFn = read('functions/monetization.js');
+    expect(creatorFn).toMatch(/async function reverseCreatorPayoutTransfer/);
+    expect(creatorFn).toMatch(/status:\s*'reversed'/);
+    expect(creatorFn).toMatch(/eventType:\s*'creator_payout_transfer_reversed'/);
+    expect(monFn).toMatch(/case 'transfer\.reversed':/);
+    expect(monFn).toMatch(/reverseCreatorPayoutTransfer\(/);
+    // Partial refund loop and dispute win restoration stay intact
+    expect(monFn).toMatch(/for\s*\(const refund of refunds\)/);
+    expect(monFn).toMatch(/restoreDisputeClawback\(dispute\)/);
+  });
+
+  test('mergeAggregatedPnl accumulates checkpointed batches identically to single-pass aggregation', () => {
+    const docs = [
+      { id: 'c1', type: 'coin_purchase', accountingCategory: 'deferred_coin_inflow', grossCents: 2000, stripeFeeCents: 88, reserveCents: 120 },
+      { id: 'g1', type: 'creator_share', accountingCategory: 'creator_revenue', grossValueMinor: 1000, platformAmountMinor: 200, creatorAmountMinor: 800 },
+      { id: 'a1', type: 'ad_delivery', accountingCategory: 'ad_delivery', grossCents: 50, creatorShareCents: 15, netPlatformCents: 35, netProfitCents: 29 },
+      { id: 's1', type: 'subscription_invoice', accountingCategory: 'recognized_subscription_margin', grossCents: 999, stripeFeeCents: 59, reserveCents: 60, allocatedCoinLiabilityMinor: 880, netProfitCents: 0 },
+      { id: 'd1', type: 'charge_dispute', accountingCategory: 'reversal', grossCents: 500, disputeFeeCents: 1500 },
+    ];
+    const singlePass = aggregatePlatformRevenueDocs(docs);
+    const batch1 = aggregatePlatformRevenueDocs(docs.slice(0, 2));
+    const batch2 = aggregatePlatformRevenueDocs(docs.slice(2));
+    const merged = mergeAggregatedPnl(batch1, batch2);
+
+    expect(merged.rowCount).toBe(singlePass.rowCount);
+    expect(merged.cashInflowGrossCents).toBe(singlePass.cashInflowGrossCents);
+    expect(merged.recognizedPlatformRevenueCents).toBe(singlePass.recognizedPlatformRevenueCents);
+    expect(merged.creatorShareAccruedCents).toBe(singlePass.creatorShareAccruedCents);
+    expect(merged.netDisputeLossCents).toBe(singlePass.netDisputeLossCents);
+    expect(merged.netDisputeFeesCents).toBe(singlePass.netDisputeFeesCents);
+    expect(merged.modeledInfraCostCents).toBe(singlePass.modeledInfraCostCents);
+    expect(merged.estimatedNetOperatingProfitCents).toBe(singlePass.estimatedNetOperatingProfitCents);
+    expect(merged.streams).toEqual(singlePass.streams);
+
+    const finEngine = read('functions/financialEngine.js');
+    expect(finEngine).toMatch(/advanceHistoricalPnlRollup/);
+    expect(finEngine).toMatch(/HISTORICAL_ROLLUP_DOC_ID = 'financial_pnl_rollup'/);
+    expect(finEngine).toMatch(/exports\.adminAdvanceHistoricalPnlRollup/);
+  });
+
+  test('simulateFinancialScenarios models Low/Base/High monotonicity and sensitivity shocks truthfully', () => {
+    const sim = simulateFinancialScenarios(DEFAULT_SIMULATION_INPUTS);
+    expect(sim.isHypotheticalModel).toBe(true);
+    expect(sim.scenarios.high.recognizedPlatformRevenueCents).toBeGreaterThan(sim.scenarios.base.recognizedPlatformRevenueCents);
+    expect(sim.scenarios.base.recognizedPlatformRevenueCents).toBeGreaterThan(sim.scenarios.low.recognizedPlatformRevenueCents);
+    expect(sim.scenarios.high.netOperatingProfitCents).toBeGreaterThan(sim.scenarios.low.netOperatingProfitCents);
+
+    const chargebackShock = sim.sensitivity.find((s) => s.id === 'chargeback_shock_plus_100bps');
+    const adYieldBoost = sim.sensitivity.find((s) => s.id === 'ad_yield_plus_10pct');
+    expect(chargebackShock.profitDeltaCents).toBeLessThan(0);
+    expect(adYieldBoost.profitDeltaCents).toBeGreaterThan(0);
+  });
+
+  test('gifts/tips and marketplace kill switches guard both server endpoints and UI surfaces', () => {
+    const monFn = read('functions/monetization.js');
+    const videoFn = read('functions/video.js');
+    const creatorFn = read('functions/creatorFinance.js');
+    const marketUi = read('src/screens/Marketplace/MarketplaceScreen.jsx');
+    const adminEcon = read('src/screens/Admin/AdminEconomyScreen.jsx');
+
+    expect(monFn).toMatch(/exports\.sendGift[\s\S]*isFlagEnabled\('monetization\.gifts_and_tips'\)/);
+    expect(monFn).toMatch(/exports\.purchaseMarketplaceItem[\s\S]*isFlagEnabled\('monetization\.marketplace'\)/);
+    expect(videoFn).toMatch(/exports\.sendTip[\s\S]*isFlagEnabled\('monetization\.gifts_and_tips'\)/);
+    expect(creatorFn).toMatch(/sendCreatorTip[\s\S]*isFlagEnabled\('monetization\.gifts_and_tips'\)/);
+    expect(marketUi).toMatch(/useFeatureFlag\('monetization\.marketplace'\)/);
+    expect(adminEcon).toMatch(/ADMIN_ADVANCE_HISTORICAL_PNL_ROLLUP/);
+    expect(adminEcon).toMatch(/Hypothetical Financial Scenario/);
+  });
+});
+
 

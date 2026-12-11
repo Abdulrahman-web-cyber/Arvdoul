@@ -11,6 +11,7 @@ import {
   normalizeImageFile,
   replaceFileExtension,
   getFileExtensionForMime,
+  inspectUploadMagicBytes,
 } from '../utils/imageUploadUtils.js';
 
 // Lazy loading for optimal bundle splitting
@@ -43,7 +44,6 @@ const STORAGE_CONFIG = {
         'image/heif',
         'image/avif',
         'image/bmp',
-        'image/svg+xml'
       ],
       DOCUMENTS: [
         'application/pdf',
@@ -602,19 +602,20 @@ class StorageSecurityService {
       }
     }
     
-    // Check file extension vs content type mismatch
-    if (fileType) {
-      const cleanMime = String(fileType).toLowerCase().split(';')[0].trim();
-      const extension = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '';
-      const rasterExtensions = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', 'gif', 'heic', 'heif', 'avif', 'bmp']);
+    const extension = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '';
+    const cleanMime = fileType ? String(fileType).toLowerCase().split(';')[0].trim() : '';
 
-      // Block SVG masquerading under raster extension or vice-versa
-      if ((extension === 'svg' && cleanMime !== 'image/svg+xml') || (cleanMime === 'image/svg+xml' && extension && extension !== 'svg')) {
-        return {
-          clean: false,
-          threat: 'File extension/content type mismatch'
-        };
-      }
+    // Block SVG uploads client-side cleanly (matches storage.rules prohibition)
+    if (extension === 'svg' || cleanMime === 'image/svg+xml') {
+      return {
+        clean: false,
+        threat: 'SVG image uploads are not permitted'
+      };
+    }
+
+    // Check file extension vs content type mismatch
+    if (cleanMime) {
+      const rasterExtensions = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', 'gif', 'heic', 'heif', 'avif', 'bmp']);
 
       // Allow safe cross-format raster images (e.g. re-encoded PNG/WebP saved as .jpg)
       if (rasterExtensions.has(extension) && SAFE_RASTER_IMAGE_MIMES.includes(cleanMime)) {
@@ -1083,6 +1084,10 @@ class EnterpriseStorageService {
         throw new Error(`File validation failed: ${validation.errors.join(', ')}`);
       }
       const normalizedFile = validation.normalizedFile || file;
+      const magicCheck = await inspectUploadMagicBytes(normalizedFile, normalizedFile.type || validation.fileType);
+      if (!magicCheck.valid) {
+        throw new Error(`File validation failed: ${magicCheck.reason || 'Suspicious file signature'}`);
+      }
 
       // Rate limit: uploads per user per hour (UX guard; storage rules enforce the boundary).
       const rateKey = `storage:upload:${options.userId || 'anonymous'}`;
@@ -1276,6 +1281,10 @@ class EnterpriseStorageService {
             throw new Error(`File validation failed: ${validation.errors.join(', ')}`);
           }
           const normalizedFile = validation.normalizedFile || file;
+          const magicCheck = await inspectUploadMagicBytes(normalizedFile, normalizedFile.type || validation.fileType);
+          if (!magicCheck.valid) {
+            throw new Error(`File validation failed: ${magicCheck.reason || 'Suspicious file signature'}`);
+          }
 
           // Rate limit check matching uploadFile parity
           const rateKey = `storage:upload:${options.userId || 'anonymous'}`;

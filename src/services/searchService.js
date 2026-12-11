@@ -1905,62 +1905,34 @@ class UltimateSearchService {
       if (!featureFlagService.isEnabled('search.sponsored_ads') || !featureFlagService.isEnabled('ads.campaign_delivery')) {
         return null;
       }
-      // 1. Prefer real Advertiser Center search-placement campaigns ranked by query relevance
+      // 1. Prefer real Advertiser Center search-placement campaigns ranked via unified ad decisioning
       try {
-        const { default: advertisingService } = await import('./advertisingService.js');
-        const campRes = await advertisingService.getEligibleFeedAds('search', 5, { query }).catch(() => null);
-        const campaigns = Array.isArray(campRes?.ads) ? campRes.ads : [];
-        if (campaigns.length > 0) {
-          const q = String(query || '').trim().toLowerCase();
-          const tokens = q.split(/\s+/).filter(Boolean);
-          let best = campaigns[0];
-          if (tokens.length > 0) {
-            let bestScore = -1;
-            for (const ad of campaigns) {
-              const adKeywords = Array.isArray(ad.keywords)
-                ? ad.keywords
-                : Array.isArray(ad.targeting?.keywords)
-                  ? ad.targeting.keywords
-                  : [];
-              const haystack = [
-                ad.headline,
-                ad.title,
-                ad.body,
-                ad.description,
-                ad.advertiserName,
-                ad.brandName,
-                ad.category,
-                ...adKeywords,
-              ]
-                .filter(Boolean)
-                .join(' ')
-                .toLowerCase();
-              const score = tokens.reduce((acc, tok) => acc + (haystack.includes(tok) ? 1 : 0), 0);
-              if (score > bestScore) {
-                bestScore = score;
-                best = ad;
-              }
-            }
-          }
-          if (best && (best.id || best.campaignId)) {
-            const campaignId = best.campaignId || best.id;
-            const advertiser = best.advertiserName || best.brandName || best.title || 'Sponsored';
-            return {
-              id: `ad_${campaignId}`,
-              type: 'post',
-              source: 'sponsored',
-              raw: {
-                ...best,
-                id: campaignId,
-                campaignId,
-                _isSponsored: true,
-                _adPlacement: 'search',
-                advertiser,
-              },
-              score: 0.9,
-              metadata: { advertiser, isSponsored: true },
-            };
-          }
+        const { selectAdForPlacement } = await import('./adDecisionEngine.js');
+        const best = await selectAdForPlacement({
+          placement: 'search',
+          userId,
+          query,
+          limit: 5,
+          allowLegacyFallback: false,
+        }).catch(() => null);
+        if (best && (best.id || best.campaignId)) {
+          const campaignId = best.campaignId || best.id;
+          const advertiser = best.advertiserName || best.brandName || best.title || 'Sponsored';
+          return {
+            id: `ad_${campaignId}`,
+            type: 'post',
+            source: 'sponsored',
+            raw: {
+              ...best,
+              id: campaignId,
+              campaignId,
+              _isSponsored: true,
+              _adPlacement: 'search',
+              advertiser,
+            },
+            score: 0.9,
+            metadata: { advertiser, isSponsored: true },
+          };
         }
       } catch {
         // Fall through to legacy monetization inventory

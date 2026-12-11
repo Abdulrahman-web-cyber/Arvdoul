@@ -23,12 +23,20 @@ import {
   CheckCircle2,
   Activity,
   ExternalLink,
+  Sliders,
+  Database,
+  Layers,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { callFunction, FUNCTIONS, fetchAdminStatus } from '../../services/callableService.js';
 import { featureFlagService } from '../../services/featureFlagService.js';
-import { formatCoinsAsUsd } from '../../shared/levelConfig.cjs';
-import { evaluateReconciliationFindings } from '../../shared/financialMath.cjs';
+import { formatCoinsAsUsd, COMMISSION_POLICIES } from '../../shared/levelConfig.cjs';
+import {
+  evaluateReconciliationFindings,
+  DEFAULT_SIMULATION_INPUTS,
+  SIMULATION_POLICY_PRESETS,
+  simulateFinancialScenarios,
+} from '../../shared/financialMath.cjs';
 import { unknownNumber } from '../../lib/unknownNumber.js';
 import { logger } from '../../utils/Logger.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -72,10 +80,13 @@ const AdminEconomyScreen = () => {
   const [denied, setDenied] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [runningRecon, setRunningRecon] = useState(false);
+  const [advancingRollup, setAdvancingRollup] = useState(false);
   const [togglingFlag, setTogglingFlag] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
   const [searchQuery, setSearchQuery] = useState('');
   const [payoutFilter, setPayoutFilter] = useState('awaiting');
+  const [simInputs, setSimInputs] = useState(() => ({ ...DEFAULT_SIMULATION_INPUTS }));
+  const [simPolicyPreset, setSimPolicyPreset] = useState('live');
 
   const [metrics, setMetrics] = useState({
     circulatingCoins: null,
@@ -200,6 +211,27 @@ const AdminEconomyScreen = () => {
     }
   };
 
+  const handleAdvanceRollup = async () => {
+    if (advancingRollup) return;
+    setAdvancingRollup(true);
+    try {
+      const res = await callFunction(FUNCTIONS.ADMIN_ADVANCE_HISTORICAL_PNL_ROLLUP, { maxPages: 8 });
+      if (res?.success && res?.rollup) {
+        const { processedDelta, processedRowCount, isComplete } = res.rollup;
+        toast.success(
+          `Historical P&L rollup synced (+${processedDelta} rows · ${processedRowCount.toLocaleString()} total${isComplete ? ', complete' : ', run again to continue'})`
+        );
+        await loadData();
+      } else {
+        toast.error('Historical rollup sync returned no result.');
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to sync historical P&L rollup.');
+    } finally {
+      setAdvancingRollup(false);
+    }
+  };
+
   const handleToggleKillSwitch = async (flagName, currentlyEnabled) => {
     if (togglingFlag) return;
     const nextValue = !currentlyEnabled;
@@ -313,9 +345,12 @@ const AdminEconomyScreen = () => {
   });
 
   const pnl = healthReport?.pnl || null;
+  const historicalRollup = healthReport?.historicalRollup || null;
+  const cumulativePnl = historicalRollup?.cumulativePnl || null;
   const liabilities = healthReport?.liabilities || null;
   const risk = healthReport?.risk || null;
   const killSwitches = Array.isArray(healthReport?.killSwitches) ? healthReport.killSwitches : [];
+  const simulation = simulateFinancialScenarios(simInputs, { policyPreset: simPolicyPreset });
   const latestRecon = healthReport?.latestReconciliation || reconciliations[0] || (
     liabilities
       ? {
@@ -376,6 +411,7 @@ const AdminEconomyScreen = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex gap-6 overflow-x-auto no-scrollbar">
           {[
             { id: 'overview', label: 'P&L, Cash & Liabilities' },
+            { id: 'simulator', label: 'Scenario Simulator' },
             {
               id: 'reconciliation',
               label: 'Reconciliation & Controls',
@@ -697,6 +733,279 @@ const AdminEconomyScreen = () => {
                 </div>
               </div>
             </div>
+
+            {/* Checkpointed Cumulative Historical P&L Rollup & Commission Policy */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold flex items-center gap-2">
+                      <Database className="w-4 h-4 text-indigo-500" />
+                      <span>Cumulative Checkpointed Historical Rollup</span>
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Cursor-checkpointed accumulation beyond the 1,000-row live window without double-counting.
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-bold uppercase ${
+                      historicalRollup?.isComplete
+                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {historicalRollup
+                      ? historicalRollup.isComplete
+                        ? 'Full Ledger Synced'
+                        : 'Catch-Up Needed'
+                      : 'Not Initialized'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                    <span className="text-slate-500 dark:text-slate-400 block">Processed Rows</span>
+                    <span className="text-base font-bold block mt-0.5">
+                      {historicalRollup ? historicalRollup.processedRowCount.toLocaleString() : '0'}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                    <span className="text-slate-500 dark:text-slate-400 block">Lifetime Revenue</span>
+                    <span className="text-base font-bold text-emerald-600 dark:text-emerald-400 block mt-0.5">
+                      {asCentsUsd(cumulativePnl?.recognizedPlatformRevenueCents)}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                    <span className="text-slate-500 dark:text-slate-400 block">Lifetime Net Profit</span>
+                    <span className="text-base font-bold block mt-0.5">
+                      {asCentsUsd(cumulativePnl?.estimatedNetOperatingProfitCents, { signed: true })}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {historicalRollup?.updatedAt
+                      ? `Last checkpoint: ${new Date(historicalRollup.updatedAt).toLocaleString()}`
+                      : 'Run rollup sync to build lifetime cumulative ledger metrics.'}
+                  </span>
+                  <button
+                    id="advance-rollup-btn"
+                    type="button"
+                    onClick={handleAdvanceRollup}
+                    disabled={advancingRollup}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition disabled:opacity-50 cursor-pointer"
+                  >
+                    {advancingRollup ? 'Syncing…' : 'Sync Historical Rollup'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-purple-500" />
+                      <span>Creator Commission Policy &amp; Reserves</span>
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Snapshotted per transaction on <code className="font-mono">creator_earnings_ledger</code> (v{COMMISSION_POLICIES.post_gift.policyVersion}).
+                    </p>
+                  </div>
+                </div>
+                <div className="space-y-2 text-xs">
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-3">
+                    <div>
+                      <span className="font-semibold block">Gifts, Tips, Spark PPV &amp; Marketplace</span>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        Calculated on eligible net settlement (after Stripe fee &amp; 6% reserve)
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold shrink-0">
+                      {Math.round(COMMISSION_POLICIES.post_gift.creatorRate * 100)}% / {Math.round(COMMISSION_POLICIES.post_gift.platformRate * 100)}%
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-3">
+                    <div>
+                      <span className="font-semibold block">Creator Ad Revenue Share</span>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        Up to 35% of billed ad spend, strictly capped after platform processing &amp; serving floor
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold shrink-0">
+                      Up to {Math.round(COMMISSION_POLICIES.ad_share.creatorRate * 100)}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'simulator' && (
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-xs font-medium text-indigo-800 dark:text-indigo-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 shrink-0" />
+                <span>
+                  <strong>Hypothetical Financial Scenario &amp; Sensitivity Model</strong> — deterministic unit-economics planning tool. Figures below are modeled projections from your inputs, not measured live revenue.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSimInputs({ ...DEFAULT_SIMULATION_INPUTS });
+                  setSimPolicyPreset('live');
+                }}
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-white/80 dark:bg-white/10 text-xs font-semibold hover:bg-white dark:hover:bg-white/20 transition cursor-pointer"
+              >
+                Reset Defaults
+              </button>
+            </div>
+
+            {/* Read-only commercial policy comparison toggle (never mutates live production rates) */}
+            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold">Commission Split Comparison Preset (Simulation Only)</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Compare the live production rates (80/20 redemption · up to 35/65 ad share) against the §6.1 target margin proposal (70/30 redemption · 45/55 ad share). Live production rates remain untouched.
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300">
+                  Modeled Redemption Share: {Math.round((simulation.inputs?.creatorShareOnRedemptionRate ?? 0.8) * 100)}/{Math.round((1 - (simulation.inputs?.creatorShareOnRedemptionRate ?? 0.8)) * 100)} · Ad Share: {Math.round((simulation.inputs?.adCreatorShareBps ?? 2000) / 100)}/{Math.round(100 - (simulation.inputs?.adCreatorShareBps ?? 2000) / 100)}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {Object.values(SIMULATION_POLICY_PRESETS).map((preset) => {
+                  const active = simPolicyPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      id={`sim-preset-${preset.id}`}
+                      type="button"
+                      onClick={() => setSimPolicyPreset(preset.id)}
+                      className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                        active
+                          ? 'bg-arvdoul-purple/15 border-arvdoul-purple text-arvdoul-purple dark:text-purple-300'
+                          : 'bg-slate-50 dark:bg-white/[0.03] border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Configurable Scenario Assumptions */}
+            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-4">
+              <h2 className="text-sm font-bold">Model Assumptions (Monthly Cohort)</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                {[
+                  { key: 'mau', label: 'Monthly Active Users (MAU)', step: 5000, min: 0 },
+                  { key: 'dauToMauRatio', label: 'DAU / MAU Ratio (0–1)', step: 0.05, min: 0, max: 1 },
+                  { key: 'coinBuyerRate', label: 'Coin Buyer Rate (0–1)', step: 0.005, min: 0, max: 1 },
+                  { key: 'avgMonthlyCoinSpendCents', label: 'Avg Coin Spend (cents)', step: 100, min: 0 },
+                  { key: 'subscriptionConversionRate', label: 'Subscription Conv. (0–1)', step: 0.005, min: 0, max: 1 },
+                  { key: 'effectiveCpmCents', label: 'Ad Effective CPM (cents)', step: 25, min: 0 },
+                  { key: 'chargebackRate', label: 'Chargeback Rate (0–0.2)', step: 0.001, min: 0, max: 0.2 },
+                  { key: 'monthlyFixedInfraCents', label: 'Monthly Fixed Infra (cents)', step: 10000, min: 0 },
+                ].map((field) => (
+                  <label key={field.key} className="block space-y-1">
+                    <span className="text-slate-500 dark:text-slate-400 font-medium">{field.label}</span>
+                    <input
+                      type="number"
+                      step={field.step}
+                      min={field.min}
+                      max={field.max}
+                      value={simInputs[field.key]}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        setSimInputs((prev) => ({
+                          ...prev,
+                          [field.key]: Number.isFinite(raw) ? raw : 0,
+                        }));
+                      }}
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                    />
+                  </label>
+                ))}
+              </div>
+            </section>
+
+            {/* Low / Base / High Output Cards */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {[
+                { key: 'low', title: 'Conservative (Low)', subtitle: '0.70x volume · 0.85x ad yield · 1.5x risk', tone: 'border-amber-500/30' },
+                { key: 'base', title: 'Expected Baseline (Base)', subtitle: '1.00x modeled assumptions', tone: 'border-purple-500/40' },
+                { key: 'high', title: 'Growth Case (High)', subtitle: '1.35x volume · 1.15x ad yield · 0.85x risk', tone: 'border-emerald-500/35' },
+              ].map(({ key, title, subtitle, tone }) => {
+                const sc = simulation.scenarios[key];
+                return (
+                  <div key={key} className={`bg-white dark:bg-[#080F2E] rounded-2xl border ${tone} p-5 space-y-3`}>
+                    <div>
+                      <h3 className="text-sm font-bold">{title}</h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{subtitle}</p>
+                    </div>
+                    <div className="space-y-1.5 text-xs tabular-nums divide-y divide-slate-100 dark:divide-white/10">
+                      <div className="flex justify-between py-1">
+                        <span className="text-slate-500 dark:text-slate-400">Cash Receipts / GTV</span>
+                        <span className="font-mono font-semibold">{asCentsUsd(sc.grossCashReceiptsCents)} / {asCentsUsd(sc.grossTransactionVolumeCents)}</span>
+                      </div>
+                      <div className="flex justify-between py-1">
+                        <span className="text-slate-500 dark:text-slate-400">Recognized Revenue</span>
+                        <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">{asCentsUsd(sc.recognizedPlatformRevenueCents)}</span>
+                      </div>
+                      <div className="flex justify-between py-1">
+                        <span className="text-slate-500 dark:text-slate-400">Creator Payables</span>
+                        <span className="font-mono font-semibold">{asCentsUsd(sc.creatorPayablesCents)}</span>
+                      </div>
+                      <div className="flex justify-between py-1">
+                        <span className="text-slate-500 dark:text-slate-400">Operating &amp; Risk Costs</span>
+                        <span className="font-mono font-semibold">{asCentsUsd(sc.totalOperatingCostCents)}</span>
+                      </div>
+                      <div className="flex justify-between py-1">
+                        <span className="text-slate-500 dark:text-slate-400">Contribution Margin</span>
+                        <span className="font-mono font-semibold">{asCentsUsd(sc.contributionMarginCents, { signed: true })}</span>
+                      </div>
+                      <div className="flex justify-between py-1.5">
+                        <span className="font-semibold">Net Operating Profit</span>
+                        <span className={`font-mono font-bold ${sc.netOperatingProfitCents >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                          {asCentsUsd(sc.netOperatingProfitCents, { signed: true })} ({(sc.operatingMarginBps / 100).toFixed(1)}%)
+                        </span>
+                      </div>
+                      <div className="flex justify-between pt-1.5">
+                        <span className="text-slate-500 dark:text-slate-400">Break-Even MAU</span>
+                        <span className="font-mono font-semibold">{sc.breakEvenMau != null ? sc.breakEvenMau.toLocaleString() : 'N/A'}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Sensitivity Shocks */}
+            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-3">
+              <h3 className="text-sm font-bold">Unit Sensitivity Analysis (Delta vs Base Case)</h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs tabular-nums">
+                {simulation.sensitivity.map((item) => (
+                  <div key={item.id} className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                    <span className="font-semibold block">{item.label}</span>
+                    <div className="mt-1.5 flex items-center justify-between">
+                      <span className="text-slate-500 dark:text-slate-400">Revenue Δ</span>
+                      <span className="font-mono font-semibold">{asCentsUsd(item.revenueDeltaCents, { signed: true })}</span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between">
+                      <span className="text-slate-500 dark:text-slate-400">Profit Δ</span>
+                      <span className={`font-mono font-bold ${item.profitDeltaCents >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                        {asCentsUsd(item.profitDeltaCents, { signed: true })}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
           </div>
         )}
 

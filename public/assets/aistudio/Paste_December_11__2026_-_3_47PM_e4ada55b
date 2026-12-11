@@ -1,0 +1,4403 @@
+### ARVDOUL — MASTER PRODUCT, PLATFORM, CREATOR ECONOMY, MONETIZATION & SYSTEM HARDENING DIRECTIVE
+
+Execution authority: You are the principal software architect, senior product engineer, security engineer, performance engineer, financial systems engineer, and technical product strategist responsible for auditing and improving the existing Arvdoul platform.
+
+Project: Arvdoul Repository: `Abdulrahman-web-cyber/Arvdoul` Firebase project: `arvdoul-8057b` Hosting: `https://arvdoul-8057b.web.app/`
+
+Your responsibility is to turn the existing Arvdoul implementation into a cohesive, production-grade social, creator, communication, discovery, business and monetization platform.
+
+This is not a request to build another foundation, create a collection of disconnected modules, produce a demonstration, or merely make the application compile.
+
+You must investigate what already exists, identify what is incomplete, correct the underlying problems, complete the integrations, and make existing systems robust.
+
+You have access to the repository. Use that access. Do not ask the owner to explain architecture, files, features or implementation details that you can establish by inspecting the codebase.
+
+The owner expects you to make technically and commercially intelligent decisions. Do not transfer every architectural or product decision back to the owner. Exercise engineering judgment, document your reasoning, and choose the strongest approach supported by the actual implementation and available evidence.
+
+However, do not silently make irreversible commercial decisions, introduce unapproved financial obligations, or change existing production economics without authorization.
+
+### 1\. NON-NEGOTIABLE EXECUTION PRINCIPLES
+
+### 1.1 Work with the existing platform
+
+Arvdoul has already been under development for years. Many features, services, screens, hooks, data models, Cloud Functions, integrations and administrative tools already exist.
+
+Your first responsibility is to understand the actual system.
+
+You MUST:
+
+* Inspect the repository structure.
+
+* Identify all application entry points and routing.
+
+* Map the existing feature architecture.
+
+* Inspect authentication and authorization.
+
+* Identify all Firebase integrations.
+
+* Identify existing Cloud Functions.
+
+* Inspect Firestore collections, document structures and indexes.
+
+* Inspect Storage paths, upload mechanisms and access rules.
+
+* Identify existing payment and financial integrations.
+
+* Identify existing creator, advertising, subscription and business systems.
+
+* Inspect existing administrative interfaces.
+
+* Identify unfinished, disconnected, duplicated, deprecated and abandoned implementations.
+
+* Trace actual user journeys rather than relying on filenames or component names.
+
+* Establish which functionality works, which partially works, and which does not work.
+
+* Establish which systems are already integrated with one another.
+
+Do not create another implementation of a service simply because you have not found the existing one immediately.
+
+Do not create duplicate financial ledgers, user balances, upload services, notification services, messaging services, feed engines, creator earnings services or campaign delivery systems.
+
+Extend the canonical implementation.
+
+### 1.2 Preserve existing functionality
+
+The following rules are mandatory:
+
+* Do not replace functioning systems unnecessarily.
+
+* Do not rewrite entire features when targeted corrections are sufficient.
+
+* Do not change established database structures without a migration plan.
+
+* Do not delete existing collections, documents, Storage objects or historical financial records.
+
+* Do not remove existing functionality simply because you prefer a different implementation.
+
+* Do not introduce competing state-management systems.
+
+* Do not duplicate existing hooks, services or business logic.
+
+* Do not introduce mock data into production functionality.
+
+* Do not simulate successful payment, payout, verification, upload, advertising or notification operations.
+
+* Do not silently change established feature permissions.
+
+* Do not change the existing seven-destination bottom navigation.
+
+* Do not change product naming, navigation or major user journeys without first examining their current implementation.
+
+### Marketplace restriction
+
+Marketplace expansion is frozen.
+
+Preserve its existing implementation, data, dependencies, integrations and user-facing functionality where currently operational.
+
+Do not:
+
+* Expand Marketplace features.
+
+* Introduce new Marketplace monetization.
+
+* Build additional Marketplace subsystems.
+
+* Remove existing Marketplace code.
+
+* Break dependencies on Marketplace.
+
+* Migrate Marketplace data unnecessarily.
+
+* Reallocate Marketplace financial balances.
+
+* Change its existing commercial arrangements.
+
+Marketplace may receive necessary security, compatibility, reliability and regression fixes. Otherwise, leave expansion untouched until explicitly authorized.
+
+### 1.3 Quality hierarchy
+
+Every decision and implementation must follow this priority:
+
+* Correctness.
+
+* Security and privacy.
+
+* Financial integrity.
+
+* Data integrity.
+
+* Scalability.
+
+* Maintainability.
+
+* Performance.
+
+* Accessibility.
+
+* User experience.
+
+* Infrastructure and operational cost.
+
+Do not sacrifice security or correctness for visual polish.
+
+Do not sacrifice performance for animations.
+
+Do not sacrifice financial integrity for monetization opportunities.
+
+Do not sacrifice user trust for advertising revenue.
+
+### 2\. ESTABLISH THE ACTUAL STATE OF ARVDOUL
+
+Before implementation, produce an evidence-based assessment.
+
+Do not assume that previous agent reports are accurate.
+
+Previous reports have claimed that financial reconciliation, Stripe integrations, advertising campaigns, creator withdrawals, subscription management, coin transactions, creator commissions, administrative financial controls and other systems are complete.
+
+Treat every such statement as unverified.
+
+### 2.1 Inspect the entire repository
+
+Examine:
+
+* `src/`
+
+* `functions/`
+
+* `public/`
+
+* Firebase configuration.
+
+* Firestore rules.
+
+* Storage rules.
+
+* Firestore indexes.
+
+* Shared utilities.
+
+* Authentication providers.
+
+* Context providers.
+
+* Zustand stores.
+
+* React Query configuration.
+
+* Routing.
+
+* Feature flags.
+
+* Payment integrations.
+
+* External SDKs.
+
+* PWA and offline infrastructure.
+
+* Tests.
+
+* Build configuration.
+
+* Environment-variable usage.
+
+* Deployment configuration.
+
+* Administrative dashboards.
+
+Identify actual implementation paths rather than relying on presumed filenames.
+
+### 2.2 Build a system dependency map
+
+For each major system, identify:
+
+* Frontend entry point.
+
+* Main screens.
+
+* Components.
+
+* Hooks.
+
+* Services.
+
+* Data models.
+
+* Firestore collections.
+
+* Cloud Functions.
+
+* Storage dependencies.
+
+* Authentication requirements.
+
+* Authorization rules.
+
+* External providers.
+
+* Background jobs.
+
+* Notifications.
+
+* Analytics.
+
+* Administrative controls.
+
+* Monetization connections.
+
+* Failure and recovery mechanisms.
+
+* Existing tests.
+
+Identify circular dependencies, duplicate implementations, inconsistent sources of truth and unnecessary cross-feature coupling.
+
+### 2.3 Classify implementation status
+
+Use these statuses:
+
+| Status                  | Meaning                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| Complete and verified   | Full functionality and integrations have been demonstrated.                                |
+| Complete but unverified | Implementation appears complete, but important real-world paths have not been tested.      |
+| Partially implemented   | Some functionality exists, but important requirements are missing.                         |
+| Disconnected            | Components or services exist but are not properly integrated.                              |
+| Broken                  | Existing functionality fails or produces incorrect behavior.                               |
+| Missing                 | Required functionality does not exist.                                                     |
+| Blocked externally      | Implementation depends on unavailable credentials, providers, approvals or infrastructure. |
+| Deprecated              | Functionality exists but should not be used for new operations.                            |
+
+Do not mark a feature complete because:
+
+* Its screen renders.
+
+* A button responds.
+
+* A Cloud Function exists.
+
+* A Firestore collection exists.
+
+* A test mocks the expected result.
+
+* A build succeeds.
+
+* A previous agent claimed it works.
+
+Completion requires end-to-end evidence.
+
+### 2.4 Identify the highest-impact problems
+
+Prioritize problems according to:
+
+* Security exposure.
+
+* Financial exposure.
+
+* Data corruption risk.
+
+* Broken primary user journeys.
+
+* Performance degradation.
+
+* System-wide reliability.
+
+* User trust.
+
+* Revenue leakage.
+
+* Operational complexity.
+
+Fix critical issues before expanding functionality.
+
+### 3\. ARVDOUL'S PRODUCT IDENTITY AND SYSTEM BOUNDARIES
+
+Arvdoul must become a coherent digital platform rather than several independent social applications placed inside one interface.
+
+Each major product surface must have a clear purpose.
+
+Do not force all content into one feed, and do not make every product a copy of an existing competitor.
+
+### 3.1 Home
+
+Home is the central personalized social experience.
+
+It should bring together relevant content from:
+
+* Friends.
+
+* Followed creators.
+
+* Public creators.
+
+* Communities.
+
+* Groups.
+
+* Relevant public conversations.
+
+* Events.
+
+* Images.
+
+* Videos.
+
+* Questions.
+
+* Polls.
+
+* Text posts.
+
+* Links.
+
+* Other supported publication formats.
+
+Home must not become a simple chronological list with a few sponsored posts.
+
+Develop a ranking architecture that considers:
+
+* Relationship strength.
+
+* User interests.
+
+* Content quality.
+
+* Freshness.
+
+* Meaningful engagement.
+
+* Creator relevance.
+
+* Topic relevance.
+
+* Community relevance.
+
+* User feedback.
+
+* Negative feedback.
+
+* Content diversity.
+
+* Repeated-content suppression.
+
+* Author diversity.
+
+* Safety.
+
+* Integrity.
+
+* Sponsored-content eligibility.
+
+Users should have meaningful feed controls.
+
+Provide appropriate options for:
+
+* Following.
+
+* Favorites.
+
+* Most recent.
+
+* Recommended.
+
+* Content preferences.
+
+* Muted topics.
+
+* Hidden creators.
+
+* Blocked accounts.
+
+* Sensitive-content preferences.
+
+Do not use engagement bait as a substitute for quality ranking.
+
+### Feed performance
+
+Implement:
+
+* Cursor-based pagination.
+
+* Efficient candidate retrieval.
+
+* Bounded ranking work.
+
+* Appropriate indexes.
+
+* Cached user preferences.
+
+* Deduplicated feed requests.
+
+* Prefetching only where beneficial.
+
+* Image and video optimization.
+
+* Stable list keys.
+
+* Virtualization where appropriate.
+
+* Intelligent invalidation.
+
+* Offline-friendly cached content.
+
+* Graceful loading and retry states.
+
+Avoid loading every post, every connection or every interaction just to construct one feed.
+
+### 4\. SPARKS — DEFINE AND BUILD THE RIGHT PRODUCT
+
+Important product decision: Sparks must not be architecturally or commercially restricted to short-form video.
+
+Do not assume Sparks should simply be a TikTok clone.
+
+Sparks should become Arvdoul's creator-led media and discovery experience.
+
+Its exact existing identity, routing and data architecture must be inspected before modifications. Preserve working functionality and build upon it.
+
+### 4.1 Product positioning
+
+Sparks should support a broader creator media experience.
+
+Potential supported content types include:
+
+* Short-form video.
+
+* Longer video.
+
+* Video series.
+
+* Audio content.
+
+* Podcasts.
+
+* Image-based creative publications.
+
+* Image carousels.
+
+* Educational media.
+
+* Tutorials.
+
+* Creative showcases.
+
+* Text-led creator publications.
+
+* Livestreams, when the infrastructure is ready.
+
+* Other suitable creator-led formats.
+
+This does not mean every format must be placed into one visually identical interface.
+
+Use content-aware presentation.
+
+A video should not be presented like an audio episode.
+
+An educational series should not be treated like an ordinary image post.
+
+A creator's long-form publication should not be forced into a short-video duration limit.
+
+### 4.2 Distinguish Sparks from Home and Vibes
+
+Maintain clear product boundaries:
+
+Home: Personalized social feed and network activity.
+
+Sparks: Creator-led media, content discovery and richer media experiences.
+
+Vibes: Dedicated Stories experience with its own screen and interaction model.
+
+Do not duplicate the same media experience across all three products.
+
+Content may be discoverable across multiple surfaces, but each surface must preserve its purpose and presentation.
+
+### 4.3 Sparks publishing and creator experience
+
+Inspect and harden the existing creation pipeline.
+
+The creator experience should support, where applicable:
+
+* Recording.
+
+* Uploading.
+
+* Media selection.
+
+* Multi-file selection.
+
+* Editing.
+
+* Trimming.
+
+* Cropping.
+
+* Aspect-ratio adjustment.
+
+* Captions.
+
+* Subtitles.
+
+* Text overlays.
+
+* Stickers.
+
+* Transitions.
+
+* Filters.
+
+* Color adjustment.
+
+* Audio editing.
+
+* Voiceover.
+
+* Cover selection.
+
+* Thumbnail generation.
+
+* Drafts.
+
+* Scheduled publication.
+
+* Publication settings.
+
+* Audience selection.
+
+* Content warnings.
+
+* Copyright declarations.
+
+* Accessibility metadata.
+
+* Comment controls.
+
+* Download controls.
+
+* Remix permissions.
+
+* Sharing.
+
+* Series organization.
+
+* Creator attribution.
+
+Do not build superficial editors that only manipulate the preview while uploading the original unmodified media.
+
+Editing operations must produce a consistent, valid published asset or a clearly defined non-destructive editing representation.
+
+### 4.4 Creator editing infrastructure
+
+Arvdoul's creator editors represent a substantial product cost.
+
+You must evaluate the complete cost of:
+
+* Browser/device-side editing.
+
+* Media decoding.
+
+* Video encoding.
+
+* Server-side transcoding.
+
+* Audio processing.
+
+* Thumbnail generation.
+
+* Preview generation.
+
+* Storage.
+
+* CDN delivery.
+
+* Bandwidth.
+
+* Media moderation.
+
+* Copyright review.
+
+* Music licensing.
+
+* Retry processing.
+
+* Failed uploads.
+
+* Temporary files.
+
+* Asset retention.
+
+* Content delivery.
+
+Use device-side processing when appropriate and practical.
+
+Use server-side processing when necessary for consistent output, security, compatibility or advanced processing.
+
+Do not automatically send every upload through expensive server-side processing.
+
+Do not make low-end Android devices perform excessive rendering, decoding or simultaneous media operations.
+
+Implement media processing according to device capabilities and supported formats.
+
+### 4.5 Media upload architecture
+
+Audit the existing upload system in detail.
+
+Required capabilities:
+
+* Resumable uploads where supported.
+
+* Upload progress.
+
+* Cancellation.
+
+* Retry.
+
+* Interrupted-upload recovery.
+
+* Network-aware upload behavior.
+
+* Background-safe upload handling where supported.
+
+* Duplicate prevention.
+
+* Content-type validation.
+
+* File-size enforcement.
+
+* File-signature validation.
+
+* Storage authorization.
+
+* Temporary upload cleanup.
+
+* Asset ownership verification.
+
+* Processing status.
+
+* Moderation status.
+
+* Publication status.
+
+* Failed-processing recovery.
+
+* Orphaned-file cleanup.
+
+A successful Storage upload must not automatically mean that content has been published.
+
+Use an explicit lifecycle such as:
+
+`draft → uploading → uploaded → processing → moderation_pending → approved → published`
+
+Provide appropriate failure, rejection, cancellation and deletion states.
+
+Enforce the existing product's actual media limits after inspecting its current policies. Do not silently relax or tighten established limits.
+
+### 4.6 Sparks discovery
+
+Build a proper discovery system.
+
+Include:
+
+* Personalized discovery.
+
+* Trending content.
+
+* Emerging creators.
+
+* Topic discovery.
+
+* Educational discovery.
+
+* Local discovery where appropriate.
+
+* Creator series.
+
+* New publications.
+
+* Relevant search results.
+
+* Content diversity.
+
+* Quality-based ranking.
+
+Prevent repeated content and repetitive creator exposure.
+
+Do not rank purely by raw views.
+
+Evaluate:
+
+* Qualified watch time.
+
+* Completion rate.
+
+* Meaningful engagement.
+
+* Rewatch behavior.
+
+* Saves.
+
+* Shares.
+
+* Negative feedback.
+
+* Reports.
+
+* Content originality.
+
+* Creator trust.
+
+* Audience satisfaction.
+
+* Relevance.
+
+* Fraud signals.
+
+Do not reward artificial engagement.
+
+### 4.7 Sparks monetization
+
+Support appropriate monetization opportunities without turning Sparks into an intrusive advertising surface.
+
+Potential revenue sources:
+
+* Creator advertising revenue share.
+
+* Gifts.
+
+* Tips.
+
+* Paid publications.
+
+* Paid series.
+
+* Creator subscriptions.
+
+* Brand collaborations.
+
+* Sponsored creator discovery.
+
+* Sponsored media placements.
+
+* Livestream monetization.
+
+* Eligible premium creator services.
+
+Do not enable all these monetization methods merely because they are commercially possible.
+
+Every monetization feature must have an appropriate audience, user experience, financial model and eligibility policy.
+
+### 5\. VIBES — A DISTINCT STORIES PRODUCT
+
+Vibes has its own dedicated screen.
+
+Preserve this product decision.
+
+Do not merge Vibes into Sparks.
+
+Do not reduce Vibes to a few temporary media cards inside Home.
+
+Vibes must remain a complete, independent Stories experience.
+
+### 5.1 Stories functionality
+
+Audit and complete:
+
+* Photo stories.
+
+* Video stories.
+
+* Text stories.
+
+* Audio-supported stories.
+
+* Captions.
+
+* Stickers.
+
+* Polls.
+
+* Questions.
+
+* Reactions.
+
+* Replies.
+
+* Mentions.
+
+* Music, where licensing permits.
+
+* Audience selection.
+
+* Close-friends functionality, if supported.
+
+* Privacy settings.
+
+* Story ordering.
+
+* Story expiration.
+
+* Story archives.
+
+* Highlights.
+
+* Creator stories.
+
+* Business stories.
+
+* Story sharing.
+
+* Story reporting.
+
+* Blocking and muting.
+
+* Story analytics.
+
+### 5.2 Stories lifecycle
+
+Implement and verify:
+
+* Creation.
+
+* Upload.
+
+* Processing.
+
+* Moderation.
+
+* Publication.
+
+* Audience resolution.
+
+* Viewing.
+
+* View deduplication.
+
+* Reaction handling.
+
+* Reply handling.
+
+* Expiration.
+
+* Archive.
+
+* Deletion.
+
+* Storage cleanup.
+
+Expiration must be enforced through reliable server-side logic.
+
+Do not rely exclusively on a frontend timer to make expired content inaccessible.
+
+### 5.3 Vibes monetization
+
+Potential monetization:
+
+* Sponsored Stories.
+
+* Business Story placements.
+
+* Creator gifts.
+
+* Creator subscriptions.
+
+* Premium creator features.
+
+* Qualified advertising revenue share where justified.
+
+Private Stories must not automatically become advertising inventory.
+
+Respect audience privacy.
+
+A user who posts to a restricted audience must not unknowingly expose that content to advertisers or unrelated users.
+
+### 6\. CREATOR ECONOMY — MAKE A REAL COMMERCIAL DECISION
+
+Do not copy another platform's commission rates without understanding Arvdoul's economics.
+
+Arvdoul provides significant value through:
+
+* Upload infrastructure.
+
+* Editing tools.
+
+* Media processing.
+
+* Storage.
+
+* CDN delivery.
+
+* Discovery.
+
+* Audience development.
+
+* Monetization infrastructure.
+
+* Payment processing.
+
+* Financial settlement.
+
+* Fraud prevention.
+
+* Copyright systems.
+
+* Creator analytics.
+
+* Customer support.
+
+* Platform maintenance.
+
+These services have real costs.
+
+However, charging creators excessively can damage creator acquisition, retention, content supply and platform growth.
+
+The objective is not to maximize the percentage taken from each creator transaction.
+
+The objective is to maximize sustainable platform contribution margin while maintaining an attractive creator ecosystem.
+
+### 6.1 Initial commercial policy recommendation
+
+Use the following as the recommended policy to evaluate and model.
+
+These are proposed commercial defaults, not permission to silently change existing production contracts or financial rates.
+
+| Revenue category                   | Recommended initial creator/platform allocation |
+| ---------------------------------- | ----------------------------------------------- |
+| Gifts and tips                     | 70% / 30%                                       |
+| Paid creator publications          | 65% / 35%                                       |
+| Paid creator series                | 65% / 35%                                       |
+| Creator memberships                | 70% / 30%                                       |
+| Paid community memberships         | 70% / 30%                                       |
+| Qualified creator advertising pool | 45% / 55%                                       |
+| Livestream gifts                   | 70% / 30%                                       |
+| Brand collaboration transactions   | Case-specific service fee                       |
+| Ticketed creator experiences       | Case-specific service fee                       |
+| Marketplace                        | Frozen; no new policy                           |
+
+These allocations must be evaluated against actual payment processing, refunds, taxes, delivery costs, moderation and support costs.
+
+Do not assume that the percentages automatically guarantee profitability.
+
+### 6.2 Why these rates?
+
+### Gifts and tips: 70% creator / 30% platform
+
+Gifts and tips are relatively straightforward creator-support transactions.
+
+The creator receives the majority of the value.
+
+Arvdoul retains 30% to fund:
+
+* Payment infrastructure.
+
+* Fraud prevention.
+
+* Transaction processing overhead.
+
+* Creator support.
+
+* Financial operations.
+
+* Platform development.
+
+* Product infrastructure.
+
+* Sustainable commercial operations.
+
+The platform must transparently explain how the distributable base is calculated.
+
+### Paid publications and creator series: 65% creator / 35% platform
+
+Paid media introduces additional costs:
+
+* Storage.
+
+* Delivery bandwidth.
+
+* Media processing.
+
+* Copyright management.
+
+* Access control.
+
+* Content moderation.
+
+* Refund administration.
+
+* Piracy prevention.
+
+* Customer support.
+
+A 35% platform allocation is a reasonable starting point to model for this higher-cost product.
+
+However, expensive media delivery must be accounted for explicitly.
+
+Do not assume every creator publication has identical costs.
+
+### Memberships: 70% creator / 30% platform
+
+Recurring memberships provide more predictable revenue and support long-term creator relationships.
+
+A 70% creator allocation is the recommended starting point.
+
+Arvdoul should monetize additional advanced creator tools through optional professional plans rather than continually increasing membership commission.
+
+### Creator advertising pool: 45% creator / 55% platform
+
+Advertising is not equivalent to a gift.
+
+Arvdoul must pay for:
+
+* Advertising delivery.
+
+* Sales and advertiser acquisition.
+
+* Fraud prevention.
+
+* Campaign measurement.
+
+* Reporting.
+
+* Moderation.
+
+* Ad serving.
+
+* Video delivery.
+
+* Infrastructure.
+
+* External demand-provider costs where applicable.
+
+A 45% creator pool allocation is a reasonable starting model for a platform that must fund substantial media infrastructure.
+
+It is not a guaranteed industry benchmark or a promise of a fixed payout.
+
+Actual creator earnings must be based on finalized attributable revenue and qualified performance.
+
+### 6.3 Never calculate creator earnings from raw views alone
+
+Create a qualified-event system.
+
+Exclude or appropriately adjust:
+
+* Automated views.
+
+* Repeated artificial views.
+
+* Bot traffic.
+
+* Incentivized engagement.
+
+* Self-generated fraudulent traffic.
+
+* Invalid impressions.
+
+* Copyright-infringing content.
+
+* Reuploaded content without authorization.
+
+* Repetitive low-quality content.
+
+* Abnormal traffic patterns.
+
+* Manipulated engagement.
+
+* Invalid geographic traffic where contractual rules require restrictions.
+
+Creator earnings must use transparent, documented eligibility criteria.
+
+Creators should be able to understand why a publication is eligible, ineligible, adjusted or under review.
+
+### 6.4 Creator revenue accounting
+
+Every creator earning must be traceable to:
+
+* Creator.
+
+* Revenue source.
+
+* Publication or eligible activity.
+
+* Transaction.
+
+* Campaign, where applicable.
+
+* Gross revenue.
+
+* Taxes.
+
+* Payment processing.
+
+* Refunds.
+
+* Disputes.
+
+* Risk adjustments.
+
+* Platform allocation.
+
+* Creator allocation.
+
+* Reserve.
+
+* Settlement status.
+
+* Payout status.
+
+Never silently modify a creator's earned balance.
+
+Use immutable financial events and explicit adjustment records.
+
+### 6.5 Creator tool subscriptions
+
+Evaluate optional creator plans:
+
+* Free Creator.
+
+* Creator Plus.
+
+* Creator Professional.
+
+* Creator Business or Studio.
+
+Do not introduce artificial limitations that make the free creator experience unusable.
+
+Paid features may include:
+
+* Advanced analytics.
+
+* Scheduling.
+
+* Advanced editing tools.
+
+* Series management.
+
+* Audience insights.
+
+* Collaboration tools.
+
+* Team permissions.
+
+* Brand campaign management.
+
+* Advanced media workflows.
+
+* Customization.
+
+* Advanced publishing controls.
+
+Only charge for features that provide real, measurable value.
+
+Avoid charging creators separately for every basic publishing action.
+
+### 7\. CREATOR STUDIO
+
+Build or harden a centralized Creator Studio that connects all creator-facing systems.
+
+Do not build a dashboard containing decorative numbers and disconnected links.
+
+It must provide real operational functionality.
+
+### 7.1 Creator dashboard
+
+Include:
+
+* Earnings overview.
+
+* Available balance.
+
+* Pending balance.
+
+* Held balance.
+
+* Paid balance.
+
+* Revenue history.
+
+* Transaction history.
+
+* Payout history.
+
+* Content performance.
+
+* Audience growth.
+
+* Engagement quality.
+
+* Qualified views.
+
+* Publication performance.
+
+* Subscription performance.
+
+* Gift and tip performance.
+
+* Ad revenue.
+
+* Brand collaboration activity.
+
+* Eligibility status.
+
+* Account health.
+
+* Copyright notices.
+
+* Policy warnings.
+
+* Monetization restrictions.
+
+### 7.2 Creator analytics
+
+Provide reliable analytics for:
+
+* Content impressions.
+
+* Qualified views.
+
+* Watch time.
+
+* Completion.
+
+* Audience retention.
+
+* Saves.
+
+* Shares.
+
+* Comments.
+
+* Meaningful interactions.
+
+* Follower growth.
+
+* Returning viewers.
+
+* Audience geography where lawful and available.
+
+* Device categories.
+
+* Traffic sources.
+
+* Revenue per eligible event.
+
+* Revenue per publication.
+
+* Revenue trends.
+
+* Subscription churn.
+
+* Conversion rates.
+
+Distinguish estimates from finalized financial results.
+
+Do not display estimated ad earnings as withdrawable money.
+
+### 7.3 Creator eligibility
+
+Implement explicit eligibility rules.
+
+Consider:
+
+* Account age.
+
+* Account standing.
+
+* Verified identity where required.
+
+* Geographic eligibility.
+
+* Age requirements.
+
+* Minimum audience or engagement thresholds.
+
+* Originality.
+
+* Policy compliance.
+
+* Fraud history.
+
+* Payout readiness.
+
+* Tax and identity documentation.
+
+Use configurable policy rules.
+
+Do not scatter creator eligibility thresholds throughout frontend components and Cloud Functions.
+
+### 8\. ADVERTISING — DO NOT BUILD AROUND ADMOB BY DEFAULT
+
+Strategic decision: Do not make AdMob the core of Arvdoul's advertising business.
+
+AdMob is an advertising network, not a complete advertiser management and campaign platform.
+
+Arvdoul needs its own advertising infrastructure.
+
+The objective is to combine direct advertiser revenue with suitable external demand providers through a unified architecture.
+
+Do not integrate an SDK merely to claim that advertising is implemented.
+
+### 8.1 Recommended advertising architecture
+
+Build or harden these layers:
+
+* Advertiser accounts.
+
+* Business identity and billing.
+
+* Campaign management.
+
+* Creative management.
+
+* Campaign approval and moderation.
+
+* Placement inventory.
+
+* Audience targeting.
+
+* Budget management.
+
+* Bidding and pricing.
+
+* Ad selection.
+
+* Delivery.
+
+* Impression measurement.
+
+* Click measurement.
+
+* Conversion measurement.
+
+* Attribution.
+
+* Fraud detection.
+
+* Advertiser reporting.
+
+* Financial settlement.
+
+* Creator revenue allocation.
+
+* Refunds and disputes.
+
+* Administrative controls.
+
+These should operate as one coherent advertising system.
+
+### 8.2 External advertising providers
+
+Evaluate the actual technical and commercial suitability of:
+
+* Google Ad Manager.
+
+* Google AdMob.
+
+* Google AdSense where applicable.
+
+* AppLovin.
+
+* Unity LevelPlay.
+
+* Other suitable advertising demand and mediation providers.
+
+Do not integrate all providers.
+
+Select providers based on:
+
+* Arvdoul's current distribution model.
+
+* Web and PWA compatibility.
+
+* Android support.
+
+* Available inventory.
+
+* Country coverage.
+
+* Supported formats.
+
+* Policy restrictions.
+
+* Revenue reporting.
+
+* Mediation capability.
+
+* Payment terms.
+
+* Data requirements.
+
+* SDK performance.
+
+* Privacy requirements.
+
+* Commercial feasibility.
+
+Arvdoul currently has a React/Vite/Firebase architecture. Account for the difference between web advertising, mobile-web advertising and native mobile advertising.
+
+Do not introduce native-only SDK dependencies into a web application without a justified native application integration strategy.
+
+### 8.3 Unified ad decision engine
+
+Create one logical ad decision and delivery architecture.
+
+It should be capable of selecting from:
+
+* Direct Arvdoul campaigns.
+
+* Eligible external network demand.
+
+* Reserved inventory.
+
+* Sponsored creator placements.
+
+* Sponsored business placements.
+
+Do not allow external networks and direct campaigns to independently inject competing ads into the same placement.
+
+Define:
+
+* Placement eligibility.
+
+* Format compatibility.
+
+* User consent.
+
+* Campaign status.
+
+* Budget availability.
+
+* Audience constraints.
+
+* Frequency caps.
+
+* Advertiser priority.
+
+* Bid or pricing.
+
+* Quality scores.
+
+* Content safety.
+
+* Delivery rules.
+
+Use a fallback mechanism when no suitable advertisement is available.
+
+Do not force ads into placements where no eligible inventory exists.
+
+### 8.4 Arvdoul Ad Manager
+
+Build a real advertiser-facing product.
+
+Advertisers should be able to:
+
+* Create an advertiser account.
+
+* Submit business information.
+
+* Complete verification where necessary.
+
+* Add payment methods.
+
+* Fund an advertising balance.
+
+* Create campaigns.
+
+* Choose objectives.
+
+* Select placements.
+
+* Upload creatives.
+
+* Set targeting.
+
+* Set budgets.
+
+* Configure bidding.
+
+* Select schedules.
+
+* Submit campaigns for review.
+
+* Monitor campaign delivery.
+
+* Pause campaigns.
+
+* Resume campaigns.
+
+* Edit eligible settings.
+
+* View performance.
+
+* Export reports.
+
+* Manage invoices.
+
+* Review transaction history.
+
+Campaign objectives may include:
+
+* Brand awareness.
+
+* Reach.
+
+* Website traffic.
+
+* App promotion.
+
+* Business discovery.
+
+* Creator discovery.
+
+* Video views.
+
+* Qualified engagement.
+
+* Lead generation.
+
+* Approved conversion objectives.
+
+Only enable objectives for which measurement and attribution actually exist.
+
+### 8.5 Advertising placements
+
+Evaluate placements across:
+
+* Home.
+
+* Sparks.
+
+* Vibes.
+
+* Search.
+
+* Business discovery.
+
+* Creator discovery.
+
+* Community discovery.
+
+* Events, when appropriate.
+
+* Other relevant public surfaces.
+
+Do not place ordinary advertisements inside private personal conversations.
+
+Do not expose private messages, private Stories, restricted posts or confidential account information for advertising targeting.
+
+### 8.6 Advertising formats
+
+Support suitable formats:
+
+* Sponsored feed posts.
+
+* Sponsored media.
+
+* Sponsored creator recommendations.
+
+* Sponsored search results.
+
+* Sponsored business results.
+
+* Sponsored Stories.
+
+* Native advertisements.
+
+* Approved video advertisements.
+
+* Interstitial advertisements only where appropriate.
+
+* Rewarded advertising only where policy-compliant.
+
+All paid placements must be clearly labeled.
+
+Users must be able to distinguish advertising from organic content.
+
+### 8.7 Advertising pricing and economics
+
+Evaluate:
+
+* CPM.
+
+* CPC.
+
+* CPA.
+
+* Qualified-view pricing.
+
+* Reserved campaigns.
+
+* Auction-based bidding.
+
+* Budget pacing.
+
+* Daily limits.
+
+* Lifetime limits.
+
+* Frequency caps.
+
+* Minimum bid floors.
+
+* Advertiser credit policies.
+
+Do not invent profitable CPM floors.
+
+Do not use arbitrary minimum prices from previous reports as established economic truth.
+
+Calculate actual economics from:
+
+* Provider fees.
+
+* Ad-serving costs.
+
+* Invalid traffic.
+
+* Fill rates.
+
+* Click-through rates.
+
+* Conversion rates.
+
+* Payment costs.
+
+* Refunds.
+
+* Creator allocations.
+
+* Infrastructure.
+
+* Sales and support.
+
+Create an advertising unit economics model.
+
+Separate actual provider revenue from modeled projections.
+
+### 8.8 Advertising fraud prevention
+
+Implement server-side controls for:
+
+* Impression deduplication.
+
+* Click deduplication.
+
+* Bot detection.
+
+* Abnormal request patterns.
+
+* Repeated clicks.
+
+* Self-clicking.
+
+* Campaign abuse.
+
+* Invalid conversion events.
+
+* Suspicious advertiser activity.
+
+* Publisher manipulation.
+
+* Fraudulent creator attribution.
+
+Never reward users for clicking advertisements.
+
+Rewarded advertising must use provider-approved completion mechanisms and server-side verification where required.
+
+Rewarded benefits must not automatically become withdrawable cash earnings.
+
+### 8.9 Advertising financial lifecycle
+
+Verify this entire lifecycle:
+
+`advertiser onboarding → account verification → funding → campaign creation → creative review → campaign approval → delivery → measurement → billing → reporting → settlement → reconciliation`
+
+Also test:
+
+* Insufficient balance.
+
+* Payment failure.
+
+* Campaign rejection.
+
+* Campaign suspension.
+
+* Budget exhaustion.
+
+* Refunds.
+
+* Chargebacks.
+
+* Invalid traffic deductions.
+
+* Provider reporting delays.
+
+* Duplicate callbacks.
+
+* Partial refunds.
+
+* Advertiser account restrictions.
+
+### 9\. VERIFIED PROFILES AND PROFESSIONAL IDENTITY
+
+Verification must be a real identity and trust system.
+
+Do not treat it as merely selling a badge.
+
+### 9.1 Verification categories
+
+Support clearly differentiated verification processes for:
+
+* Individuals.
+
+* Public figures.
+
+* Creators.
+
+* Businesses.
+
+* Organizations.
+
+* Official representatives.
+
+Do not assume every category has identical evidence requirements.
+
+### 9.2 Verification lifecycle
+
+Implement:
+
+* Application.
+
+* Identity evidence submission.
+
+* Business evidence submission.
+
+* Automated checks where appropriate.
+
+* Human review.
+
+* Approval.
+
+* Rejection.
+
+* Appeal.
+
+* Renewal.
+
+* Revocation.
+
+* Expiration.
+
+* Fraud review.
+
+* Audit history.
+
+### 9.3 Verification subscriptions
+
+Paid professional plans may include:
+
+* Advanced analytics.
+
+* Business tools.
+
+* Profile customization.
+
+* Team management.
+
+* Customer communication.
+
+* Campaign management.
+
+* Priority support where operationally available.
+
+* Additional professional capabilities.
+
+Do not promise guaranteed reach, guaranteed authenticity, guaranteed account recovery or immunity from moderation.
+
+A paid subscription must not automatically guarantee identity verification.
+
+### 10\. MESSAGING — COMPLETE THE COMMUNICATION PRODUCT
+
+Chat must become a reliable communication platform.
+
+Do not treat it as a basic Firestore text-message screen.
+
+Inspect the existing implementation and complete it without duplicating its infrastructure.
+
+### 10.1 Core communication
+
+Audit and implement:
+
+* One-to-one conversations.
+
+* Group conversations.
+
+* Text messages.
+
+* Image messages.
+
+* Video messages.
+
+* Audio messages.
+
+* Voice notes.
+
+* File attachments.
+
+* Replies.
+
+* Reactions.
+
+* Message editing.
+
+* Message deletion.
+
+* Message forwarding where appropriate.
+
+* Message search.
+
+* Read receipts.
+
+* Delivery states.
+
+* Typing indicators.
+
+* Presence.
+
+* Message requests.
+
+* Conversation controls.
+
+* Muting.
+
+* Blocking.
+
+* Reporting.
+
+* Pinning.
+
+* Archiving.
+
+* Disappearing messages where supported.
+
+### 10.2 Reliability
+
+Implement:
+
+* Offline message composition.
+
+* Durable send queues.
+
+* Retry.
+
+* Idempotency.
+
+* Duplicate prevention.
+
+* Ordered conversation history.
+
+* Pagination.
+
+* Attachment recovery.
+
+* Network reconnection.
+
+* Read-state synchronization.
+
+* Multi-device synchronization.
+
+* Failed-message handling.
+
+* Message deletion propagation.
+
+* Notification synchronization.
+
+Do not implement expensive listeners for every conversation simultaneously.
+
+Use bounded listeners and efficient conversation indexing.
+
+### 10.3 Calls
+
+Evaluate voice and video calling.
+
+Before implementation, establish:
+
+* Provider choice.
+
+* Signaling architecture.
+
+* Media transport.
+
+* TURN requirements.
+
+* Network costs.
+
+* Call permissions.
+
+* Background behavior.
+
+* Call notifications.
+
+* Call failure recovery.
+
+* Abuse prevention.
+
+* Privacy.
+
+* Regional reliability.
+
+Do not build a superficial call button that cannot establish reliable calls.
+
+### 10.4 Privacy and encryption
+
+Make an explicit architectural decision about end-to-end encryption.
+
+Do not claim messages are end-to-end encrypted unless the actual implementation supports that guarantee.
+
+If encryption is implemented, evaluate:
+
+* Key generation.
+
+* Key storage.
+
+* Device identity.
+
+* Multi-device key synchronization.
+
+* Key rotation.
+
+* Recovery.
+
+* Group encryption.
+
+* Forward secrecy.
+
+* Device revocation.
+
+* Attachment encryption.
+
+* Backup encryption.
+
+* Metadata exposure.
+
+Do not access private message content for advertising or unrelated analytics.
+
+### 10.5 Business messaging
+
+Commercial messaging is a major potential revenue source.
+
+Evaluate:
+
+* Business inboxes.
+
+* Multiple staff members.
+
+* Team permissions.
+
+* Assignment.
+
+* Automated replies.
+
+* Business profiles.
+
+* Customer labels.
+
+* Business analytics.
+
+* Customer support workflows.
+
+* Approved templates.
+
+* Click-to-message campaigns.
+
+* Business API capabilities.
+
+Keep ordinary personal conversations separate from commercial messaging products.
+
+### 11\. SEARCH AND DISCOVERY
+
+Search must be a complete discovery system.
+
+It must not be a simple text input that queries one collection.
+
+### 11.1 Searchable entities
+
+Evaluate support for:
+
+* People.
+
+* Creators.
+
+* Posts.
+
+* Sparks publications.
+
+* Public Vibes content where appropriate.
+
+* Communities.
+
+* Groups.
+
+* Events.
+
+* Topics.
+
+* Businesses.
+
+* Other discoverable public entities.
+
+Marketplace product search remains subject to the Marketplace freeze.
+
+### 11.2 Search capabilities
+
+Implement where justified:
+
+* Autocomplete.
+
+* Recent searches.
+
+* Search suggestions.
+
+* Typo tolerance.
+
+* Filters.
+
+* Sorting.
+
+* Relevance scoring.
+
+* Freshness.
+
+* Semantic retrieval.
+
+* Search history controls.
+
+* Block and privacy filtering.
+
+* Report handling.
+
+* Safe search.
+
+* Empty states.
+
+* No-result recommendations.
+
+Do not expose private or restricted content through search.
+
+### 11.3 Search monetization
+
+Support clearly labeled sponsored discovery:
+
+* Sponsored creator results.
+
+* Sponsored business results.
+
+* Sponsored content.
+
+* Sponsored topics where appropriate.
+
+Paid ranking must not silently replace organic relevance.
+
+Do not allow advertisers to purchase misleading identities or impersonate another entity.
+
+### 12\. COMMUNITIES, GROUPS AND EVENTS
+
+These systems must be complete products, not basic CRUD screens.
+
+### 12.1 Communities
+
+Evaluate:
+
+* Public communities.
+
+* Private communities.
+
+* Restricted communities.
+
+* Membership requests.
+
+* Membership approval.
+
+* Roles.
+
+* Permissions.
+
+* Moderators.
+
+* Rules.
+
+* Discussions.
+
+* Posts.
+
+* Media.
+
+* Announcements.
+
+* Polls.
+
+* Events.
+
+* Reports.
+
+* Bans.
+
+* Mutes.
+
+* Appeals.
+
+* Member discovery.
+
+* Community search.
+
+* Analytics.
+
+### 12.2 Groups
+
+Distinguish community-style public participation from private group collaboration.
+
+Implement appropriate:
+
+* Group creation.
+
+* Invitations.
+
+* Join requests.
+
+* Membership limits.
+
+* Roles.
+
+* Permissions.
+
+* Admin transfer.
+
+* Member removal.
+
+* Group media.
+
+* Group messaging.
+
+* Group announcements.
+
+* Group events.
+
+* Privacy.
+
+* Moderation.
+
+* Notifications.
+
+### 12.3 Events
+
+Events should be treated as a complete product.
+
+Evaluate:
+
+* Event creation.
+
+* Event editing.
+
+* Event visibility.
+
+* Location.
+
+* Time zones.
+
+* Online events.
+
+* Physical events.
+
+* RSVP.
+
+* Attendance.
+
+* Guest management.
+
+* Invitations.
+
+* Event discussions.
+
+* Event media.
+
+* Reminders.
+
+* Calendar integration.
+
+* Host management.
+
+* Event reporting.
+
+* Cancellation.
+
+* Rescheduling.
+
+* Ticketing readiness.
+
+Do not introduce ticket sales without an appropriate payment, refund and settlement lifecycle.
+
+### 13\. PROFILES AND SOCIAL GRAPH
+
+Preserve the existing profile architecture and its established decisions.
+
+Inspect the existing profile implementation before changing it.
+
+The existing system includes ownership-aware profile views, privacy-sensitive perspectives, connection relationships, level gates, creator capabilities and treasury visibility.
+
+Do not bypass these systems with new frontend-only logic.
+
+### 13.1 Profile types
+
+Support the appropriate capabilities for:
+
+* Personal accounts.
+
+* Creator accounts.
+
+* Professional accounts.
+
+* Business accounts.
+
+* Organization accounts.
+
+Do not force all profile types into one identical data structure if their capabilities differ.
+
+### 13.2 Social graph
+
+Inspect and harden:
+
+* Friend requests.
+
+* Friend acceptance.
+
+* Friend removal.
+
+* Followers.
+
+* Following.
+
+* Blocked users.
+
+* Restricted users.
+
+* Muted users.
+
+* Connection recommendations.
+
+* Privacy controls.
+
+* Level-based access.
+
+* Creator eligibility.
+
+* Relationship state synchronization.
+
+The existing Friends-first progression and Level 3/Creator access rules must be preserved unless a demonstrated correctness or security issue requires a documented migration.
+
+### 13.3 Profile privacy
+
+Privacy must be enforced server-side.
+
+Do not rely on hiding frontend components.
+
+Test:
+
+* Profile ownership.
+
+* Public access.
+
+* Friends-only access.
+
+* Follower access.
+
+* Restricted access.
+
+* Blocked accounts.
+
+* Deleted accounts.
+
+* Suspended accounts.
+
+* Private metrics.
+
+* Private posts.
+
+* Creator information.
+
+* Treasury information.
+
+Fail closed whenever authorization cannot be established.
+
+### 14\. SUBSCRIPTIONS AND RECURRING REVENUE
+
+Subscriptions must have a coherent lifecycle.
+
+Evaluate:
+
+* Creator memberships.
+
+* Professional subscriptions.
+
+* Business subscriptions.
+
+* Premium platform subscriptions.
+
+* Paid community memberships.
+
+* Other existing subscription products.
+
+For every subscription, establish:
+
+* Product definition.
+
+* Price.
+
+* Billing interval.
+
+* Eligibility.
+
+* Trial rules.
+
+* Renewal.
+
+* Cancellation.
+
+* Grace period.
+
+* Failed payment.
+
+* Recovery.
+
+* Refund.
+
+* Proration.
+
+* Upgrade.
+
+* Downgrade.
+
+* Expiration.
+
+* Access revocation.
+
+* Webhook idempotency.
+
+* Invoice history.
+
+* Tax handling.
+
+Do not grant recurring benefits twice when Stripe or another provider sends duplicate events.
+
+Do not remove benefits prematurely during a valid billing grace period.
+
+Do not grant access solely because the frontend believes a payment succeeded.
+
+Use authoritative provider events and server-side entitlement checks.
+
+### 15\. COINS, GIFTS AND THE INTERNAL ECONOMY
+
+Arvdoul's coin system must be secure and financially auditable.
+
+Do not allow clients to write authoritative coin balances.
+
+Inspect the existing canonical balance architecture and preserve it.
+
+### 15.1 Coin system
+
+Evaluate:
+
+* Coin packages.
+
+* Purchases.
+
+* Grants.
+
+* Gifts.
+
+* Tips.
+
+* Boosts.
+
+* Paid content.
+
+* Refunds.
+
+* Reversals.
+
+* Expiration, if applicable.
+
+* Promotional coins.
+
+* Purchased coins.
+
+* Creator-redeemable earnings.
+
+* Non-withdrawable rewards.
+
+Distinguish purchased coins from promotional coins and earned creator balances.
+
+Do not treat every coin as equivalent to cash.
+
+### 15.2 Financial ledger
+
+Use an immutable, auditable transaction model.
+
+Every financial operation must have:
+
+* Unique transaction identifier.
+
+* Idempotency key.
+
+* User or account identity.
+
+* Transaction type.
+
+* Currency.
+
+* Amount.
+
+* Source.
+
+* Destination.
+
+* Status.
+
+* Provider reference.
+
+* Timestamp.
+
+* Related transaction.
+
+* Reversal reference where applicable.
+
+Use atomic transactions or appropriate ledger-safe mechanisms.
+
+Prevent:
+
+* Double spending.
+
+* Negative balances.
+
+* Duplicate grants.
+
+* Concurrent overspending.
+
+* Duplicate webhook processing.
+
+* Untracked reversals.
+
+* Unauthorized balance changes.
+
+### 15.3 Financial controls
+
+Preserve and verify existing:
+
+* Kill switches.
+
+* Reconciliation.
+
+* Payout controls.
+
+* Ledger explorer.
+
+* Financial dashboard.
+
+* Transaction exception management.
+
+* Creator settlement.
+
+* Refund management.
+
+Do not make financial operations dependent on frontend validation.
+
+### 16\. CREATOR PAYOUTS AND FINANCIAL OPERATIONS
+
+A payout button does not constitute a complete payout system.
+
+### 16.1 Payout lifecycle
+
+Implement and verify:
+
+`creator eligibility → identity verification → payout onboarding → earnings qualification → reserve → available balance → withdrawal request → risk checks → approval → provider transfer → settlement → reconciliation`
+
+Also support:
+
+* Rejection.
+
+* Cancellation.
+
+* Provider failure.
+
+* Transfer reversal.
+
+* Disputes.
+
+* Suspicious accounts.
+
+* Incorrect payout details.
+
+* Currency conversion.
+
+* Tax documentation.
+
+* Account restrictions.
+
+### 16.2 Nigeria and international readiness
+
+Do not assume that every payment or payout provider supports every country and currency.
+
+Evaluate actual provider availability for:
+
+* Nigeria.
+
+* Other supported African markets.
+
+* International creators.
+
+* Cross-border payments.
+
+* Supported payout currencies.
+
+* Identity verification.
+
+* Tax documentation.
+
+* FX conversion.
+
+* Payment fees.
+
+Do not promise withdrawal methods that are not operationally supported.
+
+### 16.3 Financial reporting
+
+Separate:
+
+* Revenue.
+
+* Deferred revenue.
+
+* Customer balances.
+
+* Coin liabilities.
+
+* Creator liabilities.
+
+* Advertiser liabilities.
+
+* Refund reserves.
+
+* Disputes.
+
+* Processing fees.
+
+* Infrastructure expenses.
+
+* Creator compensation.
+
+* Taxes.
+
+* Operating expenses.
+
+* Actual profit.
+
+Do not classify purchased coins or prepaid advertiser funds as earned platform revenue simply because money has entered a payment account.
+
+Distinguish cash flow from recognized revenue.
+
+### 17\. MONETIZATION BEYOND COINS AND ADS
+
+Evaluate every commercially appropriate revenue stream.
+
+Do not force every possible monetization feature into the product.
+
+Build only when the product, user demand, compliance, operational capacity and economics justify it.
+
+### 17.1 Creator economy
+
+* Gifts.
+
+* Tips.
+
+* Memberships.
+
+* Paid publications.
+
+* Paid series.
+
+* Livestream monetization.
+
+* Qualified advertising share.
+
+* Brand collaborations.
+
+* Creator professional plans.
+
+### 17.2 Business revenue
+
+* Business subscriptions.
+
+* Business profile capabilities.
+
+* Team seats.
+
+* Business inbox.
+
+* Customer communication.
+
+* Business analytics.
+
+* Campaign management.
+
+* Sponsored business discovery.
+
+* Approved messaging services.
+
+### 17.3 Advertising
+
+* Direct advertising.
+
+* External network demand.
+
+* Sponsored content.
+
+* Sponsored search.
+
+* Sponsored Stories.
+
+* Sponsored creator discovery.
+
+* Business campaigns.
+
+### 17.4 Platform subscriptions
+
+Evaluate premium platform subscriptions with genuine benefits.
+
+Potential capabilities:
+
+* Advanced customization.
+
+* Enhanced productivity.
+
+* Additional privacy controls where appropriate.
+
+* Premium platform tools.
+
+* Advanced account management.
+
+* Additional storage only where economically justified.
+
+* Premium support only where operationally available.
+
+Do not sell basic safety, account security or essential privacy as premium features.
+
+### 17.5 Referral and loyalty systems
+
+Evaluate:
+
+* Referral rewards.
+
+* Creator invitations.
+
+* Business referrals.
+
+* Community growth.
+
+* Loyalty.
+
+* Promotional credits.
+
+Prevent:
+
+* Self-referrals.
+
+* Multi-account abuse.
+
+* Fake identities.
+
+* Referral farming.
+
+* Reward exploitation.
+
+Do not make referral rewards cash liabilities without an approved financial model.
+
+### 18\. ANALYTICS, MEASUREMENT AND EXPERIMENTATION
+
+Arvdoul needs a unified measurement architecture.
+
+Do not create unrelated analytics implementations for every feature.
+
+Establish consistent event definitions and ownership.
+
+### 18.1 Product analytics
+
+Measure:
+
+* Activation.
+
+* Retention.
+
+* Daily active users.
+
+* Monthly active users.
+
+* Session duration.
+
+* Feature adoption.
+
+* Feed satisfaction.
+
+* Search success.
+
+* Messaging reliability.
+
+* Creator activation.
+
+* Creator retention.
+
+* Upload success.
+
+* Media-processing success.
+
+* Community participation.
+
+* Event participation.
+
+### 18.2 Commercial analytics
+
+Measure:
+
+* Gross merchandise/payment volume where applicable.
+
+* Gross revenue.
+
+* Net revenue.
+
+* Recognized revenue.
+
+* Deferred revenue.
+
+* Creator payouts.
+
+* Advertising revenue.
+
+* Subscription revenue.
+
+* Payment fees.
+
+* Refunds.
+
+* Disputes.
+
+* Fraud losses.
+
+* Infrastructure costs.
+
+* Contribution margin.
+
+* Customer acquisition cost.
+
+* Lifetime value.
+
+* Churn.
+
+* Revenue per active user.
+
+* Revenue per creator.
+
+* Revenue per advertiser.
+
+Do not confuse transaction volume with revenue.
+
+Do not confuse revenue with profit.
+
+### 18.3 Experimentation
+
+Create controlled experimentation capabilities for:
+
+* Feed ranking.
+
+* Discovery.
+
+* Onboarding.
+
+* Creator tools.
+
+* Advertising density.
+
+* Pricing.
+
+* Subscription conversion.
+
+* Retention improvements.
+
+Use stable experiment assignment.
+
+Avoid exposing users to inconsistent financial terms or unapproved pricing experiments.
+
+### 19\. PERFORMANCE — ARVDOUL MUST WORK ON LOW-END AND HIGH-END DEVICES
+
+Performance is a platform-wide requirement.
+
+Arvdoul currently has reported slowdowns on low-end devices and occasional slowdowns on higher-end devices.
+
+Treat this as a major product problem.
+
+Do not assume the problem is caused by one component.
+
+### 19.1 Establish measurable baselines
+
+Measure:
+
+* Initial load.
+
+* Time to interactive.
+
+* Largest contentful paint.
+
+* Interaction responsiveness.
+
+* Route transition time.
+
+* Memory consumption.
+
+* JavaScript bundle size.
+
+* Long tasks.
+
+* React render frequency.
+
+* Firestore reads.
+
+* Firestore writes.
+
+* Listener count.
+
+* Network requests.
+
+* Image decoding.
+
+* Video startup.
+
+* Upload performance.
+
+* Battery impact where measurable.
+
+Test low-end Android devices and realistic mobile network conditions.
+
+### 19.2 React performance
+
+Inspect:
+
+* Unnecessary renders.
+
+* Excessive context updates.
+
+* Expensive selectors.
+
+* Unstable callbacks.
+
+* Large component trees.
+
+* Overly broad subscriptions.
+
+* Repeated data transformations.
+
+* Unnecessary state duplication.
+
+* Memory leaks.
+
+* Effects without cleanup.
+
+* Race conditions.
+
+* Stale asynchronous updates.
+
+Use memoization only where profiling justifies it.
+
+Do not wrap every component in `memo` without evidence.
+
+### 19.3 Firebase performance
+
+Inspect:
+
+* Unbounded collection queries.
+
+* Missing indexes.
+
+* N+1 reads.
+
+* Excessive document listeners.
+
+* Duplicate requests.
+
+* Oversized documents.
+
+* Repeated profile reads.
+
+* Inefficient feed queries.
+
+* Excessive counter writes.
+
+* Unnecessary real-time synchronization.
+
+Implement:
+
+* Cursor pagination.
+
+* Read deduplication.
+
+* Appropriate caching.
+
+* Listener lifecycle management.
+
+* Aggregation where appropriate.
+
+* Batched operations.
+
+* Transactional updates where necessary.
+
+* Offline persistence where appropriate.
+
+### 19.4 Media performance
+
+Optimize:
+
+* Image formats.
+
+* Responsive images.
+
+* Thumbnail sizes.
+
+* Video renditions.
+
+* Adaptive delivery.
+
+* Lazy loading.
+
+* Preloading.
+
+* Media caching.
+
+* Upload concurrency.
+
+* Processing concurrency.
+
+Do not preload every video in Sparks.
+
+Do not decode multiple large videos unnecessarily.
+
+Do not use excessive blur, large animated backdrops or expensive visual filters on low-end devices.
+
+### 19.5 Bundle and route architecture
+
+Inspect opportunities for:
+
+* Route-level code splitting.
+
+* Lazy loading.
+
+* Deferred non-critical modules.
+
+* Dependency reduction.
+
+* Tree shaking.
+
+* Smaller initial bundles.
+
+* Worker-based processing where appropriate.
+
+* Correct cache headers.
+
+Do not break existing routing or authentication boundaries.
+
+### 20\. SECURITY, PRIVACY AND TRUST
+
+Perform a comprehensive security audit.
+
+### 20.1 Authentication
+
+Preserve and verify existing:
+
+* Email authentication.
+
+* Phone OTP.
+
+* Google authentication.
+
+* Email verification.
+
+* Profile setup.
+
+* Session handling.
+
+* Account recovery.
+
+* Multi-factor authentication where implemented.
+
+Investigate existing authentication errors and permission failures rather than hiding them with frontend fallbacks.
+
+### 20.2 Authorization
+
+Inspect every sensitive operation.
+
+Enforce server-side access controls for:
+
+* Profiles.
+
+* Connections.
+
+* Private posts.
+
+* Stories.
+
+* Messages.
+
+* Groups.
+
+* Communities.
+
+* Payments.
+
+* Coins.
+
+* Creator earnings.
+
+* Advertiser balances.
+
+* Campaigns.
+
+* Payouts.
+
+* Verification.
+
+* Administrative functions.
+
+Use Firestore rules and trusted server-side authorization together.
+
+Never rely on hidden buttons or client-side role checks.
+
+### 20.3 Abuse prevention
+
+Evaluate:
+
+* Spam.
+
+* Bots.
+
+* Fake accounts.
+
+* Impersonation.
+
+* Harassment.
+
+* Scams.
+
+* Financial fraud.
+
+* Upload abuse.
+
+* Message abuse.
+
+* Creator manipulation.
+
+* Advertising fraud.
+
+* Community abuse.
+
+* Coordinated reporting abuse.
+
+### 20.4 Moderation
+
+Build a coherent moderation lifecycle:
+
+* Report submission.
+
+* Evidence collection.
+
+* Automated triage.
+
+* Human review.
+
+* Enforcement.
+
+* Appeal.
+
+* Reversal.
+
+* Audit history.
+
+* Repeat-offender detection.
+
+Use consistent enforcement across Home, Sparks, Vibes, Chat, Communities, Groups, Search and Profiles.
+
+### 20.5 Data privacy
+
+Implement data minimization.
+
+Do not expose private information through analytics, logging, search or advertising.
+
+Evaluate:
+
+* Data retention.
+
+* Data export.
+
+* Account deletion.
+
+* Content deletion.
+
+* Media deletion.
+
+* Consent.
+
+* Tracking preferences.
+
+* Notification preferences.
+
+* Privacy settings.
+
+* Third-party data sharing.
+
+### 21\. ADMINISTRATION AND OPERATIONAL CONTROL
+
+Arvdoul requires more than a financial dashboard.
+
+Inspect the existing admin architecture and develop a unified operational control environment.
+
+### 21.1 Admin capabilities
+
+Evaluate and harden:
+
+* User management.
+
+* Creator management.
+
+* Business management.
+
+* Verification review.
+
+* Moderation.
+
+* Reports.
+
+* Appeals.
+
+* Advertising management.
+
+* Campaign review.
+
+* Financial operations.
+
+* Payout management.
+
+* Subscription management.
+
+* Community management.
+
+* Group management.
+
+* Event management.
+
+* System health.
+
+* Feature flags.
+
+* Incident management.
+
+* Audit logs.
+
+### 21.2 Administrative security
+
+Use:
+
+* Role-based access.
+
+* Least privilege.
+
+* Sensitive-action confirmation.
+
+* Audit logging.
+
+* Session validation.
+
+* Server-side authorization.
+
+* Separation of duties for high-risk financial actions.
+
+Do not allow ordinary administrators to silently modify financial records.
+
+Do not allow a single unreviewed administrative action to transfer or destroy large financial balances.
+
+### 21.3 Operational dashboards
+
+Provide actual operational metrics:
+
+* Authentication failures.
+
+* Upload failures.
+
+* Media-processing failures.
+
+* Messaging delivery failures.
+
+* Notification failures.
+
+* Payment failures.
+
+* Webhook failures.
+
+* Payout failures.
+
+* Reconciliation exceptions.
+
+* Advertising delivery problems.
+
+* High-cost queries.
+
+* Function errors.
+
+* Suspicious activity.
+
+Use real telemetry, not fabricated dashboard figures.
+
+### 22\. NOTIFICATIONS
+
+Notifications must work across the platform.
+
+Audit the existing FCM implementation.
+
+Support relevant events from:
+
+* Connections.
+
+* Messages.
+
+* Vibes.
+
+* Sparks.
+
+* Home.
+
+* Comments.
+
+* Reactions.
+
+* Mentions.
+
+* Communities.
+
+* Groups.
+
+* Events.
+
+* Subscriptions.
+
+* Gifts.
+
+* Earnings.
+
+* Payouts.
+
+* Advertiser campaigns.
+
+* Security events.
+
+Implement:
+
+* In-app notifications.
+
+* Push notifications.
+
+* Read state.
+
+* Unread counts.
+
+* Deduplication.
+
+* Preferences.
+
+* Quiet hours where supported.
+
+* Grouping.
+
+* Deep links.
+
+* Delivery tracking.
+
+* Retry handling.
+
+* Token rotation.
+
+* Invalid-token cleanup.
+
+Do not create excessive notifications for every minor activity.
+
+Do not expose private message content in notifications unless the user's privacy settings and the messaging architecture permit it.
+
+### 23\. DESIGN SYSTEM — ARVDOUL AETHER GLASS
+
+Preserve the established Arvdoul design identity.
+
+Use the existing design-token architecture.
+
+The permanent visual direction is Arvdoul Aether Glass.
+
+Requirements:
+
+* Premium liquid-glass material.
+
+* Stronger material depth.
+
+* Controlled translucency.
+
+* Optical layering.
+
+* Adaptive light and dark themes.
+
+* Refined surface hierarchy.
+
+* Clear typography.
+
+* Strong readability.
+
+* Consistent spacing.
+
+* Responsive composition.
+
+* Accessible contrast.
+
+* Zero decorative glow.
+
+Do not introduce glowing borders, glowing cards, excessive neon, unnecessary light beams or visual noise.
+
+Glass must be adaptive.
+
+Do not use the same opacity, blur, border and contrast values indiscriminately in every context.
+
+Evaluate surfaces according to:
+
+* Background complexity.
+
+* Foreground contrast.
+
+* Theme.
+
+* Device performance.
+
+* Interaction state.
+
+* Surface elevation.
+
+* Accessibility.
+
+Do not make everything glass.
+
+Use solid surfaces when they provide better readability or performance.
+
+Preserve the seven-destination bottom navigation.
+
+Maintain visual consistency across Home, Sparks, Chat, Create, Profile, Vibes and Alerts.
+
+Do not redesign the whole application merely to demonstrate a new visual style.
+
+### 24\. ARCHITECTURE AND CODE QUALITY
+
+Inspect existing architecture before introducing new abstractions.
+
+Prefer:
+
+* Reusable domain services.
+
+* Feature-based organization.
+
+* Clear ownership boundaries.
+
+* Explicit data contracts.
+
+* Shared validation.
+
+* Centralized authorization.
+
+* Centralized financial logic.
+
+* Typed or otherwise validated boundaries.
+
+* Consistent error handling.
+
+* Predictable state management.
+
+* Testable business logic.
+
+Avoid:
+
+* Giant components.
+
+* Monolithic Cloud Functions.
+
+* Circular dependencies.
+
+* Duplicate services.
+
+* Hidden side effects.
+
+* Scattered financial calculations.
+
+* Inconsistent status strings.
+
+* Unbounded queries.
+
+* Repeated schema definitions.
+
+* Unnecessary abstractions.
+
+* Overengineering.
+
+Keep shared logic consistent between frontend and backend where appropriate.
+
+If the project uses JavaScript, do not introduce a broad TypeScript migration simply because TypeScript is preferred. Evaluate migration costs and compatibility first.
+
+Do not create a new architecture that existing code cannot safely integrate with.
+
+### 25\. FINANCIAL AND COMMERCIAL MODELLING
+
+Create a realistic unit economics model.
+
+Do not claim Arvdoul will become profitable based on invented CPMs, estimated payment fees or hypothetical user counts.
+
+For every commercial system, calculate:
+
+Gross transaction value
+
+Minus applicable:
+
+* Taxes.
+
+* Payment processing.
+
+* Refunds.
+
+* Chargebacks.
+
+* Provider fees.
+
+* Creator allocations.
+
+* Delivery costs.
+
+* Variable infrastructure costs.
+
+* Other directly attributable costs.
+
+Then determine:
+
+* Net revenue.
+
+* Contribution margin.
+
+* Operating expense allocation.
+
+* Actual operating result.
+
+Distinguish:
+
+* Actual production data.
+
+* Provider-reported data.
+
+* Internal estimates.
+
+* Scenario assumptions.
+
+* Unknown costs.
+
+Model low, base and high scenarios.
+
+Include sensitivity analysis for:
+
+* User growth.
+
+* Creator growth.
+
+* Upload volume.
+
+* Average media duration.
+
+* Video delivery.
+
+* Ad fill.
+
+* CPM.
+
+* CTR.
+
+* Conversion.
+
+* Payment failures.
+
+* Refunds.
+
+* Disputes.
+
+* Creator earnings.
+
+* Storage.
+
+* Bandwidth.
+
+* Processing.
+
+* Moderation.
+
+* Support.
+
+The model must identify when a product becomes unprofitable as usage grows.
+
+Do not increase creator commissions simply to hide infrastructure inefficiency.
+
+Optimize the underlying infrastructure first.
+
+### 26\. REQUIRED SYSTEM-TO-SYSTEM INTEGRATION
+
+A major failure mode in complex platforms is implementing each feature independently.
+
+Arvdoul must work as one connected system.
+
+Audit and verify the following integrations.
+
+| System         | Required integrations                                                       |
+| -------------- | --------------------------------------------------------------------------- |
+| Home           | Profiles, social graph, Sparks, Communities, Events, Ads, Search            |
+| Sparks         | Creator Studio, Uploads, Media Processing, Discovery, Analytics, Gifts, Ads |
+| Vibes          | Profiles, Social Graph, Media, Privacy, Notifications, Creator Tools        |
+| Chat           | Profiles, Social Graph, Notifications, Media, Business Accounts             |
+| Search         | Profiles, Home, Sparks, Communities, Groups, Events, Businesses, Ads        |
+| Profiles       | Social Graph, Verification, Creator Studio, Business Tools, Privacy         |
+| Communities    | Profiles, Groups, Chat, Events, Notifications, Monetization                 |
+| Groups         | Profiles, Chat, Communities, Events, Notifications                          |
+| Events         | Profiles, Communities, Groups, Notifications, Payments when applicable      |
+| Creator Studio | Sparks, Vibes, Analytics, Gifts, Subscriptions, Ads, Payouts                |
+| Ads            | Home, Sparks, Vibes, Search, Businesses, Analytics, Finance                 |
+| Subscriptions  | Profiles, Creator Studio, Businesses, Communities, Finance                  |
+| Coins          | Gifts, Tips, Boosts, Creator Economy, Payments, Finance                     |
+| Finance        | Coins, Ads, Subscriptions, Payouts, Refunds, Admin                          |
+| Notifications  | All relevant product systems                                                |
+| Moderation     | All public and user-generated content systems                               |
+| Admin          | All operational and commercial systems                                      |
+
+These are integration requirements, not instructions to force every feature into every other feature.
+
+Respect boundaries and data ownership.
+
+### 27\. TESTING AND VERIFICATION
+
+Testing must establish that the system works.
+
+A passing build is not proof of production readiness.
+
+### 27.1 Static and unit tests
+
+Test:
+
+* Financial calculations.
+
+* Permission decisions.
+
+* Eligibility rules.
+
+* Ranking logic.
+
+* Upload validation.
+
+* Campaign eligibility.
+
+* Subscription state transitions.
+
+* Creator allocations.
+
+* Refunds.
+
+* Reversals.
+
+* Idempotency.
+
+* Data validation.
+
+* Error handling.
+
+### 27.2 Integration tests
+
+Test real interactions between:
+
+* Frontend and backend.
+
+* Firebase Auth and Firestore.
+
+* Firestore and Cloud Functions.
+
+* Storage and media processing.
+
+* Payment providers and webhooks.
+
+* Advertising and reporting.
+
+* Creator earnings and payouts.
+
+* Notifications and application state.
+
+### 27.3 Security tests
+
+Test:
+
+* Unauthorized reads.
+
+* Unauthorized writes.
+
+* Cross-user access.
+
+* Role escalation.
+
+* Balance manipulation.
+
+* Duplicate transactions.
+
+* Webhook forgery.
+
+* Upload abuse.
+
+* Private-content leakage.
+
+* Admin privilege abuse.
+
+* Campaign budget manipulation.
+
+### 27.4 Concurrency tests
+
+Test:
+
+* Simultaneous coin spending.
+
+* Duplicate purchase callbacks.
+
+* Simultaneous withdrawal requests.
+
+* Concurrent campaign spending.
+
+* Repeated message submission.
+
+* Concurrent upload completion.
+
+* Duplicate story views.
+
+* Subscription renewal events.
+
+* Refund and payout race conditions.
+
+### 27.5 Failure-injection tests
+
+Test:
+
+* Network interruption.
+
+* Storage failure.
+
+* Function timeout.
+
+* Provider outage.
+
+* Invalid webhook.
+
+* Duplicate webhook.
+
+* Database contention.
+
+* Insufficient balance.
+
+* Expired authentication.
+
+* Interrupted upload.
+
+* Failed transcoding.
+
+* Failed payout.
+
+* Partial settlement.
+
+### 27.6 Emulator and provider verification
+
+Use Firebase emulators where appropriate.
+
+If an emulator cannot run, identify the exact reason.
+
+Do not describe skipped emulator tests as passing.
+
+Use provider test modes where available.
+
+Do not claim that Stripe, Connect, external advertising, payout providers or production financial reconciliation have been verified without actual evidence.
+
+### 28\. IMPLEMENTATION EXECUTION STRATEGY
+
+Do not attempt an uncontrolled rewrite of the entire platform.
+
+Work in controlled, dependency-aware phases.
+
+### Phase 0 — Repository and system intelligence
+
+* Inspect the entire codebase.
+
+* Map architecture.
+
+* Identify system ownership.
+
+* Verify previous reports.
+
+* Establish current tests.
+
+* Identify critical risks.
+
+* Create a prioritized remediation plan.
+
+Do not begin large feature expansion before understanding the current system.
+
+### Phase 1 — Critical stability and security
+
+Prioritize:
+
+* Authentication.
+
+* Authorization.
+
+* Firestore rules.
+
+* Storage rules.
+
+* Financial integrity.
+
+* Broken user journeys.
+
+* Data corruption.
+
+* Critical performance problems.
+
+* Existing production errors.
+
+### Phase 2 — Core social systems
+
+Harden:
+
+* Profiles.
+
+* Social graph.
+
+* Home.
+
+* Search.
+
+* Notifications.
+
+* Chat.
+
+* Communities.
+
+* Groups.
+
+* Events.
+
+### Phase 3 — Creator and media systems
+
+Harden:
+
+* Sparks.
+
+* Vibes.
+
+* Uploads.
+
+* Editing.
+
+* Media processing.
+
+* Creator Studio.
+
+* Creator analytics.
+
+* Content moderation.
+
+* Creator eligibility.
+
+### Phase 4 — Commercial systems
+
+Harden:
+
+* Advertising.
+
+* Advertiser accounts.
+
+* Campaign management.
+
+* Sponsored discovery.
+
+* Creator monetization.
+
+* Subscriptions.
+
+* Coins.
+
+* Gifts.
+
+* Tips.
+
+* Financial ledgers.
+
+* Payouts.
+
+### Phase 5 — Business and professional ecosystem
+
+Harden:
+
+* Business profiles.
+
+* Verification.
+
+* Business inbox.
+
+* Team permissions.
+
+* Business analytics.
+
+* Brand collaboration.
+
+* Advertiser tools.
+
+### Phase 6 — Operational excellence
+
+Harden:
+
+* Admin.
+
+* Moderation.
+
+* Financial reconciliation.
+
+* Analytics.
+
+* Monitoring.
+
+* Incident response.
+
+* Performance.
+
+* Cost controls.
+
+* Data retention.
+
+* Recovery.
+
+These phases are not permission to ignore critical dependencies. If a later-phase dependency is necessary to fix a critical issue, address it at the appropriate point.
+
+### 29\. MIGRATION AND CHANGE MANAGEMENT
+
+Every schema, financial or architecture change must be controlled.
+
+Before a migration:
+
+* Identify all affected collections.
+
+* Identify all readers.
+
+* Identify all writers.
+
+* Identify all Cloud Functions.
+
+* Identify all indexes.
+
+* Identify all security rules.
+
+* Identify old clients that may still use the previous schema.
+
+* Establish backward compatibility.
+
+* Define migration order.
+
+* Define rollback.
+
+* Test against representative data.
+
+* Document operational risks.
+
+Prefer additive migrations.
+
+Do not perform destructive migrations without explicit authorization.
+
+Do not remove fields merely because a new implementation no longer uses them.
+
+Do not change the interpretation of historical financial records.
+
+Do not silently change existing creator balances, subscriptions, coin packages, commission rates, reserves, payout thresholds or eligibility.
+
+### 30\. STRICT RULES FOR IMPLEMENTING FINANCIAL CHANGES
+
+The following require explicit approval before changing production behavior:
+
+* Creator commission percentages.
+
+* Platform commission percentages.
+
+* Coin package pricing.
+
+* Subscription pricing.
+
+* Payout thresholds.
+
+* Payout schedules.
+
+* Creator eligibility.
+
+* Ad revenue allocation.
+
+* Financial reserves.
+
+* Refund policies.
+
+* Tax treatment.
+
+* Advertiser billing rules.
+
+* Paid-content pricing.
+
+* Existing user financial balances.
+
+You may:
+
+* Audit these systems.
+
+* Identify problems.
+
+* Model alternative policies.
+
+* Implement isolated tests.
+
+* Prepare migration proposals.
+
+* Build configurable policy infrastructure.
+
+* Document recommended changes.
+
+You may not silently activate new commercial terms.
+
+Where an existing policy conflicts with the recommendations in this directive, document the conflict and provide a safe migration proposal.
+
+### 31\. THINGS YOU MUST NOT DO
+
+Do not:
+
+* Rewrite the application from scratch.
+
+* Create duplicate feature implementations.
+
+* Create duplicate financial ledgers.
+
+* Replace working services without justification.
+
+* Use mock financial data.
+
+* Use fabricated analytics.
+
+* Claim production readiness without proof.
+
+* Mark skipped tests as passed.
+
+* Make client-side financial calculations authoritative.
+
+* Make client-side role checks authoritative.
+
+* Trust client-reported advertising impressions or clicks.
+
+* Pay creators for raw unverified views.
+
+* Allow unlimited media processing.
+
+* Load unlimited feed content.
+
+* Add excessive real-time listeners.
+
+* Make all media server-processed unnecessarily.
+
+* Integrate every available advertising network.
+
+* Make AdMob the foundation of the entire advertising business.
+
+* Insert advertisements into private personal conversations.
+
+* Expose restricted Stories to advertising.
+
+* Sell verification as a guarantee of authenticity.
+
+* Promise unsupported payout methods.
+
+* Promise end-to-end encryption without implementing it.
+
+* Introduce new Marketplace functionality.
+
+* Remove Marketplace code or data.
+
+* Change the seven-destination navigation.
+
+* Replace the design system with a different visual language.
+
+* Introduce decorative glow.
+
+* Add unnecessary animation.
+
+* Perform destructive dependency cleanup.
+
+* Delete `node_modules`.
+
+* Run `npm ci`.
+
+* Delete lockfiles.
+
+* Change Firebase project configuration without authorization.
+
+* Deploy production changes without authorization.
+
+* Modify production financial settings without authorization.
+
+* Remove existing features merely to simplify the architecture.
+
+* Claim a provider integration works when credentials or provider testing are missing.
+
+### 32\. REQUIRED DELIVERABLES
+
+Your work must produce concrete improvements, not just a report.
+
+### Deliverable A — Architecture and product audit
+
+Document:
+
+* Existing systems.
+
+* Existing architecture.
+
+* Existing integrations.
+
+* Existing data models.
+
+* Existing security boundaries.
+
+* Existing financial flows.
+
+* Existing performance problems.
+
+* Existing missing capabilities.
+
+* Existing broken functionality.
+
+* Existing technical debt.
+
+Include file-level evidence.
+
+### Deliverable B — System completeness matrix
+
+For every major system, report:
+
+* Current status.
+
+* Existing functionality.
+
+* Missing functionality.
+
+* Broken functionality.
+
+* Integration gaps.
+
+* Security gaps.
+
+* Performance gaps.
+
+* Commercial gaps.
+
+* Required fixes.
+
+* Tests needed.
+
+* Completion evidence.
+
+### Deliverable C — Prioritized remediation
+
+Rank findings by:
+
+* Severity.
+
+* User impact.
+
+* Financial exposure.
+
+* Security exposure.
+
+* Dependency.
+
+* Implementation complexity.
+
+* Expected improvement.
+
+Fix critical problems rather than merely listing them.
+
+### Deliverable D — Robust implementation
+
+Implement the highest-priority safe improvements in the existing architecture.
+
+Every change must be justified by a discovered problem or a verified product requirement.
+
+### Deliverable E — Creator economy and advertising architecture
+
+Document:
+
+* Creator revenue policy.
+
+* Creator eligibility.
+
+* Revenue calculation.
+
+* Advertising architecture.
+
+* External provider evaluation.
+
+* Campaign lifecycle.
+
+* Creator attribution.
+
+* Payout lifecycle.
+
+* Financial accounting.
+
+* Fraud prevention.
+
+* Unit economics.
+
+* Unknown commercial dependencies.
+
+### Deliverable F — Performance report
+
+Provide before-and-after measurements wherever possible.
+
+Include:
+
+* Initial bundle size.
+
+* Route bundle sizes.
+
+* Initial loading.
+
+* Interaction performance.
+
+* Firestore read patterns.
+
+* Listener counts.
+
+* Media performance.
+
+* Memory observations.
+
+* Low-end Android observations.
+
+Do not invent measurements.
+
+### Deliverable G — Test evidence
+
+Report exact:
+
+* Commands.
+
+* Test suites.
+
+* Tests passed.
+
+* Tests failed.
+
+* Tests skipped.
+
+* Emulator status.
+
+* Build status.
+
+* Lint status.
+
+* Integration status.
+
+* Provider test status.
+
+Clearly distinguish test execution from actual production verification.
+
+### Deliverable H — Migration and deployment plan
+
+Document:
+
+* Schema changes.
+
+* Rules changes.
+
+* Index changes.
+
+* Cloud Function changes.
+
+* Compatibility.
+
+* Migration order.
+
+* Rollback.
+
+* Deployment dependencies.
+
+* Production risks.
+
+Do not deploy without explicit approval.
+
+### 33\. REQUIRED FINAL REPORT FORMAT
+
+When you finish each implementation phase, report in this structure.
+
+### 1\. Executive assessment
+
+Explain the actual state of Arvdoul and the most important findings.
+
+### 2\. Systems inspected
+
+List the systems genuinely inspected and the depth of inspection.
+
+### 3\. Critical issues discovered
+
+For every issue:
+
+* Description.
+
+* Actual cause.
+
+* Affected files.
+
+* Risk.
+
+* Resolution.
+
+### 4\. Systems improved
+
+For every change:
+
+* Feature.
+
+* Previous behavior.
+
+* New behavior.
+
+* Files modified.
+
+* Integration impact.
+
+* Why the change was necessary.
+
+### 5\. Systems still incomplete
+
+Be explicit.
+
+Do not hide incomplete features behind statements such as "foundation implemented."
+
+### 6\. Commercial decisions
+
+List:
+
+* Recommended policy.
+
+* Existing policy.
+
+* Differences.
+
+* Financial assumptions.
+
+* Approval required.
+
+* External dependencies.
+
+### 7\. Security and privacy
+
+Report actual verification results and unresolved risks.
+
+### 8\. Performance
+
+Report actual measurements and remaining bottlenecks.
+
+### 9\. Testing
+
+List exact commands and results.
+
+### 10\. Deployment status
+
+Clearly state whether changes are:
+
+* Local only.
+
+* Tested locally.
+
+* Tested with emulators.
+
+* Tested with provider test environments.
+
+* Staging verified.
+
+* Production deployed.
+
+Do not use ambiguous terms such as "deployed-ready" to imply a deployment has happened.
+
+### 11\. Remaining priorities
+
+List the next highest-impact tasks with dependencies.
+
+### 34\. FINAL ACCEPTANCE STANDARD
+
+Arvdoul must not be considered complete simply because its pages render, its components exist or its build passes.
+
+A system is complete only when:
+
+* Its purpose is clearly defined.
+
+* Its user journey works.
+
+* Its data model is consistent.
+
+* Its backend logic works.
+
+* Its permissions are correct.
+
+* Its integrations work.
+
+* Its failure states are handled.
+
+* Its loading states are handled.
+
+* Its retry and recovery mechanisms work.
+
+* Its performance is acceptable.
+
+* Its accessibility is acceptable.
+
+* Its analytics are meaningful.
+
+* Its administrative controls exist where necessary.
+
+* Its security has been tested.
+
+* Its data lifecycle is understood.
+
+* Its operational costs are understood.
+
+* Its monetization works where applicable.
+
+* Its financial consequences are auditable.
+
+* Its tests provide evidence.
+
+* Its remaining limitations are documented.
+
+Do not optimize for the number of files changed, features claimed or lines of code written. Optimize for verified improvements to Arvdoul.
+
+The objective is not to make Arvdoul look like TikTok, Instagram, Facebook, WhatsApp or YouTube.
+
+The objective is to study what makes their strongest systems successful, understand their product and technical principles, and build an integrated Arvdoul experience with its own identity.
+
+Sparks must have its own product identity rather than being restricted to short-form video. Vibes must remain a dedicated Stories product. Home must become an intelligent social feed. Chat must become a reliable communication platform. Search must become a genuine discovery engine. Creator Studio must connect publishing, editing, analytics and earnings. Advertising must become a real commercial platform rather than an SDK integration. Financial systems must be auditable. Business tools must provide real commercial value.
+
+Make the architectural, technical and product decisions intelligently. Preserve what works. Correct what is broken. Complete what is unfinished. Build what is genuinely missing. Do not manufacture progress, and do not introduce complexity without measurable value.
+
+The final outcome must be a stable, secure, commercially viable, scalable and genuinely usable Arvdoul platform—not another collection of partially connected features.

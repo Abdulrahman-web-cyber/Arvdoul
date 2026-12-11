@@ -281,6 +281,7 @@ export const FUNCTIONS = {
   GET_FINANCIAL_HEALTH_REPORT: 'getFinancialHealthReport',
   ADMIN_RUN_FINANCIAL_RECONCILIATION: 'adminRunFinancialReconciliation',
   ADMIN_LIST_FINANCIAL_RECONCILIATIONS: 'adminListFinancialReconciliations',
+  ADMIN_ADVANCE_HISTORICAL_PNL_ROLLUP: 'adminAdvanceHistoricalPnlRollup',
 };
 
 /**

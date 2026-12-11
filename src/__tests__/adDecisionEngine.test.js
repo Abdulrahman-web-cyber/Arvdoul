@@ -1,0 +1,165 @@
+// src/__tests__/adDecisionEngine.test.js
+import { jest } from '@jest/globals';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
+
+const mockGetEligibleFeedAds = jest.fn();
+const mockRecordAdDeliveryEvent = jest.fn();
+const mockTrackAdConversion = jest.fn();
+const mockGetAd = jest.fn();
+const mockGetSponsoredSearchResult = jest.fn();
+const mockRecordAdImpression = jest.fn();
+
+jest.unstable_mockModule('../services/advertisingService.js', () => ({
+  default: {
+    getEligibleFeedAds: mockGetEligibleFeedAds,
+    recordAdDeliveryEvent: mockRecordAdDeliveryEvent,
+    trackAdConversion: mockTrackAdConversion,
+  },
+}));
+
+jest.unstable_mockModule('../services/monetizationService.js', () => ({
+  getMonetizationService: () => ({
+    getAd: mockGetAd,
+    getSponsoredSearchResult: mockGetSponsoredSearchResult,
+    recordAdImpression: mockRecordAdImpression,
+  }),
+}));
+
+const adEngine = await import('../services/adDecisionEngine.js');
+
+describe('Unified Ad Decision Engine & Cross-Placement Delivery', () => {
+  beforeEach(() => {
+    adEngine.resetAdDecisionSession();
+    localStorage.clear();
+    jest.clearAllMocks();
+    mockRecordAdDeliveryEvent.mockResolvedValue({ success: true });
+    mockTrackAdConversion.mockResolvedValue({ success: true });
+    mockRecordAdImpression.mockResolvedValue({ success: true });
+  });
+
+  test('normalizes { success, ads } campaign payloads for messages, home, and search', async () => {
+    mockGetEligibleFeedAds.mockResolvedValue({
+      success: true,
+      ads: [
+        {
+          id: 'camp_msg_1',
+          campaignId: 'camp_msg_1',
+          headline: 'Grow on Arvdoul Business',
+          body: 'Reach verified customers in real time.',
+          thumbnailUrl: 'https://cdn.example.com/ad.jpg',
+          destinationUrl: 'https://example.com/offer',
+          ctaLabel: 'Open Offer',
+          keywords: ['business', 'growth'],
+        },
+      ],
+    });
+
+    const msgAd = await adEngine.selectAdForPlacement({
+      placement: 'messages',
+      userId: 'viewer_1',
+      allowLegacyFallback: false,
+    });
+
+    expect(mockGetEligibleFeedAds).toHaveBeenCalledWith('messages', 5, {});
+    expect(msgAd).toMatchObject({
+      id: 'camp_msg_1',
+      campaignId: 'camp_msg_1',
+      isCampaignAd: true,
+      placement: 'messages',
+      headline: 'Grow on Arvdoul Business',
+      description: 'Reach verified customers in real time.',
+      mediaUrl: 'https://cdn.example.com/ad.jpg',
+      clickUrl: 'https://example.com/offer',
+      ctaText: 'Open Offer',
+    });
+  });
+
+  test('enforces single-fire impression deduplication and session frequency cap', async () => {
+    const ad = adEngine.normalizeCampaignAd({
+      id: 'camp_cap_1',
+      campaignId: 'camp_cap_1',
+      headline: 'Creator Studio Pro',
+      mediaUrl: 'https://cdn.example.com/studio.jpg',
+    }, 'home');
+
+    // Same slot fires once
+    expect(await adEngine.recordAdImpressionOnce(ad, 'home', 'slot_0')).toBe(true);
+    expect(await adEngine.recordAdImpressionOnce(ad, 'home', 'slot_0')).toBe(false);
+    expect(mockRecordAdDeliveryEvent).toHaveBeenCalledTimes(1);
+
+    // Different slots count up to MAX_SESSION_IMPRESSIONS_PER_CAMPAIGN (3)
+    expect(await adEngine.recordAdImpressionOnce(ad, 'home', 'slot_1')).toBe(true);
+    expect(await adEngine.recordAdImpressionOnce(ad, 'sparks', 'slot_2')).toBe(true);
+    expect(adEngine.getSessionImpressionCount('camp_cap_1')).toBe(3);
+
+    // Now campaign should be skipped on selection due to frequency cap
+    mockGetEligibleFeedAds.mockResolvedValue({
+      success: true,
+      ads: [ad],
+    });
+    const selected = await adEngine.selectAdForPlacement({
+      placement: 'home',
+      userId: 'viewer_1',
+      allowLegacyFallback: false,
+    });
+    expect(selected).toBeNull();
+  });
+
+  test('respects viewer hidden ads list', async () => {
+    adEngine.hideAdForViewer('camp_hide_1', 'viewer_9');
+    mockGetEligibleFeedAds.mockResolvedValue({
+      success: true,
+      ads: [
+        {
+          id: 'camp_hide_1',
+          campaignId: 'camp_hide_1',
+          headline: 'Hidden Campaign',
+          mediaUrl: 'https://cdn.example.com/hidden.jpg',
+        },
+        {
+          id: 'camp_keep_2',
+          campaignId: 'camp_keep_2',
+          headline: 'Visible Campaign',
+          mediaUrl: 'https://cdn.example.com/visible.jpg',
+        },
+      ],
+    });
+
+    const chosen = await adEngine.selectAdForPlacement({
+      placement: 'home',
+      userId: 'viewer_9',
+      allowLegacyFallback: false,
+    });
+    expect(chosen.id).toBe('camp_keep_2');
+  });
+
+  test('search placement ranks campaigns matching query keywords first', async () => {
+    mockGetEligibleFeedAds.mockResolvedValue({
+      success: true,
+      ads: [
+        { id: 'c1', campaignId: 'c1', headline: 'Summer Travel', keywords: ['travel'] },
+        { id: 'c2', campaignId: 'c2', headline: 'Pro Audio Studio', keywords: ['podcast', 'audio'] },
+      ],
+    });
+
+    const chosen = await adEngine.selectAdForPlacement({
+      placement: 'search',
+      userId: 'viewer_1',
+      query: 'podcast audio',
+      allowLegacyFallback: false,
+    });
+    expect(chosen.id).toBe('c2');
+  });
+
+  test('Cloud Functions advertising module and messaging service support messages placement cleanly', () => {
+    const fnAdv = readFileSync(resolve(process.cwd(), 'functions/advertising.js'), 'utf8');
+    expect(fnAdv).toContain("'messages'");
+
+    const msgSrc = readFileSync(resolve(process.cwd(), 'src/services/messagesService.js'), 'utf8');
+    expect(msgSrc).toContain('selectAdForPlacement');
+
+    const feedSrc = readFileSync(resolve(process.cwd(), 'src/services/feedService.js'), 'utf8');
+    expect(feedSrc).toContain('selectAdForPlacement');
+  });
+});

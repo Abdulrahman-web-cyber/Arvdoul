@@ -18,11 +18,11 @@ const crypto = require('crypto');
 const admin = require('firebase-admin');
 const functions = require('firebase-functions');
 const {
-  CREATOR_SHARE_RATE,
   CREATOR_SHARE_RATE_VERSION,
-  CREATOR_PAYOUT_HOLD_DAYS,
   COIN_ALLOCATION_METHOD,
   getCreatorCapabilities,
+  resolveCommissionPolicy,
+  computeRiskAdjustedHoldDays,
 } = require('./levelConfig.cjs');
 const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
 const { logger } = require('./logger');
@@ -208,17 +208,52 @@ function creditCreatorEarnings(t, {
   sourceType,
   sourceId,
   metadata = {},
-  rate = CREATOR_SHARE_RATE,
+  rate = null,
+  hasPayoutHold = false,
+  hasRecentDispute = false,
+  policyOverride = null,
 }) {
+  const policy = resolveCommissionPolicy(sourceType, policyOverride);
+  const resolvedRate = rate != null && Number.isFinite(Number(rate))
+    ? Math.max(0, Math.min(Number(rate), 0.85))
+    : policy.creatorRate;
   const eligible = asMinor(valueMinor);
-  const creatorShare = Math.floor(eligible * rate);
+  const creatorShare = Math.floor(eligible * resolvedRate);
   const platformShare = Math.max(0, eligible - creatorShare);
   if (!creatorUid || eligible <= 0) {
-    return { creatorShareMinor: 0, platformShareMinor: 0, eligibleValueMinor: eligible, currency };
+    return {
+      creatorShareMinor: 0,
+      platformShareMinor: 0,
+      eligibleValueMinor: eligible,
+      creatorShareRate: resolvedRate,
+      rateVersion: CREATOR_SHARE_RATE_VERSION,
+      policyVersion: policy.policyVersion,
+      calculationBase: policy.calculationBase,
+      holdDays: policy.defaultHoldDays,
+      reserveReason: 'zero_value',
+      currency,
+    };
   }
 
+  const { holdDays, reserveReason } = computeRiskAdjustedHoldDays({
+    defaultHoldDays: policy.defaultHoldDays,
+    hasPayoutHold,
+    hasRecentDispute,
+    amountMinor: eligible,
+  });
   const now = admin.firestore.FieldValue.serverTimestamp();
-  const availableAt = new Date(Date.now() + CREATOR_PAYOUT_HOLD_DAYS * 24 * 60 * 60 * 1000);
+  const availableAt = new Date(Date.now() + holdDays * 24 * 60 * 60 * 1000);
+  const commissionPolicySnapshot = {
+    category: policy.category,
+    creatorRate: resolvedRate,
+    platformRate: Number((1 - resolvedRate).toFixed(4)),
+    calculationBase: policy.calculationBase,
+    processingCostResponsibility: policy.processingCostResponsibility,
+    refundResponsibility: policy.refundResponsibility,
+    policyVersion: policy.policyVersion,
+    holdDays,
+    reserveReason,
+  };
 
   t.set(db.collection('creator_earnings_ledger').doc(), {
     ...metadata,
@@ -229,9 +264,14 @@ function creditCreatorEarnings(t, {
     grossValueMinor: eligible,
     eligibleNetValueMinor: eligible,
     adjustmentMinor: 0,
-    creatorShareRate: rate,
-    platformShareRate: 1 - rate,
+    creatorShareRate: resolvedRate,
+    platformShareRate: Number((1 - resolvedRate).toFixed(4)),
     rateVersion: CREATOR_SHARE_RATE_VERSION,
+    policyVersion: policy.policyVersion,
+    calculationBase: policy.calculationBase,
+    holdDays,
+    reserveReason,
+    commissionPolicySnapshot,
     amountMinor: creatorShare,
     amountCents: creatorShare, // legacy reader compatibility
     platformAmountMinor: platformShare,
@@ -262,6 +302,8 @@ function creditCreatorEarnings(t, {
       platformAmountMinor: platformShare,
       currency,
       rateVersion: CREATOR_SHARE_RATE_VERSION,
+      policyVersion: policy.policyVersion,
+      calculationBase: policy.calculationBase,
       createdAt: now,
     }, { merge: true });
   }
@@ -299,8 +341,12 @@ function creditCreatorEarnings(t, {
     creatorShareMinor: creatorShare,
     platformShareMinor: platformShare,
     eligibleValueMinor: eligible,
-    creatorShareRate: rate,
+    creatorShareRate: resolvedRate,
     rateVersion: CREATOR_SHARE_RATE_VERSION,
+    policyVersion: policy.policyVersion,
+    calculationBase: policy.calculationBase,
+    holdDays,
+    reserveReason,
     currency,
   };
 }
@@ -340,11 +386,131 @@ async function settlePurchasedGift(t, {
   return { ...spend, ...earning };
 }
 
+async function reverseCreatorPayoutTransfer({
+  transferId,
+  amountReversedMinor = null,
+  reversalId = null,
+  reason = 'transfer_reversed',
+}) {
+  if (!transferId) return { found: false, reversed: false };
+  const payoutQuery = await db.collection('creator_payouts')
+    .where('providerTransferId', '==', transferId)
+    .limit(1)
+    .get();
+  if (payoutQuery.empty) {
+    return { found: false, reversed: false };
+  }
+
+  const payoutRef = payoutQuery.docs[0].ref;
+  const outcome = await db.runTransaction(async (t) => {
+    const snap = await t.get(payoutRef);
+    if (!snap.exists) return { found: false, reversed: false };
+    const payout = snap.data();
+    if (payout.status === 'reversed') {
+      return { found: true, reversed: false, duplicate: true, payoutId: snap.id };
+    }
+    if (payout.status !== 'paid') {
+      return { found: true, reversed: false, skippedStatus: payout.status, payoutId: snap.id };
+    }
+
+    const totalPaidMinor = Math.max(0, Math.round(Number(payout.amountMinor) || 0));
+    const reversedMinor = amountReversedMinor != null
+      ? Math.min(totalPaidMinor, Math.max(0, Math.round(Number(amountReversedMinor) || 0)))
+      : totalPaidMinor;
+    if (reversedMinor <= 0) {
+      return { found: true, reversed: false, payoutId: snap.id };
+    }
+
+    const creatorUid = payout.creatorId;
+    const currency = payout.currency || 'USD';
+    const balanceRef = db.collection('creator_balances').doc(creatorUid);
+    const balanceSnap = await t.get(balanceRef);
+    const balanceData = balanceSnap.exists ? balanceSnap.data() : {};
+    const currentPaid = Math.max(0, Math.round(Number(balanceData.paidMinor) || 0));
+    const paidDecrement = Math.min(currentPaid, reversedMinor);
+
+    t.update(payoutRef, {
+      status: 'reversed',
+      reversedAmountMinor: reversedMinor,
+      reversalId: reversalId || null,
+      reversalReason: String(reason || 'transfer_reversed').slice(0, 500),
+      reversedAt: serverTS(),
+      updatedAt: serverTS(),
+    });
+
+    t.set(balanceRef, {
+      currency,
+      ...(paidDecrement > 0 ? { paidMinor: admin.firestore.FieldValue.increment(-paidDecrement) } : {}),
+      heldMinor: admin.firestore.FieldValue.increment(reversedMinor),
+      updatedAt: serverTS(),
+      projectionVersion: admin.firestore.FieldValue.increment(1),
+    }, { merge: true });
+
+    t.set(db.collection('users_private').doc(creatorUid), {
+      payoutHold: true,
+      payoutHoldSources: admin.firestore.FieldValue.arrayUnion(`transfer_reversal_${transferId}`),
+      disputeHoldReason: `Stripe Connect transfer ${transferId} reversed (${reason}). Held pending admin review.`,
+      updatedAt: serverTS(),
+    }, { merge: true });
+
+    const journalRef = db.collection('financial_journals').doc();
+    t.set(journalRef, {
+      transactionId: snap.id,
+      eventType: 'creator_payout_transfer_reversed',
+      currency,
+      status: 'posted',
+      amountMinor: reversedMinor,
+      providerTransferId: transferId,
+      reversalId: reversalId || null,
+      createdAt: serverTS(),
+      schemaVersion: 1,
+    });
+    t.set(db.collection('financial_journal_entries').doc(), {
+      journalId: journalRef.id,
+      transactionId: snap.id,
+      eventType: 'creator_payout_transfer_reversed',
+      account: `creator:${creatorUid}:paid`,
+      direction: 'debit',
+      amountMinor: reversedMinor,
+      currency,
+      createdAt: serverTS(),
+      schemaVersion: 1,
+    });
+    t.set(db.collection('financial_journal_entries').doc(), {
+      journalId: journalRef.id,
+      transactionId: snap.id,
+      eventType: 'creator_payout_transfer_reversed',
+      account: `creator:${creatorUid}:held`,
+      direction: 'credit',
+      amountMinor: reversedMinor,
+      currency,
+      createdAt: serverTS(),
+      schemaVersion: 1,
+    });
+
+    t.set(db.collection('admin_notifications').doc(`transfer_rev_${transferId}`), {
+      type: 'creator_payout_transfer_reversed',
+      payoutId: snap.id,
+      creatorId: creatorUid,
+      transferId,
+      amountReversedMinor: reversedMinor,
+      currency,
+      reason: String(reason || 'transfer_reversed').slice(0, 300),
+      createdAt: serverTS(),
+    }, { merge: true });
+
+    return { found: true, reversed: true, payoutId: snap.id, creatorId: creatorUid, reversedMinor };
+  });
+
+  return outcome;
+}
+
 module.exports = {
   SUPPORTED_CURRENCY,
   spendPurchasedCoins,
   creditCreatorEarnings,
   settlePurchasedGift,
+  reverseCreatorPayoutTransfer,
   allocationValue,
   COIN_ALLOCATION_METHOD,
 };
@@ -1001,6 +1167,9 @@ module.exports.rejectCreatorPayout = functions.https.onCall(async (data, context
 
 module.exports.sendCreatorTip = functions.https.onCall(async (data, context) => {
   const senderUid = getUserIdFromContext(context);
+  if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
+    throw new functions.https.HttpsError('unavailable', 'Creator gifts and tips are temporarily paused for financial review.');
+  }
   const recipientUid = String(data?.recipientUid || '').trim();
   const coinUnits = Math.floor(Number(data?.amount));
   const contextType = String(data?.contextType || 'profile').slice(0, 40);

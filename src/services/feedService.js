@@ -2338,35 +2338,37 @@ class UltimateFeedService {
 
     const advPromise = (async () => {
       try {
-        const { default: advertisingService } = await import('./advertisingService.js');
-        const res = await fastTimeout(
-          advertisingService.getEligibleFeedAds('home', 5).catch(() => null),
+        const { selectAdForPlacement } = await import('./adDecisionEngine.js');
+        const picked = await fastTimeout(
+          selectAdForPlacement({
+            placement: 'home',
+            userId,
+            position: adIndex,
+            limit: 5,
+            allowLegacyFallback: false,
+          }).catch(() => null),
           450
         );
-        const campaigns = Array.isArray(res?.ads) ? res.ads : [];
-        if (campaigns.length > 0) {
-          const picked = campaigns[adIndex % campaigns.length];
-          if (picked) {
-            const snapshot = picked.sourcePostSnapshot || {};
-            return {
-              id: picked.sourcePostId || picked.id || `ad_${userId}_${adIndex}`,
-              campaignId: picked.campaignId || picked.id,
-              adCampaignId: picked.campaignId || picked.id,
-              type: 'ad',
-              adType: picked.promotionKind || 'post',
-              title: picked.title || 'Sponsored',
-              content: snapshot.content || picked.title || '',
-              imageUrl: snapshot.mediaUrl || null,
-              link: picked.destinationUrl || (picked.sourcePostId ? `/post/${picked.sourcePostId}` : null),
-              advertiser: picked.advertiserId || null,
-              authorId: picked.partnerCreatorId || picked.advertiserId || null,
-              sourcePostId: picked.sourcePostId || null,
-              cta: picked.ctaLabel || 'Learn More',
-              isAd: true,
-              isSponsored: true,
-              _source: 'advertising_center',
-            };
-          }
+        if (picked) {
+          const snapshot = picked.sourcePostSnapshot || {};
+          return {
+            id: picked.sourcePostId || picked.id || `ad_${userId}_${adIndex}`,
+            campaignId: picked.campaignId || picked.id,
+            adCampaignId: picked.campaignId || picked.id,
+            type: 'ad',
+            adType: picked.promotionKind || 'post',
+            title: picked.headline || picked.title || 'Sponsored',
+            content: picked.description || picked.body || snapshot.contentPreview || snapshot.content || picked.title || '',
+            imageUrl: picked.mediaUrl || picked.thumbnailUrl || snapshot.thumbnailUrl || snapshot.mediaUrl || null,
+            link: picked.destinationUrl || picked.clickUrl || (picked.sourcePostId ? `/post/${picked.sourcePostId}` : null),
+            advertiser: picked.advertiserName || picked.advertiserId || null,
+            authorId: picked.partnerCreatorId || picked.advertiserId || null,
+            sourcePostId: picked.sourcePostId || null,
+            cta: picked.ctaLabel || picked.ctaText || 'Learn More',
+            isAd: true,
+            isSponsored: true,
+            _source: 'advertising_center',
+          };
         }
       } catch (advErr) {
         logger.warn('Advertising Center feed ad lookup failed', { userId, error: advErr?.message });

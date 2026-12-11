@@ -94,6 +94,7 @@ const getLevelInfo = LevelModule.getLevelInfo || (() => null);
 // Canonical resolvers from the read model, with the previous behavior as fallback.
 const { pickHandle, pickDisplayName, resolveRoyalFlag, resolveCreatorFlag } = ReadModel;
 const resolveVerifiedFlag = ReadModel.resolveVerifiedFlag || ((p) => p?.isVerified === true);
+const resolveVerificationMeta = ReadModel.resolveVerificationMeta || (() => null);
 const resolveActiveTitleId = ReadModel.resolveActiveTitleId || (() => null);
 
 const COPIED_RESET_MS = 2000;
@@ -981,6 +982,8 @@ export const ProfileHeroSection = memo(({
   const rawLevel = typeof profile?.level === 'number' ? profile.level : toFiniteNumber(level);
   const visibleLevel = levelAllowed && rawLevel !== null && rawLevel > 0 ? Math.floor(rawLevel) : null;
   const isVerified = Boolean(resolveVerifiedFlag(profile));
+  const verificationMeta = isVerified ? resolveVerificationMeta(profile) : null;
+  const verifiedBadgeLabel = verificationMeta?.label || 'Verified Account';
   const hasExplicitCreatorStanding = typeof profile?.isExplicitCreator === 'boolean'
     ? profile.isExplicitCreator
     : Boolean(
@@ -1430,14 +1433,14 @@ export const ProfileHeroSection = memo(({
               <button
                 type="button"
                 onClick={onOpenVerificationModal}
-                aria-label="Verified account credentials"
-                title={verifiedPriorityLevel ? `Verified credentials (Priority Level ${verifiedPriorityLevel}+)` : 'Verified account credentials'}
+                aria-label={`${verifiedBadgeLabel} credentials`}
+                title={verifiedPriorityLevel ? `${verifiedBadgeLabel} (Priority Level ${verifiedPriorityLevel}+)` : verifiedBadgeLabel}
                 className="phs-vcheck"
               >
                 {verifiedIcon}
               </button>
             ) : (
-              <span role="img" aria-label="Verified account" className="phs-vcheck">{verifiedIcon}</span>
+              <span role="img" aria-label={verifiedBadgeLabel} title={verifiedBadgeLabel} className="phs-vcheck">{verifiedIcon}</span>
             )
           )}
         </h1>

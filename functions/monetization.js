@@ -25,7 +25,12 @@ const { getUserIdFromContext, getUserEmail, getRuntimeConfig, checkIsAdmin } = r
 const { settleWithdrawal, reverseFailedPayout } = require('./withdrawalSettlement');
 const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
 const { writeNotification } = require('./notificationWriter');
-const { settlePurchasedGift, spendPurchasedCoins, creditCreatorEarnings } = require('./creatorFinance');
+const {
+  settlePurchasedGift,
+  spendPurchasedCoins,
+  creditCreatorEarnings,
+  reverseCreatorPayoutTransfer,
+} = require('./creatorFinance');
 const { isFlagEnabled } = require('./featureFlags');
 
 // ----------------------------------------------------------------------
@@ -375,6 +380,9 @@ exports.transferCoins = functions.https.onCall(async (data, context) => {
 exports.sendGift = functions.https.onCall(async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
+    if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
+      throw new functions.https.HttpsError('unavailable', 'Creator gifts and tips are temporarily paused for financial review.');
+    }
     const { postId, giftType, idempotencyKey } = data;
     if (!postId || !giftType) throw new functions.https.HttpsError('invalid-argument', 'postId and giftType required.');
 
@@ -555,6 +563,9 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
 exports.sendMessageGift = functions.https.onCall(async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
+    if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
+      throw new functions.https.HttpsError('unavailable', 'Creator gifts and tips are temporarily paused for financial review.');
+    }
     const { conversationId, recipientId, giftType, idempotencyKey, note = '' } = data || {};
     if (!conversationId || !recipientId || !giftType) {
       throw new functions.https.HttpsError('invalid-argument', 'conversationId, recipientId, and giftType are required.');
@@ -1485,7 +1496,6 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
         const tier = subData.tier;
         const coinAmount = SUBSCRIPTION_TIERS[tier]?.coinsPerMonth || subData.coinsPerMonth || 0;
         const grantsCoins = billingReason === 'subscription_cycle'
-          || billingReason === 'subscription_create'
           || billingReason === 'manual';
         // Revenue reflects actual settled cash excluding pass-through tax (0-paid coupon invoices record 0).
         const actualPaidTotalCents = Math.max(0, Math.round(Number(invoice.amount_paid || 0)));
@@ -1796,6 +1806,26 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
           payoutPaidAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
       }
+      break;
+    }
+
+    case 'transfer.reversed': {
+      const transfer = event.data.object || {};
+      const transferId = transfer.id || transfer.transfer || null;
+      const latestReversal = Array.isArray(transfer.reversals?.data) && transfer.reversals.data.length > 0
+        ? transfer.reversals.data[0]
+        : null;
+      const outcome = await reverseCreatorPayoutTransfer({
+        transferId,
+        amountReversedMinor: transfer.amount_reversed ?? latestReversal?.amount ?? null,
+        reversalId: latestReversal?.id || null,
+        reason: 'stripe_transfer_reversed',
+      });
+      logger.warn('Stripe Connect transfer reversal processed', {
+        transferId,
+        payoutId: outcome.payoutId || null,
+        reversed: Boolean(outcome.reversed),
+      });
       break;
     }
 
@@ -3200,6 +3230,9 @@ exports.processVideoEvent = functions.https.onCall(async (data, context) => {
 exports.purchaseMarketplaceItem = functions.https.onCall(async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
+    if (!(await isFlagEnabled('monetization.marketplace'))) {
+      throw new functions.https.HttpsError('unavailable', 'Marketplace coin purchases are temporarily paused for financial review.');
+    }
     const { productId, orderId, idempotencyKey } = data || {};
     if (!productId) throw new functions.https.HttpsError('invalid-argument', 'productId required.');
     await checkRateLimit(uid, 'marketplacePurchase', 10, 60000);
@@ -3335,6 +3368,9 @@ exports.purchaseMarketplaceItem = functions.https.onCall(async (data, context) =
 exports.sendLiveGift = functions.https.onCall(async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
+    if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
+      throw new functions.https.HttpsError('unavailable', 'Creator gifts and tips are temporarily paused for financial review.');
+    }
     const { streamId, giftType, idempotencyKey } = data || {};
     if (!streamId || typeof streamId !== 'string') {
       throw new functions.https.HttpsError('invalid-argument', 'streamId is required.');
@@ -3489,6 +3525,9 @@ const LIVE_TIP_MAX = 1000;
 exports.sendLiveTip = functions.https.onCall(async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
+    if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
+      throw new functions.https.HttpsError('unavailable', 'Creator gifts and tips are temporarily paused for financial review.');
+    }
     const { streamId, amount, idempotencyKey } = data || {};
     if (!streamId || typeof streamId !== 'string') {
       throw new functions.https.HttpsError('invalid-argument', 'streamId is required.');
@@ -3662,6 +3701,9 @@ async function satisfiesVibePolicyScope(ownerId, viewerId, scope, storyData = {}
 exports.sendVibeGift = functions.https.onCall(async (data, context) => {
   try {
     const senderUid = getUserIdFromContext(context);
+    if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
+      throw new functions.https.HttpsError('unavailable', 'Creator gifts and tips are temporarily paused for financial review.');
+    }
     const { vibeId, giftType, idempotencyKey } = data || {};
     if (!vibeId || typeof vibeId !== 'string' || !giftType || typeof giftType !== 'string') {
       throw new functions.https.HttpsError('invalid-argument', 'vibeId and giftType are required.');

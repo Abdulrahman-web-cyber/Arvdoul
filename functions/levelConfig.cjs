@@ -1005,13 +1005,115 @@ const GIFT_PLATFORM_FEE_RATE = 0.2;
 /** Creator share of the eligible net monetary value of a purchased-coin gift. */
 const CREATOR_SHARE_RATE = 0.8;
 const CREATOR_SHARE_RATE_VERSION = 1;
+const COMMISSION_POLICY_VERSION = 1;
+const MAX_CREATOR_COMMISSION_RATE = 0.85;
 
 /** Creator cash payouts: supported currency and minimum payout in minor units. */
 const CREATOR_PAYOUT_CURRENCIES = Object.freeze(['USD']);
 const MIN_CREATOR_PAYOUT_MINOR = 1000; // USD $10.00
 const MAX_CREATOR_PAYOUT_MINOR = 500000; // USD $5,000.00 per request
 const CREATOR_PAYOUT_HOLD_DAYS = 7;
+const EXTENDED_CREATOR_HOLD_DAYS = 14;
+const HIGH_VALUE_CREATOR_TX_MINOR = 25000; // $250.00 USD triggers extended reserve hold
 const COIN_ALLOCATION_METHOD = 'fifo';
+
+const buildCoinBackedPolicy = (category) => Object.freeze({
+  category,
+  creatorRate: CREATOR_SHARE_RATE,
+  platformRate: Number((1 - CREATOR_SHARE_RATE).toFixed(4)),
+  calculationBase: 'eligible_net_settlement',
+  processingCostResponsibility: 'platform_deducted_before_coin_backing',
+  refundResponsibility: 'clawback_against_unspent_coins_or_creator_hold',
+  defaultHoldDays: CREATOR_PAYOUT_HOLD_DAYS,
+  minPayoutMinor: MIN_CREATOR_PAYOUT_MINOR,
+  currency: 'USD',
+  policyVersion: COMMISSION_POLICY_VERSION,
+});
+
+/**
+ * Authoritative versioned commission policies keyed by transaction category.
+ * Every settlement snapshots its resolved policy onto the ledger so historical
+ * transactions remain invariant across future policy updates.
+ */
+const COMMISSION_POLICIES = Object.freeze({
+  post_gift: buildCoinBackedPolicy('post_gift'),
+  gift: buildCoinBackedPolicy('gift'),
+  message_gift: buildCoinBackedPolicy('message_gift'),
+  vibe_gift: buildCoinBackedPolicy('vibe_gift'),
+  live_gift: buildCoinBackedPolicy('live_gift'),
+  live_tip: buildCoinBackedPolicy('live_tip'),
+  tip: buildCoinBackedPolicy('tip'),
+  creator_tip: buildCoinBackedPolicy('creator_tip'),
+  pay_per_view: buildCoinBackedPolicy('pay_per_view'),
+  marketplace_sale: buildCoinBackedPolicy('marketplace_sale'),
+  ad_share: Object.freeze({
+    category: 'ad_share',
+    creatorRate: 0.35,
+    platformRate: 0.65,
+    calculationBase: 'ad_gross_with_platform_floor',
+    processingCostResponsibility: 'platform_floor_deducted_first',
+    refundResponsibility: 'platform_dispute_reserve_and_hold',
+    defaultHoldDays: CREATOR_PAYOUT_HOLD_DAYS,
+    minPayoutMinor: MIN_CREATOR_PAYOUT_MINOR,
+    currency: 'USD',
+    policyVersion: COMMISSION_POLICY_VERSION,
+  }),
+  default: buildCoinBackedPolicy('default'),
+});
+
+/**
+ * Resolve a transaction category's commission policy with bounded safety validation.
+ */
+const resolveCommissionPolicy = (sourceType, override = null) => {
+  const key = String(sourceType || 'default').trim().toLowerCase();
+  const base = COMMISSION_POLICIES[key] || COMMISSION_POLICIES.default;
+  if (!override || typeof override !== 'object') {
+    return base;
+  }
+  const rawRate = Number(override.creatorRate);
+  const safeCreatorRate = Number.isFinite(rawRate)
+    ? Math.max(0, Math.min(rawRate, MAX_CREATOR_COMMISSION_RATE))
+    : base.creatorRate;
+  const rawHoldDays = Number(override.defaultHoldDays);
+  const safeHoldDays = Number.isFinite(rawHoldDays)
+    ? Math.max(1, Math.min(Math.round(rawHoldDays), 45))
+    : base.defaultHoldDays;
+  return Object.freeze({
+    ...base,
+    creatorRate: safeCreatorRate,
+    platformRate: Number((1 - safeCreatorRate).toFixed(4)),
+    defaultHoldDays: safeHoldDays,
+    policyVersion: Number(override.policyVersion) || base.policyVersion,
+  });
+};
+
+/**
+ * Deterministic risk-based reserve hold window for newly accrued creator earnings.
+ */
+const computeRiskAdjustedHoldDays = ({
+  defaultHoldDays = CREATOR_PAYOUT_HOLD_DAYS,
+  hasPayoutHold = false,
+  hasRecentDispute = false,
+  amountMinor = 0,
+} = {}) => {
+  const baseDays = Math.max(1, Math.round(Number(defaultHoldDays) || CREATOR_PAYOUT_HOLD_DAYS));
+  if (hasPayoutHold || hasRecentDispute) {
+    return {
+      holdDays: Math.max(baseDays, EXTENDED_CREATOR_HOLD_DAYS),
+      reserveReason: hasPayoutHold ? 'active_payout_hold' : 'recent_dispute_history',
+    };
+  }
+  if ((Number(amountMinor) || 0) >= HIGH_VALUE_CREATOR_TX_MINOR) {
+    return {
+      holdDays: Math.max(baseDays, EXTENDED_CREATOR_HOLD_DAYS),
+      reserveReason: 'high_value_transaction',
+    };
+  }
+  return {
+    holdDays: baseDays,
+    reserveReason: 'standard_settlement_window',
+  };
+};
 
 /** Coins credited for watching a 30s rewarded ad. Rewarded ads are non-cash. */
 const AD_REWARD_COINS = 0;
@@ -1249,11 +1351,18 @@ module.exports = {
   GIFT_PLATFORM_FEE_RATE,
   CREATOR_SHARE_RATE,
   CREATOR_SHARE_RATE_VERSION,
+  COMMISSION_POLICY_VERSION,
+  MAX_CREATOR_COMMISSION_RATE,
+  COMMISSION_POLICIES,
   CREATOR_PAYOUT_CURRENCIES,
   MIN_CREATOR_PAYOUT_MINOR,
   MAX_CREATOR_PAYOUT_MINOR,
   CREATOR_PAYOUT_HOLD_DAYS,
+  EXTENDED_CREATOR_HOLD_DAYS,
+  HIGH_VALUE_CREATOR_TX_MINOR,
   COIN_ALLOCATION_METHOD,
+  resolveCommissionPolicy,
+  computeRiskAdjustedHoldDays,
   BOOST_DAILY_RATE_COINS,
   MAX_ADS_PER_USER_PER_DAY,
   STRIPE_PERCENT_BPS,

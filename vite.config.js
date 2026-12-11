@@ -118,7 +118,25 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
-          if (id.includes('firebase') || id.includes('@firebase')) return 'firebase-vendor';
+          if (id.includes('node_modules/konva') || id.includes('node_modules/react-konva')) {
+            return 'konva-vendor';
+          }
+          if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
+            if (id.includes('firestore')) return 'firebase-firestore';
+            if (
+              id.includes('storage') ||
+              id.includes('functions') ||
+              id.includes('messaging') ||
+              id.includes('database') ||
+              id.includes('remote-config') ||
+              id.includes('app-check') ||
+              id.includes('analytics') ||
+              id.includes('installations')
+            ) {
+              return 'firebase-extras';
+            }
+            return 'firebase-core';
+          }
           return undefined;
         }
       }

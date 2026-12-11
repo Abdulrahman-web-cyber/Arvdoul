@@ -5239,28 +5239,29 @@ class UltimateMessagingService {
     try {
       let campaignAd = null;
       try {
-        const { advertisingService } = await import('./advertisingService.js');
-        if (typeof advertisingService?.getEligibleFeedAds === 'function') {
-          const pool = await advertisingService.getEligibleFeedAds('messages', 3);
-          if (Array.isArray(pool) && pool.length > 0) {
-            campaignAd = pool[Math.max(0, position) % pool.length] || pool[0];
-          }
-        }
+        const { selectAdForPlacement } = await import('./adDecisionEngine.js');
+        campaignAd = await selectAdForPlacement({
+          placement: 'messages',
+          userId,
+          position,
+          limit: 3,
+          allowLegacyFallback: false,
+        });
       } catch { /* fall back to monetizationService */ }
 
       if (campaignAd) {
-        const adName = campaignAd.title || campaignAd.advertiserName || 'Sponsored';
-        const thumb = campaignAd.mediaUrl || campaignAd.imageUrl || null;
+        const adName = campaignAd.title || campaignAd.headline || campaignAd.advertiserName || 'Sponsored';
+        const thumb = campaignAd.mediaUrl || campaignAd.thumbnailUrl || campaignAd.imageUrl || null;
         return {
           id: `ad_${campaignAd.id}`,
           type: 'ad',
-          adType: campaignAd.mediaType || 'sponsored',
+          adType: campaignAd.mediaType || campaignAd.promotionKind || 'sponsored',
           name: adName,
           photoURL: thumb,
-          ctaText: campaignAd.ctaText || 'Learn more',
-          clickUrl: campaignAd.clickUrl || null,
+          ctaText: campaignAd.ctaText || campaignAd.ctaLabel || 'Learn more',
+          clickUrl: campaignAd.clickUrl || campaignAd.destinationUrl || null,
           lastMessage: {
-            text: campaignAd.description || campaignAd.advertiserName || 'Promoted campaign',
+            text: campaignAd.description || campaignAd.body || campaignAd.advertiserName || 'Promoted campaign',
             senderId: 'system',
             timestamp: new Date().toISOString(),
           },
@@ -5275,8 +5276,9 @@ class UltimateMessagingService {
             campaignId: campaignAd.campaignId || campaignAd.id,
             advertiserId: campaignAd.advertiserId || null,
             placement: 'messages',
-            clickUrl: campaignAd.clickUrl || null,
-            ctaText: campaignAd.ctaText || 'Learn more',
+            isCampaignAd: Boolean(campaignAd.campaignId),
+            clickUrl: campaignAd.clickUrl || campaignAd.destinationUrl || null,
+            ctaText: campaignAd.ctaText || campaignAd.ctaLabel || 'Learn more',
           },
           createdAt: new Date().toISOString(),
           lastActivity: new Date().toISOString(),

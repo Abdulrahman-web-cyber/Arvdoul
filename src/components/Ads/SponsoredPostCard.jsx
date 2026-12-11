@@ -13,49 +13,34 @@ import { cn } from '../../lib/utils';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { getMonetizationService } from '../../services/monetizationService';
-import advertisingService from '../../services/advertisingService';
 import { adMobService, getAdNetworkConfig } from '../../services/adMobService';
+import {
+  normalizeAdPlacement,
+  normalizeCampaignAd,
+  hideAdForViewer,
+  selectAdForPlacement,
+  recordAdImpressionOnce,
+  recordAdClick,
+} from '../../services/adDecisionEngine';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
-import { logIgnored } from '../../utils/logIgnored.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { XP_RULES } from '../../shared/levelConfig.cjs';
 
-const adMediaUrl = (ad) => ad?.mediaUrl || ad?.media?.url || ad?.imageUrl || ad?.thumbnailUrl || null;
+const adMediaUrl = (ad) => ad?.mediaUrl || ad?.imageUrl || ad?.thumbnailUrl || ad?.sourcePostSnapshot?.thumbnailUrl || null;
 const adClickUrl = (ad) => ad?.clickUrl || ad?.destinationUrl || ad?.link || ad?.url || null;
-const adBrandName = (ad) => ad?.brandName || ad?.advertiserName || ad?.title || 'Sponsored';
 const adBrandAvatar = (ad) => ad?.brandAvatar || ad?.advertiserAvatar || ad?.logoUrl || '/assets/ad-fallback.png';
-const adCtaText = (ad) => ad?.ctaText || ad?.ctaLabel || ad?.cta || 'Learn More';
-
-const toAdPlacement = (placement) => {
-  if (placement === 'feed') return 'home';
-  if (placement === 'search' || placement === 'sparks' || placement === 'explore' || placement === 'home') {
-    return placement;
-  }
-  return 'home';
+const toAdPlacement = normalizeAdPlacement;
+const normalizeAd = (ad) => {
+  const normalized = normalizeCampaignAd(ad);
+  if (!normalized) return normalized;
+  return {
+    ...normalized,
+    mediaUrl: adMediaUrl(normalized),
+    brandAvatar: adBrandAvatar(normalized),
+  };
 };
-
-const hiddenAdsKey = (uid) => `arvdoul_hidden_ads_${uid || 'anon'}`;
-const readHiddenAdIds = (uid) => {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(hiddenAdsKey(uid)) || '[]'));
-  } catch {
-    return new Set();
-  }
-};
-
-const normalizeAd = (ad) => (ad ? {
-  ...ad,
-  isCampaignAd: Boolean(ad.campaignId || ad.isCampaignAd),
-  brandName: adBrandName(ad),
-  brandAvatar: adBrandAvatar(ad),
-  title: ad.headline || ad.title || adBrandName(ad),
-  description: ad.description || ad.body || '',
-  mediaUrl: adMediaUrl(ad),
-  clickUrl: adClickUrl(ad) || (ad.sourcePostId ? `/post/${ad.sourcePostId}` : null),
-  ctaText: adCtaText(ad),
-} : ad);
 
 export default function SponsoredPostCard({
   adData = null,
@@ -119,28 +104,16 @@ export default function SponsoredPostCard({
     setHasRecordedImpression(false);
     (async () => {
       try {
-        const hidden = readHiddenAdIds(user?.uid);
-        // 1. Prefer real Advertiser Center campaigns (60s deduplicated cache)
-        const campRes = await advertisingService
-          .getEligibleFeedAds(campaignPlacement, 5)
-          .catch(() => null);
+        const picked = await selectAdForPlacement({
+          placement: campaignPlacement,
+          userId: user?.uid,
+          limit: 5,
+          allowLegacyFallback: true,
+          requireMediaForLegacy: true,
+        });
         if (!isMounted) return;
-
-        const eligibleCampaigns = Array.isArray(campRes?.ads) ? campRes.ads : [];
-        const pickedCampaign = eligibleCampaigns.find(
-          (c) => c && !hidden.has(c.id) && (adMediaUrl(c) || c.headline || c.body || c.title)
-        );
-        if (pickedCampaign) {
-          setAd(normalizeAd({ ...pickedCampaign, isCampaignAd: true }));
-          setAdState('ready');
-          return;
-        }
-
-        // 2. Fallback to platform rewarded `ads` inventory
-        const fetchedAd = await getMonetizationService().getAd(placement, user?.uid);
-        if (!isMounted) return;
-        if (fetchedAd && adMediaUrl(fetchedAd) && !hidden.has(fetchedAd.id)) {
-          setAd(normalizeAd(fetchedAd));
+        if (picked) {
+          setAd(normalizeAd(picked));
           setAdState('ready');
         } else {
           setAd(null);
@@ -186,19 +159,9 @@ export default function SponsoredPostCard({
         entries.forEach((entry) => {
           if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
             setHasRecordedImpression(true);
-            try {
-              if (ad?.campaignId) {
-                advertisingService.recordAdDeliveryEvent({
-                  campaignId: ad.campaignId,
-                  eventType: 'impression',
-                  placement: campaignPlacement,
-                }).catch((e) => __log.warn('Campaign ad impression note:', e?.message));
-              } else {
-                getMonetizationService().recordAdImpression(adId, placement);
-              }
-            } catch (e) {
-              __log.warn('Ad impression not recorded', e?.message);
-            }
+            recordAdImpressionOnce(ad, campaignPlacement, `${campaignPlacement}:${adId}`).catch((e) =>
+              __log.warn('Ad impression note:', e?.message)
+            );
           }
         });
       },
@@ -207,30 +170,13 @@ export default function SponsoredPostCard({
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ad?.id, ad?.campaignId, placement, campaignPlacement, hasRecordedImpression]);
+  }, [ad, placement, campaignPlacement, hasRecordedImpression]);
 
   // Handle CTA Click
   const handleCtaClick = () => {
     const adId = ad?.id;
     if (!adId) return;
-    try {
-      if (ad?.campaignId) {
-        advertisingService.recordAdDeliveryEvent({
-          campaignId: ad.campaignId,
-          eventType: 'click',
-          placement: campaignPlacement,
-        }).catch(logIgnored('src/components/Ads/SponsoredPostCard.jsx:clickDelivery'));
-        advertisingService.trackAdConversion({
-          campaignId: ad.campaignId,
-          eventType: 'click',
-          valueCents: 0,
-        }).catch(logIgnored('src/components/Ads/SponsoredPostCard.jsx:clickConversion'));
-      } else {
-        getMonetizationService().recordAdImpression(adId, `${placement}_click`);
-      }
-    } catch (e) {
-      __log.warn('Ad click tracking note:', e?.message);
-    }
+    recordAdClick(ad, campaignPlacement).catch((e) => __log.warn('Ad click tracking note:', e?.message));
     const targetUrl = adClickUrl(ad);
     if (targetUrl) {
       if (targetUrl.startsWith('/')) {
@@ -314,12 +260,9 @@ export default function SponsoredPostCard({
   const handleHideAd = () => {
     setShowMenu(false);
     if (!ad?.id) return;
-    try {
-      const key = hiddenAdsKey(user?.uid);
-      const list = JSON.parse(localStorage.getItem(key) || '[]');
-      if (!list.includes(ad.id)) localStorage.setItem(key, JSON.stringify([...list, ad.id].slice(-100)));
-    } catch (e) {
-      __log.warn('Hidden-ad record write failed', e?.message);
+    hideAdForViewer(ad.id, user?.uid);
+    if (ad.campaignId && ad.campaignId !== ad.id) {
+      hideAdForViewer(ad.campaignId, user?.uid);
     }
     onAdHidden(ad.id);
     setAd(null);

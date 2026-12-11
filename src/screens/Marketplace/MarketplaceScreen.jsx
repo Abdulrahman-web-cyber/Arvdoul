@@ -16,6 +16,7 @@ import { pickDisplayName } from '../../services/profileReadModel.js';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial';
+import { useFeatureFlag } from '../../hooks/useFeatureFlag';
 
 const CATEGORIES = ['All', 'Digital Assets', 'Audio & Sounds', 'Merch & Apparel', 'Mentorship & VIP'];
 
@@ -24,6 +25,7 @@ export default function MarketplaceScreen() {
   const { user } = useAuth();
   const { currentUser, setAppState } = useAppStore();
   const { blurEnabled } = useAdaptiveMaterial();
+  const marketplaceEnabled = useFeatureFlag('monetization.marketplace');
   const isDark = theme === 'dark';
 
   const [products, setProducts] = useState([]);
@@ -59,6 +61,10 @@ export default function MarketplaceScreen() {
   const [buyingId, setBuyingId] = useState(null);
 
   const handleBuyWithCoins = async (product) => {
+    if (!marketplaceEnabled) {
+      toast.error('Marketplace coin checkouts are temporarily paused for maintenance.');
+      return;
+    }
     if (buyingId) return;
     setBuyingId(product.id);
     try {
@@ -136,6 +142,13 @@ export default function MarketplaceScreen() {
           </button>
         </div>
       </div>
+
+      {/* Kill switch notice when marketplace checkout is paused */}
+      {!marketplaceEnabled && (
+        <div className="mb-6 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-700 dark:text-amber-300">
+          Marketplace coin purchases are temporarily paused while financial controls are reviewed.
+        </div>
+      )}
 
       {/* Categories Filter */}
       <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-6 scrollbar-none">
@@ -247,10 +260,10 @@ export default function MarketplaceScreen() {
 
                 <button
                   onClick={() => handleBuyWithCoins(prod)}
-                  disabled={buyingId !== null}
+                  disabled={!marketplaceEnabled || buyingId !== null}
                   className="px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-500/20 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {buyingId === prod.id ? 'Processing…' : 'Buy with Coins'}
+                  {!marketplaceEnabled ? 'Paused' : buyingId === prod.id ? 'Processing…' : 'Buy with Coins'}
                 </button>
               </div>
             </div>
@@ -334,9 +347,10 @@ export default function MarketplaceScreen() {
                     handleBuyWithCoins(selectedProduct);
                     setSelectedProduct(null);
                   }}
-                  className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 text-white rounded-2xl text-sm font-bold shadow-xl shadow-emerald-500/30 hover:scale-105 transition-transform flex items-center gap-2"
+                  disabled={!marketplaceEnabled || buyingId !== null}
+                  className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 text-white rounded-2xl text-sm font-bold shadow-xl shadow-emerald-500/30 hover:scale-105 transition-transform flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Confirm & Buy Now
+                  {!marketplaceEnabled ? 'Purchases Paused' : 'Confirm & Buy Now'}
                 </button>
               </div>
             </motion.div>

@@ -162,6 +162,13 @@ export const SERVER_AUTHORITATIVE_FIELDS = [
   // evaluateAchievementsForUser; server-write only.
   'metrics',
   'metricsUpdatedAt',
+  // Verification category and audit metadata written only by applyVerificationDecision.
+  'verifiedType',
+  'verifiedCategory',
+  'verifiedAt',
+  'verifiedBy',
+  'verificationRevokedAt',
+  'verificationRevokedBy',
 ];
 
 /**
@@ -220,6 +227,65 @@ export const CREATOR_VERIFICATION_REQUIREMENTS = {
   REQUIRE_EMAIL_VERIFIED: true,
   REQUIRE_PHONE_VERIFIED: true
 };
+
+/**
+ * Canonical Verification Classification (§17)
+ * Preserves backward compatibility with `isVerified: true` while allowing
+ * clear distinction between Creator, Business, Organization, and Public Figure accounts.
+ */
+export const VERIFICATION_BADGE_TYPES = Object.freeze({
+  creator: Object.freeze({
+    id: 'creator',
+    label: 'Verified Creator',
+    shortLabel: 'Creator',
+    description: 'Verified original creator, artist, musician, or technologist on Arvdoul.',
+  }),
+  business: Object.freeze({
+    id: 'business',
+    label: 'Verified Business',
+    shortLabel: 'Business',
+    description: 'Verified commercial brand, merchant, or entrepreneur account on Arvdoul.',
+  }),
+  organization: Object.freeze({
+    id: 'organization',
+    label: 'Verified Organization',
+    shortLabel: 'Organization',
+    description: 'Verified civic, community, nonprofit, or institutional organization.',
+  }),
+  public_figure: Object.freeze({
+    id: 'public_figure',
+    label: 'Verified Public Figure',
+    shortLabel: 'Public Figure',
+    description: 'Verified journalist, notable public figure, or cultural voice.',
+  }),
+});
+
+export function resolveVerificationCategoryType(category = '', profileType = '') {
+  const cat = String(category || '').toLowerCase();
+  const pType = String(profileType || '').toUpperCase();
+  if (cat.includes('business') || cat.includes('entrepreneur') || cat.includes('brand') || pType === 'BUSINESS') {
+    return 'business';
+  }
+  if (cat.includes('organization') || cat.includes('civic') || cat.includes('community') || pType === 'ORGANIZATION' || pType === 'COMMUNITY') {
+    return 'organization';
+  }
+  if (cat.includes('public figure') || cat.includes('journalist') || cat.includes('notable')) {
+    return 'public_figure';
+  }
+  return 'creator';
+}
+
+export function getVerificationBadgeMeta(profile = {}) {
+  const explicit = String(profile?.verifiedType || '').trim().toLowerCase();
+  if (explicit && VERIFICATION_BADGE_TYPES[explicit]) {
+    return VERIFICATION_BADGE_TYPES[explicit];
+  }
+  const derived = resolveVerificationCategoryType(
+    profile?.verifiedCategory || profile?.creatorCategory || '',
+    profile?.profileType || ''
+  );
+  return VERIFICATION_BADGE_TYPES[derived] || VERIFICATION_BADGE_TYPES.creator;
+}
 
 /**
  * Allowed URL protocols for profile links to guard against XSS and javascript: injections
@@ -700,6 +766,9 @@ export default {
   splitProfileFields,
   PROFILE_CONSTRAINTS,
   CREATOR_VERIFICATION_REQUIREMENTS,
+  VERIFICATION_BADGE_TYPES,
+  resolveVerificationCategoryType,
+  getVerificationBadgeMeta,
   isValidWebUrl,
   sanitizeProfileUrl,
   validateProfileUpdate,

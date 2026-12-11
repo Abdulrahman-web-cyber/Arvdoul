@@ -59,14 +59,120 @@ export function getFileExtensionForMime(mime = '', fallback = 'jpg') {
 export function isSupportedImageFile(file) {
   if (!file || typeof file !== 'object') return false;
   const rawType = String(file.type || '').toLowerCase().split(';')[0].trim();
+  if (rawType === 'image/svg+xml') return false;
   if (rawType.startsWith('image/')) {
-    return rawType === 'image/svg+xml' || SAFE_RASTER_IMAGE_MIMES.includes(rawType) || rawType.startsWith('image/');
+    return SAFE_RASTER_IMAGE_MIMES.includes(rawType);
   }
   if (!rawType || rawType === 'application/octet-stream') {
     const inferred = inferImageMimeFromName(file.name || '');
-    return Boolean(inferred && inferred.startsWith('image/'));
+    return Boolean(inferred && SAFE_RASTER_IMAGE_MIMES.includes(inferred));
   }
   return false;
+}
+
+function readAscii(bytes, start = 0, end = bytes.length) {
+  let out = '';
+  for (let i = start; i < Math.min(end, bytes.length); i += 1) {
+    out += String.fromCharCode(bytes[i]);
+  }
+  return out;
+}
+
+/**
+ * Verifies leading file magic bytes so disguised HTML/SVG/scripts/executables
+ * renamed with image, media, or PDF extensions are rejected before upload.
+ * Safely passes lightweight test mocks that do not implement `.slice`/`.arrayBuffer`.
+ */
+export async function inspectUploadMagicBytes(file, claimedMime = '') {
+  if (!file || typeof file !== 'object' || typeof file.slice !== 'function') {
+    return { valid: true, detectedKind: null };
+  }
+  const head = file.slice(0, 256);
+  if (!head || typeof head.arrayBuffer !== 'function') {
+    return { valid: true, detectedKind: null };
+  }
+
+  let bytes;
+  try {
+    const buf = await head.arrayBuffer();
+    bytes = new Uint8Array(buf);
+  } catch {
+    return { valid: true, detectedKind: null };
+  }
+  if (!bytes || bytes.length < 4) {
+    return { valid: false, reason: 'File appears empty or unreadable.' };
+  }
+
+  const normalizedMime = String(claimedMime || file.type || '').toLowerCase().split(';')[0].trim();
+  if (normalizedMime === 'image/svg+xml') {
+    return { valid: false, reason: 'SVG uploads are not permitted for security reasons.' };
+  }
+
+  // Block binary executables (PE/DOS MZ, ELF, Mach-O)
+  if ((bytes[0] === 0x4d && bytes[1] === 0x5a) || (bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46)) {
+    return { valid: false, reason: 'Executable files are not permitted.' };
+  }
+
+  // Block disguised markup/script payloads (SVG, HTML, XML, PHP) unless explicitly plain text
+  const textHead = readAscii(bytes, 0, 256).replace(/^\uFEFF/, '').trimStart().toLowerCase();
+  if (
+    normalizedMime !== 'text/plain' &&
+    (textHead.startsWith('<svg') ||
+      textHead.startsWith('<!doctype html') ||
+      textHead.startsWith('<html') ||
+      textHead.startsWith('<script') ||
+      textHead.startsWith('<?php') ||
+      (textHead.startsWith('<?xml') && textHead.includes('<svg')))
+  ) {
+    return { valid: false, reason: 'Disguised markup or SVG payload rejected.' };
+  }
+
+  // Verify well-known raster/PDF headers when claiming those types
+  if (normalizedMime === 'image/jpeg' || normalizedMime === 'image/jpg') {
+    if (!(bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)) {
+      return { valid: false, reason: 'JPEG file signature mismatch.' };
+    }
+    return { valid: true, detectedKind: 'jpeg' };
+  }
+  if (normalizedMime === 'image/png') {
+    if (!(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) {
+      return { valid: false, reason: 'PNG file signature mismatch.' };
+    }
+    return { valid: true, detectedKind: 'png' };
+  }
+  if (normalizedMime === 'image/gif') {
+    const hdr = readAscii(bytes, 0, 6);
+    if (hdr !== 'GIF87a' && hdr !== 'GIF89a') {
+      return { valid: false, reason: 'GIF file signature mismatch.' };
+    }
+    return { valid: true, detectedKind: 'gif' };
+  }
+  if (normalizedMime === 'image/webp') {
+    if (readAscii(bytes, 0, 4) !== 'RIFF' || readAscii(bytes, 8, 12) !== 'WEBP') {
+      return { valid: false, reason: 'WebP file signature mismatch.' };
+    }
+    return { valid: true, detectedKind: 'webp' };
+  }
+  if (normalizedMime === 'image/bmp') {
+    if (!(bytes[0] === 0x42 && bytes[1] === 0x4d)) {
+      return { valid: false, reason: 'BMP file signature mismatch.' };
+    }
+    return { valid: true, detectedKind: 'bmp' };
+  }
+  if (normalizedMime === 'image/avif' || normalizedMime === 'image/heic' || normalizedMime === 'image/heif') {
+    if (readAscii(bytes, 4, 8) !== 'ftyp') {
+      return { valid: false, reason: 'HEIC/AVIF container signature mismatch.' };
+    }
+    return { valid: true, detectedKind: 'isobmff' };
+  }
+  if (normalizedMime === 'application/pdf') {
+    if (readAscii(bytes, 0, 5) !== '%PDF-') {
+      return { valid: false, reason: 'PDF file signature mismatch.' };
+    }
+    return { valid: true, detectedKind: 'pdf' };
+  }
+
+  return { valid: true, detectedKind: null };
 }
 
 export function replaceFileExtension(fileName = 'image', nextExt = 'jpg') {

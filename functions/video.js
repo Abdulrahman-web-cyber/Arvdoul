@@ -1534,6 +1534,9 @@ exports.payPerView = onCall(async (data, context) => {
 // ======================================================================
 exports.sendTip = onCall(async (data, context) => {
   const uid = validateAuth(context);
+  if (!(await isFlagEnabled('monetization.gifts_and_tips'))) {
+    throw new functions.https.HttpsError('unavailable', 'Creator gifts and tips are temporarily paused for financial review.');
+  }
   const { videoId, postId: explicitPostId, amount, message = '', idempotencyKey } = data || {};
   const targetId = explicitPostId || videoId;
   const safeAmount = Math.floor(Number(amount));

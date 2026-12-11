@@ -1,11 +1,11 @@
 // src/screens/VideosScreen.jsx
 //
-// Futuristic TikTok & Reels style immersive video ecosystem
+// Arvdoul Sparks Showcase — multi-format creator media ecosystem (Short Sparks, Series, Tutorials, Audio-Visuals, Showcases)
 
-import React, { useState, useEffect, useCallback, useRef, memo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, memo, useRef } from "react";
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Video, Play, Smartphone, Flame, Search, Camera, Sparkles, Loader2, Film, Lock, Coins } from "lucide-react";
+import { Video, Play, Smartphone, Flame, Search, Camera, Sparkles, Loader2, Film, Lock, Coins, Layers } from "lucide-react";
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
@@ -23,6 +23,11 @@ import { formatDuration } from '../utils/videoUtils.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import SponsoredPostCard from '../components/Ads/SponsoredPostCard.jsx';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import {
+  SPARK_FORMAT_LIST,
+  normalizeSparkFormat,
+  resolveSparkAspectClass,
+} from '../shared/videoConfig.cjs';
 
 /**
  * VideosScreen - World-Class video feed & discovery grid
@@ -228,6 +233,12 @@ const GridView = memo(({
   const { isDark, spring } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const [formatFilter, setFormatFilter] = useState('all');
+
+  const visibleVideos = useMemo(() => {
+    if (formatFilter === 'all') return videos;
+    return videos.filter((v) => normalizeSparkFormat(v).id === formatFilter);
+  }, [videos, formatFilter]);
 
   if (error && videos.length === 0) {
     return (
@@ -248,10 +259,10 @@ const GridView = memo(({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className={`text-2xl sm:text-3xl font-black tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
-              Explore Sparks
+              Sparks Showcase
             </h1>
             <p className={`text-sm mt-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-              Discover trending visual creators and original soundscapes
+              Multi-format creator originals — Short Sparks, Series, Tutorials &amp; Audio-Visuals
             </p>
           </div>
 
@@ -342,6 +353,30 @@ const GridView = memo(({
             );
           })}
         </div>
+        {/* Format Filter Strip (Multi-Format Sparks Architecture) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+          {[{ id: 'all', label: 'All Formats' }, ...SPARK_FORMAT_LIST].map((fmt) => {
+            const active = formatFilter === fmt.id;
+            return (
+              <button
+                key={fmt.id}
+                type="button"
+                onClick={() => setFormatFilter(fmt.id)}
+                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                  active
+                    ? isDark
+                      ? 'bg-purple-500/20 border-purple-400/50 text-purple-200'
+                      : 'bg-purple-50 border-purple-300 text-purple-700'
+                    : isDark
+                      ? 'bg-white/[0.04] border-white/10 text-slate-400 hover:text-white'
+                      : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {fmt.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Sponsored Sparks Discovery Placement */}
@@ -365,35 +400,50 @@ const GridView = memo(({
             />
           ))}
         </div>
-      ) : videos.length === 0 ? (
+      ) : visibleVideos.length === 0 ? (
         <EmptyState
           icon={Video}
-          title="No videos found"
-          description="Be the first to upload and share your video story!"
+          title={formatFilter === 'all' ? 'No Sparks found' : 'No Sparks in this format yet'}
+          description={
+            formatFilter === 'all'
+              ? 'Publish a Short Spark, Series episode, Tutorial, or Showcase to get started.'
+              : 'Switch back to All Formats or publish the first Spark in this format.'
+          }
           action={
-            <Button variant="primary" onClick={onCreateVideo}>
-              Create Video
-            </Button>
+            formatFilter === 'all' ? (
+              <Button variant="primary" onClick={onCreateVideo}>
+                Create Spark
+              </Button>
+            ) : (
+              <Button variant="secondary" onClick={() => setFormatFilter('all')}>
+                Show All Formats
+              </Button>
+            )
           }
         />
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
-          {videos.map((video, index) => {
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 items-start">
+          {visibleVideos.map((video) => {
+            const originalIndex = videos.findIndex((v) => v.id === video.id);
+            const targetIndex = originalIndex >= 0 ? originalIndex : 0;
             const thumbSrc = video.thumbnailUrl || video.thumbnail || null;
             const creatorLabel = video.creator?.name || video.creator?.username || 'Creator';
             const creatorInitial = creatorLabel.slice(0, 1).toUpperCase();
             const isPpv = (video.monetization?.type === 'ppv' || video.monetization?.type === 'pay_per_view') && Number(video.monetization?.price) > 0;
+            const sparkFormat = normalizeSparkFormat(video);
+            const aspectClass = resolveSparkAspectClass(video);
+            const chapterCount = Array.isArray(video.chapters) ? video.chapters.length : 0;
             return (
               <motion.button
                 key={video.id}
                 type="button"
                 initial={motionEnabled ? { opacity: 0, y: 15 } : false}
                 animate={{ opacity: 1, y: 0 }}
-                transition={motionEnabled ? { ...spring.card, delay: Math.min(index * 0.03, 0.3) } : { duration: 0 }}
+                transition={motionEnabled ? { ...spring.card, delay: Math.min(targetIndex * 0.03, 0.3) } : { duration: 0 }}
                 whileHover={motionEnabled ? { scale: 1.02 } : undefined}
                 whileTap={motionEnabled ? { scale: 0.98 } : undefined}
-                onClick={() => onVideoClick(video, index)}
-                className={`w-full text-left relative aspect-[9/16] rounded-3xl overflow-hidden group cursor-pointer shadow-xl border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
+                onClick={() => onVideoClick(video, targetIndex)}
+                className={`w-full text-left relative ${aspectClass} rounded-3xl overflow-hidden group cursor-pointer shadow-xl border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
                   isDark
                     ? 'border-white/10 bg-[#080E27]'
                     : 'border-slate-200/80 bg-slate-200'
@@ -402,7 +452,7 @@ const GridView = memo(({
                 {thumbSrc ? (
                   <LazyImage
                     src={thumbSrc}
-                    alt={video.title || 'Video'}
+                    alt={video.title || 'Spark'}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     loading="lazy"
                   />
@@ -415,10 +465,18 @@ const GridView = memo(({
                 {/* Gradient Vignette */}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
 
-                {/* Quality, PPV & Duration Badges */}
-                {(video.quality || video.duration || isPpv) && (
+                {/* Format, Chapters, Quality, PPV & Duration Badges */}
+                {(sparkFormat?.label || chapterCount > 0 || video.quality || video.duration || isPpv) && (
                   <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-10">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                      {sparkFormat?.id !== 'short' && (
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold text-white border border-white/15 inline-flex items-center gap-1 ${
+                          blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-[#03071B]/90'
+                        }`}>
+                          {chapterCount > 0 && <Layers className="w-2.5 h-2.5 text-purple-300" aria-hidden="true" />}
+                          <span>{chapterCount > 0 ? `${sparkFormat.label} · ${chapterCount}` : sparkFormat.label}</span>
+                        </span>
+                      )}
                       {video.quality ? (
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-black text-cyan-300 border border-white/10 uppercase ${
                           blurEnabled ? 'bg-black/60 backdrop-blur-md' : 'bg-[#03071B]/90'

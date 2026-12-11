@@ -14,10 +14,11 @@ const {
   MIN_AD_IMPRESSION_CENTS,
   MIN_AD_CLICK_CENTS,
   CREATOR_AD_SHARE_BPS,
-  CREATOR_PAYOUT_HOLD_DAYS,
   CREATOR_SHARE_RATE_VERSION,
   computeCashEconomics,
   computeAdEventEconomics,
+  resolveCommissionPolicy,
+  computeRiskAdjustedHoldDays,
 } = require('./levelConfig.cjs');
 
 const db = admin.firestore();
@@ -41,7 +42,7 @@ const VALID_OBJECTIVES = new Set([
   'conversions',
 ]);
 
-const VALID_PLACEMENTS = new Set(['home', 'sparks', 'explore', 'search']);
+const VALID_PLACEMENTS = new Set(['home', 'sparks', 'explore', 'search', 'messages']);
 const VALID_BUDGET_TYPES = new Set(['daily', 'lifetime']);
 const VALID_CAMPAIGN_STATUSES = new Set([
   'draft',
@@ -1311,7 +1312,12 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
         const now = FieldValue.serverTimestamp();
         const currency = 'USD';
         const creatorShareRate = creatorShareCents / effectiveCharge;
-        const availableAt = new Date(Date.now() + CREATOR_PAYOUT_HOLD_DAYS * 24 * 60 * 60 * 1000);
+        const adPolicy = resolveCommissionPolicy('ad_share');
+        const { holdDays, reserveReason } = computeRiskAdjustedHoldDays({
+          defaultHoldDays: adPolicy.defaultHoldDays,
+          amountMinor: effectiveCharge,
+        });
+        const availableAt = new Date(Date.now() + holdDays * 24 * 60 * 60 * 1000);
         t.set(earnRef, {
           creatorId: sharedCreatorId,
           creatorUid: sharedCreatorId,
@@ -1325,6 +1331,17 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
           creatorShareRate,
           platformShareRate: 1 - creatorShareRate,
           rateVersion: CREATOR_SHARE_RATE_VERSION,
+          policyVersion: adPolicy.policyVersion,
+          calculationBase: adPolicy.calculationBase,
+          holdDays,
+          reserveReason,
+          commissionPolicySnapshot: {
+            ...adPolicy,
+            creatorRate: creatorShareRate,
+            platformRate: 1 - creatorShareRate,
+            holdDays,
+            reserveReason,
+          },
           currency,
           status: 'pending',
           availableAt,
@@ -1389,7 +1406,7 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       }
       t.set(db.collection('platform_revenue').doc(`ad_delivery_${key}`), {
         type: 'ad_delivery',
-        accountingCategory: 'recognized_gross',
+        accountingCategory: 'ad_delivery',
         advertiserId: campaign.advertiserId,
         campaignId,
         creatorId: sharedCreatorId,
