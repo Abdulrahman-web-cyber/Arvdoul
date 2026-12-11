@@ -28,6 +28,7 @@ import { useUserSettings } from "../hooks/useUserSettings.js";
 import { useMessagingStore } from "../store/messagingStore";
 import { useSearchStore } from "../store/searchStore";
 import { useVideoStore } from "../store/videoStore";
+import { purgeQueueForOwner } from "../offline/syncEngine.js";
 
 const AuthContext = createContext(null);
 const _attemptedDailyLogin = new Set();
@@ -211,7 +212,7 @@ const AuthState = {
 async function purgeDepartingAccountQueues(departingUid) {
   if (!departingUid) return;
   await Promise.allSettled([
-    import('../offline/syncEngine.js').then(({ purgeQueueForOwner }) => purgeQueueForOwner(departingUid)),
+    purgeQueueForOwner(departingUid),
     import('../services/monetizationService.js').then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(departingUid)),
     import('../services/notificationsService.js').then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(departingUid)),
     import('../services/videoService.js').then(({ purgeVideoQueueForOwner }) => purgeVideoQueueForOwner(departingUid)),
@@ -1230,7 +1231,7 @@ export function AuthProvider({ children }) {
               // cannot drain into this session.
               const departingSwitchUid = lastProfileUidRef.current;
               Promise.allSettled([
-                import('../offline/syncEngine.js').then(({ purgeQueueForOwner }) => purgeQueueForOwner(departingSwitchUid)),
+                purgeQueueForOwner(departingSwitchUid),
                 import('../services/monetizationService.js').then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(departingSwitchUid)),
                 import('../services/notificationsService.js').then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(departingSwitchUid)),
                 import('../services/videoService.js').then(({ purgeVideoQueueForOwner }) => purgeVideoQueueForOwner(departingSwitchUid)),

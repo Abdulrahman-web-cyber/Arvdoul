@@ -338,13 +338,15 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
       createdAt: FieldValue.serverTimestamp(),
     });
 
-    const depositEcon = computeCashEconomics({ grossUsdCents: amountCents });
+    const grossUsdCents = convertMinorAmountToUsdCents(amountCents, effectiveCurrency);
+    const depositEcon = computeCashEconomics({ grossUsdCents });
     t.set(db.collection('platform_revenue').doc(`ad_fund_${idempotencyKey}`), {
       type: 'ad_account_deposit',
       accountingCategory: 'deferred_deposit',
       recognizedRevenueCents: 0,
       userId: uid,
       grossCents: amountCents,
+      grossUsdCents,
       stripeFeeCents: depositEcon.stripeFeeCents,
       reserveCents: depositEcon.reserveCents,
       netCashDepositedCents: depositEcon.netRevenueCents,
@@ -740,13 +742,21 @@ exports.updateAdCampaign = functions.https.onCall(async (data, context) => {
   return { success: true, campaignId };
 });
 
+const ADVERTISER_MUTABLE_CAMPAIGN_STATUSES = new Set([
+  'draft',
+  'active',
+  'paused',
+  'completed',
+  'ended',
+]);
+
 exports.setAdCampaignStatus = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'setAdCampaignStatus', 30, 60000);
 
   const { campaignId, status } = data || {};
-  if (!campaignId || !VALID_CAMPAIGN_STATUSES.has(status)) {
-    throw new functions.https.HttpsError('invalid-argument', 'Valid campaignId and status are required.');
+  if (!campaignId || !VALID_CAMPAIGN_STATUSES.has(status) || !ADVERTISER_MUTABLE_CAMPAIGN_STATUSES.has(status)) {
+    throw new functions.https.HttpsError('invalid-argument', 'Valid campaignId and advertiser-mutable status are required.');
   }
 
   const ref = db.collection('ad_campaigns').doc(campaignId);
@@ -758,7 +768,7 @@ exports.setAdCampaignStatus = functions.https.onCall(async (data, context) => {
   }
 
   if (status === 'active') {
-    if (campaign.reviewStatus !== 'approved') {
+    if (campaign.status === 'rejected' || campaign.reviewStatus !== 'approved') {
       throw new functions.https.HttpsError('failed-precondition', 'Campaign must pass ad review before activation.');
     }
     const accSnap = await db.collection('ad_accounts').doc(uid).get();

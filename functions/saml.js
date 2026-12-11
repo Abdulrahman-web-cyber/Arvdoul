@@ -59,6 +59,22 @@ function verifySignature(assertion, signatureB64, publicKeyPem) {
   }
 }
 
+function validateSamlStructuralIntegrity(decoded) {
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(decoded)) {
+    return { ok: false, reason: 'DTD and external entity declarations are forbidden in SAML payloads' };
+  }
+  const assertionCount = (decoded.match(/<(?:[\w-]+:)?Assertion\b/g) || []).length;
+  const issuerCount = (decoded.match(/<(?:[\w-]+:)?Issuer\b/g) || []).length;
+  const subjectCount = (decoded.match(/<(?:[\w-]+:)?Subject\b/g) || []).length;
+  const nameIdCount = (decoded.match(/<(?:[\w-]+:)?NameID\b/g) || []).length;
+  const sigValCount = (decoded.match(/<(?:[\w-]+:)?SignatureValue\b/g) || []).length;
+  if (assertionCount !== 1 || issuerCount !== 1 || sigValCount !== 1 || subjectCount > 1 || nameIdCount > 1) {
+    return { ok: false, reason: 'Malformed or wrapped multi-element SAML structure detected' };
+  }
+  return { ok: true };
+}
+
+
 exports.verifySAMLAssertion = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
   .https.onCall(async (data, context) => {
@@ -116,9 +132,14 @@ exports.verifySAMLAssertion = functions
       );
     }
 
+    const structureCheck = validateSamlStructuralIntegrity(decoded);
+    if (!structureCheck.ok) {
+      throw new functions.https.HttpsError('permission-denied', structureCheck.reason);
+    }
+
     // 3. Issuer check
     const issuerMatch = decoded.match(/<[^>]*Issuer[^>]*>([^<]+)</);
-    const issuer = issuerMatch ? issuerMatch[1] : null;
+    const issuer = issuerMatch ? issuerMatch[1].trim() : null;
     if (!issuer || issuer !== tenant.issuer) {
       throw new functions.https.HttpsError(
         'permission-denied',
@@ -128,7 +149,7 @@ exports.verifySAMLAssertion = functions
 
     // 4. Audience check
     const audienceMatch = decoded.match(/<[^>]*Audience[^>]*>([^<]+)</);
-    const audience = audienceMatch ? audienceMatch[1] : null;
+    const audience = audienceMatch ? audienceMatch[1].trim() : null;
     if (!audience || audience !== tenant.audience) {
       throw new functions.https.HttpsError('permission-denied', 'SAML audience mismatch');
     }
@@ -143,12 +164,14 @@ exports.verifySAMLAssertion = functions
         throw new functions.https.HttpsError('permission-denied', 'SAML assertion is not yet valid');
       }
     }
+    let parsedNotOnOrAfter = null;
     const notOnOrAfterMatch = decoded.match(/NotOnOrAfter=["']([^"']+)["']/i);
     if (notOnOrAfterMatch) {
       const exp = Date.parse(notOnOrAfterMatch[1]);
       if (Number.isNaN(exp) || nowMs - SKEW_MS >= exp) {
         throw new functions.https.HttpsError('permission-denied', 'SAML assertion has expired');
       }
+      parsedNotOnOrAfter = exp;
     }
 
     // 6. Signature verification — fail closed if no tenant publicCert is configured
@@ -168,11 +191,43 @@ exports.verifySAMLAssertion = functions
       throw new functions.https.HttpsError('permission-denied', 'SAML signature verification failed');
     }
 
-    // 6. Claims extraction
+    // 7. Claims extraction & domain restriction
     const email = extractNameID(decoded) || extractAttr(decoded, 'email');
     if (!email || !email.includes('@')) {
       throw new functions.https.HttpsError('invalid-argument', 'SAML assertion missing email NameID');
     }
+    if (Array.isArray(tenant.allowedDomains) && tenant.allowedDomains.length > 0) {
+      const emailDomain = email.split('@')[1]?.trim().toLowerCase();
+      const normalizedAllowed = tenant.allowedDomains.map((d) => String(d || '').trim().toLowerCase()).filter(Boolean);
+      if (!emailDomain || !normalizedAllowed.includes(emailDomain)) {
+        throw new functions.https.HttpsError('permission-denied', 'SAML email domain is not authorized for this tenant');
+      }
+    }
+
+    // 8. Replay protection — reject duplicate assertion IDs / digests within validity window
+    const assertionIdMatch = decoded.match(/<(?:[\w-]+:)?Assertion[^>]*\bID=["']([^"']+)["']/i);
+    const replayMaterial = assertionIdMatch?.[1]
+      ? `${tenantId}:${assertionIdMatch[1].trim()}`
+      : `${tenantId}:${decoded}`;
+    const replayHash = crypto.createHash('sha256').update(replayMaterial).digest('hex');
+    const replayRef = db.collection('saml_replay_cache').doc(replayHash);
+    const replayExpireAt = new Date(
+      Math.max(nowMs + 10 * 60 * 1000, (parsedNotOnOrAfter || nowMs) + SKEW_MS)
+    );
+    await db.runTransaction(async (t) => {
+      const existing = await t.get(replayRef);
+      if (existing.exists) {
+        throw new functions.https.HttpsError('permission-denied', 'SAML assertion replay detected');
+      }
+      t.set(replayRef, {
+        tenantId,
+        uid: context.auth.uid,
+        assertionId: assertionIdMatch?.[1] || null,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        expireAt: replayExpireAt,
+      });
+    });
+
     const displayName = extractAttr(decoded, 'displayName') || extractAttr(decoded, 'name') || email.split('@')[0];
     const role = extractAttr(decoded, 'role') || extractAttr(decoded, 'groups') || 'member';
 

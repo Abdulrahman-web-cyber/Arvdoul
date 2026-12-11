@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import videoService from '../services/videoService.js';
 import { useVideoStore } from '../store/videoStore.js';
+import { getDeviceCapabilities, isLiteModeEnabled } from '../utils/deviceCapabilities.js';
 
 const SIGNED_URL_CACHE_MAX_AGE_MS = 50 * 60 * 1000;
 
@@ -42,6 +43,35 @@ function parseTargetHeight(quality) {
   return match ? Number(match[1]) : -1;
 }
 
+function resolveConstrainedAutoCap(levels = []) {
+  if (!Array.isArray(levels) || levels.length === 0) return -1;
+  try {
+    const caps = getDeviceCapabilities();
+    const constrained = Boolean(caps.saveData || caps.networkQuality === 'poor' || isLiteModeEnabled());
+    if (!constrained) return -1;
+    let bestUnder480 = -1;
+    let bestUnder480Height = -1;
+    let lowestIdx = 0;
+    let lowestHeight = Infinity;
+    for (const lvl of levels) {
+      const h = Number(lvl?.height || 0);
+      const idx = typeof lvl?.index === 'number' ? lvl.index : -1;
+      if (idx < 0) continue;
+      if (h > 0 && h < lowestHeight) {
+        lowestHeight = h;
+        lowestIdx = idx;
+      }
+      if (h > 0 && h <= 480 && h > bestUnder480Height) {
+        bestUnder480Height = h;
+        bestUnder480 = idx;
+      }
+    }
+    return bestUnder480 !== -1 ? bestUnder480 : lowestIdx;
+  } catch {
+    return -1;
+  }
+}
+
 export function useHlsVideo({
   videoRef,
   video,
@@ -53,6 +83,8 @@ export function useHlsVideo({
 } = {}) {
   const hlsRef = useRef(null);
   const refreshAttemptsRef = useRef(0);
+  const qualityRef = useRef(quality);
+  qualityRef.current = quality;
 
   const cacheId = signedUrlCacheKey || video?.canonicalPostId || video?.id || null;
   const muxPlaybackId = video?.muxPlaybackId || null;
@@ -241,6 +273,7 @@ export function useHlsVideo({
               }))
               : [];
             setQualityLevels(levels);
+            hls.autoLevelCapping = parseTargetHeight(qualityRef.current) <= 0 ? resolveConstrainedAutoCap(levels) : -1;
             setError(null);
             setErrorCode(null);
           });
@@ -333,9 +366,11 @@ export function useHlsVideo({
     if (!hls || qualityLevels.length === 0) return;
     const targetHeight = parseTargetHeight(quality);
     if (targetHeight <= 0) {
+      hls.autoLevelCapping = resolveConstrainedAutoCap(qualityLevels);
       hls.currentLevel = -1;
       return;
     }
+    hls.autoLevelCapping = -1;
     let bestIdx = -1;
     let bestDiff = Infinity;
     for (const lvl of qualityLevels) {

@@ -74,6 +74,34 @@ exports.applyUserAdminAction = functions.https.onCall(async (data, context) => {
     ...patch,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
+
+  if (action === 'ban' || action === 'suspend') {
+    try {
+      await admin.auth().updateUser(userId, { disabled: true });
+      await admin.auth().revokeRefreshTokens(userId);
+    } catch (authErr) {
+      if (authErr?.code !== 'auth/user-not-found') {
+        log('warn', 'Failed to sync Firebase Auth disabled state on moderation action', {
+          userId,
+          action,
+          error: authErr?.message,
+        });
+      }
+    }
+  } else if (action === 'unban' || action === 'restore') {
+    try {
+      await admin.auth().updateUser(userId, { disabled: false });
+    } catch (authErr) {
+      if (authErr?.code !== 'auth/user-not-found') {
+        log('warn', 'Failed to re-enable Firebase Auth user on restore', {
+          userId,
+          action,
+          error: authErr?.message,
+        });
+      }
+    }
+  }
+
   await writeAudit(actorUid, action, userId, patch);
 
   return { success: true, userId, action, applied: patch };

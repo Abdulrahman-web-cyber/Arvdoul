@@ -307,6 +307,7 @@ class MonetizationService {
     this.initialized = false;
     this._initPromise = null;
     this.adCache = new Map();
+    this.adInflight = new Map();
     this._balanceCache = new Map();
     this._balanceInflight = new Map();
     this._levelCache = new Map();
@@ -708,38 +709,54 @@ class MonetizationService {
       return cached.ad;
     }
 
-    try {
-      const result = await retryOperation(() => this.cfGetAd({ placement, userId, context }));
-      const ad = result.data.ad;
-      if (result.data.cacheTTL) {
+    const inflight = this.adInflight.get(cacheKey);
+    if (inflight) {
+      return inflight;
+    }
+
+    const req = (async () => {
+      try {
+        const result = await retryOperation(() => this.cfGetAd({ placement, userId, context }));
+        const ad = result.data?.ad || null;
+        const ttlSec = Number(result.data?.cacheTTL) > 0 ? Number(result.data.cacheTTL) : (ad ? 60 : 30);
         this.adCache.set(cacheKey, {
           ad,
-          expires: Date.now() + result.data.cacheTTL * 1000,
+          expires: Date.now() + ttlSec * 1000,
         });
-      }
-      return ad;
-    } catch (err) {
-      // Direct Firestore ad query fallback, filtered to the requested
-      // placement. A placement with no matching inventory returns null.
-      try {
-        const adsRef = collection(this.db, 'ads');
-        const q = query(
-          adsRef,
-          where('active', '==', true),
-          where('placements', 'array-contains', placement),
-          firestoreLimit(1)
-        );
-        const snap = await getDocs(q);
-        if (!snap.empty) {
-          return { id: snap.docs[0].id, ...snap.docs[0].data() };
+        return ad;
+      } catch (err) {
+        // Direct Firestore ad query fallback, filtered to the requested
+        // placement. A placement with no matching inventory returns null.
+        try {
+          const adsRef = collection(this.db, 'ads');
+          const q = query(
+            adsRef,
+            where('active', '==', true),
+            where('placements', 'array-contains', placement),
+            firestoreLimit(1)
+          );
+          const snap = await getDocs(q);
+          if (!snap.empty) {
+            const ad = { id: snap.docs[0].id, ...snap.docs[0].data() };
+            this.adCache.set(cacheKey, { ad, expires: Date.now() + 60 * 1000 });
+            return ad;
+          }
+          this.adCache.set(cacheKey, { ad: null, expires: Date.now() + 30 * 1000 });
+        } catch (adErr) {
+          log.error('Ad query fallback failed:', adErr);
         }
-      } catch (adErr) {
-        log.error('Ad query fallback failed:', adErr);
+        // No inventory means no ad. Never invent a sponsor or a coin reward:
+        // rewarded ads are credited by the server only for a real campaign.
+        return null;
+      } finally {
+        if (this.adInflight.get(cacheKey) === req) {
+          this.adInflight.delete(cacheKey);
+        }
       }
-      // No inventory means no ad. Never invent a sponsor or a coin reward:
-      // rewarded ads are credited by the server only for a real campaign.
-      return null;
-    }
+    })();
+
+    this.adInflight.set(cacheKey, req);
+    return req;
   }
 
   async watchAd(placement, adId, watchDurationSeconds, deviceMetadata = {}, idempotencyKey = null) {

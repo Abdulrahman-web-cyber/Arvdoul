@@ -131,6 +131,21 @@ exports.createCommunity = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 //  updateCommunitySettings — owner/admin edits profile + settings
 // ----------------------------------------------------------------------
+function cleanCommunityMediaUrl(val) {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href.slice(0, 500);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 exports.updateCommunitySettings = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'updateCommunitySettings', 30, 60000);
@@ -144,13 +159,33 @@ exports.updateCommunitySettings = functions.https.onCall(async (data, context) =
   if (typeof u.name === 'string') patch.name = cleanText(u.name, 80);
   if (typeof u.description === 'string') patch.description = cleanText(u.description, 1000);
   if (typeof u.rules === 'string') patch.rules = cleanText(u.rules, 4000);
-  if (typeof u.avatar === 'string') patch.avatar = cleanText(u.avatar, 500);
-  if (typeof u.cover === 'string') patch.cover = cleanText(u.cover, 500);
+  if (typeof u.avatar === 'string') {
+    const safeAvatar = cleanCommunityMediaUrl(u.avatar);
+    if (safeAvatar === null) throw httpError('invalid-argument', 'Community avatar URL must use http or https.');
+    patch.avatar = safeAvatar;
+  }
+  if (typeof u.cover === 'string') {
+    const safeCover = cleanCommunityMediaUrl(u.cover);
+    if (safeCover === null) throw httpError('invalid-argument', 'Community cover URL must use http or https.');
+    patch.cover = safeCover;
+  }
   if (['public', 'private', 'secret'].includes(u.privacy)) patch.privacy = u.privacy;
   if (u.settings && typeof u.settings === 'object') {
-    const merged = { ...(community.settings || {}), ...u.settings };
-    patch.settings = merged;
-    if (typeof merged.discoveryEnabled === 'boolean') patch.discoveryEnabled = merged.discoveryEnabled;
+    const existingSettings = community.settings && typeof community.settings === 'object' ? community.settings : {};
+    const nextSettings = { ...existingSettings };
+    if (typeof u.settings.joinApproval === 'boolean') nextSettings.joinApproval = u.settings.joinApproval;
+    if (typeof u.settings.inviteOnly === 'boolean') nextSettings.inviteOnly = u.settings.inviteOnly;
+    if (typeof u.settings.discoveryEnabled === 'boolean') {
+      nextSettings.discoveryEnabled = u.settings.discoveryEnabled;
+      patch.discoveryEnabled = u.settings.discoveryEnabled;
+    }
+    if (typeof u.settings.defaultRole === 'string') {
+      if (!['member', 'contributor'].includes(u.settings.defaultRole)) {
+        throw httpError('invalid-argument', 'defaultRole must be member or contributor.');
+      }
+      nextSettings.defaultRole = u.settings.defaultRole;
+    }
+    patch.settings = nextSettings;
   }
 
   await ref.update(patch);
@@ -220,6 +255,9 @@ exports.requestToJoin = functions.https.onCall(async (data, context) => {
 
   const { communityId } = data || {};
   const { ref, data: community } = await loadCommunity(communityId);
+  if (community.moderation?.bannedUsers?.includes(uid)) {
+    throw httpError('permission-denied', 'You are banned from this community.');
+  }
   if (community.members?.[uid]) throw httpError('failed-precondition', 'Already a member.');
   if (community.privacy !== 'private') throw httpError('failed-precondition', 'This community does not require approval.');
 
@@ -407,10 +445,15 @@ exports.communityModerate = functions.https.onCall(async (data, context) => {
   }
 
   const patch = { updatedAt: FieldValue.serverTimestamp() };
+  let wasMemberOnBan = false;
   if (action === 'ban') {
+    wasMemberOnBan = Boolean(community.members?.[targetUserId]);
     patch[`members.${targetUserId}`] = FieldValue.delete();
+    patch[`pendingRequests.${targetUserId}`] = FieldValue.delete();
     patch['moderation.bannedUsers'] = FieldValue.arrayUnion(targetUserId);
-    patch['stats.memberCount'] = FieldValue.increment(-1);
+    if (wasMemberOnBan) {
+      patch['stats.memberCount'] = FieldValue.increment(-1);
+    }
   } else if (action === 'unban') {
     patch['moderation.bannedUsers'] = FieldValue.arrayRemove(targetUserId);
   } else if (action === 'slow_mode') {
@@ -426,6 +469,12 @@ exports.communityModerate = functions.https.onCall(async (data, context) => {
   }
 
   await ref.update(patch);
+  if (action === 'ban' && wasMemberOnBan) {
+    await db.doc(`users/${targetUserId}`).set(
+      { joinedCommunities: FieldValue.arrayRemove(communityId), updatedAt: FieldValue.serverTimestamp() },
+      { merge: true }
+    );
+  }
   await writeAudit(
     uid,
     `community_${action}`,

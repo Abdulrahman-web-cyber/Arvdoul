@@ -1081,7 +1081,6 @@ export default function SplashScreen({
   // has zero blink on hand-off.
   useEffect(() => {
     const coreTask = Promise.allSettled([
-      import("../layouts/MainLayout.jsx"),
       import("../screens/HomeScreen.jsx"),
       import("../screens/IntroScreen.jsx"),
     ]);
@@ -1094,7 +1093,6 @@ export default function SplashScreen({
     let task = preloadPromiseRef.current;
     if (destination === "/setup-profile") {
       task = Promise.allSettled([
-        import("../layouts/MainLayout.jsx"),
         import("../screens/SetupProfile.jsx"),
       ]);
     } else if (destination === "/verify-email") {

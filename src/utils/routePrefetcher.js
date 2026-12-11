@@ -140,9 +140,8 @@ export const initAppBackgroundPrefetch = () => {
   if (typeof window === 'undefined' || backgroundPrefetchStarted) return;
   backgroundPrefetchStarted = true;
 
-  // Immediate startup: warm only the active shell + Home screen chunk.
+  // Immediate startup: warm only the active Home screen chunk (MainLayout is statically bundled).
   prefetchRoutesIdle([
-    () => import('../layouts/MainLayout.jsx'),
     () => import('../screens/HomeScreen.jsx'),
   ]);
 

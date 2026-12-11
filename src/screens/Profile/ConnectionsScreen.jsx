@@ -6,7 +6,7 @@ import { logIgnored } from '../../utils/logIgnored.js';
 // Unifies Followers, Following, Mutual Friends, and Owner Discover tabs with real backend telemetry,
 // cursor pagination, and privacy capability governance.
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -46,6 +46,7 @@ import {
 } from '../../utils/localContentCache.js';
 import { getUserService } from '../../services/userService.js';
 import { socialGraphService } from '../../services/socialGraphService.js';
+import SponsoredPostCard from '../../components/Ads/SponsoredPostCard.jsx';
 
 const PAGE_SIZE = 30;
 
@@ -151,6 +152,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   const [loadingMoreTab, setLoadingMoreTab] = useState(null);
 
   const ownerProfile = isOwner && userProfile?.uid === currentUserId ? userProfile : null;
+  const ownerProfileRef = useRef(ownerProfile);
+  ownerProfileRef.current = ownerProfile;
   const rawLvl = targetProfile?.level ?? (isOwner ? (ownerProfile?.level ?? currentUser?.level) : null);
   const effectiveLevel = rawLvl != null && Number.isFinite(Number(rawLvl)) ? Number(rawLvl) : null;
   const isCreatorOrAdvanced = Boolean(
@@ -551,7 +554,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       setDiscoverLoaded(Boolean(hasWarmConns && Array.isArray(usableWarmConns?.suggestions) && usableWarmConns.suggestions.length > 0));
 
       const immediateSeedProfile = routeIsOwner && currentUserId
-        ? (ownerProfile || (storeMatchesTarget ? storeProfile : null) || readWarmProfile(currentUserId))
+        ? (ownerProfileRef.current || (storeMatchesTarget ? storeProfile : null) || readWarmProfile(currentUserId))
         : ((storeMatchesTarget ? storeProfile : null) || warmPubProfile || null);
 
       if (hasWarmConns) {
@@ -929,7 +932,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     return () => {
       isMounted = false;
     };
-  }, [targetUserId, currentUserId, routeIsOwner, refreshNonce, authInitialized, fetchTabSlice, hydrateFollowStates, persistWarmPatch, syncOwnerFriendCount, isCreatorOrAdvanced, ownerProfile]);
+  }, [targetUserId, currentUserId, routeIsOwner, refreshNonce, authInitialized, fetchTabSlice, hydrateFollowStates, persistWarmPatch, syncOwnerFriendCount, isCreatorOrAdvanced]);
 
   // Secondary tabs hydrate immediately from warm cache and lazy-load via Firestore
   // only when the user actually selects a tab below, avoiding a 4-tab query fan-out on mount.
@@ -2249,7 +2252,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         ) : (
           /* Connection List */
           <div className="space-y-2.5">
-            {currentItems.map((rowUser) => {
+            {currentItems.map((rowUser, idx) => {
               const rowId = rowUser.id || rowUser.uid;
               const rowName = resolveActorName([rowUser.displayName, rowUser.name], rowId);
               const rowHandle = pickHandle([rowUser.username]) || deriveHandle(rowName);
@@ -2265,8 +2268,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
               );
 
               return (
+                <Fragment key={rowId}>
                 <div
-                  key={rowId}
                   className={cn(
                     "p-3.5 sm:p-4 rounded-2xl border transition-colors flex items-center justify-between gap-3",
                     isDark
@@ -2421,6 +2424,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                     )}
                   </div>
                 </div>
+                {activeTab === 'discover' && idx === 2 && !searchQuery.trim() && (
+                  <SponsoredPostCard placement="explore" />
+                )}
+                </Fragment>
               );
             })}
 

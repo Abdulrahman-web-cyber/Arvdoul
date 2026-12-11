@@ -495,7 +495,7 @@ describe('Offline drain - notification reads are retried', () => {
 
   test('AppBootstrap delegates the offline drain to the canonical sync engine', () => {
     const src = fs.readFileSync(path.join(root, 'src/app/AppBootstrap.jsx'), 'utf8');
-    expect(src).toContain("import('../offline/syncEngine.js')");
+    expect(src).toMatch(/(?:from\s+|import\()['"]\.\.\/offline\/syncEngine\.js['"]/);
     expect(src).toContain('syncQueue(');
     // The old inline op-type switch was a divergent second drain that called
     // methods which do not exist; it must not come back.

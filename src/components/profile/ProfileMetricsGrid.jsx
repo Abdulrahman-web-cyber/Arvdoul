@@ -394,6 +394,7 @@ const ProfileMetricsGrid = memo(({
   profile,
   analytics,
   onMetricPress,
+  onMetricIntent,
   capabilities,
   showCoins = false,
 }) => {
@@ -460,13 +461,21 @@ const ProfileMetricsGrid = memo(({
           const trend = item.trend || null;
           const Tag = item.actionable ? 'button' : 'div';
 
+          const intentProps = item.actionable && typeof onMetricIntent === 'function'
+            ? {
+                onPointerEnter: () => onMetricIntent(item.key),
+                onFocus: () => onMetricIntent(item.key),
+                onTouchStart: () => onMetricIntent(item.key),
+              }
+            : {};
+
           return (
             <Tag
               key={item.key}
               className="pmg-tile"
               data-metric={item.key}
               data-actionable={item.actionable ? 'true' : 'false'}
-              {...(item.actionable ? { type: 'button', onClick: () => onMetricPress(item.key) } : {})}
+              {...(item.actionable ? { type: 'button', onClick: () => onMetricPress(item.key), ...intentProps } : {})}
             >
               <span className="pmg-fx" aria-hidden="true" />
 

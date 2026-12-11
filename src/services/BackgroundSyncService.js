@@ -7,6 +7,7 @@
 
 import { offlineQueue } from '../utils/OfflineQueue.js';
 import { logger } from '../utils/Logger.js';
+import { syncQueue } from '../offline/syncEngine.js';
 
 class BackgroundSyncService {
   constructor() {
@@ -52,7 +53,6 @@ class BackgroundSyncService {
    */
   async triggerQueueDrain() {
     logger.info('[BackgroundSync] Triggering offline queue drain.');
-    const { syncQueue } = await import('../offline/syncEngine.js');
     const uid =
       typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid || null : null;
     await syncQueue({ ownerUid: uid });

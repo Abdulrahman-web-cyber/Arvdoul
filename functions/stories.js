@@ -1103,6 +1103,19 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('invalid-argument', 'Text Vibe requires content.');
   }
 
+  const requireSafeHttpUrl = (val, label) => {
+    if (typeof val !== 'string' || !val.trim()) return null;
+    try {
+      const parsed = new URL(val.trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('bad-scheme');
+      }
+      return parsed.href.slice(0, 500);
+    } catch {
+      throw new functions.https.HttpsError('invalid-argument', `${label} must use http or https.`);
+    }
+  };
+
   let media = null;
   if (['image', 'video', 'audio'].includes(type)) {
     const m = payload.media;
@@ -1112,21 +1125,30 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
     if (!m.path.startsWith(`stories/${uid}/`)) {
       throw new functions.https.HttpsError('permission-denied', 'Media path does not belong to creator.');
     }
+    const safeMediaUrl = requireSafeHttpUrl(m.url, 'Media URL');
+    if (!safeMediaUrl) {
+      throw new functions.https.HttpsError('invalid-argument', 'Uploaded media URL is invalid.');
+    }
+    const safeCoverUrl = m.coverUrl ? requireSafeHttpUrl(String(m.coverUrl), 'Media cover URL') : null;
     media = {
-      url: m.url,
+      url: safeMediaUrl,
       path: m.path,
       size: Number(m.size) || 0,
       type: String(m.type || ''),
       name: String(m.name || '').slice(0, 180),
-      ...(m.coverUrl ? { coverUrl: String(m.coverUrl), coverPath: String(m.coverPath || '') } : {}),
+      ...(safeCoverUrl ? { coverUrl: safeCoverUrl, coverPath: String(m.coverPath || '') } : {}),
       ...(Number.isFinite(Number(m.duration)) ? { duration: Math.min(60, Math.max(1, Number(m.duration))) } : {}),
     };
   } else if (type === 'event' && payload.media && typeof payload.media.url === 'string' && typeof payload.media.path === 'string') {
     if (!payload.media.path.startsWith(`stories/${uid}/`)) {
       throw new functions.https.HttpsError('permission-denied', 'Media path does not belong to creator.');
     }
+    const safeEventMediaUrl = requireSafeHttpUrl(payload.media.url, 'Event media URL');
+    if (!safeEventMediaUrl) {
+      throw new functions.https.HttpsError('invalid-argument', 'Event media URL is invalid.');
+    }
     media = {
-      url: payload.media.url,
+      url: safeEventMediaUrl,
       path: payload.media.path,
       size: Number(payload.media.size) || 0,
       type: String(payload.media.type || 'image/jpeg'),
@@ -1146,7 +1168,7 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
       startsAt: typeof rawEv.startsAt === 'string' ? rawEv.startsAt.trim().slice(0, 64) : null,
       location: typeof rawEv.location === 'string' ? rawEv.location.trim().slice(0, 140) : null,
       ctaText: typeof rawEv.ctaText === 'string' && rawEv.ctaText.trim() ? rawEv.ctaText.trim().slice(0, 40) : 'RSVP / Details',
-      ctaUrl: typeof rawEv.ctaUrl === 'string' ? rawEv.ctaUrl.trim().slice(0, 500) : null,
+      ctaUrl: typeof rawEv.ctaUrl === 'string' && rawEv.ctaUrl.trim() ? requireSafeHttpUrl(rawEv.ctaUrl, 'Event CTA URL') : null,
       description: typeof rawEv.description === 'string' ? rawEv.description.trim().slice(0, 300) : null,
     };
   }
@@ -1270,9 +1292,9 @@ exports.publishVibe = functions.https.onCall(async (data, context) => {
     moderationStatus: 'pending',
     stickers: Array.isArray(payload.stickers) ? payload.stickers.slice(0, 10) : null,
     collaborators: Array.isArray(payload.collaborators) ? payload.collaborators.slice(0, 10) : [],
-    linkUrl: typeof payload.linkUrl === 'string' ? payload.linkUrl.slice(0, 500) : (eventData?.ctaUrl || null),
+    linkUrl: typeof payload.linkUrl === 'string' && payload.linkUrl.trim() ? requireSafeHttpUrl(payload.linkUrl, 'Link URL') : (eventData?.ctaUrl || null),
     ctaText: typeof payload.ctaText === 'string' ? payload.ctaText.slice(0, 40) : (eventData?.ctaText || null),
-    ctaUrl: typeof payload.ctaUrl === 'string' ? payload.ctaUrl.slice(0, 500) : (eventData?.ctaUrl || null),
+    ctaUrl: typeof payload.ctaUrl === 'string' && payload.ctaUrl.trim() ? requireSafeHttpUrl(payload.ctaUrl, 'CTA URL') : (eventData?.ctaUrl || null),
     eventData,
     templateId: typeof payload.templateId === 'string' ? payload.templateId : null,
     stats: {

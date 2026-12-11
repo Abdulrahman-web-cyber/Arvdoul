@@ -19,6 +19,7 @@ import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { downloadMediaFile, isHlsPlaylistUrl } from '../utils/mediaDownload.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
+import { enqueueAction } from '../offline/syncEngine.js';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -39,7 +40,6 @@ const CACHE_TTL = 5 * 60 * 1000;
 // other offline path.
 async function addToOfflineQueue(action, data) {
   if (navigator.onLine) return;
-  const { enqueueAction } = await import('../offline/syncEngine.js');
   if (action === 'save' || action === 'unsave') {
     await enqueueAction({
       type: action === 'save' ? 'post.save' : 'post.unsave',

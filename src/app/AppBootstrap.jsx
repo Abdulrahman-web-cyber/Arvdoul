@@ -19,6 +19,7 @@ import PWAInstallBanner from '../components/common/PWAInstallBanner.jsx';
 import SWUpdateBanner from '../components/common/SWUpdateBanner.jsx';
 import { initAppBackgroundPrefetch } from '../utils/routePrefetcher.js';
 import { getAdaptiveTuning, syncAdaptiveDocumentAttributes } from '../utils/deviceCapabilities.js';
+import { syncQueue } from '../offline/syncEngine.js';
 
 /**
  * System initialization manager
@@ -107,7 +108,6 @@ const SystemInitializer = ({ onReady = () => {} }) => {
             );
             const triggerDrain = async (uid) => {
               if (!uid) return;
-              const { syncQueue } = await import('../offline/syncEngine.js');
               syncQueue({ ownerUid: uid }).catch((e) => {
                 __log.warn('Startup queue drain failed', e?.message);
               });

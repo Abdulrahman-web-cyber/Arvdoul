@@ -839,6 +839,7 @@ exports.handleMuxWebhook = onRequest(async (req, res) => {
 
   try {
     let postPublishContext = null;
+    let rejectedDurationContext = null;
 
     const outcome = await db.runTransaction(async (t) => {
       const existingEvent = await t.get(eventRef);
@@ -912,6 +913,14 @@ exports.handleMuxWebhook = onRequest(async (req, res) => {
           };
           if (postSnap?.exists) t.update(resolvedPostRef, rejectPatch);
           if (videoSnap?.exists) t.update(resolvedVideoRef, rejectPatch);
+          rejectedDurationContext = {
+            assetId: asset.id || null,
+            playbackId: Array.isArray(asset.playback_ids) && asset.playback_ids[0] ? asset.playback_ids[0].id || null : null,
+            ownerId: postData?.authorId || videoData?.userId || null,
+            postId: resolvedPostRef?.id || resolvedVideoRef?.id || null,
+            durationSeconds: Number(asset.duration) || 0,
+            storageBytes: Number(postData?.fileSize || videoData?.fileSize || 0),
+          };
           return { rejectedDuration: true };
         }
 
@@ -996,6 +1005,23 @@ exports.handleMuxWebhook = onRequest(async (req, res) => {
     if (outcome?.duplicate) {
       res.status(200).send('Duplicate event ignored');
       return;
+    }
+
+    if (outcome?.rejectedDuration && rejectedDurationContext?.assetId) {
+      if (process.env.MUX_TOKEN_ID && process.env.MUX_TOKEN_SECRET && Video?.Assets?.delete) {
+        await Video.Assets.delete(rejectedDurationContext.assetId).catch((e) =>
+          logger.warn('Rejected Mux asset cleanup failed', { assetId: rejectedDurationContext.assetId, error: e.message }),
+        );
+      }
+      await recordMediaCostEvent({
+        assetId: rejectedDurationContext.assetId,
+        playbackId: rejectedDurationContext.playbackId,
+        ownerId: rejectedDurationContext.ownerId,
+        postId: rejectedDurationContext.postId,
+        eventType: 'asset_deleted',
+        durationSeconds: rejectedDurationContext.durationSeconds,
+        storageBytes: rejectedDurationContext.storageBytes,
+      });
     }
 
     if (postPublishContext && postPublishContext.newlyPublished) {
@@ -1162,6 +1188,11 @@ exports.shareVideo = onCall(async (data, context) => {
 
   const resolved = await resolveSparkTarget(targetId);
   if (!resolved) throw new functions.https.HttpsError('not-found', 'Spark not found');
+
+  const access = await evaluateSparkAccessForViewer(resolved, uid);
+  if (!access.allowed) {
+    throw new functions.https.HttpsError('permission-denied', 'Cannot share an inaccessible Spark.');
+  }
 
   try {
     const primaryRef = resolved.postRef || resolved.mediaRef;
@@ -1414,6 +1445,11 @@ exports.payPerView = onCall(async (data, context) => {
 
   const resolved = await resolveSparkTarget(targetId);
   if (!resolved) throw new functions.https.HttpsError('not-found', 'Spark not found');
+
+  const access = await evaluateSparkAccessForViewer(resolved, uid, { checkPurchase: false });
+  if (!access.allowed) {
+    throw new functions.https.HttpsError('permission-denied', 'Cannot unlock an inaccessible Spark.');
+  }
 
   const primaryData = resolved.postData || resolved.videoData || {};
   const canonicalId = resolved.postId || resolved.mediaId;
@@ -1761,6 +1797,10 @@ async function createRemix(originalVideoId, userId, remixType, metadata = {}) {
 
   const original = await resolveSparkTarget(originalVideoId);
   if (!original) throw new functions.https.HttpsError('not-found', 'Original Spark not found');
+  const access = await evaluateSparkAccessForViewer(original, userId);
+  if (!access.allowed) {
+    throw new functions.https.HttpsError('permission-denied', 'Cannot remix an inaccessible Spark.');
+  }
   const origData = original.postData || original.videoData || {};
 
   if (remixType === 'duet' && origData.duetEnabled === false) {
@@ -1931,25 +1971,42 @@ exports.createLiveStream = onCall(async (data, context) => {
 exports.stopLiveStream = onCall(async (data, context) => {
   const uid = validateAuth(context);
   const { liveStreamId } = data || {};
-  if (!liveStreamId) throw new functions.https.HttpsError('invalid-argument', 'liveStreamId required');
+  if (!liveStreamId || typeof liveStreamId !== 'string') {
+    throw new functions.https.HttpsError('invalid-argument', 'liveStreamId required');
+  }
 
   try {
-    await Video.LiveStreams.disable(liveStreamId);
-    const [postSnap, videoSnap] = await Promise.all([
+    const [ownedPostSnap, ownedVideoSnap, callerIsAdmin] = await Promise.all([
       db.collection('posts').where('liveStreamId', '==', liveStreamId).where('authorId', '==', uid).limit(1).get(),
       db.collection('videos').where('liveStreamId', '==', liveStreamId).where('userId', '==', uid).limit(1).get(),
+      checkIsAdmin(uid),
     ]);
+
+    if (ownedPostSnap.empty && ownedVideoSnap.empty && !callerIsAdmin) {
+      throw new functions.https.HttpsError('permission-denied', 'Only the stream owner can stop this live stream.');
+    }
+
+    await Video.LiveStreams.disable(liveStreamId);
+
+    const [postSnap, videoSnap] = callerIsAdmin && ownedPostSnap.empty && ownedVideoSnap.empty
+      ? await Promise.all([
+          db.collection('posts').where('liveStreamId', '==', liveStreamId).limit(5).get(),
+          db.collection('videos').where('liveStreamId', '==', liveStreamId).limit(5).get(),
+        ])
+      : [ownedPostSnap, ownedVideoSnap];
+
     const batch = db.batch();
-    if (!postSnap.empty) {
-      batch.update(postSnap.docs[0].ref, { status: 'live_ended', updatedAt: FieldValue.serverTimestamp() });
-    }
-    if (!videoSnap.empty) {
-      batch.update(videoSnap.docs[0].ref, { status: 'live_ended', updatedAt: FieldValue.serverTimestamp() });
-    }
+    postSnap.docs.forEach((d) => {
+      batch.update(d.ref, { status: 'live_ended', updatedAt: FieldValue.serverTimestamp() });
+    });
+    videoSnap.docs.forEach((d) => {
+      batch.update(d.ref, { status: 'live_ended', updatedAt: FieldValue.serverTimestamp() });
+    });
     await batch.commit();
     return { success: true };
   } catch (error) {
     logger.error('stopLiveStream', error);
+    if (error instanceof functions.https.HttpsError) throw error;
     throw new functions.https.HttpsError('internal', error.message);
   }
 });
@@ -2454,6 +2511,34 @@ exports.detectStuckVideos = pubsub.schedule('every 24 hours').onRun(async () => 
       await doc.ref.update(failPatch);
       if (data.canonicalPostId) {
         await db.collection('posts').doc(data.canonicalPostId).update(failPatch).catch(() => {});
+      }
+
+      const hasMuxCreds = Boolean(process.env.MUX_TOKEN_ID && process.env.MUX_TOKEN_SECRET);
+      if (hasMuxCreds && data.muxUploadId && Video?.Uploads?.cancel) {
+        await Video.Uploads.cancel(data.muxUploadId).catch((e) =>
+          logger.warn('Stuck Mux upload cancel failed', { muxUploadId: data.muxUploadId, error: e.message }),
+        );
+      }
+      if (hasMuxCreds && data.muxAssetId && Video?.Assets?.delete) {
+        await Video.Assets.delete(data.muxAssetId).catch((e) =>
+          logger.warn('Stuck Mux asset delete failed', { muxAssetId: data.muxAssetId, error: e.message }),
+        );
+      }
+      if (data.muxAssetId) {
+        await recordMediaCostEvent({
+          assetId: data.muxAssetId,
+          playbackId: data.muxPlaybackId || null,
+          ownerId: data.userId || data.authorId || null,
+          postId: data.canonicalPostId || doc.id,
+          eventType: 'asset_deleted',
+          durationSeconds: Number(data.duration || 0),
+          storageBytes: Number(data.fileSize || 0),
+        });
+      }
+      if (data.storagePath) {
+        await admin.storage().bucket().file(data.storagePath).delete().catch((e) =>
+          logger.warn('Stuck storage video cleanup failed', { storagePath: data.storagePath, error: e.message }),
+        );
       }
     }
   }, 'aggregation_cursor_stuck', 200);

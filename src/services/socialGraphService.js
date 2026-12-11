@@ -442,7 +442,8 @@ class SocialGraphService {
 
   /** Non-blocking background refresh of the signed-in viewer's safety edges. */
   async warmSessionSafetyGraph(userId) {
-    if (!userId || userId !== this._viewerScope()) return null;
+    if (!userId) return null;
+    if (this.auth?.currentUser?.uid && userId !== this.auth.currentUser.uid) return null;
     this._skipWarmAfterClear = false;
     const inflightKey = `warmSafety_${userId}`;
     const existing = this.inflight.get(inflightKey);
@@ -450,10 +451,12 @@ class SocialGraphService {
     const req = (async () => {
       try {
         await this._ensureInitialized();
-        const [blocked, blockedBy, muted] = await Promise.all([
+        if (userId !== this._viewerScope()) return null;
+        const [blocked, blockedBy, muted, restricted] = await Promise.all([
           this._collectEdgesBounded(userId, 'blocked', 5000),
           this._collectEdgesBounded(userId, 'blocked_by', 5000),
           this._collectEdgesBounded(userId, 'muted', 5000),
+          this._collectEdgesBounded(userId, 'restricted', 5000),
         ]);
         if (blocked.complete) {
           this._writeCache(this.actorEdgeSetCache, `blocks:blockerId:${userId}:`, new Set(blocked.ids), 250);
@@ -464,6 +467,9 @@ class SocialGraphService {
         if (muted.complete) {
           this._writeCache(this.actorEdgeSetCache, `mutes:muterId:${userId}:`, new Set(muted.ids), 250);
         }
+        if (restricted.complete) {
+          this._writeCache(this.actorEdgeSetCache, `restricts:restricterId:${userId}:`, new Set(restricted.ids), 250);
+        }
         if (blocked.complete && blockedBy.complete && muted.complete) {
           const prevWarm = readWarmSafetyGraph(userId) || {};
           writeWarmSafetyGraph(userId, {
@@ -471,6 +477,7 @@ class SocialGraphService {
             blockedIds: blocked.ids,
             blockedByIds: blockedBy.ids,
             mutedIds: muted.ids,
+            ...(restricted.complete ? { restrictedIds: restricted.ids } : {}),
           });
           this._writeCache(this.listCache, `hidden_${userId}`, [
             ...new Set([...blocked.ids, ...blockedBy.ids, ...muted.ids]),
@@ -1432,6 +1439,10 @@ class SocialGraphService {
 
     const req = (async () => {
       try {
+        // Overlap hidden-author resolution with the edge list read (deduped via inflight/cache).
+        const hiddenPrefetch = viewerId && !isSafetyList
+          ? this.getHiddenAuthorIds(viewerId).catch(() => null)
+          : null;
         const page = await this.listEdges(userId, kind, { limit, cursor });
         const { ids, hasMore, nextCursor } = page;
         // A blocked/blocked-by/muted user must not appear in the viewer's own
@@ -1440,6 +1451,7 @@ class SocialGraphService {
         // `restricted`) are the exception: hiding a blocked user there would make
         // the block impossible to review or lift.
         const hidden = viewerId && !isSafetyList ? await this.getHiddenAuthorIds(viewerId) : null;
+        void hiddenPrefetch;
         const visibleIds = hidden ? ids.filter((id) => id !== viewerId && !hidden.has(id)) : ids;
         const connections = await this.hydrateProfiles(visibleIds, { viewerId, withPresence: Boolean(withPresence) });
         return { success: true, connections, hasMore, nextCursor, count: connections.length };
@@ -1483,34 +1495,80 @@ class SocialGraphService {
       let pageCursor = cursor;
       let hasMore = false;
       let pages = 0;
+
+      // Fast path on initial load: fetch first page of `following` + `followers` (up to 100)
+      // in parallel. When all followers fit in that single page, mutuals are computed
+      // directly in memory with zero follow-back `in` queries.
+      let completeFollowerSet = null;
+      let prefetchedFirstFollowing = null;
+      if (!cursor) {
+        try {
+          const [firstFollowing, firstFollowers] = await Promise.all([
+            this.listEdges(userId, 'following', { limit: size }),
+            this.listEdges(userId, 'followers', { limit: 100 }),
+          ]);
+          prefetchedFirstFollowing = firstFollowing;
+          if (!firstFollowers.hasMore) {
+            completeFollowerSet = new Set(firstFollowers.ids);
+          }
+        } catch (err) {
+          if (String(err?.code || '').includes('permission-denied')) {
+            return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+          }
+          throw err;
+        }
+      }
+
       while (mutualIds.length < size && pages < MUTUAL_SCAN_PAGES) {
         let page;
-        try {
-          page = await this.listEdges(userId, 'following', { limit: size, cursor: pageCursor });
-        } catch (err) {
-          if (String(err?.code || '').includes('permission-denied')) {
-            return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+        if (pages === 0 && prefetchedFirstFollowing) {
+          page = prefetchedFirstFollowing;
+          prefetchedFirstFollowing = null;
+        } else {
+          try {
+            page = await this.listEdges(userId, 'following', { limit: size, cursor: pageCursor });
+          } catch (err) {
+            if (String(err?.code || '').includes('permission-denied')) {
+              return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+            }
+            throw err;
           }
-          throw err;
         }
         if (page.ids.length === 0) { hasMore = false; break; }
-        let edgeMap;
-        try {
-          edgeMap = await this.getEdgeSet(
-            userId,
-            page.ids,
-            { include: ['follow'], includeRequests: false }
-          );
-        } catch (err) {
-          if (String(err?.code || '').includes('permission-denied')) {
-            return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+
+        let followBackSet = completeFollowerSet;
+        if (!followBackSet) {
+          try {
+            await this._ensureInitialized();
+            const foundKeys = await this._actorScopedIds(userId, page.ids, EDGE_ACTOR_SPECS.follow.in);
+            followBackSet = new Set();
+            for (const id of page.ids) {
+              if (foundKeys.has(`${id}_${userId}`)) followBackSet.add(id);
+            }
+          } catch (err) {
+            if (String(err?.code || '').includes('permission-denied')) {
+              return { success: false, permissionDenied: true, connections: [], hasMore: false, nextCursor: null, count: 0 };
+            }
+            throw err;
           }
-          throw err;
         }
+
         for (const id of page.ids) {
-          const edge = edgeMap.get(id);
-          if (sameViewerAsOwner && edge) mergedViewerEdges.set(id, edge);
-          if (mutualIds.length < size && edge?.isMutualFriend) mutualIds.push(id);
+          const isMutual = followBackSet.has(id);
+          if (sameViewerAsOwner) {
+            mergedViewerEdges.set(id, {
+              isFollowing: true,
+              isFollower: isMutual,
+              isMutualFriend: isMutual,
+              isBlocking: false,
+              isBlockedBy: false,
+              isBlocked: false,
+              isMuted: false,
+              isRestricted: false,
+              requestStatus: null,
+            });
+          }
+          if (mutualIds.length < size && isMutual) mutualIds.push(id);
         }
         hasMore = page.hasMore;
         pageCursor = page.nextCursor;

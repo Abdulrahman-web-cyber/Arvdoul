@@ -31,33 +31,45 @@ function resolveFirebaseProjectId(): string | undefined {
   );
 }
 
-let cachedAuthVerifier: ((token: string) => Promise<string | null>) | null | undefined;
-async function verifyFirebaseIdToken(token: string): Promise<string | null> {
-  if (!token) return null;
-  if (cachedAuthVerifier === undefined) {
+type AdminServices = {
+  auth: import('firebase-admin/auth').Auth;
+  firestore: import('firebase-admin/firestore').Firestore;
+};
+
+let cachedAdminServices: AdminServices | null | undefined;
+async function getAdminServices(): Promise<AdminServices | null> {
+  if (cachedAdminServices === undefined) {
     try {
-      const [{ getApps, initializeApp }, { getAuth }] = await Promise.all([
+      const [{ getApps, initializeApp }, { getAuth }, { getFirestore }] = await Promise.all([
         import('firebase-admin/app'),
         import('firebase-admin/auth'),
+        import('firebase-admin/firestore'),
       ]);
       const projectId = resolveFirebaseProjectId();
       if (!getApps().length) {
         initializeApp(projectId ? { projectId } : undefined);
       }
-      const auth = getAuth();
-      cachedAuthVerifier = async (idToken: string) => {
-        try {
-          const decoded = await auth.verifyIdToken(idToken);
-          return decoded?.uid || null;
-        } catch {
-          return null;
-        }
+      cachedAdminServices = {
+        auth: getAuth(),
+        firestore: getFirestore(),
       };
     } catch {
-      cachedAuthVerifier = null;
+      cachedAdminServices = null;
     }
   }
-  return cachedAuthVerifier ? cachedAuthVerifier(token) : null;
+  return cachedAdminServices;
+}
+
+async function verifyFirebaseIdToken(token: string): Promise<string | null> {
+  if (!token) return null;
+  const services = await getAdminServices();
+  if (!services) return null;
+  try {
+    const decoded = await services.auth.verifyIdToken(token);
+    return decoded?.uid || null;
+  } catch {
+    return null;
+  }
 }
 
 const aiRateWindows = new Map<string, { count: number; resetAt: number }>();
@@ -507,10 +519,80 @@ async function startServer() {
   // -------------------------------------------------------------------------
   const WS_MAX_PAYLOAD = 64 * 1024;
   const ALLOWED_WS_ROLES = new Set(['broadcaster', 'host', 'cohost', 'speaker', 'listener', 'viewer']);
+  const MEDIA_PRODUCER_ROLES = new Set(['broadcaster', 'host', 'cohost', 'speaker']);
+  const HOST_MODERATION_ROLES = new Set(['broadcaster', 'host', 'cohost']);
+  const HOST_ONLY_EVENTS = new Set(['live-comment-deleted', 'live-pinned-comment', 'stream-media-state']);
   const SELF_MUTABLE_ROLES = new Set(['listener', 'viewer']);
-  const ROOM_ID_RE = /^[A-Za-z0-9:_-]{1,140}$/;
+  const ROOM_ID_RE = /^(live|space):[A-Za-z0-9_-]{1,128}$/;
   const MAX_ROOM_PEERS = 250;
   const MAX_ROOMS = 500;
+  const relayedCelebrationIds = new Set<string>();
+
+  async function resolveAuthorizedRoomJoin(
+    roomId: string,
+    uid: string,
+  ): Promise<{ ok: true; role: string; kind: 'live' | 'space'; entityId: string } | { ok: false; code: string; message: string; closeCode?: number }> {
+    const services = await getAdminServices();
+    if (!services) {
+      return { ok: false, code: 'service-unavailable', message: 'Room verification service unavailable.', closeCode: 1013 };
+    }
+    const [kindRaw, entityId] = roomId.split(':', 2);
+    const kind = kindRaw as 'live' | 'space';
+    const { firestore } = services;
+
+    const userSnap = await firestore.collection('users').doc(uid).get();
+    const accountStatus = String(userSnap.data()?.accountStatus || 'active').toLowerCase();
+    if (accountStatus === 'banned' || accountStatus === 'suspended') {
+      return { ok: false, code: 'account-restricted', message: 'Account is suspended or banned.', closeCode: 4003 };
+    }
+
+    if (kind === 'live') {
+      const streamSnap = await firestore.collection('live_streams').doc(entityId).get();
+      if (!streamSnap.exists) {
+        return { ok: false, code: 'room-not-found', message: 'Live stream does not exist.' };
+      }
+      const stream = streamSnap.data() || {};
+      const status = String(stream.status || 'live').toLowerCase();
+      if (stream.isDeleted === true || status === 'ended' || status === 'live_ended') {
+        return { ok: false, code: 'room-ended', message: 'Live stream has ended.' };
+      }
+      const hostId = String(stream.userId || stream.ownerId || '');
+      if (hostId && hostId !== uid) {
+        const [b1, b2] = await Promise.all([
+          firestore.collection('blocks').doc(`${uid}_${hostId}`).get(),
+          firestore.collection('blocks').doc(`${hostId}_${uid}`).get(),
+        ]);
+        if (b1.exists || b2.exists) {
+          return { ok: false, code: 'forbidden', message: 'You cannot join this stream.', closeCode: 4003 };
+        }
+      }
+      const derivedRole = hostId && hostId === uid ? 'broadcaster' : 'viewer';
+      return { ok: true, role: derivedRole, kind, entityId };
+    }
+
+    const spaceSnap = await firestore.collection('spaces').doc(entityId).get();
+    if (!spaceSnap.exists) {
+      return { ok: false, code: 'room-not-found', message: 'Space does not exist.' };
+    }
+    const space = spaceSnap.data() || {};
+    if (space.isDeleted === true || space.isLive === false) {
+      return { ok: false, code: 'room-ended', message: 'Space has ended.' };
+    }
+    const spaceHostId = String(space.hostId || space.host?.id || space.userId || '');
+    if (spaceHostId && spaceHostId !== uid) {
+      const [b1, b2] = await Promise.all([
+        firestore.collection('blocks').doc(`${uid}_${spaceHostId}`).get(),
+        firestore.collection('blocks').doc(`${spaceHostId}_${uid}`).get(),
+      ]);
+      if (b1.exists || b2.exists) {
+        return { ok: false, code: 'forbidden', message: 'You cannot join this space.', closeCode: 4003 };
+      }
+    }
+    const isSpeaker = Array.isArray(space.speakers)
+      && space.speakers.some((s: { id?: string } | null) => s?.id === uid);
+    const derivedRole = spaceHostId && spaceHostId === uid ? 'host' : isSpeaker ? 'speaker' : 'listener';
+    return { ok: true, role: derivedRole, kind, entityId };
+  }
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD });
 
@@ -572,11 +654,12 @@ async function startServer() {
     };
 
     ws.on('message', async (raw: RawData, isBinary: boolean) => {
-      // Binary WebM / audio media chunks relayed from broadcaster to room viewers
+      // Binary WebM / audio media chunks relayed only from authorized broadcasters/hosts/speakers
       if (isBinary) {
-        if (!joinedRoomId || !allowBinaryFrame()) return;
+        if (!joinedRoomId || !joinedPeerId || !allowBinaryFrame()) return;
         const room = rooms.get(joinedRoomId);
-        if (!room) return;
+        const senderEntry = room?.get(joinedPeerId);
+        if (!room || !senderEntry || !MEDIA_PRODUCER_ROLES.has(senderEntry.role)) return;
         for (const [peerId, peer] of room.entries()) {
           if (peerId !== joinedPeerId && peer.ws.readyState === WebSocket.OPEN) {
             peer.ws.send(raw, { binary: true });
@@ -631,8 +714,24 @@ async function startServer() {
         }
         verifiedUid = uid;
 
-        const requestedRole = String(msg.role || 'listener').trim().toLowerCase();
-        const safeRole = ALLOWED_WS_ROLES.has(requestedRole) ? requestedRole : 'listener';
+        let authz: Awaited<ReturnType<typeof resolveAuthorizedRoomJoin>>;
+        try {
+          authz = await resolveAuthorizedRoomJoin(roomId, verifiedUid);
+        } catch {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'error', code: 'verification-failed', message: 'Could not verify room access.' }));
+          }
+          return;
+        }
+        if (!authz.ok) {
+          const denied = authz as { ok: false; code: string; message: string; closeCode?: number };
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'error', code: denied.code, message: denied.message }));
+            if (denied.closeCode) ws.close(denied.closeCode, denied.code);
+          }
+          return;
+        }
+        const safeRole = ALLOWED_WS_ROLES.has(authz.role) ? authz.role : 'listener';
 
         if (!rooms.has(roomId)) {
           if (rooms.size >= MAX_ROOMS) {
@@ -668,6 +767,7 @@ async function startServer() {
             type: 'joined',
             roomId,
             peerId,
+            role: entry.role,
             roster,
           }),
         );
@@ -695,6 +795,9 @@ async function startServer() {
       }
 
       if (!joinedRoomId || !joinedPeerId || !verifiedUid) return;
+      const room = rooms.get(joinedRoomId);
+      const senderEntry = room?.get(joinedPeerId);
+      if (!room || !senderEntry) return;
 
       const {
         fromPeerId: _ignoredFromPeer,
@@ -707,8 +810,7 @@ async function startServer() {
 
       // Direct peer-to-peer WebRTC signaling (offer / answer / ice-candidate)
       if (msg.targetPeerId && typeof msg.targetPeerId === 'string') {
-        const room = rooms.get(joinedRoomId);
-        const target = room?.get(msg.targetPeerId);
+        const target = room.get(msg.targetPeerId);
         if (target && target.ws.readyState === WebSocket.OPEN) {
           target.ws.send(
             JSON.stringify({
@@ -721,16 +823,78 @@ async function startServer() {
         return;
       }
 
-      // Broadcast signaling or room event (role change, media chunk JSON, reaction, chat)
-      if (type === 'speaker-state' && joinedRoomId && joinedPeerId) {
-        const room = rooms.get(joinedRoomId);
-        const entry = room?.get(joinedPeerId);
+      // Host/broadcaster-only stream moderation and media state events
+      if (HOST_ONLY_EVENTS.has(type) && !HOST_MODERATION_ROLES.has(senderEntry.role)) {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'error', code: 'forbidden', message: 'Host permissions required for this event.' }));
+        }
+        return;
+      }
+
+      // Financial celebration events must correspond to verified Firestore live_gifts / live_tips docs
+      if (type === 'live-gift' || type === 'live-tip') {
+        if (!joinedRoomId.startsWith('live:')) return;
+        const streamId = joinedRoomId.slice(5);
+        const services = await getAdminServices();
+        const recordId = type === 'live-gift'
+          ? (typeof msg.giftId === 'string' ? msg.giftId.trim() : '')
+          : (typeof msg.tipId === 'string' ? msg.tipId.trim() : '');
+        if (!services || !recordId || !/^[A-Za-z0-9_-]{1,128}$/.test(recordId)) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'error', code: 'forbidden', message: 'Verified gift or tip ID is required.' }));
+          }
+          return;
+        }
+        const dedupeKey = `${type}:${recordId}`;
+        if (relayedCelebrationIds.has(dedupeKey)) return;
+        const colName = type === 'live-gift' ? 'live_gifts' : 'live_tips';
+        const docSnap = await services.firestore.collection(colName).doc(recordId).get().catch(() => null);
+        const rec = docSnap?.exists ? docSnap.data() : null;
+        if (!rec || rec.senderId !== verifiedUid || rec.streamId !== streamId) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'error', code: 'forbidden', message: 'Gift or tip record verification failed.' }));
+          }
+          return;
+        }
+        if (relayedCelebrationIds.size > 5000) relayedCelebrationIds.clear();
+        relayedCelebrationIds.add(dedupeKey);
+        if (type === 'live-gift') {
+          safePayload.coinValue = Number(rec.coinValue || rec.coinUnits || 0);
+          safePayload.giftType = rec.giftType;
+        } else {
+          safePayload.amount = Number(rec.amount || rec.coinUnits || 0);
+        }
+      }
+
+      // Stamp authoritative sender identity onto comment / speaking broadcasts
+      if (type === 'live-comment' && safePayload.comment && typeof safePayload.comment === 'object') {
+        safePayload.comment = { ...(safePayload.comment as Record<string, unknown>), userId: verifiedUid };
+      } else if (type === 'speaking') {
+        safePayload.userId = verifiedUid;
+      }
+
+      // Broadcast signaling or room event (role change verified against authoritative Firestore record)
+      if (type === 'speaker-state') {
         const nextRole = typeof msg.role === 'string' ? msg.role.trim().toLowerCase() : '';
-        if (entry && ALLOWED_WS_ROLES.has(nextRole)) {
-          // Only hosts/cohosts can promote speakers/cohosts; self-service users can step down to listener/viewer.
-          if (SELF_MUTABLE_ROLES.has(nextRole) || entry.role === 'host' || entry.role === 'cohost') {
-            if (nextRole !== 'host' || entry.role === 'host') {
-              entry.role = nextRole;
+        if (ALLOWED_WS_ROLES.has(nextRole)) {
+          if (SELF_MUTABLE_ROLES.has(nextRole)) {
+            senderEntry.role = nextRole;
+          } else if (HOST_MODERATION_ROLES.has(senderEntry.role)) {
+            if (nextRole !== 'host' || senderEntry.role === 'host') {
+              senderEntry.role = nextRole;
+            }
+          } else if (nextRole === 'speaker' && joinedRoomId.startsWith('space:')) {
+            const services = await getAdminServices();
+            const spaceId = joinedRoomId.slice(6);
+            const spaceSnap = services ? await services.firestore.collection('spaces').doc(spaceId).get().catch(() => null) : null;
+            const spaceData = spaceSnap?.exists ? spaceSnap.data() : null;
+            const isApprovedSpeaker = Boolean(
+              spaceData
+              && Array.isArray(spaceData.speakers)
+              && spaceData.speakers.some((s: { id?: string } | null) => s?.id === verifiedUid),
+            );
+            if (isApprovedSpeaker) {
+              senderEntry.role = 'speaker';
             }
           }
         }

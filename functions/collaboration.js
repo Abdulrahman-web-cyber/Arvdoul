@@ -445,6 +445,9 @@ exports.createBrandPartnership = functions.https.onCall(async (data, context) =>
 
   const targetCreatorId = cleanText(creatorId || uid, 128);
   const targetBrandId = cleanText(brandId || uid, 128);
+  if (targetCreatorId !== uid && targetBrandId !== uid) {
+    throw httpError('permission-denied', 'Caller must be either the creator or brand party.');
+  }
   const cleanTitle = cleanText(title || '', 200);
   if (!cleanTitle) throw httpError('invalid-argument', 'Partnership title is required.');
 

@@ -50,6 +50,7 @@ import { VIRTUAL_GIFTS } from '../data/videoData';
 import { formatCount } from '../lib/searchUtils';
 import { LazyImage } from '../components/Shared/LazyImage';
 import RichText from '../components/Shared/RichText.jsx';
+import { enqueueAction } from '../offline/syncEngine.js';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -461,7 +462,6 @@ function useDialogA11y(panelRef, onClose, { trapTab = true } = {}) {
 /* ── 3. Offline queue ──────────────────────────────────────────────────── */
 // The canonical `syncEngine`/`OfflineQueue` singleton owns persistence and replay; PostCard only enqueues.
 async function addToOfflineQueue(action, data) {
-  const { enqueueAction } = await import('../offline/syncEngine.js');
   const typeByAction = {
     like: 'post.like',
     unlike: 'post.unlike',

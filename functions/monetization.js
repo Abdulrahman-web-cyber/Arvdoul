@@ -781,6 +781,11 @@ exports.boostPost = functions.https.onCall(async (data, context) => {
       throw new functions.https.HttpsError('invalid-argument', 'postId and days (1‑30) required.');
     }
 
+    const campaignDeliveryEnabled = await isFlagEnabled('ads.campaign_delivery');
+    if (!campaignDeliveryEnabled) {
+      throw new functions.https.HttpsError('failed-precondition', 'Post promotion is temporarily paused.');
+    }
+
     const boostDailyRate = BOOST_DAILY_RATE;
     const totalCost = boostDailyRate * days;
     if (totalCost > MAX_COIN_OPERATION) throw new functions.https.HttpsError('invalid-argument', `Boost cost exceeds maximum allowed.`);
@@ -819,6 +824,12 @@ exports.boostPost = functions.https.onCall(async (data, context) => {
       const boostPostData = postSnap.data();
       const postAuthorId = boostPostData.authorId || boostPostData.userId;
       if (postAuthorId !== uid) throw new functions.https.HttpsError('permission-denied', 'Only the post owner can boost.');
+      if (boostPostData.isDeleted === true || boostPostData.status === 'deleted') {
+        throw new functions.https.HttpsError('failed-precondition', 'Deleted posts cannot be boosted.');
+      }
+      if (boostPostData.visibility === 'private') {
+        throw new functions.https.HttpsError('failed-precondition', 'Private posts cannot be boosted.');
+      }
       // Only an *active* boost blocks a new one; an expired promotion must be
       // re-purchasable (the old check blocked the post forever).
       const storedBoostExpiry = boostPostData.boostData?.boostExpiresAt;
@@ -964,21 +975,65 @@ exports.recordAdImpression = functions.https.onCall(async (data, context) => {
     if (typeof adId !== 'string' || !adId.trim() || typeof placement !== 'string' || !placement.trim()) {
       throw new functions.https.HttpsError('invalid-argument', 'adId and placement required.');
     }
+    const cleanAdId = adId.trim().slice(0, 128);
+    const cleanPlacement = placement.trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 48);
 
-    await admin.firestore().collection('ad_impressions').add({
-      adId, userId: uid, placement,
-      timestamp: admin.firestore.FieldValue.serverTimestamp(),
-      expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+    const db = admin.firestore();
+    const [adSnap, campaignSnap, storySnap] = await Promise.all([
+      db.collection('ads').doc(cleanAdId).get(),
+      db.collection('ad_campaigns').doc(cleanAdId).get(),
+      db.collection('stories').doc(cleanAdId).get(),
+    ]);
+
+    let ownerId = null;
+    if (campaignSnap.exists) {
+      const c = campaignSnap.data() || {};
+      if (c.status !== 'active' && c.reviewStatus !== 'approved') {
+        throw new functions.https.HttpsError('failed-precondition', 'Ad campaign is not active.');
+      }
+      ownerId = c.advertiserId || c.userId || null;
+    } else if (adSnap.exists) {
+      const a = adSnap.data() || {};
+      if (a.isDeleted === true || a.status === 'ended' || a.status === 'rejected') {
+        throw new functions.https.HttpsError('failed-precondition', 'Ad is not active.');
+      }
+      ownerId = a.advertiserId || a.ownerId || a.userId || null;
+    } else if (storySnap.exists && storySnap.data()?.isSponsored === true) {
+      ownerId = storySnap.data()?.userId || storySnap.data()?.authorId || null;
+    } else {
+      throw new functions.https.HttpsError('not-found', 'Ad creative not found.');
+    }
+
+    if (ownerId && ownerId === uid) {
+      return { success: true, deduplicated: true, skippedSelfImpression: true };
+    }
+
+    const dateKey = new Date().toISOString().slice(0, 10);
+    const safeAdSlug = cleanAdId.replace(/[^A-Za-z0-9_-]/g, '_');
+    const dedupeId = `${uid}_${safeAdSlug}_${cleanPlacement}_${dateKey}`.slice(0, 180);
+    const impRef = db.collection('ad_impressions').doc(dedupeId);
+    const shardId = Math.floor(Math.random() * 10);
+    const shardRef = db.collection('ad_stats').doc(cleanAdId).collection('shards').doc(String(shardId));
+
+    const recorded = await createFirestoreTransaction(async (t) => {
+      const existing = await t.get(impRef);
+      if (existing.exists) return false;
+      t.set(impRef, {
+        adId: cleanAdId,
+        userId: uid,
+        placement: cleanPlacement,
+        dateKey,
+        timestamp: admin.firestore.FieldValue.serverTimestamp(),
+        expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+      });
+      t.set(shardRef, { impressions: admin.firestore.FieldValue.increment(1) }, { merge: true });
+      return true;
     });
 
-    const adStatsRef = admin.firestore().collection('ad_stats').doc(adId);
-    const shardId = Math.floor(Math.random() * 10);
-    await adStatsRef.collection('shards').doc(String(shardId)).set(
-      { impressions: admin.firestore.FieldValue.increment(1) }, { merge: true }
-    );
-
-    logEvent('ad_impression', { adId, userId: uid, placement });
-    return { success: true };
+    if (recorded) {
+      logEvent('ad_impression', { adId: cleanAdId, userId: uid, placement: cleanPlacement });
+    }
+    return { success: true, deduplicated: !recorded };
   } catch (err) { throw handleError(err); }
 });
 
@@ -4133,19 +4188,46 @@ exports.trackAffiliateConversion = functions.https.onCall(async (data, context) 
     await checkRateLimit(uid, 'trackAffiliateConversion', 60, 60000);
 
     const { linkId, eventType = 'click' } = data || {};
-    if (!linkId || !['click', 'conversion'].includes(eventType)) {
+    if (typeof linkId !== 'string' || !linkId.trim() || !['click', 'conversion'].includes(eventType)) {
       throw new functions.https.HttpsError('invalid-argument', 'Valid linkId and eventType required.');
     }
+    const cleanLinkId = linkId.trim().slice(0, 128);
+    const db = admin.firestore();
+    const linkRef = db.collection('affiliate_links').doc(cleanLinkId);
+    const dateKey = new Date().toISOString().slice(0, 10);
+    const eventDocId = `${uid}_${cleanLinkId.replace(/[^A-Za-z0-9_-]/g, '_')}_${eventType}_${dateKey}`.slice(0, 180);
+    const eventRef = db.collection('affiliate_events').doc(eventDocId);
 
-    const linkRef = admin.firestore().collection('affiliate_links').doc(linkId);
-    const snap = await linkRef.get();
-    if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Affiliate link not found.');
-
-    await linkRef.update({
-      [eventType === 'conversion' ? 'conversions' : 'clicks']: admin.firestore.FieldValue.increment(1),
+    const outcome = await createFirestoreTransaction(async (t) => {
+      const [snap, eventSnap] = await Promise.all([t.get(linkRef), t.get(eventRef)]);
+      if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Affiliate link not found.');
+      const linkData = snap.data() || {};
+      if (linkData.isActive === false || linkData.isDeleted === true) {
+        throw new functions.https.HttpsError('failed-precondition', 'Affiliate link is inactive.');
+      }
+      if (linkData.creatorId && linkData.creatorId === uid) {
+        throw new functions.https.HttpsError('permission-denied', 'Cannot track affiliate events on your own link.');
+      }
+      if (eventSnap.exists) {
+        return { recorded: false };
+      }
+      t.set(eventRef, {
+        linkId: cleanLinkId,
+        creatorId: linkData.creatorId || null,
+        viewerId: uid,
+        eventType,
+        dateKey,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+      });
+      t.update(linkRef, {
+        [eventType === 'conversion' ? 'conversions' : 'clicks']: admin.firestore.FieldValue.increment(1),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return { recorded: true };
     });
 
-    return { success: true, linkId, eventType };
+    return { success: true, linkId: cleanLinkId, eventType, deduplicated: !outcome.recorded };
   } catch (err) { throw handleError(err); }
 });
 

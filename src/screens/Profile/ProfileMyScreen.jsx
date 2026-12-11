@@ -49,6 +49,7 @@ import { resolveCapabilities } from '../../services/profileCapabilityEngine';
 import { PROFILE_TABS } from '../../config/profileContracts.js';
 import { BRAND_GRADIENT, brandRgba, brandHexRgba, tokens } from '../../design-system/tokens.js';
 import { getAdaptiveTuning } from '../../utils/deviceCapabilities.js';
+import { prefetchRoute } from '../../utils/routePrefetcher.js';
 import { toast } from 'sonner';
 
 // Core above-the-fold profile components (eager for instant frame-1 paint)
@@ -1656,6 +1657,9 @@ export default function ProfileMyScreen() {
           <button
             type="button"
             onClick={() => navigate('/connections?tab=requests')}
+            onPointerEnter={() => prefetchRoute('/connections')}
+            onTouchStart={() => prefetchRoute('/connections')}
+            onFocus={() => prefetchRoute('/connections')}
             className="pms-glass pms-banner pms-rise w-full text-left cursor-pointer hover:brightness-105 transition-all"
             data-tier="subtle"
             style={{ '--i': 0.5 }}
@@ -1691,6 +1695,11 @@ export default function ProfileMyScreen() {
                 capabilities={capabilities}
                 showCoins={false}
                 onMetricPress={handleMetricPress}
+                onMetricIntent={(key) => {
+                  if (key === 'followers' || key === 'following' || key === 'friends') {
+                    prefetchRoute('/connections');
+                  }
+                }}
               />
             </SectionGuard>
           </section>

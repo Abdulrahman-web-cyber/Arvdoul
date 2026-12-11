@@ -33,6 +33,7 @@ import { LEVEL_GATES } from '../../shared/levelConfig.cjs';
 import { unknownNumber } from '../../lib/unknownNumber';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { prefetchRoute } from '../../utils/routePrefetcher.js';
 
 // Modular Profile Components
 import ProfileHeroSection from '../../components/profile/ProfileHeroSection';
@@ -1106,6 +1107,11 @@ export default function ProfilePublicScreen() {
             analytics={null}
             capabilities={capabilities}
             showCoins={false}
+            onMetricIntent={(key) => {
+              if (key === 'followers' || key === 'following' || key === 'friends') {
+                prefetchRoute('/connections');
+              }
+            }}
             onMetricPress={(key) => {
               const targetId = effectiveProfile?.id || effectiveProfile?.uid || userId;
               if (key === 'followers') navigate(`/profile/${targetId}/followers`);

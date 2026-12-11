@@ -3343,7 +3343,7 @@ export const followUser = (fid, tid) => getUserService().followUser(fid, tid);
 export const unfollowUser = (fid, tid) => getUserService().unfollowUser(fid, tid);
 export const getFollowStatus = (fid, tid, opts) => getUserService().getFollowStatus(fid, tid, opts);
 export const getFollowStates = (viewerId, targetIds) => getUserService().getFollowStates(viewerId, targetIds);
-export const getFollowRequests = (uid) => getUserService().getFollowRequests(uid);
+export const getFollowRequests = (uid, opts) => getUserService().getFollowRequests(uid, opts);
 export const getFollowRequestStatus = (from, to) => getUserService().getFollowRequestStatus(from, to);
 export const approveFollowRequest = (reqId, ownerId) => getUserService().approveFollowRequest(reqId, ownerId);
 export const declineFollowRequest = (reqId, ownerId) => getUserService().declineFollowRequest(reqId, ownerId);
@@ -3363,7 +3363,7 @@ export const acceptFriendRequest = (reqId, uid) => getUserService().acceptFriend
 export const declineFriendRequest = (reqId, uid) => getUserService().declineFriendRequest(reqId, uid);
 export const cancelFriendRequest = (from, to) => getUserService().cancelFriendRequest(from, to);
 export const areFriends = (a, b) => getUserService().areFriends(a, b);
-export const getFriendRequests = (uid, type) => getUserService().getFriendRequests(uid, type);
+export const getFriendRequests = (uid, type, opts) => getUserService().getFriendRequests(uid, type, opts);
 
 // Blocking
 export const blockUser = (bid, bd) => getUserService().blockUser(bid, bd);

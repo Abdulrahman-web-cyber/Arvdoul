@@ -48,11 +48,12 @@ exports.exportUserData = functions
       const settingsSnap = await db.collection('user_settings').doc(uid).get().catch(() => null);
 
       const [
-        posts, videos, comments, stories, highlights, reels,
+        posts, videos, commentsByUser, commentsByAuthor, stories, highlights, reels,
         following, followers, blocks, savedPosts, likedPosts,
       ] = await Promise.all([
         collectWhere(db, 'posts', 'authorId', uid, lim),
         collectWhere(db, 'videos', 'userId', uid, lim),
+        collectWhere(db, 'comments', 'userId', uid, lim),
         collectWhere(db, 'comments', 'authorId', uid, lim),
         collectWhere(db, 'stories', 'userId', uid, lim),
         collectWhere(db, 'highlights', 'userId', uid, lim),
@@ -63,6 +64,12 @@ exports.exportUserData = functions
         collectSub(db, 'users', uid, 'saved_posts'),
         collectSub(db, 'users', uid, 'liked_posts'),
       ]);
+
+      const commentsMap = new Map();
+      for (const c of [...commentsByUser, ...commentsByAuthor]) {
+        if (c && c.id) commentsMap.set(c.id, c);
+      }
+      const comments = Array.from(commentsMap.values()).slice(0, lim);
 
       return {
         status: 'export_complete',
