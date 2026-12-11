@@ -1048,6 +1048,7 @@ class ProfessionalUserService {
 
       followerCount: 0,
       followingCount: 0,
+      friendCount: 0,
       postCount: 0,
       coins: NEW_USER_DEFAULTS.coins,
       // `totalEarned` is not seeded (no server writer maintains a lifetime
@@ -1815,6 +1816,16 @@ class ProfessionalUserService {
       } catch (e) {
         logger.warn('Follow-request notification failed', { followerId, followingId, error: e?.message });
       }
+      socialGraphService.applyFollowMutation(followerId, followingId, {
+        isFollowing: false,
+        requestStatus: 'pending',
+        deltaApplied: 0,
+      });
+      patchWarmConnectionsFollow(followerId, followingId, {
+        isFollowing: false,
+        isMutualFriend: false,
+        requestStatus: 'pending',
+      });
       this._invalidateUserCache(followerId, {
         preserveSafety: true,
         preserveWarmConnections: true,
@@ -1825,16 +1836,6 @@ class ProfessionalUserService {
         preserveSafety: true,
         skipFeedInvalidation: true,
         detail: { actorId: followerId, targetId: followingId, action: 'follow_requested' },
-      });
-      socialGraphService.applyFollowMutation(followerId, followingId, {
-        isFollowing: false,
-        requestStatus: 'pending',
-        deltaApplied: 0,
-      });
-      patchWarmConnectionsFollow(followerId, followingId, {
-        isFollowing: false,
-        isMutualFriend: false,
-        requestStatus: 'pending',
       });
       this._notifyFollowRequestsChanged();
       return { success: true, requested: true, requestStatus: 'pending' };
@@ -1879,16 +1880,6 @@ class ProfessionalUserService {
         logger.warn('follow_received XP award failed', { userId: followingId, error: e?.message });
       }
     }
-    this._invalidateUserCache(followerId, {
-      preserveSafety: true,
-      preserveWarmConnections: true,
-      detail: { actorId: followerId, targetId: followingId, action: 'follow' },
-    });
-    this._invalidateUserCache(followingId, {
-      preserveSafety: true,
-      skipFeedInvalidation: true,
-      detail: { actorId: followerId, targetId: followingId, action: 'follow' },
-    });
     socialGraphService.applyFollowMutation(followerId, followingId, {
       isFollowing: true,
       requestStatus: null,
@@ -1899,6 +1890,16 @@ class ProfessionalUserService {
       isFollowing: true,
       requestStatus: null,
       targetProfile: rawTargetForWarm,
+    });
+    this._invalidateUserCache(followerId, {
+      preserveSafety: true,
+      preserveWarmConnections: true,
+      detail: { actorId: followerId, targetId: followingId, action: 'follow' },
+    });
+    this._invalidateUserCache(followingId, {
+      preserveSafety: true,
+      skipFeedInvalidation: true,
+      detail: { actorId: followerId, targetId: followingId, action: 'follow' },
     });
     return result;
   }
@@ -1938,16 +1939,6 @@ class ProfessionalUserService {
     auditLogger.log('social.unfollow', { userId: followerId, meta: { followingId } });
     this._recordFollowerSnapshotIfDue(followingId).catch((e) =>
       logger.warn('Follower snapshot failed', { followingId, error: e?.message }));
-    this._invalidateUserCache(followerId, {
-      preserveSafety: true,
-      preserveWarmConnections: true,
-      detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
-    });
-    this._invalidateUserCache(followingId, {
-      preserveSafety: true,
-      skipFeedInvalidation: true,
-      detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
-    });
     socialGraphService.applyFollowMutation(followerId, followingId, {
       isFollowing: false,
       requestStatus: null,
@@ -1957,6 +1948,16 @@ class ProfessionalUserService {
       isFollowing: false,
       isMutualFriend: false,
       requestStatus: null,
+    });
+    this._invalidateUserCache(followerId, {
+      preserveSafety: true,
+      preserveWarmConnections: true,
+      detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
+    });
+    this._invalidateUserCache(followingId, {
+      preserveSafety: true,
+      skipFeedInvalidation: true,
+      detail: { actorId: followerId, targetId: followingId, action: 'unfollow' },
     });
     return result;
   }
@@ -1989,47 +1990,69 @@ class ProfessionalUserService {
   }
 
   /** Follow requests the user has received and not yet answered. */
-  async getFollowRequests(userId) {
-    await this._ensureInitialized();
-    const { collection, query, where, getDocs, limit: fLimit } = await import('firebase/firestore');
-    const snap = await getDocs(query(
-      collection(this.firestore, 'follow_requests'),
-      where('toUserId', '==', userId),
-      where('status', '==', 'pending'),
-      fLimit(200)
-    ));
-    // A block is terminal: a pending request filed before the block must not
-    // render an actionable "approve" affordance for the person it hides.
-    const hidden = await this._blockedPairIds(userId);
-    const rawRequests = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .filter((r) => !hidden.has(r.fromUserId));
-
-    const fromIds = [...new Set(rawRequests.map((r) => r.fromUserId).filter(Boolean))];
-    let hydrated = new Map();
-    if (fromIds.length > 0) {
-      try {
-        const hydratedList = await socialGraphService.hydrateProfiles(fromIds, { viewerId: userId, withPresence: false });
-        hydrated = new Map((Array.isArray(hydratedList) ? hydratedList : []).map((p) => [p?.uid || p?.id, p]));
-      } catch (e) {
-        logger.warn('Follow request profile hydration failed', { userId, error: e?.message });
-      }
+  async getFollowRequests(userId, options = {}) {
+    if (!userId) return { success: true, requests: [] };
+    const hydrateProfiles = options?.hydrateProfiles !== false;
+    const inflightKey = `follow_requests_${userId}_${hydrateProfiles ? 'full' : 'ids'}`;
+    if (this.inFlightRequests.has(inflightKey)) {
+      return this.inFlightRequests.get(inflightKey);
     }
 
-    const requests = rawRequests.map((req) => {
-      const peer = hydrated.get(req.fromUserId) || null;
-      if (!peer) return req;
-      const peerName = resolveActorName([peer.displayName, peer.username, req.fromUserDisplayName], req.fromUserId);
-      return {
-        ...req,
-        fromUserDisplayName: peerName,
-        fromUserUsername: peer.username || '',
-        fromUserPhotoURL: peer.photoURL || req.fromUserPhotoURL || null,
-        fromUserLevel: peer.level ?? null,
-        peerProfile: peer,
-      };
-    });
-    return { success: true, requests };
+    const reqPromise = (async () => {
+      await this._ensureInitialized();
+      const { collection, query, where, getDocs, limit: fLimit } = await import('firebase/firestore');
+      const snap = await getDocs(query(
+        collection(this.firestore, 'follow_requests'),
+        where('toUserId', '==', userId),
+        where('status', '==', 'pending'),
+        fLimit(200)
+      ));
+      // A block is terminal: a pending request filed before the block must not
+      // render an actionable "approve" affordance for the person it hides.
+      const hidden = await this._blockedPairIds(userId);
+      const rawRequests = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((r) => !hidden.has(r.fromUserId));
+
+      if (!hydrateProfiles || rawRequests.length === 0) {
+        return { success: true, requests: rawRequests };
+      }
+
+      const fromIds = [...new Set(rawRequests.map((r) => r.fromUserId).filter(Boolean))];
+      let hydrated = new Map();
+      if (fromIds.length > 0) {
+        try {
+          const hydratedList = await socialGraphService.hydrateProfiles(fromIds, { viewerId: userId, withPresence: false });
+          hydrated = new Map((Array.isArray(hydratedList) ? hydratedList : []).map((p) => [p?.uid || p?.id, p]));
+        } catch (e) {
+          logger.warn('Follow request profile hydration failed', { userId, error: e?.message });
+        }
+      }
+
+      const requests = rawRequests.map((req) => {
+        const peer = hydrated.get(req.fromUserId) || null;
+        if (!peer) return req;
+        const peerName = resolveActorName([peer.displayName, peer.username, req.fromUserDisplayName], req.fromUserId);
+        return {
+          ...req,
+          fromUserDisplayName: peerName,
+          fromUserUsername: peer.username || '',
+          fromUserPhotoURL: peer.photoURL || req.fromUserPhotoURL || null,
+          fromUserLevel: peer.level ?? null,
+          peerProfile: peer,
+        };
+      });
+      return { success: true, requests };
+    })();
+
+    this.inFlightRequests.set(inflightKey, reqPromise);
+    try {
+      return await reqPromise;
+    } finally {
+      if (this.inFlightRequests.get(inflightKey) === reqPromise) {
+        this.inFlightRequests.delete(inflightKey);
+      }
+    }
   }
 
   /** Whether `followerId` has a pending follow request outstanding to `followingId`. */
@@ -2123,22 +2146,24 @@ class ProfessionalUserService {
       } catch (e) {
         logger.warn('follow-accept XP award failed', { userId: ownerId, error: e?.message });
       }
-      this._invalidateUserCache(requesterId, {
-        preserveSafety: true,
-        detail: { actorId: ownerId, targetId: requesterId, action: 'follow_approved' },
-      });
+      if (requesterId) {
+        socialGraphService.applyFollowMutation(requesterId, ownerId, {
+          isFollowing: true,
+          requestStatus: null,
+          deltaApplied: 1,
+        });
+      }
+      if (requesterId) {
+        this._invalidateUserCache(requesterId, {
+          preserveSafety: true,
+          detail: { actorId: ownerId, targetId: requesterId, action: 'follow_approved' },
+        });
+      }
     }
     this._invalidateUserCache(ownerId, {
       preserveSafety: true,
       detail: { actorId: ownerId, targetId: requesterId, action: 'follow_approved' },
     });
-    if (requesterId) {
-      socialGraphService.applyFollowMutation(requesterId, ownerId, {
-        isFollowing: true,
-        requestStatus: null,
-        deltaApplied: 1,
-      });
-    }
     this._notifyFollowRequestsChanged();
     return result;
   }
@@ -2154,11 +2179,11 @@ class ProfessionalUserService {
     if (snap.data().status !== 'pending') throw new Error('Already processed');
     const fromUid = snap.data().fromUserId;
     await updateDoc(requestRef, { status: 'declined', updatedAt: serverTimestamp() });
-    this._invalidateUserCache(ownerId, { preserveSafety: true, skipFeedInvalidation: true });
     if (fromUid) {
-      this._invalidateUserCache(fromUid, { preserveSafety: true, skipFeedInvalidation: true });
       socialGraphService.applyFollowMutation(fromUid, ownerId, { isFollowing: false, requestStatus: null, deltaApplied: 0 });
+      this._invalidateUserCache(fromUid, { preserveSafety: true, skipFeedInvalidation: true });
     }
+    this._invalidateUserCache(ownerId, { preserveSafety: true, skipFeedInvalidation: true });
     this._notifyFollowRequestsChanged();
     return { success: true };
   }
@@ -2185,6 +2210,16 @@ class ProfessionalUserService {
       // already-cancelled rather than surfacing an error to the user.
       logger.debug('[UserService] cancelFollowRequest no-op', { fromUserId, toUserId, error: err?.message });
     }
+    socialGraphService.applyFollowMutation(fromUserId, toUserId, {
+      isFollowing: false,
+      requestStatus: null,
+      deltaApplied: 0,
+    });
+    patchWarmConnectionsFollow(fromUserId, toUserId, {
+      isFollowing: false,
+      isMutualFriend: false,
+      requestStatus: null,
+    });
     this._invalidateUserCache(fromUserId, {
       preserveSafety: true,
       preserveWarmConnections: true,
@@ -2195,16 +2230,6 @@ class ProfessionalUserService {
       preserveSafety: true,
       skipFeedInvalidation: true,
       detail: { actorId: fromUserId, targetId: toUserId, action: 'follow_cancelled' },
-    });
-    socialGraphService.applyFollowMutation(fromUserId, toUserId, {
-      isFollowing: false,
-      requestStatus: null,
-      deltaApplied: 0,
-    });
-    patchWarmConnectionsFollow(fromUserId, toUserId, {
-      isFollowing: false,
-      isMutualFriend: false,
-      requestStatus: null,
     });
     this._notifyFollowRequestsChanged();
     return { success: true };
@@ -2666,6 +2691,11 @@ class ProfessionalUserService {
         logger.warn('mutual-follow XP award failed', { error: e?.message });
       }
     }
+    if (requesterId && result.success) {
+      socialGraphService.applyFollowMutation(requesterId, userId, { isFollowing: true, requestStatus: null, deltaApplied: result.createdForward ? 1 : 0 });
+      socialGraphService.applyFollowMutation(userId, requesterId, { isFollowing: true, requestStatus: null, deltaApplied: result.createdReverse ? 1 : 0 });
+      patchWarmConnectionsFollow(userId, requesterId, { isFollowing: true, isMutualFriend: true, requestStatus: null });
+    }
     this._invalidateUserCache(requesterId, {
       preserveSafety: true,
       detail: { actorId: userId, targetId: requesterId, action: 'friend_accepted' },
@@ -2674,10 +2704,6 @@ class ProfessionalUserService {
       preserveSafety: true,
       detail: { actorId: userId, targetId: requesterId, action: 'friend_accepted' },
     });
-    if (requesterId && result.success) {
-      socialGraphService.applyFollowMutation(requesterId, userId, { isFollowing: true, requestStatus: null, deltaApplied: result.createdForward ? 1 : 0 });
-      socialGraphService.applyFollowMutation(userId, requesterId, { isFollowing: true, requestStatus: null, deltaApplied: result.createdReverse ? 1 : 0 });
-    }
     this._notifyFriendRequestsChanged();
     return result;
   }
@@ -2731,60 +2757,82 @@ class ProfessionalUserService {
     };
   }
 
-  async getFriendRequests(userId, type = 'received') {
-    await this._ensureInitialized();
-    const { collection, query, where, getDocs, limit: fLimit } = await import('firebase/firestore');
-    const field = type === 'received' ? 'toUserId' : 'fromUserId';
-    const snap = await getDocs(query(
-      collection(this.firestore, 'friend_requests'),
-      where(field, '==', userId),
-      where('status', '==', 'pending'),
-      fLimit(200)
-    ));
-    // A block is terminal: a pending friend request from a blocked party (or a
-    // party who blocked the viewer) must not stay actionable in the inbox.
-    const hidden = await this._blockedPairIds(userId);
-    const otherField = type === 'received' ? 'fromUserId' : 'toUserId';
-    const rawRequests = snap.docs
-      .map(d => ({ id: d.id, ...d.data() }))
-      .filter(r => !hidden.has(r[otherField]));
-
-    const otherIds = [...new Set(rawRequests.map(r => r[otherField]).filter(Boolean))];
-    let hydrated = new Map();
-    if (otherIds.length > 0) {
-      try {
-        const hydratedList = await socialGraphService.hydrateProfiles(otherIds, { viewerId: userId, withPresence: false });
-        hydrated = new Map((Array.isArray(hydratedList) ? hydratedList : []).map((p) => [p?.uid || p?.id, p]));
-      } catch (e) {
-        logger.warn('Friend request profile hydration failed', { userId, error: e?.message });
-      }
+  async getFriendRequests(userId, type = 'received', options = {}) {
+    if (!userId) return { success: true, requests: [] };
+    const hydrateProfiles = options?.hydrateProfiles !== false;
+    const inflightKey = `friend_requests_${userId}_${type}_${hydrateProfiles ? 'full' : 'ids'}`;
+    if (this.inFlightRequests.has(inflightKey)) {
+      return this.inFlightRequests.get(inflightKey);
     }
 
-    const requests = rawRequests.map((req) => {
-      const peerId = req[otherField];
-      const peer = hydrated.get(peerId) || null;
-      if (!peer) return req;
-      const peerName = resolveActorName([peer.displayName, peer.username, req.fromUserDisplayName], peerId);
-      return {
-        ...req,
-        ...(type === 'received'
-          ? {
-              fromUserDisplayName: peerName,
-              fromUserUsername: peer.username || '',
-              fromUserPhotoURL: peer.photoURL || req.fromUserPhotoURL || null,
-              fromUserLevel: peer.level ?? null,
-            }
-          : {
-              toUserDisplayName: peerName,
-              toUserUsername: peer.username || '',
-              toUserPhotoURL: peer.photoURL || null,
-              toUserLevel: peer.level ?? null,
-            }),
-        peerProfile: peer,
-      };
-    });
+    const reqPromise = (async () => {
+      await this._ensureInitialized();
+      const { collection, query, where, getDocs, limit: fLimit } = await import('firebase/firestore');
+      const field = type === 'received' ? 'toUserId' : 'fromUserId';
+      const snap = await getDocs(query(
+        collection(this.firestore, 'friend_requests'),
+        where(field, '==', userId),
+        where('status', '==', 'pending'),
+        fLimit(200)
+      ));
+      // A block is terminal: a pending friend request from a blocked party (or a
+      // party who blocked the viewer) must not stay actionable in the inbox.
+      const hidden = await this._blockedPairIds(userId);
+      const otherField = type === 'received' ? 'fromUserId' : 'toUserId';
+      const rawRequests = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .filter(r => !hidden.has(r[otherField]));
 
-    return { success: true, requests };
+      if (!hydrateProfiles || rawRequests.length === 0) {
+        return { success: true, requests: rawRequests };
+      }
+
+      const otherIds = [...new Set(rawRequests.map(r => r[otherField]).filter(Boolean))];
+      let hydrated = new Map();
+      if (otherIds.length > 0) {
+        try {
+          const hydratedList = await socialGraphService.hydrateProfiles(otherIds, { viewerId: userId, withPresence: false });
+          hydrated = new Map((Array.isArray(hydratedList) ? hydratedList : []).map((p) => [p?.uid || p?.id, p]));
+        } catch (e) {
+          logger.warn('Friend request profile hydration failed', { userId, error: e?.message });
+        }
+      }
+
+      const requests = rawRequests.map((req) => {
+        const peerId = req[otherField];
+        const peer = hydrated.get(peerId) || null;
+        if (!peer) return req;
+        const peerName = resolveActorName([peer.displayName, peer.username, req.fromUserDisplayName], peerId);
+        return {
+          ...req,
+          ...(type === 'received'
+            ? {
+                fromUserDisplayName: peerName,
+                fromUserUsername: peer.username || '',
+                fromUserPhotoURL: peer.photoURL || req.fromUserPhotoURL || null,
+                fromUserLevel: peer.level ?? null,
+              }
+            : {
+                toUserDisplayName: peerName,
+                toUserUsername: peer.username || '',
+                toUserPhotoURL: peer.photoURL || null,
+                toUserLevel: peer.level ?? null,
+              }),
+          peerProfile: peer,
+        };
+      });
+
+      return { success: true, requests };
+    })();
+
+    this.inFlightRequests.set(inflightKey, reqPromise);
+    try {
+      return await reqPromise;
+    } finally {
+      if (this.inFlightRequests.get(inflightKey) === reqPromise) {
+        this.inFlightRequests.delete(inflightKey);
+      }
+    }
   }
 
   async blockUser(blockerId, blockedId) {

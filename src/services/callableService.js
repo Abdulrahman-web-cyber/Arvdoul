@@ -282,6 +282,24 @@ export const FUNCTIONS = {
   ADMIN_RUN_FINANCIAL_RECONCILIATION: 'adminRunFinancialReconciliation',
   ADMIN_LIST_FINANCIAL_RECONCILIATIONS: 'adminListFinancialReconciliations',
   ADMIN_ADVANCE_HISTORICAL_PNL_ROLLUP: 'adminAdvanceHistoricalPnlRollup',
+  ADMIN_UPDATE_RECONCILIATION_FINDING: 'adminUpdateReconciliationFinding',
+  ADMIN_INSPECT_USER_FINANCE: 'adminInspectUserFinance',
+  ADMIN_ADJUST_COIN_BALANCE: 'adminAdjustCoinBalance',
+
+  // User Billing History & Creator Tax Profiles (functions/creatorFinance.js)
+  GET_USER_BILLING_HISTORY: 'getUserBillingHistory',
+  UPDATE_CREATOR_TAX_PROFILE: 'updateCreatorTaxProfile',
+
+  // Paid Event Ticketing (functions/events.js)
+  REFUND_EVENT_TICKET: 'refundEventTicket',
+
+  // Brand Collaboration Milestones (functions/collaboration.js)
+  CREATE_COLLAB_MILESTONE: 'createCollaborationMilestone',
+  FUND_COLLAB_MILESTONE: 'fundCollaborationMilestone',
+  RELEASE_COLLAB_MILESTONE: 'releaseCollaborationMilestone',
+
+  // Advertiser Billing Invoices (functions/advertising.js)
+  LIST_AD_INVOICES: 'listAdInvoices',
 };
 
 /**

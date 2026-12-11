@@ -662,6 +662,49 @@ function simulateFinancialScenarios(customInputs = {}, options = {}) {
   };
 }
 
+const APPROX_USD_PER_MAJOR_UNIT = Object.freeze({
+  USD: 1.0,
+  EUR: 1.08,
+  GBP: 1.27,
+  CAD: 0.73,
+  AUD: 0.65,
+  NZD: 0.60,
+  CHF: 1.13,
+  SGD: 0.74,
+  JPY: 0.0067,
+  SEK: 0.095,
+  DKK: 0.145,
+  NOK: 0.094,
+  MXN: 0.055,
+  BRL: 0.19,
+  AED: 0.272,
+  HKD: 0.128,
+  MYR: 0.22,
+  THB: 0.029,
+  PLN: 0.25,
+  CZK: 0.043,
+  NGN: 0.00065,
+});
+
+const ZERO_DECIMAL_CURRENCIES = Object.freeze(new Set(['JPY', 'KRW', 'VND', 'CLP', 'UGX', 'RWF']));
+
+function normalizeCurrencyCode(raw, fallback = 'USD') {
+  const code = String(raw || '').trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(code) ? code : fallback;
+}
+
+function convertMinorAmountToUsdCents(amountMinor, currency = 'USD') {
+  const val = asInt(amountMinor);
+  const code = normalizeCurrencyCode(currency, 'USD');
+  if (code === 'USD') return val;
+  const fx = APPROX_USD_PER_MAJOR_UNIT[code];
+  if (!fx) return val;
+  if (ZERO_DECIMAL_CURRENCIES.has(code)) {
+    return Math.round(val * fx * 100);
+  }
+  return Math.round(val * fx);
+}
+
 module.exports = {
   asInt,
   createEmptyPnlSummary,
@@ -671,4 +714,8 @@ module.exports = {
   DEFAULT_SIMULATION_INPUTS,
   SIMULATION_POLICY_PRESETS,
   simulateFinancialScenarios,
+  APPROX_USD_PER_MAJOR_UNIT,
+  ZERO_DECIMAL_CURRENCIES,
+  normalizeCurrencyCode,
+  convertMinorAmountToUsdCents,
 };

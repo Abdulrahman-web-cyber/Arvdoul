@@ -18,6 +18,8 @@ export default function AdBillingScreen() {
   const [entries, setEntries] = useState([]);
   const [disputes, setDisputes] = useState([]);
   const [campaigns, setCampaigns] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  const [invoiceSummary, setInvoiceSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [depositUsd, setDepositUsd] = useState('50');
   const [paymentRef, setPaymentRef] = useState('');
@@ -34,14 +36,17 @@ export default function AdBillingScreen() {
     setLoading(true);
     try {
       await advertisingService.getOrCreateAdAccount('USD');
-      const [ledgerRes, campRes] = await Promise.all([
+      const [ledgerRes, campRes, invRes] = await Promise.all([
         advertisingService.getAdBillingLedger(50),
         advertisingService.listAdCampaigns(50),
+        advertisingService.listAdInvoices(50).catch(() => null),
       ]);
       setAccount(ledgerRes?.account || null);
       setEntries(Array.isArray(ledgerRes?.entries) ? ledgerRes.entries : []);
       setDisputes(Array.isArray(ledgerRes?.disputes) ? ledgerRes.disputes : []);
       setCampaigns(Array.isArray(campRes?.campaigns) ? campRes.campaigns : []);
+      setInvoices(Array.isArray(invRes?.invoices) ? invRes.invoices : []);
+      setInvoiceSummary(invRes?.summary || null);
     } catch (err) {
       toast.error(err?.message || 'Unable to load ad billing ledger.');
     } finally {
@@ -327,6 +332,83 @@ export default function AdBillingScreen() {
                       </td>
                       <td className="py-2.5 text-right font-semibold">
                         {formatMoney(row.balanceAfterCents, row.currency || 'USD')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Itemized Ad Invoices & Stripe Receipts */}
+        <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-3`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">Invoices &amp; Deposit Receipts</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Itemized advertiser deposits and approved dispute refunds
+              </p>
+            </div>
+            {invoiceSummary && (
+              <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
+                <span>
+                  Deposited:{' '}
+                  <strong className="font-semibold">
+                    {formatMoney(invoiceSummary.totalDepositedCents, invoiceSummary.currency || 'USD')}
+                  </strong>
+                </span>
+                <span>
+                  Lifetime Spend:{' '}
+                  <strong className="font-semibold">
+                    {formatMoney(invoiceSummary.lifetimeSpendCents, invoiceSummary.currency || 'USD')}
+                  </strong>
+                </span>
+                <span>
+                  Refunded:{' '}
+                  <strong className="font-semibold">
+                    {formatMoney(invoiceSummary.totalRefundedCents, invoiceSummary.currency || 'USD')}
+                  </strong>
+                </span>
+              </div>
+            )}
+          </div>
+          {loading ? (
+            <div className="py-6 flex justify-center">
+              <LoadingSpinner size="sm" />
+            </div>
+          ) : invoices.length === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400 py-3">
+              No deposit invoices or refund credit notes recorded yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="border-b border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400">
+                  <tr>
+                    <th className="py-2 pr-4 font-medium">Invoice #</th>
+                    <th className="py-2 pr-4 font-medium">Date</th>
+                    <th className="py-2 pr-4 font-medium">Type</th>
+                    <th className="py-2 pr-4 font-medium">Status</th>
+                    <th className="py-2 pr-4 font-medium">Reference / Payment Intent</th>
+                    <th className="py-2 font-medium text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/60 dark:divide-white/5 tabular-nums">
+                  {invoices.map((inv) => (
+                    <tr key={inv.id}>
+                      <td className="py-2.5 pr-4 font-mono font-semibold">{inv.invoiceNumber}</td>
+                      <td className="py-2.5 pr-4 text-slate-500 dark:text-slate-400">
+                        {inv.createdAt ? new Date(inv.createdAt).toLocaleDateString() : '—'}
+                      </td>
+                      <td className="py-2.5 pr-4 capitalize">{inv.type}</td>
+                      <td className="py-2.5 pr-4 capitalize">{inv.status}</td>
+                      <td className="py-2.5 pr-4 text-slate-500 dark:text-slate-400 font-mono">
+                        {inv.reference || inv.stripePaymentIntentId || '—'}
+                      </td>
+                      <td className="py-2.5 text-right font-semibold">
+                        {inv.type === 'refund' ? '-' : '+'}
+                        {formatMoney(inv.amountCents, inv.currency || 'USD')}
                       </td>
                     </tr>
                   ))}

@@ -26,6 +26,9 @@ import {
   Sliders,
   Database,
   Layers,
+  Film,
+  Users,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { callFunction, FUNCTIONS, fetchAdminStatus } from '../../services/callableService.js';
@@ -38,6 +41,7 @@ import {
   simulateFinancialScenarios,
 } from '../../shared/financialMath.cjs';
 import { unknownNumber } from '../../lib/unknownNumber.js';
+import { newIdempotencyKey } from '../../utils/IdempotencyKey.js';
 import { logger } from '../../utils/Logger.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
@@ -108,6 +112,17 @@ const AdminEconomyScreen = () => {
   const [payoutsError, setPayoutsError] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [transactionsError, setTransactionsError] = useState(null);
+
+  // Reconciliation Finding Triage
+  const [triagingFindingId, setTriagingFindingId] = useState(null);
+  const [findingNotes, setFindingNotes] = useState({});
+
+  // User Finance Inspector & Audited Coin Adjustment
+  const [inspectUidInput, setInspectUidInput] = useState('');
+  const [inspectingUser, setInspectingUser] = useState(false);
+  const [inspectedFinance, setInspectedFinance] = useState(null);
+  const [adjustForm, setAdjustForm] = useState({ deltaCoins: '', reasonCode: 'support_refund', notes: '' });
+  const [adjustingCoins, setAdjustingCoins] = useState(false);
 
   const loadData = useCallback(async () => {
     setRefreshing(true);
@@ -327,6 +342,99 @@ const AdminEconomyScreen = () => {
     }
   };
 
+  const handleUpdateFindingStatus = async (findingId, status) => {
+    if (!findingId || triagingFindingId) return;
+    setTriagingFindingId(findingId);
+    try {
+      const resolutionNote = String(findingNotes[findingId] || '').trim();
+      const res = await callFunction(FUNCTIONS.ADMIN_UPDATE_RECONCILIATION_FINDING, {
+        findingId,
+        status,
+        resolutionNote,
+      });
+      if (res?.success) {
+        toast.success(`Finding ${findingId} marked ${status}.`);
+        await loadData();
+      } else {
+        toast.error('Could not update reconciliation finding.');
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to update reconciliation finding.');
+    } finally {
+      setTriagingFindingId(null);
+    }
+  };
+
+  const handleInspectUserFinance = async (e) => {
+    e?.preventDefault?.();
+    const targetUid = inspectUidInput.trim();
+    if (!targetUid || inspectingUser) return;
+    setInspectingUser(true);
+    try {
+      const res = await callFunction(FUNCTIONS.ADMIN_INSPECT_USER_FINANCE, { targetUid });
+      if (res?.success) {
+        setInspectedFinance(res);
+      } else {
+        toast.error('No financial profile found for this user.');
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to inspect user finance.');
+      setInspectedFinance(null);
+    } finally {
+      setInspectingUser(false);
+    }
+  };
+
+  const handleAdjustUserCoins = async (e) => {
+    e?.preventDefault?.();
+    const targetUid = inspectedFinance?.user?.uid;
+    if (!targetUid || adjustingCoins) return;
+    const deltaCoins = Math.round(Number(adjustForm.deltaCoins));
+    if (!Number.isInteger(deltaCoins) || deltaCoins === 0 || Math.abs(deltaCoins) > 1000000) {
+      toast.error('Enter a non-zero integer coin delta (-1,000,000 to +1,000,000).');
+      return;
+    }
+    const notes = adjustForm.notes.trim();
+    if (!notes) {
+      toast.error('Audit notes are required before adjusting user coin balances.');
+      return;
+    }
+
+    const ok = await confirm({
+      title: `${deltaCoins > 0 ? 'Credit' : 'Debit'} ${Math.abs(deltaCoins).toLocaleString()} coins?`,
+      description: `Target account: ${targetUid}. Reason: ${adjustForm.reasonCode}. This double-entry mutation is permanently logged to coin_transactions, ledger_entries, and moderation_logs.`,
+      confirmText: 'Apply Audited Adjustment',
+      tone: deltaCoins < 0 ? 'danger' : 'default',
+    });
+    if (!ok) return;
+
+    setAdjustingCoins(true);
+    try {
+      const res = await callFunction(FUNCTIONS.ADMIN_ADJUST_COIN_BALANCE, {
+        targetUid,
+        deltaCoins,
+        reasonCode: adjustForm.reasonCode,
+        notes,
+        idempotencyKey: newIdempotencyKey(),
+      });
+      if (res?.success) {
+        toast.success(
+          `Balance updated: ${res.previousCoins?.toLocaleString() ?? '—'} -> ${res.newBalance?.toLocaleString() ?? '—'} coins.`
+        );
+        setAdjustForm((f) => ({ ...f, deltaCoins: '', notes: '' }));
+        const freshInspect = await callFunction(FUNCTIONS.ADMIN_INSPECT_USER_FINANCE, { targetUid }).catch(() => null);
+        if (freshInspect?.success) setInspectedFinance(freshInspect);
+        await loadData();
+      } else {
+        toast.error('Coin balance adjustment failed.');
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to adjust coin balance.');
+    } finally {
+      setAdjustingCoins(false);
+    }
+  };
+
   const filteredPayouts = payouts.filter((p) => {
     if (payoutFilter === 'all') return true;
     if (payoutFilter === 'awaiting') return isAwaitingReview(p.status);
@@ -344,9 +452,15 @@ const AdminEconomyScreen = () => {
     );
   });
 
+  const callerRoles = Array.isArray(healthReport?.callerRoles) ? healthReport.callerRoles : [];
+  const canOperateControls = !callerRoles.length || callerRoles.some((r) => ['payout_reviewer', 'financial_admin', 'super_admin'].includes(r));
+  const canAdjustCoins = !callerRoles.length || callerRoles.some((r) => ['financial_admin', 'super_admin'].includes(r));
   const pnl = healthReport?.pnl || null;
   const historicalRollup = healthReport?.historicalRollup || null;
   const cumulativePnl = historicalRollup?.cumulativePnl || null;
+  const mediaCosts = healthReport?.mediaCosts || null;
+  const reconciliationFindings = Array.isArray(healthReport?.reconciliationFindings) ? healthReport.reconciliationFindings : [];
+  const openFindingsCount = reconciliationFindings.filter((f) => f.status !== 'resolved').length;
   const liabilities = healthReport?.liabilities || null;
   const risk = healthReport?.risk || null;
   const killSwitches = Array.isArray(healthReport?.killSwitches) ? healthReport.killSwitches : [];
@@ -378,14 +492,14 @@ const AdminEconomyScreen = () => {
     <div id="admin-economy-screen" className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] text-slate-900 dark:text-slate-100">
       <AdminNavHeader
         title="Financial Command Center"
-        subtitle="P&L separation, deferred liabilities, unit economics, risk controls & reconciliation"
+        subtitle={callerRoles.length > 0 ? `Roles: ${callerRoles.join(', ')} · P&L, liabilities, risk controls & reconciliation` : 'P&L separation, deferred liabilities, unit economics, risk controls & reconciliation'}
         actions={
           <div className="flex items-center gap-2">
             <button
               id="run-reconciliation-btn"
               type="button"
               onClick={handleRunReconciliation}
-              disabled={runningRecon}
+              disabled={runningRecon || !canOperateControls}
               className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white rounded-xl transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
               style={{ background: BRAND_GRADIENT }}
             >
@@ -415,13 +529,14 @@ const AdminEconomyScreen = () => {
             {
               id: 'reconciliation',
               label: 'Reconciliation & Controls',
-              badge: latestAnomalies.length > 0 ? latestAnomalies.length : null,
+              badge: (openFindingsCount || latestAnomalies.length) > 0 ? (openFindingsCount || latestAnomalies.length) : null,
             },
             {
               id: 'payouts',
               label: 'Payout Queue',
               badge: pendingPayoutCount > 0 ? pendingPayoutCount : null,
             },
+            { id: 'inspector', label: 'User Inspector' },
             { id: 'transactions', label: 'Ledger & Transactions' },
           ].map((tab) => (
             <button
@@ -839,6 +954,49 @@ const AdminEconomyScreen = () => {
                 </div>
               </div>
             </div>
+
+            {/* Modeled Mux Media Cost Telemetry */}
+            {mediaCosts && (
+              <section id="media-cost-telemetry-panel" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold flex items-center gap-2">
+                      <Film className="w-4 h-4 text-sky-500" />
+                      <span>Media Cost Telemetry (Modeled Mux Estimate)</span>
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Derived from tracked <code className="font-mono">media_cost_ledger</code> asset events ({mediaCosts.costBasis}). Live GCP/Mux billing invoices are not connected.
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                    {asCentsUsd(mediaCosts.totalEstimatedCostCents)} modeled
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                    <span className="text-slate-500 dark:text-slate-400 block">Tracked Events</span>
+                    <span className="text-base font-bold block mt-0.5">{Number(mediaCosts.totalEvents || 0).toLocaleString()}</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                    <span className="text-slate-500 dark:text-slate-400 block">Ready / Deleted</span>
+                    <span className="text-base font-bold block mt-0.5">
+                      {mediaCosts.assetsReadyCount ?? 0} / {mediaCosts.assetsDeletedCount ?? 0}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                    <span className="text-slate-500 dark:text-slate-400 block">Transcoded Duration</span>
+                    <span className="text-base font-bold block mt-0.5">{Number(mediaCosts.totalTranscodedSeconds || 0).toLocaleString()}s</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                    <span className="text-slate-500 dark:text-slate-400 block">Tracked Storage</span>
+                    <span className="text-base font-bold block mt-0.5">
+                      {(Number(mediaCosts.totalTrackedStorageBytes || 0) / (1024 * 1024)).toFixed(1)} MB
+                    </span>
+                  </div>
+                </div>
+              </section>
+            )}
           </div>
         )}
 
@@ -1192,6 +1350,81 @@ const AdminEconomyScreen = () => {
               )}
             </section>
 
+            {/* Reconciliation Findings Triage */}
+            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <Wrench className="w-4 h-4 text-purple-500" />
+                    <span>Reconciliation Findings Triage ({reconciliationFindings.length})</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Persistent anomaly workflow with audited status transitions (<code className="font-mono">reconciliation_findings</code>).
+                  </p>
+                </div>
+              </div>
+
+              {reconciliationFindings.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">No persistent reconciliation findings recorded.</p>
+              ) : (
+                <div className="space-y-3">
+                  {reconciliationFindings.map((finding) => (
+                    <div
+                      key={finding.id}
+                      className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] space-y-3 text-xs"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono font-bold uppercase">{finding.code}</span>
+                            <span className="font-mono uppercase text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                              {finding.severity} · {finding.status}
+                            </span>
+                            {finding.dateKey && (
+                              <span className="text-slate-500 dark:text-slate-400 font-mono">{finding.dateKey}</span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-slate-700 dark:text-slate-300">{finding.message}</p>
+                          {finding.resolutionNote && (
+                            <p className="mt-1 text-slate-500 dark:text-slate-400">
+                              Latest note: {finding.resolutionNote} {finding.updatedBy ? `(${finding.updatedBy})` : ''}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {canOperateControls && (
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            aria-label={`Resolution note for ${finding.code}`}
+                            type="text"
+                            maxLength={500}
+                            value={findingNotes[finding.id] ?? finding.resolutionNote ?? ''}
+                            onChange={(e) => setFindingNotes((prev) => ({ ...prev, [finding.id]: e.target.value }))}
+                            placeholder="Resolution / escalation note..."
+                            className="flex-1 min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-black/25 text-xs outline-none"
+                          />
+                          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                            {['investigating', 'resolved', 'escalated'].map((nextStatus) => (
+                              <button
+                                key={nextStatus}
+                                type="button"
+                                disabled={triagingFindingId === finding.id || finding.status === nextStatus}
+                                onClick={() => handleUpdateFindingStatus(finding.id, nextStatus)}
+                                className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/15 font-semibold capitalize cursor-pointer disabled:opacity-45"
+                              >
+                                {nextStatus}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
             {/* Recent Fraud Flags */}
             <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-3">
               <h2 className="text-base font-bold">Recent Monetary Risk Flags</h2>
@@ -1363,6 +1596,188 @@ const AdminEconomyScreen = () => {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {activeTab === 'inspector' && (
+          <div className="space-y-6">
+            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-4">
+              <div>
+                <h2 className="text-base font-bold flex items-center gap-2">
+                  <Users className="w-4 h-4 text-purple-500" />
+                  <span>User Finance Inspector &amp; Audited Coin Adjustments</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Inspect any citizen&rsquo;s wallet allocations, creator payables, tax jurisdiction status, and apply double-entry coin adjustments.
+                </p>
+              </div>
+
+              <form onSubmit={handleInspectUserFinance} className="flex flex-col sm:flex-row gap-2">
+                <input
+                  aria-label="Target user UID"
+                  type="text"
+                  required
+                  value={inspectUidInput}
+                  onChange={(e) => setInspectUidInput(e.target.value)}
+                  placeholder="Enter exact Firebase UID..."
+                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-slate-50 dark:bg-black/25 text-xs font-mono outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={inspectingUser}
+                  style={{ background: BRAND_GRADIENT }}
+                  className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {inspectingUser ? 'Inspecting…' : 'Inspect User Finance'}
+                </button>
+              </form>
+
+              {inspectedFinance && (
+                <div className="space-y-5 pt-2 border-t border-slate-100 dark:border-white/10">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span className="text-sm font-bold block">
+                        {inspectedFinance.user?.displayName || inspectedFinance.user?.username || inspectedFinance.user?.uid}
+                      </span>
+                      <span className="font-mono text-slate-500 dark:text-slate-400">
+                        UID: {inspectedFinance.user?.uid} · Status: {inspectedFinance.user?.accountStatus || 'active'}
+                      </span>
+                    </div>
+                    {inspectedFinance.wallet?.payoutHold && (
+                      <span className="text-rose-500 font-semibold">
+                        Payout Hold Active: {inspectedFinance.wallet?.disputeHoldReason || 'Under review'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-slate-400 block">Total / Spendable Coins</span>
+                      <span className="text-base font-bold block mt-0.5">
+                        {asCoins(inspectedFinance.wallet?.coins)} / {asCoins(inspectedFinance.wallet?.spendableCoins)}
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400 block mt-0.5">
+                        Allocated: {asCoins(inspectedFinance.wallet?.activeAllocatedCoins)} ({asCentsUsd(inspectedFinance.wallet?.activeAllocatedMinor)})
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-slate-400 block">Creator Available / Pending</span>
+                      <span className="text-base font-bold text-emerald-600 dark:text-emerald-400 block mt-0.5">
+                        {asCentsUsd(inspectedFinance.creatorBalance?.availableMinor)} / {asCentsUsd(inspectedFinance.creatorBalance?.pendingMinor)}
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400 block mt-0.5">
+                        Paid: {asCentsUsd(inspectedFinance.creatorBalance?.paidMinor)}
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-slate-400 block">Payout &amp; Jurisdiction</span>
+                      <span className="text-base font-bold block mt-0.5 capitalize">
+                        {inspectedFinance.payoutSettings?.status || 'not_started'}
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400 block mt-0.5">
+                        {inspectedFinance.payoutSettings?.countryCode || '—'} · {inspectedFinance.payoutSettings?.taxDeclarationStatus || 'unverified'}
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                      <span className="text-slate-500 dark:text-slate-400 block">Subscription</span>
+                      <span className="text-base font-bold block mt-0.5 capitalize">
+                        {inspectedFinance.subscription ? `${inspectedFinance.subscription.tier || 'Pro'} (${inspectedFinance.subscription.status})` : 'None'}
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400 block mt-0.5">
+                        Orders: {(inspectedFinance.recentOrders || []).length} · Payouts: {(inspectedFinance.recentPayouts || []).length}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Audited Coin Balance Adjustment */}
+                  {canAdjustCoins ? (
+                    <form onSubmit={handleAdjustUserCoins} className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-3">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                        Audited Double-Entry Coin Adjustment
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                        <label className="block space-y-1">
+                          <span className="font-semibold">Coin Delta (+ credit / - debit)</span>
+                          <input
+                            aria-label="Coin adjustment delta"
+                            type="number"
+                            required
+                            step={1}
+                            min={-1000000}
+                            max={1000000}
+                            value={adjustForm.deltaCoins}
+                            onChange={(e) => setAdjustForm((f) => ({ ...f, deltaCoins: e.target.value }))}
+                            placeholder="e.g. 500 or -200"
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-black/25 font-mono outline-none"
+                          />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="font-semibold">Reason Code</span>
+                          <select
+                            aria-label="Adjustment reason code"
+                            value={adjustForm.reasonCode}
+                            onChange={(e) => setAdjustForm((f) => ({ ...f, reasonCode: e.target.value }))}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-black/25 outline-none"
+                          >
+                            <option value="support_refund">support_refund</option>
+                            <option value="promo_grant">promo_grant</option>
+                            <option value="fraud_clawback">fraud_clawback</option>
+                            <option value="manual_correction">manual_correction</option>
+                          </select>
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="font-semibold">Mandatory Audit Notes</span>
+                          <input
+                            aria-label="Adjustment audit notes"
+                            type="text"
+                            required
+                            maxLength={500}
+                            value={adjustForm.notes}
+                            onChange={(e) => setAdjustForm((f) => ({ ...f, notes: e.target.value }))}
+                            placeholder="Ticket ID & justification..."
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-black/25 outline-none"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={adjustingCoins}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          {adjustingCoins ? 'Applying…' : 'Apply Audited Coin Adjustment'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Coin balance adjustments require <code className="font-mono">financial_admin</code> or <code className="font-mono">super_admin</code> privileges.
+                    </p>
+                  )}
+
+                  {/* Recent Transactions Snapshot */}
+                  {(inspectedFinance.recentTransactions || []).length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Recent Coin Ledger Entries ({inspectedFinance.recentTransactions.length})
+                      </h4>
+                      <div className="divide-y divide-slate-100 dark:divide-white/10 text-xs">
+                        {inspectedFinance.recentTransactions.slice(0, 10).map((tx) => (
+                          <div key={tx.id} className="py-2 flex items-center justify-between gap-2 tabular-nums">
+                            <span className="truncate font-mono">
+                              {tx.type} · {tx.reason || 'entry'} ({tx.id})
+                            </span>
+                            <span className="font-bold shrink-0">
+                              {asCoins(tx.amount)} coins (bal {tx.balanceAfter ?? '—'})
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
           </div>
         )}
 

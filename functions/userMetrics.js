@@ -47,6 +47,20 @@ async function safeSum(query, field) {
 
 async function safeFriendsCount(uid) {
   try {
+    const userSnap = await db().collection('users').doc(uid).get();
+    if (userSnap.exists && typeof userSnap.data()?.friendCount === 'number') {
+      return Math.max(0, userSnap.data().friendCount);
+    }
+    const pairCountSnap = await db()
+      .collection('friend_pairs')
+      .where('participants', 'array-contains', uid)
+      .count()
+      .get();
+    const pairCount = Number(pairCountSnap?.data?.()?.count);
+    if (Number.isFinite(pairCount) && pairCount > 0) {
+      return pairCount;
+    }
+
     const outgoingSnap = await db()
       .collection('follows')
       .where('followerId', '==', uid)

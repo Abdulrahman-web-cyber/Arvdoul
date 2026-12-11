@@ -20,6 +20,7 @@ const {
   resolveCommissionPolicy,
   computeRiskAdjustedHoldDays,
 } = require('./levelConfig.cjs');
+const { normalizeCurrencyCode, convertMinorAmountToUsdCents } = require('./financialMath.cjs');
 
 const db = admin.firestore();
 const { FieldValue } = admin.firestore;
@@ -1293,29 +1294,31 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
         eligibleShareCreator && eligibleShareCreator !== campaign.advertiserId
           ? eligibleShareCreator
           : null;
-      const adEcon = computeAdEventEconomics({
-        grossCents: effectiveCharge,
+      const sourceCurrency = normalizeCurrencyCode(campaign.currency || 'USD');
+      const usdGrossCents = convertMinorAmountToUsdCents(effectiveCharge, sourceCurrency);
+      const adEconUsd = computeAdEventEconomics({
+        grossCents: usdGrossCents,
         hasCreatorShare: Boolean(sharedCreatorId),
         creatorShareBps: CREATOR_AD_SHARE_BPS,
-        currency: campaign.currency || 'USD',
+        currency: 'USD',
       });
-      const amortizedProcessingCents = adEcon.amortizedProcessingCents;
-      const servingReserveCents = adEcon.servingReserveCents;
-      const creatorShareCents = adEcon.creatorShareCents;
-      const netPlatformCents = adEcon.netPlatformCents;
-      const netProfitCents = adEcon.netProfitCents;
+      const amortizedProcessingCents = adEconUsd.amortizedProcessingCents;
+      const servingReserveCents = adEconUsd.servingReserveCents;
+      const creatorShareCents = adEconUsd.creatorShareCents;
+      const netPlatformCents = adEconUsd.netPlatformCents;
+      const netProfitCents = adEconUsd.netProfitCents;
       if (currentBal - effectiveCharge < MIN_AD_IMPRESSION_CENTS) {
         lowBalanceAlertContext = { advertiserId: campaign.advertiserId, campaignId, title: campaign.title || 'Ad Campaign' };
       }
-      if (sharedCreatorId && creatorShareCents > 0) {
+      if (sharedCreatorId && creatorShareCents > 0 && usdGrossCents > 0) {
         const earnRef = db.collection('creator_earnings_ledger').doc();
         const now = FieldValue.serverTimestamp();
         const currency = 'USD';
-        const creatorShareRate = creatorShareCents / effectiveCharge;
+        const creatorShareRate = creatorShareCents / usdGrossCents;
         const adPolicy = resolveCommissionPolicy('ad_share');
         const { holdDays, reserveReason } = computeRiskAdjustedHoldDays({
           defaultHoldDays: adPolicy.defaultHoldDays,
-          amountMinor: effectiveCharge,
+          amountMinor: usdGrossCents,
         });
         const availableAt = new Date(Date.now() + holdDays * 24 * 60 * 60 * 1000);
         t.set(earnRef, {
@@ -1323,11 +1326,14 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
           creatorUid: sharedCreatorId,
           sourceType: 'ad_share',
           sourceId: earnRef.id,
-          grossValueMinor: effectiveCharge,
-          eligibleNetValueMinor: effectiveCharge,
+          grossValueMinor: usdGrossCents,
+          eligibleNetValueMinor: usdGrossCents,
           amountMinor: creatorShareCents,
           amountCents: creatorShareCents,
-          platformAmountMinor: effectiveCharge - creatorShareCents,
+          platformAmountMinor: usdGrossCents - creatorShareCents,
+          sourceCurrency,
+          sourceGrossMinor: effectiveCharge,
+          fxApplied: sourceCurrency !== 'USD',
           creatorShareRate,
           platformShareRate: 1 - creatorShareRate,
           rateVersion: CREATOR_SHARE_RATE_VERSION,
@@ -1364,7 +1370,7 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
           eventType: 'ad_share_creator_share',
           currency,
           status: 'posted',
-          grossValueMinor: effectiveCharge,
+          grossValueMinor: usdGrossCents,
           createdAt: now,
           schemaVersion: 1,
         });
@@ -1374,7 +1380,7 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
           eventType: 'ad_share_creator_share',
           account: 'creator_revenue_expense',
           direction: 'debit',
-          amountMinor: effectiveCharge,
+          amountMinor: usdGrossCents,
           currency,
           createdAt: now,
           schemaVersion: 1,
@@ -1390,14 +1396,14 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
           createdAt: now,
           schemaVersion: 1,
         });
-        if (effectiveCharge - creatorShareCents > 0) {
+        if (usdGrossCents - creatorShareCents > 0) {
           t.set(db.collection('financial_journal_entries').doc(), {
             journalId: journalRef.id,
             transactionId: earnRef.id,
             eventType: 'ad_share_creator_share',
             account: 'platform:ad_revenue',
             direction: 'credit',
-            amountMinor: effectiveCharge - creatorShareCents,
+            amountMinor: usdGrossCents - creatorShareCents,
             currency,
             createdAt: now,
             schemaVersion: 1,
@@ -1412,13 +1418,16 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
         creatorId: sharedCreatorId,
         eventType,
         placement: safePlacement,
-        grossCents: effectiveCharge,
+        grossCents: usdGrossCents,
+        sourceCurrency,
+        sourceGrossCents: effectiveCharge,
+        fxApplied: sourceCurrency !== 'USD',
         creatorShareCents,
         amortizedProcessingCents,
         servingReserveCents,
         netPlatformCents,
         netProfitCents,
-        currency: (campaign.currency || 'USD').toLowerCase(),
+        currency: 'usd',
         createdAt: FieldValue.serverTimestamp(),
       });
     }
@@ -1759,3 +1768,143 @@ exports.getEligibleFeedAds = functions.https.onCall(async (data, context) => {
   scored.sort((a, b) => b.score - a.score);
   return { success: true, ads: scored.slice(0, limitCount).map((s) => s.ad) };
 });
+
+exports.listAdInvoices = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'listAdInvoices', 60, 60000);
+
+  const limitCount = Math.min(Math.max(Number(data?.limit) || 50, 1), 100);
+  const [accSnap, ledgerSnap, ordersSnap] = await Promise.all([
+    db.collection('ad_accounts').doc(uid).get(),
+    db.collection('ad_billing_ledger')
+      .where('advertiserId', '==', uid)
+      .orderBy('createdAt', 'desc')
+      .limit(limitCount)
+      .get(),
+    db.collection('payment_orders')
+      .where('uid', '==', uid)
+      .orderBy('createdAt', 'desc')
+      .limit(limitCount)
+      .get(),
+  ]);
+
+  const invoices = [];
+  const seenPaymentIntents = new Set();
+
+  ledgerSnap.forEach((docSnap) => {
+    const d = docSnap.data() || {};
+    if (d.type !== 'deposit' && d.type !== 'refund') return;
+    if (d.stripePaymentIntentId) seenPaymentIntents.add(d.stripePaymentIntentId);
+    invoices.push({
+      id: docSnap.id,
+      invoiceNumber: `INV-AD-${docSnap.id.slice(0, 8).toUpperCase()}`,
+      type: d.type,
+      status: d.type === 'refund' ? 'refunded' : 'paid',
+      amountCents: Number(d.amountCents || 0),
+      currency: String(d.currency || 'USD').toUpperCase(),
+      reference: d.paymentReference || d.disputeId || null,
+      stripePaymentIntentId: d.stripePaymentIntentId || null,
+      createdAt: toIsoOrNull(d.createdAt),
+    });
+  });
+
+  ordersSnap.forEach((docSnap) => {
+    const o = docSnap.data() || {};
+    const purpose = o.type || o.metadata?.type || o.metadata?.purpose || '';
+    if (purpose !== 'ad_account_deposit') return;
+    if (o.paymentIntentId && seenPaymentIntents.has(o.paymentIntentId)) return;
+    invoices.push({
+      id: docSnap.id,
+      invoiceNumber: `INV-CHK-${docSnap.id.slice(0, 8).toUpperCase()}`,
+      type: 'deposit',
+      status: String(o.status || 'completed'),
+      amountCents: Number(o.amountTotalMinor ?? o.amountCents ?? 0),
+      currency: String(o.currency || 'USD').toUpperCase(),
+      reference: o.metadata?.paymentReference || o.stripeSessionId || null,
+      stripePaymentIntentId: o.paymentIntentId || null,
+      createdAt: toIsoOrNull(o.createdAt),
+    });
+  });
+
+  invoices.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+  let totalDepositedCents = 0;
+  let totalRefundedCents = 0;
+  for (const inv of invoices) {
+    if (inv.type === 'refund') totalRefundedCents += Number(inv.amountCents || 0);
+    else if (inv.status === 'paid' || inv.status === 'completed' || inv.status === 'succeeded') {
+      totalDepositedCents += Number(inv.amountCents || 0);
+    }
+  }
+
+  return {
+    success: true,
+    account: accSnap.exists ? { id: accSnap.id, ...accSnap.data(), createdAt: toIsoOrNull(accSnap.data().createdAt) } : null,
+    invoices: invoices.slice(0, limitCount),
+    summary: {
+      invoiceCount: invoices.length,
+      totalDepositedCents,
+      totalRefundedCents,
+      lifetimeSpendCents: accSnap.exists ? Number(accSnap.data()?.lifetimeSpendCents || 0) : 0,
+      balanceCents: accSnap.exists ? Number(accSnap.data()?.balanceCents || 0) : 0,
+      currency: accSnap.exists ? String(accSnap.data()?.currency || 'USD').toUpperCase() : 'USD',
+    },
+  };
+});
+
+exports.expireEndedAdCampaigns = functions.pubsub
+  .schedule('every 15 minutes')
+  .onRun(async () => {
+    const nowIso = new Date().toISOString();
+    const snap = await db.collection('ad_campaigns')
+      .where('status', '==', 'active')
+      .where('endDate', '<=', nowIso)
+      .limit(200)
+      .get();
+
+    if (snap.empty) return null;
+
+    const batch = db.batch();
+    const notifications = [];
+    for (const docSnap of snap.docs) {
+      const c = docSnap.data() || {};
+      batch.update(docSnap.ref, {
+        status: 'ended',
+        endedReason: 'schedule_completed',
+        endedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      if (c.creativeId) {
+        batch.set(
+          db.collection('ad_creatives').doc(c.creativeId),
+          { status: 'archived', updatedAt: FieldValue.serverTimestamp() },
+          { merge: true }
+        );
+      }
+      if (c.advertiserId) {
+        notifications.push({
+          advertiserId: c.advertiserId,
+          campaignId: docSnap.id,
+          title: c.title || 'Ad Campaign',
+        });
+      }
+    }
+
+    await batch.commit();
+
+    await Promise.allSettled(
+      notifications.slice(0, 50).map((item) =>
+        writeNotification(item.advertiserId, {
+          type: 'ad_campaign_ended',
+          senderId: 'system',
+          title: 'Ad campaign completed schedule',
+          message: `Your campaign "${item.title}" reached its scheduled end date and stopped delivering.`,
+          metadata: { campaignId: item.campaignId, actionUrl: '/ads' },
+        })
+      )
+    );
+
+    logger.info('Expired ended ad campaigns', { count: snap.size });
+    return null;
+  });
+

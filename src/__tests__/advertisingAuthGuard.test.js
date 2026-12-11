@@ -31,8 +31,8 @@ describe('functions/advertising.js auth & ownership guards', () => {
   const callables = extractCallables(advertisingSrc);
   const byName = new Map(callables.map((c) => [c.name, c.body]));
 
-  test('discovers all 16 advertising callables', () => {
-    expect(callables.length).toBe(16);
+  test('discovers all 17 advertising callables', () => {
+    expect(callables.length).toBe(17);
   });
 
   test('every advertising callable enforces authentication', () => {

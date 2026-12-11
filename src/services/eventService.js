@@ -176,34 +176,67 @@ class EventService {
   }
 
   /**
-   * Register for an event
+   * Register for an event (free RSVP or coin-backed paid ticket)
    * @param {string} eventId - Event ID
    * @param {string} userId - User ID
    * @param {string} ticketTier - Selected ticket tier
+   * @param {string} status - 'going' or 'interested'
+   * @param {string|null} idempotencyKey - Optional deterministic idempotency key
    * @returns {Promise<Object>} Registration result
    */
-  async registerForEvent(eventId, userId, ticketTier = 'general', status = 'going') {
+  async registerForEvent(eventId, userId, ticketTier = 'general', status = 'going', idempotencyKey = null) {
     await this.initialize();
-    // Server-authoritative: the rule only lets the organizer update the event,
-    // so a direct write here was denied and registration silently did nothing.
-    const result = await callFunction(FUNCTIONS.REGISTER_FOR_EVENT, {
+    const payload = {
       eventId,
       ticketTier,
       status: status === 'interested' ? 'interested' : 'going',
+    };
+    if (idempotencyKey) payload.idempotencyKey = idempotencyKey;
+    const result = await callFunction(FUNCTIONS.REGISTER_FOR_EVENT, payload);
+    return {
+      success: true,
+      status: result?.status || (status === 'interested' ? 'interested' : 'registered'),
+      duplicate: Boolean(result?.duplicate),
+      ticket: result?.ticket || null,
+    };
+  }
+
+  /**
+   * Request a server-authoritative coin refund for a paid event ticket
+   */
+  async refundEventTicket({ ticketId = null, eventId = null, reason = 'requested_by_user' } = {}) {
+    await this.initialize();
+    return callFunction(FUNCTIONS.REFUND_EVENT_TICKET, {
+      ...(ticketId ? { ticketId } : {}),
+      ...(eventId ? { eventId } : {}),
+      reason,
     });
-    return { success: true, status: result?.status || (status === 'interested' ? 'interested' : 'registered') };
+  }
+
+  /**
+   * Point-read the viewer's paid ticket pass when they hold one on the event
+   */
+  async getMyEventTicket(eventId, userId) {
+    await this.initialize();
+    if (!eventId || !userId) return null;
+    try {
+      const snap = await getDoc(doc(this.db, 'event_tickets', `${eventId}_${userId}`));
+      return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
    * Cancel registration
    * @param {string} eventId - Event ID
    * @param {string} userId - User ID
-   * @returns {Promise<boolean>} Success status
+   * @returns {Promise<Object>} Success status
    */
   async cancelRegistration(eventId, _userId) {
     await this.initialize();
-    await callFunction(FUNCTIONS.CANCEL_EVENT_REGISTRATION, { eventId });
-    return true;
+    const res = await callFunction(FUNCTIONS.CANCEL_EVENT_REGISTRATION, { eventId });
+    return { success: true, refunded: Boolean(res?.refunded) };
   }
 
   /**

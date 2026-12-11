@@ -108,7 +108,8 @@ describe('Cloud Functions deploy contract', () => {
     // every module that logs; it exports no functions.* triggers.
     // searchTokens.js is the shared search-token builder required by video.js.
     // giftPolicy.js is the shared recipient gift-policy check (no exports.*).
-    const shared = new Set(['rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'pushLinks.js', 'userMetrics.js', 'logger.js', 'searchTokens.js', 'civicStanding.js', 'graphHelpers.js', 'giftPolicy.js']);
+    // mediaCosts.js is the shared modeled Mux cost ledger helper (no exports.*).
+    const shared = new Set(['rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'pushLinks.js', 'userMetrics.js', 'logger.js', 'searchTokens.js', 'civicStanding.js', 'graphHelpers.js', 'giftPolicy.js', 'mediaCosts.js']);
     const missing = modules.filter((m) => !required.has(m) && m !== 'index.js' && m !== 'userDelete.js' && !shared.has(m));
     expect(missing).toEqual([]);
     // rateLimit.js must be required by at least the money-path modules.

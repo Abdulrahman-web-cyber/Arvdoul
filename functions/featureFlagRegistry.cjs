@@ -78,6 +78,16 @@ const DEFAULT_FLAGS = Object.freeze({
     type: 'boolean',
     description: 'Emergency kill switch for creator marketplace coin checkout purchases.',
   },
+  'monetization.paid_events': {
+    defaultValue: true,
+    type: 'boolean',
+    description: 'Kill switch for paid event ticket checkout and organizer settlement.',
+  },
+  'monetization.brand_collabs': {
+    defaultValue: true,
+    type: 'boolean',
+    description: 'Kill switch for paid brand collaboration milestone funding and release.',
+  },
   'ads.campaign_delivery': {
     defaultValue: true,
     type: 'boolean',

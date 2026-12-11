@@ -84,6 +84,10 @@ class AdvertisingService {
     return callFunction(FUNCTIONS.GET_AD_BILLING_LEDGER, { limit });
   }
 
+  async listAdInvoices(limit = 50) {
+    return callFunction(FUNCTIONS.LIST_AD_INVOICES, { limit });
+  }
+
   async requestAdRefundOrDispute({ campaignId = null, reason, requestedAmountCents }) {
     return callFunction(FUNCTIONS.REQUEST_AD_REFUND_OR_DISPUTE, {
       campaignId,

@@ -1,6 +1,6 @@
 // src/screens/CreatorPayoutScreen.jsx
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -8,13 +8,20 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '@context/ThemeContext';
 import { cn } from '../lib/utils';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
-import { Banknote, DollarSign, TrendingUp, ShieldCheck, CreditCard, Sparkles, Clock, ArrowUpRight, RefreshCw, Wallet, Link2, Tag, Copy, Loader2, ExternalLink, CheckCircle2 } from "lucide-react";
+import { Banknote, DollarSign, TrendingUp, ShieldCheck, CreditCard, Sparkles, Clock, ArrowUpRight, RefreshCw, Wallet, Link2, Tag, Copy, Loader2, ExternalLink, CheckCircle2, Globe, FileText, Download, AlertTriangle } from "lucide-react";
 import { getMonetizationService } from '../services/monetizationService';
 import { getAnalyticsService } from '../services/analyticsService';
 import creatorEarningsService from '../services/creatorEarningsService';
+import { callFunction, FUNCTIONS } from '../services/callableService.js';
 import { copyToClipboard } from '../utils/shareUtils';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { MIN_CREATOR_PAYOUT_MINOR } from '../shared/levelConfig.cjs';
+import {
+  getPayoutCountriesCatalog,
+  validatePayoutJurisdiction,
+  CREATOR_TAX_CLASSIFICATIONS,
+  TAX_DECLARATION_STATUSES,
+} from '../shared/jurisdictionCatalog.cjs';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { resolveCreatorFlag } from '../services/profileReadModel.js';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
@@ -80,6 +87,16 @@ export default function CreatorPayoutScreen() {
   const [payoutAccountId, setPayoutAccountId] = useState(null);
   const [onboardingUrl, setOnboardingUrl] = useState(null);
   const [connectingStripe, setConnectingStripe] = useState(false);
+  const [selectedCountry, setSelectedCountry] = useState('US');
+  const [taxForm, setTaxForm] = useState({
+    countryCode: 'US',
+    classification: 'individual_us',
+    taxFormStatus: 'unverified',
+    legalEntityName: '',
+  });
+  const [savingTaxProfile, setSavingTaxProfile] = useState(false);
+  const countryCatalog = useMemo(() => getPayoutCountriesCatalog(), []);
+  const jurisdiction = useMemo(() => validatePayoutJurisdiction(selectedCountry), [selectedCountry]);
 
   // Server Creator Earnings Ledger + Affiliate Links & Promo Codes
   const [ledgerSummary, setLedgerSummary] = useState(null);
@@ -102,13 +119,14 @@ export default function CreatorPayoutScreen() {
     try {
       const monSvc = getMonetizationService();
       const anaSvc = getAnalyticsService();
-      const [histRes, earnRes, ledgerRes, assetsRes, cashRes, payoutRes] = await Promise.allSettled([
+      const [histRes, earnRes, ledgerRes, assetsRes, cashRes, payoutRes, billingRes] = await Promise.allSettled([
         monSvc.getTransactionHistory(user.uid, 20),
         anaSvc?.getCoinEarningHistory?.(user.uid, 200),
         creatorEarningsService.getEarningsLedger(30),
         creatorEarningsService.listAffiliateAssets(),
         creatorEarningsService.getCashBalance(),
         creatorEarningsService.getPayouts(25),
+        callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY),
       ]);
 
       if (cashRes.status === 'fulfilled' && cashRes.value?.success) {
@@ -142,10 +160,28 @@ export default function CreatorPayoutScreen() {
         setAffiliateLinks(Array.isArray(assetsRes.value?.affiliateLinks) ? assetsRes.value.affiliateLinks : []);
         setPromoCodes(Array.isArray(assetsRes.value?.promoCodes) ? assetsRes.value.promoCodes : []);
       }
+      const taxData = billingRes.status === 'fulfilled' && billingRes.value?.success
+        ? billingRes.value.creatorTaxProfile
+        : null;
+      if (taxData) {
+        setTaxForm({
+          countryCode: taxData.taxCountry || 'US',
+          classification: taxData.classification || 'individual_us',
+          taxFormStatus: taxData.taxFormStatus || 'unverified',
+          legalEntityName: taxData.legalEntityName || '',
+        });
+        if (taxData.taxCountry) {
+          setSelectedCountry(taxData.taxCountry);
+        }
+      }
       try {
         const settings = await monSvc.getPayoutSettings();
         setStripeConnected(settings?.status === 'ready');
         setPayoutAccountId(settings?.stripeAccountId || null);
+        if (!taxData?.taxCountry && settings?.countryCode) {
+          setSelectedCountry(settings.countryCode);
+          setTaxForm((prev) => ({ ...prev, countryCode: settings.countryCode }));
+        }
       } catch (err) {
         logger.warn('Failed to load payout settings', { error: err?.message });
         setStripeConnected(false);
@@ -217,6 +253,10 @@ export default function CreatorPayoutScreen() {
       toast.error('Sign in to connect a payout account');
       return;
     }
+    if (!jurisdiction.allowed) {
+      toast.error(jurisdiction.reason || 'Payouts are not supported in the selected country yet.');
+      return;
+    }
     setConnectingStripe(true);
     try {
       // Stripe Express onboarding via the Cloud Function
@@ -226,7 +266,7 @@ export default function CreatorPayoutScreen() {
       // rather than trusting the creation response (which is returned before
       // onboarding and is not proof of a payable account).
       const returnUrl = `${window.location.origin}/creator-payout`;
-      const result = await getMonetizationService().createPayoutAccount('US', returnUrl);
+      const result = await getMonetizationService().createPayoutAccount(jurisdiction.code, returnUrl);
       if (result?.onboardingUrl) {
         setOnboardingUrl(result.onboardingUrl);
         toast.info('Your Stripe onboarding link is ready below.');
@@ -254,6 +294,64 @@ export default function CreatorPayoutScreen() {
     } finally {
       setConnectingStripe(false);
     }
+  };
+
+  const handleSaveTaxProfile = async (e) => {
+    e.preventDefault();
+    if (!user?.uid || savingTaxProfile) return;
+    setSavingTaxProfile(true);
+    try {
+      const res = await callFunction(FUNCTIONS.UPDATE_CREATOR_TAX_PROFILE, {
+        countryCode: taxForm.countryCode,
+        classification: taxForm.classification,
+        taxFormStatus: taxForm.taxFormStatus,
+        legalEntityName: taxForm.legalEntityName.trim(),
+      });
+      if (res?.success) {
+        if (res.creatorTaxProfile?.taxCountry) {
+          setSelectedCountry(res.creatorTaxProfile.taxCountry);
+        }
+        toast.success('Creator tax declaration profile saved.');
+      } else {
+        toast.error('Could not update tax declaration profile.');
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to update tax declaration profile.');
+    } finally {
+      setSavingTaxProfile(false);
+    }
+  };
+
+  const handleExportEarningsCsv = () => {
+    if (payouts.length === 0 && ledgerEntries.length === 0) {
+      toast.info('No payouts or earnings entries to export yet.');
+      return;
+    }
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [['record_type', 'id', 'date', 'source_or_reason', 'amount_usd', 'coins', 'currency', 'status']];
+    for (const p of payouts) {
+      const minor = unknownNumber(p.amountMinor);
+      const amtUsd = minor != null ? (minor / 100).toFixed(2) : (unknownNumber(p.amount) != null ? String(p.amount) : '');
+      const dt = p.createdAt?.toDate ? p.createdAt.toDate().toISOString() : (p.createdAt || '');
+      rows.push(['payout', p.id || '', dt, p.reason || 'Creator Withdrawal', amtUsd, '', p.currency || 'USD', p.status || p.state || '']);
+    }
+    for (const entry of ledgerEntries) {
+      const amtUsd = entry.amountCents != null ? (Number(entry.amountCents) / 100).toFixed(2) : '';
+      const coinsVal = entry.coinsEquivalent ?? entry.amountCoins ?? '';
+      const dt = entry.createdAt?.toDate ? entry.createdAt.toDate().toISOString() : (entry.createdAt || '');
+      rows.push(['earning', entry.id || '', dt, entry.sourceType || entry.source || entry.type || '', amtUsd, coinsVal, entry.currency || 'USD', entry.status || '']);
+    }
+    const csv = rows.map((r) => r.map(esc).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `arvdoul-creator-earnings-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success('Creator earnings & payouts CSV exported.');
   };
 
   const handleRequestPayout = async (e) => {
@@ -433,9 +531,9 @@ export default function CreatorPayoutScreen() {
           </div>
         </div>
 
-        {/* Payout Method Status */}
+        {/* Payout Method Status & Country Jurisdiction */}
         <div className={cn(
-          "rounded-2xl border p-5 transition-colors",
+          "rounded-2xl border p-5 transition-colors space-y-4",
           isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
         )}>
           <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -447,8 +545,8 @@ export default function CreatorPayoutScreen() {
                 <h3 className="font-bold text-sm text-slate-900 dark:text-white">Payout Account</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {stripeConnected
-                    ? 'Stripe Express account connected & active'
-                    : 'Connect your bank or payout account to receive direct deposits'}
+                    ? `Stripe Express account connected & active (${selectedCountry})`
+                    : 'Select your country of residence & connect Stripe Express'}
                 </p>
               </div>
             </div>
@@ -456,9 +554,9 @@ export default function CreatorPayoutScreen() {
             <button
               type="button"
               onClick={handleConnectStripe}
-              disabled={connectingStripe || stripeConnected}
+              disabled={connectingStripe || stripeConnected || !jurisdiction.allowed}
               className={cn(
-                "min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5",
+                "min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 disabled:opacity-55 disabled:cursor-not-allowed",
                 stripeConnected
                   ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
                   : "text-white hover:opacity-95 active:scale-95"
@@ -472,15 +570,77 @@ export default function CreatorPayoutScreen() {
                   <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Connected</span>
                 </>
+              ) : !jurisdiction.allowed ? (
+                <span>Region Unavailable</span>
               ) : (
-                <span>Connect Stripe</span>
+                <span>Connect Stripe ({jurisdiction.code})</span>
               )}
             </button>
           </div>
 
+          {/* Payout Country Selector */}
+          <div className={cn(
+            "pt-4 border-t grid grid-cols-1 md:grid-cols-2 gap-3 items-start",
+            isDark ? "border-white/[0.08]" : "border-slate-200"
+          )}>
+            <div>
+              <label htmlFor="payout-country-select" className="text-xs font-semibold flex items-center gap-1.5 mb-1.5">
+                <Globe className="w-3.5 h-3.5 text-sky-500" />
+                <span>Payout Country / Jurisdiction</span>
+              </label>
+              <select
+                id="payout-country-select"
+                value={selectedCountry}
+                disabled={stripeConnected}
+                onChange={(e) => {
+                  const nextCode = e.target.value;
+                  setSelectedCountry(nextCode);
+                  setTaxForm((prev) => ({
+                    ...prev,
+                    countryCode: nextCode,
+                    classification: nextCode === 'US'
+                      ? (prev.classification.endsWith('_us') ? prev.classification : 'individual_us')
+                      : (prev.classification.startsWith('non_us') ? prev.classification : 'non_us_individual'),
+                  }));
+                }}
+                className={cn(
+                  "w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-xs outline-none",
+                  isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
+                )}
+              >
+                <optgroup label="Supported Stripe Connect Jurisdictions">
+                  {countryCatalog.supported.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name} ({c.code} · {c.currency})
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Waitlist / Currently Restricted Jurisdictions">
+                  {countryCatalog.restricted.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name} ({c.code} · Unavailable)
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </div>
+            <div className={cn(
+              "p-3 rounded-xl border text-xs leading-relaxed",
+              jurisdiction.allowed
+                ? (isDark ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-200" : "bg-emerald-50 border-emerald-200 text-emerald-800")
+                : (isDark ? "bg-amber-500/10 border-amber-500/30 text-amber-200" : "bg-amber-50 border-amber-200 text-amber-800")
+            )}>
+              <div className="font-semibold flex items-center gap-1.5">
+                {!jurisdiction.allowed && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+                <span>{jurisdiction.allowed ? `${jurisdiction.name} · ${jurisdiction.currency}` : jurisdiction.reason}</span>
+              </div>
+              <p className="mt-1 opacity-90">{jurisdiction.guidance}</p>
+            </div>
+          </div>
+
           {onboardingUrl && !stripeConnected && (
             <div className={cn(
-              "mt-4 pt-4 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3",
+              "pt-4 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3",
               isDark ? "border-white/[0.08]" : "border-slate-200"
             )}>
               <p className="text-xs text-slate-600 dark:text-slate-300">
@@ -515,6 +675,112 @@ export default function CreatorPayoutScreen() {
             </div>
           )}
         </div>
+
+        {/* Creator Tax Declaration Profile */}
+        <section className={cn(
+          "rounded-2xl border p-5 space-y-4",
+          isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+        )}>
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div>
+              <h3 className="font-bold text-sm flex items-center gap-2 text-slate-900 dark:text-white">
+                <FileText className="w-4 h-4 text-sky-500" />
+                <span>Creator Tax Classification &amp; Declaration</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Government TIN / SSN / EIN verification is collected exclusively inside Stripe Connect onboarding — Arvdoul never stores raw tax IDs.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveTaxProfile} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-600 dark:text-slate-300">Tax Residence Country</span>
+              <select
+                aria-label="Tax residence country"
+                value={taxForm.countryCode}
+                onChange={(e) => setTaxForm((f) => ({ ...f, countryCode: e.target.value }))}
+                className={cn(
+                  "w-full min-h-[44px] px-3 py-2 rounded-xl border outline-none",
+                  isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
+                )}
+              >
+                {[...countryCatalog.supported, ...countryCatalog.restricted].map((c) => (
+                  <option key={`tax-${c.code}`} value={c.code}>
+                    {c.name} ({c.code})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-600 dark:text-slate-300">Tax Classification</span>
+              <select
+                aria-label="Tax classification"
+                value={taxForm.classification}
+                onChange={(e) => setTaxForm((f) => ({ ...f, classification: e.target.value }))}
+                className={cn(
+                  "w-full min-h-[44px] px-3 py-2 rounded-xl border outline-none",
+                  isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
+                )}
+              >
+                {Object.values(CREATOR_TAX_CLASSIFICATIONS).map((cls) => (
+                  <option key={cls.id} value={cls.id}>{cls.label}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-600 dark:text-slate-300">Declaration Status</span>
+              <select
+                aria-label="Tax declaration status"
+                value={taxForm.taxFormStatus}
+                onChange={(e) => setTaxForm((f) => ({ ...f, taxFormStatus: e.target.value }))}
+                className={cn(
+                  "w-full min-h-[44px] px-3 py-2 rounded-xl border outline-none",
+                  isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
+                )}
+              >
+                {TAX_DECLARATION_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {st === 'w9_confirmed' ? 'W-9 Submitted on Stripe'
+                      : st === 'w8ben_confirmed' ? 'W-8BEN Submitted on Stripe'
+                      : st === 'declared' ? 'Self-Declared Profile'
+                      : 'Unverified'}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-600 dark:text-slate-300">Legal Name / Business</span>
+              <input
+                aria-label="Legal name or business"
+                type="text"
+                maxLength={120}
+                value={taxForm.legalEntityName}
+                onChange={(e) => setTaxForm((f) => ({ ...f, legalEntityName: e.target.value }))}
+                placeholder="Optional legal entity name"
+                className={cn(
+                  "w-full min-h-[44px] px-3 py-2 rounded-xl border outline-none",
+                  isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
+                )}
+              />
+            </label>
+
+            <div className="sm:col-span-2 lg:col-span-4 flex justify-end">
+              <button
+                type="submit"
+                disabled={savingTaxProfile}
+                style={{ background: BRAND_GRADIENT }}
+                className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                {savingTaxProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{savingTaxProfile ? 'Saving…' : 'Save Tax Declaration'}</span>
+              </button>
+            </div>
+          </form>
+        </section>
 
         {/* Breakdown Stats */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -568,10 +834,24 @@ export default function CreatorPayoutScreen() {
           "rounded-2xl border p-5",
           isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
         )}>
-          <h3 className="font-bold text-base mb-4 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-violet-500" />
-            Payout & Withdrawal History
-          </h3>
+          <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+            <h3 className="font-bold text-base flex items-center gap-2">
+              <Clock className="w-4 h-4 text-violet-500" />
+              <span>Payout &amp; Withdrawal History</span>
+            </h3>
+            <button
+              type="button"
+              onClick={handleExportEarningsCsv}
+              disabled={payouts.length === 0 && ledgerEntries.length === 0}
+              className={cn(
+                "min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+                isDark ? "border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] text-slate-200" : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
+              )}
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+          </div>
 
           {payouts.length === 0 ? (
             <div className="text-center py-10">

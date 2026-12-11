@@ -17,6 +17,8 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import RichText from '../../components/Shared/RichText.jsx';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
+import { COINS_PER_DOLLAR } from '../../shared/levelConfig.cjs';
 
 const toValidDate = (value) => {
   if (!value) return null;
@@ -40,12 +42,15 @@ const EventDetailScreen = () => {
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuth();
   const { blurEnabled } = useAdaptiveMaterial();
+  const paidEventsEnabled = useFeatureFlag('monetization.paid_events');
   const eventService = getEventService();
 
   // State
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [registering, setRegistering] = useState(false);
+  const [refundingTicket, setRefundingTicket] = useState(false);
+  const [myTicket, setMyTicket] = useState(null);
   const [cancelling, setCancelling] = useState(false);
   const [promoting, setPromoting] = useState(false);
   const [activeTab, setActiveTab] = useState('details');
@@ -83,15 +88,29 @@ const EventDetailScreen = () => {
       const eventStats = await eventService.getEventStats(eventId);
       setStats(eventStats);
 
-      // Load the viewer's own feedback (if any) so re-rating shows the
-      // current value rather than resetting to 0.
+      // Load the viewer's own feedback and paid ticket pass (if any)
       if (user?.uid && data.attendees?.[user.uid]) {
-        try {
-          const mine = await eventService.getMyEventFeedback(eventId, user.uid);
-          if (mine) setMyRating(Number(mine.rating) || 0);
-        } catch (fbErr) {
-          __log.warn('Could not load your event feedback:', fbErr?.message);
+        const tasks = [
+          eventService.getMyEventFeedback(eventId, user.uid).then((mine) => {
+            if (mine) setMyRating(Number(mine.rating) || 0);
+          }).catch((fbErr) => {
+            __log.warn('Could not load your event feedback:', fbErr?.message);
+          }),
+        ];
+        if (data.attendees[user.uid]?.ticketId || data.attendees[user.uid]?.paymentStatus === 'paid') {
+          tasks.push(
+            eventService.getMyEventTicket(eventId, user.uid).then((ticketDoc) => {
+              setMyTicket(ticketDoc);
+            }).catch((ticketErr) => {
+              __log.warn('Could not load your event ticket:', ticketErr?.message);
+            })
+          );
+        } else {
+          setMyTicket(null);
         }
+        await Promise.all(tasks);
+      } else {
+        setMyTicket(null);
       }
 
     } catch (error) {
@@ -143,23 +162,58 @@ const EventDetailScreen = () => {
     return () => { cancelled = true; };
   }, [eventId, eventService, event?.updatedAt]);
 
-  // Handle registration
+  const resolveTierCoins = useCallback((tier) => {
+    if (!tier || event?.tickets?.isFree === true) return 0;
+    const explicitCoins = Number(tier.priceCoins || 0);
+    if (explicitCoins > 0) return Math.round(explicitCoins);
+    const usd = Number(tier.price || 0);
+    return usd > 0 ? Math.round(usd * COINS_PER_DOLLAR) : 0;
+  }, [event?.tickets?.isFree]);
+
+  const activeTier = (event?.tickets?.tiers || []).find((t) => t.name === selectedTicket)
+    || (event?.tickets?.tiers?.[0] || null);
+  const activeTierCoins = resolveTierCoins(activeTier);
+
+  // Handle registration (free RSVP or purchased-coin ticket checkout)
   const handleRegister = useCallback(async () => {
     if (!isAuthenticated) {
       toast.error('Please sign in to register');
       return;
     }
 
+    const requiresPayment = activeTierCoins > 0 && user?.uid !== event?.organizerId && !stats?.isFull;
+    if (requiresPayment) {
+      if (!paidEventsEnabled) {
+        toast.error('Paid event ticketing is temporarily disabled.');
+        return;
+      }
+      const ok = await confirm({
+        title: 'Confirm Ticket Checkout',
+        description: `Purchase "${activeTier?.name || selectedTicket || 'General'}" for ${activeTierCoins.toLocaleString()} purchased coins ($${(activeTierCoins / COINS_PER_DOLLAR).toFixed(2)})?`,
+        confirmText: `Pay ${activeTierCoins.toLocaleString()} coins`,
+      });
+      if (!ok) return;
+    }
+
     setRegistering(true);
     try {
-      const result = await eventService.registerForEvent(eventId, user.uid, selectedTicket);
-      
+      const idemKey = `evt_${eventId}_${user.uid}_${Date.now()}`;
+      const result = await eventService.registerForEvent(eventId, user.uid, selectedTicket, 'going', idemKey);
+
+      if (result.ticket) {
+        setMyTicket(result.ticket);
+      }
+
       if (result.status === 'registered') {
-        toast.success('Successfully registered for the event!');
+        toast.success(
+          result.ticket?.ticketCode
+            ? `Ticket issued (${result.ticket.ticketCode})`
+            : 'Successfully registered for the event!'
+        );
       } else if (result.status === 'waitlisted') {
         toast.info('Event is full. You have been added to the waitlist.');
       }
-      
+
       loadEvent();
     } catch (error) {
       __log.error('Registration failed:', error);
@@ -167,19 +221,56 @@ const EventDetailScreen = () => {
     } finally {
       setRegistering(false);
     }
-  }, [isAuthenticated, eventId, user?.uid, selectedTicket, eventService, loadEvent]);
+  }, [isAuthenticated, activeTierCoins, activeTier?.name, user?.uid, event?.organizerId, stats?.isFull, paidEventsEnabled, confirm, selectedTicket, eventId, eventService, loadEvent]);
 
-  // Handle cancellation
+  // Handle cancellation / paid ticket refund
   const handleCancelRegistration = useCallback(async () => {
+    const attendeeRecord = event?.attendees?.[user?.uid];
+    const hasPaidTicket = Boolean(myTicket?.status === 'active' || attendeeRecord?.paymentStatus === 'paid');
+    if (hasPaidTicket) {
+      const ok = await confirm({
+        title: 'Refund Paid Ticket?',
+        description: 'Cancelling your registration will return your purchased coins to your wallet and release your seat.',
+        confirmText: 'Refund Ticket',
+        tone: 'danger',
+      });
+      if (!ok) return;
+    }
+    setRefundingTicket(hasPaidTicket);
     try {
-      await eventService.cancelRegistration(eventId, user.uid);
-      toast.success('RSVP updated');
+      const res = await eventService.cancelRegistration(eventId, user.uid);
+      toast.success(res?.refunded ? 'Ticket refunded and coins returned to your wallet' : 'RSVP updated');
+      setMyTicket(null);
       loadEvent();
     } catch (error) {
       __log.error('Cancellation failed:', error);
       toast.error(error.message || 'Failed to cancel registration');
+    } finally {
+      setRefundingTicket(false);
     }
-  }, [eventId, user?.uid, eventService, loadEvent]);
+  }, [event?.attendees, user?.uid, myTicket?.status, confirm, eventId, eventService, loadEvent]);
+
+  const handleRefundTicket = useCallback(async () => {
+    if (!myTicket || myTicket.status !== 'active') return;
+    const ok = await confirm({
+      title: 'Request Ticket Refund?',
+      description: `Refund ${Number(myTicket.coinsPaid || 0).toLocaleString()} coins back to your wallet?`,
+      confirmText: 'Confirm Refund',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setRefundingTicket(true);
+    try {
+      await eventService.refundEventTicket({ ticketId: myTicket.id || `${eventId}_${user.uid}`, eventId, reason: 'requested_by_attendee' });
+      toast.success('Ticket refunded and coins credited to your wallet');
+      setMyTicket(null);
+      loadEvent();
+    } catch (err) {
+      toast.error(err?.message || 'Could not process ticket refund');
+    } finally {
+      setRefundingTicket(false);
+    }
+  }, [myTicket, confirm, eventId, user?.uid, eventService, loadEvent]);
 
   // Handle Interested toggle
   const handleToggleInterested = useCallback(async (currentlyInterested) => {
@@ -813,12 +904,35 @@ const EventDetailScreen = () => {
                       </p>
                     </div>
                   </div>
+                  {myTicket?.status === 'active' && (
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                        <span>Ticket Pass · {myTicket.tierName || 'General'}</span>
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">Active</span>
+                      </div>
+                      <p className="font-mono text-sm font-bold text-slate-900 dark:text-white tracking-wider">
+                        {myTicket.ticketCode}
+                      </p>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                        Paid: {Number(myTicket.coinsPaid || 0).toLocaleString()} coins
+                      </p>
+                      <button
+                        type="button"
+                        disabled={refundingTicket}
+                        onClick={handleRefundTicket}
+                        className="w-full min-h-[44px] py-2 border border-rose-300 dark:border-rose-500/40 text-rose-600 dark:text-rose-400 rounded-xl text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-50"
+                      >
+                        {refundingTicket ? 'Refunding...' : 'Request Ticket Refund'}
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
+                    disabled={refundingTicket}
                     onClick={handleCancelRegistration}
-                    className="w-full min-h-[44px] py-3 border border-rose-300 dark:border-rose-500/40 text-rose-600 dark:text-rose-400 rounded-xl font-medium hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+                    className="w-full min-h-[44px] py-3 border border-rose-300 dark:border-rose-500/40 text-rose-600 dark:text-rose-400 rounded-xl font-medium hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-50"
                   >
-                    Cancel Registration
+                    {refundingTicket ? 'Processing...' : 'Cancel Registration'}
                   </button>
                   {isRegistered && (
                     <div className="p-4 bg-slate-50 dark:bg-white/[0.04] rounded-xl">
@@ -857,57 +971,73 @@ const EventDetailScreen = () => {
               ) : registrationOpen ? (
                 <div className="space-y-3">
                   {/* Ticket Selection */}
-                  {event.tickets?.tiers?.length > 1 && (
+                  {(event.tickets?.tiers?.length > 1 || (event.tickets?.isFree !== true && event.tickets?.tiers?.length === 1)) && (
                     <div className="space-y-2">
                       <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
                         Select Ticket
                       </label>
                       <div className="space-y-2">
-                        {event.tickets.tiers.map((tier, index) => (
-                          <label
-                            key={index}
-                            className={`
-                              min-h-[44px] flex items-center justify-between p-3 rounded-xl border-2 cursor-pointer transition-all
-                              ${selectedTicket === tier.name
-                                ? 'border-arvdoul-purple bg-purple-50 dark:bg-purple-500/15'
-                                : 'border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25'}
-                            `}
-                          >
-                            <div className="flex items-center gap-3">
-                              <input
-                                type="radio"
-                                name="ticket"
-                                checked={selectedTicket === tier.name}
-                                onChange={() => setSelectedTicket(tier.name)}
-                                className="sr-only"
-                              />
-                              <div>
-                                <p className="font-medium text-slate-900 dark:text-white">{tier.name}</p>
-                                <p className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
-                                  {tier.quantity} available
-                                </p>
+                        {event.tickets.tiers.map((tier, index) => {
+                          const tierCoins = resolveTierCoins(tier);
+                          return (
+                            <label
+                              key={index}
+                              className={`
+                                min-h-[44px] flex items-center justify-between p-3 rounded-xl border-2 cursor-pointer transition-all
+                                ${selectedTicket === tier.name
+                                  ? 'border-arvdoul-purple bg-purple-50 dark:bg-purple-500/15'
+                                  : 'border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25'}
+                              `}
+                            >
+                              <div className="flex items-center gap-3">
+                                <input
+                                  type="radio"
+                                  name="ticket"
+                                  checked={selectedTicket === tier.name}
+                                  onChange={() => setSelectedTicket(tier.name)}
+                                  className="sr-only"
+                                />
+                                <div>
+                                  <p className="font-medium text-slate-900 dark:text-white">{tier.name}</p>
+                                  <p className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+                                    {tier.quantity} available
+                                  </p>
+                                </div>
                               </div>
-                            </div>
-                            <span className="font-bold text-slate-900 dark:text-white tabular-nums">
-                              {tier.price === 0 ? 'Free' : `$${Number(tier.price).toFixed(2)}`}
-                            </span>
-                          </label>
-                        ))}
+                              <div className="text-right tabular-nums">
+                                <span className="block font-bold text-slate-900 dark:text-white">
+                                  {tierCoins === 0 ? 'Free' : `$${Number(tier.price || tierCoins / COINS_PER_DOLLAR).toFixed(2)}`}
+                                </span>
+                                {tierCoins > 0 && (
+                                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                                    {tierCoins.toLocaleString()} coins
+                                  </span>
+                                )}
+                              </div>
+                            </label>
+                          );
+                        })}
                       </div>
                     </div>
+                  )}
+
+                  {activeTierCoins > 0 && !paidEventsEnabled && (
+                    <p className="text-xs text-amber-600 dark:text-amber-300">
+                      Paid event ticketing is temporarily paused. Please check back soon.
+                    </p>
                   )}
 
                   <button
                     type="button"
                     onClick={handleRegister}
-                    disabled={registering}
+                    disabled={registering || (activeTierCoins > 0 && !paidEventsEnabled && !stats?.isFull)}
                     style={{ background: BRAND_GRADIENT }}
                     className="w-full min-h-[44px] py-3 text-white rounded-xl font-semibold hover:brightness-105 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     <Ticket className="w-5 h-5" />
                     {registering ? 'Processing...' :
                       stats?.isFull ? 'Join Waitlist' :
-                      event.tickets?.isFree ? 'Register (Free)' : `Register - ${selectedTicket || 'General'}`}
+                      activeTierCoins === 0 ? 'Register (Free)' : `Buy Ticket · ${activeTierCoins.toLocaleString()} coins`}
                   </button>
 
                   {isInterested ? (

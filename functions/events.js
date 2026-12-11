@@ -16,13 +16,18 @@
 // waitlist promotion consistent. The organizer-only create/update/delete paths
 // stay client-side; their rules already key on `organizerId`.
 
+const crypto = require('crypto');
 const admin = require('firebase-admin');
 const functions = require('firebase-functions');
 const { checkRateLimit } = require('./rateLimit');
-const { getUserIdFromContext } = require('./auth');
+const { getUserIdFromContext, checkIsAdmin } = require('./auth');
 const { awardXpSafe } = require('./xpAward');
 const { writeNotification } = require('./notificationWriter');
 const { log } = require('./logger');
+const { settlePurchasedGift } = require('./creatorFinance');
+const { isFlagEnabled } = require('./featureFlags');
+const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
+const { COINS_PER_DOLLAR } = require('./levelConfig.cjs');
 
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
@@ -43,6 +48,37 @@ async function requireEvent(eventId) {
   const snap = await ref.get();
   if (!snap.exists) throw httpError('not-found', 'Event not found.');
   return { ref, data: snap.data() };
+}
+
+function resolveEventTierPricing(event, requestedTier) {
+  const tiers = Array.isArray(event?.tickets?.tiers) ? event.tickets.tiers : [];
+  const normalizedReq = typeof requestedTier === 'string' ? requestedTier.trim().toLowerCase() : '';
+  let matchedTier = tiers.find(
+    (t) =>
+      (t?.id && String(t.id).toLowerCase() === normalizedReq) ||
+      String(t?.name || '').trim().toLowerCase() === normalizedReq
+  );
+  if (!matchedTier && tiers.length === 1 && (!normalizedReq || normalizedReq === 'general')) {
+    matchedTier = tiers[0];
+  }
+  const tierName = matchedTier?.name || (typeof requestedTier === 'string' && requestedTier.trim() ? requestedTier.trim() : 'General');
+  if (event?.tickets?.isFree === true || !matchedTier) {
+    return { tierName, priceCoins: 0, matchedTier: matchedTier || null };
+  }
+  const explicitCoins = Number(matchedTier.priceCoins || 0);
+  const usdPrice = Number(matchedTier.price || 0);
+  const priceCoins = explicitCoins > 0
+    ? Math.round(explicitCoins)
+    : (usdPrice > 0 ? Math.round(usdPrice * COINS_PER_DOLLAR) : 0);
+  return { tierName, priceCoins: Math.max(0, priceCoins), matchedTier };
+}
+
+function toMillisSafe(val) {
+  if (!val) return 0;
+  if (typeof val?.toMillis === 'function') return val.toMillis();
+  if (typeof val?.seconds === 'number') return val.seconds * 1000;
+  const parsed = new Date(val).getTime();
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 /** True when the event accepts new registrations. */
@@ -143,14 +179,24 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'registerForEvent', 30, 60000);
 
-  const { eventId, ticketTier = 'general', status: requestedRsvp = 'going' } = data || {};
+  const {
+    eventId,
+    ticketTier = 'general',
+    status: requestedRsvp = 'going',
+    idempotencyKey = null,
+  } = data || {};
   const isInterestedRequest = requestedRsvp === 'interested';
   const ref = loadEventRef(eventId);
+  const paidEventsEnabled = await isFlagEnabled('monetization.paid_events');
+  const cleanIdemKey = typeof idempotencyKey === 'string' && idempotencyKey.trim()
+    ? idempotencyKey.trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120)
+    : `evt_tkt_${eventId}_${uid}_${Date.now()}`;
 
-  // Capacity, counter and attendee mutation must be one atomic decision.
-  // A read-then-update let two concurrent registrations both take the last seat.
+  // Capacity, counter, purchased-coin settlement and attendee mutation run inside
+  // one atomic transaction (all reads before writes).
   const outcome = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
+    const ticketRef = db.collection('event_tickets').doc(`${eventId}_${uid}`);
+    const [snap, ticketSnap] = await Promise.all([tx.get(ref), tx.get(ticketRef)]);
     if (!snap.exists) throw httpError('not-found', 'Event not found.');
     const event = snap.data() || {};
     if (!isOpenForRegistration(event)) throw httpError('failed-precondition', 'This event is not open for registration.');
@@ -158,6 +204,18 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
     const existing = event.attendees?.[uid] || null;
     const existingStatus = existing?.status || null;
     const holdsSeat = existingStatus === 'registered' || existingStatus === 'checked_in' || existingStatus === 'waitlisted';
+
+    if (ticketSnap.exists && ticketSnap.data()?.idempotencyKey === cleanIdemKey) {
+      const tData = ticketSnap.data();
+      return {
+        status: existingStatus || 'registered',
+        wasRegistered: true,
+        changed: false,
+        duplicate: true,
+        ticket: { id: ticketSnap.id, ...tData },
+      };
+    }
+
     if (isInterestedRequest && holdsSeat) {
       throw httpError('failed-precondition', 'Cancel your registration before changing it to interested.');
     }
@@ -165,7 +223,7 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
       throw httpError('already-exists', 'You are already registered for this event.');
     }
     if (isInterestedRequest && existingStatus === 'interested') {
-      return { status: 'interested', wasRegistered: false, changed: false };
+      return { status: 'interested', wasRegistered: false, changed: false, ticket: null };
     }
 
     let status;
@@ -177,12 +235,70 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
       status = capacity > 0 && registered >= capacity ? 'waitlisted' : 'registered';
     }
 
+    const { tierName, priceCoins } = resolveEventTierPricing(event, ticketTier);
+    const requiresPaidCheckout =
+      !isInterestedRequest &&
+      status === 'registered' &&
+      priceCoins > 0 &&
+      uid !== event.organizerId;
+
+    if (requiresPaidCheckout) {
+      if (!paidEventsEnabled) {
+        throw httpError('unavailable', 'Paid event ticketing is temporarily disabled.');
+      }
+      if (!event.organizerId) {
+        throw httpError('failed-precondition', 'Event organizer missing for paid ticket settlement.');
+      }
+      if (ticketSnap.exists && ticketSnap.data()?.status === 'active') {
+        throw httpError('already-exists', 'You already hold an active ticket for this event.');
+      }
+    }
+
+    let settlement = null;
+    let ticketPayload = null;
+    if (requiresPaidCheckout) {
+      settlement = await settlePurchasedGift(tx, {
+        senderUid: uid,
+        recipientUid: event.organizerId,
+        coinUnits: priceCoins,
+        sourceType: 'event_ticket',
+        sourceId: ticketRef.id,
+        idempotencyKey: cleanIdemKey,
+        metadata: {
+          eventId,
+          eventTitle: String(event.title || '').slice(0, 120),
+          ticketTier: tierName,
+        },
+      });
+      const ticketCode = `ARV-${String(eventId).slice(0, 4).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      ticketPayload = {
+        ticketId: ticketRef.id,
+        ticketCode,
+        eventId,
+        eventTitle: event.title || 'Event',
+        organizerId: event.organizerId,
+        userId: uid,
+        tierName,
+        coinsPaid: priceCoins,
+        eligibleValueMinor: settlement.eligibleValueMinor,
+        creatorEarningsMinor: settlement.creatorShareMinor,
+        platformRevenueMinor: settlement.platformShareMinor,
+        currency: settlement.currency,
+        status: 'active',
+        idempotencyKey: cleanIdemKey,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      tx.set(ticketRef, ticketPayload);
+    }
+
     const updatePatch = {
       [`attendees.${uid}`]: {
         status,
-        ticketTier: typeof ticketTier === 'string' ? ticketTier : 'general',
+        ticketTier: tierName,
         registeredAt: FieldValue.serverTimestamp(),
         checkedInAt: null,
+        ...(ticketPayload ? { ticketId: ticketRef.id, coinsPaid: priceCoins, paymentStatus: 'paid' } : {}),
       },
       updatedAt: FieldValue.serverTimestamp(),
     };
@@ -213,7 +329,16 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
         : FieldValue.arrayRemove(eventId),
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
-    return { status, wasRegistered, changed: true };
+
+    return {
+      status,
+      wasRegistered,
+      changed: true,
+      duplicate: false,
+      organizerId: event.organizerId || null,
+      eventTitle: event.title || 'Event',
+      ticket: ticketPayload ? { id: ticketRef.id, ...ticketPayload } : null,
+    };
   });
 
   if (outcome.wasRegistered && outcome.status !== 'registered') {
@@ -221,8 +346,220 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
   }
   if (outcome.status === 'registered' && outcome.changed && !outcome.wasRegistered) {
     await awardXpSafe(uid, 'event_rsvp', { source: eventId });
+    if (outcome.ticket && outcome.organizerId && outcome.organizerId !== uid) {
+      await writeNotification(outcome.organizerId, {
+        type: 'event_update',
+        title: 'Paid Event Ticket Sold',
+        message: `A ${outcome.ticket.tierName} ticket (${outcome.ticket.coinsPaid} coins) was purchased for "${outcome.eventTitle}".`,
+        senderId: uid,
+        actionUrl: `/event/${eventId}`,
+        metadata: { eventId, ticketId: outcome.ticket.id },
+      }).catch(() => {});
+    }
   }
-  return { success: true, status: outcome.status };
+  return {
+    success: true,
+    status: outcome.status,
+    duplicate: Boolean(outcome.duplicate),
+    ticket: outcome.ticket,
+  };
+});
+
+async function executeTicketRefund({ ticketId, callerUid, callerIsAdmin = false, reason = 'requested_by_user' }) {
+  const ticketRef = db.collection('event_tickets').doc(ticketId);
+  const outcome = await db.runTransaction(async (tx) => {
+    const ticketSnap = await tx.get(ticketRef);
+    if (!ticketSnap.exists) {
+      throw httpError('not-found', 'Event ticket not found.');
+    }
+    const ticket = ticketSnap.data() || {};
+    if (ticket.status === 'refunded') {
+      return { alreadyRefunded: true, ticketId, eventId: ticket.eventId, wasSeat: false };
+    }
+    if (ticket.status !== 'active') {
+      throw httpError('failed-precondition', `Ticket cannot be refunded from status "${ticket.status}".`);
+    }
+
+    const isOwner = ticket.userId === callerUid;
+    const isOrganizer = ticket.organizerId === callerUid;
+    if (!isOwner && !isOrganizer && !callerIsAdmin) {
+      throw httpError('permission-denied', 'You are not authorized to refund this ticket.');
+    }
+
+    const eventRef = db.doc(`events/${ticket.eventId}`);
+    const eventSnap = await tx.get(eventRef);
+    const eventData = eventSnap.exists ? (eventSnap.data() || {}) : {};
+    const startMs = toMillisSafe(eventData.startDate);
+    if (!callerIsAdmin && !isOrganizer && eventData.status !== 'cancelled' && startMs > 0 && startMs <= Date.now()) {
+      throw httpError('failed-precondition', 'Self-service ticket refunds close once the event starts.');
+    }
+
+    const attendeeBal = await readCoinBalance(tx, ticket.userId, { fallbackToPublic: true });
+    const earningsSnap = await tx.get(
+      db.collection('creator_earnings_ledger')
+        .where('sourceType', '==', 'event_ticket')
+        .where('sourceId', '==', ticketRef.id)
+        .limit(5)
+    );
+    const creatorBalRef = db.collection('creator_balances').doc(ticket.organizerId);
+    const creatorBalSnap = await tx.get(creatorBalRef);
+
+    const coinsPaid = Math.max(0, Math.round(Number(ticket.coinsPaid) || 0));
+    const creatorShareMinor = Math.max(0, Math.round(Number(ticket.creatorEarningsMinor) || 0));
+    const now = FieldValue.serverTimestamp();
+
+    // 1. Return coins to buyer wallet & coin_supply ledger
+    const nextCoins = attendeeBal.coins + coinsPaid;
+    writeCoinBalance(tx, ticket.userId, { coins: nextCoins });
+    const coinTxRef = db.collection('coin_transactions').doc();
+    tx.set(coinTxRef, {
+      userId: ticket.userId,
+      type: 'credit',
+      amount: coinsPaid,
+      reason: 'event_ticket_refund',
+      metadata: { eventId: ticket.eventId, ticketId: ticketRef.id, refundReason: reason },
+      balanceAfter: nextCoins,
+      createdAt: now,
+      expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+    });
+    const entryId = crypto.randomUUID();
+    tx.set(db.collection('ledger_entries').doc(`${entryId}_debit`), {
+      account: 'system:coin_supply',
+      type: 'debit',
+      amount: coinsPaid,
+      transactionId: coinTxRef.id,
+      linkedEntryId: entryId,
+      metadata: { reason: 'event_ticket_refund', ticketId: ticketRef.id },
+      createdAt: now,
+    });
+    tx.set(db.collection('ledger_entries').doc(`${entryId}_credit`), {
+      account: `users:${ticket.userId}`,
+      type: 'credit',
+      amount: coinsPaid,
+      transactionId: coinTxRef.id,
+      linkedEntryId: entryId,
+      metadata: { reason: 'event_ticket_refund', ticketId: ticketRef.id },
+      createdAt: now,
+    });
+    tx.set(db.collection('system').doc('coin_supply'), {
+      totalCoins: FieldValue.increment(coinsPaid),
+    }, { merge: true });
+
+    // 2. Reverse organizer creator earnings (or hold organizer payouts on shortfall)
+    let remainingToReclaim = creatorShareMinor;
+    if (creatorBalSnap.exists && remainingToReclaim > 0) {
+      const cb = creatorBalSnap.data() || {};
+      const pending = Math.max(0, Math.round(Number(cb.pendingMinor) || 0));
+      const available = Math.max(0, Math.round(Number(cb.availableMinor) || 0));
+      const deductPending = Math.min(pending, remainingToReclaim);
+      remainingToReclaim -= deductPending;
+      const deductAvailable = Math.min(available, remainingToReclaim);
+      remainingToReclaim -= deductAvailable;
+      tx.set(creatorBalRef, {
+        pendingMinor: pending - deductPending,
+        availableMinor: available - deductAvailable,
+        updatedAt: now,
+        projectionVersion: FieldValue.increment(1),
+      }, { merge: true });
+    }
+    earningsSnap.forEach((docSnap) => {
+      tx.set(docSnap.ref, {
+        status: 'reversed',
+        reversedAt: now,
+        refundReason: reason,
+        updatedAt: now,
+      }, { merge: true });
+    });
+    if (remainingToReclaim > 0 && ticket.organizerId) {
+      writeCoinBalance(tx, ticket.organizerId, {
+        payoutHold: true,
+        disputeHoldReason: 'event_ticket_refund_shortfall',
+      });
+      tx.set(db.collection('payment_reconciliation').doc(`tkt_ref_${ticketRef.id}`), {
+        type: 'event_ticket_refund_shortfall',
+        ticketId: ticketRef.id,
+        eventId: ticket.eventId,
+        organizerId: ticket.organizerId,
+        buyerId: ticket.userId,
+        shortfallMinor: remainingToReclaim,
+        status: 'open',
+        createdAt: now,
+      });
+    }
+
+    // 3. Update ticket + event attendee + user doc
+    tx.set(ticketRef, {
+      status: 'refunded',
+      refundReason: String(reason || '').slice(0, 300),
+      refundedBy: callerUid,
+      refundedAt: now,
+      updatedAt: now,
+    }, { merge: true });
+
+    let wasSeat = false;
+    if (eventSnap.exists) {
+      const attendee = eventData.attendees?.[ticket.userId];
+      wasSeat = attendee?.status === 'registered' || attendee?.status === 'checked_in';
+      const patch = {
+        [`attendees.${ticket.userId}`]: FieldValue.delete(),
+        updatedAt: now,
+      };
+      if (wasSeat) patch['stats.attendeeCount'] = FieldValue.increment(-1);
+      tx.update(eventRef, patch);
+    }
+    tx.set(db.doc(`users/${ticket.userId}`), {
+      attendingEvents: FieldValue.arrayRemove(ticket.eventId),
+      updatedAt: now,
+    }, { merge: true });
+
+    return {
+      alreadyRefunded: false,
+      ticketId: ticketRef.id,
+      eventId: ticket.eventId,
+      userId: ticket.userId,
+      coinsRefunded: coinsPaid,
+      wasSeat,
+    };
+  });
+
+  if (!outcome.alreadyRefunded && outcome.wasSeat && outcome.eventId) {
+    await promoteNextWaitlisted(db.doc(`events/${outcome.eventId}`));
+  }
+  return { success: true, ...outcome };
+}
+
+exports.refundEventTicket = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'refundEventTicket', 15, 60000);
+
+  const eventId = typeof data?.eventId === 'string' ? data.eventId.trim() : '';
+  const ticketId = typeof data?.ticketId === 'string' && data.ticketId.trim()
+    ? data.ticketId.trim()
+    : (eventId ? `${eventId}_${uid}` : '');
+  if (!ticketId) {
+    throw httpError('invalid-argument', 'ticketId or eventId is required.');
+  }
+  const reason = typeof data?.reason === 'string' && data.reason.trim()
+    ? data.reason.trim().slice(0, 300)
+    : 'requested_by_user';
+  const callerIsAdmin = await checkIsAdmin(uid);
+
+  const result = await executeTicketRefund({
+    ticketId,
+    callerUid: uid,
+    callerIsAdmin,
+    reason,
+  });
+  if (callerIsAdmin && result?.userId && result.userId !== uid && !result.alreadyRefunded) {
+    const { writeAudit } = require('./admin');
+    await writeAudit(uid, 'admin_refund_event_ticket', ticketId, {
+      eventId: result.eventId || eventId || null,
+      targetUserId: result.userId,
+      coinsRefunded: result.coinsRefunded || 0,
+      reason,
+    }, 'event_ticket');
+  }
+  return result;
 });
 
 exports.cancelEventRegistration = functions.https.onCall(async (data, context) => {
@@ -231,6 +568,17 @@ exports.cancelEventRegistration = functions.https.onCall(async (data, context) =
 
   const { eventId } = data || {};
   const ref = loadEventRef(eventId);
+  const ticketRef = db.collection('event_tickets').doc(`${eventId}_${uid}`);
+  const ticketSnap = await ticketRef.get();
+  if (ticketSnap.exists && ticketSnap.data()?.status === 'active') {
+    await executeTicketRefund({
+      ticketId: ticketRef.id,
+      callerUid: uid,
+      callerIsAdmin: false,
+      reason: 'registration_cancelled',
+    });
+    return { success: true, refunded: true };
+  }
 
   const wasRegistered = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);

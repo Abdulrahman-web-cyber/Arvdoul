@@ -8,8 +8,10 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import walletService from '../../services/walletService';
 import { getMonetizationService } from '../../services/monetizationService';
+import { callFunction, FUNCTIONS } from '../../services/callableService.js';
+import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import PaymentModal from '../../components/Shared/PaymentModal';
-import { Coins, ArrowUpRight, ArrowDownLeft, AlertCircle, Plus, Building, RefreshCw } from "lucide-react";
+import { Coins, ArrowUpRight, ArrowDownLeft, AlertCircle, Plus, Building, RefreshCw, Receipt, ShieldCheck } from "lucide-react";
 import { toast } from 'sonner';
 import { MIN_CREATOR_PAYOUT_MINOR, formatCoinsAsUsd, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, LEVEL_GATES, getCreatorCapabilities } from '../../shared/levelConfig.cjs';
 import { unknownNumber } from '../../lib/unknownNumber';
@@ -69,12 +71,14 @@ export default function WalletScreen() {
   const { theme } = useTheme();
 
   const isDark = theme !== 'light';
+  const coinPurchasesEnabled = useFeatureFlag('monetization.coin_purchases');
 
   const [loading, setLoading] = useState(true);
   const [showLoadingShell, setShowLoadingShell] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [wallet, setWallet] = useState(null);
   const [payoutSettings, setPayoutSettings] = useState(null);
+  const [billingHistory, setBillingHistory] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [activeTab, setActiveTab] = useState('all'); // all | in | out
   const [paymentPkg, setPaymentPkg] = useState(null);
@@ -93,14 +97,16 @@ export default function WalletScreen() {
     if (!user?.uid) return;
     try {
       const monetizationService = getMonetizationService();
-      const [wData, txData, payoutRes] = await Promise.all([
+      const [wData, txData, payoutRes, billingRes] = await Promise.all([
         walletService.getWalletOverview(user.uid),
         walletService.getTransactions(user.uid, 50),
         monetizationService.getPayoutSettings().catch(() => null),
+        callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY).catch(() => null),
       ]);
       setWallet(wData);
       setTransactions(txData);
       setPayoutSettings(payoutRes);
+      setBillingHistory(billingRes?.success ? billingRes : null);
       setLoadError(null);
     } catch (err) {
       // A failed read is *unknown*, not an empty wallet: the balance card must
@@ -317,14 +323,30 @@ export default function WalletScreen() {
 
             <button
               type="button"
-              onClick={() => setPaymentPkg(COIN_PACKAGES[1])}
-              className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0 shadow-md"
+              disabled={!coinPurchasesEnabled}
+              onClick={() => {
+                if (!coinPurchasesEnabled) {
+                  toast.error('Coin checkouts are temporarily paused by platform controls.');
+                  return;
+                }
+                setPaymentPkg(COIN_PACKAGES[1]);
+              }}
+              className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0 shadow-md disabled:opacity-55 disabled:cursor-not-allowed"
               style={{ background: BRAND_GRADIENT }}
             >
               <Plus className="w-4 h-4" />
-              <span>Acquire Coins</span>
+              <span>{coinPurchasesEnabled ? 'Acquire Coins' : 'Purchases Paused'}</span>
             </button>
           </div>
+
+          {!coinPurchasesEnabled && (
+            <div className={cn(
+              'mt-4 rounded-xl border px-3.5 py-2.5 text-xs font-medium',
+              isDark ? 'bg-amber-500/10 border-amber-500/30 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-800'
+            )}>
+              Coin checkouts are temporarily paused for financial maintenance. Your existing coin reserve remains available.
+            </div>
+          )}
 
           {/* Sub-balances breakdown */}
           <div className={cn(
@@ -353,6 +375,46 @@ export default function WalletScreen() {
               </span>
             </div>
           </div>
+
+          {billingHistory?.walletBreakdown && (
+            <div className={cn(
+              'mt-4 pt-4 border-t space-y-2.5',
+              isDark ? 'border-white/[0.08]' : 'border-slate-200'
+            )}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Reserve Backing Breakdown</span>
+                </span>
+                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  Backed: ${(Number(billingHistory.walletBreakdown.purchasedRemainingValueMinor || 0) / 100).toFixed(2)} USD
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
+                <div className={cn('p-2.5 rounded-xl border', isDark ? 'bg-white/[0.03] border-white/[0.08]' : 'bg-slate-50 border-slate-200/80')}>
+                  <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Purchased-Allocated</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 block">
+                    {fmtCoins(billingHistory.walletBreakdown.purchasedAllocatedCoins)}
+                  </span>
+                </div>
+                <div className={cn('p-2.5 rounded-xl border', isDark ? 'bg-white/[0.03] border-white/[0.08]' : 'bg-slate-50 border-slate-200/80')}>
+                  <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Promo / Unallocated</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200 mt-0.5 block">
+                    {fmtCoins(billingHistory.walletBreakdown.promotionalOrUnallocatedCoins)}
+                  </span>
+                </div>
+                <div className={cn('p-2.5 rounded-xl border', isDark ? 'bg-white/[0.03] border-white/[0.08]' : 'bg-slate-50 border-slate-200/80')}>
+                  <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Escrow / Locked</span>
+                  <span className="font-bold text-amber-500 mt-0.5 block">
+                    {fmtCoins(billingHistory.walletBreakdown.lockedCoins)}
+                  </span>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Only purchased-allocated coins carry Stripe-backed reserve value and can fund creator gifts, paid events, or milestone escrows.
+              </p>
+            </div>
+          )}
         </section>
 
         {/* Quick Packages */}
@@ -365,9 +427,10 @@ export default function WalletScreen() {
               <button
                 type="button"
                 key={pkg.id}
+                disabled={!coinPurchasesEnabled}
                 onClick={() => setPaymentPkg(pkg)}
                 className={cn(
-                  'p-4 rounded-2xl border text-left flex flex-col justify-between transition-all cursor-pointer',
+                  'min-h-[44px] p-4 rounded-2xl border text-left flex flex-col justify-between transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed',
                   isDark ? 'bg-[#0B1435] border-white/[0.11] hover:border-purple-500/60' : 'bg-white border-slate-200 hover:border-purple-400 shadow-sm'
                 )}
               >
@@ -377,7 +440,7 @@ export default function WalletScreen() {
                 </div>
                 <div className={cn('mt-4 pt-2 border-t flex items-center justify-between', isDark ? 'border-white/[0.08]' : 'border-slate-200')}>
                   <span className="text-xs font-semibold text-purple-600 dark:text-purple-400 tabular-nums">{pkg.price}</span>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">USD</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">{coinPurchasesEnabled ? 'USD' : 'Paused'}</span>
                 </div>
               </button>
             ))}
@@ -532,6 +595,66 @@ export default function WalletScreen() {
             )}
           </div>
         </section>
+
+        {/* Verified Payment Orders & Subscription Invoices */}
+        {billingHistory && (
+          <section aria-labelledby="receipts-heading" className="space-y-3">
+            <h3 id="receipts-heading" className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Receipt className="w-3.5 h-3.5 text-sky-500" />
+              <span>Stripe Orders &amp; Subscription Invoices</span>
+            </h3>
+            <div className={cn(
+              'rounded-2xl border divide-y',
+              isDark ? 'bg-[#0B1435] border-white/[0.11] divide-white/[0.06]' : 'bg-white border-slate-200 divide-slate-100 shadow-sm'
+            )}>
+              {(billingHistory.paymentOrders || []).map((ord) => (
+                <div key={`ord-${ord.id}`} className="p-4 flex items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <h4 className="font-semibold text-slate-900 dark:text-slate-100 truncate capitalize">
+                      {String(ord.productType || 'payment').replace(/_/g, ' ')} · {ord.productId || ord.id}
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      {ord.createdAt ? new Date(ord.createdAt).toLocaleDateString() : '—'} · {ord.provider || 'stripe'} ({ord.storefront || 'web'})
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0 tabular-nums">
+                    <span className="font-mono font-bold block text-slate-900 dark:text-white">
+                      ${(Number(ord.amountMinor || 0) / 100).toFixed(2)} {ord.currency || 'USD'}
+                    </span>
+                    <span className="text-[10px] uppercase font-mono text-slate-500 dark:text-slate-400">
+                      {ord.status}{Number(ord.taxMinor || 0) > 0 ? ` · tax $${(ord.taxMinor / 100).toFixed(2)}` : ''}
+                    </span>
+                  </div>
+                </div>
+              ))}
+              {(billingHistory.subscriptionInvoices || []).map((inv) => (
+                <div key={`inv-${inv.id}`} className="p-4 flex items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <h4 className="font-semibold text-slate-900 dark:text-slate-100 truncate capitalize">
+                      Membership Invoice · {inv.tier || 'Pro'}
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      {inv.createdAt ? new Date(inv.createdAt).toLocaleDateString() : '—'} · #{inv.invoiceId}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0 tabular-nums">
+                    <span className="font-mono font-bold block text-slate-900 dark:text-white">
+                      ${(Number(inv.grossCents || 0) / 100).toFixed(2)} {inv.currency || 'USD'}
+                    </span>
+                    <span className="text-[10px] uppercase font-mono text-slate-500 dark:text-slate-400">
+                      {inv.billingReason || 'subscription'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+              {(billingHistory.paymentOrders || []).length === 0 && (billingHistory.subscriptionInvoices || []).length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  No verified Stripe payment orders or subscription invoices yet.
+                </div>
+              )}
+            </div>
+          </section>
+        )}
       </main>
 
       {/* Payment Modal — real Stripe checkout */}

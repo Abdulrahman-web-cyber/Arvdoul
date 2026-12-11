@@ -876,8 +876,12 @@ export const useProfileStore = create(
           (!isOwner && currentUserId && canReadFriendsCount)
             ? withStoreTimeout(userService.getMutualFriends(currentUserId, resolvedUid), 4500, 'mutualFriends')
             : Promise.resolve({ mutualFriends: [] }),
-          canReadFriendsCount && typeof socialGraphService.getFriendCount === 'function'
-            ? withStoreTimeout(socialGraphService.getFriendCount(resolvedUid), 4500, 'friendCount')
+          canReadFriendsCount
+            ? (typeof baseResolvedProfile?.friendCount === 'number' && !options?.force
+                ? Promise.resolve(baseResolvedProfile.friendCount)
+                : (typeof socialGraphService.getFriendCount === 'function'
+                    ? withStoreTimeout(socialGraphService.getFriendCount(resolvedUid), 4500, 'friendCount')
+                    : Promise.resolve(null)))
             : Promise.resolve(null),
           isOwner
             ? (initialBalance !== null && !options?.force
@@ -1232,7 +1236,7 @@ export const useProfileStore = create(
             nextLikesCount = Math.max(loadedLikesTotal, safeMetricLikes);
           } else if (typeof firestoreService.getUserTotalPostLikes === 'function') {
             const aggregatedLikes = await firestoreService
-              .getUserTotalPostLikes(userId, { ...queryOpts, profileMetrics })
+              .getUserTotalPostLikes(userId, { ...queryOpts, profileMetrics, postsCount: nextPostsCount })
               .catch(() => null);
             if (typeof aggregatedLikes === 'number' && Number.isFinite(aggregatedLikes)) {
               nextLikesCount = Math.max(aggregatedLikes, loadedLikesTotal, safeMetricLikes);

@@ -220,6 +220,24 @@ const deleteUserDataHandler = async (data, context) => {
       return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
     }
 
+    // Clean up authoritative mutual friend_pairs involving the deleted user.
+    try {
+      for (;;) {
+        const pairSnap = await db.collection('friend_pairs')
+          .where('participants', 'array-contains', userId)
+          .limit(400)
+          .get();
+        if (pairSnap.empty) break;
+        const wb = db.batch();
+        pairSnap.docs.forEach((docSnap) => wb.delete(docSnap.ref));
+        await wb.commit();
+        totalDeleted += pairSnap.size;
+        if (pairSnap.size < 400 || totalDeleted >= MAX_DIRECT_DELETIONS) break;
+      }
+    } catch (err) {
+      log('warn', 'friend_pairs cleanup failed during account deletion', { userId, error: err.message });
+    }
+
     // Posts, Comments, Stories (with subcollection cleanup)
     await processCollectionWithSubs('posts', 'authorId');
     if (totalDeleted >= MAX_DIRECT_DELETIONS) {

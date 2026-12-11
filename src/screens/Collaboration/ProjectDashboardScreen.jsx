@@ -16,9 +16,11 @@ import { copyToClipboard } from '../../utils/shareUtils';
 import { Dialog } from '../../components/UI/Dialog';
 import {
   Plus, Folder, Clock, Search, Filter, Loader2, Users,
-  Handshake, KeyRound, CheckCircle2, XCircle, Copy, BarChart3, ShieldCheck, ExternalLink,
+  Handshake, KeyRound, CheckCircle2, XCircle, Copy, BarChart3, ShieldCheck, ExternalLink, Coins, Lock, Unlock, ShieldAlert,
 } from "lucide-react";
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
+import { COINS_PER_DOLLAR } from '../../shared/levelConfig.cjs';
 
 const STATUS_COLORS = {
   draft: { bg: 'bg-gray-500/20', text: 'text-gray-400', label: 'Draft' },
@@ -28,6 +30,7 @@ const STATUS_COLORS = {
 };
 
 const PARTNERSHIP_STATUS_STYLE = {
+  proposed: 'bg-amber-500/15 text-amber-500 border-amber-500/30',
   pending: 'bg-amber-500/15 text-amber-500 border-amber-500/30',
   active: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30',
   completed: 'bg-blue-500/15 text-blue-500 border-blue-500/30',
@@ -92,6 +95,10 @@ export default function ProjectDashboardScreen() {
   });
   const [grantingAuth, setGrantingAuth] = useState(false);
   const [revokingAuthId, setRevokingAuthId] = useState(null);
+  const brandCollabsEnabled = useFeatureFlag('monetization.brand_collabs');
+  const [milestonesByPartnership, setMilestonesByPartnership] = useState({});
+  const [milestoneForms, setMilestoneForms] = useState({});
+  const [milestoneBusyId, setMilestoneBusyId] = useState(null);
 
   const loadProjects = useCallback(async () => {
     if (!user?.uid) {
@@ -121,7 +128,22 @@ export default function ProjectDashboardScreen() {
         collaborationService.listAdAuthorizations(),
       ]);
       if (pRes.status === 'fulfilled') {
-        setPartnerships(Array.isArray(pRes.value?.partnerships) ? pRes.value.partnerships : []);
+        const list = Array.isArray(pRes.value?.partnerships) ? pRes.value.partnerships : [];
+        setPartnerships(list);
+        if (list.length > 0) {
+          const msResults = await Promise.allSettled(
+            list.slice(0, 15).map((p) => collaborationService.getPartnershipMilestones(p.id))
+          );
+          const nextMilestones = {};
+          list.slice(0, 15).forEach((p, idx) => {
+            if (msResults[idx]?.status === 'fulfilled') {
+              nextMilestones[p.id] = Array.isArray(msResults[idx].value) ? msResults[idx].value : [];
+            }
+          });
+          setMilestonesByPartnership(nextMilestones);
+        } else {
+          setMilestonesByPartnership({});
+        }
       }
       if (aRes.status === 'fulfilled') {
         setAuthorizations(Array.isArray(aRes.value?.authorizations) ? aRes.value.authorizations : []);
@@ -293,6 +315,66 @@ export default function ProjectDashboardScreen() {
       toast.error(err?.message || 'Could not revoke authorization');
     } finally {
       setRevokingAuthId(null);
+    }
+  };
+
+  const handleCreateMilestone = async (e, partnershipId) => {
+    e.preventDefault();
+    if (!brandCollabsEnabled || milestoneBusyId) return;
+    const form = milestoneForms[partnershipId] || {};
+    const title = String(form.title || '').trim();
+    const coinAmount = Math.floor(Number(form.coinAmount || 0));
+    if (!title || !Number.isInteger(coinAmount) || coinAmount < 1) {
+      toast.error('Enter a milestone title and a coin amount of at least 1.');
+      return;
+    }
+    setMilestoneBusyId(`new_${partnershipId}`);
+    try {
+      await collaborationService.createCollaborationMilestone({
+        partnershipId,
+        title,
+        coinAmount,
+      });
+      toast.success('Milestone added');
+      setMilestoneForms((prev) => ({ ...prev, [partnershipId]: { title: '', coinAmount: '' } }));
+      const updated = await collaborationService.getPartnershipMilestones(partnershipId);
+      setMilestonesByPartnership((prev) => ({ ...prev, [partnershipId]: updated }));
+    } catch (err) {
+      toast.error(err?.message || 'Could not create milestone');
+    } finally {
+      setMilestoneBusyId(null);
+    }
+  };
+
+  const handleFundMilestone = async (partnershipId, milestoneId) => {
+    if (!brandCollabsEnabled || milestoneBusyId) return;
+    setMilestoneBusyId(milestoneId);
+    try {
+      const res = await collaborationService.fundCollaborationMilestone({ partnershipId, milestoneId });
+      toast.success(
+        `Milestone escrowed (${Number(res?.coinUnits || 0).toLocaleString()} coins · $${(Number(res?.escrowedValueMinor || 0) / 100).toFixed(2)})`
+      );
+      await loadPartnershipsAndAuth();
+    } catch (err) {
+      toast.error(err?.message || 'Could not fund milestone escrow');
+    } finally {
+      setMilestoneBusyId(null);
+    }
+  };
+
+  const handleReleaseMilestone = async (partnershipId, milestoneId) => {
+    if (!brandCollabsEnabled || milestoneBusyId) return;
+    setMilestoneBusyId(milestoneId);
+    try {
+      const res = await collaborationService.releaseCollaborationMilestone({ partnershipId, milestoneId });
+      toast.success(
+        `Escrow released to creator (${res?.currency || 'USD'} ${(Number(res?.creatorEarningsMinor || 0) / 100).toFixed(2)})`
+      );
+      await loadPartnershipsAndAuth();
+    } catch (err) {
+      toast.error(err?.message || 'Could not release milestone escrow');
+    } finally {
+      setMilestoneBusyId(null);
     }
   };
 
@@ -745,13 +827,13 @@ export default function ProjectDashboardScreen() {
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
-                            {p.status === 'pending' && (
+                            {(p.status === 'pending' || p.status === 'proposed') && (
                               <>
                                 <button
                                   type="button"
                                   disabled={busy}
                                   onClick={() => handleRespondPartnership(p.id, 'accept')}
-                                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 disabled:opacity-50 flex items-center gap-1 cursor-pointer"
+                                  className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 disabled:opacity-50 flex items-center gap-1 cursor-pointer"
                                 >
                                   <CheckCircle2 className="w-3.5 h-3.5" />
                                   Accept
@@ -760,7 +842,7 @@ export default function ProjectDashboardScreen() {
                                   type="button"
                                   disabled={busy}
                                   onClick={() => handleRespondPartnership(p.id, 'decline')}
-                                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 disabled:opacity-50 flex items-center gap-1 cursor-pointer"
+                                  className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 disabled:opacity-50 flex items-center gap-1 cursor-pointer"
                                 >
                                   <XCircle className="w-3.5 h-3.5" />
                                   Decline
@@ -773,7 +855,7 @@ export default function ProjectDashboardScreen() {
                                   type="button"
                                   disabled={busy}
                                   onClick={() => handleRespondPartnership(p.id, 'complete')}
-                                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-500/15 text-blue-500 hover:bg-blue-500/25 disabled:opacity-50 cursor-pointer"
+                                  className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-500/15 text-blue-500 hover:bg-blue-500/25 disabled:opacity-50 cursor-pointer"
                                 >
                                   Mark Complete
                                 </button>
@@ -781,7 +863,7 @@ export default function ProjectDashboardScreen() {
                                   type="button"
                                   disabled={busy}
                                   onClick={() => handleRespondPartnership(p.id, 'cancel')}
-                                  className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50 cursor-pointer"
+                                  className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50 cursor-pointer"
                                 >
                                   Cancel
                                 </button>
@@ -791,7 +873,7 @@ export default function ProjectDashboardScreen() {
                               type="button"
                               disabled={analyticsBusyId === p.id}
                               onClick={() => handleToggleAnalytics(p.id)}
-                              className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-1.5 cursor-pointer"
+                              className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-1.5 cursor-pointer"
                             >
                               {analyticsBusyId === p.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BarChart3 className="w-3.5 h-3.5 text-purple-500" />}
                               <span>{analyticsData ? 'Hide Analytics' : 'Analytics'}</span>
@@ -813,13 +895,13 @@ export default function ProjectDashboardScreen() {
                                   disabled={busy}
                                   onClick={() => handleToggleDeliverable(p.id, del)}
                                   className={cn(
-                                    "p-2.5 rounded-xl border text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer",
+                                    "min-h-[44px] p-2.5 rounded-xl border text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer",
                                     del.completed
                                       ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-500"
                                       : isDark ? "bg-white/[0.03] border-white/[0.08] text-slate-300" : "bg-slate-50 border-slate-200 text-slate-700"
                                   )}
                                 >
-                                  <span className="truncate font-medium">{del.title}</span>
+                                  <span className="truncate font-medium">{del.title || del.label}</span>
                                   <span className="text-[10px] font-bold uppercase shrink-0">
                                     {del.completed ? 'Done' : 'Pending'}
                                   </span>
@@ -828,6 +910,130 @@ export default function ProjectDashboardScreen() {
                             </div>
                           </div>
                         )}
+
+                        {/* Coin Escrow Milestones */}
+                        <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-white/[0.06]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                              <Coins className="w-3.5 h-3.5 text-purple-500" />
+                              <span>Escrow Milestones (80/20 creator settlement)</span>
+                            </p>
+                            <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                              Escrowed: {typeof p.fundedTotalMinor === 'number' ? `$${(p.fundedTotalMinor / 100).toFixed(2)}` : '$0.00'}
+                              {' · '}Released: {typeof p.releasedTotalMinor === 'number' ? `$${(p.releasedTotalMinor / 100).toFixed(2)}` : '$0.00'}
+                            </span>
+                          </div>
+
+                          {!brandCollabsEnabled && (
+                            <p className="text-xs text-amber-500 flex items-center gap-1.5">
+                              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                              <span>Brand collaboration milestone funding is currently paused by platform operations.</span>
+                            </p>
+                          )}
+
+                          {Array.isArray(milestonesByPartnership[p.id]) && milestonesByPartnership[p.id].length > 0 && (
+                            <div className="space-y-2">
+                              {milestonesByPartnership[p.id].map((m) => {
+                                const isSponsor = p.brandId === user?.uid;
+                                const isDistinctAccounts = p.brandId && p.creatorId && p.brandId !== p.creatorId;
+                                const mBusy = milestoneBusyId === m.id;
+                                const estUsd = (Number(m.coinAmount || 0) / COINS_PER_DOLLAR).toFixed(2);
+                                return (
+                                  <div
+                                    key={m.id}
+                                    className={cn(
+                                      "p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs",
+                                      isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200"
+                                    )}
+                                  >
+                                    <div className="min-w-0 space-y-0.5">
+                                      <p className={cn("font-semibold truncate", isDark ? "text-white" : "text-slate-900")}>
+                                        {m.title}
+                                      </p>
+                                      <p className="text-slate-500 dark:text-slate-400 tabular-nums">
+                                        {Number(m.coinAmount || 0).toLocaleString()} coins (ref ~${estUsd}) · Status: <span className="font-semibold capitalize">{String(m.status || 'pending_funding').replace(/_/g, ' ')}</span>
+                                        {m.status === 'released' && typeof m.creatorEarningsMinor === 'number'
+                                          ? ` · Creator credited $${(m.creatorEarningsMinor / 100).toFixed(2)}`
+                                          : ''}
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      {m.status === 'pending_funding' && isSponsor && (
+                                        <button
+                                          type="button"
+                                          disabled={!brandCollabsEnabled || !isDistinctAccounts || mBusy}
+                                          onClick={() => handleFundMilestone(p.id, m.id)}
+                                          style={{ background: BRAND_GRADIENT }}
+                                          className="min-h-[44px] px-3 py-1.5 rounded-xl text-white font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                                        >
+                                          {mBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
+                                          <span>Fund Escrow ({Number(m.coinAmount || 0).toLocaleString()})</span>
+                                        </button>
+                                      )}
+                                      {m.status === 'funded' && isSponsor && (
+                                        <button
+                                          type="button"
+                                          disabled={!brandCollabsEnabled || mBusy}
+                                          onClick={() => handleReleaseMilestone(p.id, m.id)}
+                                          className="min-h-[44px] px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                                        >
+                                          {mBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Unlock className="w-3.5 h-3.5" />}
+                                          <span>Release Payout</span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {(p.status === 'proposed' || p.status === 'active') && brandCollabsEnabled && (
+                            <form onSubmit={(e) => handleCreateMilestone(e, p.id)} className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                              <input
+                                type="text"
+                                aria-label={`Milestone title for ${p.title}`}
+                                value={milestoneForms[p.id]?.title || ''}
+                                onChange={(e) =>
+                                  setMilestoneForms((prev) => ({
+                                    ...prev,
+                                    [p.id]: { ...(prev[p.id] || {}), title: e.target.value },
+                                  }))
+                                }
+                                placeholder="New milestone (e.g. Draft approval)"
+                                className={cn(
+                                  "sm:col-span-3 min-h-[44px] px-3 py-2 rounded-xl border text-xs outline-none",
+                                  isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                                )}
+                              />
+                              <input
+                                type="number"
+                                min="1"
+                                max="1000000"
+                                aria-label={`Milestone coin amount for ${p.title}`}
+                                value={milestoneForms[p.id]?.coinAmount || ''}
+                                onChange={(e) =>
+                                  setMilestoneForms((prev) => ({
+                                    ...prev,
+                                    [p.id]: { ...(prev[p.id] || {}), coinAmount: e.target.value },
+                                  }))
+                                }
+                                placeholder="Coins (e.g. 2000)"
+                                className={cn(
+                                  "sm:col-span-1 min-h-[44px] px-3 py-2 rounded-xl border text-xs outline-none tabular-nums",
+                                  isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                                )}
+                              />
+                              <button
+                                type="submit"
+                                disabled={milestoneBusyId === `new_${p.id}`}
+                                className="sm:col-span-1 min-h-[44px] px-3 py-2 rounded-xl border border-purple-500/40 text-purple-500 hover:bg-purple-500/10 text-xs font-bold disabled:opacity-50 cursor-pointer"
+                              >
+                                {milestoneBusyId === `new_${p.id}` ? 'Adding…' : 'Add Milestone'}
+                              </button>
+                            </form>
+                          )}
+                        </div>
 
                         {/* Expanded Partnership Analytics */}
                         {analyticsData && (
@@ -1004,6 +1210,33 @@ export default function ProjectDashboardScreen() {
               className="w-full px-3.5 py-2.5 rounded-xl bg-arvdoul-surface border border-arvdoul-border text-sm text-white outline-none"
             />
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="bp-brand-uid" className="block text-xs font-semibold mb-1">Sponsor User ID</label>
+              <input
+                id="bp-brand-uid"
+                type="text"
+                value={partnerForm.brandId}
+                onChange={(e) => setPartnerForm((f) => ({ ...f, brandId: e.target.value }))}
+                placeholder="Defaults to your UID"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-arvdoul-surface border border-arvdoul-border text-xs text-white outline-none font-mono"
+              />
+            </div>
+            <div>
+              <label htmlFor="bp-creator-uid" className="block text-xs font-semibold mb-1">Creator User ID</label>
+              <input
+                id="bp-creator-uid"
+                type="text"
+                value={partnerForm.creatorId}
+                onChange={(e) => setPartnerForm((f) => ({ ...f, creatorId: e.target.value }))}
+                placeholder="Defaults to your UID"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-arvdoul-surface border border-arvdoul-border text-xs text-white outline-none font-mono"
+              />
+            </div>
+          </div>
+          <p className="text-[11px] text-arvdoul-text-secondary">
+            Milestone coin escrow requires distinct Sponsor and Creator user IDs.
+          </p>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="bp-comp" className="block text-xs font-semibold mb-1">Compensation (USD)</label>

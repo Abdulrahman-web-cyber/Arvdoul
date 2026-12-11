@@ -520,13 +520,19 @@ module.exports = {
 // ---------------------------------------------------------------------------
 
 const Stripe = require('stripe');
-const { getUserIdFromContext, getRuntimeConfig, assertAdmin } = require('./auth');
+const { getUserIdFromContext, getRuntimeConfig, assertAdminRole } = require('./auth');
 const { checkRateLimit } = require('./rateLimit');
 const {
   CREATOR_PAYOUT_CURRENCIES,
   MIN_CREATOR_PAYOUT_MINOR,
   MAX_CREATOR_PAYOUT_MINOR,
 } = require('./levelConfig.cjs');
+const {
+  validatePayoutJurisdiction,
+  CREATOR_TAX_CLASSIFICATIONS,
+  TAX_DECLARATION_STATUSES,
+  normalizeCountryCode,
+} = require('./jurisdictionCatalog.cjs');
 
 let stripeClient = null;
 function getStripe() {
@@ -836,7 +842,12 @@ module.exports.requestCreatorPayout = functions.https.onCall(async (data, contex
 });
 
 module.exports.adminListCreatorPayouts = functions.https.onCall(async (data, context) => {
-  const adminUid = await assertAdmin(context);
+  const { uid: adminUid } = await assertAdminRole(context, [
+    'finance_viewer',
+    'payout_reviewer',
+    'financial_admin',
+    'super_admin',
+  ]);
   await checkRateLimit(adminUid, 'adminListCreatorPayouts', 30, 60000);
   const limit = Math.min(Math.max(Number(data?.limit) || 100, 1), 200);
   const status = String(data?.status || 'awaiting');
@@ -886,8 +897,7 @@ module.exports.getCreatorPayouts = functions.https.onCall(async (data, context) 
 });
 
 module.exports.approveCreatorPayout = functions.https.onCall(async (data, context) => {
-  await assertAdmin(context);
-  const adminUid = getUserIdFromContext(context);
+  const { uid: adminUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
   if (!(await isFlagEnabled('monetization.creator_payouts'))) {
     throw new functions.https.HttpsError('failed-precondition', 'Creator payouts are currently paused by feature flag monetization.creator_payouts.');
   }
@@ -1087,8 +1097,7 @@ module.exports.approveCreatorPayout = functions.https.onCall(async (data, contex
 });
 
 module.exports.rejectCreatorPayout = functions.https.onCall(async (data, context) => {
-  await assertAdmin(context);
-  const adminUid = getUserIdFromContext(context);
+  const { uid: adminUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
   const payoutId = String(data?.payoutId || '').trim();
   if (!payoutId) throw new functions.https.HttpsError('invalid-argument', 'payoutId is required.');
   const reason = String(data?.reason || '').trim().slice(0, 500);
@@ -1236,4 +1245,216 @@ module.exports.sendCreatorTip = functions.https.onCall(async (data, context) => 
   });
 
   return { success: true, tip: result };
+});
+
+// ---------------------------------------------------------------------------
+// User billing history (purchased vs promotional breakdown, receipts, invoices)
+// & non-sensitive Creator Tax Profile declarations
+// ---------------------------------------------------------------------------
+
+function toIsoSafe(ts) {
+  if (!ts) return null;
+  if (typeof ts.toDate === 'function') return ts.toDate().toISOString();
+  if (ts instanceof Date) return ts.toISOString();
+  if (typeof ts === 'string') return ts;
+  return null;
+}
+
+module.exports.getUserBillingHistory = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'getUserBillingHistory', 30, 60000);
+
+  const [
+    privateSnap,
+    publicSnap,
+    allocSnap,
+    ordersSnap,
+    subSnap,
+    invoiceSnap,
+    taxSnap,
+  ] = await Promise.all([
+    db.collection('users_private').doc(uid).get(),
+    db.collection('users').doc(uid).get(),
+    db.collection('coin_allocations')
+      .where('uid', '==', uid)
+      .where('remainingCoins', '>', 0)
+      .orderBy('createdAt', 'asc')
+      .limit(200)
+      .get()
+      .catch(() => db.collection('coin_allocations').where('uid', '==', uid).limit(200).get()),
+    db.collection('payment_orders')
+      .where('uid', '==', uid)
+      .orderBy('createdAt', 'desc')
+      .limit(30)
+      .get()
+      .catch(() => db.collection('payment_orders').where('uid', '==', uid).limit(30).get()),
+    db.collection('subscriptions').doc(uid).get(),
+    db.collection('platform_revenue')
+      .where('userId', '==', uid)
+      .where('type', '==', 'subscription_invoice')
+      .orderBy('createdAt', 'desc')
+      .limit(20)
+      .get()
+      .catch(() => db.collection('platform_revenue').where('userId', '==', uid).limit(40).get()),
+    db.collection('creator_tax_profiles').doc(uid).get(),
+  ]);
+
+  const priv = privateSnap.exists ? (privateSnap.data() || {}) : {};
+  const pub = publicSnap.exists ? (publicSnap.data() || {}) : {};
+  const rawCoins = priv.coins !== undefined ? Number(priv.coins) : Number(pub.coins || 0);
+  const rawLocked = priv.lockedCoins !== undefined ? Number(priv.lockedCoins) : Number(pub.lockedCoins || 0);
+  const totalCoins = Math.max(0, Math.round(rawCoins || 0));
+  const lockedCoins = Math.max(0, Math.round(rawLocked || 0));
+  const spendableCoins = Math.max(0, totalCoins - lockedCoins);
+
+  let purchasedAllocatedCoins = 0;
+  let purchasedRemainingValueMinor = 0;
+  for (const d of allocSnap.docs || []) {
+    const row = d.data() || {};
+    const rem = Math.max(0, Math.round(Number(row.remainingCoins) || 0));
+    if (rem <= 0) continue;
+    purchasedAllocatedCoins += rem;
+    purchasedRemainingValueMinor += allocationValue(d);
+  }
+  const promotionalOrUnallocatedCoins = Math.max(0, totalCoins - purchasedAllocatedCoins);
+
+  const paymentOrders = (ordersSnap.docs || [])
+    .map((d) => {
+      const row = d.data() || {};
+      return {
+        id: d.id,
+        productId: row.productId || null,
+        productType: row.productType || 'coin_package',
+        provider: row.provider || 'stripe',
+        storefront: row.storefront || 'web',
+        currency: String(row.currency || 'USD').toUpperCase(),
+        amountMinor: asMinor(row.amountMinor),
+        taxMinor: asMinor(row.taxMinor),
+        feeMinor: asMinor(row.feeMinor),
+        netSettledMinor: asMinor(row.netSettledMinor),
+        status: row.status || 'unknown',
+        createdAt: toIsoSafe(row.createdAt),
+        verifiedAt: toIsoSafe(row.verifiedAt),
+      };
+    })
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(0, 30);
+
+  const subscriptionInvoices = (invoiceSnap.docs || [])
+    .map((d) => ({ id: d.id, ...(d.data() || {}) }))
+    .filter((row) => row.type === 'subscription_invoice')
+    .map((row) => ({
+      id: row.id,
+      invoiceId: row.invoiceId || row.id,
+      tier: row.tier || null,
+      currency: String(row.currency || 'USD').toUpperCase(),
+      grossCents: asMinor(row.grossCents),
+      taxCents: asMinor(row.taxCents),
+      billingReason: row.billingReason || null,
+      createdAt: toIsoSafe(row.createdAt),
+    }))
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(0, 20);
+
+  const subData = subSnap.exists ? (subSnap.data() || {}) : null;
+  const taxData = taxSnap.exists ? (taxSnap.data() || {}) : null;
+
+  return {
+    success: true,
+    walletBreakdown: {
+      totalCoins,
+      lockedCoins,
+      spendableCoins,
+      purchasedAllocatedCoins,
+      purchasedRemainingValueMinor,
+      promotionalOrUnallocatedCoins,
+    },
+    subscription: subData
+      ? {
+          status: subData.status || 'inactive',
+          tier: subData.tier || null,
+          cancelAtPeriodEnd: Boolean(subData.cancelAtPeriodEnd),
+          currentPeriodEnd: toIsoSafe(subData.currentPeriodEnd),
+          lastFailedInvoice: subData.lastFailedInvoice || null,
+          lastPaymentFailedAt: toIsoSafe(subData.lastPaymentFailedAt),
+        }
+      : null,
+    paymentOrders,
+    subscriptionInvoices,
+    creatorTaxProfile: taxData
+      ? {
+          taxCountry: taxData.taxCountry || null,
+          classification: taxData.classification || null,
+          taxFormStatus: taxData.taxFormStatus || 'unverified',
+          legalEntityName: taxData.legalEntityName || '',
+          payoutJurisdictionSupported: Boolean(taxData.payoutJurisdictionSupported),
+          payoutCurrency: taxData.payoutCurrency || null,
+          updatedAt: toIsoSafe(taxData.updatedAt),
+        }
+      : null,
+  };
+});
+
+module.exports.updateCreatorTaxProfile = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'updateCreatorTaxProfile', 10, 60000);
+
+  const payload = data && typeof data === 'object' ? data : {};
+  if ('ssn' in payload || 'tin' in payload || 'ein' in payload || 'taxId' in payload || 'passportNumber' in payload) {
+    throw new functions.https.HttpsError(
+      'invalid-argument',
+      'Raw government tax identification numbers are never stored in Arvdoul. Complete tax identity verification directly through Stripe Connect.'
+    );
+  }
+
+  const countryCode = normalizeCountryCode(payload.countryCode || payload.taxCountry);
+  if (!countryCode) {
+    throw new functions.https.HttpsError('invalid-argument', 'A valid 2-letter ISO country code is required.');
+  }
+
+  const classification = String(payload.classification || '').trim();
+  if (!CREATOR_TAX_CLASSIFICATIONS[classification]) {
+    throw new functions.https.HttpsError('invalid-argument', 'Valid creator tax classification is required.');
+  }
+
+  const taxFormStatus = String(payload.taxFormStatus || 'declared').trim();
+  if (!TAX_DECLARATION_STATUSES.includes(taxFormStatus)) {
+    throw new functions.https.HttpsError('invalid-argument', 'Invalid tax declaration status.');
+  }
+
+  const legalEntityName = String(payload.legalEntityName || '').trim().slice(0, 120);
+  const jurisdiction = validatePayoutJurisdiction(countryCode);
+
+  const profilePatch = {
+    userId: uid,
+    taxCountry: countryCode,
+    classification,
+    taxFormStatus,
+    legalEntityName,
+    payoutJurisdictionSupported: jurisdiction.allowed,
+    payoutCurrency: jurisdiction.currency || null,
+    jurisdictionGuidance: jurisdiction.guidance || null,
+    updatedAt: serverTS(),
+  };
+
+  await Promise.all([
+    db.collection('creator_tax_profiles').doc(uid).set(profilePatch, { merge: true }),
+    db.collection('payout_settings').doc(uid).set({
+      countryCode,
+      payoutCurrency: jurisdiction.currency || null,
+      taxCountry: countryCode,
+      taxClassification: classification,
+      taxDeclarationStatus: taxFormStatus,
+      updatedAt: serverTS(),
+    }, { merge: true }),
+  ]);
+
+  return {
+    success: true,
+    creatorTaxProfile: {
+      ...profilePatch,
+      updatedAt: new Date().toISOString(),
+    },
+    jurisdiction,
+  };
 });

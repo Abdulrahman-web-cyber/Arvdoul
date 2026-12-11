@@ -127,7 +127,7 @@ describe('Wave 1 Priority 3 — Monetization, Stripe idempotency, payouts & ledg
 
   test('createPayoutAccount reuses existing stripeAccountId and validates returnUrl', () => {
     const start = monSrc.indexOf('exports.createPayoutAccount');
-    const body = monSrc.slice(start, start + 2000);
+    const body = monSrc.slice(start, start + 2500);
     expect(body).toMatch(/sanitizePayoutReturnUrl/);
     expect(body).toMatch(/existingSettings\.stripeAccountId/);
     expect(body).toMatch(/existingSettings\.status === 'ready'/);

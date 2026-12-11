@@ -48,7 +48,7 @@ service cloud.firestore {
         // (client `CountersManager` inside the follow/unfollow transactions) and
         // mirrored onto the doc by `functions/userCounters.js`. A client write
         // would let an owner mint a standing they do not have (N431).
-        'followerCount', 'followingCount',
+        'followerCount', 'followingCount', 'friendCount',
         // The published-post count is maintained by the server-side
         // `functions/userCounters.js#onPostWrite` trigger (a net delta per post
         // create/publish/delete) and reconciled by `reconcileUserPostCounts`. A
@@ -497,6 +497,7 @@ service cloud.firestore {
         // Counts are server-mirrored (N431); a client may only seed them at 0.
         request.resource.data.get('followerCount', null) == 0 &&
         request.resource.data.get('followingCount', null) == 0 &&
+        request.resource.data.get('friendCount', null) == 0 &&
         request.resource.data.get('postCount', null) == 0 &&
         !request.resource.data.keys().hasAny([
           'roles', 'role', 'policyStanding', 'creatorStatus', 'creatorTier',
@@ -2074,6 +2075,33 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow write: if false;
     }
+    match /reconciliation_findings/{findingId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /media_cost_ledger/{entryId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /stripe_webhook_events/{eventId} {
+      allow read, write: if false;
+    }
+    match /event_tickets/{ticketId} {
+      allow read: if isSignedIn() && (
+        resource.data.userId == uid() ||
+        resource.data.organizerId == uid() ||
+        isAdmin()
+      );
+      allow write: if false;
+    }
+    match /brand_collab_escrows/{escrowId} {
+      allow read: if isSignedIn() && (
+        resource.data.sponsorId == uid() ||
+        resource.data.creatorId == uid() ||
+        isAdmin()
+      );
+      allow write: if false;
+    }
     match /affiliate_links/{linkId} {
       allow read: if isSignedIn();
       allow write: if false;
@@ -2374,6 +2402,16 @@ service cloud.firestore {
         isAdmin()
       );
       allow write: if false;
+      match /milestones/{milestoneId} {
+        allow read: if isSignedIn() && (
+          isAdmin() ||
+          (exists(/databases/$(database)/documents/brand_partnerships/$(partnershipId)) && (
+            get(/databases/$(database)/documents/brand_partnerships/$(partnershipId)).data.creatorId == uid() ||
+            get(/databases/$(database)/documents/brand_partnerships/$(partnershipId)).data.brandId == uid()
+          ))
+        );
+        allow write: if false;
+      }
     }
 
     // ==================== COLLECTIONS (saved posts) ====================
@@ -3197,6 +3235,14 @@ service cloud.firestore {
     }
     match /migration_checkpoints/{jobId} {
       allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // ==================== AUTHORITATIVE FRIEND PAIRS (server-managed) ====================
+    // Maintained by functions/userCounters.js#onFollowWrite & reconcileUserFriendCounts.
+    // Participants may read their own mutual-friend pair rows; clients never write directly.
+    match /friend_pairs/{pairId} {
+      allow read: if isSignedIn() && (uid() in resource.data.participants || isAdmin());
       allow write: if false;
     }
 

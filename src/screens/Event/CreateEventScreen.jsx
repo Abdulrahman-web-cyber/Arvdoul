@@ -19,6 +19,7 @@ import {
 } from '../../utils/imageUploadUtils.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { COINS_PER_DOLLAR, CREATOR_SHARE_RATE } from '../../shared/levelConfig.cjs';
 
 const toDateInput = (value) => {
   const d = value?.toDate?.() || (value ? new Date(value) : null);
@@ -116,9 +117,14 @@ const CreateEventScreen = () => {
   // Handle ticket tier changes
   const updateTicketTier = useCallback((index, field, value) => {
     const newTiers = [...formData.tickets.tiers];
-    newTiers[index] = { ...newTiers[index], [field]: value };
-    
-    const isFree = newTiers.every(t => t.price === 0);
+    const updated = { ...newTiers[index], [field]: value };
+    if (field === 'price') {
+      const usd = Math.max(0, Number(value) || 0);
+      updated.priceCoins = usd > 0 ? Math.round(usd * COINS_PER_DOLLAR) : 0;
+    }
+    newTiers[index] = updated;
+
+    const isFree = newTiers.every((t) => !(Number(t.price) > 0));
     handleNestedChange('tickets', 'tiers', newTiers);
     handleNestedChange('tickets', 'isFree', isFree);
   }, [formData.tickets.tiers, handleNestedChange]);
@@ -757,11 +763,16 @@ const CreateEventScreen = () => {
                 <h4 className="font-semibold text-purple-900 dark:text-purple-200 mb-2">
                   Summary
                 </h4>
-                <div className="space-y-1 text-sm text-purple-800 dark:text-purple-300">
+                <div className="space-y-1 text-sm text-purple-800 dark:text-purple-300 tabular-nums">
                   <p><strong>Title:</strong> {formData.title}</p>
                   <p><strong>Type:</strong> {formData.type}</p>
                   <p><strong>Date:</strong> {formData.startDate} at {formData.startTime}</p>
-                  <p><strong>Tickets:</strong> {formData.tickets.isFree ? 'Free' : 'Paid'}</p>
+                  <p><strong>Tickets:</strong> {formData.tickets.isFree ? 'Free' : 'Paid (coin checkout)'}</p>
+                  {!formData.tickets.isFree && (
+                    <p className="text-xs opacity-90 pt-1">
+                      Attendees pay in purchased coins ({COINS_PER_DOLLAR} coins per $1.00). Organizers receive {Math.round(CREATOR_SHARE_RATE * 100)}% of eligible net settlement into creator earnings.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

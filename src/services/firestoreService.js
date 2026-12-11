@@ -799,13 +799,17 @@ class EnterpriseFirestoreService {
         conditions.push(where('isDeleted', '==', false));
         conditions.push(where('visibility', '==', 'public'));
       }
-      if (!options.forceRefresh && Number.isFinite(preloadedLikes) && preloadedLikes > 0) {
+      const hasExplicitZeroLikes =
+        Number.isFinite(preloadedLikes) &&
+        preloadedLikes === 0 &&
+        (options.postsCount === 0 || 'likesCount' in (options.profileMetrics || {}));
+      if (!options.forceRefresh && Number.isFinite(preloadedLikes) && (preloadedLikes > 0 || hasExplicitZeroLikes)) {
         this.cache.set(cacheKey, preloadedLikes);
         return preloadedLikes;
       }
       const profileSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
       const serverTotal = Number(profileSnap?.exists?.() ? (profileSnap.data()?.metrics?.likesCount ?? profileSnap.data()?.metrics?.totalLikes) : NaN);
-      if (!options.forceRefresh && Number.isFinite(serverTotal) && serverTotal > 0) {
+      if (!options.forceRefresh && Number.isFinite(serverTotal) && (serverTotal > 0 || (serverTotal === 0 && options.postsCount === 0))) {
         this.cache.set(cacheKey, serverTotal);
         return serverTotal;
       }

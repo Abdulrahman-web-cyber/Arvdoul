@@ -32,6 +32,7 @@ const {
   reverseCreatorPayoutTransfer,
 } = require('./creatorFinance');
 const { isFlagEnabled } = require('./featureFlags');
+const { validatePayoutJurisdiction } = require('./jurisdictionCatalog.cjs');
 
 // ----------------------------------------------------------------------
 // CONSTANTS & ENVIRONMENT CONFIG
@@ -1456,7 +1457,40 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
   }
 
   const db = admin.firestore();
+  const eventId = event?.id ? String(event.id) : null;
+  const eventRef = eventId ? db.collection('stripe_webhook_events').doc(eventId) : null;
 
+  if (eventRef) {
+    try {
+      const claim = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(eventRef);
+        const existing = snap.exists ? snap.data() : null;
+        if (existing?.status === 'processed') {
+          return { duplicate: true };
+        }
+        tx.set(eventRef, {
+          eventId,
+          type: event.type || 'unknown',
+          status: 'processing',
+          attempts: admin.firestore.FieldValue.increment(1),
+          ...(snap.exists ? {} : { createdAt: admin.firestore.FieldValue.serverTimestamp() }),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+        return { duplicate: false };
+      });
+      if (claim.duplicate) {
+        res.json({ received: true, duplicate: true });
+        return;
+      }
+    } catch (claimErr) {
+      logger.warn('Stripe webhook event dedupe claim failed; proceeding safely', {
+        eventId,
+        error: claimErr?.message,
+      });
+    }
+  }
+
+  try {
   switch (event.type) {
     case 'invoice.payment_succeeded': {
       const invoice = event.data.object;
@@ -1833,7 +1867,49 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
       logger.info('Unhandled webhook event type', { type: event.type });
   }
 
+  if (eventRef) {
+    await eventRef.set({
+      status: 'processed',
+      processedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true }).catch(() => {});
+  }
+
   res.json({ received: true });
+  } catch (err) {
+    logger.error('Stripe webhook handler failed', {
+      eventId,
+      type: event?.type || null,
+      error: err?.message,
+    });
+    if (eventRef) {
+      await eventRef.set({
+        status: 'failed',
+        lastError: String(err?.message || 'Unknown webhook error').slice(0, 500),
+        failedAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true }).catch(() => {});
+    }
+    const alertId = eventId || `evt_${Date.now()}`;
+    await Promise.allSettled([
+      db.collection('admin_notifications').doc(`stripe_wh_err_${alertId}`).set({
+        type: 'stripe_webhook_failed',
+        eventId,
+        eventType: event?.type || 'unknown',
+        error: String(err?.message || 'Unknown webhook error').slice(0, 500),
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true }),
+      db.collection('payment_reconciliation').doc(`wh_${alertId}`).set({
+        type: 'stripe_webhook_failed',
+        status: 'unsettled_payment',
+        eventId,
+        eventType: event?.type || 'unknown',
+        error: String(err?.message || 'Unknown webhook error').slice(0, 500),
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true }),
+    ]);
+    res.status(500).json({ received: false, error: 'Webhook processing failed' });
+  }
 });
 
 // ----------------------------------------------------------------------
@@ -2896,6 +2972,15 @@ exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
     const uid = getUserIdFromContext(context);
     const { countryCode = 'US', returnUrl } = data || {};
     await checkRateLimit(uid, 'createPayoutAccount', 5, 60000);
+
+    const jurisdiction = validatePayoutJurisdiction(countryCode);
+    if (!jurisdiction.allowed) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        `${jurisdiction.reason} ${jurisdiction.guidance}`.trim()
+      );
+    }
+
     const stripe = getStripe();
     if (!stripe) throw new functions.https.HttpsError('failed-precondition', 'Payouts are not configured yet.');
 
@@ -2914,10 +2999,10 @@ exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
     if (!accountId) {
       const account = await stripe.accounts.create({
         type: 'express',
-        country: countryCode,
+        country: jurisdiction.code,
         email: await getUserEmail(uid),
         capabilities: { transfers: { requested: true } },
-        metadata: { userId: uid },
+        metadata: { userId: uid, countryCode: jurisdiction.code },
       }, { idempotencyKey: `payout_account_${uid}` });
       accountId = account.id;
     }
@@ -2932,6 +3017,9 @@ exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
 
     await payoutSettingsRef.set({
       stripeAccountId: accountId,
+      countryCode: jurisdiction.code,
+      payoutCurrency: jurisdiction.currency,
+      railsLabel: jurisdiction.railsLabel,
       status: existingSettings.status === 'ready' ? 'ready' : 'onboarding',
       onboardingUrl: link.url,
       updatedAt: serverTS(),
@@ -2943,8 +3031,19 @@ exports.createPayoutAccount = functions.https.onCall(async (data, context) => {
       { merge: true }
     );
 
-    logEvent('payout_account_created', { uid, accountId, reused: Boolean(existingSettings.stripeAccountId) });
-    return { success: true, onboardingUrl: link.url, accountId };
+    logEvent('payout_account_created', {
+      uid,
+      accountId,
+      countryCode: jurisdiction.code,
+      reused: Boolean(existingSettings.stripeAccountId),
+    });
+    return {
+      success: true,
+      onboardingUrl: link.url,
+      accountId,
+      countryCode: jurisdiction.code,
+      payoutCurrency: jurisdiction.currency,
+    };
   } catch (err) { throw handleError(err); }
 });
 

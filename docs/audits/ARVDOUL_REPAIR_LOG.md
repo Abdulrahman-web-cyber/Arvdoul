@@ -388,3 +388,44 @@ performed.
 - **N753** — `useAdaptiveMaterial` resolves liquid/frosted/solid tiers from lite mode, blur capability and reduced transparency; `GlassCard`/`GlassButton` gate motion on it.
 - Added `ScreenHeader` and migrated the conversation-settings fallback header.
 - Verification: 301 suites, 3065 passed, 5 skipped, 3070 total; lint 0 warnings; build exit 0.
+
+---
+
+## Batch 13 — Profile/Connections O(1) counts & Monetization Master Directive completion
+
+Scope: (1) Authoritative O(1) `friendCount`, demand-driven cache-first Connections/Profile loading, and precise graph-cache invalidation; (2) Platform-wide monetization financial integrity, RBAC, FX normalization, billing history, creator tax declarations, payout jurisdiction gating, modeled media cost telemetry, reconciliation triage, paid event ticketing, brand collab milestone escrow, advertising invoicing/expiry, and commercial UI parity across 5 screens.
+
+### Key Repairs & Additions
+
+- **Profile / Connections O(1) `friendCount` & cache precision**:
+  - `functions/userCounters.js`, `firestore.rules`, `firestore.indexes.json`: authoritative `friend_pairs` edge maintenance (`friendCount` on `users/{uid}`) with security rules and index support.
+  - `src/services/socialGraphService.js`, `src/store/profileStore.js`, `src/screens/Connections/ConnectionsScreen.jsx`: cache-first / demand-driven connection tab fetching, O(1) friend count reads instead of repeated set-intersection scans, request deduplication, and scoped graph-cache invalidation (`friendPairsAndConnectionsSpeed.test.js`).
+- **Financial Core, RBAC & FX Integrity**:
+  - `src/shared/financialMath.cjs`, `src/shared/jurisdictionCatalog.cjs` (synced to `functions/`), `functions/auth.js`: canonical minor-unit FX conversion (`normalizeCurrencyCode`, `convertMinorAmountToUsdCents`), multi-role financial RBAC (`assertAdminRole` with `finance_viewer`, `payout_reviewer`, `refund_operator`, `fraud_investigator`, `financial_admin`, `super_admin`), and jurisdiction/tax catalog (`CREATOR_TAX_CLASSIFICATIONS`, `TAX_DECLARATION_STATUSES`, `validatePayoutJurisdiction`).
+  - `functions/financialEngine.js`, `functions/creatorFinance.js`, `functions/monetization.js`, `functions/withdrawalSettlement.js`: double-entry journals (`financial_journals`, `financial_journal_entries`), `getUserBillingHistory` (Stripe orders, subscription invoices, tax profile summary), `updateCreatorTaxProfile` (classification/status metadata only; zero raw TIN/SSN/EIN storage), reconciliation finding triage (`adminUpdateReconciliationFinding`), user financial inspection (`adminInspectUserFinance`), audited balance adjustments (`adminAdjustCoinBalance`), and zero-circular-require `functions/admin.js#writeAudit`.
+  - `functions/mediaCosts.js`, `functions/video.js`: idempotent `media_cost_ledger` tracking explicitly marked `costBasis: 'modeled_mux_estimate'` (`isEstimated: true`) surfaced in `getFinancialHealthReport` (never claiming live GCP/Mux billing invoice ingestion).
+- **Commercial Verticals & Hygiene**:
+  - `functions/events.js`, `src/screens/Event/EventDetailScreen.jsx`: paid event ticket issuance/refund accounting (`monetization.paid_events`), admin-override audit logging, and structured error logging.
+  - `functions/collaboration.js`: brand collaboration milestone escrow funding/release (`monetization.brand_collabs`) + `writeAudit` on admin escrow release.
+  - `functions/advertising.js`: `listAdInvoices`, scheduled `expireEndedAdCampaigns`, FX-normalized billing ledger/disputes (`advertisingAuthGuard.test.js` updated to 17 callables).
+  - Removed orphaned dead `src/components/messaging/SafetyNumberModal.jsx` (pinned absent by `noFabricatedData.test.js`).
+- **Commercial Screens**:
+  - `src/screens/Economy/WalletScreen.jsx`: reserve-backing breakdown (`purchasedAllocatedCoins`, `purchasedRemainingValueMinor`, `promotionalOrUnallocatedCoins`, `lockedCoins`), Stripe Orders & Subscription Invoices history, and `monetization.coin_purchases` feature-flag gating.
+  - `src/screens/CoinsScreen.jsx`: coin vault reserve breakdown, `past_due`/`unpaid` renewal banner (routed to `/subscription`), and Verified Stripe Payment Receipts list.
+  - `src/screens/SubscriptionScreen.jsx`: `past_due`/`unpaid`/`lastFailedInvoice` banner, Membership Invoices history, and feature-flag pause banner.
+  - `src/screens/CreatorPayoutScreen.jsx`: interactive payout jurisdiction `<select>` (replacing hardcoded `'US'`), Creator Tax Classification & Declaration card (`updateCreatorTaxProfile`), and CSV export for payouts & earnings ledger.
+  - `src/screens/Admin/AdminEconomyScreen.jsx`: RBAC role visibility/action gating, Modeled Mux Media Cost Telemetry panel, Reconciliation Findings triage workflow, and User Finance Inspector tab.
+
+### Verification
+
+- `npm run sync:shared` + `node --check functions/*.js` + `node scripts/firebaseCostAnalyzer.cjs` → exit 0.
+- `npm run lint` (`eslint src/ functions/ --ext .js,.jsx`) → 0 errors, 0 warnings (verified after final function lint fix).
+- `npm run build` (`compile_applet`) → exit 0.
+- Targeted & regression Jest suites (`friendPairsAndConnectionsSpeed`, `monetizationMasterIntegrity`, `financialSustainability`, `sharedConfigSync`, `functionsContract`, `deployIntegrity`, `callableAuthGate`, `advertisingAuthGuard`, `adminAuditGuard`, `noSwallowedErrors`, `routeIntegrityGuard`, `wave1Integrity`, etc.) and full non-emulator suite (`--testPathIgnorePatterns='platformSystemsJourneys|twoAccountJourneys'`) → **310/310 suites passed, 3126 passed, 5 skipped (3131 total)**; no emulator/Java 21+ available locally, so emulator-backed suites (`platformSystemsJourneys`, `twoAccountJourneys`, live rules-unit-testing checks inside `firestoreRulesCompile`) remain unrun locally.
+
+### External Production Prerequisites (Not Executed in Workspace)
+
+- Configure live secrets in Cloud Functions / Secret Manager (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_WEBHOOK_SECRET`, and `VITE_STRIPE_PUBLISHABLE_KEY` on client) and test live Stripe webhook / 3DS / Connect Express onboarding + Tax TIN collection in Stripe dashboard.
+- Connect real GCP BigQuery Billing Export / Mux usage invoice feeds if billed (rather than modeled `media_cost_ledger` estimates) actuals are desired.
+- Deploy updated `firestore.rules`, `firestore.indexes.json`, and `functions` manually outside this workspace (`firebase deploy --only firestore:rules,firestore:indexes,functions`).
+

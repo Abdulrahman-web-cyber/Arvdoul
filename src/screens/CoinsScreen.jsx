@@ -14,12 +14,13 @@ import { unknownNumber } from '../lib/unknownNumber.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { MIN_CREATOR_PAYOUT_MINOR, MAX_ADS_PER_USER_PER_DAY, COIN_PACKAGES as COIN_PACKAGES_CANONICAL, SUBSCRIPTION_TIERS as SUBSCRIPTION_TIERS_CANONICAL } from '../shared/levelConfig.cjs';
 
-import { Coins, Crown, Zap, Rocket, Star, CheckCircle, Shield, Gift, TrendingUp, Play, History, Banknote, Loader2, Sparkles, Send, Search, X, Check, Megaphone } from "lucide-react";
+import { Coins, Crown, Zap, Rocket, Star, CheckCircle, Shield, Gift, TrendingUp, Play, History, Banknote, Loader2, Sparkles, Send, Search, X, Check, Megaphone, AlertTriangle, Receipt } from "lucide-react";
 import PaymentModal from '../components/Shared/PaymentModal';
 import CoinStackIcon from '../components/Shared/CoinStackIcon';
 import { LazyImage } from '../components/Shared/LazyImage';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { adMobService, getAdNetworkConfig } from '../services/adMobService.js';
+import { callFunction, FUNCTIONS } from '../services/callableService.js';
 import { searchUsers } from '../services/userService.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { logger } from '../utils/Logger.js';
@@ -76,6 +77,7 @@ export default function CoinsScreen() {
   const [paymentPkg, setPaymentPkg] = useState(null); // coin package being bought
   const [subTier, setSubTier] = useState(null); // subscription tier being bought
   const [currentSub, setCurrentSub] = useState(null);
+  const [billingHistory, setBillingHistory] = useState(null);
   const [confirmingCancelSub, setConfirmingCancelSub] = useState(false);
   const [cancelingSub, setCancelingSub] = useState(false);
 
@@ -137,12 +139,16 @@ export default function CoinsScreen() {
     try {
       const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
       if (!monetization && seq === balanceSeqRef.current) setMonetization(svc);
-      const bal = await svc.getBalance(targetUid);
+      const [bal, billingRes] = await Promise.all([
+        svc.getBalance(targetUid),
+        callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY).catch(() => null),
+      ]);
       if (seq !== balanceSeqRef.current) return;
       // An unknown balance stays null (renders —); coercing it to 0 would
       // claim an empty wallet the read never confirmed.
       const value = typeof bal === 'number' ? bal : (bal?.coins ?? bal?.balance ?? null);
       setBalance(value === null ? null : Number(value));
+      setBillingHistory(billingRes?.success ? billingRes : null);
     } catch (err) {
       if (seq === balanceSeqRef.current) {
         toast.error('Could not load your coin balance.');
@@ -583,6 +589,55 @@ export default function CoinsScreen() {
               </div>
             </div>
           </div>
+
+          {billingHistory?.walletBreakdown && (
+            <div className={cn("mt-5 pt-4 border-t grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs tabular-nums", colors.border)}>
+              <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200/80")}>
+                <span className={cn("block text-[11px]", colors.secondary)}>Purchased-Allocated</span>
+                <span className="text-base font-bold text-emerald-600 dark:text-emerald-400">
+                  {Number(billingHistory.walletBreakdown.purchasedAllocatedCoins || 0).toLocaleString()} Coins
+                </span>
+                <span className={cn("block text-[11px]", colors.secondary)}>
+                  ${(Number(billingHistory.walletBreakdown.purchasedRemainingValueMinor || 0) / 100).toFixed(2)} Stripe-backed
+                </span>
+              </div>
+              <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200/80")}>
+                <span className={cn("block text-[11px]", colors.secondary)}>Promo / Unallocated</span>
+                <span className={cn("text-base font-bold", colors.text)}>
+                  {Number(billingHistory.walletBreakdown.promotionalOrUnallocatedCoins || 0).toLocaleString()} Coins
+                </span>
+                <span className={cn("block text-[11px]", colors.secondary)}>Non-cash utility balance</span>
+              </div>
+              <div className={cn("p-3 rounded-2xl border", isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200/80")}>
+                <span className={cn("block text-[11px]", colors.secondary)}>Locked / Escrow</span>
+                <span className="text-base font-bold text-amber-500">
+                  {Number(billingHistory.walletBreakdown.lockedCoins || 0).toLocaleString()} Coins
+                </span>
+                <span className={cn("block text-[11px]", colors.secondary)}>Pending holds &amp; milestones</span>
+              </div>
+            </div>
+          )}
+
+          {(billingHistory?.subscription?.status === 'past_due' ||
+            billingHistory?.subscription?.status === 'unpaid' ||
+            billingHistory?.subscription?.lastFailedInvoice) && (
+            <div className="mt-4 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                <span>
+                  Your membership renewal is <strong>{billingHistory.subscription.status || 'past_due'}</strong>
+                  {billingHistory.subscription.lastFailedInvoice ? ` (invoice #${billingHistory.subscription.lastFailedInvoice})` : ''}.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/subscription')}
+                className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-rose-600 text-white font-semibold cursor-pointer shrink-0"
+              >
+                Review Billing
+              </button>
+            </div>
+          )}
         </motion.div>
 
         {/* Buy Coins */}
@@ -923,6 +978,60 @@ export default function CoinsScreen() {
             </button>
           )}
         </section>
+
+        {/* Verified Stripe Receipts */}
+        {billingHistory && ((billingHistory.paymentOrders || []).length > 0 || (billingHistory.subscriptionInvoices || []).length > 0) && (
+          <section className={cn("rounded-2xl p-6 border", colors.card, colors.border)}>
+            <h2 className={cn("text-lg font-bold flex items-center gap-2 mb-4", colors.text)}>
+              <Receipt className="w-5 h-5 text-emerald-500 shrink-0" />
+              <span>Verified Stripe Payment Receipts</span>
+            </h2>
+            <div className="space-y-2">
+              {(billingHistory.paymentOrders || []).map((ord) => (
+                <div
+                  key={ord.id}
+                  className={cn(
+                    "flex items-center justify-between p-3.5 rounded-xl border text-xs",
+                    isDark ? "bg-[#08102C] border-white/[0.1]" : "bg-slate-50/70 border-slate-200/80"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <p className={cn("font-semibold capitalize truncate", colors.text)}>
+                      {String(ord.productType || 'coin_package').replace(/_/g, ' ')} · {ord.productId || ord.id}
+                    </p>
+                    <p className={cn("text-[11px] tabular-nums", colors.secondary)}>
+                      {ord.createdAt ? new Date(ord.createdAt).toLocaleDateString() : '—'} · {ord.status}
+                    </p>
+                  </div>
+                  <div className="text-right font-mono font-bold tabular-nums shrink-0">
+                    ${(Number(ord.amountMinor || 0) / 100).toFixed(2)} {ord.currency || 'USD'}
+                  </div>
+                </div>
+              ))}
+              {(billingHistory.subscriptionInvoices || []).map((inv) => (
+                <div
+                  key={`inv-${inv.id}`}
+                  className={cn(
+                    "flex items-center justify-between p-3.5 rounded-xl border text-xs",
+                    isDark ? "bg-[#08102C] border-white/[0.1]" : "bg-slate-50/70 border-slate-200/80"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <p className={cn("font-semibold capitalize truncate", colors.text)}>
+                      Subscription Invoice · {inv.tier || 'Pro'}
+                    </p>
+                    <p className={cn("text-[11px] tabular-nums", colors.secondary)}>
+                      {inv.createdAt ? new Date(inv.createdAt).toLocaleDateString() : '—'} · #{inv.invoiceId}
+                    </p>
+                  </div>
+                  <div className="text-right font-mono font-bold tabular-nums shrink-0">
+                    ${(Number(inv.grossCents || 0) / 100).toFixed(2)} {inv.currency || 'USD'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Features */}
         <section className={cn("rounded-2xl p-6 sm:p-8 border", colors.card, colors.border)}>

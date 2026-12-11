@@ -438,6 +438,50 @@ class CollaborationService {
     return callFunction(FUNCTIONS.GET_PARTNERSHIP_ANALYTICS, { partnershipId });
   }
 
+  async getPartnershipMilestones(partnershipId) {
+    if (!partnershipId) return [];
+    try {
+      await this.ensureInitialized();
+      const snap = await getDocs(
+        query(
+          collection(this.firestore, 'brand_partnerships', partnershipId, 'milestones'),
+          orderBy('createdAt', 'desc'),
+          limit(30)
+        )
+      );
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (err) {
+      logger.warn('[CollaborationService] getPartnershipMilestones failed', err);
+      return [];
+    }
+  }
+
+  async createCollaborationMilestone({ partnershipId, title, deliverableId = null, coinAmount, dueDate = null }) {
+    return callFunction(FUNCTIONS.CREATE_COLLAB_MILESTONE, {
+      partnershipId,
+      title,
+      deliverableId,
+      coinAmount,
+      dueDate,
+    });
+  }
+
+  async fundCollaborationMilestone({ partnershipId, milestoneId, idempotencyKey = null }) {
+    return callFunction(FUNCTIONS.FUND_COLLAB_MILESTONE, {
+      partnershipId,
+      milestoneId,
+      idempotencyKey: idempotencyKey || `fund_${partnershipId}_${milestoneId}_${Date.now()}`,
+    });
+  }
+
+  async releaseCollaborationMilestone({ partnershipId, milestoneId, idempotencyKey = null }) {
+    return callFunction(FUNCTIONS.RELEASE_COLLAB_MILESTONE, {
+      partnershipId,
+      milestoneId,
+      idempotencyKey: idempotencyKey || `rel_${partnershipId}_${milestoneId}_${Date.now()}`,
+    });
+  }
+
   destroy() {
     this.initialized = false;
     this.initPromise = null;
@@ -490,6 +534,10 @@ const collaborationService = {
   revokeAdAuthorization: (id) => getCollaborationService().revokeAdAuthorization(id),
   listAdAuthorizations: () => getCollaborationService().listAdAuthorizations(),
   getPartnershipAnalytics: (id) => getCollaborationService().getPartnershipAnalytics(id),
+  getPartnershipMilestones: (id) => getCollaborationService().getPartnershipMilestones(id),
+  createCollaborationMilestone: (p) => getCollaborationService().createCollaborationMilestone(p),
+  fundCollaborationMilestone: (p) => getCollaborationService().fundCollaborationMilestone(p),
+  releaseCollaborationMilestone: (p) => getCollaborationService().releaseCollaborationMilestone(p),
   destroy: () => getCollaborationService().destroy(),
   getService: getCollaborationService,
 };

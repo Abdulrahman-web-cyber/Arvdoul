@@ -11,9 +11,12 @@ import { useTheme } from '@context/ThemeContext';
 import { useAuth } from '@context/AuthContext';
 import { cn } from '../lib/utils';
 import { getSubscriptionStatus, createSubscription, cancelSubscription } from '../services/monetizationService.js';
+import { callFunction, FUNCTIONS } from '../services/callableService.js';
+import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { SUBSCRIPTION_TIERS } from '../shared/levelConfig.cjs';
 import PaymentModal from '../components/Shared/PaymentModal';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { AlertTriangle, Receipt } from 'lucide-react';
 
 // Ids, prices and monthly coin grants come from the shared config — the same
 // table `functions/monetization.js#createSubscription` validates against.
@@ -60,19 +63,32 @@ export default function SubscriptionScreen() {
   const { user } = useAuth();
   const isDark = theme !== 'light';
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const coinPurchasesEnabled = useFeatureFlag('monetization.coin_purchases');
   const [loading, setLoading] = useState(null);
   const [selectedTier, setSelectedTier] = useState(null);
   const [currentSubscription, setCurrentSubscription] = useState(null);
   const [subDetails, setSubDetails] = useState(null);
+  const [billingHistory, setBillingHistory] = useState(null);
   const [showManage, setShowManage] = useState(false);
 
   const loadSubscription = useCallback(async () => {
     if (!user?.uid) return;
     try {
-      const status = await getSubscriptionStatus();
-      const activeTier = status?.active ? (status.tier || status.subscription?.tier || null) : null;
-      setCurrentSubscription(activeTier);
-      setSubDetails(status?.active ? (status.subscription || null) : null);
+      const [statusRes, billingRes] = await Promise.allSettled([
+        getSubscriptionStatus(),
+        callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY),
+      ]);
+      if (statusRes.status === 'fulfilled') {
+        const status = statusRes.value;
+        const activeTier = status?.active ? (status.tier || status.subscription?.tier || null) : null;
+        setCurrentSubscription(activeTier);
+        setSubDetails(status?.active ? (status.subscription || null) : null);
+      } else {
+        __log.warn('Subscription status read failed', statusRes.reason?.message);
+      }
+      if (billingRes.status === 'fulfilled' && billingRes.value?.success) {
+        setBillingHistory(billingRes.value);
+      }
     } catch (e) {
       __log.warn('Subscription status read failed', e?.message);
     }
@@ -83,12 +99,16 @@ export default function SubscriptionScreen() {
   }, [loadSubscription]);
 
   const handleSubscribe = useCallback((tier) => {
+    if (!coinPurchasesEnabled) {
+      toast.error('Memberships and coin checkouts are temporarily paused for maintenance.');
+      return;
+    }
     if (!user?.uid) {
       navigate('/login');
       return;
     }
     setSelectedTier(tier);
-  }, [user?.uid, navigate]);
+  }, [coinPurchasesEnabled, user?.uid, navigate]);
 
   const confirmSubscription = useCallback(async (paymentMethodId) => {
     if (!selectedTier || loading) return;
@@ -172,6 +192,48 @@ export default function SubscriptionScreen() {
         </p>
       </motion.div>
 
+      {/* Feature Flag Pause Banner */}
+      {!coinPurchasesEnabled && (
+        <div className="max-w-4xl mx-auto mb-6 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-700 dark:text-amber-300 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>New membership checkouts are temporarily paused by platform controls. Active renewals and coin balances remain unaffected.</span>
+        </div>
+      )}
+
+      {/* Past-Due / Failed Invoice Attention Banner */}
+      {(billingHistory?.subscription?.status === 'past_due' ||
+        billingHistory?.subscription?.status === 'unpaid' ||
+        billingHistory?.subscription?.lastFailedInvoice) && (
+        <div
+          role="alert"
+          className="max-w-4xl mx-auto mb-6 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3.5 text-xs text-rose-700 dark:text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                Membership billing requires attention ({billingHistory.subscription.status || 'payment failed'})
+              </p>
+              <p className="mt-0.5 opacity-90">
+                {billingHistory.subscription.lastFailedInvoice
+                  ? `Invoice #${billingHistory.subscription.lastFailedInvoice} failed renewal.`
+                  : 'Your latest subscription invoice could not be settled.'}{' '}
+                {billingHistory.subscription.lastPaymentFailedAt
+                  ? `Recorded ${new Date(billingHistory.subscription.lastPaymentFailedAt).toLocaleDateString()}. `
+                  : ''}
+                Update your payment method by re-subscribing or cancel auto-renewal to stop retries.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/wallet"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center justify-center shrink-0 whitespace-nowrap"
+          >
+            Inspect Billing
+          </Link>
+        </div>
+      )}
+
       {/* Current Subscription Badge */}
       {currentSubscription && (
         <motion.div
@@ -204,7 +266,7 @@ export default function SubscriptionScreen() {
             <button
               type="button"
               onClick={handleManage}
-              className="text-sky-500 hover:underline text-sm font-semibold cursor-pointer"
+              className="text-sky-500 hover:underline text-sm font-semibold cursor-pointer min-h-[44px] px-2"
             >
               {showManage ? 'Close' : 'Manage'}
             </button>
@@ -225,7 +287,7 @@ export default function SubscriptionScreen() {
                 type="button"
                 onClick={handleCancel}
                 disabled={loading === 'cancel' || Boolean(subDetails?.cancelAtPeriodEnd)}
-                className="px-3 py-1.5 rounded-lg bg-red-500/10 text-red-500 text-xs font-semibold border border-red-500/30 hover:bg-red-500/20 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+                className="min-h-[44px] px-3 py-1.5 rounded-lg bg-red-500/10 text-red-500 text-xs font-semibold border border-red-500/30 hover:bg-red-500/20 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
               >
                 {subDetails?.cancelAtPeriodEnd
                   ? 'Cancellation scheduled'
@@ -330,10 +392,10 @@ export default function SubscriptionScreen() {
                 whileHover={motionEnabled ? { scale: isCurrent ? 1 : 1.01 } : undefined}
                 whileTap={motionEnabled ? { scale: isCurrent ? 1 : 0.98 } : undefined}
                 onClick={() => handleSubscribe(tier)}
-                disabled={loading === tier.id || isCurrent}
+                disabled={loading === tier.id || isCurrent || !coinPurchasesEnabled}
                 style={!isCurrent && tier.popular ? { background: BRAND_GRADIENT } : undefined}
                 className={cn(
-                  'w-full min-h-[46px] py-3 px-4 rounded-2xl font-semibold text-sm transition-all duration-200 cursor-pointer',
+                  'w-full min-h-[46px] py-3 px-4 rounded-2xl font-semibold text-sm transition-all duration-200 cursor-pointer disabled:opacity-50',
                   isCurrent
                     ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 cursor-default'
                     : tier.popular
@@ -348,12 +410,59 @@ export default function SubscriptionScreen() {
                   ? 'Processing…'
                   : isCurrent
                     ? 'Current Plan'
-                    : `Subscribe to ${tier.name}`}
+                    : !coinPurchasesEnabled
+                      ? 'Paused'
+                      : `Subscribe to ${tier.name}`}
               </motion.button>
             </motion.div>
           );
         })}
       </div>
+
+      {/* Subscription Invoices & Renewal History */}
+      {user?.uid && billingHistory && (
+        <section aria-labelledby="sub-invoices-heading" className="max-w-4xl mx-auto mt-8">
+          <div className={cn(
+            'rounded-2xl border p-5',
+            isDark ? 'bg-[#080F2E] border-white/[0.11]' : 'bg-white border-slate-200/90 shadow-sm'
+          )}>
+            <h2 id="sub-invoices-heading" className="text-sm font-bold flex items-center gap-2 mb-3">
+              <Receipt className="w-4 h-4 text-sky-500 shrink-0" />
+              <span>Membership Invoices</span>
+            </h2>
+            {(billingHistory.subscriptionInvoices || []).length === 0 ? (
+              <p className={cn('text-xs', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                No membership invoices recorded for this account yet.
+              </p>
+            ) : (
+              <div className={cn('divide-y', isDark ? 'divide-white/[0.07]' : 'divide-slate-100')}>
+                {billingHistory.subscriptionInvoices.map((inv) => (
+                  <div key={inv.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold capitalize truncate">
+                        {inv.tier || 'Pro'} · {String(inv.billingReason || 'subscription').replace(/_/g, ' ')}
+                      </p>
+                      <p className={cn('text-[11px] font-mono tabular-nums', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                        #{inv.invoiceId} · {inv.createdAt ? new Date(inv.createdAt).toLocaleDateString() : '—'}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0 font-mono tabular-nums">
+                      <span className="font-bold block">
+                        ${(Number(inv.grossCents || 0) / 100).toFixed(2)} {inv.currency || 'USD'}
+                      </span>
+                      {Number(inv.taxCents || 0) > 0 && (
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                          incl. ${(inv.taxCents / 100).toFixed(2)} tax
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* FAQ Hint */}
       <motion.p

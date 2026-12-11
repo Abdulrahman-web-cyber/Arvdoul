@@ -66,6 +66,65 @@ async function assertAdmin(context) {
   return uid;
 }
 
+const FINANCIAL_ROLES = Object.freeze([
+  'finance_viewer',
+  'payout_reviewer',
+  'refund_operator',
+  'fraud_investigator',
+  'financial_admin',
+  'super_admin',
+]);
+
+/**
+ * Resolve effective admin roles for `uid` (or auth context).
+ * Backward compatibility: a legacy `admins/{uid}` document that has no
+ * explicit `roles` array defaults to `['super_admin']` so existing admins keep
+ * full operational access without requiring a database backfill.
+ */
+async function resolveAdminRoles(uidOrContext) {
+  const uid = typeof uidOrContext === 'string'
+    ? uidOrContext
+    : uidOrContext?.auth?.uid;
+  if (!uid) return [];
+  try {
+    const snap = await db.doc(`admins/${uid}`).get();
+    if (!snap.exists) return [];
+    const rawRoles = snap.data()?.roles;
+    if (Array.isArray(rawRoles) && rawRoles.length > 0) {
+      const normalized = rawRoles
+        .map((r) => String(r || '').trim().toLowerCase())
+        .filter(Boolean);
+      return normalized.length > 0 ? Array.from(new Set(normalized)) : ['super_admin'];
+    }
+    return ['super_admin'];
+  } catch (err) {
+    functions.logger.warn('Admin role lookup failed; treating as unprivileged', { uid, error: err.message });
+    return [];
+  }
+}
+
+/**
+ * Require both admin membership (`admins/{uid}`) and at least one role from
+ * `allowedRoles` (with `super_admin` always authorized).
+ */
+async function assertAdminRole(context, allowedRoles = FINANCIAL_ROLES) {
+  const uid = getUserIdFromContext(context);
+  const roles = await resolveAdminRoles(uid);
+  if (!roles.length) {
+    throw new functions.https.HttpsError('permission-denied', 'Admin access required.');
+  }
+  const normalizedAllowed = Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles];
+  const hasAccess = roles.includes('super_admin')
+    || normalizedAllowed.some((role) => roles.includes(String(role || '').toLowerCase()));
+  if (!hasAccess) {
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      `Financial role permission denied. Required one of: ${normalizedAllowed.join(', ')}.`
+    );
+  }
+  return { uid, roles };
+}
+
 /**
  * Email for server-side flows that need it (Stripe onboarding, notifications).
  * PII lives on users_private/{uid}; the public users/{uid} doc is only read as a
@@ -112,10 +171,13 @@ function getRuntimeConfig(envKey, cfgPath, fallback = undefined) {
 }
 
 module.exports = {
+  FINANCIAL_ROLES,
   getUserIdFromContext,
   isAdmin,
   checkIsAdmin,
   assertAdmin,
+  resolveAdminRoles,
+  assertAdminRole,
   getUserEmail,
   getRuntimeConfig,
 };

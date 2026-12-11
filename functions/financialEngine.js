@@ -1,10 +1,12 @@
 // functions/financialEngine.js — Authoritative P&L, Liability Separation, Risk Telemetry & Reconciliation
+const crypto = require('crypto');
 const admin = require('firebase-admin');
 const functions = require('firebase-functions');
-const { assertAdmin } = require('./auth');
+const { assertAdminRole } = require('./auth');
 const { checkRateLimit } = require('./rateLimit');
 const { writeAudit } = require('./admin');
 const { logger } = require('./logger');
+const { readCoinBalance, writeCoinBalance } = require('./coinBalance');
 const {
   CREATOR_SHARE_RATE,
   MIN_AD_IMPRESSION_CENTS,
@@ -23,6 +25,39 @@ const db = admin.firestore();
 const { FieldValue } = admin.firestore;
 
 const HISTORICAL_ROLLUP_DOC_ID = 'financial_pnl_rollup';
+
+function toIsoDateSafe(val) {
+  if (!val) return null;
+  if (typeof val.toDate === 'function') return val.toDate().toISOString();
+  if (val instanceof Date) return val.toISOString();
+  if (typeof val === 'string') return val;
+  return null;
+}
+
+async function scanCollectionBounded(collectionName, { pageSize = 500, maxPages = 20 } = {}) {
+  const safePageSize = Math.max(10, Math.min(Number(pageSize) || 500, 500));
+  const safeMaxPages = Math.max(1, Math.min(Number(maxPages) || 20, 40));
+  const docs = [];
+  let lastDoc = null;
+  let truncated = false;
+
+  for (let page = 0; page < safeMaxPages; page += 1) {
+    let q = db.collection(collectionName).orderBy('__name__').limit(safePageSize);
+    if (lastDoc) q = q.startAfter(lastDoc);
+    const snap = await q.get();
+    if (snap.empty) break;
+    docs.push(...snap.docs);
+    if (snap.size < safePageSize) {
+      truncated = false;
+      break;
+    }
+    lastDoc = snap.docs[snap.docs.length - 1];
+    if (page === safeMaxPages - 1) {
+      truncated = true;
+    }
+  }
+  return { docs, truncated };
+}
 
 /**
  * Advance the cumulative historical P&L rollup over `platform_revenue` in
@@ -139,8 +174,8 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
       : null,
     db.collection('users_private').where('coins', '<', 0).limit(20).get().catch(() => ({ size: 0, docs: [] })),
     db.collection('ad_accounts').where('balanceCents', '<', 0).limit(20).get().catch(() => ({ size: 0, docs: [] })),
-    db.collection('creator_balances').limit(500).get().catch(() => ({ docs: [] })),
-    db.collection('ad_accounts').limit(200).get().catch(() => ({ docs: [] })),
+    scanCollectionBounded('creator_balances', { pageSize: 500, maxPages: 20 }).catch(() => ({ docs: [], truncated: true })),
+    scanCollectionBounded('ad_accounts', { pageSize: 500, maxPages: 20 }).catch(() => ({ docs: [], truncated: true })),
     db.collection('payment_reconciliation')
       .where('status', 'in', ['refund_failed', 'rollback_failed', 'unsettled_payment', 'refund_pending'])
       .limit(100)
@@ -173,7 +208,7 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
   }
   const negativeBalanceCount = (negUsersSnap.size || 0) + (negAdsSnap.size || 0) + negCreatorBal;
 
-  // Bounded ad account sanity check: no negative spend/refunded fields
+  // Bounded cursor-paged ad account sanity check: no negative spend/refunded fields
   let adAccountLedgerMismatchCount = 0;
   for (const d of adAccountsSnap.docs || []) {
     const acc = d.data() || {};
@@ -206,6 +241,12 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
     status: evaluation.status,
     anomalies: evaluation.anomalies,
     metrics: evaluation.metrics,
+    scanCoverage: {
+      creatorBalancesScanned: (creatorBalSnap.docs || []).length,
+      creatorBalancesTruncated: Boolean(creatorBalSnap.truncated),
+      adAccountsScanned: (adAccountsSnap.docs || []).length,
+      adAccountsTruncated: Boolean(adAccountsSnap.truncated),
+    },
     pnlWindowRows: revDocs.length,
     pnlWindowTruncated: revDocs.length >= 1000,
     pnlSummary: {
@@ -234,6 +275,25 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
     }, { merge: true }).catch((err) => {
       logger.warn('Failed to write financial reconciliation alert', { error: err?.message });
     });
+
+    await Promise.allSettled(
+      evaluation.anomalies.slice(0, 10).map(async (anomaly) => {
+        const findingId = `${dateKey}_${anomaly.code}`;
+        const findingRef = db.collection('reconciliation_findings').doc(findingId);
+        const existingSnap = await findingRef.get().catch(() => null);
+        const currentStatus = existingSnap?.exists ? existingSnap.data()?.status : null;
+        await findingRef.set({
+          code: anomaly.code,
+          severity: anomaly.severity || 'warning',
+          message: anomaly.message || '',
+          dateKey,
+          latestRunId: runId,
+          details: anomaly,
+          ...(existingSnap?.exists && currentStatus ? {} : { status: 'open', createdAt: FieldValue.serverTimestamp() }),
+          updatedAt: FieldValue.serverTimestamp(),
+        }, { merge: true });
+      })
+    );
   }
 
   const historicalRollup = await advanceHistoricalPnlRollup({ maxPages: 4, pageSize: 250 })
@@ -256,7 +316,13 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
 }
 
 exports.getFinancialHealthReport = functions.https.onCall(async (data, context) => {
-  const adminUid = await assertAdmin(context);
+  const { uid: adminUid, roles: callerRoles } = await assertAdminRole(context, [
+    'finance_viewer',
+    'payout_reviewer',
+    'fraud_investigator',
+    'financial_admin',
+    'super_admin',
+  ]);
   await checkRateLimit(adminUid, 'getFinancialHealthReport', 30, 60000);
 
   const canAgg = typeof admin.firestore.AggregateField !== 'undefined';
@@ -274,6 +340,9 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
     walletAgg,
     payoutHoldsAgg,
     historicalRollupSnap,
+    mediaCostSummarySnap,
+    mediaCostLedgerSnap,
+    findingsSnap,
   ] = await Promise.all([
     db.collection('platform_revenue').orderBy('createdAt', 'desc').limit(1000).get(),
     canAgg
@@ -317,6 +386,9 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
         return null;
       }),
     db.collection('system').doc(HISTORICAL_ROLLUP_DOC_ID).get().catch(() => null),
+    db.collection('system').doc('media_cost_summary').get().catch(() => null),
+    db.collection('media_cost_ledger').orderBy('createdAt', 'desc').limit(20).get().catch(() => ({ docs: [] })),
+    db.collection('reconciliation_findings').orderBy('updatedAt', 'desc').limit(25).get().catch(() => ({ docs: [] })),
   ]);
 
   const revDocs = revSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -331,7 +403,12 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
 
   const flagOverrides = Object.create(null);
   for (const d of flagSnap.docs || []) {
-    flagOverrides[d.id] = d.data()?.enabled;
+    const fd = d.data() || {};
+    if (fd.overridden === true && fd.value !== undefined) {
+      flagOverrides[d.id] = fd.value === true || fd.value === 'true';
+    } else if (fd.enabled !== undefined) {
+      flagOverrides[d.id] = Boolean(fd.enabled);
+    }
   }
   const killSwitches = Object.entries(DEFAULT_FLAGS)
     .filter(([name]) => name.startsWith('monetization.') || name.startsWith('ads.') || name === 'search.sponsored_ads')
@@ -346,7 +423,7 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
     ? {
         id: latestReconDoc.id,
         ...latestReconDoc.data(),
-        createdAt: latestReconDoc.data().createdAt?.toDate ? latestReconDoc.data().createdAt.toDate().toISOString() : null,
+        createdAt: toIsoDateSafe(latestReconDoc.data().createdAt),
       }
     : null;
 
@@ -358,16 +435,61 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
         lastProcessedCreatedAtIso: rawRollup.lastProcessedCreatedAtIso || null,
         isComplete: Boolean(rawRollup.isComplete),
         cumulativePnl: rawRollup.cumulativePnl || null,
-        updatedAt: rawRollup.updatedAt?.toDate ? rawRollup.updatedAt.toDate().toISOString() : null,
+        updatedAt: toIsoDateSafe(rawRollup.updatedAt),
       }
     : null;
 
+  const rawMedia = mediaCostSummarySnap?.exists ? (mediaCostSummarySnap.data() || {}) : {};
+  const mediaCosts = {
+    isEstimated: true,
+    costBasis: rawMedia.costBasis || 'modeled_mux_estimate',
+    totalEvents: asInt(rawMedia.totalEvents || 0),
+    assetsReadyCount: asInt(rawMedia.assetsReadyCount || 0),
+    assetsDeletedCount: asInt(rawMedia.assetsDeletedCount || 0),
+    totalEstimatedCostCents: asInt(rawMedia.totalEstimatedCostCents || 0),
+    totalTranscodedSeconds: asInt(rawMedia.totalTranscodedSeconds || 0),
+    totalTrackedStorageBytes: asInt(rawMedia.totalTrackedStorageBytes || 0),
+    updatedAt: toIsoDateSafe(rawMedia.updatedAt),
+    recentEvents: (mediaCostLedgerSnap.docs || []).map((d) => {
+      const row = d.data() || {};
+      return {
+        id: d.id,
+        assetId: row.assetId || null,
+        postId: row.postId || null,
+        eventType: row.eventType || 'asset_ready',
+        durationSeconds: asInt(row.durationSeconds || 0),
+        estimatedCostCents: asInt(row.estimatedCostCents || 0),
+        isEstimated: true,
+        createdAt: toIsoDateSafe(row.createdAt),
+      };
+    }),
+  };
+
+  const reconciliationFindings = (findingsSnap.docs || []).map((d) => {
+    const row = d.data() || {};
+    return {
+      id: d.id,
+      code: row.code || d.id,
+      severity: row.severity || 'warning',
+      status: row.status || 'open',
+      message: row.message || '',
+      dateKey: row.dateKey || null,
+      resolutionNote: row.resolutionNote || '',
+      updatedBy: row.updatedBy || null,
+      updatedAt: toIsoDateSafe(row.updatedAt),
+      resolvedAt: toIsoDateSafe(row.resolvedAt),
+    };
+  });
+
   return {
     success: true,
+    callerRoles,
     measuredWindowRows: revDocs.length,
     measuredWindowTruncated: revDocs.length >= 1000,
     pnl,
     historicalRollup,
+    mediaCosts,
+    reconciliationFindings,
     liabilities: {
       unspentCoinBackingMinor: asInt(allocData.remainingValueMinor || 0),
       unspentAllocatedCoins: asInt(allocData.remainingCoins || 0),
@@ -392,7 +514,7 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
         userId: d.data()?.userId || null,
         amount: d.data()?.amount || 0,
         reason: d.data()?.reason || '',
-        createdAt: d.data()?.createdAt?.toDate ? d.data().createdAt.toDate().toISOString() : null,
+        createdAt: toIsoDateSafe(d.data()?.createdAt),
       })),
       minAdImpressionCents: MIN_AD_IMPRESSION_CENTS,
       stripeDisputeFeeCents: STRIPE_DISPUTE_FEE_CENTS,
@@ -404,7 +526,7 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
 });
 
 exports.adminAdvanceHistoricalPnlRollup = functions.https.onCall(async (data, context) => {
-  const adminUid = await assertAdmin(context);
+  const { uid: adminUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
   await checkRateLimit(adminUid, 'adminAdvanceHistoricalPnlRollup', 12, 60000);
 
   const maxPages = Math.max(1, Math.min(Number(data?.maxPages) || 8, 10));
@@ -426,7 +548,7 @@ exports.adminAdvanceHistoricalPnlRollup = functions.https.onCall(async (data, co
 });
 
 exports.adminRunFinancialReconciliation = functions.https.onCall(async (data, context) => {
-  const adminUid = await assertAdmin(context);
+  const { uid: adminUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
   await checkRateLimit(adminUid, 'adminRunFinancialReconciliation', 10, 60000);
 
   const report = await runFinancialReconciliationInternal({
@@ -446,7 +568,13 @@ exports.adminRunFinancialReconciliation = functions.https.onCall(async (data, co
 });
 
 exports.adminListFinancialReconciliations = functions.https.onCall(async (data, context) => {
-  const adminUid = await assertAdmin(context);
+  const { uid: adminUid } = await assertAdminRole(context, [
+    'finance_viewer',
+    'payout_reviewer',
+    'fraud_investigator',
+    'financial_admin',
+    'super_admin',
+  ]);
   await checkRateLimit(adminUid, 'adminListFinancialReconciliations', 30, 60000);
 
   const limitCount = Math.min(Math.max(Number(data?.limit) || 15, 1), 50);
@@ -460,9 +588,340 @@ exports.adminListFinancialReconciliations = functions.https.onCall(async (data, 
     reports: snap.docs.map((d) => ({
       id: d.id,
       ...d.data(),
-      createdAt: d.data().createdAt?.toDate ? d.data().createdAt.toDate().toISOString() : null,
+      createdAt: toIsoDateSafe(d.data().createdAt),
     })),
   };
+});
+
+exports.adminUpdateReconciliationFinding = functions.https.onCall(async (data, context) => {
+  const { uid: adminUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
+  await checkRateLimit(adminUid, 'adminUpdateReconciliationFinding', 30, 60000);
+
+  const findingId = String(data?.findingId || '').trim();
+  const status = String(data?.status || '').trim();
+  const resolutionNote = String(data?.resolutionNote || '').trim().slice(0, 500);
+  if (!findingId) {
+    throw new functions.https.HttpsError('invalid-argument', 'findingId is required.');
+  }
+  if (!['open', 'investigating', 'resolved', 'escalated'].includes(status)) {
+    throw new functions.https.HttpsError('invalid-argument', 'status must be open, investigating, resolved, or escalated.');
+  }
+
+  const findingRef = db.collection('reconciliation_findings').doc(findingId);
+  const snap = await findingRef.get();
+  if (!snap.exists) {
+    throw new functions.https.HttpsError('not-found', 'Reconciliation finding not found.');
+  }
+
+  const patch = {
+    status,
+    resolutionNote,
+    updatedBy: adminUid,
+    updatedAt: FieldValue.serverTimestamp(),
+    ...(status === 'resolved' ? { resolvedAt: FieldValue.serverTimestamp(), resolvedBy: adminUid } : {}),
+  };
+  await findingRef.set(patch, { merge: true });
+  await writeAudit(
+    adminUid,
+    `reconciliation_finding_${status}`,
+    findingId,
+    { status, resolutionNote },
+    'financial_reconciliation'
+  );
+
+  return {
+    success: true,
+    findingId,
+    status,
+    resolutionNote,
+    updatedAt: new Date().toISOString(),
+  };
+});
+
+exports.adminInspectUserFinance = functions.https.onCall(async (data, context) => {
+  const { uid: adminUid } = await assertAdminRole(context, [
+    'finance_viewer',
+    'payout_reviewer',
+    'fraud_investigator',
+    'financial_admin',
+    'super_admin',
+  ]);
+  await checkRateLimit(adminUid, 'adminInspectUserFinance', 30, 60000);
+
+  const targetUid = String(data?.targetUid || '').trim();
+  if (!targetUid) {
+    throw new functions.https.HttpsError('invalid-argument', 'targetUid is required.');
+  }
+
+  const [
+    userSnap,
+    privateSnap,
+    creatorBalSnap,
+    payoutSettingsSnap,
+    taxSnap,
+    subSnap,
+    allocSnap,
+    ordersSnap,
+    txSnap,
+    payoutsSnap,
+    earningsSnap,
+  ] = await Promise.all([
+    db.collection('users').doc(targetUid).get(),
+    db.collection('users_private').doc(targetUid).get(),
+    db.collection('creator_balances').doc(targetUid).get(),
+    db.collection('payout_settings').doc(targetUid).get(),
+    db.collection('creator_tax_profiles').doc(targetUid).get(),
+    db.collection('subscriptions').doc(targetUid).get(),
+    db.collection('coin_allocations').where('uid', '==', targetUid).limit(50).get().catch(() => ({ docs: [] })),
+    db.collection('payment_orders').where('uid', '==', targetUid).orderBy('createdAt', 'desc').limit(20).get()
+      .catch(() => db.collection('payment_orders').where('uid', '==', targetUid).limit(20).get()),
+    db.collection('coin_transactions').where('userId', '==', targetUid).orderBy('createdAt', 'desc').limit(20).get()
+      .catch(() => db.collection('coin_transactions').where('userId', '==', targetUid).limit(20).get()),
+    db.collection('creator_payouts').where('creatorId', '==', targetUid).orderBy('createdAt', 'desc').limit(15).get()
+      .catch(() => db.collection('creator_payouts').where('creatorId', '==', targetUid).limit(15).get()),
+    db.collection('creator_earnings_ledger').where('creatorId', '==', targetUid).orderBy('createdAt', 'desc').limit(20).get()
+      .catch(() => db.collection('creator_earnings_ledger').where('creatorId', '==', targetUid).limit(20).get()),
+  ]);
+
+  if (!userSnap.exists && !privateSnap.exists) {
+    throw new functions.https.HttpsError('not-found', 'Target user not found.');
+  }
+
+  const pub = userSnap.exists ? (userSnap.data() || {}) : {};
+  const priv = privateSnap.exists ? (privateSnap.data() || {}) : {};
+  const cb = creatorBalSnap.exists ? (creatorBalSnap.data() || {}) : {};
+  const ps = payoutSettingsSnap.exists ? (payoutSettingsSnap.data() || {}) : {};
+  const tax = taxSnap.exists ? (taxSnap.data() || {}) : null;
+  const sub = subSnap.exists ? (subSnap.data() || {}) : null;
+
+  let activeAllocatedCoins = 0;
+  let activeAllocatedMinor = 0;
+  for (const d of allocSnap.docs || []) {
+    const row = d.data() || {};
+    const rem = Math.max(0, asInt(row.remainingCoins || 0));
+    if (rem > 0) {
+      activeAllocatedCoins += rem;
+      activeAllocatedMinor += Math.max(0, asInt(row.remainingValueMinor || 0));
+    }
+  }
+
+  const coins = priv.coins !== undefined ? asInt(priv.coins) : asInt(pub.coins || 0);
+  const lockedCoins = priv.lockedCoins !== undefined ? asInt(priv.lockedCoins) : asInt(pub.lockedCoins || 0);
+
+  await writeAudit(adminUid, 'admin_inspect_user_finance', targetUid, {}, 'user_finance');
+
+  return {
+    success: true,
+    user: {
+      uid: targetUid,
+      displayName: pub.displayName || null,
+      username: pub.username || null,
+      isCreator: Boolean(pub.isCreator),
+      isVerified: Boolean(pub.isVerified),
+      accountStatus: pub.accountStatus || 'active',
+    },
+    wallet: {
+      coins,
+      lockedCoins,
+      spendableCoins: Math.max(0, coins - lockedCoins),
+      activeAllocatedCoins,
+      activeAllocatedMinor,
+      unallocatedCoins: Math.max(0, coins - activeAllocatedCoins),
+      payoutHold: Boolean(priv.payoutHold),
+      disputeHoldReason: priv.disputeHoldReason || null,
+      payoutHoldSources: Array.isArray(priv.payoutHoldSources) ? priv.payoutHoldSources : [],
+    },
+    creatorBalance: {
+      currency: cb.currency || 'USD',
+      pendingMinor: asInt(cb.pendingMinor || 0),
+      availableMinor: asInt(cb.availableMinor || 0),
+      heldMinor: asInt(cb.heldMinor || 0),
+      paidMinor: asInt(cb.paidMinor || 0),
+      lifetimeEarnedMinor: asInt(cb.lifetimeEarnedMinor || 0),
+    },
+    payoutSettings: {
+      status: ps.status || 'not_started',
+      payoutsEnabled: Boolean(ps.payoutsEnabled),
+      countryCode: ps.countryCode || ps.taxCountry || null,
+      payoutCurrency: ps.payoutCurrency || null,
+      taxDeclarationStatus: ps.taxDeclarationStatus || (tax?.taxFormStatus || 'unverified'),
+    },
+    taxProfileSummary: tax
+      ? {
+          taxCountry: tax.taxCountry || null,
+          classification: tax.classification || null,
+          taxFormStatus: tax.taxFormStatus || 'unverified',
+          payoutJurisdictionSupported: Boolean(tax.payoutJurisdictionSupported),
+        }
+      : null,
+    subscription: sub
+      ? {
+          status: sub.status || 'inactive',
+          tier: sub.tier || null,
+          cancelAtPeriodEnd: Boolean(sub.cancelAtPeriodEnd),
+          currentPeriodEnd: toIsoDateSafe(sub.currentPeriodEnd),
+        }
+      : null,
+    recentOrders: (ordersSnap.docs || []).map((d) => ({
+      id: d.id,
+      productId: d.data()?.productId || null,
+      amountMinor: asInt(d.data()?.amountMinor || 0),
+      currency: d.data()?.currency || 'USD',
+      status: d.data()?.status || 'unknown',
+      createdAt: toIsoDateSafe(d.data()?.createdAt),
+    })),
+    recentTransactions: (txSnap.docs || []).map((d) => ({
+      id: d.id,
+      type: d.data()?.type || null,
+      amount: asInt(d.data()?.amount || 0),
+      reason: d.data()?.reason || null,
+      balanceAfter: d.data()?.balanceAfter ?? null,
+      createdAt: toIsoDateSafe(d.data()?.createdAt),
+    })),
+    recentPayouts: (payoutsSnap.docs || []).map((d) => ({
+      id: d.id,
+      amountMinor: asInt(d.data()?.amountMinor || 0),
+      currency: d.data()?.currency || 'USD',
+      status: d.data()?.status || null,
+      createdAt: toIsoDateSafe(d.data()?.createdAt),
+    })),
+    recentEarnings: (earningsSnap.docs || []).map((d) => ({
+      id: d.id,
+      sourceType: d.data()?.sourceType || null,
+      amountMinor: asInt(d.data()?.amountMinor || 0),
+      status: d.data()?.status || null,
+      createdAt: toIsoDateSafe(d.data()?.createdAt),
+    })),
+  };
+});
+
+exports.adminAdjustCoinBalance = functions.https.onCall(async (data, context) => {
+  const { uid: adminUid } = await assertAdminRole(context, ['financial_admin', 'super_admin']);
+  await checkRateLimit(adminUid, 'adminAdjustCoinBalance', 20, 60000);
+
+  const targetUid = String(data?.targetUid || '').trim();
+  const deltaCoins = Math.round(Number(data?.deltaCoins));
+  const reasonCode = String(data?.reasonCode || '').trim().replace(/[^a-z0-9_-]/gi, '_').slice(0, 64);
+  const notes = String(data?.notes || '').trim().slice(0, 500);
+  const rawKey = String(data?.idempotencyKey || '').trim() || `adj_${targetUid}_${crypto.randomUUID()}`;
+  const key = rawKey.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+
+  if (!targetUid) throw new functions.https.HttpsError('invalid-argument', 'targetUid is required.');
+  if (!Number.isInteger(deltaCoins) || deltaCoins === 0 || Math.abs(deltaCoins) > 1000000) {
+    throw new functions.https.HttpsError('invalid-argument', 'deltaCoins must be a non-zero integer between -1,000,000 and 1,000,000.');
+  }
+  if (!reasonCode) throw new functions.https.HttpsError('invalid-argument', 'reasonCode is required.');
+  if (!notes) throw new functions.https.HttpsError('invalid-argument', 'Adjustment notes are required for auditability.');
+
+  const ledgerRef = db.collection('idempotency_ledger').doc(`admin_adj_${key}`);
+  const outcome = await db.runTransaction(async (tx) => {
+    const existing = await tx.get(ledgerRef);
+    if (existing.exists) {
+      return { ...(existing.data()?.result || {}), duplicate: true };
+    }
+
+    const userSnap = await tx.get(db.collection('users').doc(targetUid));
+    if (!userSnap.exists) {
+      throw new functions.https.HttpsError('not-found', 'Target user not found.');
+    }
+
+    const bal = await readCoinBalance(tx, targetUid, { fallbackToPublic: true });
+    const nextCoins = bal.coins + deltaCoins;
+    if (nextCoins < 0) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        `Adjustment would drop coin balance below zero (current: ${bal.coins}, delta: ${deltaCoins}).`
+      );
+    }
+    if (nextCoins < bal.lockedCoins) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        `Adjustment would drop total coins below lockedCoins (${bal.lockedCoins}).`
+      );
+    }
+
+    writeCoinBalance(tx, targetUid, { coins: nextCoins });
+
+    const now = FieldValue.serverTimestamp();
+    const txRef = db.collection('coin_transactions').doc();
+    tx.set(txRef, {
+      userId: targetUid,
+      type: deltaCoins > 0 ? 'credit' : 'debit',
+      amount: Math.abs(deltaCoins),
+      reason: `admin_${reasonCode}`,
+      isPromotional: deltaCoins > 0,
+      adminId: adminUid,
+      metadata: { reasonCode, notes, idempotencyKey: key },
+      idempotencyKey: key,
+      balanceAfter: nextCoins,
+      createdAt: now,
+      expireAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+    });
+
+    const entryId = crypto.randomUUID();
+    const absCoins = Math.abs(deltaCoins);
+    const debitAccount = deltaCoins > 0 ? 'system:coin_supply' : `users:${targetUid}`;
+    const creditAccount = deltaCoins > 0 ? `users:${targetUid}` : 'system:coin_supply';
+    const baseEntry = {
+      amount: absCoins,
+      transactionId: txRef.id,
+      linkedEntryId: entryId,
+      metadata: { reason: `admin_${reasonCode}`, adminId: adminUid },
+      createdAt: now,
+    };
+    tx.set(db.collection('ledger_entries').doc(`${entryId}_debit`), {
+      ...baseEntry,
+      account: debitAccount,
+      type: 'debit',
+    });
+    tx.set(db.collection('ledger_entries').doc(`${entryId}_credit`), {
+      ...baseEntry,
+      account: creditAccount,
+      type: 'credit',
+    });
+
+    tx.set(db.collection('system').doc('coin_supply'), {
+      totalCoins: FieldValue.increment(deltaCoins),
+    }, { merge: true });
+
+    const resultData = {
+      success: true,
+      targetUid,
+      previousCoins: bal.coins,
+      deltaCoins,
+      newBalance: nextCoins,
+      transactionId: txRef.id,
+      reasonCode,
+    };
+    tx.set(ledgerRef, {
+      function: 'adminAdjustCoinBalance',
+      userId: adminUid,
+      targetUid,
+      result: resultData,
+      processedAt: now,
+      expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    });
+    return resultData;
+  });
+
+  if (!outcome.duplicate) {
+    await writeAudit(
+      adminUid,
+      'admin_coin_adjustment',
+      targetUid,
+      {
+        deltaCoins,
+        previousCoins: outcome.previousCoins,
+        newBalance: outcome.newBalance,
+        reasonCode,
+        notes,
+        transactionId: outcome.transactionId,
+      },
+      'user_finance'
+    );
+  }
+
+  return outcome;
 });
 
 exports.dailyFinancialReconciliation = functions.pubsub

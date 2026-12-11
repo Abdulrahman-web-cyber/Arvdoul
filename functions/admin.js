@@ -12,10 +12,9 @@ const admin = require('firebase-admin');
 const functions = require('firebase-functions');
 const { log } = require('./logger');
 const { checkRateLimit } = require('./rateLimit');
-const { assertAdmin, isAdmin, getUserIdFromContext } = require('./auth');
+const { assertAdmin, assertAdminRole, resolveAdminRoles, isAdmin, getUserIdFromContext } = require('./auth');
 const { settleWithdrawal } = require('./withdrawalSettlement');
 const { COINS_PER_DOLLAR } = require('./levelConfig.cjs');
-const { getMonetizationStripe } = require('./monetization');
 
 const db = admin.firestore();
 
@@ -625,7 +624,13 @@ exports.listAdmins = functions.https.onCall(async (data, context) => {
 // ----------------------------------------------------------------------
 
 exports.getEconomySummary = functions.https.onCall(async (data, context) => {
-  const actorUid = await assertAdmin(context);
+  const { uid: actorUid } = await assertAdminRole(context, [
+    'finance_viewer',
+    'payout_reviewer',
+    'fraud_investigator',
+    'financial_admin',
+    'super_admin',
+  ]);
   await checkRateLimit(actorUid, 'getEconomySummary', 30, 60000);
 
   // AggregateField is present in firebase-admin >= 11; guard so an older
@@ -785,12 +790,13 @@ exports.getEconomySummary = functions.https.onCall(async (data, context) => {
 });
 
 exports.adminDecideWithdrawal = functions.https.onCall(async (data, context) => {
-  const actorUid = await assertAdmin(context);
+  const { uid: actorUid } = await assertAdminRole(context, ['payout_reviewer', 'financial_admin', 'super_admin']);
   await checkRateLimit(actorUid, 'adminDecideWithdrawal', 60, 60000);
 
   const { withdrawalId, action, reason = '' } = data || {};
+  const monetization = require('./monetization');
   const result = await settleWithdrawal(
-    { stripe: getMonetizationStripe(), createLedgerEntry: require('./monetization').createLedgerEntry },
+    { stripe: monetization.getMonetizationStripe(), createLedgerEntry: monetization.createLedgerEntry },
     withdrawalId,
     action
   );
@@ -804,7 +810,12 @@ exports.adminDecideWithdrawal = functions.https.onCall(async (data, context) => 
 });
 
 exports.adminClearPayoutHold = functions.https.onCall(async (data, context) => {
-  const actorUid = await assertAdmin(context);
+  const { uid: actorUid } = await assertAdminRole(context, [
+    'payout_reviewer',
+    'fraud_investigator',
+    'financial_admin',
+    'super_admin',
+  ]);
   await checkRateLimit(actorUid, 'adminClearPayoutHold', 30, 60000);
   const userId = String(data?.userId || '').trim();
   const reason = String(data?.reason || '').trim().slice(0, 500);
@@ -937,5 +948,6 @@ exports.adminIssueCommunityStrike = functions.https.onCall(async (data, context)
 // ----------------------------------------------------------------------
 exports.getAdminStatus = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
-  return { success: true, isAdmin: await isAdmin(uid) };
+  const [adminFlag, roles] = await Promise.all([isAdmin(uid), resolveAdminRoles(uid)]);
+  return { success: true, isAdmin: adminFlag, roles };
 });

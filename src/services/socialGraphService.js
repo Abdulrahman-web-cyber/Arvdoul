@@ -1798,21 +1798,47 @@ class SocialGraphService {
   }
 
   /**
-   * Bounded mutual-friend count (intersection of outgoing following and incoming
-   * followers). Returns null on error so callers stay fail-closed.
+   * Authoritative friend count: prefers server-maintained `users/{uid}.friendCount`
+   * (O(1)) and falls back to bounded mutual-follow intersection when absent.
+   * Returns null on error so callers stay fail-closed.
    */
-  async getFriendCount(userId, { maxEdges = 500 } = {}) {
+  async getFriendCount(userId, { maxEdges = 500, preloadedFriendCount = undefined } = {}) {
     if (!userId) return null;
     const cap = Math.max(1, Math.min(Number(maxEdges) || 500, 5000));
     const cacheKey = `friendCount_${userId}_${cap}`;
     const cached = this._readCache(this.listCache, cacheKey, FRIEND_COUNT_TTL_MS);
     if (typeof cached === 'number') return cached;
 
+    if (typeof preloadedFriendCount === 'number' && Number.isFinite(preloadedFriendCount)) {
+      const count = Math.max(0, preloadedFriendCount);
+      this._writeCache(this.listCache, cacheKey, count);
+      return count;
+    }
+
+    const rawCached = this.rawProfileCache.get(userId)?.data?.friendCount;
+    if (typeof rawCached === 'number' && Number.isFinite(rawCached)) {
+      const count = Math.max(0, rawCached);
+      this._writeCache(this.listCache, cacheKey, count);
+      return count;
+    }
+
     const existingInflight = this.inflight.get(cacheKey);
     if (existingInflight) return existingInflight;
 
     const req = (async () => {
       try {
+        await this._ensureInitialized();
+        const { doc, getDoc } = await import('firebase/firestore');
+        if (typeof doc === 'function' && typeof getDoc === 'function') {
+          const userSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
+          const rawField = userSnap?.exists?.() ? userSnap.data()?.friendCount : null;
+          if (typeof rawField === 'number' && Number.isFinite(rawField)) {
+            const count = Math.max(0, rawField);
+            this._writeCache(this.listCache, cacheKey, count);
+            return count;
+          }
+        }
+
         const [following, followers] = await Promise.all([
           this._collectEdgesBounded(userId, 'following', cap),
           this._collectEdgesBounded(userId, 'followers', cap),

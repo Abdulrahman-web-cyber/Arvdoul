@@ -20,8 +20,11 @@
 const admin = require('firebase-admin');
 const functions = require('firebase-functions');
 const { checkRateLimit } = require('./rateLimit');
-const { getUserIdFromContext } = require('./auth');
+const { getUserIdFromContext, checkIsAdmin } = require('./auth');
 const { writeAudit } = require('./admin');
+const { isFlagEnabled } = require('./featureFlags');
+const { spendPurchasedCoins, creditCreatorEarnings } = require('./creatorFinance');
+const { writeNotification } = require('./notificationWriter');
 
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
@@ -456,12 +459,16 @@ exports.createBrandPartnership = functions.https.onCall(async (data, context) =>
     currency: String(currency || 'USD').toUpperCase().slice(0, 6),
     disclosureType: disclosureType === 'sponsored_ad' ? 'sponsored_ad' : 'paid_partnership',
     deliverables: Array.isArray(deliverables)
-      ? deliverables.slice(0, 20).map((d, idx) => ({
-          id: cleanText(d?.id || `del_${idx + 1}`, 64),
-          label: cleanText(d?.label || String(d || 'Deliverable'), 160),
-          completed: Boolean(d?.completed),
-          postId: d?.postId ? cleanText(d.postId, 128) : null,
-        }))
+      ? deliverables.slice(0, 20).map((d, idx) => {
+          const text = cleanText(d?.label || d?.title || String(d || 'Deliverable'), 160);
+          return {
+            id: cleanText(d?.id || `del_${idx + 1}`, 64),
+            label: text,
+            title: text,
+            completed: Boolean(d?.completed),
+            postId: d?.postId ? cleanText(d.postId, 128) : null,
+          };
+        })
       : [],
     status: targetCreatorId === uid && targetBrandId === uid ? 'active' : 'proposed',
     createdAt: FieldValue.serverTimestamp(),
@@ -695,3 +702,370 @@ exports.getPartnershipAnalytics = functions.https.onCall(async (data, context) =
   };
 });
 
+// ==================== BRAND COLLABORATION MILESTONES & ESCROW ====================
+
+function safeCollabKey(raw) {
+  const cleaned = String(raw || '').trim().replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+  return cleaned || `m_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+exports.createCollaborationMilestone = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'createCollaborationMilestone', 30, 60000);
+
+  if (!(await isFlagEnabled('monetization.brand_collabs'))) {
+    throw httpError('failed-precondition', 'Brand collaboration milestones are temporarily paused.');
+  }
+
+  const { partnershipId, title, deliverableId = null, coinAmount, dueDate = null } = data || {};
+  if (!partnershipId || typeof partnershipId !== 'string') {
+    throw httpError('invalid-argument', 'partnershipId is required.');
+  }
+  const cleanTitle = cleanText(title || '', 160);
+  if (!cleanTitle) {
+    throw httpError('invalid-argument', 'Milestone title is required.');
+  }
+  const coins = Math.floor(Number(coinAmount));
+  if (!Number.isInteger(coins) || coins < 1 || coins > 1_000_000) {
+    throw httpError('invalid-argument', 'coinAmount must be an integer between 1 and 1,000,000.');
+  }
+
+  const pRef = db.collection('brand_partnerships').doc(partnershipId);
+  const pSnap = await pRef.get();
+  if (!pSnap.exists) throw httpError('not-found', 'Partnership not found.');
+  const p = pSnap.data();
+  if (p.creatorId !== uid && p.brandId !== uid) {
+    throw httpError('permission-denied', 'Only partnership parties can add milestones.');
+  }
+  if (!['proposed', 'active'].includes(p.status)) {
+    throw httpError('failed-precondition', 'Milestones can only be added to proposed or active partnerships.');
+  }
+
+  const mRef = pRef.collection('milestones').doc();
+  const payload = {
+    partnershipId,
+    title: cleanTitle,
+    deliverableId: deliverableId ? cleanText(deliverableId, 64) : null,
+    coinAmount: coins,
+    dueDate: dueDate ? toIsoSafe(dueDate) : null,
+    sponsorId: p.brandId,
+    creatorId: p.creatorId,
+    createdBy: uid,
+    status: 'pending_funding',
+    escrowId: null,
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+  await mRef.set(payload);
+
+  return {
+    success: true,
+    milestoneId: mRef.id,
+    partnershipId,
+    status: 'pending_funding',
+    coinAmount: coins,
+  };
+});
+
+exports.fundCollaborationMilestone = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'fundCollaborationMilestone', 20, 60000);
+
+  if (!(await isFlagEnabled('monetization.brand_collabs'))) {
+    throw httpError('failed-precondition', 'Brand collaboration milestones are temporarily paused.');
+  }
+
+  const { partnershipId, milestoneId, idempotencyKey } = data || {};
+  if (!partnershipId || !milestoneId) {
+    throw httpError('invalid-argument', 'partnershipId and milestoneId are required.');
+  }
+  const key = safeCollabKey(idempotencyKey || `fund_${uid}_${partnershipId}_${milestoneId}`);
+  const idemRef = db.collection('idempotency_ledger').doc(`collab_fund_${key}`);
+  const pRef = db.collection('brand_partnerships').doc(partnershipId);
+  const mRef = pRef.collection('milestones').doc(milestoneId);
+  const escrowRef = db.collection('brand_collab_escrows').doc(milestoneId);
+
+  let notifyContext = null;
+
+  const result = await db.runTransaction(async (tx) => {
+    const [idemSnap, pSnap, mSnap, escrowSnap] = await Promise.all([
+      tx.get(idemRef),
+      tx.get(pRef),
+      tx.get(mRef),
+      tx.get(escrowRef),
+    ]);
+
+    if (idemSnap.exists) {
+      if (idemSnap.data().userId !== uid) {
+        throw httpError('permission-denied', 'Idempotency key belongs to another user.');
+      }
+      return idemSnap.data().result;
+    }
+
+    if (!pSnap.exists) throw httpError('not-found', 'Partnership not found.');
+    if (!mSnap.exists) throw httpError('not-found', 'Milestone not found.');
+    const p = pSnap.data();
+    const m = mSnap.data();
+
+    if (p.brandId !== uid) {
+      throw httpError('permission-denied', 'Only the brand sponsor can fund milestone escrow.');
+    }
+    if (!p.creatorId || p.creatorId === p.brandId) {
+      throw httpError('failed-precondition', 'Sponsor and creator must be distinct accounts to fund escrow.');
+    }
+    if (!['proposed', 'active'].includes(p.status)) {
+      throw httpError('failed-precondition', 'Cannot fund a milestone on a closed partnership.');
+    }
+    if (m.status === 'funded' || m.status === 'released' || escrowSnap.exists) {
+      throw httpError('failed-precondition', 'This milestone has already been funded.');
+    }
+
+    const coinAmount = Math.floor(Number(m.coinAmount) || 0);
+    if (coinAmount <= 0) {
+      throw httpError('failed-precondition', 'Milestone coin amount is invalid.');
+    }
+
+    const spend = await spendPurchasedCoins(tx, {
+      uid,
+      coinUnits: coinAmount,
+      sourceType: 'brand_collab_escrow',
+      sourceId: milestoneId,
+      metadata: {
+        partnershipId,
+        milestoneId,
+        creatorId: p.creatorId,
+        sponsorId: uid,
+      },
+      idempotencyKey: key,
+    });
+
+    const now = FieldValue.serverTimestamp();
+    tx.set(escrowRef, {
+      partnershipId,
+      milestoneId,
+      sponsorId: uid,
+      creatorId: p.creatorId,
+      coinUnits: coinAmount,
+      escrowedValueMinor: spend.valueMinor,
+      currency: spend.currency,
+      status: 'funded',
+      idempotencyKey: key,
+      coinTransactionId: spend.transactionId,
+      fundedAt: now,
+      updatedAt: now,
+    });
+
+    tx.update(mRef, {
+      status: 'funded',
+      escrowId: milestoneId,
+      escrowedValueMinor: spend.valueMinor,
+      currency: spend.currency,
+      fundedBy: uid,
+      fundedAt: now,
+      updatedAt: now,
+    });
+
+    tx.update(pRef, {
+      fundedTotalMinor: FieldValue.increment(spend.valueMinor),
+      status: p.status === 'proposed' ? 'active' : p.status,
+      updatedAt: now,
+    });
+
+    const out = {
+      success: true,
+      partnershipId,
+      milestoneId,
+      escrowId: milestoneId,
+      status: 'funded',
+      coinUnits: coinAmount,
+      escrowedValueMinor: spend.valueMinor,
+      currency: spend.currency,
+      newBalance: spend.newBalance,
+    };
+
+    tx.set(idemRef, {
+      function: 'fundCollaborationMilestone',
+      userId: uid,
+      result: out,
+      processedAt: now,
+      expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    });
+
+    notifyContext = {
+      creatorId: p.creatorId,
+      title: m.title,
+      coinUnits: coinAmount,
+      brandName: p.brandName || 'Brand partner',
+    };
+    return out;
+  });
+
+  if (notifyContext) {
+    await writeNotification(notifyContext.creatorId, {
+      type: 'brand_collab_funded',
+      senderId: uid,
+      title: 'Milestone escrow funded',
+      message: `${notifyContext.brandName} funded "${notifyContext.title}" (${notifyContext.coinUnits.toLocaleString()} coins in escrow).`,
+      metadata: {
+        partnershipId,
+        milestoneId,
+        actionUrl: '/collaboration?tab=partnerships',
+      },
+    }).catch(() => {});
+  }
+
+  return result;
+});
+
+exports.releaseCollaborationMilestone = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'releaseCollaborationMilestone', 20, 60000);
+
+  if (!(await isFlagEnabled('monetization.brand_collabs'))) {
+    throw httpError('failed-precondition', 'Brand collaboration milestones are temporarily paused.');
+  }
+
+  const { partnershipId, milestoneId, idempotencyKey } = data || {};
+  if (!partnershipId || !milestoneId) {
+    throw httpError('invalid-argument', 'partnershipId and milestoneId are required.');
+  }
+  const isAdminCaller = await checkIsAdmin(uid);
+  const key = safeCollabKey(idempotencyKey || `rel_${uid}_${partnershipId}_${milestoneId}`);
+  const idemRef = db.collection('idempotency_ledger').doc(`collab_rel_${key}`);
+  const pRef = db.collection('brand_partnerships').doc(partnershipId);
+  const mRef = pRef.collection('milestones').doc(milestoneId);
+  const escrowRef = db.collection('brand_collab_escrows').doc(milestoneId);
+
+  let notifyContext = null;
+
+  const result = await db.runTransaction(async (tx) => {
+    const [idemSnap, pSnap, mSnap, escrowSnap] = await Promise.all([
+      tx.get(idemRef),
+      tx.get(pRef),
+      tx.get(mRef),
+      tx.get(escrowRef),
+    ]);
+
+    if (idemSnap.exists) {
+      if (idemSnap.data().userId !== uid) {
+        throw httpError('permission-denied', 'Idempotency key belongs to another user.');
+      }
+      return idemSnap.data().result;
+    }
+
+    if (!pSnap.exists) throw httpError('not-found', 'Partnership not found.');
+    if (!mSnap.exists) throw httpError('not-found', 'Milestone not found.');
+    if (!escrowSnap.exists) {
+      throw httpError('failed-precondition', 'Milestone must be funded before release.');
+    }
+
+    const p = pSnap.data();
+    const m = mSnap.data();
+    const escrow = escrowSnap.data();
+
+    if (p.brandId !== uid && escrow.sponsorId !== uid && !isAdminCaller) {
+      throw httpError('permission-denied', 'Only the sponsor or an admin can release milestone escrow.');
+    }
+    if (escrow.status === 'released') {
+      throw httpError('failed-precondition', 'This milestone escrow has already been released.');
+    }
+    if (escrow.status !== 'funded') {
+      throw httpError('failed-precondition', `Cannot release escrow in status "${escrow.status}".`);
+    }
+
+    const creatorBalSnap = await tx.get(db.collection('creator_balances').doc(escrow.creatorId));
+    const hasPayoutHold = creatorBalSnap.exists && Boolean(creatorBalSnap.data()?.payoutHold);
+
+    const payout = creditCreatorEarnings(tx, {
+      creatorUid: escrow.creatorId,
+      valueMinor: escrow.escrowedValueMinor,
+      currency: escrow.currency || 'USD',
+      sourceType: 'brand_collab',
+      sourceId: milestoneId,
+      metadata: {
+        partnershipId,
+        milestoneId,
+        sponsorId: escrow.sponsorId,
+        coinUnits: escrow.coinUnits,
+      },
+      hasPayoutHold,
+    });
+
+    const now = FieldValue.serverTimestamp();
+    tx.update(escrowRef, {
+      status: 'released',
+      releasedBy: uid,
+      releasedAt: now,
+      creatorEarningsMinor: payout.creatorShareMinor,
+      platformRevenueMinor: payout.platformShareMinor,
+      updatedAt: now,
+    });
+
+    tx.update(mRef, {
+      status: 'released',
+      releasedBy: uid,
+      releasedAt: now,
+      creatorEarningsMinor: payout.creatorShareMinor,
+      platformRevenueMinor: payout.platformShareMinor,
+      updatedAt: now,
+    });
+
+    tx.update(pRef, {
+      releasedTotalMinor: FieldValue.increment(payout.creatorShareMinor),
+      updatedAt: now,
+    });
+
+    const out = {
+      success: true,
+      partnershipId,
+      milestoneId,
+      escrowId: milestoneId,
+      status: 'released',
+      creatorEarningsMinor: payout.creatorShareMinor,
+      platformRevenueMinor: payout.platformShareMinor,
+      currency: payout.currency,
+    };
+
+    tx.set(idemRef, {
+      function: 'releaseCollaborationMilestone',
+      userId: uid,
+      result: out,
+      processedAt: now,
+      expireAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    });
+
+    notifyContext = {
+      creatorId: escrow.creatorId,
+      title: m.title,
+      creatorEarningsMinor: payout.creatorShareMinor,
+      currency: payout.currency || 'USD',
+      adminOverride: Boolean(isAdminCaller && p.brandId !== uid && escrow.sponsorId !== uid),
+    };
+    return out;
+  });
+
+  if (notifyContext?.adminOverride) {
+    await writeAudit(uid, 'admin_release_collaboration_milestone', milestoneId, {
+      partnershipId,
+      creatorId: notifyContext.creatorId,
+      creatorEarningsMinor: notifyContext.creatorEarningsMinor,
+      currency: notifyContext.currency,
+    }, 'collaboration');
+  }
+
+  if (notifyContext) {
+    await writeNotification(notifyContext.creatorId, {
+      type: 'brand_collab_released',
+      senderId: uid,
+      title: 'Collaboration milestone released',
+      message: `Escrow for "${notifyContext.title}" released: ${notifyContext.currency} ${(notifyContext.creatorEarningsMinor / 100).toFixed(2)} credited to pending creator earnings.`,
+      metadata: {
+        partnershipId,
+        milestoneId,
+        actionUrl: '/creator-payout',
+      },
+    }).catch(() => {});
+  }
+
+  return result;
+});

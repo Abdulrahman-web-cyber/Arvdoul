@@ -81,9 +81,9 @@ async function fetchBadgesShared(uid, force = false) {
       const [messagesRes, statsRes, requestsRes, followRequestsRes] = await Promise.allSettled([
         msgSvc.getTotalUnreadCount(uid),
         notifSvc.getNotificationStats(uid, { force }),
-        userSvc.getFriendRequests(uid, 'received'),
+        userSvc.getFriendRequests(uid, 'received', { hydrateProfiles: false }),
         typeof userSvc.getFollowRequests === 'function'
-          ? userSvc.getFollowRequests(uid)
+          ? userSvc.getFollowRequests(uid, { hydrateProfiles: false })
           : Promise.resolve({ requests: [] }),
       ]);
 

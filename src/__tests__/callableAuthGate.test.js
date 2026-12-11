@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const functionsDir = path.join(root, 'functions');
 
-const AUTH_RE = /(context\.auth|context\?\.auth|validateAuth\s*\(|assertAdmin\s*\(|checkIsAdmin\s*\(|getUserIdFromContext\s*\(|assertAuth\s*\(|requireAuth\s*\()/;
+const AUTH_RE = /(context\.auth|context\?\.auth|validateAuth\s*\(|assertAdmin\s*\(|assertAdminRole\s*\(|checkIsAdmin\s*\(|getUserIdFromContext\s*\(|assertAuth\s*\(|requireAuth\s*\()/;
 
 // Two export shapes are in use: `exports.x = functions.https.onCall(...)` and
 // the destructured `exports.x = onCall(...)` (video.js). Matching only the

@@ -808,7 +808,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         if (!isMounted) return;
 
         if (resolvedIsOwner && currentUserId && !sentFriendLoadedRef.current && initialFetchTab !== 'discover' && typeof userService.getFriendRequests === 'function') {
-          userService.getFriendRequests(currentUserId, 'sent')
+          userService.getFriendRequests(currentUserId, 'sent', { hydrateProfiles: false })
             .then((sentRes) => {
               if (!isMounted) return;
               sentFriendLoadedRef.current = true;
@@ -821,10 +821,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         if (resolvedIsOwner && currentUserId && initialFetchTab !== 'requests') {
           Promise.allSettled([
             typeof userService.getFriendRequests === 'function'
-              ? userService.getFriendRequests(currentUserId, 'received')
+              ? userService.getFriendRequests(currentUserId, 'received', { hydrateProfiles: false })
               : Promise.resolve({ requests: [] }),
             typeof userService.getFollowRequests === 'function'
-              ? userService.getFollowRequests(currentUserId)
+              ? userService.getFollowRequests(currentUserId, { hydrateProfiles: false })
               : Promise.resolve({ requests: [] }),
           ]).then(([frRes, flRes]) => {
             if (!isMounted) return;
@@ -836,12 +836,6 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
               : null;
             if (nextFriendReqs) setReceivedFriendRequests(nextFriendReqs);
             if (nextFollowReqs) setFollowRequests(nextFollowReqs);
-            if (nextFriendReqs || nextFollowReqs) {
-              persistWarmPatch({
-                ...(nextFriendReqs ? { receivedFriendRequests: nextFriendReqs } : {}),
-                ...(nextFollowReqs ? { followRequests: nextFollowReqs } : {}),
-              }, resolvedUid);
-            }
           }).catch(logIgnored('src/screens/Profile/ConnectionsScreen.jsx:preloadRequests'));
         }
 

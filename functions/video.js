@@ -43,6 +43,7 @@ const { checkRateLimit } = require('./rateLimit');
 const { assertAdmin, checkIsAdmin, getUserIdFromContext } = require('./auth');
 const { awardXpSafe } = require('./xpAward');
 const { writeAudit } = require('./admin');
+const { recordMediaCostEvent } = require('./mediaCosts');
 const { enqueuePush } = require('./pushQueue');
 const { writeNotification } = require('./notificationWriter');
 const { incrementShardedCounter } = require('./analytics');
@@ -981,6 +982,9 @@ exports.handleMuxWebhook = onRequest(async (req, res) => {
           title: postData?.title || videoData?.title || 'New Spark',
           tags: postData?.tags || videoData?.tags || [],
           playbackId,
+          muxAssetId: asset.id || null,
+          durationSec,
+          storageBytes: Number(postData?.fileSize || videoData?.fileSize || 0),
           newlyPublished: currentState !== SPARK_PROCESSING_STATES.PUBLISHED,
         };
         return { published: true };
@@ -1021,6 +1025,17 @@ exports.handleMuxWebhook = onRequest(async (req, res) => {
         targetId ? updateViralScoreInternal(targetId) : Promise.resolve(),
         postPublishContext.ownerId
           ? awardXpSafe(postPublishContext.ownerId, 'post_created', { source: `spark_${targetId}` })
+          : Promise.resolve(),
+        postPublishContext.muxAssetId
+          ? recordMediaCostEvent({
+              assetId: postPublishContext.muxAssetId,
+              playbackId: postPublishContext.playbackId,
+              ownerId: postPublishContext.ownerId,
+              postId: targetId,
+              eventType: 'asset_ready',
+              durationSeconds: postPublishContext.durationSec,
+              storageBytes: postPublishContext.storageBytes,
+            })
           : Promise.resolve(),
       ]);
     }
@@ -2297,6 +2312,17 @@ exports.deleteVideo = onCall(async (data, context) => {
     await Video.Assets.delete(muxAssetId).catch((e) =>
       logger.warn('Mux asset cleanup failed', { muxAssetId, error: e.message }),
     );
+  }
+  if (muxAssetId) {
+    await recordMediaCostEvent({
+      assetId: muxAssetId,
+      playbackId: resolved.postData?.muxPlaybackId || resolved.videoData?.muxPlaybackId || null,
+      ownerId: resolved.ownerId || null,
+      postId: resolved.postId || resolved.mediaId || null,
+      eventType: 'asset_deleted',
+      durationSeconds: Number(resolved.postData?.duration || resolved.videoData?.duration || 0),
+      storageBytes: Number(resolved.postData?.fileSize || resolved.videoData?.fileSize || 0),
+    });
   }
 
   const storagePath = resolved.postData?.storagePath || resolved.videoData?.storagePath;
