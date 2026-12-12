@@ -1,12 +1,12 @@
 // src/screens/VideoDetailScreen.jsx
 //
-// Loads a single Spark/Video by id (or url param), streams via Mux HLS (`useHlsVideo`),
+// Loads a single Spark/Video by id, streams via Mux HLS (`useHlsVideo`),
 // displays chapters, creator info, engagement rail, watch-next recommendations, and comments.
 // Routes: /sparks/:videoId and /video/:videoId.
 
 import { logger as __log } from '../utils/Logger.js';
 import { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useTheme } from '@context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -35,7 +35,7 @@ import {
 
 export default function VideoDetailScreen() {
   const { videoId } = useParams();
-  const [searchParams] = useSearchParams();
+
   const navigate = useNavigate();
   const { user } = useAuth();
   const { theme } = useTheme();
@@ -77,7 +77,6 @@ export default function VideoDetailScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    const urlParam = searchParams.get('url');
     (async () => {
       setLoading(true);
       setError(null);
@@ -90,9 +89,6 @@ export default function VideoDetailScreen() {
           const res = await videoService.getVideo(videoId);
           if (cancelled) return;
           if (res?.success && res.video) data = res.video;
-        }
-        if (!data && urlParam) {
-          data = { id: videoId || 'external', url: urlParam, title: 'Spark', userId: null };
         }
         if (!data) throw new Error('Spark not found');
         if (cancelled) return;
@@ -176,7 +172,7 @@ export default function VideoDetailScreen() {
     return () => {
       cancelled = true;
     };
-  }, [videoId, searchParams, user?.uid, retryNonce]);
+  }, [videoId, user?.uid, retryNonce]);
 
   // Flush real elapsed watch duration when leaving or hiding the page
   useSparkViewTracking(

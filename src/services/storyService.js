@@ -1096,7 +1096,13 @@ class UltimateStoryService {
       try {
         const { getSocialGraphService } = await import('./socialGraphService.js');
         edgeMap = await getSocialGraphService().getEdgeSet(userId, otherOwnerIds);
-      } catch {
+      } catch (edgeErr) {
+        // Fail closed per story: without the edge map `_canViewStory` performs
+        // its own authoritative check, so a batch failure is slower but not a
+        // privacy leak.
+        logger.warn('[StoryService] edge batch unavailable; falling back to per-story checks', {
+          error: edgeErr?.message,
+        });
         edgeMap = null;
       }
     }

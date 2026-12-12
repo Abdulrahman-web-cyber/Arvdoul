@@ -101,7 +101,7 @@ export default function PerksRewardsScreen() {
     ? Number(liveLevelInfo.level)
     : (profile?.level != null ? Number(profile.level) : null);
   const hasStoredLevel = storedLevel != null && Number.isFinite(storedLevel);
-  const currentLevel = hasStoredLevel ? storedLevel : 1;
+  const currentLevel = hasStoredLevel ? storedLevel : null;
 
   // An unknown balance stays null: '0 Coins ($0.00)' would claim an empty
   // treasury, and `>= g.coins` would then wrongly show 'insufficient funds'.
@@ -121,14 +121,14 @@ export default function PerksRewardsScreen() {
   const hasExperience = experienceRaw != null && Number.isFinite(Number(experienceRaw));
   const experience = hasExperience ? Number(experienceRaw) : 0;
 
-  const citizenTier = useMemo(() => getCitizenTier(currentLevel, activeDays), [currentLevel, activeDays]);
-  const prestige = useMemo(() => getPrestigeInfo(currentLevel), [currentLevel]);
+  const citizenTier = useMemo(() => (hasStoredLevel ? getCitizenTier(currentLevel, activeDays) : null), [hasStoredLevel, currentLevel, activeDays]);
+  const prestige = useMemo(() => (hasStoredLevel ? getPrestigeInfo(currentLevel) : null), [hasStoredLevel, currentLevel]);
   const levelInfo = useMemo(
     () => (liveLevelInfo && hasExperience ? liveLevelInfo : getLevelInfo(experience)),
     [liveLevelInfo, hasExperience, experience]
   );
 
-  const unlockedPerks = useMemo(() => LEVEL_PERKS.filter((p) => currentLevel >= p.minLevel), [currentLevel]);
+  const unlockedPerks = useMemo(() => (hasStoredLevel ? LEVEL_PERKS.filter((p) => currentLevel >= p.minLevel) : []), [hasStoredLevel, currentLevel]);
   const handleSendGiftClick = (gift) => {
     toast.info(`Open a friend or creator's profile to send the ${gift.name} (${gift.coins} coins).`);
     navigate('/connections');
@@ -263,16 +263,16 @@ export default function PerksRewardsScreen() {
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-xs">
                 <span className={cn("w-7 h-7 rounded-lg border flex items-center justify-center shrink-0", isDark ? "bg-purple-500/15 border-purple-400/30 text-purple-300" : "bg-purple-50 border-purple-200 text-purple-700")}>
-                  {hasStoredLevel ? <CitizenTierIcon tier={citizenTier.tier} className="w-4 h-4" /> : <Compass className="w-4 h-4" aria-hidden="true" />}
+                  {hasStoredLevel ? <CitizenTierIcon tier={citizenTier?.tier} className="w-4 h-4" /> : <Compass className="w-4 h-4" aria-hidden="true" />}
                 </span>
                 <span className={cn("font-semibold", isDark ? "text-purple-400" : "text-purple-700")}>
-                  {hasStoredLevel ? `${citizenTier.tier} Standing · Level ${currentLevel}` : 'Standing unavailable'}
+                  {hasStoredLevel ? `${citizenTier?.tier || '—'} Standing · Level ${currentLevel}` : 'Standing unavailable'}
                 </span>
-                {hasStoredLevel && prestige.isPrestige && (
+                {hasStoredLevel && prestige?.isPrestige && (
                   <>
                     <span aria-hidden="true" className="text-slate-400">·</span>
                     <span className={cn("font-semibold", isDark ? "text-amber-300" : "text-amber-700")}>
-                      Prestige {prestige.prestigeRoman}
+                      Prestige {prestige?.prestigeRoman}
                     </span>
                   </>
                 )}
@@ -447,7 +447,7 @@ export default function PerksRewardsScreen() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {LEVEL_PERKS.map((perk) => {
-                const isUnlocked = currentLevel >= perk.minLevel;
+                const isUnlocked = hasStoredLevel && currentLevel >= perk.minLevel;
                 return (
                   <div
                     key={`${perk.minLevel}-${perk.title}`}

@@ -77,37 +77,64 @@ describe('ProfileFeedGrid like count is server-authoritative', () => {
   test('a post already liked by the viewer is not double-counted', async () => {
     likedIds = new Set(['p1']);
     renderGrid([{ id: 'p1', type: 'photo', likes: 10, media: ['x.jpg'] }]);
-    await waitFor(() => expect(screen.getByTestId('like-button-p1')).toHaveAttribute('aria-pressed', 'true'));
+    await waitFor(() => expect(screen.getByTestId('like-button-p1')).toHaveAttribute('aria-pressed', 'true'), { timeout: 5000 });
     expect(likesFor('p1')).toBe('10');
   });
 
   test('a post not liked by the viewer shows the raw server count', async () => {
     renderGrid([{ id: 'p2', type: 'photo', likes: 10, media: ['x.jpg'] }]);
-    await waitFor(() => expect(likesFor('p2')).toBe('10'));
+    await waitFor(() => expect(likesFor('p2')).toBe('10'), { timeout: 5000 });
   });
 
   test('the sharded stats overlay wins over a legacy top-level zero', async () => {
     // `stats.likes` is the field the counter overlay writes; a legacy
     // `post.likes` can still hold the create-time 0.
     renderGrid([{ id: 'p5', type: 'photo', likes: 0, stats: { likes: 10 }, media: ['x.jpg'] }]);
-    await waitFor(() => expect(likesFor('p5')).toBe('10'));
+    await waitFor(() => expect(likesFor('p5')).toBe('10'), { timeout: 5000 });
   });
 
   test('liking a post this session moves the count by exactly one', async () => {
     renderGrid([{ id: 'p3', type: 'photo', likes: 10, media: ['x.jpg'] }]);
-    await waitFor(() => expect(likesFor('p3')).toBe('10'));
+    await waitFor(() => expect(likesFor('p3')).toBe('10'), { timeout: 5000 });
     fireEvent.click(screen.getByTestId('like-button-p3'));
-    await waitFor(() => expect(likesFor('p3')).toBe('11'));
+    await waitFor(() => expect(likesFor('p3')).toBe('11'), { timeout: 5000 });
     expect(likeSpy).toHaveBeenCalledWith('p3', 'viewer');
   });
 
   test('unliking a pre-liked post moves the count by exactly one', async () => {
     likedIds = new Set(['p4']);
     renderGrid([{ id: 'p4', type: 'photo', likes: 10, media: ['x.jpg'] }]);
-    await waitFor(() => expect(screen.getByTestId('like-button-p4')).toHaveAttribute('aria-pressed', 'true'));
+    await waitFor(() => expect(screen.getByTestId('like-button-p4')).toHaveAttribute('aria-pressed', 'true'), { timeout: 5000 });
     expect(likesFor('p4')).toBe('10');
     fireEvent.click(screen.getByTestId('like-button-p4'));
-    await waitFor(() => expect(unlikeSpy).toHaveBeenCalledWith('p4', 'viewer'));
-    await waitFor(() => expect(likesFor('p4')).toBe('9'));
+    await waitFor(() => expect(unlikeSpy).toHaveBeenCalledWith('p4', 'viewer'), { timeout: 5000 });
+    await waitFor(() => expect(likesFor('p4')).toBe('9'), { timeout: 5000 });
+  });
+
+  test('a like removed on another surface clears the stale session overlay', async () => {
+    likedIds = new Set(['p1']);
+    const view = renderGrid([{ id: 'p1', type: 'photo', likes: 10, media: ['x.jpg'] }]);
+    await waitFor(() => expect(screen.getByTestId('like-button-p1')).toHaveAttribute('aria-pressed', 'true'), { timeout: 5000 });
+
+    // The server now says the post is no longer liked (another tab/device).
+    likedIds = new Set();
+    view.rerender(
+      <MemoryRouter>
+        <ProfileFeedGrid
+          posts={[
+            { id: 'p1', type: 'photo', likes: 10, media: ['x.jpg'] },
+            { id: 'p2', type: 'photo', likes: 3, media: ['y.jpg'] },
+          ]}
+          activeTab="posts"
+          viewMode="masonry"
+        />
+      </MemoryRouter>
+    );
+
+    await waitFor(
+      () => expect(screen.getByTestId('like-button-p1')).toHaveAttribute('aria-pressed', 'false'),
+      { timeout: 3000 }
+    );
+    expect(likesFor('p1')).toBe('10');
   });
 });

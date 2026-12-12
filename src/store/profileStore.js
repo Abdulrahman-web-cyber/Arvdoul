@@ -2311,6 +2311,17 @@ export const useProfileStore = create(
           nextLikesTotal = nextLikesTotal ?? state.profile.likesReceived;
           targetOwnerUid = state.profile.uid || state.profile.id || null;
         }
+        // The profile screens resolve likes with `Math.max` across every
+        // candidate. Leaving a stale `metrics.likesCount` behind re-inflated a
+        // count that had just been decremented.
+        if (state.profile?.metrics) {
+          for (const key of ['likesCount', 'totalLikes']) {
+            const value = Number(state.profile.metrics[key]);
+            if (Number.isFinite(value)) {
+              state.profile.metrics[key] = Math.max(0, value + numericDelta);
+            }
+          }
+        }
       });
       const currentViewer = get().viewerUid || useAppStore.getState().currentUser?.uid || null;
       if (targetOwnerUid && typeof nextLikesTotal === 'number') {

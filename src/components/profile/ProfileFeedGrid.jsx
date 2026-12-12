@@ -154,7 +154,10 @@ const ProfileFeedGrid = memo(({
       if (!post || !post.id) continue;
       const serverLiked = serverLikedIds.has(post.id);
       baseline[post.id] = serverLiked;
-      if (serverLiked && !touchedLikesRef.current.has(post.id)) liked[post.id] = true;
+      // A like removed on another surface must clear here too. The old code
+      // only copied `true` values, so a stale session like survived a server
+      // refresh and inflated the count by one.
+      if (!touchedLikesRef.current.has(post.id)) liked[post.id] = serverLiked;
     }
     setLikeBaseline((prev) => {
       let changed = false;
@@ -168,25 +171,25 @@ const ProfileFeedGrid = memo(({
       let changed = false;
       const next = { ...prev };
       for (const [id, value] of Object.entries(liked)) {
-        if (!next[id]) { next[id] = value; changed = true; }
+        if (next[id] !== value) { next[id] = value; changed = true; }
       }
       return changed ? next : prev;
     });
-    // Every entry in `savedPosts` or returned by `getSavedPostIds` is saved by the viewer.
+    // Every entry in `savedPosts` or returned by `getSavedPostIds` is saved by
+    // the viewer; every other post is explicitly unsaved so a bookmark removed
+    // elsewhere cannot survive on screen.
     const saved = {};
+    for (const post of posts || []) {
+      if (post?.id && !touchedSavesRef.current.has(post.id)) saved[post.id] = serverSavedIds.has(post.id);
+    }
     for (const post of savedPosts || []) {
       if (post?.id && !touchedSavesRef.current.has(post.id)) saved[post.id] = true;
-    }
-    for (const post of posts || []) {
-      if (post?.id && serverSavedIds.has(post.id) && !touchedSavesRef.current.has(post.id)) {
-        saved[post.id] = true;
-      }
     }
     setSavedMap((prev) => {
       let changed = false;
       const next = { ...prev };
       for (const [id, value] of Object.entries(saved)) {
-        if (!next[id]) { next[id] = value; changed = true; }
+        if (next[id] !== value) { next[id] = value; changed = true; }
       }
       return changed ? next : prev;
     });

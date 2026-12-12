@@ -565,14 +565,30 @@ class UltimateNotificationsService {
         try {
           const pageSize = Math.min(Math.max(1, Number(options.limit) || 20), 50);
           const notifsRef = this.fs.collection(this.firestore, 'users', userId, 'notifications');
+          let cursorDoc = null;
+          if (options.cursor) {
+            cursorDoc = await this.fs.getDoc(this.fs.doc(notifsRef, options.cursor)).catch(() => null);
+            if (!cursorDoc?.exists?.()) {
+              return { success: true, notifications: [], nextCursor: null, hasMore: false, cursorExpired: true };
+            }
+          }
           let snap;
           try {
-            snap = await this.fs.getDocs(this.fs.query(notifsRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(pageSize)));
+            snap = await this.fs.getDocs(this.fs.query(
+              notifsRef,
+              this.fs.orderBy('createdAt', 'desc'),
+              ...(cursorDoc ? [this.fs.startAfter(cursorDoc)] : []),
+              this.fs.limit(pageSize)
+            ));
           } catch (orderErr) {
             logger.warn('[Notifications] ordered inbox fallback failed; reading unsorted page', {
               error: orderErr?.message,
             });
-            snap = await this.fs.getDocs(this.fs.query(notifsRef, this.fs.limit(pageSize)));
+            snap = await this.fs.getDocs(this.fs.query(
+              notifsRef,
+              ...(cursorDoc ? [this.fs.startAfter(cursorDoc)] : []),
+              this.fs.limit(pageSize)
+            ));
           }
           const hidden = await this._getHiddenSenders(userId);
           const rawList = snap.docs
@@ -585,6 +601,7 @@ class UltimateNotificationsService {
           const filtered = {
             success: true,
             notifications: this._filterHiddenSenders(rawList, hidden),
+            nextCursor: snap.docs[snap.docs.length - 1]?.id || null,
             hasMore: snap.docs.length === pageSize,
           };
           this.notificationsCache.set(cacheKey, filtered);
@@ -601,11 +618,22 @@ class UltimateNotificationsService {
     await this.ensureInitialized();
     if (!isOnline()) {
       await this.offlineQueue.add('markAsRead', { notificationId, userId });
+      // The row is read locally but the shard still counts it. Without this
+      // local offset the badge stayed at the old total until the queue drained.
+      const prev = this._readUnreadAdjustment(userId) || { zeroedAt: 0, delta: 0 };
+      this._writeUnreadAdjustment(userId, { ...prev, delta: (prev.delta || 0) + 1 });
+      this._invalidateUserCache(userId);
+      this._notifyCountChanged();
       return { success: true, offlineQueued: true };
     }
     try {
       const result = await this.cfMarkRead({ notificationId, userId });
-      this._writeUnreadAdjustment(userId, null);
+      // The server decremented one unread shard only for a row that was still
+      // unread. `alreadyRead` (and a missing row) must not consume a local
+      // offset or the badge under-counts a different notification.
+      if (result?.data?.success && !result?.data?.alreadyRead) {
+        this._consumeUnreadAdjustment(userId);
+      }
       this._invalidateUserCache(userId);
       this._notifyCountChanged();
       return result.data;
@@ -790,8 +818,25 @@ class UltimateNotificationsService {
     const promise = (async () => {
       try {
         const result = await this.cfGetNotificationStats({ userId });
-        this._statsCache.set(userId, { value: result.data, ts: Date.now() });
-        return result.data;
+        let data = result.data;
+        // A local mark-read fallback has not reached the shard yet. The
+        // callable reads the raw shard sum, so overlay the same adjustment the
+        // badge uses or the inbox header shows the pre-read count.
+        if (data?.stats && this._readUnreadAdjustment(userId)) {
+          const unread = await this._getTotalUnreadCount(userId, { force });
+          const total = Number(data.stats.total);
+          data = {
+            ...data,
+            stats: {
+              ...data.stats,
+              unread,
+              read: Number.isFinite(total) ? Math.max(0, total - unread) : data.stats.read,
+              openRate: Number.isFinite(total) && total > 0 ? Math.max(0, total - unread) / total : data.stats.openRate,
+            },
+          };
+        }
+        this._statsCache.set(userId, { value: data, ts: Date.now() });
+        return data;
       } catch (err) {
         if (this._isStatsAuthError(err)) throw err;
         const fallback = await this._readNotificationStatsFromShards(userId, { force });
@@ -1164,7 +1209,8 @@ class UltimateNotificationsService {
         await this.ensureInitialized();
         if (cancelled) return;
         const notifsRef = this.fs.collection(this.firestore, 'users', userId, 'notifications');
-        const q = this.fs.query(notifsRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(50));
+        const pageLimit = NOTIFICATIONS_CONFIG.PERFORMANCE.PAGE_LIMIT;
+        const q = this.fs.query(notifsRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(pageLimit));
 
         const handleSnapshot = async (snapshot) => {
           if (cancelled) return;
@@ -1231,6 +1277,7 @@ class UltimateNotificationsService {
             }
             playUiSound('notification');
           }
+          const lastDoc = snapshot.docs[snapshot.docs.length - 1];
           callback({
             type: 'update',
             added: visibleAdded,
@@ -1238,6 +1285,8 @@ class UltimateNotificationsService {
             removed,
             snapshotIds,
             isFirstSnapshot,
+            nextCursor: lastDoc?.id || null,
+            hasMore: snapshot.size === NOTIFICATIONS_CONFIG.PERFORMANCE.PAGE_LIMIT,
             subscriptionId,
           });
         };
@@ -1251,7 +1300,7 @@ class UltimateNotificationsService {
             if (!fallbackUsed && !cancelled && (code.includes('failed-precondition') || msg.includes('index'))) {
               fallbackUsed = true;
               try { unsubscribe?.(); } catch { /* noop */ }
-              const simpleQ = this.fs.query(notifsRef, this.fs.limit(50));
+              const simpleQ = this.fs.query(notifsRef, this.fs.limit(pageLimit));
               unsubscribe = attachQueryListener(simpleQ);
               this.realtimeSubscriptions.set(subscriptionId, unsubscribe);
               return;
@@ -1316,6 +1365,26 @@ class UltimateNotificationsService {
     } catch (err) {
       logger.debug('[Notifications] unread adjustment cache write skipped', { error: err?.message });
     }
+  }
+
+  /**
+   * One successful server mark-read decremented one shard. Remove exactly one
+   * local offset so the displayed total stays consistent instead of jumping
+   * back up (clearing the adjustment) or staying one too low (leaving it).
+   */
+  _consumeUnreadAdjustment(userId) {
+    const adj = this._readUnreadAdjustment(userId);
+    if (!adj) return;
+    if (Number(adj.delta) > 0) {
+      const delta = Number(adj.delta) - 1;
+      if (delta > 0) this._writeUnreadAdjustment(userId, { ...adj, delta });
+      else if (Number(adj.baselineTotal) > 0) this._writeUnreadAdjustment(userId, { ...adj, delta: 0 });
+      else this._writeUnreadAdjustment(userId, null);
+    }
+    // A baseline represents rows already read locally while the server shard
+    // still counts them. A later server mark-read can only be for a *new*
+    // notification (which the server also subtracts), so the baseline must stay
+    // put; shrinking it too would subtract the same read twice.
   }
 
   async _getTotalUnreadCount(userId, { force = false } = {}) {

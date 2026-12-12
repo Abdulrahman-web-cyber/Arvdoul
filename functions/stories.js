@@ -644,12 +644,19 @@ exports.aggregateStoryStats = functions.pubsub
       const aggregated = await mapWithConcurrency(snap.docs, STORY_AGGREGATE_CONCURRENCY, async (doc) => {
         try {
           let totalViews = 0;
-          const [viewShardsSnap, viewersCountSnap] = await Promise.all([
+          // `recordVibeEngagement` (the live writer) claims one doc in
+          // `views/{viewerId}`. `viewers` is the legacy fallback collection, and
+          // `view_shards` is only written by the client fallback. Counting only
+          // `viewers` returned 0 for every current Vibe and erased its real
+          // `stats.views` on the next sweep.
+          const [viewShardsSnap, viewsCountSnap, viewersCountSnap] = await Promise.all([
             doc.ref.collection('view_shards').limit(SHARD_COUNT_MAX).get(),
+            doc.ref.collection('views').count().get().catch(() => null),
             doc.ref.collection('viewers').count().get().catch(() => null),
           ]);
           viewShardsSnap.forEach(s => totalViews += s.data().count || 0);
-          const authoritativeViews = viewersCountSnap?.data?.()?.count;
+          const viewDocs = viewsCountSnap?.data?.()?.count;
+          const legacyViewDocs = viewersCountSnap?.data?.()?.count;
 
           // Aggregate interaction counters (completions + forward/back taps)
           // from the analytics shards (spec §58 — client only ever writes
@@ -670,11 +677,16 @@ exports.aggregateStoryStats = functions.pubsub
           });
 
           const existingStats = doc.data()?.stats || {};
-          // Reconcile against authoritative `viewers` collection when available so
-          // forged N370 view_shard grinds cannot permanently inflate views.
-          const finalViews = typeof authoritativeViews === 'number'
-            ? authoritativeViews
-            : Math.max(totalViews, Number(existingStats.views) || 0);
+          // Reconcile against the authoritative view docs when available so a
+          // forged N370 view_shard cannot inflate views, but never let a missing
+          // legacy collection erase a real count. Views are monotonic.
+          const authoritativeViews = [viewDocs, legacyViewDocs]
+            .filter((n) => typeof n === 'number' && Number.isFinite(n));
+          const finalViews = Math.max(
+            totalViews,
+            Number(existingStats.views) || 0,
+            ...authoritativeViews,
+          );
           const finalCompletions = Math.max(completions, Number(existingStats.completions) || 0);
           const finalForwardTaps = Math.max(forwardTaps, Number(existingStats.forwardTaps) || 0);
           const finalBackTaps = Math.max(backTaps, Number(existingStats.backTaps) || 0);

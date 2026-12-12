@@ -485,8 +485,11 @@ exports.sendGift = functions.https.onCall(async (data, context) => {
         creatorEarningsMinor: settlement.creatorShareMinor,
         platformRevenueMinor: settlement.platformShareMinor,
         currency: settlement.currency,
-        creatorShareRate: settlement.creatorShareRate || 0.8,
-        rateVersion: settlement.rateVersion || 1,
+        // Never invent an 80% split in the receipt. If the settlement did not
+        // carry a rate, omit the field instead of recording a rate that may not
+        // match the amounts actually credited.
+        ...(settlement.creatorShareRate != null ? { creatorShareRate: settlement.creatorShareRate } : {}),
+        ...(settlement.rateVersion != null ? { rateVersion: settlement.rateVersion } : {}),
         financialStatus: 'settled',
         createdAt: nowGiftTS,
         idempotencyKey: key,

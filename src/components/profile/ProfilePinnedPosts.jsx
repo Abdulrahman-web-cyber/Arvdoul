@@ -28,8 +28,9 @@ const ProfilePinnedPosts = memo(({
       const pinned = posts.filter(p => p.isPinned || p.pinned);
       if (pinned.length > 0) {
         return pinned.slice(0, 4).map((p) => {
-          const shardedLikes = Array.isArray(p.likes) ? p.likes.length : p.likes;
-          const rawLikes = shardedLikes ?? p.stats?.likes ?? p.likesCount;
+          // `stats.likes` is the sharded overlay; a legacy top-level `likes`
+          // can still hold the create-time 0 and must never win.
+          const rawLikes = p.stats?.likes ?? p.likesCount ?? (Array.isArray(p.likes) ? p.likes.length : p.likes);
           const numLikes = typeof rawLikes === 'number' ? rawLikes : null;
           const formattedLikes = numLikes == null
             ? '—'

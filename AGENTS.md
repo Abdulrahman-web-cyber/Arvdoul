@@ -1542,3 +1542,29 @@ runs its page through `mapWithConcurrency`, catches per document so one bad row
 cannot freeze the whole sweep, and clears `lastId` when `snapshot.size < limit`.
 Leaving the cursor at the highest id parks every later run behind it.
 `scheduledJobHygieneGuard.test.js` pins the shape.
+
+## Lazy chunks must survive a deploy
+Every `React.lazy` route and optional global banner uses
+`src/utils/lazyWithRetry.js#lazyWithRetry`: bounded retries, one reload for a
+stale hashed chunk, then a service-worker/cache purge and a second reload. Do not
+go back to bare `lazy(() => import(...))`; an old tab holding a previous
+`index.html` otherwise crashes the whole app with
+`Failed to fetch dynamically imported module` after a deploy. Optional surfaces
+(`IncomingCallBanner`, PWA install/update banners) sit behind
+`OptionalChunkBoundary` so a missing chunk cannot take the app shell down.
+`GlobalErrorBoundary` remains the crash surface for real route failures.
+
+## The notification inbox pages past its first window
+`subscribeToUserNotifications` reports `nextCursor`/`hasMore` for its 50-row
+window, and `NotificationsScreen` appends older pages through
+`getUserNotifications({ cursor })`. The callable, the Firestore fallback and the
+realtime snapshot must all report the cursor from the raw page (not the filtered
+list), or "Load older notifications" either disappears or skips rows. A cursor
+anchor that was deleted reports `cursorExpired` instead of replaying page 1.
+
+## Location privacy is applied before the write, not by the reader
+`validateProfileUpdate` blanks `location`/`locationCoordinates` for `hidden` and
+keeps only the country for `country_only`. `ProfileLocationModal` must derive
+`country_only` from the reverse-geocoded country (never store a city or a
+coordinate string when no country is known), and `useLocationSearch` must not
+publish a cancellation as an error — only a real timeout or provider failure.

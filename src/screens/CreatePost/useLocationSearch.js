@@ -43,11 +43,16 @@ export function useLocationSearch(query, { debounceMs = 350, limit = 5, enabled 
 
     const controller = new AbortController();
     abortRef.current = controller;
+    let cancelled = false;
+    let timedOut = false;
     setLoading(true);
     setError(null);
 
     timerRef.current = setTimeout(async () => {
-      const timeoutId = setTimeout(() => controller.abort(), 7000);
+      const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 7000);
       try {
         const res = await fetch(
           `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(trimmed)}&format=json&addressdetails=1&limit=${limit}`,
@@ -82,9 +87,10 @@ export function useLocationSearch(query, { debounceMs = 350, limit = 5, enabled 
           setOpen(true);
         }
       } catch (err) {
-        if (err?.name === 'AbortError' && controller.signal.aborted) {
+        if (cancelled) return;
+        if (err?.name === 'AbortError') {
           setSuggestions([]);
-          setError('Location lookup timed out or was cancelled');
+          setError(timedOut ? 'Location lookup timed out' : null);
           return;
         }
         __log.warn('[useLocationSearch] Lookup failed:', err?.message);
@@ -92,13 +98,12 @@ export function useLocationSearch(query, { debounceMs = 350, limit = 5, enabled 
         setError(err?.message || 'Location lookup unavailable');
       } finally {
         clearTimeout(timeoutId);
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
+        if (!cancelled) setLoading(false);
       }
     }, debounceMs);
 
     return () => {
+      cancelled = true;
       clearTimeout(timerRef.current);
       controller.abort();
     };

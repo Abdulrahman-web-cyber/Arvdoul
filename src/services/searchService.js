@@ -997,66 +997,70 @@ class UltimateSearchService {
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     const verifiedOnly = Array.isArray(facetFilters) && facetFilters.includes('isVerified:true');
     const docMap = new Map();
+    const snapshotById = new Map();
     const addDocs = (arr) => {
       if (!Array.isArray(arr)) return;
       for (const d of arr) {
         if (d && !docMap.has(d.id)) docMap.set(d.id, d);
+        if (d?.id) snapshotById.set(d.id, d);
       }
     };
     let lastSnapshot = null;
 
     if (tokens.length > 0) {
       const searchToken = tokens[0].replace(/[^a-z0-9]/g, '') || tokens[0];
-      try {
-        const tokenQ = cursorSnapshot
-          ? firestoreQuery(usersRef, where('searchTokens', 'array-contains', searchToken), startAfter(cursorSnapshot), firestoreLimit(limitCount))
-          : firestoreQuery(usersRef, where('searchTokens', 'array-contains', searchToken), firestoreLimit(limitCount));
-        const tokenSnap = await getDocs(tokenQ);
-        if (!tokenSnap.empty) {
-          addDocs(tokenSnap.docs);
-          lastSnapshot = tokenSnap.docs[tokenSnap.docs.length - 1];
-        }
-      } catch (_e) {
-        logger.debug('[Search] user token query failed; trying username prefix', { error: _e?.message });
+      const capPrefix = tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1);
+      const userQueries = [
+        {
+          label: 'token',
+          run: () => {
+            const constraints = [where('searchTokens', 'array-contains', searchToken)];
+            if (cursorSnapshot) constraints.push(startAfter(cursorSnapshot));
+            constraints.push(firestoreLimit(limitCount));
+            return getDocs(firestoreQuery(usersRef, ...constraints));
+          },
+        },
+        {
+          label: 'username prefix',
+          run: () => {
+            const constraints = [where('username', '>=', tokens[0]), where('username', '<=', tokens[0] + '\uf8ff'), orderBy('username')];
+            if (cursorSnapshot) constraints.push(startAfter(cursorSnapshot));
+            constraints.push(firestoreLimit(limitCount));
+            return getDocs(firestoreQuery(usersRef, ...constraints));
+          },
+        },
+      ];
+      if (capPrefix !== tokens[0]) {
+        userQueries.push({
+          label: 'capitalized username prefix',
+          run: () => {
+            const constraints = [where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username')];
+            if (cursorSnapshot) constraints.push(startAfter(cursorSnapshot));
+            constraints.push(firestoreLimit(limitCount));
+            return getDocs(firestoreQuery(usersRef, ...constraints));
+          },
+        });
       }
 
-      if (docMap.size < limitCount) {
-        try {
-          const prefixQ = cursorSnapshot
-            ? firestoreQuery(usersRef, where('username', '>=', tokens[0]), where('username', '<=', tokens[0] + '\uf8ff'), orderBy('username'), startAfter(cursorSnapshot), firestoreLimit(limitCount))
-            : firestoreQuery(usersRef, where('username', '>=', tokens[0]), where('username', '<=', tokens[0] + '\uf8ff'), orderBy('username'), firestoreLimit(limitCount));
-          const prefixSnap = await getDocs(prefixQ);
-          if (!prefixSnap.empty) {
-            addDocs(prefixSnap.docs);
-            if (!lastSnapshot) lastSnapshot = prefixSnap.docs[prefixSnap.docs.length - 1];
+      // Run the independent lookups together. They were sequential, so a cold
+      // search paid three round trips before the supplementary scan even began.
+      const settled = await Promise.allSettled(userQueries.map((queryDef) => queryDef.run()));
+      settled.forEach((outcome, index) => {
+        if (outcome.status !== 'fulfilled' || !outcome.value) {
+          if (outcome.status === 'rejected') {
+            logger.debug(`[Search] user ${userQueries[index].label} query failed`, { error: outcome.reason?.message });
           }
-        } catch (_e) {
-          logger.debug('[Search] username prefix query failed; falling back to bounded page', { error: _e?.message });
+          return;
         }
-      }
+        const snap = outcome.value;
+        if (snap.empty) return;
+        addDocs(snap.docs);
+        if (!lastSnapshot) lastSnapshot = snap.docs[snap.docs.length - 1];
+      });
 
-      if (docMap.size < limitCount) {
-        const capPrefix = tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1);
-        if (capPrefix !== tokens[0]) {
-          try {
-            const capQ = cursorSnapshot
-              ? firestoreQuery(usersRef, where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username'), startAfter(cursorSnapshot), firestoreLimit(limitCount))
-              : firestoreQuery(usersRef, where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username'), firestoreLimit(limitCount));
-            const capSnap = await getDocs(capQ);
-            if (!capSnap.empty) {
-              addDocs(capSnap.docs);
-              if (!lastSnapshot) lastSnapshot = capSnap.docs[capSnap.docs.length - 1];
-            }
-          } catch (_e) {
-            logger.debug('[Search] capitalized username prefix query note', { error: _e?.message });
-          }
-        }
-      }
-
-      // Always supplement with a bounded page scan when fewer than `limitCount`
-      // hits matched index queries so displayName/name/bio accounts without
-      // `searchTokens` are still discovered.
-      if (docMap.size < limitCount) {
+      // Supplement with a bounded page scan only when the index queries found
+      // nothing, so a normal query does not pay for a 120-doc scan every time.
+      if (docMap.size === 0) {
         const scanLimit = Math.min(Math.max(limitCount * 4, 80), 120);
         try {
           const scanQ = cursorSnapshot
@@ -1149,6 +1153,13 @@ class UltimateSearchService {
       matched = matched.filter((h) => h.isVerified === true);
     }
     const limited = matched.slice(0, limitCount);
+    // Anchor the next page on the last result actually returned, not on
+    // whichever index query happened to fill the window last. The old cursor
+    // could sit past the returned rows and silently skip matches.
+    if (limited.length > 0) {
+      const lastReturned = limited[limited.length - 1];
+      lastSnapshot = snapshotById.get(lastReturned.id) || lastSnapshot;
+    }
     return { hits: limited, lastSnapshot };
   }
 
@@ -1160,15 +1171,17 @@ class UltimateSearchService {
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     const resolvedType = typeFilter || (typeof filters === 'object' && filters?.contentType && filters.contentType !== 'all' ? filters.contentType.replace(/s$/, '') : null);
     const docMap = new Map();
+    const snapshotById = new Map();
     const addDocs = (arr) => {
       if (!Array.isArray(arr)) return;
       for (const d of arr) {
         if (d && !docMap.has(d.id)) docMap.set(d.id, d);
+        if (d?.id) snapshotById.set(d.id, d);
       }
     };
     let lastSnapshot = null;
 
-    if (tokens.length > 0 && (isHashtagQuery || docMap.size === 0)) {
+    if (isHashtagQuery && tokens.length > 0) {
       try {
         const tagConstraints = [
           where('authorIsPrivate', '==', false),
@@ -1213,7 +1226,7 @@ class UltimateSearchService {
       }
     }
 
-    if (docMap.size === 0 || (tokens.length > 0 && docMap.size < limitCount)) {
+    if (docMap.size === 0) {
       const scanLimit = tokens.length > 0 ? Math.min(Math.max(limitCount * 4, 80), 100) : limitCount;
       try {
         const orderedConstraints = [
@@ -1324,6 +1337,10 @@ class UltimateSearchService {
     }
     const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0) : hits;
     const limited = matched.slice(0, limitCount);
+    if (limited.length > 0) {
+      const lastReturned = limited[limited.length - 1];
+      lastSnapshot = snapshotById.get(lastReturned.id) || lastSnapshot;
+    }
     await countersManager.applyAll({
       items: limited,
       collection: 'posts',

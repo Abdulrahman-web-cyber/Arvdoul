@@ -150,6 +150,10 @@ export default function NotificationsScreen() {
   const [notificationsResolved, setNotificationsResolved] = useState(() => hasWarmNotifs);
   const [notificationsError, setNotificationsError] = useState(null);
   const [streamNonce, setStreamNonce] = useState(0);
+  const [olderCursor, setOlderCursor] = useState(null);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const formatNotificationRef = useRef(null);
 
   useEffect(() => {
     if (user?.uid && (notificationsResolved || notifications.length > 0 || requests.length > 0 || followRequests.length > 0)) {
@@ -198,6 +202,9 @@ export default function NotificationsScreen() {
       setNotificationsLoading(!hasNextWarmNotifs);
       setNotificationsResolved(hasNextWarmNotifs);
       setNotificationsError(null);
+      setOlderCursor(null);
+      setHasOlder(false);
+      setLoadingOlder(false);
       setFriendActions({});
       setFollowRequestActions({});
     }
@@ -846,6 +853,7 @@ export default function NotificationsScreen() {
         unread: !fn.read,
       };
     };
+    formatNotificationRef.current = formatNotification;
     const mergeNotifications = (incoming, snapshotIdSet = null) => {
       setNotifications((prev) => {
         const byId = new Map();
@@ -869,6 +877,8 @@ export default function NotificationsScreen() {
         if (list.length > 0) {
           mergeNotifications(list.map(formatNotification));
         }
+        setOlderCursor(res?.nextCursor || null);
+        setHasOlder(Boolean(res?.hasMore));
         setNotificationsError(null);
         setNotificationsLoading(false);
         setNotificationsResolved(true);
@@ -910,6 +920,10 @@ export default function NotificationsScreen() {
         setNotificationsError(null);
         setNotificationsLoading(false);
         setNotificationsResolved(true);
+        if (payload?.isFirstSnapshot) {
+          setOlderCursor(payload?.nextCursor || null);
+          setHasOlder(Boolean(payload?.hasMore));
+        }
         if (removedIds.length > 0) {
           const removedSet = new Set(removedIds);
           setNotifications((prev) => prev.filter((n) => !removedSet.has(n.id)));
@@ -1035,6 +1049,36 @@ export default function NotificationsScreen() {
 
   const [authoritativeUnread, setAuthoritativeUnread] = useState(null);
   const [markingAllRead, setMarkingAllRead] = useState(false);
+
+  const loadOlderNotifications = useCallback(async () => {
+    if (!user?.uid || !olderCursor || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const res = await notificationsService.getUserNotifications(user.uid, {
+        cacheFirst: false,
+        limit: 50,
+        cursor: olderCursor,
+      });
+      const list = Array.isArray(res?.notifications) ? res.notifications : [];
+      const formatted = list
+        .map((item, index) => formatNotificationRef.current?.(item, index))
+        .filter(Boolean);
+      if (formatted.length > 0) {
+        setNotifications((prev) => {
+          const byId = new Map(prev.map((n) => [n.id, n]));
+          for (const item of formatted) byId.set(item.id, { ...byId.get(item.id), ...item });
+          return Array.from(byId.values()).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+        });
+      }
+      setOlderCursor(res?.nextCursor || null);
+      setHasOlder(Boolean(res?.hasMore));
+    } catch (err) {
+      __log.warn('[Notifications] older page failed', { error: err?.message });
+      toast.error('Could not load older notifications');
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [user?.uid, olderCursor, loadingOlder]);
   const handleMarkAllRead = useCallback(async () => {
     if (markingAllRead) return;
     const previousNotifications = notifications;
@@ -1283,7 +1327,12 @@ export default function NotificationsScreen() {
     }
     if (notif.actionUrl && String(notif.actionUrl).startsWith('/')) {
       navigate(notif.actionUrl);
+      return;
     }
+    // A notice with no destination is still information. Surface its text
+    // instead of silently marking it read and navigating nowhere.
+    const fallbackText = [notif.title, notif.message].filter(Boolean).join(' — ');
+    if (fallbackText) toast.info(fallbackText);
   };
 
   const pendingRequestIds = useMemo(
@@ -2663,6 +2712,24 @@ export default function NotificationsScreen() {
                 </section>
               );
             })}
+
+            {hasOlder && filteredNotifications.length > 0 && (
+              <div className="flex justify-center py-3">
+                <button
+                  type="button"
+                  onClick={loadOlderNotifications}
+                  disabled={loadingOlder}
+                  className={cn(
+                    "min-h-[44px] px-4 rounded-xl text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-60",
+                    isDark
+                      ? "border-white/15 text-slate-200 hover:bg-white/5"
+                      : "border-slate-300 text-slate-700 hover:bg-slate-100"
+                  )}
+                >
+                  {loadingOlder ? 'Loading older notifications…' : 'Load older notifications'}
+                </button>
+              </div>
+            )}
 
             {!notificationsLoading && notificationsResolved && notificationsError && (
               <ErrorState

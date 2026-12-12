@@ -144,18 +144,18 @@ export default function ProgressScreen() {
   const effectiveProfile = liveProfile || authProfile;
   const hasLevel = (levelInfo?.level != null && Number.isFinite(Number(levelInfo.level)))
     || (effectiveProfile?.level != null && Number.isFinite(Number(effectiveProfile.level)));
-  const level = levelInfo?.level ?? effectiveProfile?.level ?? 1;
+  const level = hasLevel ? Number(levelInfo?.level ?? effectiveProfile?.level) : null;
 
   const experienceTotal = levelInfo?.experience ?? effectiveProfile?.experience ?? null;
   const coinsBalance = liveBalance !== undefined ? liveBalance : (effectiveProfile?.coins ?? null);
 
-  const citizenTier = useMemo(() => getCitizenTier(level, activeDaysCount), [level, activeDaysCount]);
-  const prestige = useMemo(() => getPrestigeInfo(level), [level]);
+  const citizenTier = useMemo(() => (hasLevel ? getCitizenTier(level, activeDaysCount) : null), [hasLevel, level, activeDaysCount]);
+  const prestige = useMemo(() => (hasLevel ? getPrestigeInfo(level) : null), [hasLevel, level]);
 
-  const unlockedPerks = useMemo(() => getPerksForLevel(level), [level]);
+  const unlockedPerks = useMemo(() => (hasLevel ? getPerksForLevel(level) : []), [hasLevel, level]);
   const upcomingPerks = useMemo(
-    () => LEVEL_PERKS.filter((p) => p.minLevel > level).slice(0, 4),
-    [level]
+    () => (hasLevel ? LEVEL_PERKS.filter((p) => p.minLevel > level).slice(0, 4) : []),
+    [hasLevel, level]
   );
 
   return (
@@ -165,13 +165,13 @@ export default function ProgressScreen() {
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="text-xs font-semibold flex items-center gap-1.5">
             <span className={isDark ? 'text-purple-400' : 'text-purple-700'}>
-              {hasLevel ? `${citizenTier.tier} · Level ${level}` : 'Standing unavailable'}
+              {hasLevel ? `${citizenTier?.tier || '—'} · Level ${level}` : 'Standing unavailable'}
             </span>
-            {hasLevel && prestige.isPrestige && (
+            {hasLevel && prestige?.isPrestige && (
               <>
                 <span aria-hidden="true" className="text-slate-400">·</span>
                 <span className={isDark ? 'text-amber-300' : 'text-amber-700'}>
-                  Prestige {prestige.prestigeRoman}
+                  Prestige {prestige?.prestigeRoman}
                 </span>
               </>
             )}
@@ -250,7 +250,7 @@ export default function ProgressScreen() {
                 {hasLevel ? `Level ${level}` : 'Level unavailable'}
                 {hasLevel && (
                   <span className={`text-lg font-medium ml-2 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    {levelInfo?.title || citizenTier.tier}
+                    {levelInfo?.title || citizenTier?.tier || '—'}
                   </span>
                 )}
               </h2>
@@ -259,10 +259,10 @@ export default function ProgressScreen() {
               <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
                 isDark ? 'bg-purple-500/15 border-purple-400/30 text-purple-300' : 'bg-purple-50 border-purple-200 text-purple-700'
               }`}>
-                {hasLevel ? <CitizenTierIcon tier={citizenTier.tier} className="w-5 h-5" /> : <Compass className="w-5 h-5" aria-hidden="true" />}
+                {hasLevel ? <CitizenTierIcon tier={citizenTier?.tier} className="w-5 h-5" /> : <Compass className="w-5 h-5" aria-hidden="true" />}
               </div>
               <p className={`text-xs mt-1.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                {hasLevel ? `${citizenTier.tier} Tier` : 'Not yet rated'}
+                {hasLevel ? `${citizenTier?.tier || '—'} Tier` : 'Not yet rated'}
               </p>
             </div>
           </div>

@@ -4,7 +4,7 @@
 
 import { TRANSACTION_STATES } from './levelSystemService.js';
 import { getFirestoreInstance } from '../firebase/firebase.js';
-import { collection, query, where, orderBy, limit, getDocs, doc, getDoc } from 'firebase/firestore';
+import { collection, query, where, orderBy, limit, getDocs, startAfter, doc, getDoc } from 'firebase/firestore';
 import { logger } from '../utils/Logger.js';
 import { PRIVATE_PROFILE_COLLECTION } from '../config/profileContracts.js';
 
@@ -49,6 +49,46 @@ class WalletService {
       const lockedCoins = Number(balanceData.lockedCoins || 0);
       const availableCoins = coins == null ? null : Math.max(0, coins - lockedCoins);
 
+      // Gifts, tips and marketplace purchases spend purchased coin allocations
+      // only (`functions/creatorFinance.js#spendPurchasedCoins`). The raw
+      // balance also contains promotional/earned coins, so showing it as
+      // spendable advertised a purchase the server would reject.
+      let purchasedCoins = null;
+      try {
+        const allocationsRef = collection(db, 'coin_allocations');
+        purchasedCoins = 0;
+        let cursor = null;
+        for (let page = 0; page < 10; page += 1) {
+          const allocationsSnap = cursor
+            ? await getDocs(query(
+                allocationsRef,
+                where('uid', '==', userId),
+                where('remainingCoins', '>', 0),
+                orderBy('createdAt', 'asc'),
+                startAfter(cursor),
+                limit(500)
+              ))
+            : await getDocs(query(
+                allocationsRef,
+                where('uid', '==', userId),
+                where('remainingCoins', '>', 0),
+                orderBy('createdAt', 'asc'),
+                limit(500)
+              ));
+          allocationsSnap.forEach((d) => {
+            purchasedCoins += Math.max(0, Number(d.data()?.remainingCoins) || 0);
+          });
+          if (allocationsSnap.size < 500) break;
+          cursor = allocationsSnap.docs[allocationsSnap.docs.length - 1] || null;
+          // A capped sum is not a total. Mark the value unknown rather than
+          // showing a smaller spendable balance than the server would honour.
+          if (page === 9) purchasedCoins = null;
+        }
+      } catch (e) {
+        purchasedCoins = null;
+        logger.warn('Purchased coin allocation read failed; spendable total unknown', { error: e?.message });
+      }
+
       // Fetch pending withdrawals for the itemised breakdown only when coins are actually locked.
       let pendingWithdrawals = 0;
       if (lockedCoins > 0) {
@@ -73,6 +113,7 @@ class WalletService {
         userId,
         coins,
         availableCoins,
+        purchasedCoins,
         pendingCoins: pendingWithdrawals,
         heldCoins: lockedCoins,
         totalEarned,

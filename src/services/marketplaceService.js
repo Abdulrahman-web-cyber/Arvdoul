@@ -57,7 +57,9 @@ class MarketplaceService {
       let q = query(colRef, orderBy('createdAt', 'desc'), limit(50));
 
       if (category && category !== 'All') {
-        q = query(colRef, where('category', '==', category), limit(50));
+        // Keep the same recency order as the unfiltered page. Without the
+        // orderBy Firestore returned an arbitrary document order.
+        q = query(colRef, where('category', '==', category), orderBy('createdAt', 'desc'), limit(50));
       }
 
       const snap = await getDocs(q);
@@ -65,6 +67,7 @@ class MarketplaceService {
       snap.forEach(docSnap => {
         const data = docSnap.data();
         if (hiddenAuthors.has(data.creatorId)) return;
+        if (data.isDeleted === true || data.status === 'removed') return;
         items.push({ id: docSnap.id, ...data });
       });
 
@@ -75,13 +78,19 @@ class MarketplaceService {
     }
   }
 
-  async getProductById(id) {
+  async getProductById(id, viewerId = null) {
     try {
       const firestore = await getFirestoreInstance();
       const { doc, getDoc } = await import('firebase/firestore');
       const snap = await getDoc(doc(firestore, 'marketplace_items', id));
       if (snap.exists()) {
-        return { id: snap.id, ...snap.data() };
+        const data = snap.data();
+        if (data.isDeleted === true || data.status === 'removed') return null;
+        if (viewerId && data.creatorId) {
+          const hidden = await this._getHiddenAuthors(viewerId);
+          if (hidden.has(data.creatorId)) return null;
+        }
+        return { id: snap.id, ...data };
       }
     } catch (err) {
       log.error('Error fetching product by id', err);
@@ -91,17 +100,19 @@ class MarketplaceService {
 
   async purchaseProductWithCoins(productId, buyerUser) {
     log.info('Purchasing product with coins', { productId });
-    const product = await this.getProductById(productId);
+    if (!buyerUser?.uid) {
+      throw new Error('Sign in to purchase items.');
+    }
+
+    // Resolve through the same hidden/deleted gate as the listing so a direct
+    // product link cannot bypass a block or buy a withdrawn item.
+    const product = await this.getProductById(productId, buyerUser.uid);
     if (!product) {
       throw new Error('Product not found.');
     }
 
     if (product.stock <= 0) {
       throw new Error('This item is currently out of stock.');
-    }
-
-    if (!buyerUser?.uid) {
-      throw new Error('Sign in to purchase items.');
     }
 
     // server-authoritative purchase: the purchaseMarketplaceItem Cloud

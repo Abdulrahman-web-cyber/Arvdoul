@@ -302,9 +302,10 @@ const VIDEO_CURSOR_PREFIX = 'vc:';
 // caller and carries the last served document per collection.
 function encodeVideoCursor(postId, videoId) {
   if (!postId && !videoId) return null;
-  if (postId && !videoId) return postId;
-  if (!postId && videoId) return videoId;
-  return `${VIDEO_CURSOR_PREFIX}${JSON.stringify({ p: postId, v: videoId })}`;
+  // Always emit the composite token. A bare id lost the fact that the other
+  // source had already been consumed, so the next page restarted that query
+  // from the top and served duplicates.
+  return `${VIDEO_CURSOR_PREFIX}${JSON.stringify({ p: postId || null, v: videoId || null })}`;
 }
 
 function decodeVideoCursor(cursor) {
@@ -809,6 +810,13 @@ class UltimateVideoService {
       } catch (err) {
         logger.warn('[Video] Playback URL signing note:', err?.message);
       }
+    }
+
+    if (video.muxPlaybackId && currentUser?.uid && video.playbackPolicy === 'signed' && !signedUrl) {
+      // A signed playback cannot use the raw mux URL. Caching this result
+      // poisoned the entry for the rest of the session, so a transient signing
+      // failure made the Spark permanently unplayable until reload.
+      return { success: false, error: 'Playback URL unavailable', retryable: true };
     }
 
     video.signedUrl = signedUrl;
@@ -1364,6 +1372,9 @@ class UltimateVideoService {
       const servedVideoDocs = legacyDocs.filter((d) => servedIds.has(d.id));
       const lastServedPostDoc = servedPostDocs[servedPostDocs.length - 1] || null;
       const lastServedVideoDoc = servedVideoDocs[servedVideoDocs.length - 1] || null;
+      // The token always carries both anchors. A source with no served doc
+      // keeps its previous anchor (null on page 1), so unserved-but-fetched
+      // rows are retried instead of skipped.
       const nextCursor = encodeVideoCursor(lastServedPostDoc?.id, lastServedVideoDoc?.id);
       return {
         success: true,
@@ -1620,7 +1631,13 @@ class UltimateVideoService {
     this.cache.invalidateVideo(videoId);
     this.cache.invalidateVideo(canonicalId);
     removeWarmSaved(userId);
-    return { success: true, alreadySaved };
+    const serverSaidNoop = serverResult?.data?.action === 'noop';
+    return {
+      success: true,
+      saved: true,
+      action: serverSaidNoop ? 'noop' : 'saved',
+      alreadySaved: serverSaidNoop || alreadySaved,
+    };
   }
 
   async unsaveVideo(videoId, userId) {
@@ -1640,7 +1657,13 @@ class UltimateVideoService {
     this.cache.invalidateVideo(videoId);
     this.cache.invalidateVideo(canonicalId);
     removeWarmSaved(userId);
-    return { success: true, alreadyUnsaved: serverResult?.data?.action === 'noop' };
+    const already = serverResult?.data?.action === 'noop';
+    return {
+      success: true,
+      saved: false,
+      action: already ? 'noop' : 'unsaved',
+      alreadyUnsaved: already,
+    };
   }
 
   /**
@@ -1652,14 +1675,23 @@ class UltimateVideoService {
     await this.ensureInitialized();
     const resolved = await this._resolvePostOrVideoDoc(videoId).catch(() => null);
     const canonicalId = resolved?.canonicalPostId || resolved?.id || videoId;
-    const savedIds = canonicalId === videoId ? [videoId] : [videoId, canonicalId];
-    const [postLikeSnap, videoLikeSnap, ...savedSnaps] = await Promise.all([
+    const lookupIds = canonicalId === videoId ? [videoId] : [videoId, canonicalId];
+    const extraLookupIds = lookupIds.filter((id) => id !== videoId);
+    const [postLikeSnap, videoLikeSnap, ...savedAndExtraSnaps] = await Promise.all([
       getDoc(doc(this.firestore, 'posts', videoId, 'likes', userId)).catch(() => null),
       getDoc(doc(this.firestore, 'videos', videoId, 'likes', userId)).catch(() => null),
-      ...savedIds.map((id) => getDoc(doc(this.firestore, 'users', userId, 'saved_videos', id)).catch(() => null)),
+      ...lookupIds.map((id) => getDoc(doc(this.firestore, 'users', userId, 'saved_videos', id)).catch(() => null)),
+      ...extraLookupIds.flatMap((id) => [
+        getDoc(doc(this.firestore, 'posts', id, 'likes', userId)).catch(() => null),
+        getDoc(doc(this.firestore, 'videos', id, 'likes', userId)).catch(() => null),
+      ]),
     ]);
+    const savedSnaps = savedAndExtraSnaps.slice(0, lookupIds.length);
+    const extraLikeSnaps = savedAndExtraSnaps.slice(lookupIds.length);
     return {
-      liked: Boolean(postLikeSnap?.exists?.() || videoLikeSnap?.exists?.()),
+      liked: Boolean(postLikeSnap?.exists?.())
+        || Boolean(videoLikeSnap?.exists?.())
+        || extraLikeSnaps.some((snap) => Boolean(snap?.exists?.())),
       saved: savedSnaps.some((snap) => Boolean(snap?.exists?.())),
     };
   }
@@ -1683,10 +1715,11 @@ class UltimateVideoService {
     }
 
     const likedIds = new Set();
+    const likedLookupIds = Array.from(new Set(videos.flatMap((v) => [v?.id, v?.canonicalPostId, v?.postId]).filter(Boolean)));
     try {
       const likedCol = collection(this.firestore, 'users', userId, 'liked_posts');
-      for (let i = 0; i < ids.length; i += IN_CHUNK) {
-        const chunk = ids.slice(i, i + IN_CHUNK);
+      for (let i = 0; i < likedLookupIds.length; i += IN_CHUNK) {
+        const chunk = likedLookupIds.slice(i, i + IN_CHUNK);
         const snap = await getDocs(query(likedCol, where(documentId(), 'in', chunk), limit(chunk.length)));
         snap.forEach((d) => likedIds.add(d.id));
       }
@@ -1694,15 +1727,17 @@ class UltimateVideoService {
       // Fall through to subcollection point reads
     }
 
-    const missingLikeIds = ids.filter((id) => !likedIds.has(id));
-    if (missingLikeIds.length > 0) {
-      await Promise.all(missingLikeIds.map(async (id) => {
+    const missingVideos = videos.filter((v) => v?.id
+      && ![v.id, v.canonicalPostId, v.postId].filter(Boolean).some((id) => likedIds.has(id)));
+    if (missingVideos.length > 0) {
+      await Promise.all(missingVideos.map(async (v) => {
+        const lookupIds = Array.from(new Set([v.id, v.canonicalPostId, v.postId].filter(Boolean)));
         try {
-          const [postLike, legacyLike] = await Promise.all([
+          const snaps = await Promise.all(lookupIds.flatMap((id) => [
             getDoc(doc(this.firestore, 'posts', id, 'likes', userId)).catch(() => null),
             getDoc(doc(this.firestore, 'videos', id, 'likes', userId)).catch(() => null),
-          ]);
-          if (postLike?.exists?.() || legacyLike?.exists?.()) likedIds.add(id);
+          ]));
+          if (snaps.some((snap) => snap?.exists?.())) lookupIds.forEach((id) => likedIds.add(id));
         } catch {
           // Denied/absent resolves to not liked.
         }
@@ -1710,7 +1745,11 @@ class UltimateVideoService {
     }
 
     return videos.map((v) => (v?.id
-      ? { ...v, isLiked: likedIds.has(v.id), isSaved: savedIds.has(v.id) || savedIds.has(v.canonicalPostId) || savedIds.has(v.postId) }
+      ? {
+          ...v,
+          isLiked: [v.id, v.canonicalPostId, v.postId].filter(Boolean).some((id) => likedIds.has(id)),
+          isSaved: savedIds.has(v.id) || savedIds.has(v.canonicalPostId) || savedIds.has(v.postId),
+        }
       : v));
   }
 
