@@ -1033,9 +1033,12 @@ export default function NotificationsScreen() {
     };
   }, [user?.uid, notifications]);
 
+  const [authoritativeUnread, setAuthoritativeUnread] = useState(null);
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const handleMarkAllRead = useCallback(async () => {
     if (markingAllRead) return;
+    const previousNotifications = notifications;
+    const previousUnread = authoritativeUnread;
     setMarkingAllRead(true);
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
     setAuthoritativeUnread(0);
@@ -1045,46 +1048,61 @@ export default function NotificationsScreen() {
         toast.success('All notifications marked as read');
       } catch (err) {
         __log.warn(err);
+        // The server write failed, so the optimistic clear is a lie. Restore
+        // the prior flags by id so notifications that arrived while the call
+        // was in flight are not discarded.
+        setNotifications((prev) => {
+          const previousById = new Map(previousNotifications.map((n) => [n.id, n]));
+          return prev.map((n) => previousById.get(n.id) || n);
+        });
+        setAuthoritativeUnread(previousUnread);
         toast.error('Could not sync read state');
       } finally {
         setMarkingAllRead(false);
       }
     } else {
+      setNotifications(previousNotifications);
+      setAuthoritativeUnread(previousUnread);
       setMarkingAllRead(false);
     }
-  }, [markingAllRead, user?.uid]);
+  }, [markingAllRead, user?.uid, notifications, authoritativeUnread]);
 
   const handleMarkRead = async (id) => {
     if (!user?.uid) return;
-    let wasUnread = false;
-    setNotifications((prev) => prev.map((n) => {
-      if (n.id !== id) return n;
-      wasUnread = n.unread;
-      return { ...n, unread: false };
-    }));
+    const target = notifications.find((n) => n.id === id);
+    const wasUnread = Boolean(target?.unread);
     if (!wasUnread) return;
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
     setAuthoritativeUnread((prev) => (typeof prev === 'number' ? Math.max(0, prev - 1) : prev));
     try {
       await notificationsService.markNotificationAsRead(id, user.uid);
-    } catch {
+    } catch (err) {
+      __log.warn('Notification read state could not be synced:', err);
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: true } : n)));
       setAuthoritativeUnread((prev) => (typeof prev === 'number' ? prev + 1 : prev));
+      toast.error('Could not mark notification as read');
     }
   };
 
   const handleDeleteNotification = async (e, id) => {
     e?.stopPropagation?.();
     if (!id || !user?.uid) return;
-    let snapshot = null;
-    setNotifications((prev) => {
-      snapshot = prev;
-      return prev.filter((n) => n.id !== id);
-    });
+    const index = notifications.findIndex((n) => n.id === id);
+    const removed = index >= 0 ? notifications[index] : null;
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
     try {
       await notificationsService.deleteNotification(id, user.uid);
       toast.success('Notification deleted');
     } catch (err) {
-      if (snapshot) setNotifications(snapshot);
+      __log.warn('Notification delete failed:', err);
+      if (removed) {
+        setNotifications((prev) => {
+          if (prev.some((n) => n.id === id)) return prev;
+          const next = [...prev];
+          next.splice(Math.min(index, next.length), 0, removed);
+          return next;
+        });
+      }
       toast.error(err?.message || 'Could not delete notification');
     }
   };
@@ -1332,7 +1350,6 @@ export default function NotificationsScreen() {
   // count derived from it under-reports ("3 unread" when 40 exist). The
   // sharded unread counter is authoritative; the window count is only the
   // fallback.
-  const [authoritativeUnread, setAuthoritativeUnread] = useState(null);
   useEffect(() => {
     if (!user?.uid) {
       setAuthoritativeUnread(null);

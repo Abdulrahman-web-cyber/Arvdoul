@@ -80,6 +80,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     )
   );
   const targetKeyRef = useRef(targetUserId);
+  const viewerUidRef = useRef(currentUserId);
+  viewerUidRef.current = currentUserId;
   useEffect(() => {
     targetKeyRef.current = targetUserId;
     return () => {
@@ -848,7 +850,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           const hydrated = withState(slice.list || []);
           setFollowers(hydrated);
           setCursors((prev) => ({ ...prev, followers: slice.nextCursor || null }));
-          setHasMore((prev) => ({ ...prev, followers: Boolean(slice.hasMore) }));
+          setHasMore((prev) => ({ ...prev, followers: Boolean(slice.hasMore && slice.nextCursor) }));
           if (!slice.rejected) {
             setTabErrors((prev) => ({ ...prev, followers: null }));
             persistWarmPatch({ followers: hydrated, capabilities: mergedCaps }, resolvedUid);
@@ -857,7 +859,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           const hydrated = withState(slice.list || []);
           setFollowing(hydrated);
           setCursors((prev) => ({ ...prev, following: slice.nextCursor || null }));
-          setHasMore((prev) => ({ ...prev, following: Boolean(slice.hasMore) }));
+          setHasMore((prev) => ({ ...prev, following: Boolean(slice.hasMore && slice.nextCursor) }));
           if (!slice.rejected) {
             setTabErrors((prev) => ({ ...prev, following: null }));
             persistWarmPatch({ following: hydrated, capabilities: mergedCaps }, resolvedUid);
@@ -866,7 +868,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           const hydrated = withState(slice.list || []);
           setFriends(hydrated);
           setCursors((prev) => ({ ...prev, friends: slice.nextCursor || null }));
-          setHasMore((prev) => ({ ...prev, friends: Boolean(slice.hasMore) }));
+          setHasMore((prev) => ({ ...prev, friends: Boolean(slice.hasMore && slice.nextCursor) }));
           if (!resolvedIsOwner && Array.isArray(slice.viewerMutuals)) {
             setViewerMutuals(slice.viewerMutuals);
             setViewerMutualsTotal(Number(slice.viewerMutualsTotal ?? slice.viewerMutuals.length));
@@ -1021,19 +1023,19 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           const hydrated = withState(slice.list || []);
           setFollowers(hydrated);
           setCursors((prev) => ({ ...prev, followers: slice.nextCursor || null }));
-          setHasMore((prev) => ({ ...prev, followers: Boolean(slice.hasMore) }));
+          setHasMore((prev) => ({ ...prev, followers: Boolean(slice.hasMore && slice.nextCursor) }));
           persistWarmPatch({ followers: hydrated, capabilities }, resolvedUid);
         } else if (activeTab === 'following') {
           const hydrated = withState(slice.list || []);
           setFollowing(hydrated);
           setCursors((prev) => ({ ...prev, following: slice.nextCursor || null }));
-          setHasMore((prev) => ({ ...prev, following: Boolean(slice.hasMore) }));
+          setHasMore((prev) => ({ ...prev, following: Boolean(slice.hasMore && slice.nextCursor) }));
           persistWarmPatch({ following: hydrated, capabilities }, resolvedUid);
         } else if (activeTab === 'friends') {
           const hydrated = withState(slice.list || []);
           setFriends(hydrated);
           setCursors((prev) => ({ ...prev, friends: slice.nextCursor || null }));
-          setHasMore((prev) => ({ ...prev, friends: Boolean(slice.hasMore) }));
+          setHasMore((prev) => ({ ...prev, friends: Boolean(slice.hasMore && slice.nextCursor) }));
           if (!resolvedIsOwner && Array.isArray(slice.viewerMutuals)) {
             setViewerMutuals(slice.viewerMutuals);
             setViewerMutualsTotal(Number(slice.viewerMutualsTotal ?? slice.viewerMutuals.length));
@@ -1096,6 +1098,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
 
     const seq = ++loadMoreSeqRef.current;
     const requestedTargetId = targetUserId;
+    const requestedViewerId = currentUserId;
     const resolvedUid = targetProfile?.id || targetProfile?.uid || targetUserId;
     const extraTargetOpt = resolvedUid !== targetUserId ? { targetUid: resolvedUid } : {};
     setLoadingMoreTab(requestedTab);
@@ -1116,7 +1119,11 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       }
 
       const withState = await hydrateFollowStates(userService, [rawNext]);
-      if (targetKeyRef.current !== requestedTargetId || seq !== loadMoreSeqRef.current) return;
+      if (
+        targetKeyRef.current !== requestedTargetId ||
+        seq !== loadMoreSeqRef.current ||
+        viewerUidRef.current !== requestedViewerId
+      ) return;
       const hydrated = withState(rawNext);
 
       const mergeUnique = (prev) => {
@@ -1124,9 +1131,25 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         return [...prev, ...hydrated.filter((u) => !seen.has(u?.id || u?.uid))];
       };
 
-      if (requestedTab === 'followers') setFollowers(mergeUnique);
-      else if (requestedTab === 'following') setFollowing(mergeUnique);
-      else if (requestedTab === 'friends') setFriends(mergeUnique);
+      if (requestedTab === 'followers') {
+        setFollowers((prev) => {
+          const merged = mergeUnique(prev);
+          persistWarmPatch({ followers: merged, capabilities }, resolvedUid);
+          return merged;
+        });
+      } else if (requestedTab === 'following') {
+        setFollowing((prev) => {
+          const merged = mergeUnique(prev);
+          persistWarmPatch({ following: merged, capabilities }, resolvedUid);
+          return merged;
+        });
+      } else if (requestedTab === 'friends') {
+        setFriends((prev) => {
+          const merged = mergeUnique(prev);
+          persistWarmPatch({ friends: merged, capabilities }, resolvedUid);
+          return merged;
+        });
+      }
 
       setCursors((prev) => ({ ...prev, [requestedTab]: res?.nextCursor || null }));
       setHasMore((prev) => ({ ...prev, [requestedTab]: Boolean(res?.hasMore && res?.nextCursor) }));
@@ -1139,7 +1162,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         setLoadingMoreTab(null);
       }
     }
-  }, [loadingMoreTab, activeTab, cursors, hasMore, targetUserId, targetProfile, currentUserId, hydrateFollowStates]);
+  }, [loadingMoreTab, activeTab, cursors, hasMore, targetUserId, targetProfile, currentUserId, hydrateFollowStates, persistWarmPatch, capabilities]);
 
   // Tracks timestamps of self-originated optimistic graph mutations so the
   // window-wide `arvdoul:connections_mutated` broadcast doesn't immediately force
@@ -1299,8 +1322,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           detail: { targetUserId: targetId, followState: 'none' },
         }));
       }
-    } catch {
+    } catch (err) {
       rollback();
+      __log.warn('Connection follow toggle failed:', err?.message || err);
+      toast.error(err?.message || (nextState ? 'Could not follow this account' : 'Could not unfollow this account'));
     } finally {
       setFollowBusyIds((prev) => {
         const next = new Set(prev);
@@ -1321,7 +1346,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
         : u));
     try {
       const result = await cancelFollowRequest(currentUserId, targetId);
-      if (result?.success === false) return;
+      if (result?.success === false) {
+        toast.error(result?.error || 'Could not withdraw the follow request');
+        return;
+      }
       setFollowers(clearRequested);
       setFollowing(clearRequested);
       setFriends(clearRequested);
@@ -1336,8 +1364,9 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       window.dispatchEvent(new CustomEvent('arvdoul:follow-changed', {
         detail: { targetUserId: targetId, followState: 'none' },
       }));
-    } catch {
-      toast.error('Could not withdraw the follow request');
+    } catch (err) {
+      __log.warn('Follow request withdrawal failed:', err?.message || err);
+      toast.error(err?.message || 'Could not withdraw the follow request');
     } finally {
       setFollowBusyIds((prev) => {
         const next = new Set(prev);

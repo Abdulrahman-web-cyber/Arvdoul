@@ -1282,6 +1282,10 @@ class UltimateMessagingService {
     const cacheKey = conversationId;
     const cached = this.conversationsCache.get(cacheKey);
     if (cached && options.cacheFirst !== false) {
+      if (cached.hiddenFor?.includes(currentUser.uid)) {
+        this.conversationsCache.delete(cacheKey);
+        return { success: false, error: 'Conversation hidden' };
+      }
       if (await this._isDirectBlocked(cached, currentUser.uid)) {
         this.conversationsCache.delete(cacheKey);
         return { success: false, error: 'Conversation unavailable' };
@@ -1392,7 +1396,16 @@ class UltimateMessagingService {
       conversations.sort((a, b) => (this._toMillis(b.lastActivity || b.updatedAt || b.createdAt) || 0) - (this._toMillis(a.lastActivity || a.updatedAt || a.createdAt) || 0));
       if (usedFallback && options.startAfter) {
         const cursorIdx = conversations.findIndex((c) => c.id === String(options.startAfter));
-        if (cursorIdx !== -1) {
+        if (cursorIdx === -1) {
+          // The fallback window is bounded. Replaying it would duplicate page 1
+          // under a cursor the client already advanced past.
+          logger.warn('[messagesService] inbox fallback cursor outside window; stopping pagination', {
+            userId,
+            cursor: String(options.startAfter),
+            window: conversations.length,
+          });
+          conversations = [];
+        } else {
           conversations = conversations.slice(cursorIdx + 1);
         }
       }
@@ -1692,6 +1705,9 @@ class UltimateMessagingService {
           },
           lastActivity: message.createdAt,
           updatedAt: message.createdAt,
+          // A new message revives a conversation the recipient deleted; a
+          // hidden thread must not swallow its next message forever.
+          hiddenFor: this.fs.arrayRemove(...conv.conversation.participants),
         });
         if (MESSAGING_CONFIG.DEDUPLICATION.ENABLED) {
           const dedupeRef = this.fs.doc(this.firestore, 'message_dedupe', idempotencyKey);
@@ -1828,17 +1844,6 @@ class UltimateMessagingService {
       },
       messageId: idempotencyKey,
     };
-  }
-
-  /** Emit failure telemetry (metadata only). */
-  async _emitMessageFailedTelemetry(type = 'text') {
-    try {
-      const { metricsService } = await import('./metricsService.js');
-      metricsService.incrementCounter('messaging_message_failed', 1);
-      metricsService.incrementCounter(`messaging_message_failed_type_${type}`, 1);
-    } catch (e) { /* best-effort */
-      logger.debug('Failure telemetry failed', { error: e?.message });
-    }
   }
 
   async _resolveMentions(text, participantIds) {
@@ -2264,7 +2269,13 @@ class UltimateMessagingService {
   async markConversationAsRead(conversationId, userId) {
     await this.ensureInitialized();
     const conv = await this.getConversation(conversationId);
-    if (!conv.success) return;
+    if (!conv.success) {
+      logger.warn('[messagesService] markConversationAsRead skipped; conversation unavailable', {
+        conversationId,
+        error: conv.error || null,
+      });
+      return { success: false, error: conv.error || 'Conversation unavailable' };
+    }
     // `disableReadReceipts` hides MY read state from the other members; it must
     // not stop me from clearing my own unread counter, which is the only writer
     // that zeroes it (the badge stayed stuck forever otherwise).
@@ -2343,19 +2354,44 @@ class UltimateMessagingService {
     if (!uid || !Array.isArray(conversationIds) || conversationIds.length === 0) return { success: true, cleared: 0 };
     const targets = [...new Set(conversationIds.filter(Boolean))];
     let cleared = 0;
+    const failedIds = [];
+    const failures = [];
     for (let i = 0; i < targets.length; i += 25) {
       const chunk = targets.slice(i, i + 25);
       const results = await Promise.allSettled(chunk.map((cid) => this.markConversationAsRead(cid, uid)));
-      cleared += results.filter((r) => r.status === 'fulfilled').length;
+      results.forEach((result, idx) => {
+        if (result.status === 'fulfilled' && result.value?.success) {
+          cleared += 1;
+        } else {
+          failedIds.push(chunk[idx]);
+          failures.push(result.status === 'rejected' ? result.reason : result.value?.error);
+        }
+      });
     }
-    const remainingTotal = await this.getTotalUnreadCount(uid).catch(() => null);
+    if (failedIds.length > 0) {
+      logger.warn('[messagesService] markAllConversationsAsRead completed with failures', {
+        failed: failedIds.length,
+        total: targets.length,
+        error: failures.find(Boolean)?.message || String(failures.find(Boolean) || ''),
+      });
+    }
+    const remainingTotal = await this.getTotalUnreadCount(uid).catch((err) => {
+      logger.warn('[messagesService] unread total refresh after mark-all failed', { error: err?.message });
+      return null;
+    });
     this._notifyUnreadChanged({
       userId: uid,
       allRead: true,
       cleared,
+      failed: failedIds.length,
       ...(typeof remainingTotal === 'number' ? { totalUnread: remainingTotal } : {}),
     });
-    return { success: true, cleared, totalUnread: remainingTotal };
+    return {
+      success: failedIds.length === 0,
+      cleared,
+      failedIds,
+      ...(typeof remainingTotal === 'number' ? { totalUnread: remainingTotal } : {}),
+    };
   }
 
   /**
@@ -2502,10 +2538,17 @@ class UltimateMessagingService {
       };
 
       let activeConversation = conv.conversation;
+      const targetThreadId = options.threadId || null;
       const handleSnapshot = (snap) => {
         const clearedMs = this._getClearedAtMs(activeConversation, userId);
         snap.docChanges().forEach((change) => {
           const msg = change.doc.data() || {};
+          // The live query is not filtered by `threadId` (legacy messages lack
+          // the field), so a reply would otherwise appear inline in the main
+          // thread and then vanish on reload. A thread view keeps only its own
+          // replies; the main view drops every reply.
+          const isReply = Boolean(msg.threadId);
+          if (targetThreadId ? msg.threadId !== targetThreadId : isReply) return;
           const msgMs = this._messageTime(msg);
           const hiddenByClear = clearedMs > 0 && msgMs > 0 && msgMs <= clearedMs;
           const hiddenForViewer = hiddenByClear || (Array.isArray(msg.deletedFor) && msg.deletedFor.includes(userId));
@@ -4367,13 +4410,6 @@ class UltimateMessagingService {
     return { success: true };
   }
 
-  async _findExistingConversation(participants) {
-    const [uid1, uid2] = participants.sort();
-    const id = `direct_${uid1}_${uid2}`;
-    const conv = await this.getConversation(id, { cacheFirst: true });
-    return conv.success ? conv.conversation : null;
-  }
-
   /**
    * Batch-read the `last_messages/{conversationId}` preview docs. `sendMessage`
    * writes one per conversation (in the same transaction as the message), but
@@ -4903,10 +4939,6 @@ class UltimateMessagingService {
     return `msg_${prefix}_${convHint}_${(hash >>> 0).toString(36)}`;
   }
 
-  async _hashFile(file) {
-    return `${file.name}_${file.size}_${file.lastModified}`;
-  }
-
   async _checkDuplicate(idempotencyKey) {
     if (this.dedupeMemoryCache.get(idempotencyKey)) {
       this.metrics.dedupeMemoryHits++;
@@ -4915,7 +4947,15 @@ class UltimateMessagingService {
     const dedupeRef = this.fs.doc(this.firestore, 'message_dedupe', idempotencyKey);
     try {
       const snap = await this.fs.getDoc(dedupeRef);
-      return snap.exists();
+      if (!snap.exists()) return false;
+      const expiresAt = snap.data()?.expiresAt;
+      const expiresMs = expiresAt?.toMillis?.() ?? (expiresAt ? new Date(expiresAt).getTime() : null);
+      if (expiresMs !== null && Number.isFinite(expiresMs) && expiresMs <= Date.now()) {
+        // The record is a retry guard, not a permanent content ban. Without
+        // this check an identical message could never be sent again.
+        return false;
+      }
+      return true;
     } catch (err) {
       // A denied read (a record that names another sender, or a rules change)
       // must not block the send: treat it as "no duplicate of mine".
@@ -4983,6 +5023,15 @@ class UltimateMessagingService {
       promises.push(this.fs.getDoc(totalCounterRef));
     }
     const results = await Promise.allSettled(promises);
+    const failed = results.filter((res) => res.status === 'rejected');
+    if (failed.length > 0) {
+      logger.warn('[messagesService] unread total shard read failed; badge may be low', {
+        userId,
+        failed: failed.length,
+        total: results.length,
+        error: failed[0].reason?.message,
+      });
+    }
     let total = 0;
     results.forEach((res) => {
       if (res.status === 'fulfilled' && res.value.exists()) {
@@ -5046,6 +5095,16 @@ class UltimateMessagingService {
       shardPromises.push(this.fs.getDoc(shardedCounterRef));
     }
     const results = await Promise.allSettled(shardPromises);
+    const failed = results.filter((res) => res.status === 'rejected');
+    if (failed.length > 0) {
+      logger.warn('[messagesService] unread shard read failed; count may be low', {
+        userId,
+        conversationId,
+        failed: failed.length,
+        total: results.length,
+        error: failed[0].reason?.message,
+      });
+    }
     let total = 0;
     results.forEach((res) => {
       if (res.status === 'fulfilled' && res.value.exists()) {

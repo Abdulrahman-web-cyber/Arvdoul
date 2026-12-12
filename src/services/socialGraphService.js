@@ -27,7 +27,10 @@ import {
   writeWarmSafetyGraph,
   patchWarmSafetyGraph,
   invalidateWarmSafetyGraph,
+  invalidateWarmRelationshipsForUser,
   patchWarmProfile,
+  readWarmRelationship,
+  writeWarmRelationship,
 } from '../utils/localContentCache.js';
 
 /** Relationship edge kinds returned per target. */
@@ -217,6 +220,7 @@ class SocialGraphService {
       invalidateWarmSafetyGraph(userId);
     }
     this.rawProfileCache.delete(userId);
+    invalidateWarmRelationshipsForUser(userId);
     for (const key of [...this.presenceCache.keys()]) {
       if (key === userId || key.includes(userId)) this.presenceCache.delete(key);
     }
@@ -236,22 +240,26 @@ class SocialGraphService {
     const prevMutual = cachedFwd ? Boolean(cachedFwd.isMutualFriend) : null;
     const nextMutualFwd = cachedFwd ? Boolean(nextIsFollowing && cachedFwd.isFollower) : null;
     if (cachedFwd) {
-      this._writeCache(this.edgeCache, fwdKey, {
+      const nextFwd = {
         ...cachedFwd,
         isFollowing: nextIsFollowing,
         isMutualFriend: Boolean(nextMutualFwd),
         requestStatus: nextIsFollowing ? null : (requestStatus ?? null),
-      });
+      };
+      this._writeCache(this.edgeCache, fwdKey, nextFwd);
+      writeWarmRelationship(followerId, followingId, nextFwd);
     }
 
     const revKey = `edge_${followingId}_${followerId}`;
     const cachedRev = this.edgeCache.get(revKey)?.data;
     if (cachedRev) {
-      this._writeCache(this.edgeCache, revKey, {
+      const nextRev = {
         ...cachedRev,
         isFollower: nextIsFollowing,
         isMutualFriend: Boolean(cachedRev.isFollowing && nextIsFollowing),
-      });
+      };
+      this._writeCache(this.edgeCache, revKey, nextRev);
+      writeWarmRelationship(followingId, followerId, nextRev);
     }
 
     for (const suffix of ['req', 'noreq']) {
@@ -493,25 +501,6 @@ class SocialGraphService {
     })();
     this.inflight.set(inflightKey, req);
     return req;
-  }
-
-  /** Existing document ids for a list of candidate doc ids, batched in chunks of 30. */
-  async _existingIds(collectionName, ids) {
-    const { collection, query, where, getDocs, documentId, limit: fLimit } = await import('firebase/firestore');
-    const found = new Set();
-    const unique = [...new Set(ids)];
-    for (const chunk of this._chunk(unique, IN_CHUNK)) {
-      if (chunk.length === 0) continue;
-      const snap = await getDocs(
-        query(
-          collection(this.firestore, collectionName),
-          where(documentId(), 'in', chunk),
-          fLimit(chunk.length)
-        )
-      );
-      snap.forEach((d) => found.add(d.id));
-    }
-    return found;
   }
 
   /**
@@ -781,6 +770,19 @@ class SocialGraphService {
   }
 
   /**
+   * Non-authoritative relationship peek for first-paint UI seeding. Never use
+   * this for an access decision: `getRelationship` is the authoritative read.
+   */
+  peekRelationship(viewerId, targetId) {
+    if (!viewerId || !targetId) return null;
+    if (viewerId === targetId) return { ...emptyEdge(targetId, true), canMessage: true, canViewPrivate: true };
+    const cacheKey = `edge_${viewerId}_${targetId}`;
+    const cached = this._readCache(this.edgeCache, cacheKey, EDGE_CACHE_TTL_MS);
+    if (cached) return cached;
+    return readWarmRelationship(viewerId, targetId);
+  }
+
+  /**
    * Resolve the relationship between `viewerId` and a single `targetId`.
    * Bounded: one actor-scoped list query per edge family (follow out/in,
    * block out/in, mute, restrict), each a single-value `in`. Point reads of the
@@ -875,6 +877,7 @@ class SocialGraphService {
                 requestStatus: reqSnap?.exists?.() && reqSnap.data()?.status === 'pending' ? 'pending' : null,
               };
               this._writeCache(this.edgeCache, cacheKey, edge);
+              writeWarmRelationship(viewerId, targetId, edge);
               return edge;
             }
             throw retryErr;
@@ -898,6 +901,7 @@ class SocialGraphService {
           requestStatus: pendingOut.has(`${viewerId}_${targetId}`) ? 'pending' : null,
         };
         this._writeCache(this.edgeCache, cacheKey, edge);
+        writeWarmRelationship(viewerId, targetId, edge);
         return edge;
       } catch (err) {
         // Relationship state includes blocks/mutes/restricts. Returning an empty

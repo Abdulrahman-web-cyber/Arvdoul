@@ -207,10 +207,14 @@ export default function ReelsScreen() {
   const loadMoreReels = useCallback(async () => {
     if (loadingMore || !cursorRef.current) return;
     if (activeTab === 'following' && !user?.uid) return;
-    await loadMore({
-      overrideFeedType: activeTab === 'following' ? 'following' : 'for_you',
-      cursor: cursorRef.current,
-    });
+    try {
+      await loadMore({
+        overrideFeedType: activeTab === 'following' ? 'following' : 'for_you',
+        cursor: cursorRef.current,
+      });
+    } catch (err) {
+      toast.error(err?.message || 'Failed to load more reels');
+    }
   }, [loadingMore, cursorRef, user?.uid, activeTab, loadMore]);
 
   useEffect(() => {

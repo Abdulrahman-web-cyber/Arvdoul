@@ -210,8 +210,25 @@ export default function ProfilePublicScreen() {
       const userService = getUserService();
       const matchedKnownUid = hasMatchedStore ? (cachedProfile.id || cachedProfile.uid || null) : null;
       const speculativeUid = matchedKnownUid || (/^[A-Za-z0-9]{20,40}$/.test(cleanUserId) ? cleanUserId : null);
+      const provisionalRel = currentUserId && speculativeUid && speculativeUid !== currentUserId
+        ? userService.peekRelationshipState?.(currentUserId, speculativeUid)
+        : null;
+      if (provisionalRel && isMountedRef.current) {
+        setRelationship(provisionalRel);
+        useProfileStore.setState((state) => {
+          state.followStatus = {
+            isFollowing: Boolean(provisionalRel.isFollowing),
+            isFollower: Boolean(provisionalRel.isFollower),
+            requestStatus: provisionalRel.requestStatus || null,
+          };
+          state.followStatusTargetId = speculativeUid;
+        });
+      }
       const speculativeRelPromise = (currentUserId && speculativeUid && speculativeUid !== currentUserId)
-        ? userService.getRelationshipState(currentUserId, speculativeUid).catch(() => null)
+        ? userService.getRelationshipState(currentUserId, speculativeUid).catch((err) => {
+            __log.warn('[ProfilePublicScreen] speculative relationship read failed', { error: err?.message });
+            return null;
+          })
         : null;
 
       // 1. Fetch user profile via store (returns immediately on SWR hit unless explicit refresh)
@@ -293,7 +310,16 @@ export default function ProfilePublicScreen() {
               store.loadPosts(resolvedUid, postLoadOpts),
               store.loadHighlights(resolvedUid),
               store.loadStories(resolvedUid),
-            ]);
+            ]).then((results) => {
+              results.forEach((result, index) => {
+                if (result.status === 'rejected') {
+                  __log.warn('[ProfilePublicScreen] profile section load failed', {
+                    section: ['posts', 'highlights', 'stories'][index],
+                    error: result.reason?.message,
+                  });
+                }
+              });
+            });
           }
         } else {
           loadSharedCommunities();
@@ -348,7 +374,16 @@ export default function ProfilePublicScreen() {
             }),
             store.loadHighlights(resolvedUid),
             store.loadStories(resolvedUid),
-          ]);
+          ]).then((results) => {
+            results.forEach((result, index) => {
+              if (result.status === 'rejected') {
+                __log.warn('[ProfilePublicScreen] profile section load failed', {
+                  section: ['posts', 'highlights', 'stories'][index],
+                  error: result.reason?.message,
+                });
+              }
+            });
+          });
         }
       }
     } catch (err) {
@@ -677,10 +712,18 @@ export default function ProfilePublicScreen() {
       coinCandidates: [profileData.coins, profileData.coinBalance],
       userId,
     });
-    const resolvedLikes =
-      typeof likesCountForTarget === 'number' && Number.isFinite(likesCountForTarget)
-        ? likesCountForTarget
-        : unknownNumber(profileData.likesReceived ?? profileData.likesCount);
+    const publicLikeCandidates = [
+      likesCountForTarget,
+      profileData.likesReceived,
+      profileData.likesCount,
+      profileData.metrics?.likesCount,
+      profileData.metrics?.totalLikes,
+    ]
+      .map((candidate) => unknownNumber(candidate))
+      .filter((n) => n !== null && Number.isInteger(n) && n >= 0);
+    const resolvedLikes = publicLikeCandidates.length > 0
+      ? Math.max(...publicLikeCandidates)
+      : null;
     const isExplicitCreator = Boolean(
       profileData.isCreator === true ||
       profileData.creatorStatus === 'approved' ||

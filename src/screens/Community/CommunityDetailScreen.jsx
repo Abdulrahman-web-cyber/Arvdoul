@@ -16,6 +16,7 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import ScreenHeader from '../../components/Shared/ScreenHeader';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import CommunityChannels from '../../components/Community/CommunityChannels';
+import { readWarmCommunity, removeWarmCommunity, writeWarmCommunity } from '../../utils/localContentCache.js';
 
 const CommunityDetailScreen = () => {
   const { communityId } = useParams();
@@ -25,20 +26,24 @@ const CommunityDetailScreen = () => {
   const { tier, blurEnabled } = useAdaptiveMaterial();
   const communityService = getCommunityService();
 
-  // State
-  const [community, setCommunity] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // State. The uid-scoped warm snapshot paints the header/posts on frame 1;
+  // the service refresh converges membership and counters in the background.
+  const [warmSnapshot] = useState(() => readWarmCommunity(user?.uid || null, communityId));
+  const [community, setCommunity] = useState(warmSnapshot || null);
+  const [loading, setLoading] = useState(!warmSnapshot);
   const [searchParams] = useSearchParams();
   const deepLinkTab = searchParams.get('tab');
   const deepLinkChannelId = searchParams.get('channel');
   const [activeTab, setActiveTab] = useState(() => (
     ['feed', 'channels', 'about', 'members'].includes(deepLinkTab) ? deepLinkTab : 'feed'
   ));
-  const [posts, setPosts] = useState([]);
+  const [posts, setPosts] = useState(Array.isArray(warmSnapshot?.posts) ? warmSnapshot.posts : []);
   const [members, setMembers] = useState([]);
   const [pendingRequests, setPendingRequests] = useState([]);
-  const [isMember, setIsMember] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [isMember, setIsMember] = useState(Boolean(warmSnapshot?.viewerIsMember));
+  const [isAdmin, setIsAdmin] = useState(
+    ['owner', 'admin', 'moderator'].includes(warmSnapshot?.viewerMembership?.role)
+  );
   const [accessDenied, setAccessDenied] = useState(false);
 
   // Load community
@@ -47,7 +52,7 @@ const CommunityDetailScreen = () => {
       setLoading(true);
       setAccessDenied(false);
       
-      const data = await communityService.getCommunity(communityId);
+      const data = await communityService.getCommunity(communityId, { viewerId: user?.uid });
       if (!data) {
         toast.error('Community not found');
         navigate('/community');
@@ -56,17 +61,31 @@ const CommunityDetailScreen = () => {
 
       setCommunity(data);
 
-      // Check membership
+      // Check membership. A warm snapshot stores only the viewer's own role,
+      // never the full members map.
+      const membership = data.members?.[user?.uid] || data.viewerMembership || null;
       if (user?.uid) {
-        const membership = data.members?.[user.uid];
-        setIsMember(!!membership);
+        setIsMember(Boolean(membership));
         setIsAdmin(['owner', 'admin', 'moderator'].includes(membership?.role));
       }
 
-      // Load posts
-      if (data.privacy === 'public' || data.members?.[user?.uid]) {
+      // Load posts. Warm posts are already on screen; this refreshes them.
+      if (data.privacy === 'public' || membership) {
         const communityPosts = await communityService.getCommunityPosts(communityId, { viewerId: user?.uid });
         setPosts(communityPosts);
+        writeWarmCommunity(user?.uid || null, communityId, {
+          ...data,
+          viewerMembership: membership,
+          posts: communityPosts,
+        });
+      } else {
+        const existingWarm = readWarmCommunity(user?.uid || null, communityId);
+        writeWarmCommunity(user?.uid || null, communityId, {
+          ...existingWarm,
+          ...data,
+          viewerMembership: membership,
+          posts: existingWarm?.posts || [],
+        });
       }
 
       // Load members
@@ -81,6 +100,9 @@ const CommunityDetailScreen = () => {
       // document read rejects). That is an authorization outcome, not a
       // transport failure — show the members-only state instead of a toast.
       if (error?.code === 'permission-denied') {
+        removeWarmCommunity(user?.uid || null, communityId);
+        setCommunity(null);
+        setPosts([]);
         setAccessDenied(true);
       } else {
         __log.error('Failed to load community:', error);
@@ -102,10 +124,25 @@ const CommunityDetailScreen = () => {
 
     const unsubscribe = communityService.subscribeToCommunity(communityId, (updated) => {
       setCommunity(prev => ({ ...prev, ...updated }));
+      if (updated.members) {
+        setMembers(Object.entries(updated.members).map(([id, member]) => ({ id, ...member })));
+        const membership = updated.members[user?.uid] || null;
+        setIsMember(Boolean(membership));
+        setIsAdmin(['owner', 'admin', 'moderator'].includes(membership?.role));
+      }
+      const warm = readWarmCommunity(user?.uid || null, communityId);
+      if (warm) {
+        writeWarmCommunity(user?.uid || null, communityId, {
+          ...warm,
+          ...updated,
+          viewerMembership: updated.members?.[user?.uid] || warm.viewerMembership || null,
+          posts: warm.posts || [],
+        });
+      }
     });
 
     return () => unsubscribe();
-  }, [communityId, communityService]);
+  }, [communityId, communityService, user?.uid]);
 
   // Subscribe to pending requests (for admins)
   useEffect(() => {
@@ -136,8 +173,8 @@ const CommunityDetailScreen = () => {
           toast.info('Your request has been sent for approval');
         } else {
           toast.success('Joined community!');
+          setIsMember(true);
         }
-        setIsMember(true);
       } else {
         await communityService.requestToJoin(communityId, user.uid);
         toast.info('Join request sent');
@@ -186,7 +223,7 @@ const CommunityDetailScreen = () => {
   const PrivacyIcon = community?.privacy === 'private' ? Lock : 
                       community?.privacy === 'secret' ? Shield : Globe;
 
-  if (loading) {
+  if (loading && !community) {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />

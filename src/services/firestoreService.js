@@ -1,7 +1,7 @@
 // src/services/firestoreService.js
 
 import { countersManager } from '../utils/CountersManager.js';
-import { setLocalLike, patchWarmFeedPost, removeWarmFeedPost } from '../utils/localContentCache.js';
+import { setLocalLike, patchWarmFeedPost, removeWarmFeedPost, removeWarmSaved } from '../utils/localContentCache.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
 import { auditLogger } from '../utils/AuditLogger.js';
@@ -780,15 +780,20 @@ class EnterpriseFirestoreService {
     const isOwnerView = Boolean(viewerId && viewerId === userId);
     const cacheKey = `user_posts_likes_${userId}_${viewerId || 'anon'}_${options.constrainAuthorIsPrivate === false ? 'priv_ok' : 'pub'}`;
     const preloadedLikes = Number(options.profileMetrics?.likesCount ?? options.profileMetrics?.totalLikes);
+    const minimumExpected = Number(options.minimumExpected) || 0;
     if (!options.forceRefresh) {
       const cached = this.cache.get(cacheKey);
       if (typeof cached === 'number') {
-        if (cached > 0) return cached;
-        if (Number.isFinite(preloadedLikes) && preloadedLikes > 0) {
-          this.cache.set(cacheKey, preloadedLikes);
-          return preloadedLikes;
+        // A cached count below the page's own visible sum is stale; recompute
+        // instead of returning a total smaller than the grid already shows.
+        if (cached >= minimumExpected && cached > 0) return cached;
+        if (cached >= minimumExpected && cached === 0) {
+          if (Number.isFinite(preloadedLikes) && preloadedLikes > 0) {
+            this.cache.set(cacheKey, preloadedLikes);
+            return preloadedLikes;
+          }
+          return cached;
         }
-        return cached;
       }
     }
     try {
@@ -815,13 +820,23 @@ class EnterpriseFirestoreService {
         Number.isFinite(preloadedLikes) &&
         preloadedLikes === 0 &&
         (options.postsCount === 0 || 'likesCount' in (options.profileMetrics || {}));
-      if (!options.forceRefresh && Number.isFinite(preloadedLikes) && (preloadedLikes > 0 || hasExplicitZeroLikes)) {
+      if (
+        !options.forceRefresh &&
+        Number.isFinite(preloadedLikes) &&
+        (preloadedLikes > 0 || hasExplicitZeroLikes) &&
+        preloadedLikes >= minimumExpected
+      ) {
         this.cache.set(cacheKey, preloadedLikes);
         return preloadedLikes;
       }
       const profileSnap = await getDoc(doc(this.firestore, 'users', userId)).catch(() => null);
       const serverTotal = Number(profileSnap?.exists?.() ? (profileSnap.data()?.metrics?.likesCount ?? profileSnap.data()?.metrics?.totalLikes) : NaN);
-      if (!options.forceRefresh && Number.isFinite(serverTotal) && (serverTotal > 0 || (serverTotal === 0 && options.postsCount === 0))) {
+      if (
+        !options.forceRefresh &&
+        Number.isFinite(serverTotal) &&
+        (serverTotal > 0 || (serverTotal === 0 && options.postsCount === 0)) &&
+        serverTotal >= minimumExpected
+      ) {
         this.cache.set(cacheKey, serverTotal);
         return serverTotal;
       }
@@ -1106,6 +1121,7 @@ class EnterpriseFirestoreService {
         seedHint: saveSeedHint,
       });
       auditLogger.log('content.save', { userId, meta: { postId, alreadySaved } });
+      removeWarmSaved(userId);
       if (!alreadySaved) {
         this._emitPostMutation({ type: 'saved', postId, viewerId: userId });
       }
@@ -1140,6 +1156,7 @@ class EnterpriseFirestoreService {
         seedHint: saveSeedHint,
       });
       auditLogger.log('content.unsave', { userId, meta: { postId } });
+      removeWarmSaved(userId);
       this._emitPostMutation({ type: 'unsaved', postId, viewerId: userId });
       return { success: true };
     } catch (error) { throw enhanceError(error, 'Failed to unsave post'); }

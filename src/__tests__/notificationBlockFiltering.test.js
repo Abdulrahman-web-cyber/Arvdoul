@@ -79,8 +79,11 @@ describe('notificationsService block/mute filtering', () => {
   test('both read paths apply the hidden-sender filter', () => {
     // getUserNotifications (callable path) must filter before caching.
     expect(source).toContain('this._filterHiddenSenders(data.notifications || [], hidden)');
-    // The realtime subscription must filter the change batch before emitting.
-    expect(source).toMatch(/added: this\._filterHiddenSenders\(added, hidden\)/);
-    expect(source).toMatch(/modified: this\._filterHiddenSenders\(modified, hidden\)/);
+    // The realtime subscription must filter the change batch before emitting
+    // (and before the toast/unread branch, which reads the visible arrays).
+    expect(source).toMatch(/const visibleAdded = this\._filterHiddenSenders\(added, effectiveHidden\)/);
+    expect(source).toMatch(/const visibleModified = this\._filterHiddenSenders\(modified, effectiveHidden\)/);
+    expect(source).toMatch(/added: visibleAdded/);
+    expect(source).toMatch(/modified: visibleModified/);
   });
 });

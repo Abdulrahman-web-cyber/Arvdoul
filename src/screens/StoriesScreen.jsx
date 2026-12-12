@@ -242,6 +242,13 @@ export default function StoriesScreen() {
   const holdTimerRef = useRef(null);
   const preloadedUrlsRef = useRef(new Set());
 
+  // View de-duplication is viewer-scoped. Without this reset, switching
+  // accounts on the same device would skip the second viewer's view record for
+  // a story the first viewer already opened.
+  useEffect(() => {
+    viewedIdsRef.current.clear();
+  }, [user?.uid]);
+
   // Online / offline status listener
   useEffect(() => {
     const goOffline = () => setIsOffline(true);
@@ -480,10 +487,34 @@ export default function StoriesScreen() {
         limit: 24,
         lastDocId: feedLastDocId,
       });
-      const existingIds = new Set(stories.map((s) => s.id));
-      const freshGroups = (next?.groups || []).filter((g) => !existingIds.has(g.userId));
-      const mapped = await hydrateCreatorGroups(freshGroups);
-      setStories((prev) => [...prev, ...mapped]);
+      const mapped = await hydrateCreatorGroups(next?.groups || []);
+      setStories((prev) => {
+        const byUser = new Map(prev.map((g) => [g.userId, g]));
+        for (const group of mapped) {
+          const current = byUser.get(group.userId);
+          if (!current) {
+            byUser.set(group.userId, group);
+            continue;
+          }
+          // Page 2 can contain older stories from a creator already on screen.
+          // Filtering by the creator id discarded them even though the cursor
+          // advanced, so those stories could never be fetched again.
+          const seen = new Set((current.stories || []).map((s) => s.id));
+          const stories = [
+            ...(current.stories || []),
+            ...(group.stories || []).filter((s) => !seen.has(s.id)),
+          ].sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+          byUser.set(group.userId, {
+            ...current,
+            ...group,
+            stories,
+            latestMs: Math.max(current.latestMs || 0, group.latestMs || 0),
+          });
+        }
+        const sorted = [...byUser.values()].sort((a, b) => (b.latestMs || 0) - (a.latestMs || 0));
+        if (user?.uid) writeWarmStories(user.uid, sorted, 'directory');
+        return sorted;
+      });
       setFeedHasMore(Boolean(next?.hasMore));
       setFeedLastDocId(next?.lastDocId || null);
     } catch (err) {

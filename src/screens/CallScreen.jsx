@@ -174,6 +174,7 @@ export default function CallScreen() {
     if (!user?.uid || !conversationId) return undefined;
     endedRef.current = false;
     connectedRef.current = false;
+    callIdRef.current = null;
     setError(null);
     setEndReason(null);
     setElapsed(0);
@@ -365,7 +366,40 @@ export default function CallScreen() {
       }
     };
     init();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (ringDeadlineTimerRef.current) {
+        clearTimeout(ringDeadlineTimerRef.current);
+        ringDeadlineTimerRef.current = null;
+      }
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (statsTimerRef.current) {
+        clearInterval(statsTimerRef.current);
+        statsTimerRef.current = null;
+      }
+      try { unsubRef.current?.(); } catch (err) { __log.warn('[Call] teardown unsubscribe failed:', err?.message); }
+      unsubRef.current = null;
+      try { iceUnsubRef.current?.(); } catch (err) { __log.warn('[Call] ICE teardown failed:', err?.message); }
+      iceUnsubRef.current = null;
+      pcRef.current?.close();
+      pcRef.current = null;
+      stopMediaHardware();
+      stopRingTone();
+      // A dependency change (redial / incoming id) or unmount must end the old
+      // signaling document without racing the new effect's `connecting` state.
+      const previousCallId = callIdRef.current;
+      if (previousCallId && !endedRef.current) {
+        getCallService()
+          .finishCall(previousCallId, user.uid, {
+            connected: connectedRef.current,
+            isCaller: isCallerRef.current,
+          })
+          .catch((err) => __log.warn('[Call] teardown finishCall failed:', err?.message));
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId, user?.uid, isAudioCall, isIncoming, incomingCallId, sessionSeed]);
 

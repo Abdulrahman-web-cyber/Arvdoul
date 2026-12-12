@@ -84,7 +84,7 @@ const VideoGiftModal = memo(({
     if (!user?.uid) return;
     try {
       const { getMonetizationService } = await import('../../services/monetizationService.js');
-      const b = await getMonetizationService().getBalance(user.uid);
+      const b = await getMonetizationService().getBalance(user.uid, { forceRefresh: true });
       if (typeof b === 'number') {
         setBalance(b);
         if (updateUserProfile && currentUser) {

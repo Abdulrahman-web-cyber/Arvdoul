@@ -2955,15 +2955,6 @@ class UltimateFeedService {
     return true;
   }
 
-  _debounceOperation(key, operation, delay = FEED_CONFIG.PERFORMANCE.DEBOUNCE_TIME) {
-    return new Promise((resolve) => {
-      if (this.debounceTimers.has(key)) clearTimeout(this.debounceTimers.get(key));
-      const timer = setTimeout(async () => {
-        try { resolve(await operation()); } catch { resolve(null); }
-      }, delay);
-      this.debounceTimers.set(key, timer);
-    });
-  }
 }
 
 let instance = null;

@@ -426,7 +426,20 @@ const ProfileMetricsGrid = memo(({
   const followers = showFollowers ? pickCount(profile?.followerCount, profile?.followersCount) : null;
   const following = showFollowing ? pickCount(profile?.followingCount) : null;
   const friends = canViewFriends ? pickCount(profile?.friendCount, profile?.friendsCount) : null;
-  const likes = pickCount(profile?.likesReceived, profile?.likesCount, profile?.postsLikesCount, profile?.metrics?.likesCount, profile?.metrics?.totalLikes);
+  // Every candidate is the same quantity from a different cache generation
+  // (server metric, warm cache, page sum). Taking the first valid one can show
+  // a stale 0 after the grid has already loaded real likes, so use the largest
+  // valid count.
+  const likeCandidates = [
+    profile?.likesReceived,
+    profile?.likesCount,
+    profile?.postsLikesCount,
+    profile?.metrics?.likesCount,
+    profile?.metrics?.totalLikes,
+  ]
+    .map((candidate) => unknownNumber(candidate))
+    .filter((n) => n !== null && Number.isInteger(n) && n >= 0);
+  const likes = likeCandidates.length > 0 ? Math.max(...likeCandidates) : null;
   const coinsCount = showEconomic ? pickCount(profile?.coins, profile?.coinBalance, profile?.balance) : null;
 
   const followerTrend = showFollowers ? formatGrowth(analytics?.followerGrowth) : null;

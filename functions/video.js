@@ -22,6 +22,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { buildPostSearchTokens } = require('./searchTokens');
+const { mapWithConcurrency } = require('./concurrency');
 const { readMutualBlockIds } = require('./graphHelpers');
 
 if (!admin.apps.length) {
@@ -2427,10 +2428,20 @@ async function processBatchWithCursor(collectionName, processDocFn, cursorDocNam
     return { processed: 0 };
   }
 
-  for (const doc of snapshot.docs) {
-    await processDocFn(doc);
-    lastProcessedId = doc.id;
-  }
+  await mapWithConcurrency(snapshot.docs, 8, async (doc) => {
+    try {
+      await processDocFn(doc);
+    } catch (err) {
+      // A single malformed/deleted document must not freeze every aggregate
+      // behind the cursor; log it and let the next sweep retry.
+      logger.warn('Video aggregate skipped a document', {
+        collection: collectionName,
+        docId: doc.id,
+        error: err.message,
+      });
+    }
+  });
+  lastProcessedId = snapshot.docs[snapshot.docs.length - 1].id;
   const swept = snapshot.size < limit;
   await cursorRef.set({
     lastId: swept ? null : lastProcessedId,
@@ -2497,7 +2508,12 @@ exports.updateVideoRankingScores = pubsub.schedule('every 15 minutes').onRun(asy
     const updates = { rankingScore: score, updatedAt: FieldValue.serverTimestamp() };
     await doc.ref.update(updates);
     if (data.canonicalPostId) {
-      await db.collection('posts').doc(data.canonicalPostId).update(updates).catch(() => {});
+      await db.collection('posts').doc(data.canonicalPostId).update(updates).catch((err) => {
+        logger.warn('Canonical post ranking mirror failed', {
+          postId: data.canonicalPostId,
+          error: err.message,
+        });
+      });
     }
   }, 'aggregation_cursor_ranking');
 });
@@ -2516,7 +2532,12 @@ exports.detectStuckVideos = pubsub.schedule('every 24 hours').onRun(async () => 
       };
       await doc.ref.update(failPatch);
       if (data.canonicalPostId) {
-        await db.collection('posts').doc(data.canonicalPostId).update(failPatch).catch(() => {});
+        await db.collection('posts').doc(data.canonicalPostId).update(failPatch).catch((err) => {
+          logger.warn('Canonical post stuck-state mirror failed', {
+            postId: data.canonicalPostId,
+            error: err.message,
+          });
+        });
       }
 
       const hasMuxCreds = Boolean(process.env.MUX_TOKEN_ID && process.env.MUX_TOKEN_SECRET);

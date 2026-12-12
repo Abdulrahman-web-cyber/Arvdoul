@@ -18,6 +18,7 @@ import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { unknownNumber } from '../../lib/unknownNumber';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { cn } from '../../lib/utils';
+import { readWarmSpaces, writeWarmSpaces } from '../../utils/localContentCache.js';
 
 const CATEGORIES = ['All', 'Tech & AI', 'Music & Audio', 'Crypto & Web3', 'Chill Lounge', 'Creator Talk'];
 const EMOJI_REACTIONS = ['🔥', '💎', '🚀', '❤️', '👏', '💯', '👑'];
@@ -28,10 +29,11 @@ export default function SpacesScreen() {
   const { currentUser, setAppState } = useAppStore();
   const isDark = theme === 'dark';
 
-  const [spaces, setSpaces] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [activeSpace, setActiveSpace] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [warmSpaces] = useState(() => readWarmSpaces(user?.uid, 'All'));
+  const [spaces, setSpaces] = useState(() => warmSpaces || []);
+  const [activeSpace, setActiveSpace] = useState(() => warmSpaces?.[0] || null);
+  const [loading, setLoading] = useState(() => !warmSpaces);
 
   // In-room state
   const [isHandRaised, setIsHandRaised] = useState(false);
@@ -54,22 +56,30 @@ export default function SpacesScreen() {
   const [newSpaceCategory, setNewSpaceCategory] = useState('Tech & AI');
   const [isRecordingEnabled, setIsRecordingEnabled] = useState(true);
 
-  const loadSpaces = useCallback(async () => {
-    setLoading(true);
+  const loadSpaces = useCallback(async ({ hasWarm = false } = {}) => {
+    setLoading(!hasWarm);
     try {
       const data = await spacesService.getActiveSpaces(selectedCategory, user?.uid);
       setSpaces(data);
-      setActiveSpace((prev) => prev || data[0] || null);
+      setActiveSpace((prev) => data.find((space) => space.id === prev?.id) || data[0] || null);
+      writeWarmSpaces(user?.uid, selectedCategory, data);
     } catch {
-      toast.error('Failed to load spaces');
+      toast.error(hasWarm ? 'Showing cached spaces; refresh failed.' : 'Failed to load spaces');
     } finally {
       setLoading(false);
     }
   }, [selectedCategory, user?.uid]);
 
   useEffect(() => {
+    const cached = readWarmSpaces(user?.uid, selectedCategory);
+    if (Array.isArray(cached) && cached.length > 0) {
+      setSpaces(cached);
+      setLoading(false);
+      loadSpaces({ hasWarm: true });
+      return;
+    }
     loadSpaces();
-  }, [loadSpaces]);
+  }, [loadSpaces, selectedCategory, user?.uid]);
 
   // Connect WebSocket signaling room for live reactions, voice activity, and remote P2P audio
   useEffect(() => {
@@ -290,7 +300,9 @@ export default function SpacesScreen() {
         isRecording: isRecordingEnabled,
         hostUser: user,
       });
-      setSpaces([created, ...spaces]);
+      const nextSpaces = [created, ...spaces];
+      setSpaces(nextSpaces);
+      writeWarmSpaces(user?.uid, selectedCategory, nextSpaces);
       setActiveSpace(created);
       setIsCreateModalOpen(false);
       setNewSpaceTitle('');
@@ -309,7 +321,7 @@ export default function SpacesScreen() {
     }
     toast.success('Space ended.');
     setActiveSpace(null);
-    loadSpaces();
+    loadSpaces({ hasWarm: spaces.length > 0 });
   };
 
   return (

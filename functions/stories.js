@@ -13,6 +13,7 @@ const { OAuth2Client } = require('google-auth-library');
 const videoIntelligence = require('@google-cloud/video-intelligence').v1;
 const fetch = require('node-fetch');
 const { readAllEdgeIds, readMutualBlockIds } = require('./graphHelpers');
+const { mapWithConcurrency } = require('./concurrency');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -23,6 +24,7 @@ const db = admin.firestore();
 // corrupted document with thousands of shard ids cannot make one story read
 // cost an unbounded number of document reads.
 const SHARD_COUNT_MAX = 20;
+const STORY_AGGREGATE_CONCURRENCY = 8;
 const FieldValue = admin.firestore.FieldValue;
 const Timestamp = admin.firestore.Timestamp;
 
@@ -639,7 +641,7 @@ exports.aggregateStoryStats = functions.pubsub
       const snap = await q.get();
       if (snap.empty) break;
 
-      for (const doc of snap.docs) {
+      const aggregated = await mapWithConcurrency(snap.docs, STORY_AGGREGATE_CONCURRENCY, async (doc) => {
         try {
           let totalViews = 0;
           const [viewShardsSnap, viewersCountSnap] = await Promise.all([
@@ -700,11 +702,13 @@ exports.aggregateStoryStats = functions.pubsub
             'stats.completionRate': finalViews > 0 ? Math.min(1, finalCompletions / finalViews) : 0,
             updatedAt: FieldValue.serverTimestamp(),
           });
-          totalAggregated++;
+          return 1;
         } catch (err) {
           log('error', 'Failed to aggregate story', { storyId: doc.id, error: err.message });
+          return 0;
         }
-      }
+      });
+      totalAggregated += aggregated.reduce((sum, value) => sum + value, 0);
 
       lastStoryId = snap.docs[snap.docs.length - 1].id;
       hasMore = snap.size === batchSize;

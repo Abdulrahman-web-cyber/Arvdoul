@@ -52,6 +52,18 @@ describe('NotificationsScreen consumes the real subscription payload', () => {
     const start = screen.indexOf('const handleMarkRead');
     const body = screen.slice(start, screen.indexOf('\n  };', start));
     expect(body).toMatch(/notificationsService\.markNotificationAsRead\(/);
+    // `wasUnread` used to be captured inside the setState updater, which React
+    // runs after the synchronous `if (!wasUnread) return` — so every tap
+    // returned early and the server was never told. Read the flag first.
+    expect(body).toMatch(/const wasUnread = Boolean\(target\?\.unread\)/);
+    expect(body.indexOf('const wasUnread')).toBeLessThan(body.indexOf('setNotifications'));
+  });
+
+  test('a failed mark-all restores flags by id instead of replacing the list', () => {
+    const start = screen.indexOf('const handleMarkAllRead');
+    const body = screen.slice(start, screen.indexOf('\n  }, [', start));
+    expect(body).toMatch(/const previousById = new Map\(previousNotifications/);
+    expect(body).toMatch(/prev\.map\(\(n\) => previousById\.get\(n\.id\) \|\| n\)/);
   });
 
   test('the System filter tab can actually match a notification (N256)', () => {

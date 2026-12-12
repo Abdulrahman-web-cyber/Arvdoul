@@ -6,6 +6,7 @@ import { useSearchStore } from '../store/searchStore';
 import { useOptionalAuth } from '../context/AuthContextValue.js';
 import searchService from '../services/searchService';
 import { debounce, normalizeQuery, isValidQuery, parseCategory } from '../lib/searchUtils';
+import { readWarmSearch, writeWarmSearch } from '../utils/localContentCache.js';
 
 export function useSearch() {
   const auth = useOptionalAuth();
@@ -207,18 +208,20 @@ export function useSearch() {
         setCursor(response.nextCursor || null);
       } else {
         setHasMore(false);
+        setSearchError('Could not load more results. Please try again.');
       }
     } catch (error) {
       if (signal?.aborted || reqSeq !== requestSeqRef.current) return;
       if (error.name !== 'AbortError') {
         __log.error('[useSearch] Load more error:', error);
+        setSearchError(error?.message || 'Could not load more results. Please try again.');
       }
     } finally {
       if (reqSeq === requestSeqRef.current) {
         setLoading(false);
       }
     }
-  }, [loading, hasMore, query, selectedTab, filters, viewerId, appendResults, setHasMore, setCursor, setLoading]);
+  }, [loading, hasMore, query, selectedTab, filters, viewerId, appendResults, setHasMore, setCursor, setLoading, setSearchError]);
 
   // Load trending content
   const loadTrending = useCallback(async () => {
@@ -251,10 +254,12 @@ export function useSearch() {
           ))
         : [];
 
-      setTrending({
+      const nextTrending = {
         hashtags: hashtagsResponse?.success ? hashtagsResponse.facetValues.slice(0, 10) : [],
         creators: normalizedCreators,
-      });
+      };
+      setTrending(nextTrending);
+      writeWarmSearch(viewerId, 'trending', nextTrending);
     } catch (error) {
       __log.error('[useSearch] Load trending error:', error);
     } finally {
@@ -272,6 +277,11 @@ export function useSearch() {
   // Clear search
   const clearSearch = useCallback(() => {
     suggestionsSeqRef.current += 1;
+    requestSeqRef.current += 1;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
     reset();
     setSuggestions([]);
   }, [reset, setSuggestions]);
@@ -315,6 +325,17 @@ export function useSearch() {
       }
     };
   }, []);
+
+  // Seed the trending rail from the device cache before the network call so
+  // Search paints on frame 1.
+  useEffect(() => {
+    if (!viewerId) return;
+    const cur = useSearchStore.getState().trending;
+    const hasTrending = Boolean(cur?.hashtags?.length || cur?.creators?.length);
+    if (hasTrending) return;
+    const warm = readWarmSearch(viewerId, 'trending');
+    if (warm && (warm.hashtags?.length || warm.creators?.length)) setTrending(warm);
+  }, [viewerId, setTrending]);
 
   // Load trending on mount only when trending store has no cached data yet
   useEffect(() => {

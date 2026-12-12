@@ -27,6 +27,8 @@
 
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
+const { mapWithConcurrency } = require('./concurrency');
+const { log } = require('./logger');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -106,6 +108,8 @@ exports.onCommunityPostWrite = functions.firestore
   });
 
 const RECONCILE_BATCH = 200;
+const RECONCILE_CONCURRENCY = 8;
+const WRITE_BATCH_LIMIT = 450;
 
 /**
  * Reconcile `communities/{id}.stats.postCount` against the community's real
@@ -139,31 +143,49 @@ exports.reconcileCommunityPostCounts = functions.pubsub
       return { processed: 0 };
     }
 
-    let processed = 0;
-    let reconciled = 0;
-    let newLastId = lastId;
-    for (const docSnap of snapshot.docs) {
-      const countSnap = await db.collection('posts')
-        .where('communityId', '==', docSnap.id)
-        .where('visibility', '==', 'community')
-        .where('status', '==', 'published')
-        .where('isDeleted', '==', false)
-        .count()
-        .get();
-      const real = countSnap.data().count;
-      const stored = docSnap.data().stats?.postCount;
-      if (stored !== real) {
-        const delta = real - (typeof stored === 'number' ? stored : 0);
-        await docSnap.ref.update({
+    const reconciledDocs = await mapWithConcurrency(
+      snapshot.docs,
+      RECONCILE_CONCURRENCY,
+      async (docSnap) => {
+        try {
+          const countSnap = await db.collection('posts')
+            .where('communityId', '==', docSnap.id)
+            .where('visibility', '==', 'community')
+            .where('status', '==', 'published')
+            .where('isDeleted', '==', false)
+            .count()
+            .get();
+          const real = countSnap.data().count;
+          const stored = docSnap.data().stats?.postCount;
+          if (stored === real) return null;
+          const delta = real - (typeof stored === 'number' ? stored : 0);
+          return { ref: docSnap.ref, real, delta };
+        } catch (err) {
+          log('WARNING', 'community post counter reconcile skipped a community', {
+            communityId: docSnap.id,
+            error: err.message,
+          });
+          return null;
+        }
+      }
+    );
+    const updates = reconciledDocs.filter(Boolean);
+
+    for (let i = 0; i < updates.length; i += WRITE_BATCH_LIMIT) {
+      const batch = db.batch();
+      updates.slice(i, i + WRITE_BATCH_LIMIT).forEach(({ ref, real, delta }) => {
+        batch.update(ref, {
           'stats.postCount': real,
           'stats.activityScore': FieldValue.increment(delta * 10),
           updatedAt: FieldValue.serverTimestamp(),
         });
-        reconciled += 1;
-      }
-      newLastId = docSnap.id;
-      processed++;
+      });
+      await batch.commit();
     }
+
+    const processed = snapshot.size;
+    const reconciled = updates.length;
+    const newLastId = snapshot.docs[snapshot.docs.length - 1]?.id || lastId;
 
     await cursorRef.set(
       {

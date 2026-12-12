@@ -164,7 +164,8 @@ describe('cross-surface reliability fixes', () => {
   });
 
   test('the live inbox snapshot merges into a paged list instead of replacing it', () => {
-    expect(messagingScreen).toMatch(/const preservePagination = merge && existing\.length > mapped\.length;/);
+    expect(messagingScreen).toMatch(/const preservePagination = merge\s*&& existing\.length > mapped\.length/);
+    expect(messagingScreen).toMatch(/nextHasMore !== false/);
     expect(messagingScreen).toMatch(/merge: true,/);
   });
 

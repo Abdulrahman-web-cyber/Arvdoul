@@ -18,6 +18,7 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag';
 import { sanitizeExternalUrl } from '../../config/messagingContracts.js';
+import { readWarmMarketplace, writeWarmMarketplace, removeWarmMarketplace } from '../../utils/localContentCache.js';
 
 const CATEGORIES = ['All', 'Digital Assets', 'Audio & Sounds', 'Merch & Apparel', 'Mentorship & VIP'];
 
@@ -29,9 +30,10 @@ export default function MarketplaceScreen() {
   const marketplaceEnabled = useFeatureFlag('monetization.marketplace');
   const isDark = theme === 'dark';
 
-  const [products, setProducts] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [loading, setLoading] = useState(true);
+  const [warmProducts] = useState(() => readWarmMarketplace(user?.uid, 'All'));
+  const [products, setProducts] = useState(() => warmProducts || []);
+  const [loading, setLoading] = useState(() => !warmProducts);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [purchasedOrder, setPurchasedOrder] = useState(null);
 
@@ -43,21 +45,29 @@ export default function MarketplaceScreen() {
   const [newPriceCoins, setNewPriceCoins] = useState(1200);
   const [newDescription, setNewDescription] = useState('');
 
-  const loadProducts = useCallback(async () => {
-    setLoading(true);
+  const loadProducts = useCallback(async ({ hasWarm = false } = {}) => {
+    setLoading(!hasWarm);
     try {
       const data = await marketplaceService.getProducts(selectedCategory, user?.uid);
       setProducts(data);
+      writeWarmMarketplace(user?.uid, selectedCategory, data);
     } catch {
-      toast.error('Failed to load marketplace');
+      toast.error(hasWarm ? 'Showing cached products; refresh failed.' : 'Failed to load marketplace');
     } finally {
       setLoading(false);
     }
   }, [selectedCategory, user?.uid]);
 
   useEffect(() => {
+    const cached = readWarmMarketplace(user?.uid, selectedCategory);
+    if (Array.isArray(cached) && cached.length > 0) {
+      setProducts(cached);
+      setLoading(false);
+      loadProducts({ hasWarm: true });
+      return;
+    }
     loadProducts();
-  }, [loadProducts]);
+  }, [loadProducts, selectedCategory, user?.uid]);
 
   const [buyingId, setBuyingId] = useState(null);
 
@@ -74,10 +84,14 @@ export default function MarketplaceScreen() {
       // no fabricated defaults.
       const order = await marketplaceService.purchaseProductWithCoins(product.id, user);
       setPurchasedOrder(order);
-      // Refresh the user's real coin balance after the ledger debit.
+      removeWarmMarketplace(user?.uid, selectedCategory);
+      // Prefer the server's post-debit total; fall back to a forced read only
+      // when an older callable did not return one.
       try {
-        const { getMonetizationService } = await import('../../services/monetizationService.js');
-        const bal = await getMonetizationService().getBalance(user?.uid);
+        const bal = typeof order.newBalance === 'number'
+          ? order.newBalance
+          : await (await import('../../services/monetizationService.js'))
+            .getMonetizationService().getBalance(user?.uid, { forceRefresh: true });
         if (currentUser && typeof bal === 'number') {
           setAppState({ currentUser: { ...currentUser, coins: bal } });
         }
@@ -85,7 +99,7 @@ export default function MarketplaceScreen() {
         // The purchase succeeded; only the displayed balance is stale.
         __log.warn('[Marketplace] post-purchase balance refresh failed', e);
       }
-      toast.success(`Purchased "${product.title}" with ${product.priceCoins} Coins! 🎁`);
+      toast.success(`Purchased "${order.productTitle || product.title}" with ${order.amountPaidCoins ?? product.priceCoins} Coins! 🎁`);
     } catch (err) {
       toast.error(err.message || 'Purchase failed');
     } finally {
@@ -107,7 +121,9 @@ export default function MarketplaceScreen() {
         },
         user
       );
-      setProducts([created, ...products]);
+      const nextProducts = [created, ...products];
+      setProducts(nextProducts);
+      writeWarmMarketplace(user?.uid, selectedCategory, nextProducts);
       setIsListModalOpen(false);
       setNewTitle('');
       setNewDescription('');
@@ -340,7 +356,9 @@ export default function MarketplaceScreen() {
                 <div className="flex items-center gap-2">
                   <Coins className="w-6 h-6 text-yellow-400" />
                   <span className="text-2xl font-extrabold text-yellow-400">{selectedProduct.priceCoins.toLocaleString()} Coins</span>
-                  <span className="text-xs text-gray-400">(${selectedProduct.priceUsd})</span>
+                  {selectedProduct.priceUsd != null && (
+                    <span className="text-xs text-gray-400">(${selectedProduct.priceUsd})</span>
+                  )}
                 </div>
 
                 <button

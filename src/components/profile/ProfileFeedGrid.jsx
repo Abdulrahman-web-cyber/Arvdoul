@@ -322,7 +322,10 @@ const ProfileFeedGrid = memo(({
   // An absent server count stays unknown (rendered '—'); only a real number is
   // shifted by the session's like delta.
   const likeCount = useCallback((item) => {
-    const raw = item?.likes ?? item?.stats?.likes ?? item?.likesCount;
+    // `stats.*` is the field the sharded-counter overlay writes. A legacy
+    // top-level `likes` can still hold the create-time 0, so it must only be a
+    // fallback, never the first choice.
+    const raw = item?.stats?.likes ?? item?.likes ?? item?.likesCount;
     const base = raw === null || raw === undefined ? null : Number(raw);
     if (base === null || Number.isNaN(base)) return '—';
     const serverLiked = Boolean(likeBaseline[item?.id]);
@@ -330,11 +333,11 @@ const ProfileFeedGrid = memo(({
     return Math.max(0, base + (viewerLiked ? 1 : 0) - (serverLiked ? 1 : 0));
   }, [likeBaseline, likedPosts]);
   const commentCount = useCallback((item) => {
-    const raw = item?.comments ?? item?.commentsCount ?? item?.stats?.comments;
+    const raw = item?.stats?.comments ?? item?.comments ?? item?.commentsCount;
     return raw === null || raw === undefined || Number.isNaN(Number(raw)) ? '—' : Number(raw);
   }, []);
   const shareCount = useCallback((item) => {
-    const raw = item?.shares ?? item?.sharesCount ?? item?.stats?.shares;
+    const raw = item?.stats?.shares ?? item?.shares ?? item?.sharesCount;
     return raw === null || raw === undefined || Number.isNaN(Number(raw)) ? null : Number(raw);
   }, []);
 

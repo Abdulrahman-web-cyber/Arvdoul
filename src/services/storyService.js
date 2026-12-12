@@ -1220,7 +1220,16 @@ class UltimateStoryService {
     await this.ensureInitialized();
     const uid = viewerId || this.auth.currentUser?.uid;
     if (!uid || !storyId) return { success: false };
-    await this._markStorySeen(uid, storyId);
+    try {
+      await this._markStorySeen(uid, storyId);
+    } catch (seenErr) {
+      // The seen marker is UX state; a failure here must not prevent the
+      // authoritative view/insight record from being written.
+      logger.warn('[StoryService] seen marker write failed; recording view anyway', {
+        storyId,
+        error: seenErr?.message,
+      });
+    }
     try {
       const res = await this.recordVibeEngagement(storyId, 'view');
       if (res?.success) return res;
@@ -2577,30 +2586,6 @@ class UltimateStoryService {
 
   //  PRIVATE HELPERS (all fixed)
 
-  _buildStorySnapshot(story) {
-    return {
-      id: story.id,
-      userId: story.userId,
-      type: story.type,
-      content: story.content,
-      media: story.media,
-      music: story.music,
-      location: story.location,
-      backgroundColor: story.backgroundColor,
-      textColor: story.textColor,
-      font: story.font,
-      isSponsored: story.isSponsored || false,
-      moderationStatus: story.moderationStatus || 'pending',
-      stats: story.stats,
-      visibility: story.visibility,
-      allowReactions: story.allowReactions,
-      allowComments: story.allowComments,
-      createdAt: story.createdAt,
-      expiresAt: story.expiresAt,
-      isDeleted: false,
-    };
-  }
-
   /**
  * feed scoring (spec §37/38/39/91):
    *  - recency (decay by age)
@@ -2754,14 +2739,24 @@ class UltimateStoryService {
       chunks.push(storyIds.slice(i, i + STORY_CONFIG.BATCH_SIZE.SEEN_STORIES));
     }
     for (const chunk of chunks) {
-      const snap = await this.fs.getDocs(
-        this.fs.query(
-          this.fs.collection(this.firestore, 'users', userId, 'storySeen'),
-          this.fs.where('storyId', 'in', chunk),
-          this.fs.limit(STORY_CONFIG.BATCH_SIZE.SEEN_STORIES)
-        )
-      );
-      snap.docs.forEach(d => { seen[d.data().storyId] = true; });
+      try {
+        const snap = await this.fs.getDocs(
+          this.fs.query(
+            this.fs.collection(this.firestore, 'users', userId, 'storySeen'),
+            this.fs.where('storyId', 'in', chunk),
+            this.fs.limit(STORY_CONFIG.BATCH_SIZE.SEEN_STORIES)
+          )
+        );
+        snap.docs.forEach(d => { seen[d.data().storyId] = true; });
+      } catch (err) {
+        // Seen state is presentation only. A denied/failed chunk must not take
+        // down the whole Vibe feed; those stories stay unseen until the next
+        // refresh, which is safer than an empty strip.
+        logger.warn('[StoryService] seen-status chunk unavailable', {
+          chunkSize: chunk.length,
+          error: err?.message,
+        });
+      }
     }
     return seen;
   }
@@ -2772,6 +2767,9 @@ class UltimateStoryService {
       { storyId, viewedAt: serverTimestamp() },
       { merge: true }
     );
+    // The cached feed embeds `seen`; without invalidation the ring stays
+    // unread after the viewer returns to the strip.
+    this._invalidateFeedCache(userId);
   }
 
   _groupStoriesByUser(stories) {
@@ -2957,13 +2955,6 @@ class UltimateStoryService {
       result.push({ ...targetedAds[0], isAd: true, isSponsored: true });
     }
     return result;
-  }
-
-  async _trackAdImpression(adId, userId) {
-    // ad_impressions is server-write-only. The only honest path is the
-    // recordAdImpression callable, which the monetization service owns.
-    const { getMonetizationService } = await import('./monetizationService.js');
-    await getMonetizationService().recordAdImpression(adId, 'stories', { userId });
   }
 
   _moderateContent(data) {
@@ -3231,20 +3222,6 @@ class UltimateStoryService {
     } catch (err) {
       logger.warn('Story tag notification failed', { storyId, error: err?.message });
     }
-  }
-
-  async _logStoryReply(storyId, fromUserId, toUserId) {
-    // firestore.rules authorises the create on `userId == uid()` (or
-    // `authorId`). The reply document must therefore carry the canonical
-    // owner field — `fromUserId` alone was silently DENIED, so every story
-    // reply failed to log. `fromUserId`/`toUserId` are kept for the record.
-    await this.fs.addDoc(this.fs.collection(this.firestore, 'story_replies'), {
-      storyId,
-      userId: fromUserId,
-      fromUserId,
-      toUserId,
-      timestamp: serverTimestamp(),
-    });
   }
 
   _validateStory(data) {

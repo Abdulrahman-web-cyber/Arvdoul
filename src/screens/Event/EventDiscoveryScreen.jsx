@@ -19,6 +19,7 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import ScreenHeader from '../../components/Shared/ScreenHeader';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { readWarmEvents } from '../../utils/localContentCache.js';
 
 const toValidEventDate = (value) => {
   if (!value) return null;
@@ -33,18 +34,19 @@ const EventDiscoveryScreen = () => {
   const { tier, blurEnabled } = useAdaptiveMaterial();
   const eventService = getEventService();
 
-  // State
-  const [events, setEvents] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // State. The warm discovery page paints immediately; the service revalidates.
+  const [warmSnapshot] = useState(() => readWarmEvents(user?.uid || null, 'ev_upcoming_default_all_all_all__p1'));
+  const [events, setEvents] = useState(Array.isArray(warmSnapshot?.events) ? warmSnapshot.events : []);
+  const [loading, setLoading] = useState(!warmSnapshot);
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState('all'); // all, upcoming, live, past
   const [type, setType] = useState('all'); // all, digital, physical, hybrid
   const [sortBy, setSortBy] = useState('upcoming');
   const [viewMode, setViewMode] = useState('grid');
-  const [hasMore, setHasMore] = useState(true);
+  const [hasMore, setHasMore] = useState(warmSnapshot ? Boolean(warmSnapshot.hasMore) : true);
   const [myEvents, setMyEvents] = useState([]);
   const [showFilters, setShowFilters] = useState(false);
-  const nextCursorRef = useRef(null);
+  const nextCursorRef = useRef(warmSnapshot?.nextCursor || null);
   const pageRef = useRef(1);
   const searchQueryRef = useRef(searchQuery);
   searchQueryRef.current = searchQuery;

@@ -16,6 +16,7 @@ import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBa
 import { LazyImage } from '../../components/Shared/LazyImage';
 import ScreenHeader from '../../components/Shared/ScreenHeader';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { readWarmCommunities } from '../../utils/localContentCache.js';
 
 const CommunityDirectoryScreen = () => {
   const navigate = useNavigate();
@@ -24,18 +25,19 @@ const CommunityDirectoryScreen = () => {
   const { tier, blurEnabled } = useAdaptiveMaterial();
   const communityService = getCommunityService();
 
-  // State
-  const [communities, setCommunities] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // State. Paint the last directory page immediately; the service revalidates.
+  const [warmSnapshot] = useState(() => readWarmCommunities(user?.uid || null, 'dir_popular_all__p1'));
+  const [communities, setCommunities] = useState(Array.isArray(warmSnapshot?.communities) ? warmSnapshot.communities : []);
+  const [loading, setLoading] = useState(!warmSnapshot);
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState('all'); // all, public, private (secret communities are undiscoverable by design)
   const [sortBy, setSortBy] = useState('popular'); // popular, newest, active
   const [viewMode, setViewMode] = useState('grid'); // grid, list
   const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
+  const [hasMore, setHasMore] = useState(warmSnapshot ? Boolean(warmSnapshot.hasMore) : true);
   const [myCommunities, setMyCommunities] = useState([]);
   const [showFilters, setShowFilters] = useState(false);
-  const nextCursorRef = useRef(null);
+  const nextCursorRef = useRef(warmSnapshot?.nextCursor || null);
 
   // Load communities. `reset` reloads page 1 (filter/sort/search change or
   // first mount); otherwise it appends the next page via the doc-id cursor.
@@ -52,7 +54,8 @@ const CommunityDirectoryScreen = () => {
         startAfterId,
         sortBy,
         filter: filter === 'all' ? null : filter,
-        searchQuery
+        searchQuery,
+        viewerId: user?.uid || null,
       });
 
       if (reset) {
@@ -69,7 +72,7 @@ const CommunityDirectoryScreen = () => {
     } finally {
       setLoading(false);
     }
-  }, [communityService, page, sortBy, filter, searchQuery]);
+  }, [communityService, page, sortBy, filter, searchQuery, user?.uid]);
 
   // Load user's communities
   const loadMyCommunities = useCallback(async () => {

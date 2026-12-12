@@ -10,7 +10,7 @@ class CreatorEarningsService {
   }
 
   async sendTip({ recipientUid, amount, contextType = 'profile', contextId = null, message = '', idempotencyKey = null }) {
-    return callFunction(FUNCTIONS.SEND_CREATOR_TIP, {
+    const result = await callFunction(FUNCTIONS.SEND_CREATOR_TIP, {
       recipientUid,
       amount,
       contextType,
@@ -18,6 +18,11 @@ class CreatorEarningsService {
       message,
       ...(idempotencyKey ? { idempotencyKey } : {}),
     });
+    // The callable debits the sender's coin ledger outside monetizationService,
+    // so clear its short-lived balance cache before any screen re-reads it.
+    const { getMonetizationService } = await import('./monetizationService.js');
+    getMonetizationService().invalidateBalanceCache();
+    return result;
   }
 
   async getCashBalance() {

@@ -963,14 +963,15 @@ class UltimateSearchService {
         default:
           hits = [];
       }
+      const rawCount = hits.length;
       hits = this._applySortAndFilters(hits, filterOpts);
-      return { baseIndex, hits, lastSnapshot };
+      return { baseIndex, hits, lastSnapshot, rawCount };
     });
 
     const settled = await Promise.allSettled(indexTasks);
     for (const outcome of settled) {
       if (outcome.status !== 'fulfilled' || !outcome.value) continue;
-      const { baseIndex, hits, lastSnapshot } = outcome.value;
+      const { baseIndex, hits, lastSnapshot, rawCount } = outcome.value;
       const type = SEARCH_CONFIG.TYPE_MAP[baseIndex] || (baseIndex === 'people' ? 'user' : baseIndex.slice(0, -1));
       const maxScore = Math.max(...(hits.map(h => h._score || 0.1).concat(0.1)));
       resultsByType[baseIndex] = hits.map(hit => ({
@@ -982,7 +983,10 @@ class UltimateSearchService {
         normalizedScore: (hit._score || 0.1) / maxScore,
       }));
       if (lastSnapshot) nextCursorByIndex[baseIndex] = lastSnapshot;
-      resultsByType[`_${baseIndex}_metadata`] = { nbHits: null, maxScore, hasMore: hits.length === limitCount };
+      // Pagination is driven by what Firestore returned, not by client-side
+      // facet/visibility filtering; otherwise a page whose filtered hits are
+      // few reports hasMore:false and the remaining results are unreachable.
+      resultsByType[`_${baseIndex}_metadata`] = { nbHits: null, maxScore, hasMore: rawCount === limitCount };
     }
     return { resultsByType, nextCursorByIndex };
   }
@@ -1018,7 +1022,7 @@ class UltimateSearchService {
 
       if (docMap.size < limitCount) {
         try {
-          const prefixQ = cursorSnapshot && docMap.size === 0
+          const prefixQ = cursorSnapshot
             ? firestoreQuery(usersRef, where('username', '>=', tokens[0]), where('username', '<=', tokens[0] + '\uf8ff'), orderBy('username'), startAfter(cursorSnapshot), firestoreLimit(limitCount))
             : firestoreQuery(usersRef, where('username', '>=', tokens[0]), where('username', '<=', tokens[0] + '\uf8ff'), orderBy('username'), firestoreLimit(limitCount));
           const prefixSnap = await getDocs(prefixQ);
@@ -1035,7 +1039,7 @@ class UltimateSearchService {
         const capPrefix = tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1);
         if (capPrefix !== tokens[0]) {
           try {
-            const capQ = cursorSnapshot && docMap.size === 0
+            const capQ = cursorSnapshot
               ? firestoreQuery(usersRef, where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username'), startAfter(cursorSnapshot), firestoreLimit(limitCount))
               : firestoreQuery(usersRef, where('username', '>=', capPrefix), where('username', '<=', capPrefix + '\uf8ff'), orderBy('username'), firestoreLimit(limitCount));
             const capSnap = await getDocs(capQ);
@@ -1055,7 +1059,7 @@ class UltimateSearchService {
       if (docMap.size < limitCount) {
         const scanLimit = Math.min(Math.max(limitCount * 4, 80), 120);
         try {
-          const scanQ = cursorSnapshot && docMap.size === 0
+          const scanQ = cursorSnapshot
             ? firestoreQuery(usersRef, startAfter(cursorSnapshot), firestoreLimit(scanLimit))
             : firestoreQuery(usersRef, firestoreLimit(scanLimit));
           const scanSnap = await getDocs(scanQ);
@@ -1196,7 +1200,7 @@ class UltimateSearchService {
           where('isDeleted', '==', false),
           ...(resolvedType ? [where('type', '==', resolvedType)] : []),
           where('searchTokens', 'array-contains', searchToken),
-          ...(cursorSnapshot && docMap.size === 0 ? [startAfter(cursorSnapshot)] : []),
+          ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
           firestoreLimit(limitCount),
         ];
         const tokenSnap = await getDocs(firestoreQuery(postsRef, ...tokenConstraints));
@@ -1219,7 +1223,7 @@ class UltimateSearchService {
           where('isDeleted', '==', false),
           ...(resolvedType ? [where('type', '==', resolvedType)] : []),
           orderBy('createdAt', 'desc'),
-          ...(cursorSnapshot && docMap.size === 0 ? [startAfter(cursorSnapshot)] : []),
+          ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
           firestoreLimit(scanLimit),
         ];
         const snap = await getDocs(firestoreQuery(postsRef, ...orderedConstraints));
@@ -1235,7 +1239,7 @@ class UltimateSearchService {
             where('status', '==', 'published'),
             where('isDeleted', '==', false),
             ...(resolvedType ? [where('type', '==', resolvedType)] : []),
-            ...(cursorSnapshot && docMap.size === 0 ? [startAfter(cursorSnapshot)] : []),
+            ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
             firestoreLimit(scanLimit),
           ];
           const snap = await getDocs(firestoreQuery(postsRef, ...fallbackConstraints));

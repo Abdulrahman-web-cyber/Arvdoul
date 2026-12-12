@@ -367,7 +367,19 @@ export default function ChatScreen() {
         merged.sort((a, b) => toEpochMs(a.createdAt) - toEpochMs(b.createdAt));
         setMessages(merged);
         if (serverMessages.some((m) => m?.senderId && m.senderId !== uid)) {
-          svc.markConversationDelivered?.(conversationId, uid)?.catch?.(() => {});
+          svc.markConversationDelivered?.(conversationId, uid)?.catch?.(
+            logIgnored('src/screens/ChatScreen.jsx:delivered')
+          );
+        }
+      } else {
+        // A service-level failure is not an empty thread. Surface it so the
+        // user can retry instead of staring at a blank conversation.
+        const msg = sanitizeChatError(res?.error, 'Could not load messages');
+        if (messagesRef.current.length === 0) {
+          setLoadError(msg);
+        } else {
+          setStreamState('error');
+          setStreamError(msg);
         }
       }
     } catch (err) {
@@ -503,7 +515,9 @@ export default function ChatScreen() {
               if (incoming.id) recentlySentRef.current.delete(incoming.id);
               setMessages((prev) => mergeAndSortMessages(prev, incoming, localToServerRef.current, uid));
               if (incoming.senderId && incoming.senderId !== uid) {
-                svc.markConversationDelivered?.(conversationId, uid)?.catch?.(() => {});
+                svc.markConversationDelivered?.(conversationId, uid)?.catch?.(
+                  logIgnored('src/screens/ChatScreen.jsx:delivered-live')
+                );
               }
             }
           } else if (event.type === 'message_updated' && event.message) {
@@ -903,8 +917,18 @@ export default function ChatScreen() {
     if (serverId) localToServerRef.current.set(localId, serverId);
     const finalId = serverId || localId;
     const baseLocal = messagesRef.current.find((m) => m.id === localId) || null;
+    // `res.message` is the object passed to transaction.set, so its
+    // `createdAt`/`updatedAt` are serverTimestamp() sentinels. Spreading those
+    // over the optimistic Date makes `toEpochMs` return null and the new bubble
+    // sorts to the top of the thread. Keep the local timestamps until the live
+    // snapshot replaces them.
+    const {
+      createdAt: _serverCreatedAt,
+      updatedAt: _serverUpdatedAt,
+      ...serverMessageFields
+    } = (res?.message && typeof res.message === 'object') ? res.message : {};
     const reconciledPatch = {
-      ...(res?.message && typeof res.message === 'object' ? res.message : {}),
+      ...serverMessageFields,
       id: finalId,
       _local: false,
       _pending: false,
@@ -1047,7 +1071,9 @@ export default function ChatScreen() {
         reconcileSentMessage(localId, res);
         // Sending ends the typing burst; otherwise the peer keeps seeing
         // "typing…" until the 4s expiry timer even though the message arrived.
-        getMessagingService().sendTypingIndicator?.(conversationId, uid, false).catch?.(() => {});
+        getMessagingService().sendTypingIndicator?.(conversationId, uid, false).catch?.(
+          logIgnored('src/screens/ChatScreen.jsx:typing-stop')
+        );
         if (!res?.offlineQueued && uid && conversationId) {
           patchWarmConversationPreview(uid, conversationId, {
             preview: typeof data.content === 'string' ? data.content : '',
@@ -1328,7 +1354,9 @@ export default function ChatScreen() {
         reconcileSentMessage(localId, res);
         // Sending ends the typing burst; otherwise the peer keeps seeing
         // "typing…" until the 4s expiry timer even though the message arrived.
-        getMessagingService().sendTypingIndicator?.(conversationId, uid, false).catch?.(() => {});
+        getMessagingService().sendTypingIndicator?.(conversationId, uid, false).catch?.(
+          logIgnored('src/screens/ChatScreen.jsx:typing-stop')
+        );
         if (!res?.offlineQueued && uid && conversationId) {
           patchWarmConversationPreview(uid, conversationId, {
             preview: content || '',
@@ -1501,9 +1529,11 @@ export default function ChatScreen() {
   const handleTyping = useCallback(() => {
     if (!conversationId || !uid) return;
     try {
-      getMessagingService().sendTypingIndicator?.(conversationId, uid).catch?.(() => {});
-    } catch {
-      /* typing is best-effort */
+      getMessagingService().sendTypingIndicator?.(conversationId, uid).catch?.(
+        logIgnored('src/screens/ChatScreen.jsx:typing-start')
+      );
+    } catch (err) {
+      logIgnored('src/screens/ChatScreen.jsx:typing-start')(err);
     }
   }, [conversationId, uid]);
 
@@ -1939,6 +1969,9 @@ export default function ChatScreen() {
     try {
       const svc = getMessagingService();
       const res = await svc.getMessages(conversationId, { cacheFirst: false, limit: 30, startAfter });
+      if (res?.success === false) {
+        throw new Error(res?.error || 'Could not load older messages');
+      }
       if (res?.success && res.messages.length > 0) {
         // Preserve visual position: remember scroll height before inserting.
         const el = mainRef.current;

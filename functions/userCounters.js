@@ -27,6 +27,8 @@
 
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
+const { mapWithConcurrency } = require('./concurrency');
+const { log } = require('./logger');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -150,51 +152,54 @@ exports.aggregateUserCounters = functions.pubsub
     }
 
     let processed = 0;
-    let newLastId = lastId;
-    for (const docSnap of snapshot.docs) {
-      const data = docSnap.data();
-      const [followers, following, authFollowers, authFollowing] = await Promise.all([
-        readUserCounterShards(docSnap.id, 'followerCount'),
-        readUserCounterShards(docSnap.id, 'followingCount'),
-        readAuthoritativeFollowCount(docSnap.id, 'followerCount'),
-        readAuthoritativeFollowCount(docSnap.id, 'followingCount'),
-      ]);
+    await mapWithConcurrency(snapshot.docs, RECONCILE_CONCURRENCY, async (docSnap) => {
+      try {
+        const data = docSnap.data();
+        const [followers, following, authFollowers, authFollowing] = await Promise.all([
+          readUserCounterShards(docSnap.id, 'followerCount'),
+          readUserCounterShards(docSnap.id, 'followingCount'),
+          readAuthoritativeFollowCount(docSnap.id, 'followerCount'),
+          readAuthoritativeFollowCount(docSnap.id, 'followingCount'),
+        ]);
 
-      if (authFollowers !== undefined) {
-        if (followers.found > 0 && followers.value !== authFollowers) {
-          await reconcileUserCounterShards(docSnap.id, 'followerCount', authFollowers);
+        if (authFollowers !== undefined) {
+          if (followers.found > 0 && followers.value !== authFollowers) {
+            await reconcileUserCounterShards(docSnap.id, 'followerCount', authFollowers);
+          }
+          if (followers.found > 0 || authFollowers > 0) {
+            followers.value = authFollowers;
+            followers.found = Math.max(followers.found, 1);
+          }
         }
-        if (followers.found > 0 || authFollowers > 0) {
-          followers.value = authFollowers;
-          followers.found = Math.max(followers.found, 1);
-        }
-      }
 
-      if (authFollowing !== undefined) {
-        if (following.found > 0 && following.value !== authFollowing) {
-          await reconcileUserCounterShards(docSnap.id, 'followingCount', authFollowing);
+        if (authFollowing !== undefined) {
+          if (following.found > 0 && following.value !== authFollowing) {
+            await reconcileUserCounterShards(docSnap.id, 'followingCount', authFollowing);
+          }
+          if (following.found > 0 || authFollowing > 0) {
+            following.value = authFollowing;
+            following.found = Math.max(following.found, 1);
+          }
         }
-        if (following.found > 0 || authFollowing > 0) {
-          following.value = authFollowing;
-          following.found = Math.max(following.found, 1);
-        }
-      }
 
-      const patch = {};
-      // Only mirror when a shard exists (or authoritative count > 0), so an
-      // empty shard set never overwrites a real legacy value with 0.
-      if (followers.found > 0 && data.followerCount !== followers.value) {
-        patch.followerCount = followers.value;
+        const patch = {};
+        // Only mirror when a shard exists (or authoritative count > 0), so an
+        // empty shard set never overwrites a real legacy value with 0.
+        if (followers.found > 0 && data.followerCount !== followers.value) {
+          patch.followerCount = followers.value;
+        }
+        if (following.found > 0 && data.followingCount !== following.value) {
+          patch.followingCount = following.value;
+        }
+        if (Object.keys(patch).length > 0) {
+          await docSnap.ref.update(patch);
+        }
+        processed += 1;
+      } catch (err) {
+        log('WARNING', 'user counter mirror skipped a user', { userId: docSnap.id, error: err.message });
       }
-      if (following.found > 0 && data.followingCount !== following.value) {
-        patch.followingCount = following.value;
-      }
-      if (Object.keys(patch).length > 0) {
-        await docSnap.ref.update(patch);
-      }
-      newLastId = docSnap.id;
-      processed++;
-    }
+    });
+    const newLastId = snapshot.docs[snapshot.docs.length - 1]?.id || lastId;
 
     // End of the collection: reset the cursor so the next run starts over.
     await cursorRef.set(
@@ -290,6 +295,8 @@ exports.onPostWrite = functions.firestore
  * and no writes.
  */
 const POST_COUNT_RECONCILE_BATCH = 300;
+const RECONCILE_CONCURRENCY = 8;
+const WRITE_BATCH_LIMIT = 450;
 
 exports.reconcileUserPostCounts = functions.pubsub
   .schedule('every 60 minutes')
@@ -311,23 +318,40 @@ exports.reconcileUserPostCounts = functions.pubsub
       return { processed: 0 };
     }
 
-    let processed = 0;
-    let reconciled = 0;
-    let newLastId = lastId;
-    for (const docSnap of snapshot.docs) {
-      const countSnap = await db.collection('posts')
-        .where('authorId', '==', docSnap.id)
-        .where('isDeleted', '==', false)
-        .count()
-        .get();
-      const real = countSnap.data().count;
-      if (docSnap.data().postCount !== real) {
-        await docSnap.ref.update({ postCount: real, updatedAt: FieldValue.serverTimestamp() });
-        reconciled += 1;
+    const reconciledDocs = await mapWithConcurrency(
+      snapshot.docs,
+      RECONCILE_CONCURRENCY,
+      async (docSnap) => {
+        try {
+          const countSnap = await db.collection('posts')
+            .where('authorId', '==', docSnap.id)
+            .where('isDeleted', '==', false)
+            .count()
+            .get();
+          const real = countSnap.data().count;
+          return docSnap.data().postCount === real ? null : { ref: docSnap.ref, real };
+        } catch (err) {
+          log('WARNING', 'user post count reconcile skipped a user', {
+            userId: docSnap.id,
+            error: err.message,
+          });
+          return null;
+        }
       }
-      newLastId = docSnap.id;
-      processed++;
+    );
+    const updates = reconciledDocs.filter(Boolean);
+
+    for (let i = 0; i < updates.length; i += WRITE_BATCH_LIMIT) {
+      const batch = db.batch();
+      updates.slice(i, i + WRITE_BATCH_LIMIT).forEach(({ ref, real }) => {
+        batch.update(ref, { postCount: real, updatedAt: FieldValue.serverTimestamp() });
+      });
+      await batch.commit();
     }
+
+    const processed = snapshot.size;
+    const reconciled = updates.length;
+    const newLastId = snapshot.docs[snapshot.docs.length - 1]?.id || lastId;
 
     await cursorRef.set(
       {
@@ -468,60 +492,70 @@ exports.reconcileUserFriendCounts = functions.pubsub
       return { processed: 0, reconciled: 0 };
     }
 
-    let processed = 0;
-    let reconciled = 0;
-    let newLastId = lastId;
+    const reconciledDocs = await mapWithConcurrency(
+      snapshot.docs,
+      RECONCILE_CONCURRENCY,
+      async (docSnap) => {
+        const uid = docSnap.id;
+        try {
+          const data = docSnap.data() || {};
+          const pairCountSnap = await db.collection('friend_pairs')
+            .where('participants', 'array-contains', uid)
+            .count()
+            .get();
+          let real = Math.max(0, Number(pairCountSnap?.data?.()?.count || 0));
 
-    for (const docSnap of snapshot.docs) {
-      const uid = docSnap.id;
-      const data = docSnap.data() || {};
-      const pairCountSnap = await db.collection('friend_pairs')
-        .where('participants', 'array-contains', uid)
-        .count()
-        .get();
-      let real = Math.max(0, Number(pairCountSnap?.data?.()?.count || 0));
-
-      // One-time backfill for legacy accounts that lack friendCount / friend_pairs
-      if (typeof data.friendCount !== 'number' && real === 0) {
-        const outgoingSnap = await db.collection('follows')
-          .where('followerId', '==', uid)
-          .limit(300)
-          .get();
-        if (!outgoingSnap.empty) {
-          const targetIds = outgoingSnap.docs
-            .map((d) => d.data()?.followingId)
-            .filter((tid) => typeof tid === 'string' && tid && tid !== uid);
-          for (let i = 0; i < targetIds.length; i += 100) {
-            const chunk = targetIds.slice(i, i + 100);
-            const revSnaps = await db.getAll(...chunk.map((tid) => db.collection('follows').doc(`${tid}_${uid}`)));
-            const wb = db.batch();
-            let batchWrites = 0;
-            revSnaps.forEach((rev, idx) => {
-              if (!rev.exists) return;
-              const otherId = chunk[idx];
-              const participants = friendParticipants(uid, otherId);
-              wb.set(db.collection('friend_pairs').doc(friendPairId(uid, otherId)), {
-                participants,
-                createdAt: FieldValue.serverTimestamp(),
-              }, { merge: true });
-              batchWrites += 1;
-              real += 1;
-            });
-            if (batchWrites > 0) await wb.commit();
+          // One-time backfill for legacy accounts that lack friendCount / friend_pairs
+          if (typeof data.friendCount !== 'number' && real === 0) {
+            const outgoingSnap = await db.collection('follows')
+              .where('followerId', '==', uid)
+              .limit(300)
+              .get();
+            if (!outgoingSnap.empty) {
+              const targetIds = outgoingSnap.docs
+                .map((d) => d.data()?.followingId)
+                .filter((tid) => typeof tid === 'string' && tid && tid !== uid);
+              for (let i = 0; i < targetIds.length; i += 100) {
+                const chunk = targetIds.slice(i, i + 100);
+                const revSnaps = await db.getAll(...chunk.map((tid) => db.collection('follows').doc(`${tid}_${uid}`)));
+                const wb = db.batch();
+                let batchWrites = 0;
+                revSnaps.forEach((rev, idx) => {
+                  if (!rev.exists) return;
+                  const otherId = chunk[idx];
+                  const participants = friendParticipants(uid, otherId);
+                  wb.set(db.collection('friend_pairs').doc(friendPairId(uid, otherId)), {
+                    participants,
+                    createdAt: FieldValue.serverTimestamp(),
+                  }, { merge: true });
+                  batchWrites += 1;
+                  real += 1;
+                });
+                if (batchWrites > 0) await wb.commit();
+              }
+            }
           }
+
+          return data.friendCount === real ? null : { ref: docSnap.ref, real };
+        } catch (err) {
+          log('WARNING', 'friend count reconcile skipped a user', { userId: uid, error: err.message });
+          return null;
         }
       }
+    );
+    const updates = reconciledDocs.filter(Boolean);
 
-      if (data.friendCount !== real) {
-        await docSnap.ref.update({
-          friendCount: real,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        reconciled += 1;
-      }
-      newLastId = uid;
-      processed += 1;
+    for (let i = 0; i < updates.length; i += WRITE_BATCH_LIMIT) {
+      const batch = db.batch();
+      updates.slice(i, i + WRITE_BATCH_LIMIT).forEach(({ ref, real }) => {
+        batch.update(ref, { friendCount: real, updatedAt: FieldValue.serverTimestamp() });
+      });
+      await batch.commit();
     }
+
+    const processed = snapshot.size;
+    const reconciled = updates.length;
+    const newLastId = snapshot.docs[snapshot.docs.length - 1]?.id || lastId;
 
     await cursorRef.set(
       {

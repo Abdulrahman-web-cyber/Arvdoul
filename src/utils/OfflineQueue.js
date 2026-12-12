@@ -156,7 +156,7 @@ class OfflineQueue {
    * @returns {Promise<number>} queued id (or existing id when de-duplicated)
    */
   async enqueue({ type, payload = {}, idempotencyKey = null, priority = 'medium', ownerUid = null }) {
-    if (!PRIORITY_RANK[priority]) priority = 'medium';
+    if (!Object.prototype.hasOwnProperty.call(PRIORITY_RANK, priority)) priority = 'medium';
     // Partition key: queued writes are scoped to the account that created
     // them so a drained queue can never replay account A's actions as B. When a
     // caller does not name an owner, bind the op to the live Firebase session

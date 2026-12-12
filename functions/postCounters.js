@@ -33,6 +33,8 @@
 
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
+const { mapWithConcurrency } = require('./concurrency');
+const { log } = require('./logger');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -50,6 +52,9 @@ const COUNTER_SHARDS = 10;
 const POST_COUNTER_FIELDS = ['likes', 'comments', 'shares', 'saves', 'views'];
 // Bounded per-run work for the mirror job (cursor-paged).
 const POST_MIRROR_BATCH = 200;
+// Each post costs up to five aggregation reads; processing posts concurrently
+// keeps a 200-post sweep well inside the 5-minute schedule.
+const POST_MIRROR_CONCURRENCY = 8;
 
 // Must stay byte-identical to hashString() in src/utils/CountersManager.js.
 function hashString(str) {
@@ -162,45 +167,54 @@ exports.aggregatePostCounters = functions.pubsub
       return { processed: 0 };
     }
 
-    for (const doc of snap.docs) {
+    await mapWithConcurrency(snap.docs, POST_MIRROR_CONCURRENCY, async (doc) => {
       const postId = doc.id;
-      const docPath = `posts/${postId}`;
-      const stats = doc.data().stats || {};
-      const patch = {};
-      let changed = false;
+      try {
+        const docPath = `posts/${postId}`;
+        const stats = doc.data().stats || {};
+        const patch = {};
+        let changed = false;
 
-      const [sums, authCounts] = await Promise.all([
-        readPostCounterShards(postId),
-        Promise.all(POST_COUNTER_FIELDS.map((field) => readAuthoritativePostCount(postId, field))),
-      ]);
+        const [sums, authCounts] = await Promise.all([
+          readPostCounterShards(postId),
+          Promise.all(POST_COUNTER_FIELDS.map((field) => readAuthoritativePostCount(postId, field))),
+        ]);
 
-      for (let i = 0; i < POST_COUNTER_FIELDS.length; i++) {
-        const field = POST_COUNTER_FIELDS[i];
-        const { value: shardSum, found } = sums[field];
-        const authCount = authCounts[i];
+        for (let i = 0; i < POST_COUNTER_FIELDS.length; i++) {
+          const field = POST_COUNTER_FIELDS[i];
+          const { value: shardSum, found } = sums[field];
+          const authCount = authCounts[i];
 
-        if (found === 0 && (authCount === undefined || authCount === 0)) continue;
+          if (found === 0 && (authCount === undefined || authCount === 0)) continue;
 
-        const value = authCount !== undefined ? authCount : shardSum;
+          const value = authCount !== undefined ? authCount : shardSum;
 
-        if (authCount !== undefined && found > 0 && shardSum !== authCount) {
-          await reconcilePostFieldShards(docPath, field, authCount);
+          if (authCount !== undefined && found > 0 && shardSum !== authCount) {
+            await reconcilePostFieldShards(docPath, field, authCount);
+          }
+
+          if ((stats[field] || 0) !== value) {
+            patch[`stats.${field}`] = value;
+            changed = true;
+          }
         }
 
-        if ((stats[field] || 0) !== value) {
-          patch[`stats.${field}`] = value;
-          changed = true;
+        if (changed) {
+          patch.updatedAt = FieldValue.serverTimestamp();
+          await doc.ref.update(patch);
         }
+      } catch (err) {
+        // A post deleted mid-sweep (or one transient aggregation failure) must
+        // not abort the cursor page; the next sweep retries it.
+        log('WARNING', 'post counter mirror skipped a document', { postId, error: err.message });
       }
-
-      if (changed) {
-        patch.updatedAt = FieldValue.serverTimestamp();
-        await doc.ref.update(patch);
-      }
-    }
+    });
 
     const lastProcessedId = snap.docs[snap.docs.length - 1].id;
-    await cursorRef.set({ lastId: lastProcessedId, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    // A short page ends the sweep; reset so newly created posts are not parked
+    // behind a cursor that already points at the highest id.
+    const nextLastId = snap.size < POST_MIRROR_BATCH ? null : lastProcessedId;
+    await cursorRef.set({ lastId: nextLastId, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     return { processed: snap.size };
   });
 

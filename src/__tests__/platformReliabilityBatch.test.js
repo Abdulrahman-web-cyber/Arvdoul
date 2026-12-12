@@ -108,7 +108,7 @@ describe('Notification sounds are a real cue', () => {
 
   test('the notification service plays it on delivery, not on first snapshot', () => {
     expect(notifications).toContain("playUiSound('notification')");
-    expect(notifications).toMatch(/!isFirstSnapshot && added\.some/);
+    expect(notifications).toMatch(/!isFirstSnapshot && visibleAdded\.some/);
   });
 });
 

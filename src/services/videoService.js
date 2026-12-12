@@ -1,4 +1,5 @@
 import { logIgnored } from '../utils/logIgnored.js';
+import { removeWarmSaved } from '../utils/localContentCache.js';
 // src/services/videoService.js
 
 import { getFirestoreInstance, getStorageInstance, getAuthInstance } from '../firebase/firebase.js';
@@ -74,8 +75,6 @@ const VIDEO_CONFIG = {
   FEED: {
     NEW_VIDEO_BOOST_HOURS: 24,
     NEW_VIDEO_BOOST_FACTOR: 2.5,
-    RANDOM_INJECTION_RATIO: 0.1,
-    MIN_RANDOM_VIDEOS: 2,
   },
   STATUS: {
     UPLOADING: 'uploading',
@@ -335,6 +334,7 @@ class UltimateVideoService {
     };
     this.offlineQueue = new OfflineVideoQueue(this);
     this.realtimeUnsubscribes = new Map();
+    this.realtimeTimerHandles = new Map();
     this.videoListenerCounts = new Map();
     this.userListenerCounts = new Map();
     this.activeAbortControllers = new Map();
@@ -726,7 +726,10 @@ class UltimateVideoService {
   async getVideo(videoId, options = {}) {
     await this.ensureInitialized();
     const currentUser = this.auth.currentUser;
-    const cacheKey = `video_${videoId}_${options.quality || ''}`;
+    // The cached value carries a signed playback URL and, for a private/PPV
+    // Spark, the result of an access decision. It must never be replayed to a
+    // different account on a shared device, so the viewer is part of the key.
+    const cacheKey = `video_${videoId}_${currentUser?.uid || 'anonymous'}_${options.quality || ''}`;
     if (options.cacheFirst !== false) {
       const cached = this.cache.get(cacheKey);
       if (cached) return { success: true, video: cached, cached: true };
@@ -787,7 +790,7 @@ class UltimateVideoService {
       (video.monetization?.type === 'pay_per_view' || video.monetization?.type === 'ppv') &&
       !isOwner
     ) {
-      const hasAccess = await this._checkPayPerViewAccess(video.id, currentUser?.uid);
+      const hasAccess = await this._checkPayPerViewAccess(video.id, currentUser?.uid, video.canonicalPostId);
       if (!hasAccess) throw new VideoError('access-denied', 'Payment required.');
     }
 
@@ -851,18 +854,30 @@ class UltimateVideoService {
       rawUnsubscribe();
     };
     const key = `stats_${videoId}_${userId}`;
-    if (this.realtimeUnsubscribes.has(key)) this.realtimeUnsubscribes.get(key)();
-    this.realtimeUnsubscribes.set(key, unsubscribe);
-    this.videoListenerCounts.set(videoId, (this.videoListenerCounts.get(videoId) || 0) + 1);
-    this.userListenerCounts.set(userId, (this.userListenerCounts.get(userId) || 0) + 1);
-    setTimeout(() => {
-      if (this.realtimeUnsubscribes.has(key)) {
-        this.realtimeUnsubscribes.get(key)();
+    const release = () => {
+      const timer = this.realtimeTimerHandles.get(key);
+      if (timer) {
+        clearTimeout(timer);
+        this.realtimeTimerHandles.delete(key);
+      }
+      const active = this.realtimeUnsubscribes.get(key);
+      if (active) {
+        active();
         this.realtimeUnsubscribes.delete(key);
         this.videoListenerCounts.set(videoId, Math.max(0, (this.videoListenerCounts.get(videoId) || 0) - 1));
         this.userListenerCounts.set(userId, Math.max(0, (this.userListenerCounts.get(userId) || 0) - 1));
       }
+    };
+    // Re-opening the same Spark must not leave the previous listener counted
+    // (that drift eventually disables realtime stats for the whole session).
+    if (this.realtimeUnsubscribes.has(key)) release();
+    this.realtimeUnsubscribes.set(key, unsubscribe);
+    this.videoListenerCounts.set(videoId, (this.videoListenerCounts.get(videoId) || 0) + 1);
+    this.userListenerCounts.set(userId, (this.userListenerCounts.get(userId) || 0) + 1);
+    const timer = setTimeout(() => {
+      if (this.realtimeUnsubscribes.get(key) === unsubscribe) release();
     }, 5 * 60 * 1000);
+    this.realtimeTimerHandles.set(key, timer);
   }
 
   async getVideosByUser(userId, options = {}) {
@@ -1051,11 +1066,11 @@ class UltimateVideoService {
       try {
         const { getSocialGraphService } = await import('./socialGraphService.js');
         const graph = getSocialGraphService();
-        const followResult = await graph.listEdges(safeUserId, 'following', { limit: 300 }).catch(() => ({ ids: [] }));
+        const followResult = await graph.listEdges(safeUserId, 'following', { limit: 300 });
         let targetAuthorIds = Array.isArray(followResult?.ids) ? followResult.ids : [];
 
         if (feedType === 'friends' && targetAuthorIds.length > 0) {
-          const followerResult = await graph.listEdges(safeUserId, 'followers', { limit: 300 }).catch(() => ({ ids: [] }));
+          const followerResult = await graph.listEdges(safeUserId, 'followers', { limit: 300 });
           const followerSet = new Set(Array.isArray(followerResult?.ids) ? followerResult.ids : []);
           targetAuthorIds = targetAuthorIds.filter((id) => followerSet.has(id));
         }
@@ -1074,8 +1089,9 @@ class UltimateVideoService {
 
         const cursorCreatedAt = lastDocSnapshot?.data?.()?.createdAt || null;
 
+        let chunkFailures = 0;
         const snaps = await Promise.all(
-          chunks.map((chunk) => {
+          chunks.map(async (chunk) => {
             const constraints = [
               where('authorId', 'in', chunk),
               where('status', '==', 'published'),
@@ -1091,9 +1107,22 @@ class UltimateVideoService {
               constraints.push(startAfter(cursorCreatedAt));
             }
             constraints.push(limit(pageLimit));
-            return getDocs(query(postsRef, ...constraints)).catch(() => ({ docs: [] }));
+            try {
+              return await getDocs(query(postsRef, ...constraints));
+            } catch (chunkErr) {
+              chunkFailures += 1;
+              logger.warn('[Video] Relationship feed author chunk failed', {
+                feedType,
+                chunkSize: chunk.length,
+                error: chunkErr?.message,
+              });
+              return { docs: [] };
+            }
           })
         );
+        if (chunkFailures === chunks.length) {
+          throw new Error('All relationship-feed author chunks failed');
+        }
 
         const combined = [];
         const seen = new Set();
@@ -1176,7 +1205,11 @@ class UltimateVideoService {
       try {
         const postSnap = await getDocs(query(postQ, limit(fetchCap)));
         postDocs = postSnap.docs;
-      } catch {
+      } catch (primaryErr) {
+        logger.warn('[Video] Primary feed query failed; retrying with the simple shape', {
+          feedType,
+          error: primaryErr?.message,
+        });
         let fallbackPostQ = query(
           postsRef,
           where('authorIsPrivate', '==', false),
@@ -1190,7 +1223,10 @@ class UltimateVideoService {
         if (lastDocSnapshot && lastDocSnapshot.ref?.parent?.id === 'posts') {
           fallbackPostQ = query(fallbackPostQ, startAfter(lastDocSnapshot));
         }
-        const fallbackPostSnap = await getDocs(query(fallbackPostQ, limit(fetchCap))).catch(() => ({ docs: [] }));
+        const fallbackPostSnap = await getDocs(query(fallbackPostQ, limit(fetchCap))).catch((fallbackErr) => {
+          logger.warn('[Video] Fallback feed query failed', { feedType, error: fallbackErr?.message });
+          return { docs: [] };
+        });
         postDocs = fallbackPostSnap.docs;
       }
 
@@ -1222,7 +1258,13 @@ class UltimateVideoService {
         } else if (videoCursorSnapshot) {
           legacyQ = query(legacyQ, startAfter(videoCursorSnapshot));
         }
-        const legacySnap = await getDocs(query(legacyQ, limit(fetchCap))).catch(() => ({ docs: [] }));
+        const legacySnap = await getDocs(query(legacyQ, limit(fetchCap))).catch((legacyErr) => {
+          logger.warn('[Video] Legacy video feed query failed; serving canonical posts only', {
+            feedType,
+            error: legacyErr?.message,
+          });
+          return { docs: [] };
+        });
         legacyDocs = legacySnap.docs;
         legacySnap.docs.forEach((d) => {
           const data = d.data() || {};
@@ -1268,7 +1310,10 @@ class UltimateVideoService {
       if ((feedType === 'sparks' || feedType === 'for_you' || feedType === 'trending') && safeUserId !== 'anonymous_user' && formattedList.length > 1) {
         try {
           const { getFeedService } = await import('./feedService.js');
-          const interestVector = await getFeedService().getUserInterestVector(safeUserId).catch(() => ({}));
+          const interestVector = await getFeedService().getUserInterestVector(safeUserId).catch((vectorErr) => {
+            logger.debug('[Video] Interest vector unavailable; ranking without affinity', { error: vectorErr?.message });
+            return {};
+          });
           const scored = formattedList.map((item) => {
             const likes = Number(item.stats?.likes ?? item.likes ?? 0);
             const comments = Number(item.stats?.comments ?? item.comments ?? 0);
@@ -1299,7 +1344,11 @@ class UltimateVideoService {
           });
           scored.sort((a, b) => b.score - a.score);
           rankedList = scored.map((s) => s.item);
-        } catch {
+        } catch (rankErr) {
+          logger.warn('[Video] Personalized ranking failed; serving chronological order', {
+            feedType,
+            error: rankErr?.message,
+          });
           rankedList = formattedList;
         }
       }
@@ -1395,7 +1444,7 @@ class UltimateVideoService {
     const isOwner = Boolean(currentUser?.uid && ownerId === currentUser.uid);
     const price = Number(video.monetization?.price || 0);
     const hasAccess = isOwner || (currentUser?.uid
-      ? await this._checkPayPerViewAccess(video.id, currentUser.uid)
+      ? await this._checkPayPerViewAccess(video.id, currentUser.uid, video.canonicalPostId)
       : false);
     return {
       id: video.id,
@@ -1426,6 +1475,10 @@ class UltimateVideoService {
       throw new VideoError('invalid-tip', `Tip amount must be between ${VIDEO_CONFIG.MONETIZATION.TIPS.MIN_AMOUNT} and ${VIDEO_CONFIG.MONETIZATION.TIPS.MAX_AMOUNT}`);
     }
     const res = await this.fns.sendTip({ videoId, postId: videoId, amount, message, idempotencyKey: newIdempotencyKey() });
+    if (res.data?.success !== false) {
+      const { getMonetizationService } = await import('./monetizationService.js');
+      getMonetizationService().invalidateBalanceCache();
+    }
     return res.data;
   }
 
@@ -1566,6 +1619,7 @@ class UltimateVideoService {
     }
     this.cache.invalidateVideo(videoId);
     this.cache.invalidateVideo(canonicalId);
+    removeWarmSaved(userId);
     return { success: true, alreadySaved };
   }
 
@@ -1585,6 +1639,7 @@ class UltimateVideoService {
     }
     this.cache.invalidateVideo(videoId);
     this.cache.invalidateVideo(canonicalId);
+    removeWarmSaved(userId);
     return { success: true, alreadyUnsaved: serverResult?.data?.action === 'noop' };
   }
 
@@ -1791,48 +1846,23 @@ class UltimateVideoService {
     return snap.exists();
   }
 
-  async _checkPayPerViewAccess(videoId, userId) {
+  async _checkPayPerViewAccess(videoId, userId, canonicalPostId = null) {
     if (!userId) return false;
-    const purchaseRef = doc(this.firestore, 'video_purchases', `${userId}_${videoId}`);
-    const snap = await getDoc(purchaseRef);
-    return snap.exists();
-  }
-
-  async _fetchRecentVideos(limit, excludeIds, type = null) {
-    const videosRef = collection(this.firestore, 'videos');
-    const filters = [
-      where('status', '==', VIDEO_CONFIG.STATUS.READY),
-      where('visibility', '==', VIDEO_CONFIG.VISIBILITY.PUBLIC),
-      where('isDeleted', '==', false),
-    ];
-    if (type) filters.push(where('type', '==', type));
-    const q = query(videosRef, ...filters, orderBy('createdAt', 'desc'), limit(limit * 2));
-    const snap = await getDocs(q);
-    return snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(v => !excludeIds.includes(v.id));
-  }
-
-  _injectFreshContent(topVideos, recentVideos, targetLimit) {
-    if (recentVideos.length === 0) return topVideos;
-    const injectionCount = Math.max(VIDEO_CONFIG.FEED.MIN_RANDOM_VIDEOS, Math.floor(targetLimit * VIDEO_CONFIG.FEED.RANDOM_INJECTION_RATIO));
-    const actualInject = Math.min(injectionCount, recentVideos.length);
-    const shuffled = [...recentVideos];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-    const toInject = shuffled.slice(0, actualInject);
-    const merged = [];
-    const topCopy = [...topVideos];
-    const injectCopy = [...toInject];
-    while (topCopy.length > 0 || injectCopy.length > 0) {
-      if (injectCopy.length > 0 && Math.random() < 0.3) merged.push(injectCopy.shift());
-      else if (topCopy.length > 0) merged.push(topCopy.shift());
-      else if (injectCopy.length > 0) merged.push(injectCopy.shift());
-    }
-    const seen = new Set();
-    const unique = [];
-    for (const v of merged) if (!seen.has(v.id)) { seen.add(v.id); unique.push(v); }
-    return unique;
+    // The server records a purchase under the canonical post id when one
+    // exists, but legacy Sparks are still addressed by their media id. Accept
+    // either key so a paid viewer is not locked out of an older Spark. Use one
+    // actor-equality query: a point read of the absent key would be denied by
+    // `resource.data.userId == uid()` and reject the whole check.
+    const ids = [...new Set([canonicalPostId, videoId].filter(Boolean))]
+      .map((id) => `${userId}_${id}`);
+    if (ids.length === 0) return false;
+    const snap = await getDocs(query(
+      collection(this.firestore, 'video_purchases'),
+      where('userId', '==', userId),
+      where(documentId(), 'in', ids),
+      limit(ids.length),
+    ));
+    return !snap.empty;
   }
 
   getStats() {
@@ -1845,8 +1875,12 @@ class UltimateVideoService {
   }
   clearCache() { this.cache.clear(); logger.warn('// Cache cleared'); }
   destroy() {
+    for (const timer of this.realtimeTimerHandles.values()) clearTimeout(timer);
+    this.realtimeTimerHandles.clear();
     for (const unsub of this.realtimeUnsubscribes.values()) unsub();
     this.realtimeUnsubscribes.clear();
+    this.videoListenerCounts.clear();
+    this.userListenerCounts.clear();
     this.clearCache();
     this.initialized = false;
     this.initPromise = null;

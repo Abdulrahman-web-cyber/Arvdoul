@@ -17,6 +17,7 @@ import { MIN_CREATOR_PAYOUT_MINOR, formatCoinsAsUsd, COIN_PACKAGES as COIN_PACKA
 import { unknownNumber } from '../../lib/unknownNumber';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { cn } from '../../lib/utils';
+import { readWarmEconomy, writeWarmEconomy } from '../../utils/localContentCache.js';
 
 // Package amounts/prices come from the shared COIN_PACKAGES (the same table the
 // server prices from). The server credits `coins` exactly, so no bonus is
@@ -73,13 +74,14 @@ export default function WalletScreen() {
   const isDark = theme !== 'light';
   const coinPurchasesEnabled = useFeatureFlag('monetization.coin_purchases');
 
-  const [loading, setLoading] = useState(true);
+  const [warmSnapshot] = useState(() => readWarmEconomy(user?.uid || null, 'wallet'));
+  const [loading, setLoading] = useState(!warmSnapshot);
   const [showLoadingShell, setShowLoadingShell] = useState(false);
   const [loadError, setLoadError] = useState(null);
-  const [wallet, setWallet] = useState(null);
-  const [payoutSettings, setPayoutSettings] = useState(null);
-  const [billingHistory, setBillingHistory] = useState(null);
-  const [transactions, setTransactions] = useState([]);
+  const [wallet, setWallet] = useState(warmSnapshot?.wallet || null);
+  const [payoutSettings, setPayoutSettings] = useState(warmSnapshot?.payoutSettings || null);
+  const [billingHistory, setBillingHistory] = useState(warmSnapshot?.billingHistory || null);
+  const [transactions, setTransactions] = useState(Array.isArray(warmSnapshot?.transactions) ? warmSnapshot.transactions : []);
   const [activeTab, setActiveTab] = useState('all'); // all | in | out
   const [paymentPkg, setPaymentPkg] = useState(null);
   const [purchasing, setPurchasing] = useState(false);
@@ -108,6 +110,12 @@ export default function WalletScreen() {
       setPayoutSettings(payoutRes);
       setBillingHistory(billingRes?.success ? billingRes : null);
       setLoadError(null);
+      writeWarmEconomy(user.uid, 'wallet', {
+        wallet: wData,
+        transactions: txData.slice(0, 50),
+        payoutSettings: payoutRes,
+        billingHistory: billingRes?.success ? billingRes : null,
+      });
     } catch (err) {
       // A failed read is *unknown*, not an empty wallet: the balance card must
       // not present "0 Coins" for a wallet that never loaded.
