@@ -2,26 +2,28 @@
 //
 // Arvdoul Aether Glass — compact link-preview card.
 //
-// Scope and unverified dependencies
-// ---------------------------------
-// Written with access to this file only. NOT verified, and treated as unknown:
-//   - LazyImage internals (in particular whether it forwards `onError` to its
-//     <img>; if it does not, a failed thumbnail just stays on the neutral
-//     media surface).
-//   - The `tokens` contract beyond cardBg, border, text, textSecondary,
-//     shadowAmbient, shadowDirectional (and an optional `focus` / `focusRing`
-//     colour). Every field is optional and validated; invalid values fall back.
-//   - The consumer of `onAnalytics`. The payload shape `{ postId, url }` is
-//     unchanged; only `url` is sanitized (secret-looking query parameters and
-//     the fragment are removed).
-//   - Parent layout. This card imposes no horizontal margin: the parent feed is
-//     expected to provide its own gutters.
-//   - Whether the parent uses AnimatePresence (the `exit` prop is inert without it).
-//   - Real-browser behavior of provider embeds. Nothing here has been executed.
+// Styling
+// -------
+// PostCard.jsx styles itself with its own injected `pc-*` stylesheet; it does
+// not rely on Tailwind utility classes. This card therefore ships its own small
+// scoped stylesheet (`lc-*` classes), injected once for the whole feed in the
+// same way PostCard injects its own. Nothing here depends on Tailwind being
+// present. The only values set inline are validated CSS custom properties.
 //
-// The card only validates URL structure and protocol. It cannot establish that a
-// destination is trustworthy, and it never implies that it can. It has no
-// metadata backend and never invents titles, summaries, images or counts.
+// The card sits inside PostCard's blurred `.pc-card`, so it adds no backdrop
+// blur of its own. Its 14px side gutter matches PostCard's `.pc-embed`.
+//
+// Unverified (not executable from this file alone):
+//   - LazyImage internals (whether it forwards `onError`; if not, a failed
+//     thumbnail just stays on the neutral media surface).
+//   - Real-browser behavior of provider embeds.
+//   - Whether the parent wraps this card in AnimatePresence (`exit` is inert
+//     without it).
+//   - Nothing in this file has been run or tested.
+//
+// The card only validates URL structure and protocol. It cannot establish that
+// a destination is trustworthy. It has no metadata backend and never invents
+// titles, summaries, images or counts.
 
 import { logger as __log } from '../../utils/Logger.js';
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -42,27 +44,110 @@ const MAX_DESCRIPTION_LENGTH = 280;
 // retry / external link. An iframe `load` event does not prove playback works.
 const VIDEO_LOAD_TIMEOUT_MS = 12000;
 
-// ---- Focus system (single definition, used by every interactive element) ----
-// Outline (not box-shadow) so Windows forced-colors mode keeps it visible.
-// FOCUS_RING sits outside the control and is used where the surrounding card
-// padding leaves room for it (the action row and the error fallback).
-const FOCUS_RING =
-  'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--lc-focus)]';
-// FOCUS_RING_MEDIA is drawn INSIDE the control so the media region's
-// overflow-hidden can never clip it; it uses a light colour for use on media.
-const FOCUS_RING_MEDIA =
-  'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[color:var(--lc-focus-media)]';
+/* -------------------------------------------------------------------------- */
+/* Scoped stylesheet (injected once, like PostCard's own stylesheet)          */
+/* -------------------------------------------------------------------------- */
 
-// Always-dark backing for video surfaces so white controls stay legible.
-const VIDEO_SURFACE = 'linear-gradient(135deg, #03071B 0%, #1B1456 100%)';
+const LINKCARD_CSS = `
+.lc-root,.lc-err{display:block;position:relative;box-sizing:border-box;min-width:0;max-width:100%;margin:4px 14px 10px;overflow:hidden;border-radius:18px;border:1px solid var(--lc-border);background-color:var(--lc-bg);background-image:var(--lc-sheen);box-shadow:var(--lc-shadow);color:var(--lc-text);font-family:inherit;text-align:left;-webkit-tap-highlight-color:transparent}
+.lc-root *,.lc-root *::before,.lc-root *::after,.lc-err *,.lc-err *::before,.lc-err *::after{box-sizing:border-box}
+.lc-root h4,.lc-root p,.lc-err p{margin:0}
 
-// Restrained brand tint for the "image unavailable" surface.
-const IMAGE_FALLBACK_TINT =
-  'linear-gradient(135deg, rgba(139, 30, 243, 0.10) 0%, rgba(5, 91, 251, 0.08) 100%)';
+/* controls: reset + one focus system (outline, so forced-colors keeps it) */
+.lc-ctl{margin:0;font-family:inherit;cursor:pointer;-webkit-appearance:none;appearance:none;touch-action:manipulation;text-decoration:none}
+.lc-ctl:focus-visible{outline:2px solid var(--lc-focus);outline-offset:2px}
+.lc-ctl--media:focus-visible{outline-color:#fff;outline-offset:-3px}
 
-// Shared card shell (radius 20px; no horizontal margin).
-const CARD_SHELL =
-  'relative my-2 w-full min-w-0 max-w-full self-stretch overflow-hidden rounded-[20px] border backdrop-blur-sm [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none [@media(prefers-reduced-transparency:reduce)]:!bg-[color:var(--lc-solid)]';
+/* media */
+.lc-media{padding:6px 6px 0}
+.lc-ratio{position:relative;width:100%;height:0;padding-bottom:56.25%;overflow:hidden;border-radius:12px;background:linear-gradient(135deg,#03071B 0%,#1B1456 100%)}
+.lc-ratio--image{padding-bottom:50%;background:var(--lc-media-bg)}
+.lc-ratio--open{background:#000}
+.lc-abs{position:absolute;top:0;right:0;bottom:0;left:0}
+.lc-fill{display:block;width:100%;height:100%;object-fit:cover}
+.lc-edge{position:absolute;top:0;right:0;bottom:0;left:0;pointer-events:none;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(127,127,127,.18)}
+.lc-imgfail{display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:var(--lc-text2);background-image:linear-gradient(135deg,rgba(139,30,243,.10) 0%,rgba(5,91,251,.08) 100%)}
+.lc-imgfail svg{opacity:.5}
+
+.lc-play{position:absolute;top:0;right:0;bottom:0;left:0;display:block;width:100%;height:100%;padding:0;border:0;background:none;color:#fff}
+.lc-play-center{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center}
+.lc-play-disc{display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.5);color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.3);transition:transform .15s ease}
+.lc-play:active .lc-play-disc{transform:scale(.95)}
+.lc-frame{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
+.lc-veil{position:absolute;top:0;right:0;bottom:0;left:0;z-index:10;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#03071B 0%,#1B1456 100%);color:rgba(255,255,255,.88);font-size:12px}
+.lc-veil--col{flex-direction:column;gap:10px;padding:0 16px;text-align:center}
+.lc-veil p{font-size:12px;font-weight:500;color:#fff}
+.lc-veil-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
+.lc-spin{display:inline-block;width:16px;height:16px;margin-right:8px;border-radius:50%;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;animation:lc-spin .8s linear infinite}
+@keyframes lc-spin{to{transform:rotate(360deg)}}
+.lc-vbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 12px;border:0;border-radius:12px;background:rgba(255,255,255,.15);color:#fff;font-size:12px;font-weight:600;line-height:1}
+.lc-vbtn:active{background:rgba(255,255,255,.25)}
+.lc-close{position:absolute;top:8px;right:8px;z-index:20;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;transition:transform .15s ease}
+.lc-close:active{transform:scale(.95)}
+
+/* body */
+.lc-body{min-width:0;padding:10px 14px 12px}
+.lc-body--plain{padding-top:14px}
+.lc-title{font-size:16px;font-weight:600;line-height:1.28;color:var(--lc-text);overflow-wrap:anywhere;word-break:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.lc-title--video{font-size:15px}
+.lc-title--text{font-size:17px}
+.lc-pub{margin-top:4px;font-size:11px;font-weight:500;line-height:16px;color:var(--lc-text2)}
+.lc-headid{font-size:16px;font-weight:600;line-height:1.3;color:var(--lc-text)}
+.lc-id{display:flex;align-items:center;gap:6px;min-width:0}
+.lc-id-host{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lc-id-tag{flex:none;font-size:10px;font-weight:500;opacity:.7}
+.lc-fav{display:flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px}
+.lc-fav img{display:block;width:16px;height:16px;border-radius:4px}
+.lc-fav svg{opacity:.7}
+.lc-desc{margin-top:6px;font-size:12px;font-weight:400;line-height:1.45;color:var(--lc-text2);overflow-wrap:anywhere;word-break:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+
+/* actions */
+.lc-actions{display:flex;align-items:center;gap:8px;margin-top:10px}
+.lc-open{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:80px;height:36px;padding:0 14px;border:1px solid var(--lc-open-border);border-radius:12px;background:var(--lc-open-bg);color:var(--lc-open-text);font-size:12px;font-weight:600;line-height:1;transition:transform .15s ease,filter .15s ease}
+.lc-open svg,.lc-vbtn svg,.lc-share svg{flex:none}
+.lc-open:active{transform:scale(.97);filter:brightness(.9)}
+.lc-share{display:inline-flex;flex:none;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:1px solid transparent;border-radius:12px;background:rgba(127,127,127,.10);color:var(--lc-text2);transition:transform .15s ease,background-color .15s ease}
+.lc-share:active{transform:scale(.95);background:rgba(127,127,127,.26)}
+@media (hover:hover){
+  .lc-open:hover{filter:brightness(1.1)}
+  .lc-share:hover{background:rgba(127,127,127,.18)}
+}
+
+/* error fallback */
+.lc-err{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 14px}
+.lc-err-icon{display:flex;flex:none;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--lc-danger-bg);color:var(--lc-danger);font-size:12px;font-weight:700;line-height:1}
+.lc-err-text{flex:1 1 0;min-width:0}
+.lc-err-title{font-size:13px;font-weight:600;line-height:1.3}
+.lc-err-host{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:1.3;color:var(--lc-text2)}
+.lc-err-actions{display:flex;align-items:center;gap:8px}
+.lc-retry{display:inline-flex;align-items:center;height:36px;padding:0 12px;border:1px solid transparent;border-radius:12px;background:rgba(127,127,127,.10);color:var(--lc-text);font-size:12px;font-weight:600;line-height:1}
+.lc-retry:active{background:rgba(127,127,127,.26)}
+@media (hover:hover){.lc-retry:hover{background:rgba(127,127,127,.18)}}
+
+@media (prefers-reduced-transparency:reduce){
+  .lc-root,.lc-err{background-color:var(--lc-solid);background-image:none}
+}
+@media (forced-colors:active){
+  .lc-root,.lc-err{border-color:CanvasText}
+  .lc-open,.lc-share,.lc-retry,.lc-vbtn{border:1px solid ButtonText}
+  .lc-play-disc,.lc-close{background:ButtonFace;color:ButtonText;box-shadow:0 0 0 1px ButtonText}
+  .lc-ctl:focus-visible{outline-color:Highlight}
+  .lc-ctl--media:focus-visible{outline-color:Highlight}
+}
+@media (prefers-reduced-motion:reduce){
+  .lc-root *,.lc-err *{transition:none!important;animation:none!important}
+  .lc-open:active,.lc-share:active,.lc-close:active,.lc-play:active .lc-play-disc{transform:none}
+}
+`;
+
+const LINKCARD_STYLE_ID = 'arvdoul-linkcard-styles';
+(function ensureLinkCardStyles() {
+  if (typeof document === 'undefined' || !document.head || document.getElementById(LINKCARD_STYLE_ID)) return;
+  const el = document.createElement('style');
+  el.id = LINKCARD_STYLE_ID;
+  el.textContent = LINKCARD_CSS;
+  document.head.appendChild(el);
+})();
 
 /* -------------------------------------------------------------------------- */
 /* Safe wrappers (logging / analytics must never break the card)              */
@@ -262,8 +347,11 @@ const buildLinkModel = (raw) => {
 /* Tokens and theme                                                           */
 /* -------------------------------------------------------------------------- */
 
+// Every externally supplied value that influences rendering.
 const TOKEN_KEYS = [
+  'isDark',
   'cardBg',
+  'cardBgAlt',
   'border',
   'text',
   'textSecondary',
@@ -271,6 +359,7 @@ const TOKEN_KEYS = [
   'shadowDirectional',
   'focus',
   'focusRing',
+  'primary',
 ];
 
 const tokensEqual = (a, b) => {
@@ -280,7 +369,7 @@ const tokensEqual = (a, b) => {
 };
 
 const DARK_FALLBACK = {
-  cardBg: 'rgba(17, 23, 51, 0.84)',
+  cardBg: 'rgba(255, 255, 255, 0.05)',
   border: 'rgba(255, 255, 255, 0.09)',
   text: '#F3F5FF',
   textSecondary: 'rgba(214, 221, 250, 0.72)',
@@ -289,18 +378,18 @@ const DARK_FALLBACK = {
   edge: 'rgba(255, 255, 255, 0.07)',
   inner: 'rgba(255, 255, 255, 0.02)',
   solid: '#0A0F2C',
-  openBg: 'linear-gradient(135deg, rgba(139, 30, 243, 0.22) 0%, rgba(5, 91, 251, 0.22) 100%)',
-  openText: '#E4E2FF',
-  openBorder: 'rgba(150, 140, 255, 0.30)',
   sheen: 'rgba(255, 255, 255, 0.05)',
   focus: '#A9A6FF',
   mediaBg: 'rgba(255, 255, 255, 0.05)',
+  openBg: 'linear-gradient(135deg, rgba(139, 30, 243, 0.22) 0%, rgba(5, 91, 251, 0.22) 100%)',
+  openText: '#E4E2FF',
+  openBorder: 'rgba(150, 140, 255, 0.30)',
   danger: '#FF8A93',
   dangerBg: 'rgba(255, 107, 120, 0.16)',
 };
 
 const LIGHT_FALLBACK = {
-  cardBg: 'rgba(255, 255, 255, 0.86)',
+  cardBg: 'rgba(15, 23, 42, 0.045)',
   border: 'rgba(15, 23, 42, 0.09)',
   text: '#0B1224',
   textSecondary: '#475069',
@@ -309,12 +398,12 @@ const LIGHT_FALLBACK = {
   edge: 'rgba(255, 255, 255, 0.85)',
   inner: 'rgba(255, 255, 255, 0.50)',
   solid: '#FFFFFF',
-  openBg: 'linear-gradient(135deg, rgba(139, 30, 243, 0.10) 0%, rgba(5, 91, 251, 0.10) 100%)',
-  openText: '#3322C9',
-  openBorder: 'rgba(68, 49, 247, 0.28)',
   sheen: 'rgba(255, 255, 255, 0.65)',
   focus: '#4431F7',
   mediaBg: 'rgba(15, 23, 42, 0.05)',
+  openBg: 'linear-gradient(135deg, rgba(139, 30, 243, 0.10) 0%, rgba(5, 91, 251, 0.10) 100%)',
+  openText: '#3322C9',
+  openBorder: 'rgba(68, 49, 247, 0.28)',
   danger: '#B4232F',
   dangerBg: 'rgba(217, 63, 76, 0.12)',
 };
@@ -348,10 +437,11 @@ const luminance = ({ r, g, b }) => {
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 };
 
-// The supplied tokens are the primary source of truth for the active theme:
-// light text implies a dark surface and vice versa. Returns null when the
-// tokens give no usable (parseable, sufficiently opaque) colour.
+// Theme source order: an explicit boolean `isDark` from the supplied tokens,
+// then the luminance of the supplied text / surface colours, and only then the
+// operating-system preference.
 const inferDark = (src) => {
+  if (typeof src.isDark === 'boolean') return src.isDark;
   const text = parseColor(src.text);
   if (text && text.a >= 0.5) return luminance(text) > 0.5;
   const surface = parseColor(src.cardBg);
@@ -359,8 +449,6 @@ const inferDark = (src) => {
   return null;
 };
 
-// Operating-system preference is only the last resort, used when the tokens
-// carry no usable theme information at all.
 const prefersDark = () => {
   try {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
@@ -400,16 +488,20 @@ const resolveTokens = (tokens) => {
   shadows.push(`inset 0 1px 0 ${f.edge}`); // fine specular top edge
   shadows.push(`inset 0 0 0 1px ${f.inner}`); // fine inner edge
 
+  // The card is nested inside PostCard's own blurred surface, so it uses the
+  // subtle alternate surface (cardBgAlt) when supplied, falling back to cardBg.
+  const surface = pickValue('background-color', src.cardBgAlt, pickValue('background-color', src.cardBg, f.cardBg));
+
   return {
     isDark,
-    cardBg: pickValue('background-color', src.cardBg, f.cardBg),
+    cardBg: surface,
     border: pickValue('border-color', src.border, f.border),
     text: pickValue('color', src.text, f.text),
     textSecondary: pickValue('color', src.textSecondary, f.textSecondary),
     boxShadow: shadows.join(', '),
     // Soft directional highlight painted into the card background (no extra layers).
     sheen: `linear-gradient(180deg, ${f.sheen} 0%, rgba(255, 255, 255, 0) 42%)`,
-    focus: pickValue('color', src.focus, pickValue('color', src.focusRing, f.focus)),
+    focus: pickValue('color', src.focus, pickValue('color', src.focusRing, pickValue('color', src.primary, f.focus))),
     mediaBg: f.mediaBg,
     solid: f.solid,
     openBg: f.openBg,
@@ -420,15 +512,23 @@ const resolveTokens = (tokens) => {
   };
 };
 
-const surfaceStyle = (t) => ({
-  backgroundColor: t.cardBg,
-  backgroundImage: t.sheen,
-  borderColor: t.border,
-  boxShadow: t.boxShadow,
-  color: t.text,
+// Only validated values reach inline styles, and only as custom properties that
+// the scoped stylesheet consumes.
+const themeVars = (t) => ({
+  '--lc-bg': t.cardBg,
+  '--lc-sheen': t.sheen,
+  '--lc-border': t.border,
+  '--lc-shadow': t.boxShadow,
+  '--lc-text': t.text,
+  '--lc-text2': t.textSecondary,
   '--lc-focus': t.focus,
-  '--lc-focus-media': '#FFFFFF',
+  '--lc-media-bg': t.mediaBg,
   '--lc-solid': t.solid,
+  '--lc-open-bg': t.openBg,
+  '--lc-open-text': t.openText,
+  '--lc-open-border': t.openBorder,
+  '--lc-danger': t.danger,
+  '--lc-danger-bg': t.dangerBg,
 });
 
 /* -------------------------------------------------------------------------- */
@@ -611,7 +711,7 @@ const LinkCardInner = ({ model, link, tokens, onAnalytics, postId }) => {
 
   // The favicon slot always reserves 16x16, so a failed favicon never shifts layout.
   const publisherIcon = (
-    <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+    <span className="lc-fav">
       {model.faviconSrc && !faviconFailed ? (
         <img
           src={model.faviconSrc}
@@ -622,10 +722,9 @@ const LinkCardInner = ({ model, link, tokens, onAnalytics, postId }) => {
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFaviconFailed(true)}
-          className="h-4 w-4 rounded-[4px]"
         />
       ) : (
-        <Globe className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+        <Globe size={14} aria-hidden="true" />
       )}
     </span>
   );
@@ -638,39 +737,31 @@ const LinkCardInner = ({ model, link, tokens, onAnalytics, postId }) => {
   // The same element is used as quiet metadata under a headline, or as the
   // headline itself when the link has no title (it is never shown twice).
   const identity = (
-    <span className="flex min-w-0 items-center gap-1.5">
+    <span className="lc-id">
       {publisherIcon}
-      <span className="min-w-0 truncate" title={displayHost}>
+      <span className="lc-id-host" title={displayHost}>
         {displayHost}
       </span>
-      {providerText && <span className="shrink-0 text-[10px] font-medium opacity-70">{providerText}</span>}
+      {providerText && <span className="lc-id-tag">{providerText}</span>}
     </span>
   );
 
   /* ---------------------------------- media ---------------------------------- */
 
   // Media sits inside the card material as an inset with a concentric radius
-  // (20px shell - 6px inset = 14px), so it reads as part of the surface rather
-  // than an attachment. A fine all-round hairline defines its edge in both
-  // themes; there is no gradient overlay and no thick seam.
-  const mediaEdge = (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 rounded-[inherit]"
-      style={{ boxShadow: 'inset 0 0 0 1px rgba(127, 127, 127, 0.18)' }}
-    />
-  );
-
+  // (18px shell - 6px inset = 12px), so it reads as part of the surface rather
+  // than an attachment. A fine hairline defines its edge in both themes; there
+  // is no gradient overlay and no thick seam. Its height comes from a padding
+  // ratio, which works in every browser (no reliance on CSS aspect-ratio).
   let media = null;
 
   if (video) {
-    // Thumbnail and player share one aspect-ratio box, so opening, closing or
+    // Thumbnail and player share one ratio box, so opening, closing or
     // retrying the preview never changes the card height.
     media = (
-      <div className="p-1.5 pb-0">
+      <div className="lc-media">
         <div
-          className="relative w-full overflow-hidden rounded-[14px] pb-[56.25%]"
-          style={{ background: previewOpen ? '#000' : VIDEO_SURFACE }}
+          className={`lc-ratio${previewOpen ? ' lc-ratio--open' : ''}`}
           onKeyDown={previewOpen ? handlePreviewKeyDown : undefined}
         >
           {!previewOpen ? (
@@ -682,19 +773,21 @@ const LinkCardInner = ({ model, link, tokens, onAnalytics, postId }) => {
                 setAttempt(0);
                 setPreviewState('loading');
               }}
-              className={`group absolute inset-0 block h-full w-full touch-manipulation ${FOCUS_RING_MEDIA}`}
+              className="lc-ctl lc-ctl--media lc-play"
             >
               {imageUrl !== '' && !imageFailed && (
-                <LazyImage
-                  src={imageUrl}
-                  alt=""
-                  className="h-full w-full object-cover"
-                  onError={() => setImageFailed(true)}
-                />
+                <span className="lc-abs">
+                  <LazyImage
+                    src={imageUrl}
+                    alt=""
+                    className="lc-fill"
+                    onError={() => setImageFailed(true)}
+                  />
+                </span>
               )}
-              <span className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white ring-1 ring-white/30 transition-transform duration-150 group-active:scale-95 motion-reduce:transition-none motion-reduce:group-active:scale-100 forced-colors:bg-[ButtonFace] forced-colors:text-[ButtonText]">
-                  <Play className="h-[18px] w-[18px]" fill="currentColor" />
+              <span className="lc-play-center" aria-hidden="true">
+                <span className="lc-play-disc">
+                  <Play size={18} fill="currentColor" />
                 </span>
               </span>
             </button>
@@ -704,7 +797,7 @@ const LinkCardInner = ({ model, link, tokens, onAnalytics, postId }) => {
                 key={attempt}
                 src={video.embedUrl}
                 title={`${video.label} video player${hasTitle ? `: ${normalizeText(title, 80)}` : ''}`}
-                className="absolute inset-0 h-full w-full border-0"
+                className="lc-frame"
                 // Minimum capabilities for the supported providers' players.
                 allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
                 allowFullScreen
@@ -721,32 +814,17 @@ const LinkCardInner = ({ model, link, tokens, onAnalytics, postId }) => {
               />
 
               {previewState === 'loading' && (
-                <div
-                  role="status"
-                  className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-[12px] text-white/85"
-                  style={{ background: VIDEO_SURFACE }}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white motion-reduce:animate-none"
-                  />
+                <div role="status" className="lc-veil">
+                  <span className="lc-spin" aria-hidden="true" />
                   Loading video…
                 </div>
               )}
 
               {previewState === 'error' && (
-                <div
-                  role="alert"
-                  className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 px-4 text-center"
-                  style={{ background: VIDEO_SURFACE }}
-                >
-                  <p className="text-[12px] font-medium text-white">This video didn{'\u2019'}t load here.</p>
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={retryPreview}
-                      className={`inline-flex h-9 touch-manipulation items-center rounded-xl bg-white/15 px-3 text-[12px] font-semibold text-white active:bg-white/25 forced-colors:border ${FOCUS_RING_MEDIA}`}
-                    >
+                <div role="alert" className="lc-veil lc-veil--col">
+                  <p>This video didn{'\u2019'}t load here.</p>
+                  <div className="lc-veil-row">
+                    <button type="button" onClick={retryPreview} className="lc-ctl lc-ctl--media lc-vbtn">
                       Try again
                     </button>
                     <a
@@ -754,9 +832,9 @@ const LinkCardInner = ({ model, link, tokens, onAnalytics, postId }) => {
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={handleOpenClick}
-                      className={`inline-flex h-9 touch-manipulation items-center gap-1.5 rounded-xl bg-white/15 px-3 text-[12px] font-semibold text-white no-underline active:bg-white/25 forced-colors:border ${FOCUS_RING_MEDIA}`}
+                      className="lc-ctl lc-ctl--media lc-vbtn"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      <ExternalLink size={14} aria-hidden="true" />
                       Open on {video.label}
                     </a>
                   </div>
@@ -768,13 +846,13 @@ const LinkCardInner = ({ model, link, tokens, onAnalytics, postId }) => {
                 type="button"
                 aria-label="Close video preview"
                 onClick={closePreview}
-                className={`absolute right-2 top-2 z-20 inline-flex h-9 w-9 touch-manipulation items-center justify-center rounded-full bg-black/55 text-white transition-transform duration-150 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 forced-colors:bg-[ButtonFace] forced-colors:text-[ButtonText] ${FOCUS_RING_MEDIA}`}
+                className="lc-ctl lc-ctl--media lc-close"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <X size={16} aria-hidden="true" />
               </button>
             </>
           )}
-          {mediaEdge}
+          <span className="lc-edge" aria-hidden="true" />
         </div>
       </div>
     );
@@ -782,30 +860,23 @@ const LinkCardInner = ({ model, link, tokens, onAnalytics, postId }) => {
     // Image link. On failure the region keeps its size (no abrupt height change)
     // and shows a restrained neutral surface instead of fake artwork.
     media = (
-      <div className="p-1.5 pb-0">
-        <div
-          className="relative w-full overflow-hidden rounded-[14px] pb-[50%]"
-          style={{ backgroundColor: t.mediaBg }}
-        >
-          <div className="absolute inset-0">
+      <div className="lc-media">
+        <div className="lc-ratio lc-ratio--image">
+          <div className="lc-abs">
             {imageFailed ? (
-              <div
-                aria-hidden="true"
-                className="flex h-full w-full items-center justify-center"
-                style={{ backgroundImage: IMAGE_FALLBACK_TINT, color: t.textSecondary }}
-              >
-                <Globe className="h-6 w-6 opacity-50" />
+              <div className="lc-imgfail" aria-hidden="true">
+                <Globe size={24} />
               </div>
             ) : (
               <LazyImage
                 src={imageUrl}
                 alt={`Preview image from ${displayHost}`}
-                className="h-full w-full object-cover"
+                className="lc-fill"
                 onError={() => setImageFailed(true)}
               />
             )}
           </div>
-          {mediaEdge}
+          <span className="lc-edge" aria-hidden="true" />
         </div>
       </div>
     );
@@ -815,65 +886,43 @@ const LinkCardInner = ({ model, link, tokens, onAnalytics, postId }) => {
 
   // Hierarchy, identical for every variant: headline -> publisher -> description
   // -> actions. Variants differ in scale and rhythm:
-  //   media link   media inset, 16px headline (15px under a video), tight lead-in
+  //   media link   media inset, 16px headline (15px under a video)
   //   text-only    no media, 17px headline, more generous top padding
   //   no metadata  destination identity is the headline, followed by the actions
   const hasMedia = media !== null;
-  const headlineSize = video ? 'text-[15px]' : hasMedia ? 'text-[16px]' : 'text-[17px]';
+  const titleClass = `lc-title${video ? ' lc-title--video' : hasMedia ? '' : ' lc-title--text'}`;
 
   return (
-    <motion.article {...motionProps} className={CARD_SHELL} style={surfaceStyle(t)}>
+    <motion.article {...motionProps} className="lc-root" style={themeVars(t)}>
       {media}
 
-      <div className={`min-w-0 px-3.5 pb-3 ${hasMedia ? 'pt-2.5' : 'pt-3.5'}`}>
+      <div className={`lc-body${hasMedia ? '' : ' lc-body--plain'}`}>
         {hasTitle ? (
           <>
-            <h4
-              className={`min-w-0 font-semibold leading-[1.28] [overflow-wrap:anywhere] line-clamp-2 ${headlineSize}`}
-              style={{ color: t.text }}
-            >
-              {title}
-            </h4>
-            <div className="mt-1 text-[11px] font-medium leading-4" style={{ color: t.textSecondary }}>
-              {identity}
-            </div>
+            <h4 className={titleClass}>{title}</h4>
+            <div className="lc-pub">{identity}</div>
           </>
         ) : (
-          <h4 className="min-w-0 text-[16px] font-semibold leading-snug" style={{ color: t.text }}>
-            {identity}
-          </h4>
+          <h4 className="lc-headid">{identity}</h4>
         )}
 
-        {description && (
-          <p
-            className="mt-1.5 text-[12px] font-normal leading-[1.45] [overflow-wrap:anywhere] line-clamp-2"
-            style={{ color: t.textSecondary }}
-          >
-            {description}
-          </p>
-        )}
+        {description && <p className="lc-desc">{description}</p>}
 
-        <div className="mt-2.5 flex items-center gap-2">
+        <div className="lc-actions">
           <a
             href={href}
             target="_blank"
             rel="noopener noreferrer"
             onClick={handleOpenClick}
             aria-label={`Open ${displayHost} in a new tab`}
-            className={`inline-flex h-9 min-w-[80px] touch-manipulation items-center justify-center gap-1.5 rounded-xl border px-3.5 text-[12px] font-semibold no-underline transition-[transform,filter] duration-150 hover:brightness-110 active:scale-[0.97] active:brightness-90 motion-reduce:transition-none motion-reduce:active:scale-100 forced-colors:border-[ButtonText] ${FOCUS_RING}`}
-            style={{ background: t.openBg, color: t.openText, borderColor: t.openBorder }}
+            className="lc-ctl lc-open"
           >
-            <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <ExternalLink size={14} aria-hidden="true" />
             Open
           </a>
 
-          <button
-            type="button"
-            onClick={handleShare}
-            aria-label="Share link"
-            className={`inline-flex h-9 w-9 shrink-0 touch-manipulation items-center justify-center rounded-xl border border-transparent bg-[rgba(127,127,127,0.10)] transition-[transform,background-color] duration-150 hover:bg-[rgba(127,127,127,0.18)] active:scale-[0.95] active:bg-[rgba(127,127,127,0.26)] motion-reduce:transition-none motion-reduce:active:scale-100 forced-colors:border-[ButtonText] ${FOCUS_RING}`}
-          >
-            <Share2 className="h-4 w-4" aria-hidden="true" style={{ color: t.textSecondary }} />
+          <button type="button" onClick={handleShare} aria-label="Share link" className="lc-ctl lc-share">
+            <Share2 size={16} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -968,44 +1017,23 @@ class LinkCardErrorBoundary extends React.Component {
     }
 
     return (
-      <div
-        role="alert"
-        className="relative my-2 flex w-full min-w-0 max-w-full self-stretch flex-wrap items-center gap-x-3 gap-y-2 rounded-[20px] border px-3.5 py-3"
-        style={surfaceStyle(t)}
-      >
-        <span
-          aria-hidden="true"
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[12px] font-bold leading-none"
-          style={{ backgroundColor: t.dangerBg, color: t.danger }}
-        >
-          !
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-semibold leading-snug">Link preview unavailable</p>
+      <div role="alert" className="lc-err" style={themeVars(t)}>
+        <span aria-hidden="true" className="lc-err-icon">!</span>
+        <div className="lc-err-text">
+          <p className="lc-err-title">Link preview unavailable</p>
           {model && (
-            <p className="truncate text-[11px] leading-snug" style={{ color: t.textSecondary }} title={model.displayHost}>
+            <p className="lc-err-host" title={model.displayHost}>
               {model.displayHost}
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={this.handleRetry}
-            className={`inline-flex h-9 touch-manipulation items-center rounded-xl border border-transparent bg-[rgba(127,127,127,0.10)] px-3 text-[12px] font-semibold transition-[background-color] duration-150 hover:bg-[rgba(127,127,127,0.18)] active:bg-[rgba(127,127,127,0.26)] motion-reduce:transition-none forced-colors:border-[ButtonText] ${FOCUS_RING}`}
-            style={{ color: t.text }}
-          >
+        <div className="lc-err-actions">
+          <button type="button" onClick={this.handleRetry} className="lc-ctl lc-retry">
             Try again
           </button>
           {model && (
-            <a
-              href={model.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`inline-flex h-9 touch-manipulation items-center gap-1.5 rounded-xl border px-3 text-[12px] font-semibold no-underline active:brightness-90 forced-colors:border-[ButtonText] ${FOCUS_RING}`}
-              style={{ background: t.openBg, color: t.openText, borderColor: t.openBorder }}
-            >
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            <a href={model.href} target="_blank" rel="noopener noreferrer" className="lc-ctl lc-open">
+              <ExternalLink size={14} aria-hidden="true" />
               Open
             </a>
           )}

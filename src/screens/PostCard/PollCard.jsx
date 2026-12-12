@@ -1,412 +1,478 @@
 // src/screens/PostCard/PollCard.jsx
-
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { motion } from 'framer-motion';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Sparkles, CheckCircle, AlertCircle, Clock } from 'lucide-react';
-import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { AlertCircle, Check, Clock, Lock } from 'lucide-react';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 
-const cn = (...classes) => classes.filter(Boolean).join(' ');
+const GRADIENT = typeof BRAND_GRADIENT === 'string' && /gradient\(/i.test(BRAND_GRADIENT) && !/[;{}]/.test(BRAND_GRADIENT)
+  ? BRAND_GRADIENT
+  : undefined;
 
-function toPollDate(val) {
-  if (!val) return null;
-  if (typeof val.toDate === 'function') return val.toDate();
-  if (typeof val === 'object' && typeof val.seconds === 'number') return new Date(val.seconds * 1000);
-  const d = new Date(val);
-  return Number.isNaN(d.getTime()) ? null : d;
+const STYLES = `
+.pc{--pc-accent:#4431F7;--pc-grad:linear-gradient(90deg,#8B1EF3,#4431F7 55%,#055BFB);
+  position:relative;box-sizing:border-box;width:100%;min-width:0;padding:14px 16px;border-radius:20px;
+  display:flex;flex-direction:column;gap:12px;color:inherit;font-family:inherit;
+  border:1px solid rgba(127,127,127,0.22);border:1px solid var(--pc-border,color-mix(in srgb,currentColor 13%,transparent));
+  background-color:rgba(127,127,127,0.07);
+  background-color:var(--pc-bg,color-mix(in srgb,currentColor 5%,transparent));
+  background-image:linear-gradient(180deg,rgba(255,255,255,0.07),transparent 42%);
+  box-shadow:var(--pc-shadow,0 1px 2px rgba(0,0,0,0.12)),inset 0 1px 0 rgba(255,255,255,0.10);
+  -webkit-backdrop-filter:blur(8px) saturate(140%);backdrop-filter:blur(8px) saturate(140%)}
+.pc *,.pc *::before,.pc *::after{box-sizing:border-box}
+.pc-head{display:flex;flex-direction:column;gap:6px;min-width:0}
+.pc-q{margin:0;font-size:17px;line-height:1.35;font-weight:650;letter-spacing:-0.005em;overflow-wrap:anywhere;white-space:pre-wrap}
+.pc-status{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;font-size:12px;line-height:1.2;font-weight:600;
+  color:rgba(127,127,127,0.95);color:var(--pc-text2,color-mix(in srgb,currentColor 68%,transparent))}
+.pc-status svg{width:13px;height:13px;flex:none}
+.pc-status[data-state='soon']{color:color-mix(in srgb,var(--pc-accent) 62%,currentColor)}
+.pc-options{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+.pc-opt{all:unset;box-sizing:border-box;position:relative;width:100%;min-height:48px;display:flex;flex-direction:column;justify-content:center;gap:8px;
+  padding:11px 14px;border-radius:14px;cursor:pointer;color:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation;
+  border:1px solid rgba(127,127,127,0.24);border:1px solid color-mix(in srgb,currentColor 14%,transparent);
+  background:rgba(127,127,127,0.06);background:color-mix(in srgb,currentColor 5%,transparent);
+  transition:background-color .16s ease,border-color .16s ease,transform .12s ease}
+.pc-opt:focus-visible{outline:2px solid var(--pc-accent);outline-offset:2px}
+@media (hover:hover) and (pointer:fine){
+  .pc-opt[data-interactive='true']:hover{background:color-mix(in srgb,currentColor 9%,transparent);border-color:color-mix(in srgb,currentColor 26%,transparent)}
 }
+.pc-opt[data-interactive='true']:active{transform:scale(0.992);background:color-mix(in srgb,currentColor 12%,transparent)}
+.pc-opt[data-interactive='false']{cursor:default}
+.pc-opt[data-closed='true']{cursor:default}
+.pc-opt[data-selected='true']{border-color:color-mix(in srgb,var(--pc-accent) 70%,transparent);background:color-mix(in srgb,var(--pc-accent) 11%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pc-accent) 40%,transparent)}
+.pc-opt[data-locked='true'][data-selected='false']{color:var(--pc-text2,color-mix(in srgb,currentColor 78%,transparent))}
+.pc-row{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.pc-mark{flex:none;width:20px;height:20px;margin-top:1px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid color-mix(in srgb,currentColor 38%,transparent);
+  border-radius:50%}
+.pc-opt[data-multi='true'] .pc-mark{border-radius:6px}
+.pc-mark svg{width:13px;height:13px;stroke-width:3}
+.pc-opt[data-selected='true'] .pc-mark{border-color:transparent;color:#fff;background-color:var(--pc-accent);background-image:var(--pc-grad)}
+.pc-spin{width:12px;height:12px;border-radius:50%;border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:var(--pc-accent);animation:pc-rot .8s linear infinite}
+@keyframes pc-rot{to{transform:rotate(360deg)}}
+.pc-label{flex:1;min-width:0;font-size:14.5px;line-height:1.35;font-weight:500;overflow-wrap:anywhere}
+.pc-pct{flex:none;font-size:13px;line-height:1.35;font-weight:700;font-variant-numeric:tabular-nums;margin-left:8px}
+.pc-meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding-left:30px;margin-top:-4px;font-size:12px;line-height:1.3;font-variant-numeric:tabular-nums;
+  color:var(--pc-text2,color-mix(in srgb,currentColor 68%,transparent))}
+.pc-tag{font-weight:700;color:color-mix(in srgb,var(--pc-accent) 62%,currentColor)}
+.pc-track{position:relative;height:4px;margin-left:30px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,currentColor 11%,transparent)}
+.pc-fill{position:absolute;inset:0;border-radius:inherit;transform-origin:left center;background:color-mix(in srgb,currentColor 36%,transparent);transition:transform .22s ease}
+.pc-fill[data-lead='true']{background-color:var(--pc-accent);background-image:var(--pc-grad)}
+.pc-foot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;line-height:1.35;font-weight:500;
+  color:var(--pc-text2,color-mix(in srgb,currentColor 68%,transparent));font-variant-numeric:tabular-nums}
+.pc-dot{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.5}
+.pc-err{display:flex;align-items:flex-start;gap:8px;padding:9px 12px;border-radius:12px;font-size:12.5px;line-height:1.4;
+  border:1px solid color-mix(in srgb,currentColor 16%,transparent);background:color-mix(in srgb,currentColor 6%,transparent)}
+.pc-err svg{width:15px;height:15px;flex:none;margin-top:1px}
+.pc-err span{flex:1;min-width:0}
+.pc-err button{all:unset;cursor:pointer;min-height:32px;padding:0 6px;font-weight:700;font-size:12px;color:color-mix(in srgb,var(--pc-accent) 62%,currentColor);border-radius:8px;display:inline-flex;align-items:center}
+.pc-err button:focus-visible{outline:2px solid var(--pc-accent);outline-offset:1px}
+.pc-note{display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:16px;font-size:13px;
+  border:1px solid color-mix(in srgb,currentColor 13%,transparent);background:color-mix(in srgb,currentColor 5%,transparent);
+  color:var(--pc-text2,color-mix(in srgb,currentColor 72%,transparent))}
+.pc-note svg{width:16px;height:16px;flex:none}
+.pc-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){.pc{background-color:var(--pc-bg,rgba(127,127,127,0.10))}}
+@media (prefers-reduced-transparency:reduce){.pc{-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (prefers-reduced-motion:reduce){
+  .pc-opt,.pc-fill{transition:none}
+  .pc-opt[data-interactive='true']:active{transform:none}
+  .pc-spin{animation:none;border-top-color:currentColor}
+}
+@media (forced-colors:active){
+  .pc,.pc-opt,.pc-err,.pc-note{border-color:CanvasText;background:Canvas;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .pc-opt[data-selected='true']{outline:2px solid Highlight;outline-offset:-2px}
+  .pc-opt[data-selected='true'] .pc-mark{background:Highlight;color:HighlightText}
+  .pc-fill{background:GrayText}.pc-fill[data-lead='true']{background:Highlight}
+  .pc-track{background:Canvas;border:1px solid CanvasText}
+}
+`;
 
-// Helper: format time left (live updates)
-function formatTimeLeft(closeDate) {
-  if (!closeDate) return null;
+const toPollDate = (val) => {
+  if (!val) return null;
   try {
-    const endDate = toPollDate(closeDate);
-    if (!endDate) return null;
-    const diff = endDate - new Date();
-    if (diff <= 0) return 'Closed';
-    const days = Math.floor(diff / 86400000);
-    const hours = Math.floor((diff % 86400000) / 3600000);
-    const minutes = Math.floor((diff % 3600000) / 60000);
-    if (days > 0) return `${days}d ${hours}h`;
-    if (hours > 0) return `${hours}h ${minutes}m`;
-    return `${minutes}m`;
+    if (typeof val.toDate === 'function') {
+      const d = val.toDate();
+      return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+    }
+    if (typeof val === 'object' && typeof val.seconds === 'number') return new Date(val.seconds * 1000);
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d;
   } catch {
     return null;
   }
-}
+};
 
-// Normalise poll options (supports strings or object array)
+const toCount = (value) => {
+  let n = value;
+  if (typeof n === 'string' && /^\s*\d+(\.\d+)?\s*$/.test(n)) n = Number(n);
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+};
+
+const validId = (v) => (typeof v === 'string' && v.trim() !== '') || (typeof v === 'number' && Number.isFinite(v));
+
+const labelOf = (opt) => {
+  const raw = opt?.text ?? opt?.label;
+  if (typeof raw === 'string') return raw.trim() || '—';
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+  return '—';
+};
+
+/** Options as { id, key, text, votes }. Duplicate ids are dropped so a vote can never target the wrong option. */
 function normaliseOptions(rawOptions) {
-  if (!rawOptions || !Array.isArray(rawOptions)) return [];
-  return rawOptions.map((opt, idx) => {
-    if (typeof opt === 'string') {
-      return { id: `opt_${idx}`, text: opt, votes: 0 };
-    }
-    return {
-      id: opt?.id ?? `opt_${idx}`,
-      // A malformed option (no label) renders a neutral blank rather than the
-      // fabricated word 'Option' as if it were the voter's real choice.
-      text: opt?.text ?? opt?.label ?? '—',
-      votes: Number.isFinite(Number(opt?.votes)) ? Number(opt.votes) : 0,
-    };
+  if (!Array.isArray(rawOptions)) return [];
+  const seen = new Set();
+  const out = [];
+  rawOptions.forEach((opt, idx) => {
+    const isString = typeof opt === 'string';
+    const id = isString || !validId(opt?.id) ? `opt_${idx}` : opt.id;
+    const key = String(id);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({
+      id,
+      key,
+      text: isString ? (opt.trim() || '—') : labelOf(opt),
+      votes: isString ? 0 : toCount(opt?.votes),
+    });
   });
+  return out;
 }
 
-// Normalise user vote (always returns array)
+/** Always an array of unique string keys. Accepts a scalar id or an array of ids. */
 function normaliseUserVote(vote) {
-  if (!vote) return null;
-  if (Array.isArray(vote)) return vote;
-  return [vote];
+  const list = Array.isArray(vote) ? vote : [vote];
+  const keys = [];
+  list.forEach((v) => {
+    if (validId(v) && !keys.includes(String(v))) keys.push(String(v));
+  });
+  return keys;
 }
 
-// Calculate percentages and identify leaders (safe)
-function computeResults(options, totalVotes) {
-  if (!options.length) return { results: [], leaderIds: [] };
-  const safeTotal = totalVotes > 0 && isFinite(totalVotes) ? totalVotes : 0;
-  const withPct = options.map(opt => ({
-    ...opt,
-    percentage: safeTotal > 0 ? Math.round((opt.votes / safeTotal) * 100) : 0,
-  }));
-  const maxVotes = Math.max(...withPct.map(o => o.votes), 0);
-  const leaderIds = maxVotes > 0 ? withPct.filter(o => o.votes === maxVotes).map(o => o.id) : [];
-  return { results: withPct, leaderIds };
+/** Percentages use max(declared total, sum of option votes) so a stale total can never push a share past 100%. */
+function computeResults(options, declaredTotal) {
+  const sum = options.reduce((acc, o) => acc + o.votes, 0);
+  const total = Math.max(toCount(declaredTotal), sum);
+  const maxVotes = options.reduce((m, o) => Math.max(m, o.votes), 0);
+  const results = options.map((o) => {
+    const share = total > 0 ? o.votes / total : 0;
+    return { ...o, share: Math.min(1, share), percentLabel: o.votes > 0 && Math.round(share * 100) === 0 ? '<1%' : `${Math.round(share * 100)}%` };
+  });
+  const leaderKeys = maxVotes > 0 ? results.filter((o) => o.votes === maxVotes).map((o) => o.key) : [];
+  return { results, leaderKeys, total };
 }
 
-// MAIN COMPONENT
+function describeTime(closeMs, nowMs, closedByProp) {
+  if (closedByProp || (closeMs !== null && closeMs <= nowMs)) return { closed: true, text: 'Closed', soon: false };
+  if (closeMs === null) return { closed: false, text: 'Open', soon: false };
+  const diff = closeMs - nowMs;
+  const days = Math.floor(diff / 86400000);
+  const hours = Math.floor((diff % 86400000) / 3600000);
+  const minutes = Math.floor((diff % 3600000) / 60000);
+  let span;
+  if (days > 0) span = `${days}d ${hours}h`;
+  else if (hours > 0) span = `${hours}h ${minutes}m`;
+  else span = minutes > 0 ? `${minutes}m` : '<1m';
+  return { closed: false, text: `Closes in ${span}`, soon: diff < 3600000 };
+}
+
+const safeTrack = (fn, name, payload) => {
+  try {
+    if (typeof fn === 'function') fn(name, payload);
+  } catch {
+    // Analytics must never affect voting.
+  }
+};
+
+function userFacingError(err) {
+  const code = String(err?.code || '').toLowerCase();
+  const text = String(err?.message || '').toLowerCase();
+  if (code.includes('unauthenticated')) return { message: 'Sign in to vote.', code: 'unauthenticated' };
+  if (code.includes('permission')) return { message: 'You can’t vote in this poll.', code: 'permission-denied' };
+  if (code.includes('unavailable') || code.includes('network') || /network|offline|failed to fetch|timeout/.test(text)) {
+    return { message: 'Network problem. Check your connection and try again.', code: 'network' };
+  }
+  if (code.includes('resource-exhausted') || /too many|rate/.test(text)) return { message: 'Too many attempts. Please wait a moment.', code: 'rate-limited' };
+  return { message: 'Your vote didn’t go through. Please try again.', code: code || 'vote-failed' };
+}
+
+const sameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+const sameOptions = (a, b) => a.length === b.length && a.every((o, i) => o.key === b[i].key && o.votes === b[i].votes && o.text === b[i].text);
+const sameView = (a, b) => a.total === b.total && sameList(a.userVote, b.userVote) && sameOptions(a.options, b.options);
+
+const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
 const PollCard = React.memo(({
   poll,
   postId,
   currentUser,
   tokens,
-  onVote,             // async (postId, optionId) => void
+  onVote,
   onAnalytics,
   isPollClosed = false,
 }) => {
-  const t = tokens || {};
-  const normalisedOptions = useMemo(() => normaliseOptions(poll?.options), [poll?.options]);
-
-  // Live countdown state
-  const [now, setNow] = useState(Date.now());
-  const [optimisticOptions, setOptimisticOptions] = useState(() =>
-    normalisedOptions.map(opt => ({ ...opt }))
-  );
-  const [optimisticTotal, setOptimisticTotal] = useState(poll?.totalVotes ?? 0);
-  const [optimisticUserVote, setOptimisticUserVote] = useState(normaliseUserVote(poll?.userVote));
-  const [isVoting, setIsVoting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState(null);
-  const pendingVoteRef = useRef(false);
-  const voteVersionRef = useRef(0);
-  const syncLockRef = useRef(false);
+  const t = tokens && typeof tokens === 'object' ? tokens : {};
   const isMulti = poll?.allowMultiple === true;
+  const incomingOptions = useMemo(() => normaliseOptions(poll?.options), [poll?.options]);
+  const incomingTotal = toCount(poll?.totalVotes);
+  const incomingUserVote = useMemo(() => normaliseUserVote(poll?.userVote), [poll?.userVote]);
 
-  // Live countdown interval
+  const [view, setView] = useState(() => ({ options: incomingOptions, total: incomingTotal, userVote: incomingUserVote }));
+  const [isVoting, setIsVoting] = useState(false);
+  const [pendingKey, setPendingKey] = useState(null);
+  const [error, setError] = useState(null);
+  const [live, setLive] = useState('');
+  const [trackedPost, setTrackedPost] = useState(postId);
+
+  const pendingRef = useRef(false);
+  const versionRef = useRef(0);
+  const aliveRef = useRef(true);
+
+  // A different post is a different poll: drop optimistic state, errors and any in-flight vote.
+  if (trackedPost !== postId) {
+    setTrackedPost(postId);
+    setView({ options: incomingOptions, total: incomingTotal, userVote: incomingUserVote });
+    setIsVoting(false);
+    setPendingKey(null);
+    setError(null);
+    setLive('');
+  }
+
   useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 60000);
-    return () => clearInterval(interval);
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; versionRef.current += 1; };
   }, []);
 
-  // Sync with backend updates (prevent overwrite during vote or stale regression)
-  const lastPostIdRef = useRef(postId);
   useEffect(() => {
-    if (!poll) return;
-    if (syncLockRef.current) return;
-    const isNewPost = lastPostIdRef.current !== postId;
-    if (isNewPost) {
-      lastPostIdRef.current = postId;
-    }
-    if (!isVoting && !pendingVoteRef.current) {
-      const incomingTotal = poll.totalVotes ?? 0;
-      const incomingUserVote = normaliseUserVote(poll.userVote);
-      setOptimisticOptions((prev) => {
-        if (!isNewPost && prev.length === normalisedOptions.length && incomingTotal < optimisticTotal) {
-          return prev;
-        }
-        return normalisedOptions.map(opt => ({ ...opt }));
-      });
-      setOptimisticTotal((prev) => (isNewPost || incomingTotal >= prev ? incomingTotal : prev));
-      setOptimisticUserVote((prev) => {
-        if (!isNewPost && (!incomingUserVote || incomingUserVote.length === 0) && prev && prev.length > 0) {
-          return prev;
-        }
-        return incomingUserVote;
-      });
-      setErrorMsg(null);
-    }
-  }, [postId, poll, normalisedOptions, isVoting, optimisticTotal]);
+    versionRef.current += 1;
+    pendingRef.current = false;
+  }, [postId]);
 
-  const { results, leaderIds } = useMemo(
-    () => computeResults(optimisticOptions, optimisticTotal),
-    [optimisticOptions, optimisticTotal]
-  );
+  // Adopt backend updates unless a vote is in flight; never regress to an older, smaller snapshot.
+  useEffect(() => {
+    if (pendingRef.current || isVoting) return;
+    setView((prev) => {
+      const regress = incomingTotal < prev.total && prev.options.length === incomingOptions.length;
+      const next = {
+        options: regress ? prev.options : incomingOptions,
+        total: regress ? prev.total : incomingTotal,
+        userVote: incomingUserVote.length === 0 && prev.userVote.length > 0 ? prev.userVote : incomingUserVote,
+      };
+      return sameView(prev, next) ? prev : next;
+    });
+  }, [incomingOptions, incomingTotal, incomingUserVote, isVoting]);
 
-  // Find the option with the lowest votes for progress bar coloring
-  const minVotes = results.length ? Math.min(...results.map(o => o.votes)) : 0;
-  const lowVotesId = results.find(o => o.votes === minVotes)?.id;
+  // Countdown: one timer at a time, scheduled for the next minute boundary, stopped once closed.
+  const closeMs = useMemo(() => {
+    const d = toPollDate(poll?.closesAt);
+    return d ? d.getTime() : null;
+  }, [poll?.closesAt]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (closeMs === null || isPollClosed) return undefined;
+    const current = Date.now();
+    const remaining = closeMs - current;
+    if (remaining <= 0) { setNow(current); return undefined; }
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(60050, (remaining % 60000) + 50 || 60050));
+    return () => clearTimeout(timer);
+  }, [closeMs, isPollClosed, now]);
 
-  const timeLeft = useMemo(() => formatTimeLeft(poll?.closesAt), [poll?.closesAt]);
-  const closedAtDate = useMemo(() => toPollDate(poll?.closesAt), [poll?.closesAt]);
-  const isClosed = isPollClosed || Boolean(closedAtDate && closedAtDate <= new Date(now));
-  const canVote = !isClosed && currentUser && !isVoting && !pendingVoteRef.current;
+  const time = describeTime(closeMs, closeMs !== null ? Math.max(now, Date.now()) : now, isPollClosed);
+  const isClosed = time.closed;
 
-  const handleVote = useCallback(async (optionId) => {
-    if (!currentUser) {
-      toast.error('Sign in to vote');
-      return;
-    }
-    if (!onVote) {
-      toast.error('Voting not configured');
-      return;
-    }
-    if (!canVote) {
-      toast.error('Poll closed or already voted');
-      return;
-    }
-    if (optimisticUserVote && optimisticUserVote.includes(optionId)) {
-      toast.error('You already selected this option');
-      return;
-    }
-    if (!isMulti && optimisticUserVote !== null && optimisticUserVote.length > 0) {
-      toast.error('Already voted');
-      return;
-    }
-    if (isVoting || pendingVoteRef.current) return;
+  const { results, leaderKeys, total } = useMemo(() => computeResults(view.options, view.total), [view.options, view.total]);
+  const showResults = total > 0;
+  const hasVoted = view.userVote.length > 0;
+  const singleLocked = !isMulti && hasVoted;
 
-    syncLockRef.current = true;
-    pendingVoteRef.current = true;
+  const handleVote = useCallback(async (option) => {
+    if (pendingRef.current) return;
+    if (!currentUser) { toast.error('Sign in to vote'); return; }
+    if (typeof onVote !== 'function') { setError('Voting isn’t available right now.'); return; }
+    if (isClosed) { setError('This poll is closed.'); return; }
+    if (!view.options.some((o) => o.key === option.key)) return;
+    if (view.userVote.includes(option.key)) return;
+    if (singleLocked) return;
+
+    const version = ++versionRef.current;
+    pendingRef.current = true;
     setIsVoting(true);
-    setErrorMsg(null);
+    setPendingKey(option.key);
+    setError(null);
+    setLive('');
 
-    const version = ++voteVersionRef.current;
+    const prev = view;
+    setView({
+      options: prev.options.map((o) => (o.key === option.key ? { ...o, votes: o.votes + 1 } : o)),
+      total: prev.total + 1,
+      userVote: [...prev.userVote, option.key],
+    });
+    safeTrack(onAnalytics, 'poll_vote_optimistic', { postId, optionId: option.id, isMulti });
 
-    const prevOptions = optimisticOptions.map(opt => ({ ...opt }));
-    const prevTotal = optimisticTotal;
-    const prevUserVote = optimisticUserVote ? [...optimisticUserVote] : null;
-
-    // Optimistic update
-    let newOptions = [...optimisticOptions];
-    let newTotal = optimisticTotal;
-    let newUserVote = optimisticUserVote ? [...optimisticUserVote] : [];
-
-    if (isMulti) {
-      if (!newUserVote.includes(optionId)) {
-        const idx = newOptions.findIndex(opt => opt.id === optionId);
-        if (idx !== -1) {
-          newOptions[idx] = { ...newOptions[idx], votes: newOptions[idx].votes + 1 };
-          newTotal++;
-          newUserVote.push(optionId);
-        }
-      }
-    } else {
-      // Single vote: remove old vote first
-      if (newUserVote.length > 0) {
-        const oldId = newUserVote[0];
-        const oldIdx = newOptions.findIndex(opt => opt.id === oldId);
-        if (oldIdx !== -1) {
-          newOptions[oldIdx] = { ...newOptions[oldIdx], votes: Math.max(0, newOptions[oldIdx].votes - 1) };
-          newTotal = Math.max(0, newTotal - 1);
-        }
-        newUserVote = [];
-      }
-      const newIdx = newOptions.findIndex(opt => opt.id === optionId);
-      if (newIdx !== -1) {
-        newOptions[newIdx] = { ...newOptions[newIdx], votes: newOptions[newIdx].votes + 1 };
-        newTotal++;
-        newUserVote = [optionId];
-      }
-    }
-
-    setOptimisticOptions(newOptions);
-    setOptimisticTotal(newTotal);
-    setOptimisticUserVote(newUserVote);
-    onAnalytics?.('poll_vote_optimistic', { postId, optionId, isMulti });
-
+    const current = () => aliveRef.current && version === versionRef.current;
     try {
-      const voteResult = await onVote(postId, optionId);
-      if (version !== voteVersionRef.current) return; // stale response
-      if (Array.isArray(voteResult?.options)) {
-        setOptimisticOptions(normaliseOptions(voteResult.options));
-      } else if (voteResult?.alreadyVoted) {
-        setOptimisticOptions(prevOptions);
-      }
-      if (typeof voteResult?.totalVotes === 'number') {
-        setOptimisticTotal(voteResult.totalVotes);
-      } else if (voteResult?.alreadyVoted) {
-        setOptimisticTotal(prevTotal);
-      }
-      if (Array.isArray(voteResult?.userVote) && voteResult.userVote.length > 0) {
-        setOptimisticUserVote(voteResult.userVote);
-      }
-      if (voteResult?.alreadyVoted) {
+      const result = await onVote(postId, option.id);
+      if (!current()) return;
+      const res = result && typeof result === 'object' ? result : {};
+      const serverOptions = Array.isArray(res.options) ? normaliseOptions(res.options) : null;
+      const serverUserVote = res.userVote !== undefined && res.userVote !== null ? normaliseUserVote(res.userVote) : null;
+      const hasServerTotal = res.totalVotes !== undefined && res.totalVotes !== null;
+
+      if (res.alreadyVoted) {
+        setView({
+          options: serverOptions && serverOptions.length ? serverOptions : prev.options,
+          total: hasServerTotal ? toCount(res.totalVotes) : prev.total,
+          userVote: serverUserVote && serverUserVote.length ? serverUserVote : prev.userVote,
+        });
+        setError('You’ve already voted in this poll.');
         return;
       }
-      onAnalytics?.('poll_vote_success', { postId, optionId });
+      setView((cur) => ({
+        options: serverOptions && serverOptions.length ? serverOptions : cur.options,
+        total: hasServerTotal ? toCount(res.totalVotes) : cur.total,
+        userVote: serverUserVote && serverUserVote.length ? serverUserVote : cur.userVote,
+      }));
+      setLive('Vote recorded');
+      safeTrack(onAnalytics, 'poll_vote_success', { postId, optionId: option.id });
       toast.success('Vote recorded');
     } catch (err) {
-      if (version !== voteVersionRef.current) return;
-      setOptimisticOptions(prevOptions);
-      setOptimisticTotal(prevTotal);
-      setOptimisticUserVote(prevUserVote);
-      const errorMessage = err.message || 'Vote failed, please try again';
-      setErrorMsg(errorMessage);
-      toast.error(errorMessage);
-      onAnalytics?.('poll_vote_error', { postId, optionId, error: errorMessage });
+      if (!current()) return;
+      const { message, code } = userFacingError(err);
+      setView(prev);
+      setError(message);
+      safeTrack(onAnalytics, 'poll_vote_error', { postId, optionId: option.id, error: code });
     } finally {
-      syncLockRef.current = false;
-      pendingVoteRef.current = false;
-      setIsVoting(false);
+      if (current()) {
+        pendingRef.current = false;
+        setIsVoting(false);
+        setPendingKey(null);
+      }
     }
-  }, [currentUser, onVote, canVote, isMulti, optimisticOptions, optimisticTotal, optimisticUserVote,
-      postId, onAnalytics, isVoting]);
+  }, [currentUser, onVote, onAnalytics, isClosed, isMulti, postId, singleLocked, view]);
 
-  const neonGradient = BRAND_GRADIENT;
-  const buttonGlow = `0 0 8px ${brandRgba(0.25)}`;
-  const cardShadow = t.shadowDirectional || '0 8px 20px -6px rgba(0,0,0,0.3), 0 4px 12px rgba(0,0,0,0.1)';
-  const hoverShadow = '0 12px 28px -8px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.2)';
-  const selectedGlow = `0 0 0 2px ${brandRgba(0.45)}, 0 0 14px rgba(68,49,247,0.25)`;
+  const rootStyle = useMemo(() => {
+    const style = {};
+    if (typeof t.text === 'string' && t.text) style.color = t.text;
+    if (typeof t.cardBgAlt === 'string' && t.cardBgAlt) style['--pc-bg'] = t.cardBgAlt;
+    if (typeof t.border === 'string' && t.border) style['--pc-border'] = t.border;
+    if (typeof t.textSecondary === 'string' && t.textSecondary) style['--pc-text2'] = t.textSecondary;
+    if (typeof t.shadowAmbient === 'string' && t.shadowAmbient) style['--pc-shadow'] = t.shadowAmbient;
+    if (GRADIENT) style['--pc-grad'] = GRADIENT;
+    return style;
+  }, [t.text, t.cardBgAlt, t.border, t.textSecondary, t.shadowAmbient]);
 
-  const hasVotes = optimisticTotal > 0;
+  const styleTag = <style href="arvdoul-poll-card-styles" precedence="medium">{STYLES}</style>;
 
-  if (!poll) {
+  if (!poll || typeof poll !== 'object') {
     return (
-      <div className="px-4 py-3 rounded-2xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm">
-        <span className="inline-flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Poll data unavailable</span>
-        </span>
+      <div className="pc-note" style={rootStyle}>
+        {styleTag}
+        <AlertCircle aria-hidden="true" focusable="false" />
+        <span>Poll unavailable</span>
       </div>
     );
   }
-  if (normalisedOptions.length === 0) {
+  if (incomingOptions.length === 0) {
     return (
-      <div className="px-4 py-3 rounded-2xl border border-yellow-500/30 bg-yellow-500/10 text-yellow-400 text-sm">
-        <span className="inline-flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>No options available</span>
-        </span>
+      <div className="pc-note" style={rootStyle}>
+        {styleTag}
+        <AlertCircle aria-hidden="true" focusable="false" />
+        <span>Voting options are unavailable</span>
       </div>
     );
   }
+
+  const question = typeof poll.question === 'string' ? poll.question.trim() : '';
+  const qid = `pc-q-${String(postId ?? 'poll').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const footParts = [plural(total, 'vote', 'votes')];
+  if (isMulti) footParts.push('Multiple selections');
+  if (hasVoted) footParts.push('You voted');
 
   return (
-    <div
-      className="px-4 py-3 space-y-3 rounded-2xl border backdrop-blur-sm"
-      style={{
-        backgroundColor: t.cardBgAlt || 'rgba(0,0,0,0.3)',
-        borderColor: t.border || 'rgba(255,255,255,0.1)',
-        boxShadow: `${t.shadowAmbient || '0 1px 2px rgba(0,0,0,0.2)'}, ${cardShadow}`,
-      }}
-    >
-      {/* Header */}
-      <div className="flex justify-between items-start gap-2">
-        <p className="font-semibold text-base" style={{ color: t.text || '#fff' }}>
-          {poll.question}
-        </p>
+    <section className="pc" style={rootStyle} aria-labelledby={question ? qid : undefined} aria-label={question ? undefined : 'Poll'}>
+      {styleTag}
+      <div className="pc-head">
+        {question ? <p id={qid} className="pc-q">{question}</p> : null}
+        <span className="pc-status" data-state={isClosed ? 'closed' : time.soon ? 'soon' : 'open'}>
+          {isClosed ? <Lock aria-hidden="true" focusable="false" /> : <Clock aria-hidden="true" focusable="false" />}
+          <span>{time.text}</span>
+        </span>
       </div>
 
-      {/* Time left */}
-      {timeLeft && (
-        <div className="flex items-center gap-1 text-xs" style={{ color: t.textSecondary || '#aaa' }}>
-          <Clock className="w-3 h-3" />
-          <span>{timeLeft}</span>
-          {isClosed && <span className="ml-2 text-red-400">(Closed)</span>}
-        </div>
-      )}
-
-      {/* Options – each button uses neon gradient and reduced glow */}
-      <div className="space-y-3">
+      <div className="pc-options" role="group" aria-labelledby={question ? qid : undefined} aria-label={question ? undefined : 'Poll options'}>
         {results.map((opt) => {
-          const isLeader = leaderIds.includes(opt.id);
-          const isSelected = optimisticUserVote ? optimisticUserVote.includes(opt.id) : false;
-          const hasSingleVoted = !isMulti && Array.isArray(optimisticUserVote) && optimisticUserVote.length > 0;
-          const optionDisabled = !canVote || isSelected || hasSingleVoted;
-          const percentage = hasVotes ? opt.percentage : 0;
-          const isLocked = isVoting || pendingVoteRef.current;
-
-          // Determine progress bar color (green for highest, red for lowest, orange otherwise)
-          let progressColor = '#f59e0b'; // orange default
-          if (hasVotes) {
-            if (isLeader) progressColor = '#22c55e';      // green for leader
-            else if (opt.id === lowVotesId) progressColor = '#ef4444'; // red for lowest
-            else progressColor = '#f59e0b';
-          }
-
+          const isSelected = view.userVote.includes(opt.key);
+          const isLeader = showResults && leaderKeys.includes(opt.key);
+          const isTie = isLeader && leaderKeys.length > 1;
+          const isPending = pendingKey === opt.key;
+          const locked = singleLocked && !isSelected;
+          const interactive = !isClosed && !isVoting && !isSelected && !singleLocked;
+          const tag = isLeader ? (isTie ? 'Tied' : 'Leading') : null;
           return (
-            <motion.button
-              key={opt.id}
-              onClick={isLocked || optionDisabled ? undefined : () => handleVote(opt.id)}
-              disabled={optionDisabled}
-              className={cn(
-                "w-full rounded-xl p-3 text-left transition-all relative overflow-hidden",
-                optionDisabled && "opacity-80 cursor-not-allowed",
-                isSelected && "ring-2 ring-arvdoul-purple shadow-xl"
-              )}
-              style={{
-                background: neonGradient,
-                boxShadow: isSelected ? selectedGlow : buttonGlow,
-                color: '#fff',
-              }}
-              whileTap={!optionDisabled ? { scale: 0.98, boxShadow: hoverShadow } : {}}
-              whileHover={!optionDisabled ? { scale: 1.01, boxShadow: hoverShadow } : {}}
+            <button
+              key={opt.key}
+              type="button"
+              className="pc-opt"
+              disabled={isClosed}
               aria-pressed={isSelected}
-              aria-label={`Vote for ${opt.text}`}
+              aria-busy={isPending ? 'true' : undefined}
+              aria-disabled={!isClosed && !interactive ? 'true' : undefined}
+              data-selected={isSelected ? 'true' : 'false'}
+              data-interactive={interactive ? 'true' : 'false'}
+              data-locked={locked ? 'true' : 'false'}
+              data-closed={isClosed ? 'true' : 'false'}
+              data-multi={isMulti ? 'true' : 'false'}
+              onClick={interactive ? () => handleVote(opt) : undefined}
             >
-              <div className="flex justify-between items-center relative z-10">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold tracking-wide">{opt.text}</span>
-                  {isLeader && <Sparkles className="w-4 h-4 text-yellow-300" />}
-                </div>
-                <div className="flex items-center gap-2 text-sm">
-                  {hasVotes && <span className="font-bold" style={{ color: '#f0abfc' }}>{percentage}%</span>}
-                  <span style={{ color: '#e9d5ff' }}>{opt.votes == null ? '— votes' : `${opt.votes.toLocaleString()} votes`}</span>
-                </div>
-              </div>
-              {hasVotes && (
-                <div className="absolute inset-0 rounded-xl overflow-hidden pointer-events-none">
-                  <motion.div
-                    initial={false}
-                    animate={{ width: `${percentage}%` }}
-                    transition={{ type: 'spring', stiffness: 80, damping: 20 }}
-                    className="h-full rounded-xl"
-                    style={{ background: progressColor, opacity: 0.5 }}
-                  />
-                </div>
-              )}
-            </motion.button>
+              <span className="pc-row">
+                <span className="pc-mark" aria-hidden="true">
+                  {isPending ? <span className="pc-spin" /> : isSelected ? <Check focusable="false" /> : null}
+                </span>
+                <span className="pc-label">{opt.text}</span>
+                {showResults ? <span className="pc-pct" aria-hidden="true">{opt.percentLabel}</span> : null}
+              </span>
+              {showResults ? (
+                <>
+                  <span className="pc-meta">
+                    <span>{plural(opt.votes, 'vote', 'votes')}</span>
+                    {tag ? <span className="pc-tag" aria-hidden="true">{tag}</span> : null}
+                    {isPending ? <span>Submitting…</span> : null}
+                  </span>
+                  <span className="pc-track" aria-hidden="true">
+                    <span className="pc-fill" data-lead={isLeader ? 'true' : 'false'} style={{ transform: `scaleX(${opt.share})` }} />
+                  </span>
+                </>
+              ) : isPending ? (
+                <span className="pc-meta"><span>Submitting…</span></span>
+              ) : null}
+              <span className="pc-sr">
+                {`${showResults ? `, ${opt.percentLabel}, ${plural(opt.votes, 'vote', 'votes')}` : ''}${isSelected ? ', your vote' : ''}${tag ? `, ${tag.toLowerCase()}` : ''}${isPending ? ', submitting' : ''}`}
+              </span>
+            </button>
           );
         })}
       </div>
 
-      {/* Footer */}
-      <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium" style={{ color: t.textSecondary || '#aaa' }}>
-            {optimisticTotal.toLocaleString()} total votes
-          </span>
-          {isMulti && optimisticUserVote && optimisticUserVote.length > 0 && (
-            <span className="text-xs text-purple-300 flex items-center gap-1">
-              <CheckCircle className="w-3 h-3" /> You voted
-            </span>
-          )}
-        </div>
-        {errorMsg && (
-          <span className="text-xs text-red-400 flex items-center gap-1">
-            <AlertCircle className="w-3 h-3" /> {errorMsg}
-          </span>
-        )}
+      <div className="pc-foot">
+        {footParts.map((part, i) => (
+          <React.Fragment key={part}>
+            {i > 0 ? <span className="pc-dot" aria-hidden="true" /> : null}
+            <span>{part}</span>
+          </React.Fragment>
+        ))}
       </div>
 
-      {/* Dismiss error */}
-      {errorMsg && (
-        <button
-          onClick={() => setErrorMsg(null)}
-          className="text-xs text-purple-400 hover:underline"
-        >
-          Dismiss
-        </button>
-      )}
-    </div>
+      {error ? (
+        <div className="pc-err" role="alert">
+          <AlertCircle aria-hidden="true" focusable="false" />
+          <span>{error}</span>
+          <button type="button" onClick={() => setError(null)}>Dismiss</button>
+        </div>
+      ) : null}
+      <span className="pc-sr" role="status" aria-live="polite">{live}</span>
+    </section>
   );
 });
 
 PollCard.displayName = 'PollCard';
+
 export default PollCard;
