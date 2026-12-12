@@ -10,7 +10,7 @@ import { unknownNumber } from '../lib/unknownNumber.js';
 // Canonical level curve (single source of truth). The previous local copy had
 // already drifted from levelConfig.cjs (it stopped at level 15 with a
 // different curve), so progression here now reads the shared table.
-import { LEVELS as CANONICAL_LEVELS, GIFT_CATALOG, getLevelInfo, MAX_ADS_PER_USER_PER_DAY } from "../shared/levelConfig.cjs";
+import { LEVELS as CANONICAL_LEVELS, GIFT_CATALOG, getLevelInfo, MAX_ADS_PER_USER_PER_DAY, resolveSubscriptionEntitlement } from "../shared/levelConfig.cjs";
 
 const log = svcLogger('monetizationService');
 
@@ -389,8 +389,10 @@ class MonetizationService {
       this.cfWatchAd = cf(FUNCTIONS.WATCH_AD);
       this.cfReportAd = cf(FUNCTIONS.REPORT_AD);
       this.cfPurchaseCoins = cf(FUNCTIONS.PURCHASE_COINS);
+      this.cfConfirmCoinPurchaseIntent = cf(FUNCTIONS.CONFIRM_COIN_PURCHASE_INTENT);
       this.cfGetSubscriptionStatus = cf(FUNCTIONS.GET_SUBSCRIPTION_STATUS);
       this.cfCreateSubscription = cf(FUNCTIONS.CREATE_SUBSCRIPTION);
+      this.cfChangeSubscriptionTier = cf(FUNCTIONS.CHANGE_SUBSCRIPTION_TIER);
       this.cfCancelSubscription = cf(FUNCTIONS.CANCEL_SUBSCRIPTION);
       this.cfGetPayoutSettings = cf(FUNCTIONS.GET_PAYOUT_SETTINGS);
       this.cfCreatePayoutAccount = cf(FUNCTIONS.CREATE_PAYOUT_ACCOUNT);
@@ -821,79 +823,105 @@ class MonetizationService {
     }
   }
 
+  async _completeCoinPurchase3ds(resData, { packageId, key, cleanDeviceMetadata, confirmCardPayment }) {
+    if (resData?.requiresAction && resData?.clientSecret) {
+      if (!confirmCardPayment) {
+        throw new Error('Additional card authentication (3D Secure) is required.');
+      }
+      const { error, paymentIntent } = await confirmCardPayment(resData.clientSecret);
+      if (error) {
+        throw new Error(error.message || '3D Secure authentication failed.');
+      }
+      const confirmRes = await retryOperation(() =>
+        this.cfConfirmCoinPurchaseIntent({
+          packageId,
+          paymentIntentId: paymentIntent?.id || resData.paymentIntentId,
+          idempotencyKey: resData.idempotencyKey || key,
+          deviceMetadata: cleanDeviceMetadata,
+        })
+      );
+      return confirmRes.data;
+    }
+    return resData;
+  }
+
   async purchaseCoins(packageId, paymentMethodId = null, deviceMetadata = {}, idempotencyKey = null) {
     await this._ensureInitialized();
     // One key per logical purchase, reused across every retry (and stored with
     // an offline-queued op). The server mints coins keyed on this value, so a
     // fresh key per retry would allow a double credit after a transient error.
     const key = idempotencyKey || generateIdempotencyKey();
+    if (!this.stripe && this._stripePromise) {
+      await this._stripePromise.catch(() => null);
+    }
+    const { confirmCardPayment: modalConfirmFn, ...cleanDeviceMetadata } =
+      deviceMetadata && typeof deviceMetadata === 'object' ? deviceMetadata : {};
+    const confirmCardPayment = typeof modalConfirmFn === 'function'
+      ? modalConfirmFn
+      : (this.stripe && typeof this.stripe.confirmCardPayment === 'function'
+          ? (secret) => this.stripe.confirmCardPayment(secret)
+          : null);
+
     const isOnline = await this._isActuallyOnline();
     if (!isOnline) {
       await this.offlineQueue.add('purchaseCoins', { packageId, paymentMethodId, idempotencyKey: key });
-      // A queued purchase has granted NO coins. Reporting success made the UI
-      // announce "+N coins added" for a purchase that was never charged.
       return { success: false, offlineQueued: true, message: 'Will be processed when online' };
     }
 
-    // Try real stripe integration checkout flow if initialized
+    const helperArgs = { packageId, key, cleanDeviceMetadata, confirmCardPayment };
     if (this.stripe) {
       try {
         log.info('Proceeding with real Stripe purchase flow', { packageId });
-        const result = await retryOperation(() => this.cfPurchaseCoins({ packageId, paymentMethodId, deviceMetadata, idempotencyKey: key }));
+        const result = await retryOperation(() => this.cfPurchaseCoins({
+          packageId, paymentMethodId, deviceMetadata: cleanDeviceMetadata, idempotencyKey: key, allow3ds: Boolean(confirmCardPayment),
+        }));
         if (result.data?.sessionId) {
           await this.stripe.redirectToCheckout({ sessionId: result.data.sessionId });
           return { success: true, stripeRedirect: true };
         }
-        if (result.data?.success) {
+        const finalData = await this._completeCoinPurchase3ds(result.data, helperArgs);
+        if (finalData?.success) {
           this.invalidateBalanceCache(auth?.currentUser?.uid || null);
           return {
             success: true,
             receipt: {
-              id: result.data.receiptId || result.data.transactionId || result.data.allocationId,
-              provider: 'stripe',
-              serverVerified: true,
-              packageId,
-              coinsAdded: result.data.coinsAdded || 0,
-              timestamp: Date.now(),
+              id: finalData.receiptId || finalData.transactionId || finalData.allocationId,
+              provider: 'stripe', serverVerified: true, packageId,
+              coinsAdded: finalData.coinsAdded || 0, timestamp: Date.now(),
             },
-            coinsAdded: result.data.coinsAdded || 0,
-            newBalance: result.data.newBalance,
+            coinsAdded: finalData.coinsAdded || 0,
+            newBalance: finalData.newBalance,
           };
         }
-        throw new Error(result.data?.error || 'Purchase was not completed');
+        throw new Error(finalData?.error || 'Purchase was not completed');
       } catch (err) {
-        // Hard fail: no fabricated receipts, no free coins. Coins are minted
-        // exclusively by the server-side double-entry ledger after a verified
-        // payment (functions/monetization.js purchaseCoins + stripeWebhook).
         log.error('Real Stripe purchase flow error', err);
         throw new Error(`PAYMENT_FAILED: ${err.message || 'payment could not be verified'}`);
       }
     }
 
-    // No Stripe SDK loaded (publishable key unconfigured): still attempt the
-    // Cloud Function - it performs server-side payment verification.
     if (!this.cfPurchaseCoins) {
       throw new Error('PAYMENT_GATEWAY_NOT_CONFIGURED: purchaseCoins Cloud Function is not reachable. Coins are never granted without server-side payment verification.');
     }
     try {
-      const result = await retryOperation(() => this.cfPurchaseCoins({ packageId, paymentMethodId, deviceMetadata, idempotencyKey: key }));
-      if (result.data?.success) {
+      const result = await retryOperation(() => this.cfPurchaseCoins({
+        packageId, paymentMethodId, deviceMetadata: cleanDeviceMetadata, idempotencyKey: key, allow3ds: Boolean(confirmCardPayment),
+      }));
+      const finalData = await this._completeCoinPurchase3ds(result.data, helperArgs);
+      if (finalData?.success) {
         this.invalidateBalanceCache(auth?.currentUser?.uid || null);
         return {
           success: true,
           receipt: {
-            id: result.data.receiptId || result.data.transactionId || result.data.allocationId,
-            provider: 'stripe',
-            serverVerified: true,
-            packageId,
-            coinsAdded: result.data.coinsAdded || 0,
-            timestamp: Date.now(),
+            id: finalData.receiptId || finalData.transactionId || finalData.allocationId,
+            provider: 'stripe', serverVerified: true, packageId,
+            coinsAdded: finalData.coinsAdded || 0, timestamp: Date.now(),
           },
-          coinsAdded: result.data.coinsAdded || 0,
-          newBalance: result.data.newBalance,
+          coinsAdded: finalData.coinsAdded || 0,
+          newBalance: finalData.newBalance,
         };
       }
-      throw new Error(result.data?.error || 'Purchase was not completed');
+      throw new Error(finalData?.error || 'Purchase was not completed');
     } catch (err) {
       throw new Error(`PAYMENT_FAILED: ${err.message || 'payment could not be verified'}`);
     }
@@ -903,31 +931,49 @@ class MonetizationService {
     await this._ensureInitialized();
     const normalize = (raw) => {
       if (!raw || typeof raw !== 'object') {
-        return { success: true, active: false, tier: null, subscription: null };
+        return {
+          success: true,
+          active: false,
+          tier: null,
+          inGracePeriod: false,
+          gracePeriodEndsAt: null,
+          subscription: null,
+        };
       }
       const sub = raw.subscription && typeof raw.subscription === 'object' ? raw.subscription : (raw.tier ? raw : null);
-      const active = typeof raw.active === 'boolean' ? raw.active : sub?.status === 'active';
-      const tier = active ? (raw.tier || sub?.tier || null) : null;
+      const entitlement = sub ? resolveSubscriptionEntitlement(sub, Date.now()) : null;
+      const active = typeof raw.active === 'boolean' ? raw.active : Boolean(entitlement?.active);
+      const tier = active ? (raw.tier || entitlement?.tier || sub?.tier || null) : null;
+      const inGracePeriod = typeof raw.inGracePeriod === 'boolean'
+        ? raw.inGracePeriod
+        : Boolean(entitlement?.inGracePeriod);
+      const gracePeriodEndsAt = raw.gracePeriodEndsAt
+        || sub?.gracePeriodEndsAt
+        || (entitlement?.gracePeriodEndsAtMs ? new Date(entitlement.gracePeriodEndsAtMs).toISOString() : null);
       return {
         success: true,
         active,
         tier,
+        inGracePeriod,
+        gracePeriodEndsAt,
         subscription: sub,
       };
     };
     try {
       const result = await retryOperation(() => this.cfGetSubscriptionStatus());
       return normalize(result.data);
-    } catch (err) {
+    } catch {
       const uid = auth?.currentUser?.uid;
-      if (!uid) return { success: true, active: false, tier: null, subscription: null };
+      if (!uid) {
+        return { success: true, active: false, tier: null, inGracePeriod: false, gracePeriodEndsAt: null, subscription: null };
+      }
       try {
         const subDoc = await getDoc(doc(this.db, 'subscriptions', uid));
         if (subDoc.exists()) return normalize(subDoc.data());
       } catch (e) {
         log.warn('Subscription fallback read failed', { uid, error: e?.message });
       }
-      return { success: true, active: false, tier: null, subscription: null };
+      return { success: true, active: false, tier: null, inGracePeriod: false, gracePeriodEndsAt: null, subscription: null };
     }
   }
 
@@ -949,6 +995,16 @@ class MonetizationService {
       log.error('Create subscription callable failed (no client fallback):', err);
       throw err;
     }
+  }
+
+  async changeSubscriptionTier(tier, idempotencyKey = null) {
+    await this._ensureInitialized();
+    const key = idempotencyKey || generateIdempotencyKey();
+    const result = await retryOperation(() => this.cfChangeSubscriptionTier({ tier, idempotencyKey: key }));
+    if (result.data?.success) {
+      this.invalidateBalanceCache(auth?.currentUser?.uid || null);
+    }
+    return result.data;
   }
 
   async cancelSubscription(idempotencyKey = null) {
@@ -1192,6 +1248,8 @@ export const purchaseCoins = (packageId, paymentMethodId, deviceMetadata, idempo
 export const getSubscriptionStatus = () => getMonetizationService().getSubscriptionStatus();
 export const createSubscription = (tier, paymentMethodId, deviceMetadata, idempotencyKey) =>
   getMonetizationService().createSubscription(tier, paymentMethodId, deviceMetadata, idempotencyKey);
+export const changeSubscriptionTier = (tier, idempotencyKey) =>
+  getMonetizationService().changeSubscriptionTier(tier, idempotencyKey);
 export const cancelSubscription = (idempotencyKey) => getMonetizationService().cancelSubscription(idempotencyKey);
 export const getPayoutSettings = () => getMonetizationService().getPayoutSettings();
 export const createPayoutAccount = (countryCode, returnUrl, deviceMetadata) =>

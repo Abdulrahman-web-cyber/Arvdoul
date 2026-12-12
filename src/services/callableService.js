@@ -235,8 +235,10 @@ export const FUNCTIONS = {
   WATCH_AD: 'watchAd',
   REPORT_AD: 'reportAd',
   PURCHASE_COINS: 'purchaseCoins',
+  CONFIRM_COIN_PURCHASE_INTENT: 'confirmCoinPurchaseIntent',
   GET_SUBSCRIPTION_STATUS: 'getSubscriptionStatus',
   CREATE_SUBSCRIPTION: 'createSubscription',
+  CHANGE_SUBSCRIPTION_TIER: 'changeSubscriptionTier',
   CANCEL_SUBSCRIPTION: 'cancelSubscription',
   GET_PAYOUT_SETTINGS: 'getPayoutSettings',
   CREATE_PAYOUT_ACCOUNT: 'createPayoutAccount',
@@ -285,6 +287,7 @@ export const FUNCTIONS = {
   ADMIN_UPDATE_RECONCILIATION_FINDING: 'adminUpdateReconciliationFinding',
   ADMIN_INSPECT_USER_FINANCE: 'adminInspectUserFinance',
   ADMIN_ADJUST_COIN_BALANCE: 'adminAdjustCoinBalance',
+  ADMIN_QUERY_FINANCIAL_LEDGER: 'adminQueryFinancialLedger',
 
   // User Billing History & Creator Tax Profiles (functions/creatorFinance.js)
   GET_USER_BILLING_HISTORY: 'getUserBillingHistory',
@@ -292,6 +295,7 @@ export const FUNCTIONS = {
 
   // Paid Event Ticketing (functions/events.js)
   REFUND_EVENT_TICKET: 'refundEventTicket',
+  CANCEL_EVENT_AND_REFUND_TICKETS: 'cancelEventAndRefundTickets',
 
   // Brand Collaboration Milestones (functions/collaboration.js)
   CREATE_COLLAB_MILESTONE: 'createCollaborationMilestone',

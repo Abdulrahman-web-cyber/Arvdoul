@@ -44,7 +44,14 @@ const VALID_OBJECTIVES = new Set([
 ]);
 
 const VALID_PLACEMENTS = new Set(['home', 'sparks', 'explore', 'search', 'messages']);
+const BLOCKED_PRIVATE_PLACEMENTS = new Set(['dm', 'chat', 'direct_messages', 'close_friends', 'private_thread']);
 const VALID_BUDGET_TYPES = new Set(['daily', 'lifetime']);
+
+const computeCampaignTargetReserveCents = (campaign = {}) => {
+  const budget = Math.max(0, Number(campaign.budgetCents || 0));
+  const spent = Math.max(0, Number(campaign.spentCents || 0));
+  return campaign.budgetType === 'daily' ? budget : Math.max(0, budget - spent);
+};
 const VALID_CAMPAIGN_STATUSES = new Set([
   'draft',
   'pending_review',
@@ -205,8 +212,10 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
   }
   const currency = safeCurrency(data?.currency || 'USD');
   const paymentMethodId = typeof data?.paymentMethodId === 'string' ? data.paymentMethodId.trim() : '';
+  const paymentIntentId = typeof data?.paymentIntentId === 'string' ? data.paymentIntentId.trim() : '';
+  const allow3ds = Boolean(data?.allow3ds);
   const paymentReference = cleanText(data?.paymentReference || '', 120);
-  if (!paymentMethodId) {
+  if (!paymentMethodId && !paymentIntentId) {
     throw new functions.https.HttpsError(
       'failed-precondition',
       'A verified Stripe payment method is required to fund an Ad Account.'
@@ -244,23 +253,45 @@ exports.fundAdAccount = functions.https.onCall(async (data, context) => {
     );
   }
 
-  const customer = await getOrCreateAdStripeCustomer(uid, stripe);
-  const paymentIntent = await stripe.paymentIntents.create(
-    {
-      amount: amountCents,
-      currency: currency.toLowerCase(),
-      payment_method: paymentMethodId,
-      customer: customer.id,
-      confirm: true,
-      off_session: true,
-      metadata: {
-        userId: uid,
-        type: 'ad_account_deposit',
-        paymentReference: paymentReference || '',
+  let paymentIntent;
+  if (paymentIntentId) {
+    paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+    if (!paymentIntent || paymentIntent.metadata?.userId !== uid || paymentIntent.metadata?.type !== 'ad_account_deposit') {
+      throw new functions.https.HttpsError('permission-denied', 'PaymentIntent does not belong to this ad account deposit.');
+    }
+    if (Number(paymentIntent.amount) !== amountCents || String(paymentIntent.currency || '').toUpperCase() !== currency) {
+      throw new functions.https.HttpsError('failed-precondition', 'PaymentIntent amount or currency mismatch.');
+    }
+  } else {
+    const customer = await getOrCreateAdStripeCustomer(uid, stripe);
+    paymentIntent = await stripe.paymentIntents.create(
+      {
+        amount: amountCents,
+        currency: currency.toLowerCase(),
+        payment_method: paymentMethodId,
+        customer: customer.id,
+        confirm: true,
+        ...(allow3ds ? {} : { off_session: true }),
+        metadata: {
+          userId: uid,
+          type: 'ad_account_deposit',
+          idempotencyKey,
+          paymentReference: paymentReference || '',
+        },
       },
-    },
-    { idempotencyKey: `ad_pi_${idempotencyKey}` }
-  );
+      { idempotencyKey: `ad_pi_${idempotencyKey}` }
+    );
+  }
+
+  if (allow3ds && !paymentIntentId && paymentIntent?.status === 'requires_action' && paymentIntent?.client_secret) {
+    return {
+      success: false,
+      requiresAction: true,
+      clientSecret: paymentIntent.client_secret,
+      paymentIntentId: paymentIntent.id,
+      idempotencyKey,
+    };
+  }
 
   if (!paymentIntent || paymentIntent.status !== 'succeeded') {
     await cancelUnsettledAdPayment({
@@ -499,6 +530,12 @@ exports.createAdCampaign = functions.https.onCall(async (data, context) => {
   }
   const title = cleanText(data?.title || 'Untitled Campaign', 160);
   const placementsRaw = Array.isArray(data?.placements) ? data.placements : ['home'];
+  if (placementsRaw.some((p) => BLOCKED_PRIVATE_PLACEMENTS.has(String(p || '').toLowerCase()))) {
+    throw new functions.https.HttpsError(
+      'invalid-argument',
+      'Private messaging and close-friends surfaces cannot be targeted by ads.'
+    );
+  }
   const placements = [...new Set(placementsRaw.filter((p) => VALID_PLACEMENTS.has(p)))];
   if (placements.length === 0) placements.push('home');
 
@@ -597,6 +634,7 @@ exports.createAdCampaign = functions.https.onCall(async (data, context) => {
     budgetType,
     budgetCents,
     spentCents: 0,
+    reservedBudgetCents: 0,
     currency,
     bidCapCents: Number.isInteger(Number(data?.bidCapCents))
       ? Math.min(Math.max(MIN_AD_BID_CAP_CENTS, Number(data.bidCapCents)), 100_000)
@@ -683,60 +721,107 @@ exports.updateAdCampaign = functions.https.onCall(async (data, context) => {
   }
 
   const ref = db.collection('ad_campaigns').doc(campaignId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Campaign not found.');
-  const existing = snap.data();
-  if (existing.advertiserId !== uid) {
-    throw new functions.https.HttpsError('permission-denied', 'Only the campaign owner can update it.');
-  }
+  const accRef = db.collection('ad_accounts').doc(uid);
 
-  const safeUpdates = { updatedAt: FieldValue.serverTimestamp() };
-  if (typeof updates.title === 'string') safeUpdates.title = cleanText(updates.title, 160);
-  if (VALID_OBJECTIVES.has(updates.objective)) safeUpdates.objective = updates.objective;
-  if (VALID_BUDGET_TYPES.has(updates.budgetType)) safeUpdates.budgetType = updates.budgetType;
-  if (Number.isInteger(Number(updates.budgetCents)) && Number(updates.budgetCents) >= 100) {
-    safeUpdates.budgetCents = Number(updates.budgetCents);
-  }
-  if (Array.isArray(updates.placements)) {
-    const cleanPlacements = [...new Set(updates.placements.filter((p) => VALID_PLACEMENTS.has(p)))];
-    if (cleanPlacements.length > 0) safeUpdates.placements = cleanPlacements;
-  }
-  if (updates.targeting && typeof updates.targeting === 'object') {
-    const cleanTargeting = { ...updates.targeting };
-    if (Array.isArray(updates.targeting.keywords)) {
-      cleanTargeting.keywords = [...new Set(updates.targeting.keywords.slice(0, 25).map((s) => cleanText(s, 40).toLowerCase()).filter(Boolean))];
+  const txMeta = await db.runTransaction(async (t) => {
+    const [snap, accSnap] = await Promise.all([t.get(ref), t.get(accRef)]);
+    if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Campaign not found.');
+    const existing = snap.data();
+    if (existing.advertiserId !== uid) {
+      throw new functions.https.HttpsError('permission-denied', 'Only the campaign owner can update it.');
     }
-    safeUpdates.targeting = cleanTargeting;
-  }
-  if (typeof updates.destinationUrl === 'string') safeUpdates.destinationUrl = cleanText(updates.destinationUrl, 1000);
-  if (typeof updates.ctaLabel === 'string') safeUpdates.ctaLabel = cleanText(updates.ctaLabel, 48);
-  if (Number.isInteger(Number(updates.bidCapCents)) && Number(updates.bidCapCents) >= MIN_AD_BID_CAP_CENTS) {
-    safeUpdates.bidCapCents = Math.min(Number(updates.bidCapCents), 100_000);
-  }
-  if (Number.isInteger(Number(updates.dailyFrequencyCap)) && Number(updates.dailyFrequencyCap) >= 1) {
-    safeUpdates.dailyFrequencyCap = Math.min(Number(updates.dailyFrequencyCap), 20);
-  }
 
-  const creativeChanged = ['headline', 'body', 'mediaUrl', 'ctaLabel', 'destinationUrl']
-    .some((field) => typeof updates[field] === 'string' && updates[field] !== existing[field]);
-  if (creativeChanged && (existing.status === 'active' || existing.reviewStatus === 'approved')) {
-    // A reviewed ad that changes its creative or landing page must be
-    // re-reviewed; otherwise an approved campaign can be swapped for different
-    // copy/URL after review and keep delivering.
-    safeUpdates.status = 'paused';
-    safeUpdates.reviewStatus = 'pending_review';
-  }
+    const safeUpdates = { updatedAt: FieldValue.serverTimestamp() };
+    if (typeof updates.title === 'string') safeUpdates.title = cleanText(updates.title, 160);
+    if (VALID_OBJECTIVES.has(updates.objective)) safeUpdates.objective = updates.objective;
+    if (VALID_BUDGET_TYPES.has(updates.budgetType)) safeUpdates.budgetType = updates.budgetType;
+    if (updates.budgetCents !== undefined) {
+      const nextBudget = Number(updates.budgetCents);
+      if (!Number.isInteger(nextBudget) || nextBudget < 100 || nextBudget > 50_000_000) {
+        throw new functions.https.HttpsError('invalid-argument', 'budgetCents must be an integer >= 100.');
+      }
+      if (nextBudget < Number(existing.spentCents || 0)) {
+        throw new functions.https.HttpsError(
+          'failed-precondition',
+          'Campaign budget cannot be reduced below amount already spent.'
+        );
+      }
+      safeUpdates.budgetCents = nextBudget;
+    }
+    if (Array.isArray(updates.placements)) {
+      if (updates.placements.some((p) => BLOCKED_PRIVATE_PLACEMENTS.has(String(p || '').toLowerCase()))) {
+        throw new functions.https.HttpsError(
+          'invalid-argument',
+          'Private messaging and close-friends surfaces cannot be targeted by ads.'
+        );
+      }
+      const cleanPlacements = [...new Set(updates.placements.filter((p) => VALID_PLACEMENTS.has(p)))];
+      if (cleanPlacements.length > 0) safeUpdates.placements = cleanPlacements;
+    }
+    if (updates.targeting && typeof updates.targeting === 'object') {
+      const cleanTargeting = { ...updates.targeting };
+      if (Array.isArray(updates.targeting.keywords)) {
+        cleanTargeting.keywords = [...new Set(updates.targeting.keywords.slice(0, 25).map((s) => cleanText(s, 40).toLowerCase()).filter(Boolean))];
+      }
+      safeUpdates.targeting = cleanTargeting;
+    }
+    if (typeof updates.destinationUrl === 'string') safeUpdates.destinationUrl = cleanText(updates.destinationUrl, 1000);
+    if (typeof updates.ctaLabel === 'string') safeUpdates.ctaLabel = cleanText(updates.ctaLabel, 48);
+    if (Number.isInteger(Number(updates.bidCapCents)) && Number(updates.bidCapCents) >= MIN_AD_BID_CAP_CENTS) {
+      safeUpdates.bidCapCents = Math.min(Number(updates.bidCapCents), 100_000);
+    }
+    if (Number.isInteger(Number(updates.dailyFrequencyCap)) && Number(updates.dailyFrequencyCap) >= 1) {
+      safeUpdates.dailyFrequencyCap = Math.min(Number(updates.dailyFrequencyCap), 20);
+    }
 
-  await ref.update(safeUpdates);
+    const creativeChanged = ['headline', 'body', 'mediaUrl', 'ctaLabel', 'destinationUrl']
+      .some((field) => typeof updates[field] === 'string' && updates[field] !== existing[field]);
+    if (creativeChanged && (existing.status === 'active' || existing.reviewStatus === 'approved')) {
+      // A reviewed ad that changes its creative or landing page must be
+      // re-reviewed; otherwise an approved campaign can be swapped for different
+      // copy/URL after review and keep delivering.
+      safeUpdates.status = 'paused';
+      safeUpdates.reviewStatus = 'pending_review';
+    }
 
-  if (existing.creativeId && (updates.headline || updates.body || updates.mediaUrl || updates.ctaLabel || updates.destinationUrl)) {
+    const oldReserve = Math.max(0, Number(existing.reservedBudgetCents || 0));
+    const nextStatus = safeUpdates.status || existing.status;
+    let newReserve = oldReserve;
+    if (nextStatus !== 'active') {
+      newReserve = 0;
+    } else if (existing.status === 'active') {
+      const accData = accSnap.exists ? accSnap.data() : {};
+      const balanceCents = Math.max(0, Number(accData.balanceCents || 0));
+      const acctReserved = Math.max(0, Number(accData.reservedCents || 0));
+      const otherReserved = Math.max(0, acctReserved - oldReserve);
+      const available = Math.max(0, balanceCents - otherReserved);
+      const desired = computeCampaignTargetReserveCents({ ...existing, ...safeUpdates });
+      newReserve = Math.min(available, desired);
+    }
+    const reserveDelta = newReserve - oldReserve;
+    if (reserveDelta !== 0 || newReserve !== oldReserve) {
+      safeUpdates.reservedBudgetCents = newReserve;
+      if (accSnap.exists) {
+        const acctReserved = Math.max(0, Number(accSnap.data()?.reservedCents || 0));
+        t.update(accRef, {
+          reservedCents: Math.max(0, acctReserved + reserveDelta),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+    }
+
+    t.update(ref, safeUpdates);
+    return { creativeId: existing.creativeId || null };
+  });
+
+  if (txMeta.creativeId && (updates.headline || updates.body || updates.mediaUrl || updates.ctaLabel || updates.destinationUrl)) {
     const creativeUpdates = { updatedAt: FieldValue.serverTimestamp() };
     if (typeof updates.headline === 'string') creativeUpdates.headline = cleanText(updates.headline, 160);
     if (typeof updates.body === 'string') creativeUpdates.body = cleanText(updates.body, 1000);
     if (typeof updates.mediaUrl === 'string') creativeUpdates.mediaUrl = cleanText(updates.mediaUrl, 1000);
     if (typeof updates.ctaLabel === 'string') creativeUpdates.ctaLabel = cleanText(updates.ctaLabel, 48);
     if (typeof updates.destinationUrl === 'string') creativeUpdates.destinationUrl = cleanText(updates.destinationUrl, 1000);
-    await db.collection('ad_creatives').doc(existing.creativeId).set(creativeUpdates, { merge: true });
+    await db.collection('ad_creatives').doc(txMeta.creativeId).set(creativeUpdates, { merge: true });
   }
 
   return { success: true, campaignId };
@@ -760,31 +845,55 @@ exports.setAdCampaignStatus = functions.https.onCall(async (data, context) => {
   }
 
   const ref = db.collection('ad_campaigns').doc(campaignId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Campaign not found.');
-  const campaign = snap.data();
-  if (campaign.advertiserId !== uid) {
-    throw new functions.https.HttpsError('permission-denied', 'Only the advertiser can change campaign status.');
-  }
+  const accRef = db.collection('ad_accounts').doc(uid);
 
-  if (status === 'active') {
-    if (campaign.status === 'rejected' || campaign.reviewStatus !== 'approved') {
-      throw new functions.https.HttpsError('failed-precondition', 'Campaign must pass ad review before activation.');
+  const { creativeId } = await db.runTransaction(async (t) => {
+    const [snap, accSnap] = await Promise.all([t.get(ref), t.get(accRef)]);
+    if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Campaign not found.');
+    const campaign = snap.data();
+    if (campaign.advertiserId !== uid) {
+      throw new functions.https.HttpsError('permission-denied', 'Only the advertiser can change campaign status.');
     }
-    const accSnap = await db.collection('ad_accounts').doc(uid).get();
-    const balance = accSnap.exists ? Number(accSnap.data()?.balanceCents || 0) : 0;
-    if (balance < 100) {
-      throw new functions.https.HttpsError('failed-precondition', 'Ad account balance is insufficient to activate delivery.');
-    }
-  }
 
-  await ref.update({
-    status,
-    updatedAt: FieldValue.serverTimestamp(),
+    const oldReserve = Math.max(0, Number(campaign.reservedBudgetCents || 0));
+    const accData = accSnap.exists ? accSnap.data() : {};
+    const balance = Math.max(0, Number(accData.balanceCents || 0));
+    const acctReserved = Math.max(0, Number(accData.reservedCents || 0));
+    const otherReserved = Math.max(0, acctReserved - oldReserve);
+    const available = Math.max(0, balance - otherReserved);
+
+    let newReserve = 0;
+    if (status === 'active') {
+      if (campaign.status === 'rejected' || campaign.reviewStatus !== 'approved') {
+        throw new functions.https.HttpsError('failed-precondition', 'Campaign must pass ad review before activation.');
+      }
+      if (available < 100) {
+        throw new functions.https.HttpsError(
+          'failed-precondition',
+          'Available unreserved ad account balance is insufficient to activate delivery.'
+        );
+      }
+      newReserve = Math.min(available, computeCampaignTargetReserveCents(campaign));
+    }
+
+    t.update(ref, {
+      status,
+      reservedBudgetCents: newReserve,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    if (accSnap.exists && (newReserve !== oldReserve)) {
+      t.update(accRef, {
+        reservedCents: Math.max(0, otherReserved + newReserve),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    return { creativeId: campaign.creativeId || null };
   });
 
-  if (campaign.creativeId) {
-    await db.collection('ad_creatives').doc(campaign.creativeId).update({
+  if (creativeId) {
+    await db.collection('ad_creatives').doc(creativeId).update({
       status: status === 'active' ? 'active' : status === 'ended' || status === 'completed' ? 'archived' : 'draft',
       updatedAt: FieldValue.serverTimestamp(),
     }).catch((err) => logger.warn('Creative status sync skipped', { error: err?.message }));
@@ -906,51 +1015,71 @@ exports.reviewAdCampaign = functions.https.onCall(async (data, context) => {
   }
 
   const campaignRef = db.collection('ad_campaigns').doc(campaignId);
-  const snap = await campaignRef.get();
-  if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Campaign not found.');
-  const campaign = snap.data();
+  const { advertiserId, nextCampaignStatus } = await db.runTransaction(async (t) => {
+    const snap = await t.get(campaignRef);
+    if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Campaign not found.');
+    const campaign = snap.data();
+    const accRef = db.collection('ad_accounts').doc(campaign.advertiserId);
+    const accSnap = await t.get(accRef);
 
-  const accSnap = await db.collection('ad_accounts').doc(campaign.advertiserId).get();
-  const hasBalance = accSnap.exists && Number(accSnap.data()?.balanceCents || 0) >= 100;
-  const nextCampaignStatus = decision === 'approved' ? (hasBalance ? 'active' : 'paused') : 'rejected';
+    const oldReserve = Math.max(0, Number(campaign.reservedBudgetCents || 0));
+    const accData = accSnap.exists ? accSnap.data() : {};
+    const balanceCents = Math.max(0, Number(accData.balanceCents || 0));
+    const acctReserved = Math.max(0, Number(accData.reservedCents || 0));
+    const otherReserved = Math.max(0, acctReserved - oldReserve);
+    const available = Math.max(0, balanceCents - otherReserved);
 
-  const batch = db.batch();
-  batch.update(campaignRef, {
-    status: nextCampaignStatus,
-    reviewStatus: decision,
-    reviewNotes: cleanText(notes, 500),
-    reviewedBy: adminUid,
-    reviewedAt: FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp(),
-  });
+    const hasBalance = available >= 100;
+    const resolvedStatus = decision === 'approved' ? (hasBalance ? 'active' : 'paused') : 'rejected';
+    const newReserve = resolvedStatus === 'active'
+      ? Math.min(available, computeCampaignTargetReserveCents(campaign))
+      : 0;
 
-  if (reviewId) {
-    batch.update(db.collection('ad_reviews').doc(reviewId), {
-      status: decision,
-      notes: cleanText(notes, 500),
+    t.update(campaignRef, {
+      status: resolvedStatus,
+      reviewStatus: decision,
+      reservedBudgetCents: newReserve,
+      reviewNotes: cleanText(notes, 500),
       reviewedBy: adminUid,
       reviewedAt: FieldValue.serverTimestamp(),
-    });
-  }
-  if (campaign.sourcePostId) {
-    batch.update(db.collection('posts').doc(campaign.sourcePostId), {
-      adReviewStatus: decision,
       updatedAt: FieldValue.serverTimestamp(),
     });
-  }
-  if (campaign.creativeId) {
-    batch.update(db.collection('ad_creatives').doc(campaign.creativeId), {
-      status: nextCampaignStatus === 'active' ? 'active' : 'draft',
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-  }
-  await batch.commit();
+
+    if (accSnap.exists && newReserve !== oldReserve) {
+      t.update(accRef, {
+        reservedCents: Math.max(0, otherReserved + newReserve),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    if (reviewId) {
+      t.update(db.collection('ad_reviews').doc(reviewId), {
+        status: decision,
+        notes: cleanText(notes, 500),
+        reviewedBy: adminUid,
+        reviewedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    if (campaign.sourcePostId) {
+      t.update(db.collection('posts').doc(campaign.sourcePostId), {
+        adReviewStatus: decision,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    if (campaign.creativeId) {
+      t.update(db.collection('ad_creatives').doc(campaign.creativeId), {
+        status: resolvedStatus === 'active' ? 'active' : 'draft',
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    return { advertiserId: campaign.advertiserId, nextCampaignStatus: resolvedStatus };
+  });
 
   await writeAudit(
     adminUid,
     `ad_campaign_${decision}`,
     campaignId,
-    { advertiserId: campaign.advertiserId, notes: cleanText(notes, 300), nextCampaignStatus },
+    { advertiserId, notes: cleanText(notes, 300), nextCampaignStatus },
     'ad_campaign'
   );
 
@@ -1253,6 +1382,8 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       return { success: false, counted: false, reason: 'currency_mismatch' };
     }
     const currentBal = accSnap.exists ? Number(accSnap.data()?.balanceCents || 0) : 0;
+    const currentAcctReserved = Math.max(0, Number(accSnap.exists ? accSnap.data()?.reservedCents || 0 : 0));
+    const oldCampReserve = Math.max(0, Number(campaign.reservedBudgetCents || 0));
     const totalRemaining = Math.max(0, Number(campaign.budgetCents || 0) - Number(campaign.spentCents || 0));
     const dailySpent = dailySnap.exists ? Number(dailySnap.data()?.spendCents || 0) : 0;
     const dailyRemaining = campaign.budgetType === 'daily'
@@ -1263,9 +1394,15 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
 
     if (effectiveCharge <= 0) {
       if (campaign.budgetType === 'lifetime' && totalRemaining <= 0) {
-        t.update(campRef, { status: 'completed', updatedAt: FieldValue.serverTimestamp() });
+        t.update(campRef, { status: 'completed', reservedBudgetCents: 0, updatedAt: FieldValue.serverTimestamp() });
+        if (accSnap.exists && oldCampReserve > 0) {
+          t.update(accRef, { reservedCents: Math.max(0, currentAcctReserved - oldCampReserve), updatedAt: FieldValue.serverTimestamp() });
+        }
       } else if (currentBal < MIN_AD_IMPRESSION_CENTS) {
-        t.update(campRef, { status: 'paused', pauseReason: 'insufficient_balance', updatedAt: FieldValue.serverTimestamp() });
+        t.update(campRef, { status: 'paused', pauseReason: 'insufficient_balance', reservedBudgetCents: 0, updatedAt: FieldValue.serverTimestamp() });
+        if (accSnap.exists && oldCampReserve > 0) {
+          t.update(accRef, { reservedCents: Math.max(0, currentAcctReserved - oldCampReserve), updatedAt: FieldValue.serverTimestamp() });
+        }
         lowBalanceAlertContext = { advertiserId: campaign.advertiserId, campaignId, title: campaign.title || 'Ad Campaign' };
       }
       return {
@@ -1276,10 +1413,19 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
       };
     }
 
+    const willComplete = campaign.budgetType === 'lifetime' && totalRemaining - effectiveCharge <= 0;
+    const willPause = !willComplete && (currentBal - effectiveCharge < MIN_AD_IMPRESSION_CENTS);
+    const nextCampReserve = (willComplete || willPause)
+      ? 0
+      : Math.max(0, oldCampReserve - effectiveCharge);
+    const acctRelease = Math.max(0, oldCampReserve - nextCampReserve);
+
     if (effectiveCharge > 0) {
       const nextBal = currentBal - effectiveCharge;
+      const nextAcctReserved = Math.min(nextBal, Math.max(0, currentAcctReserved - acctRelease));
       t.update(accRef, {
         balanceCents: nextBal,
+        reservedCents: nextAcctReserved,
         lifetimeSpendCents: FieldValue.increment(effectiveCharge),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -1445,6 +1591,7 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
     const metricUpdates = {
       spentCents: FieldValue.increment(effectiveCharge),
       'metrics.spendCents': FieldValue.increment(effectiveCharge),
+      reservedBudgetCents: nextCampReserve,
       updatedAt: FieldValue.serverTimestamp(),
     };
     if (eventType === 'impression') {
@@ -1455,9 +1602,9 @@ exports.recordAdDeliveryEvent = functions.https.onCall(async (data, context) => 
     } else {
       metricUpdates['metrics.clicks'] = FieldValue.increment(1);
     }
-    if (campaign.budgetType === 'lifetime' && totalRemaining - effectiveCharge <= 0) {
+    if (willComplete) {
       metricUpdates.status = 'completed';
-    } else if (currentBal - effectiveCharge < MIN_AD_IMPRESSION_CENTS) {
+    } else if (willPause) {
       metricUpdates.status = 'paused';
       metricUpdates.pauseReason = 'balance_exhausted';
     }
@@ -1874,12 +2021,31 @@ exports.expireEndedAdCampaigns = functions.pubsub
 
     if (snap.empty) return null;
 
+    const releaseByAdvertiser = new Map();
+    snap.docs.forEach((docSnap) => {
+      const c = docSnap.data() || {};
+      const rel = Math.max(0, Number(c.reservedBudgetCents || 0));
+      if (c.advertiserId && rel > 0) {
+        releaseByAdvertiser.set(c.advertiserId, (releaseByAdvertiser.get(c.advertiserId) || 0) + rel);
+      }
+    });
+
+    const accById = new Map();
+    if (releaseByAdvertiser.size > 0) {
+      const refs = [...releaseByAdvertiser.keys()].map((id) => db.collection('ad_accounts').doc(id));
+      const accSnaps = await db.getAll(...refs);
+      accSnaps.forEach((s) => {
+        if (s.exists) accById.set(s.id, s.data() || {});
+      });
+    }
+
     const batch = db.batch();
     const notifications = [];
     for (const docSnap of snap.docs) {
       const c = docSnap.data() || {};
       batch.update(docSnap.ref, {
         status: 'ended',
+        reservedBudgetCents: 0,
         endedReason: 'schedule_completed',
         endedAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
@@ -1896,6 +2062,17 @@ exports.expireEndedAdCampaigns = functions.pubsub
           advertiserId: c.advertiserId,
           campaignId: docSnap.id,
           title: c.title || 'Ad Campaign',
+        });
+      }
+    }
+
+    for (const [advId, releaseCents] of releaseByAdvertiser.entries()) {
+      const accData = accById.get(advId);
+      if (accData) {
+        const curReserved = Math.max(0, Number(accData.reservedCents || 0));
+        batch.update(db.collection('ad_accounts').doc(advId), {
+          reservedCents: Math.max(0, curReserved - releaseCents),
+          updatedAt: FieldValue.serverTimestamp(),
         });
       }
     }

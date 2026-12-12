@@ -163,6 +163,7 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
     payReconSnap,
     recentRevSnap,
     payoutHoldsAgg,
+    processingPayoutsSnap,
   ] = await Promise.all([
     db.collection('system').doc('coin_supply').get(),
     canAgg ? db.collection('users_private').aggregate({ total: admin.firestore.AggregateField.sum('coins') }).get().catch(() => null) : null,
@@ -190,6 +191,11 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
         logger.warn('payoutHold count query failed during reconciliation', { error: err?.message });
         return null;
       }),
+    db.collection('creator_payouts')
+      .where('status', '==', 'processing')
+      .limit(50)
+      .get()
+      .catch(() => ({ docs: [] })),
   ]);
 
   const supplyData = supplySnap.exists ? (supplySnap.data() || {}) : {};
@@ -208,12 +214,30 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
   }
   const negativeBalanceCount = (negUsersSnap.size || 0) + (negAdsSnap.size || 0) + negCreatorBal;
 
-  // Bounded cursor-paged ad account sanity check: no negative spend/refunded fields
+  // Bounded cursor-paged ad account sanity check: no negative spend/refunded fields & reservation bounds
   let adAccountLedgerMismatchCount = 0;
+  let adReservationMismatchCount = 0;
   for (const d of adAccountsSnap.docs || []) {
     const acc = d.data() || {};
-    if (Number(acc.balanceCents) < 0 || Number(acc.lifetimeSpendCents) < 0 || Number(acc.refundedCents || 0) < 0) {
+    const balCents = Number(acc.balanceCents || 0);
+    const reservedCents = Number(acc.reservedCents || 0);
+    if (balCents < 0 || Number(acc.lifetimeSpendCents) < 0 || Number(acc.refundedCents || 0) < 0) {
       adAccountLedgerMismatchCount += 1;
+    }
+    if (reservedCents < 0 || reservedCents > Math.max(0, balCents)) {
+      adReservationMismatchCount += 1;
+    }
+  }
+
+  const staleThresholdMs = Date.now() - 15 * 60 * 1000;
+  let staleProcessingPayoutCount = 0;
+  for (const d of processingPayoutsSnap.docs || []) {
+    const p = d.data() || {};
+    const startedMs = p.processingStartedAt?.toMillis?.()
+      || p.updatedAt?.toMillis?.()
+      || 0;
+    if (startedMs > 0 && startedMs < staleThresholdMs) {
+      staleProcessingPayoutCount += 1;
     }
   }
 
@@ -229,6 +253,8 @@ async function runFinancialReconciliationInternal({ triggeredBy = 'scheduler', a
     openPaymentReconciliationCount: payReconSnap.size || 0,
     negativeMarginRowCount: pnl.negativeMarginRowCount,
     adAccountLedgerMismatchCount,
+    adReservationMismatchCount,
+    staleProcessingPayoutCount,
     payoutHoldsCount,
   });
 
@@ -354,6 +380,7 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
     canAgg
       ? db.collection('ad_accounts').aggregate({
           balanceCents: admin.firestore.AggregateField.sum('balanceCents'),
+          reservedCents: admin.firestore.AggregateField.sum('reservedCents'),
           lifetimeSpendCents: admin.firestore.AggregateField.sum('lifetimeSpendCents'),
           refundedCents: admin.firestore.AggregateField.sum('refundedCents'),
         }).get().catch(() => null)
@@ -498,6 +525,8 @@ exports.getFinancialHealthReport = functions.https.onCall(async (data, context) 
       unallocatedCoins: Math.max(0, totalWalletCoins - asInt(allocData.remainingCoins || 0)),
       maxCreatorShareOnUnspentMinor: Math.round(asInt(allocData.remainingValueMinor || 0) * CREATOR_SHARE_RATE),
       advertiserPrepaidBalancesCents: asInt(adData.balanceCents || 0),
+      advertiserReservedCents: asInt(adData.reservedCents || 0),
+      advertiserUnreservedCents: Math.max(0, asInt(adData.balanceCents || 0) - asInt(adData.reservedCents || 0)),
       advertiserLifetimeSpendCents: asInt(adData.lifetimeSpendCents || 0),
       advertiserRefundedCents: asInt(adData.refundedCents || 0),
       creatorPendingMinor: asInt(cbData.pendingMinor || 0),
@@ -922,6 +951,94 @@ exports.adminAdjustCoinBalance = functions.https.onCall(async (data, context) =>
   }
 
   return outcome;
+});
+
+const ALLOWED_LEDGER_COLLECTIONS = new Set([
+  'coin_transactions',
+  'platform_revenue',
+  'creator_earnings_ledger',
+  'ad_billing_ledger',
+  'financial_journals',
+  'payment_orders',
+]);
+
+exports.adminQueryFinancialLedger = functions.https.onCall(async (data, context) => {
+  const { uid: adminUid } = await assertAdminRole(context, [
+    'finance_viewer',
+    'payout_reviewer',
+    'fraud_investigator',
+    'financial_admin',
+    'super_admin',
+  ]);
+  await checkRateLimit(adminUid, 'adminQueryFinancialLedger', 60, 60000);
+
+  const collection = String(data?.collection || 'platform_revenue').trim();
+  if (!ALLOWED_LEDGER_COLLECTIONS.has(collection)) {
+    throw new functions.https.HttpsError('invalid-argument', 'Unsupported ledger collection.');
+  }
+  const limitCount = Math.min(Math.max(Number(data?.limit) || 25, 1), 50);
+  const cursorId = typeof data?.cursorId === 'string' && data.cursorId.trim() ? data.cursorId.trim() : null;
+  const filterUserId = typeof data?.filterUserId === 'string' && data.filterUserId.trim() ? data.filterUserId.trim() : null;
+  const filterStatus = typeof data?.filterStatus === 'string' && data.filterStatus.trim() ? data.filterStatus.trim().toLowerCase() : null;
+
+  let query = db.collection(collection).orderBy('createdAt', 'desc');
+  if (cursorId) {
+    const cursorSnap = await db.collection(collection).doc(cursorId).get();
+    if (cursorSnap.exists) {
+      query = query.startAfter(cursorSnap);
+    }
+  }
+
+  const hasFilter = Boolean(filterUserId || filterStatus);
+  const fetchSize = hasFilter ? 150 : limitCount + 1;
+  const snap = await query.limit(fetchSize).get();
+
+  const matchesFilter = (docData) => {
+    if (filterUserId) {
+      const targetFields = [
+        docData.userId,
+        docData.uid,
+        docData.creatorId,
+        docData.advertiserId,
+        docData.senderId,
+        docData.receiverId,
+      ];
+      if (!targetFields.some((val) => val === filterUserId)) return false;
+    }
+    if (filterStatus) {
+      const statusVal = String(docData.status || docData.type || docData.eventType || docData.reason || '').toLowerCase();
+      if (!statusVal.includes(filterStatus)) return false;
+    }
+    return true;
+  };
+
+  const filteredDocs = hasFilter ? snap.docs.filter((d) => matchesFilter(d.data() || {})) : snap.docs;
+  const hasMore = hasFilter ? snap.docs.length === fetchSize : filteredDocs.length > limitCount;
+  const pageDocs = hasFilter ? filteredDocs.slice(0, limitCount) : filteredDocs.slice(0, limitCount);
+  const lastScannedDoc = hasFilter
+    ? (snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null)
+    : (pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null);
+
+  const entries = pageDocs.map((d) => {
+    const raw = d.data() || {};
+    return {
+      id: d.id,
+      ...raw,
+      createdAt: toIsoDateSafe(raw.createdAt),
+      updatedAt: toIsoDateSafe(raw.updatedAt),
+      availableAt: toIsoDateSafe(raw.availableAt),
+      verifiedAt: toIsoDateSafe(raw.verifiedAt),
+      processedAt: toIsoDateSafe(raw.processedAt),
+    };
+  });
+
+  return {
+    success: true,
+    collection,
+    entries,
+    hasMore,
+    nextCursorId: hasMore && lastScannedDoc ? lastScannedDoc.id : null,
+  };
 });
 
 exports.dailyFinancialReconciliation = functions.pubsub

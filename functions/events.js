@@ -53,24 +53,25 @@ async function requireEvent(eventId) {
 function resolveEventTierPricing(event, requestedTier) {
   const tiers = Array.isArray(event?.tickets?.tiers) ? event.tickets.tiers : [];
   const normalizedReq = typeof requestedTier === 'string' ? requestedTier.trim().toLowerCase() : '';
-  let matchedTier = tiers.find(
+  let matchedTierIndex = tiers.findIndex(
     (t) =>
       (t?.id && String(t.id).toLowerCase() === normalizedReq) ||
       String(t?.name || '').trim().toLowerCase() === normalizedReq
   );
-  if (!matchedTier && tiers.length === 1 && (!normalizedReq || normalizedReq === 'general')) {
-    matchedTier = tiers[0];
+  if (matchedTierIndex < 0 && tiers.length === 1 && (!normalizedReq || normalizedReq === 'general')) {
+    matchedTierIndex = 0;
   }
+  const matchedTier = matchedTierIndex >= 0 ? tiers[matchedTierIndex] : null;
   const tierName = matchedTier?.name || (typeof requestedTier === 'string' && requestedTier.trim() ? requestedTier.trim() : 'General');
   if (event?.tickets?.isFree === true || !matchedTier) {
-    return { tierName, priceCoins: 0, matchedTier: matchedTier || null };
+    return { tierName, priceCoins: 0, matchedTier: matchedTier || null, matchedTierIndex };
   }
   const explicitCoins = Number(matchedTier.priceCoins || 0);
   const usdPrice = Number(matchedTier.price || 0);
   const priceCoins = explicitCoins > 0
     ? Math.round(explicitCoins)
     : (usdPrice > 0 ? Math.round(usdPrice * COINS_PER_DOLLAR) : 0);
-  return { tierName, priceCoins: Math.max(0, priceCoins), matchedTier };
+  return { tierName, priceCoins: Math.max(0, priceCoins), matchedTier, matchedTierIndex };
 }
 
 function toMillisSafe(val) {
@@ -235,7 +236,16 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
       status = capacity > 0 && registered >= capacity ? 'waitlisted' : 'registered';
     }
 
-    const { tierName, priceCoins } = resolveEventTierPricing(event, ticketTier);
+    const { tierName, priceCoins, matchedTier, matchedTierIndex } = resolveEventTierPricing(event, ticketTier);
+    if (
+      !isInterestedRequest &&
+      status === 'registered' &&
+      matchedTier &&
+      Number(matchedTier.quantity) > 0 &&
+      Number(matchedTier.soldCount || 0) >= Number(matchedTier.quantity)
+    ) {
+      throw httpError('failed-precondition', `The "${tierName}" ticket tier is sold out.`);
+    }
     const requiresPaidCheckout =
       !isInterestedRequest &&
       status === 'registered' &&
@@ -298,7 +308,7 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
         ticketTier: tierName,
         registeredAt: FieldValue.serverTimestamp(),
         checkedInAt: null,
-        ...(ticketPayload ? { ticketId: ticketRef.id, coinsPaid: priceCoins, paymentStatus: 'paid' } : {}),
+        ...(ticketPayload ? { ticketId: ticketRef.id, ticketCode: ticketPayload.ticketCode, coinsPaid: priceCoins, paymentStatus: 'paid' } : {}),
       },
       updatedAt: FieldValue.serverTimestamp(),
     };
@@ -313,6 +323,14 @@ exports.registerForEvent = functions.https.onCall(async (data, context) => {
     const wasWaitlisted = existingStatus === 'waitlisted';
     if (!wasRegistered && status === 'registered') {
       updatePatch['stats.attendeeCount'] = FieldValue.increment(1);
+      if (matchedTierIndex >= 0 && Array.isArray(event.tickets?.tiers)) {
+        const nextTiers = event.tickets.tiers.map((t, idx) =>
+          idx === matchedTierIndex
+            ? { ...t, soldCount: Math.max(0, Number(t?.soldCount || 0)) + 1 }
+            : t
+        );
+        updatePatch['tickets.tiers'] = nextTiers;
+      }
     } else if (wasRegistered && status !== 'registered') {
       updatePatch['stats.attendeeCount'] = FieldValue.increment(-1);
     }
@@ -510,7 +528,21 @@ async function executeTicketRefund({ ticketId, callerUid, callerIsAdmin = false,
         [`attendees.${ticket.userId}`]: FieldValue.delete(),
         updatedAt: now,
       };
-      if (wasSeat) patch['stats.attendeeCount'] = FieldValue.increment(-1);
+      if (wasSeat) {
+        patch['stats.attendeeCount'] = FieldValue.increment(-1);
+        if (Array.isArray(eventData.tickets?.tiers) && ticket.tierName) {
+          const targetLower = String(ticket.tierName).trim().toLowerCase();
+          let updatedOne = false;
+          const nextTiers = eventData.tickets.tiers.map((t) => {
+            if (!updatedOne && String(t?.name || '').trim().toLowerCase() === targetLower) {
+              updatedOne = true;
+              return { ...t, soldCount: Math.max(0, Number(t?.soldCount || 0) - 1) };
+            }
+            return t;
+          });
+          if (updatedOne) patch['tickets.tiers'] = nextTiers;
+        }
+      }
       tx.update(eventRef, patch);
     }
     tx.set(db.doc(`users/${ticket.userId}`), {
@@ -620,22 +652,147 @@ exports.checkInEventAttendee = functions.https.onCall(async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'checkInEventAttendee', 120, 60000);
 
-  const { eventId, attendeeId } = data || {};
+  const { eventId, attendeeId, ticketCode } = data || {};
   const { ref, data: event } = await requireEvent(eventId);
   if (event.organizerId !== uid) throw httpError('permission-denied', 'Only the organizer can check in attendees.');
-  const attendee = event.attendees?.[attendeeId];
+
+  let targetAttendeeId = typeof attendeeId === 'string' && attendeeId.trim() ? attendeeId.trim() : null;
+  let matchedTicketRef = null;
+  if (!targetAttendeeId && typeof ticketCode === 'string' && ticketCode.trim()) {
+    const cleanCode = ticketCode.trim().toUpperCase();
+    const ticketSnap = await db.collection('event_tickets')
+      .where('eventId', '==', eventId)
+      .where('ticketCode', '==', cleanCode)
+      .limit(1)
+      .get();
+    if (ticketSnap.empty) {
+      throw httpError('not-found', 'No ticket matching that ticket code was found for this event.');
+    }
+    const ticketDoc = ticketSnap.docs[0];
+    const tData = ticketDoc.data() || {};
+    if (tData.status !== 'active') {
+      throw httpError('failed-precondition', `Ticket status is "${tData.status}" and cannot be checked in.`);
+    }
+    targetAttendeeId = tData.userId;
+    matchedTicketRef = ticketDoc.ref;
+  }
+
+  if (!targetAttendeeId) {
+    throw httpError('invalid-argument', 'attendeeId or ticketCode is required.');
+  }
+
+  const attendee = event.attendees?.[targetAttendeeId];
   if (!attendee) throw httpError('not-found', 'That user is not registered for this event.');
-  if (attendee.status === 'checked_in') return { success: true, alreadyCheckedIn: true };
+  if (attendee.status === 'checked_in') return { success: true, alreadyCheckedIn: true, attendeeId: targetAttendeeId };
   if (attendee.status !== 'registered') {
     throw httpError('failed-precondition', 'Only a registered attendee can be checked in.');
   }
 
-  await ref.update({
-    [`attendees.${attendeeId}.checkedInAt`]: FieldValue.serverTimestamp(),
-    [`attendees.${attendeeId}.status`]: 'checked_in',
+  const ticketRef = matchedTicketRef || db.collection('event_tickets').doc(`${eventId}_${targetAttendeeId}`);
+  const batch = db.batch();
+  batch.update(ref, {
+    [`attendees.${targetAttendeeId}.checkedInAt`]: FieldValue.serverTimestamp(),
+    [`attendees.${targetAttendeeId}.status`]: 'checked_in',
     updatedAt: FieldValue.serverTimestamp(),
   });
-  return { success: true };
+  const ticketDocCheck = await ticketRef.get();
+  if (ticketDocCheck.exists) {
+    batch.update(ticketRef, {
+      checkedInAt: FieldValue.serverTimestamp(),
+      checkedInBy: uid,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+  await batch.commit();
+  return { success: true, attendeeId: targetAttendeeId };
+});
+
+exports.cancelEventAndRefundTickets = functions.https.onCall(async (data, context) => {
+  const uid = getUserIdFromContext(context);
+  await checkRateLimit(uid, 'cancelEventAndRefundTickets', 10, 60000);
+
+  const eventId = typeof data?.eventId === 'string' ? data.eventId.trim() : '';
+  const reason = typeof data?.reason === 'string' && data.reason.trim()
+    ? data.reason.trim().slice(0, 300)
+    : 'event_cancelled_by_organizer';
+  const callerIsAdmin = await checkIsAdmin(uid);
+
+  const { ref, data: event } = await requireEvent(eventId);
+  if (event.organizerId !== uid && !callerIsAdmin) {
+    throw httpError('permission-denied', 'Only the event organizer or an admin can cancel this event.');
+  }
+
+  if (event.status !== 'cancelled') {
+    await ref.update({
+      status: 'cancelled',
+      cancellationReason: reason,
+      cancelledAt: FieldValue.serverTimestamp(),
+      cancelledBy: uid,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+
+  const ticketsSnap = await db.collection('event_tickets')
+    .where('eventId', '==', eventId)
+    .limit(500)
+    .get();
+
+  let refundedCount = 0;
+  let failedCount = 0;
+  let totalCoinsRefunded = 0;
+  for (const tDoc of ticketsSnap.docs) {
+    const tData = tDoc.data() || {};
+    if (tData.status !== 'active') continue;
+    try {
+      const res = await executeTicketRefund({
+        ticketId: tDoc.id,
+        callerUid: uid,
+        callerIsAdmin: true,
+        reason,
+      });
+      if (!res.alreadyRefunded) {
+        refundedCount += 1;
+        totalCoinsRefunded += Number(res.coinsRefunded || 0);
+        if (res.userId) {
+          await writeNotification(res.userId, {
+            type: 'event_update',
+            senderId: 'system',
+            title: 'Event cancelled — ticket refunded',
+            message: `"${event.title || 'Event'}" was cancelled. ${res.coinsRefunded || 0} coins have been returned to your wallet.`,
+            actionUrl: `/event/${eventId}`,
+            metadata: { eventId, ticketId: tDoc.id, coinsRefunded: res.coinsRefunded || 0 },
+          }).catch(() => {});
+        }
+      }
+    } catch (refundErr) {
+      failedCount += 1;
+      log('ERROR', 'event cancellation ticket refund failed', {
+        eventId,
+        ticketId: tDoc.id,
+        error: refundErr?.message,
+      });
+    }
+  }
+
+  if (callerIsAdmin && event.organizerId !== uid) {
+    const { writeAudit } = require('./admin');
+    await writeAudit(uid, 'admin_cancel_event_and_refund', eventId, {
+      organizerId: event.organizerId || null,
+      refundedCount,
+      failedCount,
+      totalCoinsRefunded,
+      reason,
+    }, 'event');
+  }
+
+  return {
+    success: failedCount === 0,
+    eventId,
+    status: 'cancelled',
+    refundedCount,
+    failedCount,
+    totalCoinsRefunded,
+  };
 });
 
 exports.promoteEventWaitlist = functions.https.onCall(async (data, context) => {

@@ -908,6 +908,12 @@ module.exports.approveCreatorPayout = functions.https.onCall(async (data, contex
   const payoutSnap = await payoutRef.get();
   if (!payoutSnap.exists) throw new functions.https.HttpsError('not-found', 'Payout not found.');
   const payout = payoutSnap.data();
+  if (payout.creatorId === adminUid) {
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      'Separation of duties: admins cannot approve or reject their own creator payout.'
+    );
+  }
   if (payout.status === 'paid') return { success: true, payout: { id: payoutId, ...payout } };
   if (!['pending', 'pending_review', 'processing'].includes(payout.status)) {
     throw new functions.https.HttpsError('failed-precondition', `Payout is ${payout.status}.`);
@@ -956,14 +962,21 @@ module.exports.approveCreatorPayout = functions.https.onCall(async (data, contex
     await releaseClaim('Stripe is not configured.');
     throw new functions.https.HttpsError('failed-precondition', 'Stripe is not configured.');
   }
-  const [privateSnap, settingsSnap, balanceCheckSnap] = await Promise.all([
+  const [privateSnap, settingsSnap, balanceCheckSnap, taxSnap] = await Promise.all([
     db.collection('users_private').doc(payout.creatorId).get(),
     db.collection('payout_settings').doc(payout.creatorId).get(),
     db.collection('creator_balances').doc(payout.creatorId).get(),
+    db.collection('creator_tax_profiles').doc(payout.creatorId).get(),
   ]);
   const privateData = privateSnap.data() || {};
   const settingsData = settingsSnap.data() || {};
   const balanceCheck = balanceCheckSnap.data() || {};
+  const taxData = taxSnap.exists ? (taxSnap.data() || {}) : null;
+  if (taxData && (taxData.taxFormStatus === 'rejected' || taxData.payoutJurisdictionSupported === false)) {
+    const message = 'Creator tax profile or payout jurisdiction is not eligible for settlement.';
+    await releaseClaim(message);
+    throw new functions.https.HttpsError('failed-precondition', message);
+  }
   if (
     Number(balanceCheck.pendingMinor || 0) < 0 ||
     Number(balanceCheck.availableMinor || 0) < 0 ||
@@ -1107,6 +1120,12 @@ module.exports.rejectCreatorPayout = functions.https.onCall(async (data, context
     const snap = await t.get(payoutRef);
     if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Payout not found.');
     const payout = snap.data();
+    if (payout.creatorId === adminUid) {
+      throw new functions.https.HttpsError(
+        'permission-denied',
+        'Separation of duties: admins cannot approve or reject their own creator payout.'
+      );
+    }
     if (payout.status === 'rejected') return;
     if (payout.status === 'paid') throw new functions.https.HttpsError('failed-precondition', 'A paid payout cannot be rejected.');
     if (!['pending', 'pending_review'].includes(payout.status)) {

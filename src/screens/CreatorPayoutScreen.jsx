@@ -36,6 +36,8 @@ const GIFT_REASONS = [
   'tip',
   'super_thanks',
   'gift_received',
+  'post_gift',
+  'creator_tip',
   'vibe_gift_received',
   'live_gift',
   'live_tip',
@@ -43,7 +45,7 @@ const GIFT_REASONS = [
   'chat_gift',
 ];
 const AD_REASONS = ['ad_reward', 'ad_share', 'ad_revenue'];
-const OTHER_EARNING_REASONS = ['poll_vote_reward', 'level_up_reward', 'subscription', 'purchase', 'bonus', 'reward'];
+const OTHER_EARNING_REASONS = ['poll_vote_reward', 'level_up_reward', 'subscription', 'purchase', 'bonus', 'reward', 'event_ticket', 'brand_collab'];
 
 function sumCredits(items, reasons) {
   const matched = items.filter((tx) => reasons.includes(tx.reason));

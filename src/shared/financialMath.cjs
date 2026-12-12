@@ -271,6 +271,8 @@ function evaluateReconciliationFindings({
   openPaymentReconciliationCount = 0,
   negativeMarginRowCount = 0,
   adAccountLedgerMismatchCount = 0,
+  adReservationMismatchCount = 0,
+  staleProcessingPayoutCount = 0,
   payoutHoldsCount = 0,
 } = {}) {
   const anomalies = [];
@@ -323,6 +325,24 @@ function evaluateReconciliationFindings({
     });
   }
 
+  if (adReservationMismatchCount > 0) {
+    anomalies.push({
+      code: 'AD_RESERVATION_INVARIANT_MISMATCH',
+      severity: 'critical',
+      message: `${adReservationMismatchCount} ad account(s) have invalid budget reservations (negative or exceeding prepaid balance).`,
+      count: adReservationMismatchCount,
+    });
+  }
+
+  if (staleProcessingPayoutCount > 0) {
+    anomalies.push({
+      code: 'STALE_PROCESSING_CREATOR_PAYOUTS',
+      severity: 'warning',
+      message: `${staleProcessingPayoutCount} creator payout(s) have remained in processing state for over 15 minutes and require review.`,
+      count: staleProcessingPayoutCount,
+    });
+  }
+
   const hasCritical = anomalies.some((a) => a.severity === 'critical');
   const status = hasCritical ? 'critical' : (anomalies.length > 0 ? 'warning' : 'healthy');
 
@@ -341,6 +361,8 @@ function evaluateReconciliationFindings({
       openPaymentReconciliationCount,
       negativeMarginRowCount,
       adAccountLedgerMismatchCount,
+      adReservationMismatchCount: asInt(adReservationMismatchCount),
+      staleProcessingPayoutCount: asInt(staleProcessingPayoutCount),
       payoutHoldsCount: asInt(payoutHoldsCount),
     },
   };

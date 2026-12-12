@@ -141,3 +141,29 @@ summed user balances and reports drift to the admin economy summary
 (`admin.getEconomySummary` → `treasuryReserveUsd = coinsToUsd(circulatingCoins)`).
 Every mint/burn path must bump `system/coin_supply`; a path that forgets it
 shows up here as permanent drift.
+
+## 9. Production Financial Integrity & Controls
+
+- **Coin-backed commission policies**: Live creator revenue sharing for gifts, tips,
+  video PPV, `event_ticket`, and `brand_collab` uses `COMMISSION_POLICIES` in
+  `src/shared/levelConfig.cjs` (`80/20` creator/platform split on purchased coins).
+- **3D Secure / SCA confirmation**: Both `purchaseCoins` (`confirmCoinPurchaseIntent`
+  + `payment_intent.succeeded` webhook fallback) and `fundAdAccount` support
+  `requires_action` client confirmation and server-verified PaymentIntent settlement.
+- **Subscription lifecycle & grace period**: `resolveSubscriptionEntitlement` grants a
+  72-hour grace window (`SUBSCRIPTION_GRACE_PERIOD_MS`) on `past_due` renewals before
+  revoking entitlement, and `changeSubscriptionTier` performs prorated Stripe upgrades/downgrades.
+- **Advertiser budget reservations**: `ad_accounts.reservedCents` tracks atomic reservations
+  across `ad_campaigns.reservedBudgetCents` (create/update/status/moderation/delivery/expiry).
+  `evaluateReconciliationFindings` flags reservation invariant mismatches and stale
+  `processing` creator payouts (>15m).
+- **Payout compliance & SoD**: `approveCreatorPayout` and `rejectCreatorPayout` enforce
+  Separation of Duties (`payout.creatorId !== adminUid`) and verify `creator_tax_profiles`
+  acceptance + jurisdiction support prior to Stripe disbursement.
+- **Atomic paid-event refunds & ticket check-in**: `cancelEventAndRefundTickets` atomically
+  cancels an event and refunds active tickets, while `checkInEventAttendee` supports both
+  attendee IDs and organizer ticket-code verification (`event_tickets` `eventId` + `ticketCode`).
+- **RBAC multi-ledger exploration**: `adminQueryFinancialLedger` exposes cursor-paginated
+  inspection across `coin_transactions`, `platform_revenue`, `creator_earnings_ledger`,
+  `ad_billing_ledger`, `financial_journals`, and `payment_orders` for authorized finance roles.
+

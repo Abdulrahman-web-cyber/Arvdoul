@@ -26,6 +26,7 @@ class AdvertisingService {
     paymentReference = '',
     paymentMethodId,
     idempotencyKey = null,
+    confirmCardPayment = null,
   }) {
     const key = idempotencyKey || newIdempotencyKey();
     const payload = {
@@ -34,10 +35,30 @@ class AdvertisingService {
       paymentReference,
       idempotencyKey: key,
     };
+    if (typeof confirmCardPayment === 'function') {
+      payload.allow3ds = true;
+    }
     if (paymentMethodId) {
       payload.paymentMethodId = paymentMethodId;
     }
-    return callFunction(FUNCTIONS.FUND_AD_ACCOUNT, payload);
+    const res = await callFunction(FUNCTIONS.FUND_AD_ACCOUNT, payload);
+    if (res?.requiresAction && res?.clientSecret) {
+      if (typeof confirmCardPayment !== 'function') {
+        throw new Error('Additional card authentication (3D Secure) is required.');
+      }
+      const { error, paymentIntent } = await confirmCardPayment(res.clientSecret);
+      if (error) {
+        throw new Error(error.message || '3D Secure authentication failed.');
+      }
+      return callFunction(FUNCTIONS.FUND_AD_ACCOUNT, {
+        amountCents,
+        currency,
+        paymentReference,
+        idempotencyKey: res.idempotencyKey || key,
+        paymentIntentId: paymentIntent?.id || res.paymentIntentId,
+      });
+    }
+    return res;
   }
 
   async createAdCampaign(payload) {

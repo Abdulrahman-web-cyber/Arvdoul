@@ -69,7 +69,7 @@ export default function AdBillingScreen() {
     setPaymentModalOpen(true);
   };
 
-  const handleConfirmStripeDeposit = async (paymentMethodId) => {
+  const handleConfirmStripeDeposit = async (paymentMethodId, helpers = {}) => {
     setFunding(true);
     try {
       await advertisingService.fundAdAccount({
@@ -77,6 +77,7 @@ export default function AdBillingScreen() {
         currency: account?.currency || 'USD',
         paymentReference: paymentRef.trim(),
         paymentMethodId,
+        confirmCardPayment: helpers?.confirmCardPayment || null,
       });
       toast.success(`Added ${formatMoney(pendingAmountCents, account?.currency || 'USD')} to Ad Account.`);
       setPaymentRef('');

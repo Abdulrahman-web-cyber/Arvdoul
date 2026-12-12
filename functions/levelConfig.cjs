@@ -994,6 +994,72 @@ const SUBSCRIPTION_TIERS = Object.freeze({
   premium: Object.freeze({ priceUsdCents: 1999, coinsPerMonth: 3000 }),
 });
 
+/** Grace period window (72 hours) for past_due renewals before revoking subscription benefits. */
+const SUBSCRIPTION_GRACE_PERIOD_MS = 72 * 3600 * 1000;
+
+function toEpochMsSafe(value) {
+  if (value == null) return 0;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  if (typeof value._seconds === 'number') return value._seconds * 1000;
+  if (typeof value.seconds === 'number') return value.seconds * 1000;
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Resolve deterministic subscription entitlement including 72-hour past_due grace window.
+ */
+function resolveSubscriptionEntitlement(sub, nowMs = Date.now()) {
+  if (!sub || typeof sub !== 'object') {
+    return {
+      active: false,
+      status: 'none',
+      tier: null,
+      inGracePeriod: false,
+      gracePeriodEndsAtMs: null,
+    };
+  }
+  const status = String(sub.status || 'none').toLowerCase();
+  const tier = sub.tier || null;
+  const periodEndMs = toEpochMsSafe(sub.currentPeriodEnd);
+
+  if (status === 'active' || status === 'trialing') {
+    const active = periodEndMs === 0 || periodEndMs > nowMs;
+    return {
+      active,
+      status,
+      tier: active ? tier : null,
+      inGracePeriod: false,
+      gracePeriodEndsAtMs: null,
+    };
+  }
+
+  if (status === 'past_due') {
+    const explicitGraceMs = toEpochMsSafe(sub.gracePeriodEndsAt);
+    const failedAtMs = toEpochMsSafe(sub.lastPaymentFailedAt);
+    const gracePeriodEndsAtMs = explicitGraceMs > 0
+      ? explicitGraceMs
+      : (failedAtMs > 0 ? failedAtMs + SUBSCRIPTION_GRACE_PERIOD_MS : 0);
+    const inGracePeriod = gracePeriodEndsAtMs > nowMs;
+    return {
+      active: inGracePeriod,
+      status,
+      tier: inGracePeriod ? tier : null,
+      inGracePeriod,
+      gracePeriodEndsAtMs: gracePeriodEndsAtMs || null,
+    };
+  }
+
+  return {
+    active: false,
+    status,
+    tier: null,
+    inGracePeriod: false,
+    gracePeriodEndsAtMs: null,
+  };
+}
+
 /**
  * Platform commission retained from each virtual gift. The creator receives
  * `gross - floor(gross * rate)`; the remainder is recorded in
@@ -1046,6 +1112,8 @@ const COMMISSION_POLICIES = Object.freeze({
   creator_tip: buildCoinBackedPolicy('creator_tip'),
   pay_per_view: buildCoinBackedPolicy('pay_per_view'),
   marketplace_sale: buildCoinBackedPolicy('marketplace_sale'),
+  event_ticket: buildCoinBackedPolicy('event_ticket'),
+  brand_collab: buildCoinBackedPolicy('brand_collab'),
   ad_share: Object.freeze({
     category: 'ad_share',
     creatorRate: 0.35,
@@ -1347,6 +1415,8 @@ module.exports = {
   COIN_PACKAGES,
   COIN_PACKAGES_BY_ID,
   SUBSCRIPTION_TIERS,
+  SUBSCRIPTION_GRACE_PERIOD_MS,
+  resolveSubscriptionEntitlement,
   AD_REWARD_COINS,
   GIFT_PLATFORM_FEE_RATE,
   CREATOR_SHARE_RATE,

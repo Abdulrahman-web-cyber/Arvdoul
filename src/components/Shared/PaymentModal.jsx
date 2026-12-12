@@ -47,7 +47,9 @@ function CheckoutForm({ amountLabel, onSubmit, onCancel, isDark }) {
         card: elements.getElement(CardElement),
       });
       if (error) throw new Error(error.message);
-      await onSubmit(paymentMethod.id);
+      await onSubmit(paymentMethod.id, {
+        confirmCardPayment: (clientSecret) => stripe.confirmCardPayment(clientSecret),
+      });
     } catch (err) {
       toast.error(err?.message || 'Payment failed. Please try again.');
     } finally {

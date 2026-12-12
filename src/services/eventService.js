@@ -172,12 +172,12 @@ class EventService {
    * @param {string} userId - User making the deletion
    * @returns {Promise<boolean>} Success status
    */
-  async deleteEvent(eventId, userId) {
+  async deleteEvent(eventId, userId, reason = 'event_cancelled_by_organizer') {
     await this.initialize();
-    
+
     const event = await this.getEvent(eventId);
     if (!event) throw new Error('Event not found');
-    
+
     if (event.organizerId !== userId) {
       throw new Error('Only the organizer can delete this event');
     }
@@ -185,8 +185,20 @@ class EventService {
     await updateDoc(doc(this.db, 'events', eventId), {
       status: 'cancelled',
       cancelledAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+      updatedAt: serverTimestamp(),
     });
+
+    const hasPaidTicketing =
+      event.tickets?.isFree === false ||
+      Object.values(event.attendees || {}).some((a) => a?.paymentStatus === 'paid' || Boolean(a?.ticketId));
+
+    let refundRes = null;
+    if (hasPaidTicketing) {
+      refundRes = await callFunction(FUNCTIONS.CANCEL_EVENT_AND_REFUND_TICKETS, {
+        eventId,
+        reason,
+      });
+    }
 
     // The cancellation is already committed; a failed announcement must not
     // turn a successful cancellation into a reported error.
@@ -194,7 +206,7 @@ class EventService {
       .catch((err) => logger.warn('Event cancellation notice failed', { eventId, error: err?.message }));
     this._invalidateEvent(eventId, userId);
 
-    return true;
+    return refundRes || { success: true };
   }
 
   /**
@@ -309,11 +321,14 @@ class EventService {
    * @param {string} organizerId - Organizer user ID
    * @returns {Promise<boolean>} Success status
    */
-  async checkInAttendee(eventId, attendeeId, _organizerId) {
+  async checkInAttendee(eventId, attendeeId, _organizerId, ticketCode = null) {
     await this.initialize();
-    await callFunction(FUNCTIONS.CHECK_IN_EVENT_ATTENDEE, { eventId, attendeeId });
+    const payload = { eventId };
+    if (attendeeId) payload.attendeeId = attendeeId;
+    if (ticketCode) payload.ticketCode = ticketCode;
+    const res = await callFunction(FUNCTIONS.CHECK_IN_EVENT_ATTENDEE, payload);
     this._invalidateEvent(eventId, _organizerId);
-    return true;
+    return res;
   }
 
   /**

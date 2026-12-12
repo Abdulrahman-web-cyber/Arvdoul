@@ -10,8 +10,14 @@ import { toast } from 'sonner';
 import { useTheme } from '@context/ThemeContext';
 import { useAuth } from '@context/AuthContext';
 import { cn } from '../lib/utils';
-import { getSubscriptionStatus, createSubscription, cancelSubscription } from '../services/monetizationService.js';
+import {
+  getSubscriptionStatus,
+  createSubscription,
+  changeSubscriptionTier,
+  cancelSubscription,
+} from '../services/monetizationService.js';
 import { callFunction, FUNCTIONS } from '../services/callableService.js';
+import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { SUBSCRIPTION_TIERS } from '../shared/levelConfig.cjs';
 import PaymentModal from '../components/Shared/PaymentModal';
@@ -68,6 +74,7 @@ export default function SubscriptionScreen() {
   const [selectedTier, setSelectedTier] = useState(null);
   const [currentSubscription, setCurrentSubscription] = useState(null);
   const [subDetails, setSubDetails] = useState(null);
+  const [graceInfo, setGraceInfo] = useState({ inGracePeriod: false, gracePeriodEndsAt: null });
   const [billingHistory, setBillingHistory] = useState(null);
   const [showManage, setShowManage] = useState(false);
 
@@ -83,6 +90,10 @@ export default function SubscriptionScreen() {
         const activeTier = status?.active ? (status.tier || status.subscription?.tier || null) : null;
         setCurrentSubscription(activeTier);
         setSubDetails(status?.active ? (status.subscription || null) : null);
+        setGraceInfo({
+          inGracePeriod: Boolean(status?.inGracePeriod),
+          gracePeriodEndsAt: status?.gracePeriodEndsAt || status?.subscription?.gracePeriodEndsAt || null,
+        });
       } else {
         __log.warn('Subscription status read failed', statusRes.reason?.message);
       }
@@ -98,7 +109,7 @@ export default function SubscriptionScreen() {
     loadSubscription();
   }, [loadSubscription]);
 
-  const handleSubscribe = useCallback((tier) => {
+  const handleSubscribe = useCallback(async (tier) => {
     if (!coinPurchasesEnabled) {
       toast.error('Memberships and coin checkouts are temporarily paused for maintenance.');
       return;
@@ -107,8 +118,32 @@ export default function SubscriptionScreen() {
       navigate('/login');
       return;
     }
+    if (currentSubscription && currentSubscription !== tier.id) {
+      const ok = await confirm({
+        title: `Switch plan to ${tier.name}?`,
+        description: `Your existing Stripe membership will switch to ${tier.name} (${tier.price}${tier.period}) with automatic proration. Monthly coin allocations update on your next renewal invoice.`,
+        confirmText: `Switch to ${tier.name}`,
+      });
+      if (!ok) return;
+      setLoading(tier.id);
+      try {
+        const res = await changeSubscriptionTier(tier.id, newIdempotencyKey());
+        if (res?.success) {
+          setCurrentSubscription(tier.id);
+          toast.success(`Membership updated to ${tier.name}.`);
+          await loadSubscription();
+        } else {
+          toast.error('Could not switch subscription tier.');
+        }
+      } catch (err) {
+        toast.error(err?.message || 'Plan switch failed. Please try again.');
+      } finally {
+        setLoading(null);
+      }
+      return;
+    }
     setSelectedTier(tier);
-  }, [coinPurchasesEnabled, user?.uid, navigate]);
+  }, [coinPurchasesEnabled, user?.uid, navigate, currentSubscription, confirm, loadSubscription]);
 
   const confirmSubscription = useCallback(async (paymentMethodId) => {
     if (!selectedTier || loading) return;
@@ -221,7 +256,10 @@ export default function SubscriptionScreen() {
                 {billingHistory.subscription.lastPaymentFailedAt
                   ? `Recorded ${new Date(billingHistory.subscription.lastPaymentFailedAt).toLocaleDateString()}. `
                   : ''}
-                Update your payment method by re-subscribing or cancel auto-renewal to stop retries.
+                {graceInfo.inGracePeriod && graceInfo.gracePeriodEndsAt
+                  ? `Grace access continues until ${new Date(graceInfo.gracePeriodEndsAt).toLocaleString()}. `
+                  : ''}
+                Update your payment method in billing or cancel auto-renewal to stop retries.
               </p>
             </div>
           </div>
@@ -412,7 +450,9 @@ export default function SubscriptionScreen() {
                     ? 'Current Plan'
                     : !coinPurchasesEnabled
                       ? 'Paused'
-                      : `Subscribe to ${tier.name}`}
+                      : currentSubscription
+                        ? `Switch to ${tier.name}`
+                        : `Subscribe to ${tier.name}`}
               </motion.button>
             </motion.div>
           );

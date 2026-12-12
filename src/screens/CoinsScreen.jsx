@@ -7,6 +7,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from 'react-router-dom';
 import { motion } from "framer-motion";
 import { toast } from 'sonner';
+import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { useTheme } from '@context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
@@ -47,6 +48,7 @@ const COIN_PACKAGES = COIN_PACKAGES_CANONICAL.map((pkg) => ({
 // Ad reward comes from the shared config (server AD_REWARD_PER_30S).
 
 export default function CoinsScreen() {
+  const confirm = useConfirm();
   const navigate = useNavigate();
   const { theme } = useTheme();
   const { user } = useAuth();
@@ -235,12 +237,12 @@ export default function CoinsScreen() {
   };
 
   // Called by PaymentModal after Stripe creates a real PaymentMethod.
-  const confirmPurchase = async (paymentMethodId) => {
+  const confirmPurchase = async (paymentMethodId, helpers = {}) => {
     if (!paymentPkg || purchasing) return;
     setPurchasing(paymentPkg.id);
     try {
       const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
-      const res = await svc.purchaseCoins(paymentPkg.id, paymentMethodId);
+      const res = await svc.purchaseCoins(paymentPkg.id, paymentMethodId, helpers);
       if (res?.success) {
         toast.success(`+${res?.coinsAdded ?? paymentPkg.coins} coins added to your account`);
         window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid } }));
@@ -257,13 +259,37 @@ export default function CoinsScreen() {
     }
   };
 
-  // Open the secure checkout for a subscription tier.
-  const handleSubscribe = (tier) => {
+  // Open the secure checkout for a subscription tier, or switch plans directly if already subscribed.
+  const handleSubscribe = async (tier) => {
     if (!coinPurchasesEnabled) {
       toast.error('Memberships and coin checkouts are temporarily paused for maintenance.');
       return;
     }
     if (!user?.uid) { toast.info('Sign in to subscribe.'); return; }
+    if (currentSub?.tier && currentSub.tier !== tier.id) {
+      const ok = await confirm({
+        title: `Switch plan to ${tier.name}?`,
+        description: `Your active Stripe membership will switch to ${tier.name} (${tier.price}) with automatic proration.`,
+        confirmText: `Switch to ${tier.name}`,
+      });
+      if (!ok) return;
+      setPurchasing(tier.id);
+      try {
+        const svc = monetization || (await import('../services/monetizationService.js')).getMonetizationService();
+        const res = await svc.changeSubscriptionTier(tier.id, newIdempotencyKey());
+        if (res?.success) {
+          toast.success(`Membership updated to ${tier.name}.`);
+          await loadSubscriptionStatus();
+        } else {
+          toast.error('Could not switch subscription tier.');
+        }
+      } catch (err) {
+        toast.error(err?.message || 'Plan switch failed.');
+      } finally {
+        setPurchasing(null);
+      }
+      return;
+    }
     setSubTier(tier);
   };
 
@@ -809,7 +835,15 @@ export default function CoinsScreen() {
                     )}
                     style={tier.popular ? { background: BRAND_GRADIENT } : undefined}
                   >
-                    {currentSub?.tier === tier.id ? 'Active' : !coinPurchasesEnabled ? 'Paused' : isBuying ? 'Processing…' : `Subscribe · ${tier.price}`}
+                    {currentSub?.tier === tier.id
+                      ? 'Active'
+                      : !coinPurchasesEnabled
+                        ? 'Paused'
+                        : isBuying
+                          ? 'Processing…'
+                          : currentSub?.tier
+                            ? `Switch · ${tier.price}`
+                            : `Subscribe · ${tier.price}`}
                   </button>
                 </div>
               );

@@ -66,6 +66,8 @@ const EventDetailScreen = () => {
   const [notifyTitle, setNotifyTitle] = useState('');
   const [notifyMessage, setNotifyMessage] = useState('');
   const [notifying, setNotifying] = useState(false);
+  const [ticketCodeInput, setTicketCodeInput] = useState('');
+  const [checkingInCode, setCheckingInCode] = useState(false);
 
   // Load event
   const loadEvent = useCallback(async () => {
@@ -312,15 +314,23 @@ const EventDetailScreen = () => {
     }
   }, [isAuthenticated, eventId, user?.uid, eventService, loadEvent]);
 
-  // Organizer: cancel (soft-delete) the event. `deleteEvent` is the only path
-  // that sets status:'cancelled', which the registration card already renders.
+  // Organizer: cancel event server-side and atomically refund any active paid tickets.
   const handleCancelEvent = useCallback(async () => {
-    const ok = await confirm({ title: 'Cancel this event?', description: 'Attendees will be notified and registration will close.', confirmText: 'Cancel event', tone: 'danger' });
+    const ok = await confirm({
+      title: 'Cancel this event?',
+      description: 'Registered attendees will be notified, registration will close, and any active paid tickets will be automatically refunded.',
+      confirmText: 'Cancel event',
+      tone: 'danger',
+    });
     if (!ok) return;
     setCancelling(true);
     try {
-      await eventService.deleteEvent(eventId, user.uid);
-      toast.success('Event cancelled');
+      const res = await eventService.deleteEvent(eventId, user.uid);
+      if (res?.refundedCount > 0) {
+        toast.success(`Event cancelled and ${res.refundedCount} paid ticket(s) refunded`);
+      } else {
+        toast.success('Event cancelled');
+      }
       loadEvent();
     } catch (error) {
       __log.error('Cancel event failed:', error);
@@ -341,6 +351,24 @@ const EventDetailScreen = () => {
       toast.error(error.message || 'Failed to check in attendee');
     }
   }, [eventId, user?.uid, eventService, loadEvent]);
+
+  const handleTicketCodeCheckIn = useCallback(async (e) => {
+    e.preventDefault();
+    const code = ticketCodeInput.trim().toUpperCase();
+    if (!code || checkingInCode) return;
+    setCheckingInCode(true);
+    try {
+      const res = await eventService.checkInAttendee(eventId, null, user.uid, code);
+      toast.success(res?.alreadyCheckedIn ? 'Attendee already checked in' : `Ticket ${code} checked in`);
+      setTicketCodeInput('');
+      loadEvent();
+    } catch (error) {
+      __log.error('Ticket code check-in failed:', error);
+      toast.error(error?.message || 'Could not check in ticket code');
+    } finally {
+      setCheckingInCode(false);
+    }
+  }, [ticketCodeInput, checkingInCode, eventId, user?.uid, eventService, loadEvent]);
 
   // Organizer: promote the next waitlisted attendee.
   const handlePromote = useCallback(async () => {
@@ -728,6 +756,26 @@ const EventDetailScreen = () => {
                     <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
                       Attendees
                     </h2>
+                    {isOrganizer && (
+                      <form onSubmit={handleTicketCodeCheckIn} className="mb-4 flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={ticketCodeInput}
+                          onChange={(e) => setTicketCodeInput(e.target.value)}
+                          placeholder="Enter ticket code (e.g. TKT-XXXX)"
+                          aria-label="Check in by ticket code"
+                          className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#03071B] text-sm font-mono uppercase text-slate-900 dark:text-white outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!ticketCodeInput.trim() || checkingInCode}
+                          style={{ background: BRAND_GRADIENT }}
+                          className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {checkingInCode ? 'Checking in…' : 'Check in code'}
+                        </button>
+                      </form>
+                    )}
                     
                     {rosterLoading ? (
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
