@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { getAdaptiveTuning, getDeviceCapabilities } from '../utils/deviceCapabilities.js';
 import { cn } from '../lib/utils';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils';
@@ -1113,15 +1114,16 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
   }, [user?.uid, navigate]);
 
   // Live RTDB typing indicators for visible top active rows (zero Firestore listeners)
-  const typingWatchKey = useMemo(
-    () =>
-      filteredConversations
-        .filter((c) => !c.isAd && c.category !== 'archived')
-        .slice(0, 10)
-        .map((c) => c.id)
-        .join(','),
-    [filteredConversations]
-  );
+  const typingWatchKey = useMemo(() => {
+    const tuning = getAdaptiveTuning();
+    const caps = getDeviceCapabilities();
+    const maxTypingWatch = (tuning.isLiteMode || caps.saveData || caps.networkQuality === 'poor') ? 4 : 10;
+    return filteredConversations
+      .filter((c) => !c.isAd && c.category !== 'archived')
+      .slice(0, maxTypingWatch)
+      .map((c) => c.id)
+      .join(',');
+  }, [filteredConversations]);
 
   useEffect(() => {
     if (!user?.uid || !typingWatchKey) {

@@ -31,7 +31,7 @@ import {
   Globe,
   ExternalLink,
 } from 'lucide-react';
-import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT, tokens } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 
@@ -65,7 +65,7 @@ const EVENT_CARD_CSS = `
   position:relative;display:block;width:100%;min-width:0;color:var(--ev-tx);font-family:inherit;text-align:left;
   -webkit-tap-highlight-color:transparent}
 .ev-card[data-theme="light"]{
-  --ev-tx:#111827;--ev-tx2:rgba(0,0,0,.64);--ev-tx3:rgba(0,0,0,.5);--ev-link:#0B55E0;--ev-focus:#055BFB;
+  --ev-tx:#111827;--ev-tx2:rgba(0,0,0,.64);--ev-tx3:rgba(0,0,0,.5);--ev-link:#0B55E0;--ev-focus:${tokens.color.brand.blue};
   --ev-base:rgba(255,255,255,.58);--ev-solid:#FFFFFF;--ev-hair:rgba(15,23,42,.09);
   --ev-spec:.92;--ev-spec2:.4;--ev-cv:.08;--ev-cb:.10;--ev-gloss:.55;
   --ev-surface:rgba(15,23,42,.045);--ev-surface-hover:rgba(15,23,42,.075);--ev-surface-press:rgba(15,23,42,.11);
@@ -445,13 +445,14 @@ const EventCard = React.memo(({
   const categoryLabel = cleanText(event?.category);
   const description = cleanText(event?.shortDescription) || cleanText(event?.description)
     || (cleanText(event?.content) ? truncateSafe(cleanText(event.content), 110) : '');
+  const eventStats = event?.stats && typeof event.stats === 'object' ? event.stats : null;
   const attendeeCount = firstCount(event?.stats?.attendeeCount, event?.attendeeCount);
-  const interestedCount = firstCount(event?.stats?.interestedCount, event?.interestedCount);
+  const interestedCount = firstCount(eventStats?.interestedCount, event?.interestedCount);
   const typeKey = normalizeType(event?.type);
   const typeMeta = typeKey ? TYPE_META[typeKey] : null;
   const parts = startDate ? formatEventParts(startDate, timeZone, now) : null;
 
-  const bannerUrl = safeImageUrl(event?.banner, event?.coverImage);
+  const bannerUrl = safeImageUrl(event?.banner, event ? event.coverImage : '');
   const [failedBanner, setFailedBanner] = useState('');
   const showBanner = Boolean(bannerUrl) && failedBanner !== bannerUrl;
 

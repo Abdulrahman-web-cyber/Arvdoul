@@ -9,6 +9,7 @@ import { useLocationSearch } from './useLocationSearch.js';
 import { pickDisplayName, deriveHandle } from '../../services/profileReadModel.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { sanitizeExternalUrl } from '../../config/messagingContracts.js';
 
 const DateTimePicker = lazy(() => import('react-datepicker'));
 
@@ -582,17 +583,20 @@ export function PostPreview() {
         </div>
       )}
 
-      {state.postType === 'link' && state.typeData?.link?.url && (
-        <a
-          href={state.typeData.link.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-2 p-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] text-xs text-arvdoul-purple hover:underline"
-        >
-          <Link2 className="w-4 h-4 shrink-0" />
-          <span className="truncate">{state.typeData.link.title || state.typeData.link.url}</span>
-        </a>
-      )}
+      {state.postType === 'link' && (() => {
+        const safeLinkUrl = sanitizeExternalUrl(state.typeData?.link?.url);
+        return safeLinkUrl ? (
+          <a
+            href={safeLinkUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2 p-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] text-xs text-arvdoul-purple hover:underline"
+          >
+            <Link2 className="w-4 h-4 shrink-0" />
+            <span className="truncate">{state.typeData.link.title || state.typeData.link.url}</span>
+          </a>
+        ) : null;
+      })()}
 
       {state.commercialSettings?.disclosureType && state.commercialSettings.disclosureType !== 'none' && (
         <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-wrap items-center justify-between gap-2 text-xs">

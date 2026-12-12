@@ -2,7 +2,6 @@
   "src/components/Shared/CoinStackIcon.jsx": 8,
   "src/screens/AudioEditor/components/MultiTrackConsole.jsx": 3,
   "src/screens/CreatePost/ImageEditor.jsx": 2,
-  "src/screens/PostCard/PollCard.jsx": 3,
   "src/screens/SignupStep2VerifyContact.jsx": 2,
   "src/screens/VideoEditor/components/ToolPanels.jsx": 4,
   "src/utils/avatarUtils.js": 1

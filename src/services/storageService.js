@@ -13,6 +13,7 @@ import {
   getFileExtensionForMime,
   inspectUploadMagicBytes,
 } from '../utils/imageUploadUtils.js';
+import { getDeviceCapabilities, isLiteModeEnabled } from '../utils/deviceCapabilities.js';
 
 // Lazy loading for optimal bundle splitting
 let storageModule = null;
@@ -698,15 +699,22 @@ class StorageSecurityService {
       return file;
     }
 
-    // Small files already below 1MB and within maxSize do not need re-encoding
-    if (file.size <= 1024 * 1024 && file.size <= maxSize) {
+    const caps = getDeviceCapabilities();
+    const isConstrainedUpload = Boolean(caps.saveData || caps.networkQuality === 'poor' || isLiteModeEnabled());
+    const minCompressBytes = isConstrainedUpload ? 350 * 1024 : 1024 * 1024;
+    const defaultQuality = isConstrainedUpload
+      ? Math.min(0.72, STORAGE_CONFIG.OPTIMIZATION.IMAGE_QUALITY / 100)
+      : STORAGE_CONFIG.OPTIMIZATION.IMAGE_QUALITY / 100;
+
+    // Small files already below the adaptive threshold and within maxSize do not need re-encoding
+    if (file.size <= minCompressBytes && file.size <= maxSize) {
       return file;
     }
 
     try {
       const compressed = await this.compressImage(file, {
         maxSize,
-        quality: options.quality ?? STORAGE_CONFIG.OPTIMIZATION.IMAGE_QUALITY / 100,
+        quality: options.quality ?? defaultQuality,
       });
 
       // Keep original when compression made it bigger AND the original fits maxSize

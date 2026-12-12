@@ -11,7 +11,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 // therefore created fresh, and pending writes of the old identity are flushed by the unmount cleanup
 // with the identity they were created for. No ref has to be hand-reset.
 
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer } from 'react';
 import { createPortal } from 'react-dom';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { patchWarmFeedPost, readLocalLikes, setLocalLike } from '../utils/localContentCache.js';
@@ -24,11 +24,15 @@ import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { tokens as brandTokens, BRAND_GRADIENT, brandRgba } from '../design-system/tokens.js';
 import firestoreService from '../services/firestoreService';
 import { trackAnalyticsEvent } from '../services/analyticsService';
-import commentService from '../services/commentService';
 import * as userService from '../services/userService';
-import * as monetizationService from '../services/monetizationService';
-import advertisingService from '../services/advertisingService';
-import creatorEarningsService from '../services/creatorEarningsService';
+let _commentServicePromise = null;
+const loadCommentService = () => (_commentServicePromise ||= import('../services/commentService').then((m) => m.default || m));
+let _monetizationServicePromise = null;
+const loadMonetizationService = () => (_monetizationServicePromise ||= import('../services/monetizationService'));
+let _advertisingServicePromise = null;
+const loadAdvertisingService = () => (_advertisingServicePromise ||= import('../services/advertisingService').then((m) => m.default || m));
+let _creatorEarningsServicePromise = null;
+const loadCreatorEarningsService = () => (_creatorEarningsServicePromise ||= import('../services/creatorEarningsService').then((m) => m.default || m));
 import { triggerHaptic } from '../utils/haptics';
 import { downloadMediaFile } from '../utils/mediaDownload.js';
 import { formatDistanceToNow } from 'date-fns';
@@ -36,15 +40,15 @@ import { resolveActorName } from '../services/profileReadModel.js';
 import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Gift, MapPin, Globe, CheckCircle, Zap, Crown, TrendingUp, BarChart3, Coins, Send, AlertTriangle, Download, RefreshCw, Quote, PlusCircle, Copy, X, Users, ShoppingBag, ExternalLink, Handshake, Tag, Eye, ShieldAlert, FileText, Clock, UserPlus, UserCheck, Loader2 } from "lucide-react";
 import { FaHeart, FaWhatsapp, FaTelegram, FaTwitter, FaFacebook, FaInstagram } from 'react-icons/fa6';
 
-// Sub‑cards (contracts unchanged)
+// Core sub-cards loaded immediately; specialized formats lazy-loaded on demand
 import TextCard from './PostCard/TextCard';
 import ImageCard from './PostCard/ImageCard';
 import VideoCard from './PostCard/VideoCard';
-import AudioCard from './PostCard/AudioCard';
-import PollCard from './PostCard/PollCard';
-import QuestionCard from './PostCard/QuestionCard';
-import EventCard from './PostCard/EventCard';
-import LinkCard from './PostCard/LinkCard';
+const AudioCard = lazy(() => import('./PostCard/AudioCard'));
+const PollCard = lazy(() => import('./PostCard/PollCard'));
+const QuestionCard = lazy(() => import('./PostCard/QuestionCard'));
+const EventCard = lazy(() => import('./PostCard/EventCard'));
+const LinkCard = lazy(() => import('./PostCard/LinkCard'));
 import { VIRTUAL_GIFTS } from '../data/videoData';
 // One count formatter for the whole app (unknown -> '—'); a local copy drifted.
 import { formatCount } from '../lib/searchUtils';
@@ -902,8 +906,8 @@ const InlineComments = React.memo(({ postId, totalComments, onViewAll, isVisible
     if (!isVisible || totalComments === 0 || !blockedUserIds) return undefined;
     const controller = new AbortController();
     setPreview([]);
-    Promise.resolve()
-      .then(() => commentService.getCommentsByTarget('post', postId, { limit: 2, parentId: null }, { signal: controller.signal }))
+    loadCommentService()
+      .then((commentSvc) => commentSvc.getCommentsByTarget('post', postId, { limit: 2, parentId: null }, { signal: controller.signal }))
       .then((res) => { if (!controller.signal.aborted && res?.success && Array.isArray(res.comments)) setPreview(res.comments); })
       .catch(() => { __log.warn('Comment preview read failed'); });
     return () => controller.abort();
@@ -1018,10 +1022,13 @@ function PostCardContent({
   const mountedRef = useRef(true);
   const [adDetails, setAdDetails] = useState(null);
   useEffect(() => {
-    if (!(isSponsored && post.adCampaignId && !post.campaignId && typeof monetizationService.getAd === 'function')) return undefined;
+    if (!(isSponsored && post.adCampaignId && !post.campaignId)) return undefined;
     let cancelled = false;
-    Promise.resolve()
-      .then(() => monetizationService.getAd('feed', uid, { adId: post.adCampaignId }))
+    loadMonetizationService()
+      .then((monetizationService) => {
+        if (typeof monetizationService.getAd !== 'function') return null;
+        return monetizationService.getAd('feed', uid, { adId: post.adCampaignId });
+      })
       .then((ad) => { if (!cancelled) setAdDetails(ad || null); })
       .catch(() => { __log.warn('Sponsored post ad detail read failed'); });
     return () => { cancelled = true; };
@@ -1032,8 +1039,8 @@ function PostCardContent({
   useEffect(() => {
     if (!isVisible || (!isAd && !post.adCampaignId) || !activeCampaignId || !uid || adImpressionRecordedRef.current) return;
     adImpressionRecordedRef.current = true;
-    Promise.resolve()
-      .then(() =>
+    loadAdvertisingService()
+      .then((advertisingService) =>
         callService(advertisingService.recordAdDeliveryEvent, {
           campaignId: activeCampaignId,
           eventType: 'impression',
@@ -1271,8 +1278,8 @@ function PostCardContent({
     if (!ui.showGiftPicker || !uid) return undefined;
     let cancelled = false;
     setUi((prev) => ({ ...prev, giftBalance: undefined }));
-    Promise.resolve()
-      .then(() => callService(monetizationService.getBalance, uid))
+    loadMonetizationService()
+      .then((monetizationService) => callService(monetizationService.getBalance, uid))
       .then((bal) => { if (!cancelled) setUi((prev) => ({ ...prev, giftBalance: typeof bal === 'number' && Number.isFinite(bal) ? bal : null })); })
       .catch(() => { if (!cancelled) setUi((prev) => ({ ...prev, giftBalance: null })); });
     return () => { cancelled = true; };
@@ -2043,6 +2050,7 @@ function PostCardContent({
     triggerHaptic('medium');
     try {
       // The coin value is resolved server-side from the gift catalog; the client only names the gift.
+      const monetizationService = await loadMonetizationService();
       const res = await callService(monetizationService.sendGift, uid, postId, giftType);
       if (res?.success) {
         if (mountedRef.current) {
@@ -2333,8 +2341,8 @@ function PostCardContent({
               onClick={(e) => {
                 e.stopPropagation();
                 if (commercialDisclosure?.affiliateLinkId && uid) {
-                  Promise.resolve()
-                    .then(() => callService(creatorEarningsService.trackAffiliateConversion, commercialDisclosure.affiliateLinkId, 'click'))
+                  loadCreatorEarningsService()
+                    .then((creatorEarningsService) => callService(creatorEarningsService.trackAffiliateConversion, commercialDisclosure.affiliateLinkId, 'click'))
                     .catch(() => __log.warn('Affiliate click tracking failed'));
                 }
                 if (commercialLink.internal && typeof navigate === 'function') { e.preventDefault(); navigate(commercialLink.href); }
@@ -2363,12 +2371,12 @@ function PostCardContent({
               onClick={(e) => {
                 e.stopPropagation();
                 if (activeCampaignId && uid) {
-                  Promise.resolve()
-                    .then(() => callService(advertisingService.recordAdDeliveryEvent, { campaignId: activeCampaignId, eventType: 'click', placement: 'home' }))
+                  loadAdvertisingService()
+                    .then((advertisingService) => Promise.all([
+                      callService(advertisingService.recordAdDeliveryEvent, { campaignId: activeCampaignId, eventType: 'click', placement: 'home' }),
+                      callService(advertisingService.trackAdConversion, { campaignId: activeCampaignId, eventType: 'click' }),
+                    ]))
                     .catch(() => __log.warn('Ad click tracking failed'));
-                  Promise.resolve()
-                    .then(() => callService(advertisingService.trackAdConversion, { campaignId: activeCampaignId, eventType: 'click' }))
-                    .catch(() => __log.warn('Ad conversion tracking failed'));
                 }
                 if (ctaTarget.internal && typeof navigate === 'function') { e.preventDefault(); navigate(ctaTarget.href); }
               }}
@@ -2467,53 +2475,57 @@ function PostCardContent({
         )}
       </div>
 
-      {isAudio && (
-        <AudioCard
-          audio={{
-            ...(post.audio || {}),
-            ...(post.media?.[0] || {}),
-            url: post.media?.[0]?.url || post.audio?.url,
-            name: post.audio?.title || post.media?.[0]?.title || post.media?.[0]?.name || 'Untitled Audio',
-            coverUrl: post.media?.[0]?.coverUrl || post.audio?.coverUrl || post.thumbnailUrl || null,
-          }}
-          isVisible={isVisible}
-          tokens={tokens}
-          postId={postId}
-          authorName={post.authorName}
-        />
+      {(isAudio || isPoll || isQuestion || isEvent || isLink) && (
+        <Suspense fallback={<div className="pc-skel pc-pulse" style={{ height: 84, borderRadius: 14, marginTop: 8 }} aria-hidden="true" />}>
+          {isAudio && (
+            <AudioCard
+              audio={{
+                ...(post.audio || {}),
+                ...(post.media?.[0] || {}),
+                url: post.media?.[0]?.url || post.audio?.url,
+                name: post.audio?.title || post.media?.[0]?.title || post.media?.[0]?.name || 'Untitled Audio',
+                coverUrl: post.media?.[0]?.coverUrl || post.audio?.coverUrl || post.thumbnailUrl || null,
+              }}
+              isVisible={isVisible}
+              tokens={tokens}
+              postId={postId}
+              authorName={post.authorName}
+            />
+          )}
+          {isPoll && <PollCard poll={pollWithVote} postId={postId} currentUser={currentUser} tokens={tokens} onVote={handlePollVote} onAnalytics={handleAnalytics} />}
+          {isQuestion && (
+            <QuestionCard
+              question={questionWithVotes}
+              postId={postId}
+              currentUser={currentUser}
+              tokens={tokens}
+              isAuthor={isAuthor}
+              answers={questionWithVotes?.answers || []}
+              userReputation={typeof authUserProfile?.reputation === 'number' ? authUserProfile.reputation : (typeof currentUser?.reputation === 'number' ? currentUser.reputation : null)}
+              onSubmitAnswer={handleAddAnswer}
+              onVote={handleAnswerVote}
+              onMarkBest={handleMarkBest}
+              onEditAnswer={handleEditAnswer}
+              onDeleteAnswer={handleDeleteAnswer}
+              onReport={handleReportAnswer}
+            />
+          )}
+          {isEvent && (
+            <EventCard
+              event={eventStatsOverride ? { ...post.event, stats: eventStatsOverride } : post.event}
+              currentUser={currentUser}
+              tokens={tokens}
+              userStatus={eventUserStatus}
+              onRSVP={post.event?.id && post.event?.rsvpEnabled !== false ? handleEventRSVP : undefined}
+              hostName={post.authorName}
+              hostUsername={post.authorUsername}
+              hostVerified={isVerified}
+              onOpenEvent={() => go(`/event/${encodeURIComponent(post.event?.id || postId)}`)}
+            />
+          )}
+          {isLink && <LinkCard link={post.link} tokens={tokens} postId={postId} onAnalytics={handleAnalytics} />}
+        </Suspense>
       )}
-      {isPoll && <PollCard poll={pollWithVote} postId={postId} currentUser={currentUser} tokens={tokens} onVote={handlePollVote} onAnalytics={handleAnalytics} />}
-      {isQuestion && (
-        <QuestionCard
-          question={questionWithVotes}
-          postId={postId}
-          currentUser={currentUser}
-          tokens={tokens}
-          isAuthor={isAuthor}
-          answers={questionWithVotes?.answers || []}
-          userReputation={typeof authUserProfile?.reputation === 'number' ? authUserProfile.reputation : (typeof currentUser?.reputation === 'number' ? currentUser.reputation : null)}
-          onSubmitAnswer={handleAddAnswer}
-          onVote={handleAnswerVote}
-          onMarkBest={handleMarkBest}
-          onEditAnswer={handleEditAnswer}
-          onDeleteAnswer={handleDeleteAnswer}
-          onReport={handleReportAnswer}
-        />
-      )}
-      {isEvent && (
-        <EventCard
-          event={eventStatsOverride ? { ...post.event, stats: eventStatsOverride } : post.event}
-          currentUser={currentUser}
-          tokens={tokens}
-          userStatus={eventUserStatus}
-          onRSVP={post.event?.id && post.event?.rsvpEnabled !== false ? handleEventRSVP : undefined}
-          hostName={post.authorName}
-          hostUsername={post.authorUsername}
-          hostVerified={isVerified}
-          onOpenEvent={() => go(`/event/${encodeURIComponent(post.event?.id || postId)}`)}
-        />
-      )}
-      {isLink && <LinkCard link={post.link} tokens={tokens} postId={postId} onAnalytics={handleAnalytics} />}
 
       {(safetyMeta?.captionsText || safetyMeta?.transcriptText) && (
         <div className="pc-transcript">

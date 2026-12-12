@@ -11,6 +11,7 @@ import { FaHeart } from 'react-icons/fa6';
 import levelSystemService from '../../services/levelSystemService';
 import { tokens, BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useHlsVideo } from '../../hooks/useHlsVideo.js';
+import { getAdaptiveTuning, getDeviceCapabilities } from '../../utils/deviceCapabilities.js';
 
 // 1. GLOBAL FEED SCHEDULER (event‑driven, no polling, with cleanup)
 class FeedEventBus {
@@ -39,44 +40,24 @@ class FeedScheduler {
     this.activeId = null;
     this.globalMuted = true;
     this.preloadCache = new Map();   // url -> video element
-    this.maxPreload = 3;
-    this.scrollVelocity = 0;
-    this.scrollDirection = 0;
-    this.lastScrollY = 0;
-    this.lastScrollTime = 0;
-    this._scrollHandler = this._onScroll.bind(this);
-    if (typeof window !== 'undefined') {
-      window.addEventListener('scroll', this._scrollHandler, { passive: true });
-    }
+    this.maxPreload = 2;
     FeedScheduler.instance = this;
   }
 
-  _onScroll() {
-    requestAnimationFrame(() => {
-      const now = Date.now();
-      const y = window.scrollY;
-      const dt = now - this.lastScrollTime;
-      if (dt > 0) {
-        this.scrollVelocity = Math.abs(y - this.lastScrollY) / dt;
-        this.scrollDirection = y > this.lastScrollY ? 1 : -1;
-      }
-      this.lastScrollY = y;
-      this.lastScrollTime = now;
-      this._updatePriorities();
-    });
-  }
-
-  _updatePriorities() {
-    if (!this.activeId) return;
-    const idx = this.postIds.indexOf(this.activeId);
-    if (idx === -1) return;
-    const nextId = this.postIds[idx + (this.scrollDirection > 0 ? 1 : -1)];
-    if (nextId) this._boostPreload(nextId);
+  _canPreload() {
+    try {
+      const tuning = getAdaptiveTuning();
+      const caps = getDeviceCapabilities();
+      return !(tuning.isLiteMode || caps.saveData || caps.networkQuality === 'poor');
+    } catch {
+      return true;
+    }
   }
 
   _boostPreload(postId) {
+    if (!this._canPreload()) return;
     const entry = this.registry.get(postId);
-    entry?.preloadUrls?.forEach(url => this._preloadURL(url, 'metadata')); // use metadata for non‑adjacent
+    entry?.preloadUrls?.forEach(url => this._preloadURL(url, 'metadata'));
   }
 
   register(postId, videoRef, element, preloadUrls = []) {
@@ -84,7 +65,9 @@ class FeedScheduler {
     const ratio = 0;
     this.registry.set(postId, { ref: videoRef, element, preloadUrls, state, ratio });
     this.postIds.push(postId);
-    preloadUrls.forEach((url, i) => this._preloadURL(url, i === 0 ? 'auto' : 'metadata'));
+    if (this._canPreload()) {
+      preloadUrls.slice(0, 1).forEach((url) => this._preloadURL(url, 'metadata'));
+    }
     this._observeElement(element, postId);
     return true;
   }
@@ -181,21 +164,23 @@ class FeedScheduler {
     this.bus.emit('muteChanged', muted);
   }
 
-  _preloadURL(url, preloadType = 'auto') {
-    if (!url || this.preloadCache.has(url)) return;
+  _preloadURL(url, preloadType = 'metadata') {
+    if (!url || this.preloadCache.has(url) || !this._canPreload()) return;
     // Never preload HLS manifests or Mux stream URLs in a raw <video> element;
     // signed Mux streams require tokenized HLS attachment via useHlsVideo.
     if (/\.m3u8(\?|$)/i.test(url) || url.includes('stream.mux.com/')) return;
     if (this.preloadCache.size >= this.maxPreload) {
       const oldest = this.preloadCache.keys().next().value;
       const oldVideo = this.preloadCache.get(oldest);
-      oldVideo.pause();
-      oldVideo.removeAttribute('src');
-      oldVideo.load();
+      if (oldVideo) {
+        oldVideo.pause();
+        oldVideo.removeAttribute('src');
+        oldVideo.load();
+      }
       this.preloadCache.delete(oldest);
     }
     const video = document.createElement('video');
-    video.preload = preloadType;
+    video.preload = preloadType === 'auto' ? 'metadata' : preloadType;
     video.src = url;
     video.load();
     this.preloadCache.set(url, video);
@@ -207,9 +192,6 @@ class FeedScheduler {
   }
 
   destroy() {
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('scroll', this._scrollHandler);
-    }
     for (const { observer } of this.registry.values()) observer?.disconnect();
     for (const video of this.preloadCache.values()) {
       video.pause();

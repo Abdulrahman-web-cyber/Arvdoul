@@ -223,7 +223,12 @@ service firebase.storage {
     match /users/{userId}/{fileName=**} {
       allow read: if isOwner(userId);
       allow delete: if isOwner(userId);
-      allow write: if isOwner(userId);
+      allow write: if isOwner(userId) &&
+        request.resource.size < 100 * 1024 * 1024 &&
+        (isSafeImage() ||
+          request.resource.contentType.matches('video/.*') ||
+          request.resource.contentType.matches('audio/.*') ||
+          request.resource.contentType == 'application/pdf');
     }
 
     // Default deny

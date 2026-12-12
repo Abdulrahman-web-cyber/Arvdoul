@@ -131,6 +131,6 @@ describe('Feedback banner, post counts cache, comments drawer, messaging UX, and
     expect(pipeline).toMatch(/endDate:\s*current\.typeData\?\.event\?\.endDate/);
     expect(eventCard).toMatch(/BRAND_GRADIENT/);
     expect(eventCard).toMatch(/useAdaptiveMaterial/);
-    expect(eventCard).toMatch(/min-h-\[44px\]/);
+    expect(eventCard).toMatch(/min-h-\[44px\]|min-height:\s*4[48]px/);
   });
 });

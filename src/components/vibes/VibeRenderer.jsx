@@ -17,6 +17,7 @@ import {
 } from '../../config/vibeContracts.js';
 import { LazyImage } from '../Shared/LazyImage';
 import RichText from '../Shared/RichText.jsx';
+import { sanitizeExternalUrl } from '../../config/messagingContracts.js';
 
 /**
  * Renders non-destructive freehand brush & eraser strokes onto a transparent
@@ -354,7 +355,7 @@ export const VibeRenderer = memo(function VibeRenderer({
   const resolvedEventLocation = eventData?.location || vibe?.location || null;
   const resolvedEventDescription = eventData?.description || (eventData?.title && vibe?.caption && vibe.caption !== eventData.title ? vibe.caption : null);
   const resolvedEventCtaText = eventData?.ctaText || vibe?.ctaText || 'RSVP / Details';
-  const resolvedEventCtaUrl = eventData?.ctaUrl || vibe?.ctaUrl || vibe?.linkUrl || null;
+  const resolvedEventCtaUrl = sanitizeExternalUrl(eventData?.ctaUrl || vibe?.ctaUrl || vibe?.linkUrl || null);
 
   return (
     <div

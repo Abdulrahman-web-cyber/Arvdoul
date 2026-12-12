@@ -22,11 +22,23 @@ import { resolveCreatorFlag, resolveVerifiedFlag } from '../services/profileRead
 // Cap the ids hydrated in a single pass so a long-lived feed cannot grow the
 // batch without bound; the newest page's authors win.
 const MAX_IDS = 60;
+const MAX_RESOLVED_AUTHORS = 400;
 
 export function useAuthorStanding(posts) {
   const [standing, setStanding] = useState({});
   const requestSeq = useRef(0);
   const resolvedRef = useRef(new Set());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleSessionClear = () => {
+      requestSeq.current += 1;
+      resolvedRef.current.clear();
+      setStanding({});
+    };
+    window.addEventListener('arvdoul:session-clear', handleSessionClear);
+    return () => window.removeEventListener('arvdoul:session-clear', handleSessionClear);
+  }, []);
 
   const authorIds = [];
   const seen = new Set();
@@ -50,18 +62,33 @@ export function useAuthorStanding(posts) {
         const { getSocialGraphService } = await import('../services/socialGraphService.js');
         const profiles = await getSocialGraphService().hydrateProfiles(ids);
         if (cancelled || seq !== requestSeq.current) return;
-        for (const id of ids) resolvedRef.current.add(id);
+        for (const id of ids) {
+          resolvedRef.current.delete(id);
+          resolvedRef.current.add(id);
+        }
+        while (resolvedRef.current.size > MAX_RESOLVED_AUTHORS) {
+          const oldestId = resolvedRef.current.values().next().value;
+          if (!oldestId) break;
+          resolvedRef.current.delete(oldestId);
+        }
         setStanding((prev) => {
           const next = { ...prev };
           for (const profile of profiles || []) {
             if (!profile) continue;
             const uid = profile.uid || profile.id;
             if (!uid) continue;
+            if (uid in next) delete next[uid];
             next[uid] = {
               isVerified: resolveVerifiedFlag(profile),
               isCreator: resolveCreatorFlag(profile, {}, profile.level ?? null),
               isPremium: Boolean(profile.isPremium || profile.subscription),
             };
+          }
+          const keys = Object.keys(next);
+          if (keys.length > MAX_RESOLVED_AUTHORS) {
+            for (const dropKey of keys.slice(0, keys.length - MAX_RESOLVED_AUTHORS)) {
+              delete next[dropKey];
+            }
           }
           return next;
         });

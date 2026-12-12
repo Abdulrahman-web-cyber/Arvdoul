@@ -3,13 +3,20 @@
 import { logger as __log } from '../utils/Logger.js';
 import { create } from 'zustand';
 import { produce } from 'immer';
-import messagingService from '../services/messagesService';
 import {
   saveScopedDraft,
   loadScopedDraft,
   clearScopedDraft,
   MESSAGE_DELIVERY_STATES,
 } from '../config/messagingContracts.js';
+
+let _messagingServicePromise = null;
+async function loadMessagingService() {
+  if (!_messagingServicePromise) {
+    _messagingServicePromise = import('../services/messagesService').then((m) => m.default || m);
+  }
+  return _messagingServicePromise;
+}
 
 export const useMessagingStore = create((set, get) => ({
   conversations: [],
@@ -53,6 +60,7 @@ export const useMessagingStore = create((set, get) => ({
       // page. A plain reload (e.g. after creating a conversation) must refetch
       // page 1; otherwise the store's stale cursor was sent and the list
       // silently appended an old page instead of refreshing.
+      const messagingService = await loadMessagingService();
       const result = await messagingService.getUserConversations(userId, {
         limit: options.limit || 20,
         startAfter: options.startAfter || null,
@@ -113,6 +121,7 @@ export const useMessagingStore = create((set, get) => ({
     );
 
     try {
+      const messagingService = await loadMessagingService();
       const result = await messagingService.getMessages(conversationId, {
         limit: options.limit || 30,
         startAfter: cursor,
@@ -236,6 +245,7 @@ export const useMessagingStore = create((set, get) => ({
     );
 
     try {
+      const messagingService = await loadMessagingService();
       const result = await messagingService.sendMessage(conversationId, messageData, {
         ...options,
         idempotencyKey: options.idempotencyKey || optimisticId,
@@ -391,6 +401,7 @@ export const useMessagingStore = create((set, get) => ({
     };
 
     try {
+      const messagingService = await loadMessagingService();
       const result = await messagingService.sendMessage(conversationId, payload, {
         ...options,
         idempotencyKey: target._retryIdempotencyKey || failedMessageId,
@@ -461,6 +472,7 @@ export const useMessagingStore = create((set, get) => ({
     );
 
     try {
+      const messagingService = await loadMessagingService();
       await messagingService.reactToMessage(conversationId, messageId, userId, reaction);
     } catch (error) {
       if (previousReactions !== null) {
@@ -496,6 +508,7 @@ export const useMessagingStore = create((set, get) => ({
     );
 
     try {
+      const messagingService = await loadMessagingService();
       await messagingService.deleteMessage(messageId, conversationId, userId, forEveryone);
     } catch (error) {
       await get().loadMessages(conversationId);
@@ -518,6 +531,7 @@ export const useMessagingStore = create((set, get) => ({
     );
 
     try {
+      const messagingService = await loadMessagingService();
       await messagingService.editMessage(messageId, conversationId, userId, newContent);
     } catch (error) {
       await get().loadMessages(conversationId);
@@ -527,6 +541,7 @@ export const useMessagingStore = create((set, get) => ({
   },
 
   markConversationAsRead: async (conversationId, userId) => {
+    const messagingService = await loadMessagingService();
     const resolvedUid = userId || messagingService.getService?.()?.auth?.currentUser?.uid;
     if (!resolvedUid) return;
     set(
@@ -546,6 +561,7 @@ export const useMessagingStore = create((set, get) => ({
 
   togglePinConversation: async (conversationId, userId, currentlyPinned) => {
     if (!conversationId || !userId) return;
+    const messagingService = await loadMessagingService();
     if (currentlyPinned) await messagingService.unpinConversation(conversationId, userId);
     else await messagingService.pinConversation(conversationId, userId);
     set(
@@ -563,6 +579,7 @@ export const useMessagingStore = create((set, get) => ({
 
   toggleMuteConversation: async (conversationId, userId, currentlyMuted) => {
     if (!conversationId || !userId) return;
+    const messagingService = await loadMessagingService();
     if (currentlyMuted) await messagingService.unmuteConversation(conversationId, userId);
     else await messagingService.muteConversation(conversationId, userId);
     set(
@@ -580,6 +597,7 @@ export const useMessagingStore = create((set, get) => ({
 
   toggleArchiveConversation: async (conversationId, userId, currentlyArchived) => {
     if (!conversationId || !userId) return;
+    const messagingService = await loadMessagingService();
     if (currentlyArchived) await messagingService.unarchiveConversation(conversationId, userId);
     else await messagingService.archiveConversation(conversationId, userId);
     set(
@@ -649,6 +667,7 @@ export const useMessagingStore = create((set, get) => ({
   },
 
   deleteConversation: async (conversationId, userId) => {
+    const messagingService = await loadMessagingService();
     const resolvedUid = userId || messagingService.getService?.()?.auth?.currentUser?.uid;
     if (!conversationId || !resolvedUid) return { success: false };
     const result = await messagingService.deleteConversation(conversationId, resolvedUid);
@@ -682,6 +701,7 @@ export const useMessagingStore = create((set, get) => ({
   },
 
   sendMessageGift: async ({ conversationId, recipientId, giftType, note = '' }) => {
+    const messagingService = await loadMessagingService();
     const result = await messagingService.sendMessageGift({
       conversationId,
       recipientId,

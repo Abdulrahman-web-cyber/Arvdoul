@@ -6,11 +6,12 @@ import { logIgnored } from '../../utils/logIgnored.js';
 // Unifies Followers, Following, Mutual Friends, and Owner Discover tabs with real backend telemetry,
 // cursor pagination, and privacy capability governance.
 
-import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef, useDeferredValue } from "react";
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
+import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { cn } from '../../lib/utils';
 import {
   Search,
@@ -56,6 +57,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   const location = useLocation();
   const { theme } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
+  const { blurEnabled } = useAdaptiveMaterial();
   const isDark = theme !== 'light';
 
   const { user: authUser, userProfile, authInitialized } = useAuth();
@@ -1547,8 +1549,10 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
 
   const combinedRequestsCount = receivedFriendRequests.length + followRequests.length;
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   const normalizedRequestItems = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
+    const q = deferredSearchQuery.toLowerCase().trim();
     const filterBySearch = (item) => {
       if (!q) return true;
       const peer = item.peerProfile || {};
@@ -1560,7 +1564,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       friend: receivedFriendRequests.filter(filterBySearch),
       follow: followRequests.filter(filterBySearch),
     };
-  }, [receivedFriendRequests, followRequests, searchQuery]);
+  }, [receivedFriendRequests, followRequests, deferredSearchQuery]);
 
   const currentItems = useMemo(() => {
     if (activeTab === 'requests' && tabVisible.requests) {
@@ -1572,15 +1576,15 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     else if (activeTab === 'friends' && tabVisible.friends) rawList = friends;
     else if (activeTab === 'discover' && tabVisible.discover) rawList = suggestions;
 
-    if (!searchQuery.trim()) return rawList;
-    const q = searchQuery.toLowerCase().trim();
+    if (!deferredSearchQuery.trim()) return rawList;
+    const q = deferredSearchQuery.toLowerCase().trim();
     return rawList.filter((item) => {
       const name = (item.displayName || '').toLowerCase();
       const user = (item.username || '').toLowerCase();
       const bio = (item.bio || '').toLowerCase();
       return name.includes(q) || user.includes(q) || bio.includes(q);
     });
-  }, [activeTab, tabVisible, followers, following, friends, suggestions, normalizedRequestItems, searchQuery]);
+  }, [activeTab, tabVisible, followers, following, friends, suggestions, normalizedRequestItems, deferredSearchQuery]);
 
   // Tab badges are totals, not page sizes. The loaded arrays hold at most one
   // page (PAGE_SIZE), so `followers.length` told a 1,200-follower account it had
@@ -2097,7 +2101,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                       className={cn(
                         "p-3.5 sm:p-4 rounded-2xl border transition-colors flex flex-wrap sm:flex-nowrap items-center justify-between gap-3",
                         isDark
-                          ? "bg-white/[0.025] hover:bg-white/[0.05] backdrop-blur-2xl border-white/[0.08] hover:border-white/15"
+                          ? cn("bg-[#0B1435]/85 hover:bg-white/[0.06] border-white/[0.08] hover:border-white/15", blurEnabled && "backdrop-blur-md")
                           : "bg-white hover:bg-slate-50/80 border-slate-200/80 hover:border-slate-300"
                       )}
                     >
@@ -2183,7 +2187,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                       className={cn(
                         "p-3.5 sm:p-4 rounded-2xl border transition-colors flex flex-wrap sm:flex-nowrap items-center justify-between gap-3",
                         isDark
-                          ? "bg-white/[0.025] hover:bg-white/[0.05] backdrop-blur-2xl border-white/[0.08] hover:border-white/15"
+                          ? cn("bg-[#0B1435]/85 hover:bg-white/[0.06] border-white/[0.08] hover:border-white/15", blurEnabled && "backdrop-blur-md")
                           : "bg-white hover:bg-slate-50/80 border-slate-200/80 hover:border-slate-300"
                       )}
                     >
@@ -2273,7 +2277,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                   className={cn(
                     "p-3.5 sm:p-4 rounded-2xl border transition-colors flex items-center justify-between gap-3",
                     isDark
-                      ? "bg-white/[0.025] hover:bg-white/[0.05] backdrop-blur-2xl border-white/[0.08] hover:border-white/15"
+                      ? "bg-[#0B1435]/85 hover:bg-white/[0.06] border-white/[0.08] hover:border-white/15"
                       : "bg-white hover:bg-slate-50/80 border-slate-200/80 hover:border-slate-300"
                   )}
                 >

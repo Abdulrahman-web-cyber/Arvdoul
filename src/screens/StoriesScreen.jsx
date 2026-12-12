@@ -49,6 +49,7 @@ import VibeRenderer from '../components/vibes/VibeRenderer.jsx';
 import VibeArchiveModal from '../components/vibes/VibeArchiveModal.jsx';
 import { readWarmStories, writeWarmStories } from '../utils/localContentCache.js';
 import { StoriesSkeleton } from '../components/UI/Skeleton.jsx';
+import { getAdaptiveTuning, getDeviceCapabilities } from '../utils/deviceCapabilities.js';
 
 const GRID_SCROLL_KEY = 'arvdoul_vibes_grid_scroll';
 
@@ -839,9 +840,13 @@ export default function StoriesScreen() {
     ? String(rawActiveLink).trim()
     : null;
 
-  // Nearby preloading ONLY (next 1-2 slides' images; zero bulk prefetching)
+  // Nearby preloading ONLY (next 1-2 slides' images; skipped on Save-Data / Lite Mode / poor network)
   useEffect(() => {
     if (activeStoryIndex === null || !currentStory) return;
+    const tuning = getAdaptiveTuning();
+    const caps = getDeviceCapabilities();
+    if (tuning.isLiteMode || caps.saveData || caps.networkQuality === 'poor') return;
+
     const candidates = [];
     const items = currentStory.items || [];
     if (items[activeItemIndex + 1]) candidates.push(items[activeItemIndex + 1]);
@@ -851,6 +856,10 @@ export default function StoriesScreen() {
     }
     for (const slide of candidates.slice(0, 2)) {
       if (slide?.type === 'image' && slide.url && !preloadedUrlsRef.current.has(slide.url)) {
+        if (preloadedUrlsRef.current.size >= 30) {
+          const oldestUrl = preloadedUrlsRef.current.values().next().value;
+          if (oldestUrl) preloadedUrlsRef.current.delete(oldestUrl);
+        }
         preloadedUrlsRef.current.add(slide.url);
         const img = new Image();
         img.referrerPolicy = 'no-referrer';

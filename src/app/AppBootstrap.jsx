@@ -2,24 +2,35 @@ import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/app/AppBootstrap.jsx
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { BrowserRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { MotionConfig } from 'framer-motion';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 import { ThemeProvider, useTheme } from '../context/ThemeContext.jsx';
-import { AuthProvider } from '../context/AuthContext.jsx';
+import { AuthProvider, useAuth } from '../context/AuthContext.jsx';
 import { Toaster } from 'sonner';
 import GlobalErrorBoundary from './GlobalErrorBoundary.jsx';
 import AppRoutes from '../routes/AppRoutes.jsx';
 import OfflineIndicator from '../components/UI/OfflineIndicator.jsx';
-import IncomingCallBanner from '../components/Shared/IncomingCallBanner.jsx';
 import ConfirmProvider from '../components/Shared/ConfirmProvider.jsx';
-import PWAInstallBanner from '../components/common/PWAInstallBanner.jsx';
-import SWUpdateBanner from '../components/common/SWUpdateBanner.jsx';
 import { initAppBackgroundPrefetch } from '../utils/routePrefetcher.js';
 import { getAdaptiveTuning, syncAdaptiveDocumentAttributes } from '../utils/deviceCapabilities.js';
 import { syncQueue } from '../offline/syncEngine.js';
+
+const IncomingCallBanner = lazy(() => import('../components/Shared/IncomingCallBanner.jsx'));
+const PWAInstallBanner = lazy(() => import('../components/common/PWAInstallBanner.jsx'));
+const SWUpdateBanner = lazy(() => import('../components/common/SWUpdateBanner.jsx'));
+
+const IncomingCallBannerGate = () => {
+  const { user } = useAuth();
+  if (!user?.uid) return null;
+  return (
+    <Suspense fallback={null}>
+      <IncomingCallBanner />
+    </Suspense>
+  );
+};
 
 /**
  * System initialization manager
@@ -27,68 +38,33 @@ import { syncQueue } from '../offline/syncEngine.js';
 const SystemInitializer = ({ onReady = () => {} }) => {
   useEffect(() => {
     syncAdaptiveDocumentAttributes();
+    let idleHandle = null;
+    let idleTimer = null;
     const initialize = async () => {
       try {
         __log.info('🚀 Starting Arvdoul system initialization...');
-        
-        // Stage 1: Load essential configurations (non-blocking)
-        
-        // Dynamically import essential services (non-blocking)
+
+        // Stage 1: Load only auth, user profile, and crash listeners eagerly.
         await Promise.allSettled([
           import('../services/authService.js'),
           import('../services/userService.js'),
-          import('../services/storageService.js'),
           // Importing this module constructs the singleton, which attaches the
           // window 'error' / 'unhandledrejection' listeners. Without it, errors
           // thrown outside React's render path (event handlers, async work)
           // were never captured anywhere.
           import('../services/crashReportingService.js')
         ]);
-        
+
         // Stage 2: Load Firebase in background (non-critical)
-        
-        // Initialize Firebase in background - don't block app startup
         const firebaseInit = async () => {
           try {
             const { initializeFirebase } = await import('../firebase/firebase.js');
             await initializeFirebase();
           } catch (error) {
             __log.warn('⚠️ Background Firebase init:', error.message);
-            // Continue anyway - auth system will handle reconnection
           }
         };
-        
-        // Don't await - let it run in background
         firebaseInit();
-
-        // Feature flags: pull Firebase Remote Config in the background and
-        // subscribe to the server-governed `feature_flags` overrides so a kill
-        // switch applies to every signed-in user. Until either resolves (or
-        // fails), the static defaults are active, so nothing blocks startup.
-        const featureFlagsInit = async () => {
-          try {
-            const { featureFlagService } = await import('../services/featureFlagService.js');
-            await featureFlagService.init();
-            const { getFirestoreInstance } = await import('../firebase/firebase.js');
-            const firestore = await getFirestoreInstance();
-            await featureFlagService.attachFirestoreOverrides(firestore);
-          } catch (error) {
-            __log.warn('⚠️ Feature flags init failed (defaults active):', error.message);
-          }
-        };
-        featureFlagsInit();
-
-        // Real User Monitoring: wire Core Web Vitals + route timings into the
-        // metrics pipeline (best-effort; never blocks startup).
-        const rumInit = async () => {
-          try {
-            const { rumService } = await import('../services/rumService.js');
-            rumService.attachToMetrics();
-          } catch (error) {
-            __log.warn('⚠️ RUM init failed:', error.message);
-          }
-        };
-        rumInit();
 
         // Wire the global offline-queue drain. Wait for auth persistence + initial
         // session restoration so cold-start signed-in reloads still drain queued ops.
@@ -131,8 +107,28 @@ const SystemInitializer = ({ onReady = () => {} }) => {
         };
         wireOfflineDrain();
 
-        // Schedule proactive warm-cache sweeping & adaptive background prefetch once idle
+        // Defer feature flags, RUM, storage warm-up, route prefetching & warm-cache sweep
+        // until after first paint settles so splash/auth startup has zero main-thread competition.
         const runIdleWarmMaintenance = () => {
+          import('../services/storageService.js').catch(logIgnored('src/app/AppBootstrap.jsx:storageWarm'));
+
+          import('../services/featureFlagService.js')
+            .then(async ({ featureFlagService }) => {
+              await featureFlagService.init();
+              const { getFirestoreInstance } = await import('../firebase/firebase.js');
+              const firestore = await getFirestoreInstance();
+              await featureFlagService.attachFirestoreOverrides(firestore);
+            })
+            .catch((error) => {
+              __log.warn('⚠️ Feature flags init failed (defaults active):', error.message);
+            });
+
+          import('../services/rumService.js')
+            .then(({ rumService }) => rumService.attachToMetrics())
+            .catch((error) => {
+              __log.warn('⚠️ RUM init failed:', error.message);
+            });
+
           const adaptive = getAdaptiveTuning();
           if (!adaptive.isLiteMode && !adaptive.saveData && adaptive.networkQuality !== 'poor') {
             initAppBackgroundPrefetch();
@@ -148,25 +144,27 @@ const SystemInitializer = ({ onReady = () => {} }) => {
             .catch(logIgnored('src/app/AppBootstrap.jsx:135'));
         };
         if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-          window.requestIdleCallback(runIdleWarmMaintenance, { timeout: 600 });
+          idleHandle = window.requestIdleCallback(runIdleWarmMaintenance, { timeout: 900 });
         } else {
-          setTimeout(runIdleWarmMaintenance, 120);
+          idleTimer = setTimeout(runIdleWarmMaintenance, 250);
         }
 
-        // Stage 3: Complete
         __log.info('✅ System initialization complete');
         onReady();
         return () => {
           if (typeof unsubDrainAuth === 'function') unsubDrainAuth();
+          if (idleHandle !== null && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+            window.cancelIdleCallback(idleHandle);
+          }
+          if (idleTimer !== null) clearTimeout(idleTimer);
         };
-        
+
       } catch (error) {
         __log.error('❌ System initialization error:', error);
-        onReady(); // Continue anyway - error boundaries will handle
+        onReady();
       }
     };
-    
-    // Start initialization immediately
+
     let cleanupDrain = null;
     initialize().then((cleanup) => {
       if (typeof cleanup === 'function') cleanupDrain = cleanup;
@@ -175,7 +173,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
       if (typeof cleanupDrain === 'function') cleanupDrain();
     };
   }, [onReady]);
-  
+
   return null;
 };
 
@@ -257,15 +255,17 @@ export default function AppBootstrap() {
                 {/* Global offline sync indicator */}
                 <OfflineIndicator />
 
-              {/* Incoming 1:1 call ring (subscribes to ringing calls for the callee) */}
-              <IncomingCallBanner />
-              
-              {/* PWA Install and Update Banners */}
-              <PWAInstallBanner />
-              <SWUpdateBanner />
-              
-              {/* Frosted glassmorphic, theme-adaptive toast notifications */}
-              <ThemedToaster />
+                {/* Incoming 1:1 call ring (only loaded/subscribed once signed in) */}
+                <IncomingCallBannerGate />
+
+                {/* PWA Install and Update Banners */}
+                <Suspense fallback={null}>
+                  <PWAInstallBanner />
+                  <SWUpdateBanner />
+                </Suspense>
+
+                {/* Frosted glassmorphic, theme-adaptive toast notifications */}
+                <ThemedToaster />
               </ConfirmProvider>
             </AuthProvider>
           </BrowserRouter>

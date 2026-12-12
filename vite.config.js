@@ -118,8 +118,33 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/scheduler/') ||
+            id.includes('node_modules/react-router') ||
+            id.includes('node_modules/react-helmet-async')
+          ) {
+            return 'react-vendor';
+          }
           if (id.includes('node_modules/konva') || id.includes('node_modules/react-konva')) {
             return 'konva-vendor';
+          }
+          if (id.includes('node_modules/@tiptap') || id.includes('node_modules/prosemirror-')) {
+            return 'tiptap-vendor';
+          }
+          if (
+            id.includes('node_modules/marked') ||
+            id.includes('node_modules/dompurify') ||
+            id.includes('node_modules/react-markdown')
+          ) {
+            return 'markdown-vendor';
+          }
+          if (id.includes('node_modules/@stripe')) {
+            return 'stripe-vendor';
+          }
+          if (id.includes('node_modules/hls.js')) {
+            return 'hls-vendor';
           }
           if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
             if (id.includes('firestore')) return 'firebase-firestore';

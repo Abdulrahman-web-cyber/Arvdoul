@@ -10,11 +10,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
+const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
 
 async function emulatorReachable() {
+  if (!emulatorHost) return false;
   try {
     const res = await fetch(`http://${emulatorHost}/`);
+    const serverHeader = res.headers.get('server') || '';
+    if (serverHeader.toLowerCase().includes('nginx')) return false;
     return res.ok || res.status === 200;
   } catch {
     return false;

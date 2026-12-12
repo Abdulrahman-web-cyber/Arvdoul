@@ -22,6 +22,7 @@ import { SparksSkeleton } from '../UI/Skeleton.jsx';
 import { getAdaptiveTuning, getDeviceCapabilities } from '../../utils/deviceCapabilities.js';
 import { writeWarmSparks } from '../../utils/localContentCache.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { LazyImage } from '../Shared/LazyImage';
 import {
   useSparkViewTracking,
   useSparkCreatorFollowMap,
@@ -378,32 +379,55 @@ const VideoFeed = memo(({
         style={{ scrollSnapType: 'y mandatory', scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
         {videos.length > 0 ? (
-          videos.map((video, index) => (
-            <div
-              key={video.id}
-              className="h-full w-full flex-shrink-0 snap-start relative"
-              style={{ scrollSnapAlign: 'start' }}
-            >
-              <VideoCard
-                video={video}
-                isActive={index === safeIndex}
-                autoPlay={autoPlayEnabled && index === safeIndex}
-                followedByViewer={Boolean(followStates.get(video.userId || video.authorId || video.creator?.id)?.isFollowing)}
-                requestPending={followStates.get(video.userId || video.authorId || video.creator?.id)?.requestStatus === 'pending'}
-                onLike={() => handleLike(video)}
-                onComment={() => handleComment(video)}
-                onShare={() => handleShare(video)}
-                onSave={() => handleSave(video)}
-                onGift={() => handleGift(video)}
-                onReport={() => handleReport(video)}
-                onFollow={(_creator, nextState) => {
-                  const creatorId = video.userId || video.authorId || video.creator?.id;
-                  if (!creatorId || !nextState) return;
-                  setCreatorFollowState(creatorId, nextState);
-                }}
-              />
-            </div>
-          ))
+          videos.map((video, index) => {
+            const tuning = getAdaptiveTuning();
+            const caps = getDeviceCapabilities();
+            const windowRadius = (tuning.isLiteMode || caps.saveData || caps.networkQuality === 'poor') ? 1 : 2;
+            const withinWindow = Math.abs(index - safeIndex) <= windowRadius;
+            const posterSrc = video?.thumbnailUrl || video?.thumbnail || video?.poster || '';
+            return (
+              <div
+                key={video.id}
+                className="h-full w-full flex-shrink-0 snap-start relative"
+                style={{ scrollSnapAlign: 'start' }}
+              >
+                {withinWindow ? (
+                  <VideoCard
+                    video={video}
+                    isActive={index === safeIndex}
+                    autoPlay={autoPlayEnabled && index === safeIndex}
+                    followedByViewer={Boolean(followStates.get(video.userId || video.authorId || video.creator?.id)?.isFollowing)}
+                    requestPending={followStates.get(video.userId || video.authorId || video.creator?.id)?.requestStatus === 'pending'}
+                    onLike={() => handleLike(video)}
+                    onComment={() => handleComment(video)}
+                    onShare={() => handleShare(video)}
+                    onSave={() => handleSave(video)}
+                    onGift={() => handleGift(video)}
+                    onReport={() => handleReport(video)}
+                    onFollow={(_creator, nextState) => {
+                      const creatorId = video.userId || video.authorId || video.creator?.id;
+                      if (!creatorId || !nextState) return;
+                      setCreatorFollowState(creatorId, nextState);
+                    }}
+                  />
+                ) : (
+                  <div
+                    className={`h-full w-full flex items-center justify-center ${
+                      isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'
+                    }`}
+                  >
+                    {posterSrc ? (
+                      <LazyImage
+                        src={posterSrc}
+                        alt={video?.title || 'Spark preview'}
+                        className="w-full h-full lg:max-w-[440px] lg:aspect-[9/16] lg:rounded-3xl object-cover opacity-80"
+                      />
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            );
+          })
         ) : !loading && !error ? (
           <EmptyState onRefresh={onRefresh} isDark={isDark} motionEnabled={motionEnabled} />
         ) : null}

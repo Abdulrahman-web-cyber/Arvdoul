@@ -214,6 +214,17 @@ class UltimateFeedService {
     return promise;
   }
 
+  _setBoundedMap(map, key, value, maxSize = 40) {
+    if (!map || key === undefined || key === null) return;
+    if (map.has(key)) map.delete(key);
+    map.set(key, value);
+    while (map.size > maxSize) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
+    }
+  }
+
   async _initWithTimeout() {
     try {
       await raceWithTimeout(this._init(), 5000, { timeoutError: 'Init timeout' });
@@ -553,14 +564,14 @@ class UltimateFeedService {
             notInterested: data.notInterested ?? [],
             topicStreaks: data.topicStreaks ?? {},
           };
-          this.sessionStateCache.set(userId, { state, ts: Date.now() });
+          this._setBoundedMap(this.sessionStateCache, userId, { state, ts: Date.now() }, 20);
           return state;
         }
       } catch (e) {
         logger.warn('Feed session state read failed; starting a fresh session', { userId, error: e?.message });
       }
       const fallback = { sessionSeed: Math.random(), lastAuthor: null, seenPosts: [], hiddenPosts: [], notInterested: [], topicStreaks: {} };
-      this.sessionStateCache.set(userId, { state: fallback, ts: Date.now() });
+      this._setBoundedMap(this.sessionStateCache, userId, { state: fallback, ts: Date.now() }, 20);
       return fallback;
     });
   }
@@ -568,7 +579,7 @@ class UltimateFeedService {
   async _saveSessionState(userId, state, immediate = false) {
     if (this.offlineMode) return;
     if (!state) return;
-    this.sessionStateCache.set(userId, { state, ts: Date.now() });
+    this._setBoundedMap(this.sessionStateCache, userId, { state, ts: Date.now() }, 20);
     const save = async () => {
       try {
         await this._ensureInitialized();
@@ -587,7 +598,7 @@ class UltimateFeedService {
 
   _mergeSeenPosts(userId, persisted) {
     let hist = this.feedHistory.get(userId);
-    if (!hist) { hist = { posts: [], timestamp: Date.now() }; this.feedHistory.set(userId, hist); }
+    if (!hist) { hist = { posts: [], timestamp: Date.now() }; this._setBoundedMap(this.feedHistory, userId, hist, 20); }
     const existingIds = new Set(hist.posts.map(p => p.id));
     persisted.forEach(id => {
       if (!existingIds.has(id)) { hist.posts.unshift({ id }); existingIds.add(id); }
@@ -1513,7 +1524,7 @@ class UltimateFeedService {
           .filter((post) => this._isPostVisibleForViewer(post, userId, hiddenAuthors))
           .map(post => ({ ...post, _source: 'ml' }));
         const payload = { feed, nextCursor: data.nextCursor, hasMore: data.hasMore ?? Boolean(data.nextCursor) };
-        this.mlCache.set(cacheKey, { data: payload, timestamp: Date.now() });
+        this._setBoundedMap(this.mlCache, cacheKey, { data: payload, timestamp: Date.now() }, 30);
         return payload;
       }
     } catch (error) {
@@ -2168,7 +2179,7 @@ class UltimateFeedService {
     let history = this.feedHistory.get(userId);
     if (!history) {
       history = { posts: [], timestamp: Date.now() };
-      this.feedHistory.set(userId, history);
+      this._setBoundedMap(this.feedHistory, userId, history, 20);
     }
     history.posts.unshift(...posts);
     if (history.posts.length > 500) history.posts = history.posts.slice(0, 500);
@@ -2264,7 +2275,7 @@ class UltimateFeedService {
     this._setLastAuthor(userId, lastAuthor);
     const state = this.userFeedState.get(userId) || {};
     state.topicStreaks = topicStreakCounts;
-    this.userFeedState.set(userId, state);
+    this._setBoundedMap(this.userFeedState, userId, state, 20);
 
     return diversified;
   }
@@ -2470,7 +2481,7 @@ class UltimateFeedService {
   _setLastAuthor(userId, authorId) {
     const state = this.userFeedState.get(userId) || {};
     state.lastAuthor = authorId;
-    this.userFeedState.set(userId, state);
+    this._setBoundedMap(this.userFeedState, userId, state, 20);
   }
 
   async _getUserPreferencesCached(userId) {
@@ -2484,7 +2495,7 @@ class UltimateFeedService {
         const prefsRef = doc(this.firestore, 'user_preferences', userId);
         const prefsSnap = await getDoc(prefsRef);
         if (prefsSnap.exists()) {
-          this.userPreferences.set(cacheKey, { data: prefsSnap.data(), timestamp: Date.now() });
+          this._setBoundedMap(this.userPreferences, cacheKey, { data: prefsSnap.data(), timestamp: Date.now() }, 20);
           return prefsSnap.data();
         }
       } catch (e) {
@@ -2918,7 +2929,7 @@ class UltimateFeedService {
   _cacheAd(ad, userId, adIndex) {
     if (!ad) return;
     const cacheKey = `ad_${userId}_${adIndex}`;
-    this.adCache.set(cacheKey, { ad, timestamp: Date.now() });
+    this._setBoundedMap(this.adCache, cacheKey, { ad, timestamp: Date.now() }, 50);
   }
 
   async _prefetchAds(userId, count = FEED_CONFIG.MONETISATION.AD_PREFETCH_BATCH) {
@@ -2940,7 +2951,7 @@ class UltimateFeedService {
     const now = Date.now();
     const last = this.lastRequestTime.get(key) || 0;
     if (now - last < 1000) return false;
-    this.lastRequestTime.set(key, now);
+    this._setBoundedMap(this.lastRequestTime, key, now, 100);
     return true;
   }
 

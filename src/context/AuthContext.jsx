@@ -468,6 +468,22 @@ export function AuthProvider({ children }) {
     useSearchStore.getState().clearSession();
     useVideoStore.getState().clearSession();
     clearUserDataRef.current();
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('arvdoul:session-clear'));
+      } catch {
+        /* ignore custom event failure */
+      }
+    }
+    import('../utils/CountersManager.js')
+      .then(({ countersManager }) => countersManager?.clearCache?.())
+      .catch((err) => __log.warn('[Auth] counters cache clear failed', err?.message));
+    import('../services/searchService.js')
+      .then(({ getSearchService }) => getSearchService?.()?.clearCache?.())
+      .catch((err) => __log.warn('[Auth] search cache clear failed', err?.message));
+    import('../services/feedService.js')
+      .then(({ feedService }) => feedService?.clearCache?.())
+      .catch((err) => __log.warn('[Auth] feed cache clear failed', err?.message));
     import('../services/communityService.js')
       .then(({ getCommunityService }) => getCommunityService?.()?.clearCache?.())
       .catch((err) => __log.warn('[Auth] community cache clear failed', err?.message));

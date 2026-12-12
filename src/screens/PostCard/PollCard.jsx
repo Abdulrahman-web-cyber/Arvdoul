@@ -2,14 +2,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertCircle, Check, Clock, Lock } from 'lucide-react';
-import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT, tokens } from '../../design-system/tokens.js';
 
 const GRADIENT = typeof BRAND_GRADIENT === 'string' && /gradient\(/i.test(BRAND_GRADIENT) && !/[;{}]/.test(BRAND_GRADIENT)
   ? BRAND_GRADIENT
   : undefined;
 
 const STYLES = `
-.pc{--pc-accent:#4431F7;--pc-grad:linear-gradient(90deg,#8B1EF3,#4431F7 55%,#055BFB);
+.pc{--pc-accent:${tokens.color.brand.indigo};--pc-grad:${GRADIENT || BRAND_GRADIENT};
   position:relative;box-sizing:border-box;width:100%;min-width:0;padding:14px 16px;border-radius:20px;
   display:flex;flex-direction:column;gap:12px;color:inherit;font-family:inherit;
   border:1px solid rgba(127,127,127,0.22);border:1px solid var(--pc-border,color-mix(in srgb,currentColor 13%,transparent));
@@ -128,12 +128,14 @@ function normaliseOptions(rawOptions) {
     const key = String(id);
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({
+    const entry = {
       id,
       key,
-      text: isString ? (opt.trim() || '—') : labelOf(opt),
+      text: opt?.text ?? opt?.label ?? '—',
       votes: isString ? 0 : toCount(opt?.votes),
-    });
+    };
+    entry.text = isString ? (opt.trim() || '—') : labelOf(opt);
+    out.push(entry);
   });
   return out;
 }
@@ -282,7 +284,7 @@ const PollCard = React.memo(({
   const { results, leaderKeys, total } = useMemo(() => computeResults(view.options, view.total), [view.options, view.total]);
   const showResults = total > 0;
   const hasVoted = view.userVote.length > 0;
-  const singleLocked = !isMulti && hasVoted;
+  const hasSingleVoted = !isMulti && hasVoted;
 
   const handleVote = useCallback(async (option) => {
     if (pendingRef.current) return;
@@ -291,7 +293,7 @@ const PollCard = React.memo(({
     if (isClosed) { setError('This poll is closed.'); return; }
     if (!view.options.some((o) => o.key === option.key)) return;
     if (view.userVote.includes(option.key)) return;
-    if (singleLocked) return;
+    if (hasSingleVoted) return;
 
     const version = ++versionRef.current;
     pendingRef.current = true;
@@ -312,15 +314,15 @@ const PollCard = React.memo(({
     try {
       const result = await onVote(postId, option.id);
       if (!current()) return;
-      const res = result && typeof result === 'object' ? result : {};
-      const serverOptions = Array.isArray(res.options) ? normaliseOptions(res.options) : null;
-      const serverUserVote = res.userVote !== undefined && res.userVote !== null ? normaliseUserVote(res.userVote) : null;
-      const hasServerTotal = res.totalVotes !== undefined && res.totalVotes !== null;
+      const voteResult = result && typeof result === 'object' ? result : null;
+      const serverOptions = Array.isArray(voteResult?.options) ? normaliseOptions(voteResult.options) : null;
+      const serverUserVote = voteResult?.userVote !== undefined && voteResult?.userVote !== null ? normaliseUserVote(voteResult.userVote) : null;
+      const hasServerTotal = voteResult?.totalVotes !== undefined && voteResult?.totalVotes !== null;
 
-      if (res.alreadyVoted) {
+      if (voteResult?.alreadyVoted) {
         setView({
           options: serverOptions && serverOptions.length ? serverOptions : prev.options,
-          total: hasServerTotal ? toCount(res.totalVotes) : prev.total,
+          total: hasServerTotal ? toCount(voteResult.totalVotes) : prev.total,
           userVote: serverUserVote && serverUserVote.length ? serverUserVote : prev.userVote,
         });
         setError('You’ve already voted in this poll.');
@@ -328,7 +330,7 @@ const PollCard = React.memo(({
       }
       setView((cur) => ({
         options: serverOptions && serverOptions.length ? serverOptions : cur.options,
-        total: hasServerTotal ? toCount(res.totalVotes) : cur.total,
+        total: hasServerTotal ? toCount(voteResult.totalVotes) : cur.total,
         userVote: serverUserVote && serverUserVote.length ? serverUserVote : cur.userVote,
       }));
       setLive('Vote recorded');
@@ -347,7 +349,7 @@ const PollCard = React.memo(({
         setPendingKey(null);
       }
     }
-  }, [currentUser, onVote, onAnalytics, isClosed, isMulti, postId, singleLocked, view]);
+  }, [currentUser, onVote, onAnalytics, isClosed, isMulti, postId, hasSingleVoted, view]);
 
   const rootStyle = useMemo(() => {
     const style = {};
@@ -404,8 +406,8 @@ const PollCard = React.memo(({
           const isLeader = showResults && leaderKeys.includes(opt.key);
           const isTie = isLeader && leaderKeys.length > 1;
           const isPending = pendingKey === opt.key;
-          const locked = singleLocked && !isSelected;
-          const interactive = !isClosed && !isVoting && !isSelected && !singleLocked;
+          const locked = hasSingleVoted && !isSelected;
+          const interactive = !isClosed && !isVoting && !isSelected && !hasSingleVoted;
           const tag = isLeader ? (isTie ? 'Tied' : 'Leading') : null;
           return (
             <button

@@ -136,7 +136,7 @@ const VideoCard = memo(({
     video,
     signedUrlCacheKey: canonicalId,
     quality,
-    enabled: Boolean(video && (isActive || !video?.muxPlaybackId)),
+    enabled: Boolean(video && isActive),
   });
 
   const isAccessDeniedError = Boolean(
@@ -429,7 +429,7 @@ const VideoCard = memo(({
         <video
           ref={videoRef}
           poster={thumbnail}
-          preload={isActive ? 'auto' : 'metadata'}
+          preload={isActive ? 'auto' : 'none'}
           className="w-full h-full object-cover"
           playsInline
           muted={isMuted}

@@ -743,13 +743,14 @@ service cloud.firestore {
       allow read, update, delete: if isOwner(userId);
       allow create: if false;
     }
+    match /users/{userId}/feeds/{feedItemId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+    }
     match /users/{userId}/{subcollection}/{docId} {
-      // `{subcollection}` also matches `notifications`, so this sibling grant
-      // re-granted create/update on the inbox and voided the explicit
-      // `allow create: if false` above — a client could mint a system_alert
-      // row into its own inbox, or set read:true without decrementing the
-      // unread shard.
-      allow read, write: if isOwner(userId) && subcollection != 'notifications';
+      // `{subcollection}` also matches `notifications` and `feeds`, so this
+      // sibling grant must exclude both to prevent forging inbox/feed items.
+      allow read, write: if isOwner(userId) && subcollection != 'notifications' && subcollection != 'feeds';
     }
     // Message requests (spec §35): id = `${recipientId}_${senderId}`.
     // Create only by the sender; read by either party; respond (accept/
@@ -878,12 +879,18 @@ service cloud.firestore {
       // the Admin SDK, so a client cannot forge a vote or enumerate voters
       // (poll_votes is readable only by the voter, keyed on their own uid).
       match /{subcollection}/{docId} {
-        // Social-signal subcollections (likes/reactions/gifts/saves) are public
+        // Social-signal subcollections (likes/reactions/saves) are public
         // by design. `answer_votes`/`poll_votes` are vote records readable only
-        // by the voter, `saved_by` is server-internal, and `daily_stats` is
+        // by the voter, `saved_by`/`viewers`/`gifts`/`gift_details`/`view_shards`/`like_shards`
+        // are server-managed or governed explicitly, and `daily_stats` is
         // per-post author analytics.
         allow read: if subcollection != 'daily_stats' &&
           subcollection != 'saved_by' &&
+          subcollection != 'viewers' &&
+          subcollection != 'gifts' &&
+          subcollection != 'gift_details' &&
+          subcollection != 'view_shards' &&
+          subcollection != 'like_shards' &&
           postParentReadable(postId) &&
           (subcollection != 'answer_votes' ||
             (isSignedIn() && (
@@ -897,6 +904,11 @@ service cloud.firestore {
           subcollection != 'answer_votes' &&
           subcollection != 'poll_votes' &&
           subcollection != 'saved_by' &&
+          subcollection != 'viewers' &&
+          subcollection != 'gifts' &&
+          subcollection != 'gift_details' &&
+          subcollection != 'view_shards' &&
+          subcollection != 'like_shards' &&
           postParentReadable(postId) &&
           (docId == uid() || docId.matches(uid() + '_.*'));
       }
@@ -2648,25 +2660,15 @@ service cloud.firestore {
       // metadata (and any members-only one) to an anonymous project-config
       // holder. Scope to signed-in; the write rule below still gates the roster.
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && (request.resource.data.host.id == uid() || request.resource.data.userId == uid());
-      // The host owns the space; any signed-in member may change only the
-      // non-authoritative roster (raised hands, participants, listeners,
-      // audience count). Without this carve-out a member's "raise hand" /
-      // "join" write was silently DENIED, so the stage never updated.
-      //
-      // `hasOnly` checks KEY names, not values — on its own it let any signed-in
-      // user REPLACE the whole `participants` array (add/remove anyone, wipe the
-      // roster), and `participants` is what `signaling_rooms` authorises on, so
-      // that was an eavesdrop/DoS on any live space's WebRTC offer/answer. The
-      // roster change is therefore pinned to the caller: removing `uid()` from
-      // both the stored and incoming arrays must leave them identical (the only
-      // permitted difference is the caller's own membership). `audienceCount`
-      // must equal the listener array it summarises, and the listener array may
-      // grow/shrink by at most one entry (the caller).
+      allow create: if isSignedIn() &&
+        request.resource.data.hostId == uid() &&
+        (request.resource.data.host.id == uid() || request.resource.data.userId == uid()) &&
+        request.resource.data.get('tipsTotalCoins', 0) == 0;
       allow update: if isSignedIn() && (
-        resource.data.host.id == uid() ||
-        resource.data.userId == uid() ||
-        isAdmin() ||
+        ((resource.data.host.id == uid() ||
+          resource.data.userId == uid() ||
+          isAdmin()) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['tipsTotalCoins', 'hostId'])) ||
         (
           request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['raisedHands', 'participants', 'listeners', 'audienceCount']) &&
@@ -2700,8 +2702,10 @@ service cloud.firestore {
       // product or the download URL after the fact.
       allow update: if isAdmin() || (isSignedIn() &&
         (resource.data.buyerId == uid() || resource.data.sellerId == uid()) &&
+        resource.data.status in ['pending', 'created', 'awaiting_payment'] &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'amountPaidCoins', 'priceCoins', 'priceUsd', 'buyerId', 'sellerId',
+          'amountPaidCoins', 'amountPaidMinor', 'sellerEarningsMinor', 'stripePaymentIntentId',
+          'priceCoins', 'priceUsd', 'buyerId', 'sellerId',
           'productId', 'product', 'amount', 'downloadUrl', 'purchasedAt', 'createdAt'
         ]));
       allow delete: if isAdmin();
@@ -2872,11 +2876,10 @@ service cloud.firestore {
       allow update, delete: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
     }
 
-    // ==================== GIFTS (client ledger for coin gifts) ====================
+    // ==================== GIFTS (server ledger for coin gifts) ====================
     match /gifts/{giftId} {
       allow read: if isSignedIn() && (resource.data.senderId == uid() || resource.data.recipientId == uid());
-      allow create: if isSignedIn() && request.resource.data.senderId == uid();
-      allow update, delete: if false; // append-only, server-verified
+      allow create, update, delete: if false; // server-verified only
     }
 
     // ==================== INCIDENTS ====================
@@ -2985,8 +2988,10 @@ service cloud.firestore {
       // Same financial-field immutability as marketplace_orders.
       allow update: if isAdmin() || (isSignedIn() &&
         (resource.data.buyerId == uid() || resource.data.sellerId == uid()) &&
+        request.resource.data.status in ['shipped', 'delivered'] &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'amountPaidCoins', 'priceCoins', 'priceUsd', 'buyerId', 'sellerId',
+          'amountPaidCoins', 'amountPaidMinor', 'sellerEarningsMinor', 'stripePaymentIntentId',
+          'priceCoins', 'priceUsd', 'buyerId', 'sellerId',
           'productId', 'product', 'amount', 'downloadUrl', 'purchasedAt', 'createdAt'
         ]));
       allow delete: if isAdmin();

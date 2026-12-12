@@ -1553,7 +1553,7 @@ export default function NotificationsScreen() {
               >
                 <div className={cn(
                   "p-2 rounded-2xl border flex items-center justify-between gap-2 text-xs",
-                  isDark ? "bg-[#03071B]/90 backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200 shadow-sm"
+                  isDark ? cn("bg-[#03071B]/95 border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]", blurEnabled && "backdrop-blur-md") : "bg-white border-slate-200 shadow-sm"
                 )}>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -2338,10 +2338,10 @@ export default function NotificationsScreen() {
                               "relative group rounded-2xl p-3.5 transition-colors border flex items-center justify-between gap-3 cursor-pointer",
                               item.unread
                                 ? isDark
-                                  ? "bg-white/[0.045] backdrop-blur-2xl border-purple-500/30 hover:border-purple-400/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                                  ? "bg-[#0E1844]/90 border-purple-500/30 hover:border-purple-400/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
                                   : "bg-white border-purple-200"
                                 : isDark
-                                  ? "bg-white/[0.02] backdrop-blur-2xl border-white/[0.08] hover:border-white/15"
+                                  ? "bg-[#0B1435]/85 border-white/[0.08] hover:border-white/15"
                                   : "bg-white/80 border-slate-200/80 hover:border-slate-300"
                             )}
                           >

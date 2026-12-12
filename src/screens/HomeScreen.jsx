@@ -1,7 +1,7 @@
 // src/screens/HomeScreen.jsx
 
 import { logger as __log } from '../utils/Logger.js';
-import React, { useState, useEffect, useCallback, useRef, useReducer, useContext, createContext, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback, useRef, useReducer, useContext, createContext, useMemo } from 'react';
 import {
   LOCAL_POSTS_KEY,
   readWarmFeed,
@@ -25,9 +25,10 @@ import { getBalance, watchAd, getAd } from '../services/monetizationService.js';
 import { XP_RULES } from '../shared/levelConfig.cjs';
 import { trackAnalyticsEvent } from '../services/analyticsService';
 import PostCard from './PostCard';
-import CommentsDrawer from './CommentsDrawer';
-import PostOptionsDrawer from './PostOptionsDrawer';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+
+const CommentsDrawer = lazy(() => import('./CommentsDrawer'));
+const PostOptionsDrawer = lazy(() => import('./PostOptionsDrawer'));
 import { triggerHaptic } from '../utils/haptics';
 import { metricsService } from '../services/metricsService.js';
 import LoadingSpinner from '../components/Shared/LoadingSpinner';
@@ -805,6 +806,182 @@ const FeedLoadingBanner = ({ isDark }) => (
     <FeedSkeleton isDark={isDark} />
   </div>
 );
+
+const HomeVirtuosoHeader = React.memo(({ context }) => {
+  if (!context) return null;
+  const {
+    tuning,
+    activeCategoryObj,
+    isFilterShelfOpen,
+    setIsFilterShelfOpen,
+    userCoins,
+    navigate,
+    handleOpenRewardAd,
+    FEED_CATEGORIES,
+    activeFeedTab,
+    setActiveFeedTab,
+  } = context;
+
+  return (
+    <div className="pt-2 pb-2 space-y-2">
+      {/* Compact Collapsible Filter & Monetization Control Bar */}
+      <div className="px-4">
+        <div className={cn(
+          "flex items-center justify-between gap-2 p-1.5 rounded-2xl border shadow-sm",
+          tuning.enableBackdropBlur
+            ? "bg-white/85 dark:bg-[#080F2E]/85 border-slate-200/80 dark:border-white/10 backdrop-blur-md"
+            : "bg-white dark:bg-[#080F2E] border-slate-200 dark:border-white/12"
+        )}>
+          {/* Active Tab Indicator & Arrow Toggle Button */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setIsFilterShelfOpen(prev => !prev);
+            }}
+            className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl bg-arvdoul-purple/10 dark:bg-arvdoul-purple/20 border border-arvdoul-purple/30 text-arvdoul-purple dark:text-purple-200 font-bold text-xs transition-all hover:border-arvdoul-purple/50 cursor-pointer"
+          >
+            <span className="truncate max-w-[130px]">{activeCategoryObj.label}</span>
+            <motion.span
+              animate={{ rotate: isFilterShelfOpen ? 180 : 0 }}
+              transition={{ duration: tuning.enableComplexMotion ? 0.2 : 0 }}
+              className="text-arvdoul-purple dark:text-purple-300"
+            >
+              <ChevronDown className="w-3.5 h-3.5" />
+            </motion.span>
+          </button>
+
+          {/* Monetization Quick Stats: Coins & Rewards */}
+          <div className="flex items-center gap-1.5">
+            {/* Coins Balance */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                navigate('/coins');
+              }}
+              className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold tabular-nums transition-colors cursor-pointer"
+              title="Arvdoul Golden Coins Balance"
+            >
+              <Coins className="w-3.5 h-3.5 text-amber-500" />
+              <span>{userCoins === null ? '—' : userCoins.toLocaleString()}</span>
+            </button>
+
+            {/* Watch Ad / Claim Reward Button */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('medium');
+                handleOpenRewardAd();
+              }}
+              className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold tabular-nums shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
+              title="Watch Sponsored Ad for XP"
+            >
+              <Gift className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">+{XP_RULES.ad_reward_claimed.xp} XP</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible Categories Shelf (Animated) */}
+        <AnimatePresence>
+          {isFilterShelfOpen && (
+            <motion.div
+              key="feed-filter-shelf"
+              initial={tuning.enableComplexMotion ? { opacity: 0, height: 0, y: -6 } : false}
+              animate={{ opacity: 1, height: 'auto', y: 0 }}
+              exit={tuning.enableComplexMotion ? { opacity: 0, height: 0, y: -6 } : { opacity: 1 }}
+              transition={{ duration: tuning.enableComplexMotion ? 0.22 : 0, ease: 'easeOut' }}
+              className="overflow-hidden mt-2"
+            >
+              <div className={cn(
+                "p-3 rounded-2xl border border-purple-500/20 shadow-lg space-y-2",
+                tuning.enableBackdropBlur
+                  ? "bg-white/95 dark:bg-[#080F2E]/95 backdrop-blur-xl"
+                  : "bg-white dark:bg-[#0B1435]"
+              )}>
+                <div className="flex items-center justify-between pb-1 border-b border-gray-100 dark:border-white/5">
+                  <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                    Select Feed View
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Close feed view selector"
+                    onClick={() => setIsFilterShelfOpen(false)}
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-white rounded-xl cursor-pointer"
+                  >
+                    <ChevronUp className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {FEED_CATEGORIES.map((cat) => {
+                    const isSelected = activeFeedTab === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          if (cat.action) {
+                            cat.action();
+                          } else {
+                            setActiveFeedTab(cat.id);
+                          }
+                          setIsFilterShelfOpen(false);
+                        }}
+                        className={cn(
+                          "flex flex-col items-start p-2.5 rounded-xl text-left transition-all cursor-pointer",
+                          isSelected
+                            ? "bg-arvdoul-gradient text-white shadow-md"
+                            : "bg-gray-50 dark:bg-white/5 border border-gray-200/60 dark:border-white/5 text-gray-700 dark:text-gray-300 hover:bg-purple-500/10"
+                        )}
+                      >
+                        <div className="flex items-center justify-between w-full">
+                          <span className="text-xs font-bold">{cat.label}</span>
+                          {isSelected && <Check className="w-3.5 h-3.5 text-white" />}
+                        </div>
+                        <span className={cn(
+                          "text-[10px] mt-0.5 line-clamp-1",
+                          isSelected ? "text-purple-100" : "text-gray-500 dark:text-gray-400"
+                        )}>
+                          {cat.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+});
+
+const HomeVirtuosoFooter = React.memo(({ context }) => {
+  if (!context) return null;
+  if (context.status === STATUS.LOADING_MORE) {
+    return (
+      <div className="flex justify-center py-6">
+        <LoadingSpinner size="md" color="purple" />
+      </div>
+    );
+  }
+  if (context.isTrulyIdle) {
+    return (
+      <p className="text-center text-gray-400 dark:text-gray-600 text-sm py-8">
+        You're all caught up
+      </p>
+    );
+  }
+  return null;
+});
+
+const HOME_VIRTUOSO_COMPONENTS = {
+  Header: HomeVirtuosoHeader,
+  Footer: HomeVirtuosoFooter,
+};
 
 export default function HomeScreen() {
   const navigate = useNavigate();
@@ -2088,7 +2265,21 @@ export default function HomeScreen() {
                 rangeChanged={handleRangeChanged}
                 overscan={Math.max(tuning.overscanPx ?? 0, deviceTier === 'low' ? 140 : 280)}
                 style={{ height: '100%', width: '100%' }}
-                computeItemKey={(index, item) => item.id}
+                computeItemKey={(_index, item) => item.id}
+                context={{
+                  tuning,
+                  activeCategoryObj,
+                  isFilterShelfOpen,
+                  setIsFilterShelfOpen,
+                  userCoins,
+                  navigate,
+                  handleOpenRewardAd,
+                  FEED_CATEGORIES,
+                  activeFeedTab,
+                  setActiveFeedTab,
+                  status,
+                  isTrulyIdle,
+                }}
                 itemContent={(index, post) => (
                   <div className="px-4 pb-4">
                     {index === 1 && <InFeedStoriesModule />}
@@ -2108,261 +2299,112 @@ export default function HomeScreen() {
                     />
                   </div>
                 )}
-                components={{
-                  Header: () => (
-                    <div className="pt-2 pb-2 space-y-2">
-                      {/* Compact Collapsible Filter & Monetization Control Bar */}
-                      <div className="px-4">
-                        <div className={cn(
-                          "flex items-center justify-between gap-2 p-1.5 rounded-2xl border shadow-sm",
-                          tuning.enableBackdropBlur
-                            ? "bg-white/85 dark:bg-[#080F2E]/85 border-slate-200/80 dark:border-white/10 backdrop-blur-md"
-                            : "bg-white dark:bg-[#080F2E] border-slate-200 dark:border-white/12"
-                        )}>
-                          {/* Active Tab Indicator & Arrow Toggle Button */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('light');
-                              setIsFilterShelfOpen(prev => !prev);
-                            }}
-                            className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl bg-arvdoul-purple/10 dark:bg-arvdoul-purple/20 border border-arvdoul-purple/30 text-arvdoul-purple dark:text-purple-200 font-bold text-xs transition-all hover:border-arvdoul-purple/50 cursor-pointer"
-                          >
-                            <span className="truncate max-w-[130px]">{activeCategoryObj.label}</span>
-                            <motion.span
-                              animate={{ rotate: isFilterShelfOpen ? 180 : 0 }}
-                              transition={{ duration: tuning.enableComplexMotion ? 0.2 : 0 }}
-                              className="text-arvdoul-purple dark:text-purple-300"
-                            >
-                              <ChevronDown className="w-3.5 h-3.5" />
-                            </motion.span>
-                          </button>
-
-                          {/* Monetization Quick Stats: Coins & Rewards */}
-                          <div className="flex items-center gap-1.5">
-                            {/* Coins Balance */}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                triggerHaptic('light');
-                                navigate('/coins');
-                              }}
-                              className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold tabular-nums transition-colors cursor-pointer"
-                              title="Arvdoul Golden Coins Balance"
-                            >
-                              <Coins className="w-3.5 h-3.5 text-amber-500" />
-                              <span>{userCoins === null ? '—' : userCoins.toLocaleString()}</span>
-                            </button>
-
-                            {/* Watch Ad / Claim Reward Button */}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                triggerHaptic('medium');
-                                handleOpenRewardAd();
-                              }}
-                              className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold tabular-nums shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
-                              title="Watch Sponsored Ad for XP"
-                            >
-                              <Gift className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">+{XP_RULES.ad_reward_claimed.xp} XP</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Collapsible Categories Shelf (Animated) */}
-                        <AnimatePresence>
-                          {isFilterShelfOpen && (
-                            <motion.div
-                              key="feed-filter-shelf"
-                              initial={tuning.enableComplexMotion ? { opacity: 0, height: 0, y: -6 } : false}
-                              animate={{ opacity: 1, height: 'auto', y: 0 }}
-                              exit={tuning.enableComplexMotion ? { opacity: 0, height: 0, y: -6 } : { opacity: 1 }}
-                              transition={{ duration: tuning.enableComplexMotion ? 0.22 : 0, ease: 'easeOut' }}
-                              className="overflow-hidden mt-2"
-                            >
-                              <div className={cn(
-                                "p-3 rounded-2xl border border-purple-500/20 shadow-lg space-y-2",
-                                tuning.enableBackdropBlur
-                                  ? "bg-white/95 dark:bg-[#080F2E]/95 backdrop-blur-xl"
-                                  : "bg-white dark:bg-[#0B1435]"
-                              )}>
-                                <div className="flex items-center justify-between pb-1 border-b border-gray-100 dark:border-white/5">
-                                  <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
-                                    Select Feed View
-                                  </span>
-                                  <button
-                                    type="button"
-                                    aria-label="Close feed view selector"
-                                    onClick={() => setIsFilterShelfOpen(false)}
-                                    className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-white rounded-xl cursor-pointer"
-                                  >
-                                    <ChevronUp className="w-4 h-4" />
-                                  </button>
-                                </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                  {FEED_CATEGORIES.map((cat) => {
-                                    const isSelected = activeFeedTab === cat.id;
-                                    return (
-                                      <button
-                                        key={cat.id}
-                                        type="button"
-                                        onClick={() => {
-                                          triggerHaptic('light');
-                                          if (cat.action) {
-                                            cat.action();
-                                          } else {
-                                            setActiveFeedTab(cat.id);
-                                          }
-                                          setIsFilterShelfOpen(false);
-                                        }}
-                                        className={cn(
-                                          "flex flex-col items-start p-2.5 rounded-xl text-left transition-all cursor-pointer",
-                                          isSelected
-                                            ? "bg-arvdoul-gradient text-white shadow-md"
-                                            : "bg-gray-50 dark:bg-white/5 border border-gray-200/60 dark:border-white/5 text-gray-700 dark:text-gray-300 hover:bg-purple-500/10"
-                                        )}
-                                      >
-                                        <div className="flex items-center justify-between w-full">
-                                          <span className="text-xs font-bold">{cat.label}</span>
-                                          {isSelected && <Check className="w-3.5 h-3.5 text-white" />}
-                                        </div>
-                                        <span className={cn(
-                                          "text-[10px] mt-0.5 line-clamp-1",
-                                          isSelected ? "text-purple-100" : "text-gray-500 dark:text-gray-400"
-                                        )}>
-                                          {cat.desc}
-                                        </span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
-                    </div>
-                  ),
-                  Footer: () => {
-                    if (status === STATUS.LOADING_MORE) {
-                      return (
-                        <div className="flex justify-center py-6">
-                          <LoadingSpinner size="md" color="purple" />
-                        </div>
-                      );
-                    }
-                    if (isTrulyIdle) {
-                      return (
-                        <p className="text-center text-gray-400 dark:text-gray-600 text-sm py-8">
-                          You're all caught up
-                        </p>
-                      );
-                    }
-                    return null;
-                  },
-                }}
+                components={HOME_VIRTUOSO_COMPONENTS}
               />
             </ErrorBoundary>
           )}
         </div>
 
         {showComments && activePost && (
-          <CommentsDrawer
-            isOpen={showComments}
-            onClose={() => setShowComments(false)}
-            post={activePost}
-            currentUser={user}
-            theme={theme}
-            onCommentAdded={(targetPostId, commentObj) => {
-              if (commentObj?.id?.startsWith?.('temp_')) {
-                const cur = pendingDrawerCommentOpsRef.current.get(targetPostId) || { added: 0, at: 0 };
-                pendingDrawerCommentOpsRef.current.set(targetPostId, { added: cur.added + 1, at: Date.now() });
-              }
-              dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId: targetPostId, field: 'comments', delta: 1 } });
-              setActivePost((prev) =>
-                prev && prev.id === targetPostId
-                  ? { ...prev, stats: { ...(prev.stats || {}), comments: (prev.stats?.comments ?? 0) + 1 } }
-                  : prev
-              );
-              const cacheUid = user?.uid || initialCacheUid;
-              const patchFn = (p) => ({ ...p, stats: { ...(p.stats || {}), comments: (p.stats?.comments ?? 0) + 1 } });
-              patchWarmFeedPost(cacheUid, targetPostId, patchFn);
-              feedService.patchCachedPost?.(targetPostId, patchFn);
-              persistFeedCaches(feedRef.current.map((p) => (p?.id === targetPostId ? patchFn(p) : p)));
-            }}
-            onCommentDeleted={(targetPostId, commentId) => {
-              if (commentId?.startsWith?.('temp_')) {
-                const cur = pendingDrawerCommentOpsRef.current.get(targetPostId);
-                if (cur && cur.added > 0) {
-                  cur.added -= 1;
-                  if (cur.added <= 0) pendingDrawerCommentOpsRef.current.delete(targetPostId);
+          <Suspense fallback={null}>
+            <CommentsDrawer
+              isOpen={showComments}
+              onClose={() => setShowComments(false)}
+              post={activePost}
+              currentUser={user}
+              theme={theme}
+              onCommentAdded={(targetPostId, commentObj) => {
+                if (commentObj?.id?.startsWith?.('temp_')) {
+                  const cur = pendingDrawerCommentOpsRef.current.get(targetPostId) || { added: 0, at: 0 };
+                  pendingDrawerCommentOpsRef.current.set(targetPostId, { added: cur.added + 1, at: Date.now() });
                 }
-              }
-              dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId: targetPostId, field: 'comments', delta: -1 } });
-              setActivePost((prev) =>
-                prev && prev.id === targetPostId
-                  ? { ...prev, stats: { ...(prev.stats || {}), comments: Math.max(0, (prev.stats?.comments ?? 1) - 1) } }
-                  : prev
-              );
-              const cacheUid = user?.uid || initialCacheUid;
-              const patchFn = (p) => ({ ...p, stats: { ...(p.stats || {}), comments: Math.max(0, (p.stats?.comments ?? 1) - 1) } });
-              patchWarmFeedPost(cacheUid, targetPostId, patchFn);
-              feedService.patchCachedPost?.(targetPostId, patchFn);
-              persistFeedCaches(feedRef.current.map((p) => (p?.id === targetPostId ? patchFn(p) : p)));
-            }}
-          />
+                dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId: targetPostId, field: 'comments', delta: 1 } });
+                setActivePost((prev) =>
+                  prev && prev.id === targetPostId
+                    ? { ...prev, stats: { ...(prev.stats || {}), comments: (prev.stats?.comments ?? 0) + 1 } }
+                    : prev
+                );
+                const cacheUid = user?.uid || initialCacheUid;
+                const patchFn = (p) => ({ ...p, stats: { ...(p.stats || {}), comments: (p.stats?.comments ?? 0) + 1 } });
+                patchWarmFeedPost(cacheUid, targetPostId, patchFn);
+                feedService.patchCachedPost?.(targetPostId, patchFn);
+                persistFeedCaches(feedRef.current.map((p) => (p?.id === targetPostId ? patchFn(p) : p)));
+              }}
+              onCommentDeleted={(targetPostId, commentId) => {
+                if (commentId?.startsWith?.('temp_')) {
+                  const cur = pendingDrawerCommentOpsRef.current.get(targetPostId);
+                  if (cur && cur.added > 0) {
+                    cur.added -= 1;
+                    if (cur.added <= 0) pendingDrawerCommentOpsRef.current.delete(targetPostId);
+                  }
+                }
+                dispatchFeed({ type: 'ADJUST_POST_STAT', payload: { postId: targetPostId, field: 'comments', delta: -1 } });
+                setActivePost((prev) =>
+                  prev && prev.id === targetPostId
+                    ? { ...prev, stats: { ...(prev.stats || {}), comments: Math.max(0, (prev.stats?.comments ?? 1) - 1) } }
+                    : prev
+                );
+                const cacheUid = user?.uid || initialCacheUid;
+                const patchFn = (p) => ({ ...p, stats: { ...(p.stats || {}), comments: Math.max(0, (p.stats?.comments ?? 1) - 1) } });
+                patchWarmFeedPost(cacheUid, targetPostId, patchFn);
+                feedService.patchCachedPost?.(targetPostId, patchFn);
+                persistFeedCaches(feedRef.current.map((p) => (p?.id === targetPostId ? patchFn(p) : p)));
+              }}
+            />
+          </Suspense>
         )}
         {showOptions && activePost && (
-          <PostOptionsDrawer
-            isOpen={showOptions}
-            onClose={() => setShowOptions(false)}
-            post={activePost}
-            currentUser={user}
-            theme={theme}
-            onAnalytics={trackAnalyticsEvent}
-            onPostDeleted={(postId) => {
-              dispatchFeed({ type: 'REMOVE_POST', payload: { postId } });
-              setActivePost((prev) => (prev?.id === postId ? null : prev));
-              const cacheUid = user?.uid || initialCacheUid;
-              removeWarmFeedPost(cacheUid, postId);
-              feedService.removeCachedPost?.(postId);
-              persistFeedCaches(feedRef.current.filter((p) => p && p.id !== postId));
-            }}
-            onPostRemoved={(postId, meta) => {
-              dispatchFeed({ type: 'REMOVE_POST', payload: { postId, authorId: meta?.authorId } });
-              setActivePost((prev) => (prev?.id === postId ? null : prev));
-              const cacheUid = user?.uid || initialCacheUid;
-              if (meta?.authorId) {
-                blockedCacheRef.current.ids.add(meta.authorId);
-                feedRuntimeRef.current.blockedIds.add(meta.authorId);
-                invalidateWarmFeedsForAuthor(cacheUid, meta.authorId);
-                feedService.removeCachedPost?.(postId, meta.authorId);
-              } else {
+          <Suspense fallback={null}>
+            <PostOptionsDrawer
+              isOpen={showOptions}
+              onClose={() => setShowOptions(false)}
+              post={activePost}
+              currentUser={user}
+              theme={theme}
+              onAnalytics={trackAnalyticsEvent}
+              onPostDeleted={(postId) => {
+                dispatchFeed({ type: 'REMOVE_POST', payload: { postId } });
+                setActivePost((prev) => (prev?.id === postId ? null : prev));
+                const cacheUid = user?.uid || initialCacheUid;
                 removeWarmFeedPost(cacheUid, postId);
                 feedService.removeCachedPost?.(postId);
-              }
-              persistFeedCaches(
-                feedRef.current.filter((p) => p && p.id !== postId && (!meta?.authorId || p.authorId !== meta.authorId))
-              );
-            }}
-            onPostRestored={(restoredPost) => {
-              if (restoredPost?.id) {
-                const hydrated = hydratePost(restoredPost);
-                dispatchFeed({ type: 'PREPEND_FEED', payload: [hydrated] });
-                setActivePost(restoredPost);
-                persistFeedCaches([hydrated, ...feedRef.current.filter((p) => p?.id !== hydrated.id)]);
-              }
-            }}
-            onPostUpdated={(postId, updates) => {
-              dispatchFeed({ type: 'UPDATE_POST', payload: { postId, updates } });
-              setActivePost((prev) => (prev && prev.id === postId ? { ...prev, ...updates } : prev));
-              const cacheUid = user?.uid || initialCacheUid;
-              patchWarmFeedPost(cacheUid, postId, updates);
-              feedService.patchCachedPost?.(postId, updates);
-              persistFeedCaches(feedRef.current.map((p) => (p?.id === postId ? { ...p, ...updates } : p)));
-            }}
-          />
+                persistFeedCaches(feedRef.current.filter((p) => p && p.id !== postId));
+              }}
+              onPostRemoved={(postId, meta) => {
+                dispatchFeed({ type: 'REMOVE_POST', payload: { postId, authorId: meta?.authorId } });
+                setActivePost((prev) => (prev?.id === postId ? null : prev));
+                const cacheUid = user?.uid || initialCacheUid;
+                if (meta?.authorId) {
+                  blockedCacheRef.current.ids.add(meta.authorId);
+                  feedRuntimeRef.current.blockedIds.add(meta.authorId);
+                  invalidateWarmFeedsForAuthor(cacheUid, meta.authorId);
+                  feedService.removeCachedPost?.(postId, meta.authorId);
+                } else {
+                  removeWarmFeedPost(cacheUid, postId);
+                  feedService.removeCachedPost?.(postId);
+                }
+                persistFeedCaches(
+                  feedRef.current.filter((p) => p && p.id !== postId && (!meta?.authorId || p.authorId !== meta.authorId))
+                );
+              }}
+              onPostRestored={(restoredPost) => {
+                if (restoredPost?.id) {
+                  const hydrated = hydratePost(restoredPost);
+                  dispatchFeed({ type: 'PREPEND_FEED', payload: [hydrated] });
+                  setActivePost(restoredPost);
+                  persistFeedCaches([hydrated, ...feedRef.current.filter((p) => p?.id !== hydrated.id)]);
+                }
+              }}
+              onPostUpdated={(postId, updates) => {
+                dispatchFeed({ type: 'UPDATE_POST', payload: { postId, updates } });
+                setActivePost((prev) => (prev && prev.id === postId ? { ...prev, ...updates } : prev));
+                const cacheUid = user?.uid || initialCacheUid;
+                patchWarmFeedPost(cacheUid, postId, updates);
+                feedService.patchCachedPost?.(postId, updates);
+                persistFeedCaches(feedRef.current.map((p) => (p?.id === postId ? { ...p, ...updates } : p)));
+              }}
+            />
+          </Suspense>
         )}
 
         {/* Sponsored Reward Ad Modal for In-Feed Monetization */}

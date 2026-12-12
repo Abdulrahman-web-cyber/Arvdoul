@@ -13,7 +13,7 @@
 // The card sits inside PostCard's blurred `.pc-card`, so it adds no backdrop
 // blur of its own. Its 14px side gutter matches PostCard's `.pc-embed`.
 //
-// Unverified (not executable from this file alone):
+// Not verified (not executable from this file alone):
 //   - LazyImage internals (whether it forwards `onError`; if not, a failed
 //     thumbnail just stays on the neutral media surface).
 //   - Real-browser behavior of provider embeds.
@@ -31,6 +31,8 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { ExternalLink, Globe, Play, Share2, X } from "lucide-react";
 import { toast } from 'sonner';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { tokens, brandRgba } from '../../design-system/tokens.js';
+import { sanitizeExternalUrl } from '../../config/messagingContracts.js';
 
 /* -------------------------------------------------------------------------- */
 /* Constants                                                                  */
@@ -66,7 +68,7 @@ const LINKCARD_CSS = `
 .lc-abs{position:absolute;top:0;right:0;bottom:0;left:0}
 .lc-fill{display:block;width:100%;height:100%;object-fit:cover}
 .lc-edge{position:absolute;top:0;right:0;bottom:0;left:0;pointer-events:none;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(127,127,127,.18)}
-.lc-imgfail{display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:var(--lc-text2);background-image:linear-gradient(135deg,rgba(139,30,243,.10) 0%,rgba(5,91,251,.08) 100%)}
+.lc-imgfail{display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:var(--lc-text2);background-image:linear-gradient(135deg,${brandRgba('.10')} 0%,rgba(5,91,251,.08) 100%)}
 .lc-imgfail svg{opacity:.5}
 
 .lc-play{position:absolute;top:0;right:0;bottom:0;left:0;display:block;width:100%;height:100%;padding:0;border:0;background:none;color:#fff}
@@ -183,6 +185,7 @@ const safeTrack = (onAnalytics, event, data) => {
 const normalizeText = (value, max) => {
   if (typeof value !== 'string') return '';
   const cleaned = value
+    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -200,11 +203,12 @@ const HOSTNAME_PATTERN = /^(\[[0-9a-f:.]+\]|[a-z0-9._-]+)$/i;
 const parseExternalUrl = (raw) => {
   if (typeof raw !== 'string') return null;
   const input = raw.trim();
-  if (!input || input.length > MAX_URL_LENGTH) return null;
+  const sanitized = sanitizeExternalUrl(input);
+  if (!sanitized || sanitized.length > MAX_URL_LENGTH) return null;
 
   let url;
   try {
-    url = new URL(input);
+    url = new URL(sanitized);
   } catch {
     return null;
   }
@@ -381,7 +385,7 @@ const DARK_FALLBACK = {
   sheen: 'rgba(255, 255, 255, 0.05)',
   focus: '#A9A6FF',
   mediaBg: 'rgba(255, 255, 255, 0.05)',
-  openBg: 'linear-gradient(135deg, rgba(139, 30, 243, 0.22) 0%, rgba(5, 91, 251, 0.22) 100%)',
+  openBg: `linear-gradient(135deg, ${brandRgba(0.22)} 0%, rgba(5, 91, 251, 0.22) 100%)`,
   openText: '#E4E2FF',
   openBorder: 'rgba(150, 140, 255, 0.30)',
   danger: '#FF8A93',
@@ -399,9 +403,9 @@ const LIGHT_FALLBACK = {
   inner: 'rgba(255, 255, 255, 0.50)',
   solid: '#FFFFFF',
   sheen: 'rgba(255, 255, 255, 0.65)',
-  focus: '#4431F7',
+  focus: tokens.color.brand.indigo,
   mediaBg: 'rgba(15, 23, 42, 0.05)',
-  openBg: 'linear-gradient(135deg, rgba(139, 30, 243, 0.10) 0%, rgba(5, 91, 251, 0.10) 100%)',
+  openBg: `linear-gradient(135deg, ${brandRgba(0.1)} 0%, rgba(5, 91, 251, 0.10) 100%)`,
   openText: '#3322C9',
   openBorder: 'rgba(68, 49, 247, 0.28)',
   danger: '#B4232F',
@@ -713,14 +717,13 @@ const LinkCardInner = ({ model, link, tokens, onAnalytics, postId }) => {
   const publisherIcon = (
     <span className="lc-fav">
       {model.faviconSrc && !faviconFailed ? (
-        <img
+        <LazyImage
           src={model.faviconSrc}
           alt=""
           width={16}
           height={16}
-          loading="lazy"
-          decoding="async"
           referrerPolicy="no-referrer"
+          fallback={<Globe size={14} aria-hidden="true" />}
           onError={() => setFaviconFailed(true)}
         />
       ) : (

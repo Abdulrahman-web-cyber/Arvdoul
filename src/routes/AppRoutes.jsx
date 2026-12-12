@@ -9,7 +9,7 @@ import logger from "../utils/Logger.js";
 import metricsService from "../services/metricsService.js";
 
 import { useTheme } from "../context/ThemeContext.jsx";
-import MainLayout from "../layouts/MainLayout.jsx";
+const MainLayout = lazyWithRetry(() => import("../layouts/MainLayout.jsx"), "MainLayout");
 
 const IntroScreen = lazyWithRetry(() => import("../screens/IntroScreen.jsx"), "IntroScreen");
 const LoginScreen = lazyWithRetry(() => import("../screens/LoginScreen.jsx"), "LoginScreen");
@@ -240,7 +240,9 @@ const PublicRoute = ({ children }) => {
 const ProtectedRoute = ({ children }) => {
   return (
     <AppStateGuard>
-      <MainLayout>{children}</MainLayout>
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <MainLayout>{children}</MainLayout>
+      </Suspense>
     </AppStateGuard>
   );
 };
@@ -276,29 +278,31 @@ const MessagingLayout = ({ children }) => {
 
   return (
     <AppStateGuard>
-      <MainLayout>
-        {isDesktop && !isIndexRoute ? (
-          <div className="flex flex-1 min-h-0 w-full h-full overflow-hidden">
-            <aside
-              aria-label="Conversations sidebar"
-              className="w-[360px] xl:w-[392px] shrink-0 h-full min-h-0 flex flex-col border-r border-slate-200/80 dark:border-white/[0.08]"
-            >
-              <Suspense fallback={<RouteLoadingFallback />}>
-                <MessagingScreen sidebarMode activeConversationId={activeConversationId} />
-              </Suspense>
-            </aside>
-            <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col overflow-hidden">
-              <Suspense fallback={<RouteLoadingFallback />}>
-                {children}
-              </Suspense>
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <MainLayout>
+          {isDesktop && !isIndexRoute ? (
+            <div className="flex flex-1 min-h-0 w-full h-full overflow-hidden">
+              <aside
+                aria-label="Conversations sidebar"
+                className="w-[360px] xl:w-[392px] shrink-0 h-full min-h-0 flex flex-col border-r border-slate-200/80 dark:border-white/[0.08]"
+              >
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <MessagingScreen sidebarMode activeConversationId={activeConversationId} />
+                </Suspense>
+              </aside>
+              <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col overflow-hidden">
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  {children}
+                </Suspense>
+              </div>
             </div>
-          </div>
-        ) : (
-          <Suspense fallback={<RouteLoadingFallback />}>
-            {children}
-          </Suspense>
-        )}
-      </MainLayout>
+          ) : (
+            <Suspense fallback={<RouteLoadingFallback />}>
+              {children}
+            </Suspense>
+          )}
+        </MainLayout>
+      </Suspense>
     </AppStateGuard>
   );
 };
@@ -336,9 +340,11 @@ const AdminRoute = ({ children }) => {
   if (allowed === null) {
     return (
       <AppStateGuard>
-        <MainLayout>
-          <TopAppLoadingBanner isAnimating={true} label="Verifying access..." />
-        </MainLayout>
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <MainLayout>
+            <TopAppLoadingBanner isAnimating={true} label="Verifying access..." />
+          </MainLayout>
+        </Suspense>
       </AppStateGuard>
     );
   }

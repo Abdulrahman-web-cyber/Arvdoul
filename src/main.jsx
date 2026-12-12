@@ -120,37 +120,26 @@ try {
 } catch (error) {
   __log.error('❌ Fatal error:', error);
   
-  // Show error screen
-  rootElement.innerHTML = `
-    <div style="
-      position: fixed;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: linear-gradient(135deg, #000000 0%, #1a1a1a 100%);
-      color: white;
-      padding: 20px;
-      text-align: center;
-      z-index: 99999;
-    ">
-      <div>
-        <h1 style="font-size: 24px; font-weight: bold; margin-bottom: 16px; color: #8b5cf6;">
-          Critical Error
-        </h1>
-        <p style="margin-bottom: 24px; opacity: 0.8;">${error.message}</p>
-        <button onclick="window.location.reload()" style="
-          background: #8b5cf6;
-          color: white;
-          border: none;
-          padding: 12px 24px;
-          border-radius: 8px;
-          font-weight: 600;
-          cursor: pointer;
-        ">
-          Reload App
-        </button>
-      </div>
-    </div>
-  `;
+  // Show error screen using safe DOM APIs (never innerHTML with untrusted error strings)
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#000000 0%,#1a1a1a 100%);color:white;padding:20px;text-align:center;z-index:99999;';
+
+  const card = document.createElement('div');
+  const heading = document.createElement('h1');
+  heading.style.cssText = 'font-size:24px;font-weight:bold;margin-bottom:16px;';
+  heading.textContent = 'Critical Error';
+
+  const msg = document.createElement('p');
+  msg.style.cssText = 'margin-bottom:24px;opacity:0.8;';
+  msg.textContent = error?.message || 'Unknown error';
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.style.cssText = 'background:#4f46e5;color:white;border:none;padding:12px 24px;border-radius:8px;font-weight:600;cursor:pointer;';
+  btn.textContent = 'Reload App';
+  btn.addEventListener('click', () => window.location.reload());
+
+  card.append(heading, msg, btn);
+  overlay.appendChild(card);
+  rootElement.replaceChildren(overlay);
 }

@@ -56,6 +56,7 @@ import { useAuth } from "@context/AuthContext";
 import { tokens } from "../design-system/tokens.js";
 import { LOGO, WORDMARK } from "../components/Shared/ArvdoulBrandAssets.js";
 import { resolveSplashDestination } from "../utils/profileCompletion.js";
+import { getAdaptiveTuning } from "../utils/deviceCapabilities.js";
 
 /* ───────────────────────── Constants ───────────────────────── */
 
@@ -1076,14 +1077,27 @@ export default function SplashScreen({
     return () => controls.stop();
   }, [mode, t]);
 
-  // Prefetch MainLayout and core entry chunks immediately on Splash mount, plus
-  // any specialized resolved destination while Splash settles so React Suspense
-  // has zero blink on hand-off.
+  // Prefetch only the likely next chunk on Splash mount (skipping speculative preloads
+  // on Save-Data, 2G, or Lite Mode devices so constrained connections stay fast).
   useEffect(() => {
-    const coreTask = Promise.allSettled([
-      import("../screens/HomeScreen.jsx"),
-      import("../screens/IntroScreen.jsx"),
-    ]);
+    const adaptive = getAdaptiveTuning();
+    if (adaptive.isLiteMode || adaptive.saveData || adaptive.networkQuality === 'poor') {
+      return undefined;
+    }
+    let hasWarmSession = false;
+    try {
+      hasWarmSession = window.localStorage?.getItem('arvdoul_has_session') === 'true';
+    } catch {
+      hasWarmSession = false;
+    }
+    const coreTask = hasWarmSession
+      ? Promise.allSettled([
+          import("../layouts/MainLayout.jsx"),
+          import("../screens/HomeScreen.jsx"),
+        ])
+      : Promise.allSettled([
+          import("../screens/IntroScreen.jsx"),
+        ]);
     preloadPromiseRef.current = coreTask;
     return undefined;
   }, []);

@@ -273,12 +273,20 @@ const useVideoStore = create(
         videos: state.videos.filter((v) => v.id !== videoId),
       })),
 
-      setSignedUrl: (videoId, payload) => set((state) => ({
-        signedUrlCache: {
-          ...state.signedUrlCache,
-          [videoId]: { ...payload, cachedAt: Date.now() },
-        },
-      })),
+      setSignedUrl: (videoId, payload) => set((state) => {
+        const now = Date.now();
+        const maxAgeMs = 50 * 60 * 1000;
+        const nextCache = {};
+        const entries = Object.entries(state.signedUrlCache || {}).filter(
+          ([key, val]) => key !== videoId && val && now - (val.cachedAt || 0) <= maxAgeMs
+        );
+        const kept = entries.slice(-59);
+        for (const [k, v] of kept) {
+          nextCache[k] = v;
+        }
+        nextCache[videoId] = { ...payload, cachedAt: now };
+        return { signedUrlCache: nextCache };
+      }),
 
       getSignedUrl: (videoId, maxAgeMs = 50 * 60 * 1000) => {
         const entry = get().signedUrlCache?.[videoId];

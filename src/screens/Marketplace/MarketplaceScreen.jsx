@@ -17,6 +17,7 @@ import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag';
+import { sanitizeExternalUrl } from '../../config/messagingContracts.js';
 
 const CATEGORIES = ['All', 'Digital Assets', 'Audio & Sounds', 'Merch & Apparel', 'Mentorship & VIP'];
 
@@ -396,20 +397,23 @@ export default function MarketplaceScreen() {
                 </div>
               </div>
 
-              {purchasedOrder.downloadUrl ? (
-                <a
-                  href={purchasedOrder.downloadUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="w-full py-4 rounded-2xl font-bold bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-xl shadow-emerald-500/30 flex items-center justify-center gap-2 hover:opacity-95"
-                >
-                  <Download className="w-5 h-5" /> Download Digital Asset Pack (.zip)
-                </a>
-              ) : (
-                <div className="p-3 bg-purple-500/20 rounded-xl text-xs font-medium text-purple-300">
-                  Purchase complete — the seller provides delivery/access for this item. No fake tracking link is shown.
-                </div>
-              )}
+              {(() => {
+                const safeDownloadUrl = sanitizeExternalUrl(purchasedOrder.downloadUrl);
+                return safeDownloadUrl ? (
+                  <a
+                    href={safeDownloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-4 rounded-2xl font-bold bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-xl shadow-emerald-500/30 flex items-center justify-center gap-2 hover:opacity-95"
+                  >
+                    <Download className="w-5 h-5" /> Download Digital Asset Pack (.zip)
+                  </a>
+                ) : (
+                  <div className="p-3 bg-purple-500/20 rounded-xl text-xs font-medium text-purple-300">
+                    Purchase complete — the seller provides delivery/access for this item. No fake tracking link is shown.
+                  </div>
+                );
+              })()}
 
               <button
                 onClick={() => setPurchasedOrder(null)}

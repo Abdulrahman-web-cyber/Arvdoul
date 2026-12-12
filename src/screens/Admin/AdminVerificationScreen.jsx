@@ -21,6 +21,7 @@ import {
 import { getRankTitle } from '../../services/levelSystemService.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
+import { sanitizeExternalUrl } from '../../config/messagingContracts.js';
 
 const AdminVerificationScreen = () => {
   const prompt = usePrompt();
@@ -265,17 +266,20 @@ const AdminVerificationScreen = () => {
                     </div>
                   </div>
 
-                  {applicant.portfolioUrl && (
-                    <a
-                      href={applicant.portfolioUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:underline mt-3"
-                    >
-                      <span>View Portfolio</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
+                  {(() => {
+                    const safePortfolioUrl = sanitizeExternalUrl(applicant.portfolioUrl);
+                    return safePortfolioUrl ? (
+                      <a
+                        href={safePortfolioUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:underline mt-3"
+                      >
+                        <span>View Portfolio</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    ) : null;
+                  })()}
                 </div>
 
                 {applicant.status === 'pending' ? (

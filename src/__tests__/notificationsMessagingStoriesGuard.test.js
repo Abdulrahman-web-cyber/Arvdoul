@@ -38,7 +38,7 @@ describe('notification push routing (N653)', () => {
 
   test('the per-user wildcard cannot re-grant writes on the notification inbox', () => {
     const rules = read('firestore.rules');
-    expect(rules).toContain("allow read, write: if isOwner(userId) && subcollection != 'notifications';");
+    expect(rules).toMatch(/allow read, write: if isOwner\(userId\) && subcollection != 'notifications'(?:\s*&&\s*subcollection != 'feeds')?;/);
   });
 
   test('a replayed gift does not write a second gift_received notification', () => {

@@ -2003,6 +2003,12 @@ exports.stopLiveStream = onCall(async (data, context) => {
       batch.update(d.ref, { status: 'live_ended', updatedAt: FieldValue.serverTimestamp() });
     });
     await batch.commit();
+    if (callerIsAdmin && ownedPostSnap.empty && ownedVideoSnap.empty) {
+      await writeAudit(uid, 'admin_stop_live_stream', liveStreamId, {
+        postCount: postSnap.size,
+        videoCount: videoSnap.size,
+      }, 'live_stream');
+    }
     return { success: true };
   } catch (error) {
     logger.error('stopLiveStream', error);

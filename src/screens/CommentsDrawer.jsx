@@ -107,6 +107,53 @@ const safeCopy = async (text) => {
 /* ═══════════════════════════════════════════════════════════
    ZUSTAND STORE (normalised, childrenIds, stable updates)
    ═══════════════════════════════════════════════════════════ */
+const MAX_CACHED_COMMENT_POSTS = 10;
+
+function pruneCommentsByPost(map, activePostId = null, limit = MAX_CACHED_COMMENT_POSTS) {
+  if (!map || typeof map !== 'object') return {};
+  const entries = Object.entries(map).filter(([pid, entry]) => pid && entry);
+  if (entries.length <= limit && !activePostId) return map;
+  const result = {};
+  const ordered = activePostId && map[activePostId]
+    ? [...entries.filter(([pid]) => pid !== activePostId), [activePostId, map[activePostId]]]
+    : entries;
+  for (const [pid, entry] of ordered.slice(-limit)) {
+    result[pid] = entry;
+  }
+  return result;
+}
+
+const safeCommentsStorage = {
+  getItem: (name) => {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    try {
+      return window.localStorage.getItem(name);
+    } catch {
+      return null;
+    }
+  },
+  setItem: (name, value) => {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      window.localStorage.setItem(name, value);
+    } catch {
+      try {
+        window.localStorage.removeItem(name);
+      } catch {
+        /* ignore quota cleanup failure */
+      }
+    }
+  },
+  removeItem: (name) => {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      window.localStorage.removeItem(name);
+    } catch {
+      /* ignore */
+    }
+  },
+};
+
 const useCommentsStore = create(
   persist(
     (set, get) => ({
@@ -119,6 +166,8 @@ const useCommentsStore = create(
           set({ ownerUid: normalized, commentsByPost: {} });
         }
       },
+
+      clearSession: () => set({ ownerUid: null, commentsByPost: {} }),
 
       getPostState: (postId) =>
         get().commentsByPost[postId] || {
@@ -169,10 +218,13 @@ const useCommentsStore = create(
             }
           }
           return {
-            commentsByPost: {
-              ...state.commentsByPost,
-              [postId]: { ids, byId, pinnedId, loadingInitial: false, loadingMore: false, hasLoadedOnce: true, hasMore, nextCursor, ranking },
-            },
+            commentsByPost: pruneCommentsByPost(
+              {
+                ...state.commentsByPost,
+                [postId]: { ids, byId, pinnedId, loadingInitial: false, loadingMore: false, hasLoadedOnce: true, hasMore, nextCursor, ranking },
+              },
+              postId
+            ),
           };
         });
       },
@@ -189,7 +241,10 @@ const useCommentsStore = create(
             }
           }
           return {
-            commentsByPost: { ...state.commentsByPost, [postId]: { ...existing, byId: newById, ids: newIds, hasMore, nextCursor, loadingMore: false } },
+            commentsByPost: pruneCommentsByPost(
+              { ...state.commentsByPost, [postId]: { ...existing, byId: newById, ids: newIds, hasMore, nextCursor, loadingMore: false } },
+              postId
+            ),
           };
         });
       },
@@ -203,14 +258,17 @@ const useCommentsStore = create(
             ? existing.ids
             : [comment.id, ...existing.ids];
           return {
-            commentsByPost: {
-              ...state.commentsByPost,
-              [postId]: {
-                ...existing,
-                byId: { [comment.id]: entry, ...existing.byId },
-                ids: nextIds,
+            commentsByPost: pruneCommentsByPost(
+              {
+                ...state.commentsByPost,
+                [postId]: {
+                  ...existing,
+                  byId: { [comment.id]: entry, ...existing.byId },
+                  ids: nextIds,
+                },
               },
-            },
+              postId
+            ),
           };
         });
       },
@@ -361,8 +419,9 @@ const useCommentsStore = create(
     }),
     {
       name: 'arvdoul_comments_store_v63',
+      storage: safeCommentsStorage,
       partialize: (state) => {
-        const entries = Object.entries(state.commentsByPost || {}).slice(-12);
+        const entries = Object.entries(state.commentsByPost || {}).slice(-MAX_CACHED_COMMENT_POSTS);
         const sanitized = {};
         for (const [pid, postEntry] of entries) {
           if (!postEntry) continue;
@@ -378,7 +437,7 @@ const useCommentsStore = create(
       merge: (persistedState, currentState) => {
         const incoming = persistedState?.commentsByPost || {};
         const sanitized = {};
-        for (const [pid, postEntry] of Object.entries(incoming)) {
+        for (const [pid, postEntry] of Object.entries(incoming).slice(-MAX_CACHED_COMMENT_POSTS)) {
           if (!postEntry) continue;
           sanitized[pid] = {
             ...postEntry,
@@ -396,6 +455,16 @@ const useCommentsStore = create(
     }
   )
 );
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('arvdoul:session-clear', () => {
+    try {
+      useCommentsStore.getState().clearSession();
+    } catch {
+      /* ignore */
+    }
+  });
+}
 
 /* ═══════════════════════════════════════════════════════════
    HELPERS

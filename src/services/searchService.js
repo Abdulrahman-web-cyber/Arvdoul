@@ -174,8 +174,9 @@ const SEARCH_CONFIG = {
 const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
 
 class LocalTTLCache {
-  constructor() {
+  constructor(maxSize = SEARCH_CONFIG.CACHE_MAX_SIZE || 50) {
     this.store = new Map();
+    this.maxSize = Math.max(1, Number(maxSize) || 50);
   }
   async get(key) {
     const entry = this.store.get(key);
@@ -184,14 +185,33 @@ class LocalTTLCache {
       this.store.delete(key);
       return null;
     }
+    // Refresh LRU order on cache hit
+    this.store.delete(key);
+    this.store.set(key, entry);
     return entry.value;
   }
   async set(key, value, ttlSeconds) {
-    const expiresAt = Date.now() + ttlSeconds * 1000;
+    const now = Date.now();
+    const expiresAt = now + ttlSeconds * 1000;
+    if (this.store.has(key)) {
+      this.store.delete(key);
+    } else if (this.store.size >= this.maxSize) {
+      for (const [k, v] of this.store.entries()) {
+        if (!v || now > v.expiresAt) this.store.delete(k);
+      }
+      while (this.store.size >= this.maxSize) {
+        const oldestKey = this.store.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.store.delete(oldestKey);
+      }
+    }
     this.store.set(key, { value, expiresAt });
   }
   async del(key) {
     this.store.delete(key);
+  }
+  clear() {
+    this.store.clear();
   }
   /** Delete every entry whose key starts with `prefix`; returns the count. */
   delByPrefix(prefix) {
@@ -1983,6 +2003,7 @@ class UltimateSearchService {
 
   clearCache() {
     this.localCache.clear();
+    if (this.ttlCache) this.ttlCache.clear();
     this.indexNameCache.clear();
     this.userProfileCache.clear();
     // Viewer-scoped block/mute sets and fallback cursors must not survive a

@@ -9,17 +9,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 
-const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
+const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
 
 // A plain `fetch` probe silently reported "unreachable" in environments where
 // `fetch` is not defined, which turned every assertion in this suite into a
 // no-op while the run still reported green. Probe over node:http and make the
-// absence fatal in CI.
+// absence fatal in CI. Ignore container nginx/Vite responses on 8080.
 function emulatorReachable() {
+  if (!emulatorHost) return Promise.resolve(false);
   return new Promise((resolve) => {
     const [host, port] = emulatorHost.split(':');
     const req = http.get({ host, port: Number(port), path: '/', timeout: 3000 }, (res) => {
+      const serverHeader = String(res.headers?.server || '').toLowerCase();
       res.resume();
+      if (serverHeader.includes('nginx')) {
+        resolve(false);
+        return;
+      }
       resolve(true);
     });
     req.on('error', () => resolve(false));
